@@ -1,5 +1,6 @@
 //! What a crawl does with a page that did not import: it writes nothing for
-//! it, leaves the links to it as written, and says why in the report.
+//! it, points the links to it at the same address on this site, and says why
+//! in the report.
 use super::*;
 use crate::vault::import::scrape::fetch::test_server;
 
@@ -118,10 +119,11 @@ async fn a_page_with_no_content_is_listed_as_loaded_with_nothing_found() {
 }
 
 /// A re-import over a folder holding stubs an earlier import wrote: the one
-/// whose page loads now is replaced by the page, the one whose page still
-/// fails is removed.
+/// whose page loads now is overwritten by the page, the one whose page still
+/// fails stays as it was and is listed, so the import never takes a published
+/// address off the site.
 #[tokio::test]
-async fn an_untouched_earlier_stub_is_replaced_when_its_page_loads_and_removed_when_it_still_fails() {
+async fn an_untouched_earlier_stub_is_overwritten_when_its_page_loads_and_kept_while_it_still_fails() {
     let mut server = test_server().await;
     let base = server.url();
     let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
@@ -131,12 +133,76 @@ async fn an_untouched_earlier_stub_is_replaced_when_its_page_loads_and_removed_w
 
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("now.md"), earlier_stub_for(&format!("{base}/now/"))).unwrap();
-    std::fs::write(tmp.path().join("gone.md"), earlier_stub_for(&format!("{base}/gone/"))).unwrap();
+    let gone_stub = earlier_stub_for(&format!("{base}/gone/"));
+    std::fs::write(tmp.path().join("gone.md"), &gone_stub).unwrap();
     crawl(&base, tmp.path()).await;
 
     let now = std::fs::read_to_string(tmp.path().join("now.md")).unwrap();
-    assert!(now.contains("Now the page loads.") && !now.contains("scrape_error"), "{now}");
-    assert!(!tmp.path().join("gone.md").exists(), "the stub of a page that still fails is removed");
+    assert!(now.contains("Now the page loads.") && !now.contains("scrape_error") && !now.contains("Page Unavailable"), "{now}");
+    assert_eq!(std::fs::read_to_string(tmp.path().join("gone.md")).unwrap(), gone_stub, "the stub of a page that still fails stays");
+    let report = report(tmp.path());
+    let (_, kept) = report.split_once("Earlier placeholder pages kept").unwrap_or_else(|| panic!("{report}"));
+    assert!(kept.contains("- gone.md") && !kept.contains("now.md"), "{report}");
+}
+
+/// Of two untouched stubs for one address, the page that loads is written over
+/// the shorter name, and the other, left on disk, is listed as kept.
+#[tokio::test]
+async fn a_second_untouched_stub_for_one_address_is_listed_as_kept() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(page(&format!("Home. <a href=\"{base}/now/\">Now</a>."))).create_async().await;
+    let _now = serve_html(&mut server, "/now/", "Now the page loads.").await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("now.md"), earlier_stub_for(&format!("{base}/now/"))).unwrap();
+    std::fs::write(tmp.path().join("now-2.md"), earlier_stub_for(&format!("{base}/now/"))).unwrap();
+    crawl(&base, tmp.path()).await;
+
+    let now = std::fs::read_to_string(tmp.path().join("now.md")).unwrap();
+    assert!(now.contains("Now the page loads."), "{now}");
+    let report = report(tmp.path());
+    let (_, kept) = report.split_once("Earlier placeholder pages kept").unwrap_or_else(|| panic!("{report}"));
+    assert!(kept.contains("- now-2.md") && !kept.contains("- now.md"), "{report}");
+}
+
+/// A stub that an earlier import had to give a numbered name keeps its
+/// address: the page that loads now is written over it, not beside it.
+#[tokio::test]
+async fn a_page_that_loads_is_written_over_its_stub_at_the_stubs_own_path() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(page(&format!("Home. <a href=\"{base}/now/\">Now</a>."))).create_async().await;
+    let _now = serve_html(&mut server, "/now/", "Now the page loads.").await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("now-2.md"), earlier_stub_for(&format!("{base}/now/"))).unwrap();
+    crawl(&base, tmp.path()).await;
+
+    let now = std::fs::read_to_string(tmp.path().join("now-2.md")).unwrap();
+    assert!(now.contains("Now the page loads.") && !now.contains("scrape_error") && !now.contains("Page Unavailable"), "{now}");
+    assert!(!tmp.path().join("now.md").exists(), "{:?}", notes(tmp.path()));
+}
+
+/// A page that fails for now, here a 503 past its retries, leaves its stub
+/// as it was.
+#[tokio::test]
+async fn a_stub_whose_page_fails_for_now_is_kept_unchanged() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(page(&format!("Home. <a href=\"{base}/busy/\">Busy</a>."))).create_async().await;
+    let _busy = server.mock("GET", "/busy/").with_status(503).expect(3).create_async().await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let stub = earlier_stub_for(&format!("{base}/busy/"));
+    std::fs::write(tmp.path().join("busy.md"), &stub).unwrap();
+    crawl(&base, tmp.path()).await;
+
+    assert_eq!(std::fs::read_to_string(tmp.path().join("busy.md")).unwrap(), stub);
+    assert!(report(tmp.path()).contains("- busy.md"), "{}", report(tmp.path()));
 }
 
 /// A stub the person edited is theirs: a re-import keeps it and the report
@@ -156,4 +222,42 @@ async fn an_edited_earlier_stub_survives_a_reimport_and_is_listed() {
 
     assert_eq!(std::fs::read_to_string(tmp.path().join("gone.md")).unwrap(), edited);
     assert!(report(tmp.path()).contains("gone.md"), "{}", report(tmp.path()));
+}
+
+#[tokio::test]
+async fn a_link_to_an_address_that_redirects_to_a_page_already_written_points_at_that_page() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let canonical = format!("<link rel=\"canonical\" href=\"{base}/\">");
+    let home = format!("<html><head><title>Home</title>{canonical}</head><body><article><p>Home. <a href=\"/about/\">About</a>. Long enough for the content scorer to keep it as the page body.</p></article></body></html>");
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html").with_body(home).create_async().await;
+    let _about = serve_html(&mut server, "/about/", "See <a href=\"../work\">my work</a>.").await;
+    let _work = server.mock("GET", "/work").with_status(301).with_header("Location", "/").create_async().await;
+    let tmp = tempfile::tempdir().unwrap();
+    crawl(&base, tmp.path()).await;
+    assert_eq!(notes(tmp.path()), vec!["about.md".to_string(), "index.md".to_string()]);
+    let about = std::fs::read_to_string(tmp.path().join("about.md")).unwrap();
+    assert!(about.contains("[my work](/)"), "{about}");
+}
+
+/// A page the crawl never reached, here past its page limit, is linked by the
+/// address a browser would open on this site, so the build names the link
+/// instead of failing to resolve it; a link off the site stays as it was.
+#[tokio::test]
+async fn a_relative_link_to_a_page_the_import_never_fetched_points_at_its_address_on_this_site() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(page("Home. <a href=\"later/\">Later</a> and <a href=\"https://elsewhere.test/x/\">elsewhere</a>."))
+        .create_async().await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    config.max_pages = Some(1);
+    scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
+
+    let home = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
+    assert!(home.contains("](/later/)"), "{home}");
+    assert!(home.contains("](https://elsewhere.test/x/)"), "{home}");
 }

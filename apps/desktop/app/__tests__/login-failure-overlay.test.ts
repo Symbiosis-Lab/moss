@@ -7,7 +7,7 @@
  *   - hideLoginFailureOverlay: removes visible class, empties content.
  *   - isLoginFailureOverlayVisible: accurate predicate.
  *   - Retry button: hides overlay → invokes retry_browser_panel (host reloads).
- *   - Reason-to-message mapping for all 5 LoginFailureReason variants.
+ *   - Reason-to-message mapping for all LoginFailureReason variants.
  *   - All three locales for a representative key (LikelyRestricted).
  *
  */
@@ -34,7 +34,6 @@ import {
   isLoginFailureOverlayVisible,
   armLoginNavWatchdog,
   cancelLoginNavWatchdog,
-  markLoginBrowserLoaded,
 } from '../login-failure-overlay';
 import type { LoginFailureReason } from '../bindings';
 
@@ -62,12 +61,12 @@ describe('isLoginFailureOverlayVisible', () => {
   });
 
   test('returns true after showLoginFailureOverlay', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     expect(isLoginFailureOverlayVisible()).toBe(true);
   });
 
   test('returns false after hideLoginFailureOverlay', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     hideLoginFailureOverlay();
     expect(isLoginFailureOverlayVisible()).toBe(false);
   });
@@ -78,38 +77,38 @@ describe('isLoginFailureOverlayVisible', () => {
 describe('showLoginFailureOverlay', () => {
   test('does not touch the webview: the host hides it before emitting the failure', async () => {
     vi.mocked(invoke).mockClear();
-    await showLoginFailureOverlay('unreachable');
+    await showLoginFailureOverlay('unreachable', 'blog.example.test');
     expect(vi.mocked(invoke)).not.toHaveBeenCalled();
   });
 
   test('injects the overlay div into document.body', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     const el = document.getElementById('moss-login-failure-overlay');
     expect(el).not.toBeNull();
   });
 
   test('overlay has visible class after show', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     const el = document.getElementById('moss-login-failure-overlay');
     expect(el?.classList.contains('moss-login-failure-overlay--visible')).toBe(true);
   });
 
   test('overlay contains the Retry button', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     const btn = document.querySelector('.moss-login-failure-overlay__retry');
     expect(btn).not.toBeNull();
   });
 
   test('overlay contains the message element', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     const msg = document.querySelector('.moss-login-failure-overlay__message');
     expect(msg).not.toBeNull();
   });
 
   test('overlay reuses the same DOM element on second call', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     const first = document.getElementById('moss-login-failure-overlay');
-    await showLoginFailureOverlay('unreachable');
+    await showLoginFailureOverlay('unreachable', 'blog.example.test');
     const second = document.getElementById('moss-login-failure-overlay');
     expect(first).toBe(second);
     expect(document.querySelectorAll('#moss-login-failure-overlay').length).toBe(1);
@@ -120,14 +119,14 @@ describe('showLoginFailureOverlay', () => {
 
 describe('hideLoginFailureOverlay', () => {
   test('removes visible class', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     hideLoginFailureOverlay();
     const el = document.getElementById('moss-login-failure-overlay');
     expect(el?.classList.contains('moss-login-failure-overlay--visible')).toBe(false);
   });
 
   test('empties the overlay content', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     hideLoginFailureOverlay();
     const el = document.getElementById('moss-login-failure-overlay');
     expect(el?.innerHTML).toBe('');
@@ -143,7 +142,7 @@ describe('hideLoginFailureOverlay', () => {
 
 describe('Retry button', () => {
   test('clicking Retry hides the overlay', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     const btn = document.querySelector<HTMLButtonElement>('.moss-login-failure-overlay__retry');
     btn?.click();
     // Flush the async handler chain: hideOverlay (sync) → invoke(retry_browser_panel).
@@ -152,7 +151,7 @@ describe('Retry button', () => {
   });
 
   test('clicking Retry invokes retry_browser_panel', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     vi.mocked(invoke).mockClear(); // clear the show-call
     const btn = document.querySelector<HTMLButtonElement>('.moss-login-failure-overlay__retry');
     btn?.click();
@@ -161,7 +160,7 @@ describe('Retry button', () => {
   });
 
   test('clicking Retry leaves the reload to the host command', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     vi.mocked(invoke).mockClear();
     const btn = document.querySelector<HTMLButtonElement>('.moss-login-failure-overlay__retry');
     btn?.click();
@@ -175,15 +174,14 @@ describe('Retry button', () => {
 describe('reason message mapping (en)', () => {
   const cases: [LoginFailureReason, string][] = [
     ['offline', 'No internet connection.'],
-    ['likely_restricted', "Can't reach matters.town"],
-    ['unreachable', "Can't reach matters.town."],
-    ['tls_error', "Connection to matters.town couldn't be secured."],
-    ['loaded_blank', 'The page loaded but looks empty.'],
+    ['likely_restricted', "Can't reach blog.example.test"],
+    ['unreachable', "Can't reach blog.example.test."],
+    ['not_loaded', "The page didn't load."],
   ];
 
   for (const [reason, expected] of cases) {
     test(`${reason} → "${expected}"`, async () => {
-      await showLoginFailureOverlay(reason);
+      await showLoginFailureOverlay(reason, 'blog.example.test');
       const msg = document.querySelector('.moss-login-failure-overlay__message');
       expect(msg?.textContent).toContain(expected);
     });
@@ -197,14 +195,14 @@ describe('reason message mapping (zh-hans)', () => {
   afterEach(() => setLocale('en'));
 
   test('likely_restricted → zh-hans message', async () => {
-    await showLoginFailureOverlay('likely_restricted');
+    await showLoginFailureOverlay('likely_restricted', 'blog.example.test');
     const msg = document.querySelector('.moss-login-failure-overlay__message');
-    expect(msg?.textContent).toContain('matters.town');
+    expect(msg?.textContent).toContain('blog.example.test');
     expect(msg?.textContent).toContain('受限');
   });
 
   test('retry button → 重试', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     const btn = document.querySelector('.moss-login-failure-overlay__retry');
     expect(btn?.textContent).toBe('重试');
   });
@@ -217,14 +215,14 @@ describe('reason message mapping (zh-hant)', () => {
   afterEach(() => setLocale('en'));
 
   test('likely_restricted → zh-hant message', async () => {
-    await showLoginFailureOverlay('likely_restricted');
+    await showLoginFailureOverlay('likely_restricted', 'blog.example.test');
     const msg = document.querySelector('.moss-login-failure-overlay__message');
-    expect(msg?.textContent).toContain('matters.town');
+    expect(msg?.textContent).toContain('blog.example.test');
     expect(msg?.textContent).toContain('受限');
   });
 
   test('retry button → 重試', async () => {
-    await showLoginFailureOverlay('offline');
+    await showLoginFailureOverlay('offline', 'blog.example.test');
     const btn = document.querySelector('.moss-login-failure-overlay__retry');
     expect(btn?.textContent).toBe('重試');
   });
@@ -248,7 +246,7 @@ describe('login nav watchdog', () => {
 
   test('cancel before the timeout prevents the probe (page loaded)', () => {
     armLoginNavWatchdog();
-    cancelLoginNavWatchdog(); // simulates `login-browser-loaded`
+    cancelLoginNavWatchdog(); // simulates `LoginDocumentArrived`
     vi.advanceTimersByTime(20000);
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -263,17 +261,6 @@ describe('login nav watchdog', () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
-  // 2A: the RELIABLE, proxy-respecting "page loaded" signal is the native
-  // on_page_load(Finished) event (ActionPanelLoaded), NOT the JS
-  // `login-browser-loaded` event (which silently no-ops from a remote
-  // cross-origin webview like matters.town). markLoginBrowserLoaded is the
-  // sink for that native signal and must cancel the watchdog.
-  test('markLoginBrowserLoaded cancels the watchdog — no probe fires (2A)', () => {
-    armLoginNavWatchdog();
-    markLoginBrowserLoaded(); // native ActionPanelLoaded for the login panel
-    vi.advanceTimersByTime(20000);
-    expect(invoke).not.toHaveBeenCalledWith('probe_login_reachability');
-  });
 });
 
 // ── Every failure report shows the overlay ────────────────────────────────────
@@ -281,11 +268,10 @@ describe('login nav watchdog', () => {
 // The host drops a failure report for a page that already rendered, so the
 // overlay trusts each LoginBrowserFailed it receives.
 describe('showLoginFailureOverlay on every LoginBrowserFailed', () => {
-  test.each(['offline', 'unreachable', 'likely_restricted', 'tls_error', 'loaded_blank'] as const)(
-    '%s shows the overlay, even after a native page load',
+  test.each(['offline', 'unreachable', 'likely_restricted', 'not_loaded'] as const)(
+    '%s shows the overlay',
     async (reason) => {
-      markLoginBrowserLoaded();
-      await showLoginFailureOverlay(reason);
+      await showLoginFailureOverlay(reason, 'blog.example.test');
       expect(isLoginFailureOverlayVisible()).toBe(true);
     },
   );

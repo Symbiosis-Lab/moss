@@ -663,6 +663,14 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "已開啟「{folder}」裡的「{name}」",
             AppLanguage::De => "„{name}“ in „{folder}“ geöffnet",
         },
+        // The toast after an open of a folder inside a site went to the whole
+        // site; `{name}` is the site, `{folder}` the folder that was opened.
+        "guard_opened_whole_site" => match lang {
+            AppLanguage::En => "Opened the whole site “{name}”: “{folder}” is part of it, and publishing sends all of it",
+            AppLanguage::ZhHans => "已打开整个网站“{name}”：“{folder}”属于它，发布会发送整个网站",
+            AppLanguage::ZhHant => "已開啟整個網站「{name}」：「{folder}」屬於它，發佈會送出整個網站",
+            AppLanguage::De => "Die ganze Website „{name}“ geöffnet: „{folder}“ gehört dazu, und Veröffentlichen sendet alles",
+        },
         "guard_open_site" => match lang {
             AppLanguage::En => "Open “{name}”",
             AppLanguage::ZhHans => "打开“{name}”",

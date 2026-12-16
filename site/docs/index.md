@@ -1,5 +1,6 @@
 ---
 title: Get started
+nav_label: Docs
 uid: bebba90a
 order: 0
 description: "Open a folder in moss, write, press Publish, and your readers can follow by email or on the networks they're on."

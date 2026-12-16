@@ -56,8 +56,9 @@ fn each_stand_in_page_is_left_or_filled_as_its_network_answered() {
     assert_eq!(after("published", false), Next::Leave(published), "a live article may open no editor");
     assert_eq!(after("scheduled", true), Next::Leave(Standing::Scheduled));
     assert_eq!(after("draft", true), Next::Fill);
-    let Next::Leave(unread) = after("unread", true) else { panic!("an answer moss can't read is not a draft") };
-    assert_eq!(Line::Load(unread).to_string(), "load not-seen read=1 named=0 missing=id");
+    let Next::Leave(unread) = after("unread", true) else { panic!("an answer that does not name the draft is not a draft") };
+    assert_eq!(unread, Standing::Gone, "the editor opened this draft and no answer names it");
+    assert_eq!(Line::Load(unread).to_string(), "load gone");
 }
 
 /// LinkedIn's declared load, a list of records: what the page reports of it
@@ -77,9 +78,13 @@ fn a_load_not_seen_names_the_other_gets_by_shape_only() {
         "GET www.linkedin.com/voyager/api/voyagerPublishingDashFirstPartyArticles/*",
         "POST www.linkedin.com/x",
         "GET www.linkedin.com/a b",
+        "GET www.linkedin.com/voyager/api/graphql?token=abc",
+        "GET www.linkedin.com/voyager/me@example.com",
+        "GET www.linkedin.com/voyager/a=b",
+        "GET www.linkedin.com/voyager/{id}#data.*elements[].id,?",
     ] });
     let line = Line::LoadOthers(others(&answer)).to_string();
-    assert_eq!(line, "load others GET www.linkedin.com/voyager/api/graphql · GET www.linkedin.com/voyager/api/voyagerPublishingDashFirstPartyArticles/*");
+    assert_eq!(line, "load others GET www.linkedin.com/voyager/api/graphql · GET www.linkedin.com/voyager/api/voyagerPublishingDashFirstPartyArticles/* · GET www.linkedin.com/voyager/{id}#data.*elements[].id,?");
     assert_eq!(Line::LoadOthers(others(&json!({}))).to_string(), "load others none");
 }
 

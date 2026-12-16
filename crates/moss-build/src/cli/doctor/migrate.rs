@@ -373,7 +373,7 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
             }
             let (series, series_skipped) = series::plan(&texts_after(&pages, &changes), scratch.as_ref().map_or(&[], |s| s.before.unlinked_folders()));
             if !series.is_empty() {
-                notes.push("`series: true` keeps the previous and next links these folders had before moss 0.15.30; delete it where the pages are not read in order.".to_string());
+                notes.push("`series: true` links the pages of these folders to the previous and next page, as moss did before 0.15.30; write `series: false` where the pages are not read in order.".to_string());
             }
             fold(&mut changes, series);
             skipped.extend(series_skipped);
@@ -397,7 +397,8 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
     if args.lift.is_none() {
         let landscape_config = landscape::plan(&config_text)?;
         let order_config = order::plan_config(landscape_config.as_deref().unwrap_or(&config_text))?.or(landscape_config);
-        let new_config = order::plan_header_scroll(order_config.as_deref().unwrap_or(&config_text))?.or(order_config);
+        let scroll_config = order::plan_header_scroll(order_config.as_deref().unwrap_or(&config_text))?.or(order_config);
+        let new_config = order::plan_publish_source(scroll_config.as_deref().unwrap_or(&config_text))?.or(scroll_config);
         report.pack = landscape::needs_pack(folder, new_config.as_deref().unwrap_or(&config_text));
         if let Some(after) = new_config {
             report.changes.push(FileChange { path: CONFIG.to_string(), before: config_text, after });
@@ -406,6 +407,8 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
             report.notes.push("Copies moss's place-map pack into .moss/maps/.".to_string());
         }
     }
+    // A rule may rewrite a file to the text it already had; that is no change.
+    report.changes.retain(|c| c.before != c.after);
     Ok(report)
 }
 
@@ -492,7 +495,7 @@ impl ScratchBuild {
 
 /// A real headless build of `root` and the manifest it sealed, with the setup
 /// a fresh CLI process owes first: the headless logger, the plugin admission
-/// check, and a folder session inside a runtime of its own.
+/// check, and a runtime of its own.
 pub(super) fn headless_build_sealed(root: &VaultRoot) -> Result<crate::build::manifest::SealedManifest, String> {
     crate::build::cli_output::install_headless_logger();
     crate::plugins::install::registry_client::enforce::install_headless_for_running_app(false);
@@ -501,12 +504,6 @@ pub(super) fn headless_build_sealed(root: &VaultRoot) -> Result<crate::build::ma
         .enable_all()
         .build()
         .map_err(|e| format!("failed to start runtime: {e}"))?;
-    // In the runtime: a second build in this process spawns the first one's shutdown.
-    let _session = {
-        let _context = runtime.enter();
-        crate::system::folder_session::register_session(root.as_str())
-    };
-
     // The copy's own notes and progress are not the author's to read here; errors still show.
     let _quiet = crate::build::cli_output::quiet();
     let level = log::max_level();

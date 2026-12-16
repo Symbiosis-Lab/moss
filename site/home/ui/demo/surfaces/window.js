@@ -10,7 +10,7 @@ export { preview };
 /** The folder's texts and the page the editor has open, from the editor's document. */
 export function folderOf(editorDoc) {
   const win = editorDoc.defaultView;
-  const { rootName, texts } = win.__mossDemoFolder;
+  const { root, rootName, texts } = win.__mossDemoFolder;
   const source = new URLSearchParams(win.location.search).get('source') ?? '';
-  return { rootName, texts: texts(), path: source.replace(/^\/vault\/[^/]+\//, '') };
+  return { root, rootName, texts: texts(), path: source.startsWith(`${root}/`) ? source.slice(root.length + 1) : source };
 }

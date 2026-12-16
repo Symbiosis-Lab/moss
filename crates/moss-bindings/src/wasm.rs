@@ -82,8 +82,8 @@ pub fn build_tree(entries_json: &str, options_json: &str) -> Result<String, JsVa
 }
 
 #[wasm_bindgen(js_name = decideSave)]
-pub fn decide_save(disk_text: Option<String>, expected_hash: Option<String>, frontmatter_json: &str, body: &str) -> Result<String, JsValue> {
-    crate::decide_save(disk_text.as_deref(), expected_hash.as_deref(), frontmatter_json, body).map_err(|e| JsValue::from_str(&e))
+pub fn decide_save(disk_text: Option<String>, expected_hash: Option<String>, frontmatter_json: &str, body: &str, order: Option<Vec<String>>) -> Result<String, JsValue> {
+    crate::decide_save(disk_text.as_deref(), expected_hash.as_deref(), frontmatter_json, body, &order.unwrap_or_default()).map_err(|e| JsValue::from_str(&e))
 }
 
 #[wasm_bindgen(js_name = parseFrontmatter)]

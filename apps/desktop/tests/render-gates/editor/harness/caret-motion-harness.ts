@@ -8,6 +8,7 @@ import { EditorView } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import type { DecorationSet } from '@codemirror/view';
 import { CmEditor } from "@symbiosis-lab/moss-ui/ui/editor/cm-editor";
+import { selectWholePage } from "@symbiosis-lab/moss-ui/ui/editor/cm/select-all";
 import { ChipBar } from "@symbiosis-lab/moss-ui/ui/editor/chip-bar";
 import { FrontmatterStore } from "@symbiosis-lab/moss-ui/ui/editor/frontmatter-store";
 
@@ -31,12 +32,16 @@ export interface CaretSnap {
 
 declare global {
   interface Window {
+    /** The open file's path, for a gate that mounts a non-Markdown file. */
+    __editorPath?: string;
     __editor: CmEditor;
     __view: EditorView;
     mountEditor: (doc: string, title?: string, frontmatter?: Record<string, unknown>) => void;
     /** The store and what its single writer was last asked to save (only when mounted with front matter). */
     __store?: FrontmatterStore;
     __saved?: Record<string, unknown>;
+    /** What the editor does when the menu's Select All signal arrives. */
+    __selectWholePage: () => boolean;
     __snap: () => CaretSnap;
     /** The parser has reached the end of the document (it works in chunks, so lists far down are decorated late). */
     __parsed: () => boolean;
@@ -98,7 +103,7 @@ window.mountEditor = (doc: string, title?: string, frontmatter?: Record<string, 
     content: doc,
     container: document.getElementById('cm-host')!,
     onChange: () => { window.__changes = (window.__changes ?? 0) + 1; },
-    getFromFile: () => 'editor-test.md',
+    getFromFile: () => window.__editorPath ?? 'editor-test.md',
     getProjectRoot: () => '/fixture',
     getCurrentArticle: () => ({ title: title ?? 'Current article', path: '花園/觀鳥集/' + 'article'.repeat(20) + '.md', locations: ['台北', '京都'], revealLocations: () => { window.__locationsRevealed++; } }),
   });
@@ -126,6 +131,7 @@ function hiddenAt(view: EditorView, head: number): CaretSnap['insideHidden'] {
   return hit;
 }
 
+window.__selectWholePage = () => selectWholePage(window.__view);
 window.__parsed = () => syntaxTree(window.__view.state).length === window.__view.state.doc.length;
 
 window.__snap = (): CaretSnap => {

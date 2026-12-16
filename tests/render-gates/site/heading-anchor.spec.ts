@@ -8,6 +8,7 @@
  * (`/short/`), the home page's included; a level-1 title never does.
  */
 import { test, expect, type Page } from "../../support/browser-test";
+import { atWidths, gotoFramed } from "../../support/framed-page";
 import { gatePort } from "../../../playwright/gate-ports";
 
 /** The link is empty: its glyph is ::after and its press area ::before. */
@@ -122,80 +123,94 @@ test.describe("heading anchor", () => {
   }) => {
     // Headings that end in a year range at a large size fill their last line at
     // some width, so sweep phone widths rather than trusting two lucky ones.
-    await page.goto("/edge/");
-    await page.addStyleTag({ content: "h2 { font-size: 2.6rem; }" });
-    const heading = page.locator("h2").nth(1);
+    const frame = await gotoFramed(page, "/edge/");
+    await frame.addStyleTag({ content: "h2 { font-size: 2.6rem; }" });
+    // This heading fills its last line at some of these widths, so a mark that takes room moves a line.
+    const heading = frame.locator("h2").nth(8);
     const anchor = heading.locator(".moss-heading-anchor");
-    const state = () =>
-      page.evaluate(() => ({
+    const widths = Array.from({ length: 81 }, (_, i) => 340 + i);
+    const measure = () => {
+      const h = document.querySelectorAll("h2")[8];
+      const a = h.querySelector(".moss-heading-anchor")!;
+      const g = window.drawn(a, "::after");
+      return {
         scroll: document.documentElement.scrollWidth,
-        inner: window.innerWidth,
-        height: document.querySelectorAll("h2")[1].getBoundingClientRect().height,
-      }));
-    for (let width = 340; width <= 420; width += 1) {
-      await page.setViewportSize({ width, height: 800 });
-      await page.mouse.move(0, 0);
-      const rest = await state();
-      expect(rest.scroll, `${width}px at rest`).toBeLessThanOrEqual(rest.inner);
+        height: h.getBoundingClientRect().height,
+        hovered: h.matches(":hover"),
+        focused: a.matches(":focus-visible"),
+        ring: { style: g.ring, width: g.ringWidth, left: g.left, right: g.right },
+      };
+    };
+    const rest = await atWidths(frame, widths, measure);
 
-      await heading.hover();
-      const hovered = await state();
-      expect(hovered.scroll, `${width}px hovered`).toBeLessThanOrEqual(hovered.inner);
-      expect(hovered.height, `${width}px: hover moves no line`).toBe(rest.height);
+    await heading.hover();
+    const hovered = await atWidths(frame, widths, measure);
 
-      await page.mouse.move(0, 0);
-      await page.keyboard.press("Tab");
-      await anchor.focus();
-      const focused = await state();
-      expect(focused.scroll, `${width}px focused`).toBeLessThanOrEqual(focused.inner);
-      expect(focused.height, `${width}px: focus moves no line`).toBe(rest.height);
-      const ring = await anchor.evaluate((a) => {
-        const g = window.drawn(a, "::after");
-        return { style: g.ring, width: g.ringWidth, left: g.left, right: g.right };
-      });
-      expect(ring.style, `${width}px: a focus ring`).not.toBe("none");
-      expect(ring.width).toBeGreaterThan(0);
-      expect(ring.left, `${width}px: the mark's start is in the window`).toBeGreaterThanOrEqual(0);
-      expect(ring.right, `${width}px: the mark's end is in the window`).toBeLessThanOrEqual(width);
-      await anchor.blur();
-    }
+    await page.mouse.move(0, 0);
+    await page.keyboard.press("Tab");
+    await anchor.focus();
+    const focused = await atWidths(frame, widths, measure);
+    await anchor.blur();
+
+    widths.forEach((width, i) => {
+      const [r, h, f] = [rest[i], hovered[i], focused[i]];
+      expect([r.hovered, r.focused], `${width}px at rest`).toEqual([false, false]);
+      expect(r.scroll, `${width}px at rest`).toBeLessThanOrEqual(width);
+
+      expect(h.hovered, `${width}px hovered`).toBe(true);
+      expect(h.scroll, `${width}px hovered`).toBeLessThanOrEqual(width);
+      expect(h.height, `${width}px: hover moves no line`).toBe(r.height);
+
+      expect([f.hovered, f.focused], `${width}px focused`).toEqual([false, true]);
+      expect(f.scroll, `${width}px focused`).toBeLessThanOrEqual(width);
+      expect(f.height, `${width}px: focus moves no line`).toBe(r.height);
+      expect(f.ring.style, `${width}px: a focus ring`).not.toBe("none");
+      expect(f.ring.width).toBeGreaterThan(0);
+      expect(f.ring.left, `${width}px: the mark's start is in the window`).toBeGreaterThanOrEqual(0);
+      expect(f.ring.right, `${width}px: the mark's end is in the window`).toBeLessThanOrEqual(width);
+    });
     await heading.hover();
     await expect(anchor).toHaveCSS("opacity", "1");
   });
 
+  /** Each heading's height with its mark, then with the mark gone. Runs in the page. */
+  const markedAndBare = () => {
+    const heights = () => [...document.querySelectorAll("article h2")].map((h) => h.getBoundingClientRect().height);
+    const marked = heights();
+    const off = document.createElement("style");
+    off.textContent = ".moss-heading-anchor { display: none !important; }";
+    document.head.append(off);
+    const bare = heights();
+    off.remove();
+    return { marked, bare };
+  };
+
   test("a heading wraps as it would with no mark", async ({ page }) => {
-    await page.goto("/edge/");
-    const heights = () =>
-      page.locator("article h2").evaluateAll((hs) => hs.map((h) => h.getBoundingClientRect().height));
+    const frame = await gotoFramed(page, "/edge/");
+    const widths = [...Array.from({ length: 81 }, (_, i) => 340 + i), 1280];
     for (const size of ["1.6rem", "2.6rem"]) {
-      await page.addStyleTag({ content: `h2 { font-size: ${size}; }` });
-      for (const width of [...Array.from({ length: 81 }, (_, i) => 340 + i), 1280]) {
-        await page.setViewportSize({ width, height: 800 });
-        const marked = await heights();
-        const off = await page.addStyleTag({ content: ".moss-heading-anchor { display: none !important; }" });
-        expect(marked, `${size} at ${width}px`).toEqual(await heights());
-        await off.evaluate((style) => (style as Element).remove());
-      }
+      await frame.addStyleTag({ content: `h2 { font-size: ${size}; }` });
+      await frame.evaluate(() => document.fonts.ready.then(() => {}));
+      (await atWidths(frame, widths, markedAndBare)).forEach(({ marked, bare }, i) => {
+        expect(marked.length).toBeGreaterThan(0);
+        expect(marked, `${size} at ${widths[i]}px`).toEqual(bare);
+      });
     }
   });
 
   test("a heading that ends in a wide closing mark wraps as it would with no mark", async ({ page }) => {
     // Chromium narrows the closing mark to fit its line only where nothing but
     // an inline box follows it.
-    await page.goto("/wide-end/");
-    const boxes = () =>
-      page.locator("article h2").evaluateAll((hs) => hs.map((h) => h.getBoundingClientRect().height));
+    const frame = await gotoFramed(page, "/wide-end/");
+    const widths = Array.from({ length: 111 }, (_, i) => 320 + i);
     const taller: string[] = [];
     for (const rule of ["font-size: 20px", "font-size: 22.6px", "font-size: 22.6px; text-wrap: balance"]) {
-      await page.addStyleTag({ content: `article h2 { text-wrap: wrap; ${rule}; }` });
-      for (let width = 320; width <= 430; width++) {
-        await page.setViewportSize({ width, height: 800 });
-        const marked = await boxes();
-        const off = await page.addStyleTag({ content: ".moss-heading-anchor { display: none !important; }" });
-        const bare = await boxes();
-        await off.evaluate((style) => (style as Element).remove());
-        marked.forEach((height, i) => height === bare[i] || taller.push(`${rule}, ${width}px, heading ${i}: ${height} for ${bare[i]}`));
-      }
+      await frame.addStyleTag({ content: `article h2 { text-wrap: wrap; ${rule}; }` });
+      await frame.evaluate(() => document.fonts.ready.then(() => {}));
+      (await atWidths(frame, widths, markedAndBare)).forEach(({ marked, bare }, w) => {
+        expect(marked.length).toBeGreaterThan(0);
+        marked.forEach((height, i) => height === bare[i] || taller.push(`${rule}, ${widths[w]}px, heading ${i}: ${height} for ${bare[i]}`));
+      });
     }
     expect(taller).toEqual([]);
   });

@@ -2,8 +2,10 @@
 // engine, compiled to WebAssembly, renders the page the editor has open from the demo folder's
 // texts, the way the Obsidian plugin's preview does. Theme scripts do not run in the pane.
 //
-// window.__mossPreview.show({ texts, rootName, path }) renders `path`; a link clicked in the
+// window.__mossPreview.show({ texts, root, rootName, path }) renders `path`; a link clicked in the
 // pane opens its page here, and a link that leaves the folder says where it would go instead.
+// paneFor(sourceFile) hands out the pane only while it shows that file, as the app's preview
+// drops the editor's scroll for a page it is not showing.
 // Reader input in the rendered page is announced as `moss-preview-input` on this window.
 import init, { MossSite, siteBundle, siteTextPaths } from '../engine/moss_bindings.js';
 import { string } from './strings.js';
@@ -14,7 +16,7 @@ const locale = new URLSearchParams(location.search).get('lang') ?? 'en';
 document.documentElement.lang = locale;
 pane.title = string(locale, 'previewFrame');
 
-let folder = null; // { texts, rootName }
+let folder = null; // { texts, root, rootName }
 let shown = null; // the path in the pane
 let css = null;
 // The page's own scripts stay off by policy rather than by sandbox: WebKit fires no listener at all,
@@ -100,14 +102,17 @@ function onPaneClick(event) {
 }
 
 window.__mossPreview = {
-  show({ texts, rootName, path, toEnd }) {
-    folder = { texts, rootName };
+  show({ texts, root, rootName, path, toEnd }) {
+    folder = { texts, root, rootName };
     say(null);
     render(path, toEnd);
   },
   setTheme(theme) {
     document.documentElement.dataset.theme = theme;
     if (pane.contentDocument?.documentElement) pane.contentDocument.documentElement.dataset.theme = theme;
+  },
+  paneFor(sourceFile) {
+    return folder && shown && sourceFile === `${folder.root}/${shown}` ? pane.contentWindow : null;
   },
 };
 

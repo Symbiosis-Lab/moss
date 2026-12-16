@@ -44,7 +44,7 @@ import {
 } from '../../shared/publish-verify-strings';
 
 export type PublishTarget = 'moss' | 'onionpress' | 'github-pages' | 'other';
-export type PublishReceiptLive = 'unverifiable' | 'checking' | 'live' | 'unreachable_here' | 'offline' | 'incomplete';
+export type PublishReceiptLive = 'unverifiable' | 'checking' | 'live' | 'unreachable_here' | 'outdated' | 'offline' | 'incomplete';
 
 export interface PublishReceiptUploaded {
   files_uploaded: number;
@@ -208,6 +208,7 @@ const LIVE_MARK: Record<Exclude<ReceiptLiveState, 'unverifiable'>, 'pending' | '
   checking: 'pending',
   live: 'done',
   unreachable_here: 'attention',
+  outdated: 'attention',
   incomplete: 'attention',
   offline: 'unknown',
 };
@@ -730,10 +731,16 @@ export interface PublishScope {
   readonly onArticle: boolean;
   /** The post's source file, resolved at the navigation; null off a post. */
   readonly sourcePath: string | null;
+  /** Which opening of that page the scope was read from. */
+  readonly visit?: number;
   /** The post's chosen channels whose copy a publish would send; the rest stand up to date. */
   readonly copiesDue: readonly string[];
   /** Those of `copiesDue` whose send opens the network's editor, so the panel opens on the press. */
   readonly editors?: readonly string[];
+  /** The channels that are on and wait for the author, signed out or failed, none of them in `platforms`. */
+  readonly asking?: ReadonlyArray<{ channel: string; signedOut: boolean }>;
+  /** Some channel is on, even with nothing to send. */
+  readonly anyOn?: boolean;
   readonly resumeDraft?: import('@symbiosis-lab/moss-ui/ui/context/event-bus').SyndicationStateChangedEvent['resumeDraft'];
   /** The run goes on after a stop, with only these channels. */
   readonly left?: boolean;

@@ -159,7 +159,8 @@ async fn an_existing_footer_and_favicon_are_left_alone() {
     assert_eq!(read(tmp.path(), "footer.md"), "mine\n");
     assert_eq!(fs::read(tmp.path().join("assets/favicon.png")).unwrap(), b"mine");
     assert!(!tmp.path().join("assets/favicon.svg").exists());
-    assert_eq!((summary.footer, summary.favicon), (ChromePart::LeftUnchanged, ChromePart::LeftUnchanged));
+    assert_eq!((summary.footer, summary.favicon), (ChromePart::Differs, ChromePart::LeftUnchanged));
+    assert!(summary.line().unwrap().contains("footer left unchanged (this site's differs)"), "{:?}", summary.line());
 }
 
 #[tokio::test]

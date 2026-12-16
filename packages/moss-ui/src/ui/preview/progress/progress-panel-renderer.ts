@@ -7,6 +7,7 @@ import type { ProgressTask, ProgressPlacement, PanelViewModel } from "./progress
 import { StatusBlockView } from "./status-block";
 import type { Action } from "@symbiosis-lab/moss-ui";
 import { dispatchAppOp } from "../app-op-dispatch";
+import { host } from "../../host";
 import { t } from "../../i18n/index";
 import { createCopyButton } from "../../shared/ui/copy-button";
 import { morphHeight, prefersReducedMotion } from "../../shared/ui/morph";
@@ -89,7 +90,7 @@ export class ProgressPanelRenderer {
   /**
    * Pointer enter/leave on the panel glass itself (part of the hover union
    * that prevents flicker). The peeked panel opens under the very pointer that triggered it, so
-   * the seam band fires mouseleave the moment the peek blooms — these inputs
+   * the seam band fires pointerleave the moment the peek blooms — these inputs
    * let the panel count "on the glass" as still-inside and keep the peek open.
    */
   setHoverCallbacks(onEnter: () => void, onLeave: () => void): void {
@@ -612,6 +613,28 @@ export class ProgressPanelRenderer {
     } else {
       el.toggleAttribute("data-awaiting", false);
     }
+    this.reconcileStop(el, task);
+  }
+
+  /** A running task the person may stop carries one Stop button; it is kept
+   *  across progress ticks so a press is not lost to a redraw. */
+  private reconcileStop(el: HTMLElement, task: ProgressTask): void {
+    const existing = el.querySelector(".moss-progress-task-stop");
+    const cancel = host.cancelTask;
+    if (!task.cancellable || !cancel) {
+      existing?.remove();
+      return;
+    }
+    if (existing) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "moss-job-action moss-link--subtle moss-progress-task-stop";
+    button.textContent = t("progress.stop_import");
+    button.addEventListener("click", () => {
+      button.disabled = true;
+      void cancel(task.id.replace(/^job:/, ""));
+    });
+    el.appendChild(button);
   }
 
   destroy(): void {

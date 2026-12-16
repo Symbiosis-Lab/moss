@@ -44,9 +44,9 @@ pub(super) enum Claim {
 }
 
 impl CardQueue {
-    /// The queue of `folder`'s open session; one of its own for a build with none.
-    pub(crate) fn of(folder: &str) -> Arc<Self> {
-        crate::system::folder_session::registry().get(folder).map(|session| session.cards()).unwrap_or_default()
+    /// The queue of the build's session; one of its own for a build with none.
+    pub(crate) fn of(session: Option<&Arc<crate::system::folder_session::FolderSession>>) -> Arc<Self> {
+        session.map(|session| session.cards()).unwrap_or_default()
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

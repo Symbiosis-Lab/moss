@@ -28,6 +28,7 @@ fn published(count: usize) -> (tempfile::TempDir, ArticleMap) {
     keep_articles_for_tests(dir.path(), "g1", &map).unwrap();
     let config = crate::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
     crate::vault::deployment_state::save_domain_config(&dir.path().to_string_lossy(), &config).unwrap();
+    crate::vault::deployment_state::record_site_id(&dir.path().to_string_lossy(), "example").unwrap();
     (dir, map)
 }
 
@@ -111,6 +112,7 @@ fn a_generation_sealed_with_its_bodies_inline_still_yields_them() {
     std::fs::write(crate::build::manifest::publish_view::articles_path(&generations, "g1"), old).unwrap();
     let config = crate::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
     crate::vault::deployment_state::save_domain_config(&dir.path().to_string_lossy(), &config).unwrap();
+    crate::vault::deployment_state::record_site_id(&dir.path().to_string_lossy(), "example").unwrap();
     let page = published_article(dir.path(), "notes/a.md").unwrap().unwrap();
     assert_eq!((page.content.as_str(), page.html_content.as_deref()), ("Inline words.", Some("<p>Inline words.</p>")));
 }

@@ -3,7 +3,7 @@
 
 use super::{teardown_plugin_system, DividerState};
 use crate::infra::app_config::AppLanguage;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::Emitter;
 use tauri::Manager;
 
@@ -163,11 +163,12 @@ fn describe_vault_location(root: &crate::vault::paths::VaultRoot) -> VaultLocati
 async fn replace_folder_session(
     app: &tauri::AppHandle,
     folder_path: &str,
-) -> Result<std::sync::Arc<crate::system::FolderSession>, String> {
+    ticket: crate::system::folder_session::SessionId,
+) -> Result<std::sync::Arc<crate::system::FolderSession>, OpenError> {
     // Complete the folder being switched away from's pending seal rather
     // than abandon it: the debounced materialize phase
     // (moss_build::build::seal_phase) is keyed independently of the
-    // FolderSession registry below, so `register_session`'s own drain does
+    // FolderSession registry below, so opening the next session does
     // not stop it — it would still finish on its own, up to the seal's idle
     // window later — but the last edit before a switch should not sit
     // un-materialized for up to that long when finishing it now is cheap.
@@ -178,14 +179,18 @@ async fn replace_folder_session(
     // folder's debounce lane, which it declines while a seal is pending.
     moss_build::build::seal_phase::settle_all_pending().await;
 
-    // Drain any prior FolderSession, construct a new one, register it in the
-    // process-global registry. Takeover reuses this session when it gains
+    // Retire any prior FolderSession, construct a new one, make it current in
+    // the process-global registry; a later open requested meanwhile wins and
+    // this one is cancelled. Takeover reuses this session when it gains
     // ownership, so both entry paths share its startup state. After
     // this call, `session.cancel.cancel()` is the single source of truth —
     // firing the token propagates to video, image, and notebook cancellation
     // via the bridges those consumers install against it (see
     // folder_session.rs's own module doc).
-    let session = crate::system::folder_session::register_session(folder_path);
+    let session = crate::system::folder_session::registry()
+        .open_requested(ticket, Path::new(folder_path))
+        .await
+        .ok_or(OpenError::Cancelled)?;
     if let Some(owner) = crate::preview::takeover::local_guard(app, Path::new(folder_path)) {
         crate::preview::takeover::start_local_session(
             app, &owner, session.clone(), crate::preview::takeover::StartupStage::Prepare,
@@ -209,6 +214,14 @@ async fn replace_folder_session(
     }
 
     Ok(session)
+}
+
+/// Tears down the plugin system of the folder this open replaces; the new
+/// folder's own manager is built by its first build.
+fn teardown_previous_plugin_system(app: &tauri::AppHandle, previous: Option<&Path>) {
+    if let Some(previous) = previous {
+        teardown_plugin_system(app, &previous.to_string_lossy());
+    }
 }
 
 /// The action panel and the browser panel never span folders (the editor's
@@ -304,7 +317,8 @@ pub async fn build_with_preview_window(
     }
 }
 
-/// Why an open did not happen: the person cancelled the nested-site question,
+/// Why an open did not happen: the person cancelled the nested-site question
+/// or a later open took over,
 /// or something went wrong.
 enum OpenError {
     Cancelled,
@@ -350,6 +364,23 @@ fn retire_starting_preview(app: &tauri::AppHandle) {
     crate::system::window_controller::hide_main(app);
 }
 
+/// The vault that owns `folder_path` and the open's target inside it, or the
+/// folder itself when no vault above it claims it.
+fn up_resolve(folder_path: &str, target_file: Option<&str>) -> (String, Option<String>) {
+    match crate::system::nested_site_guard::owning_vault_redirect(folder_path) {
+        Some((root, rel)) => {
+            log::info!(
+                "\u{1F9ED} '{}' belongs to the vault at '{}'; re-rooting the open",
+                crate::types::runtime::redact_home_dir(folder_path),
+                crate::types::runtime::redact_home_dir(&root),
+            );
+            let target = crate::system::nested_site_guard::redirected_target(&rel, target_file);
+            (root, Some(target))
+        }
+        None => (folder_path.to_string(), target_file.map(str::to_string)),
+    }
+}
+
 /// Creates the preview window, shared by both the menu bar and deep-link entry
 /// points.
 ///
@@ -379,6 +410,10 @@ async fn open_with_preview_window(
     // Step 1: Validate folder path (fail fast on invalid input)
     validate_folder_path(folder_path)?;
 
+    // Claimed before the guard's dialog: of two opens in flight, the later
+    // request wins, whichever resumes first.
+    let ticket = crate::system::folder_session::registry().request();
+
     // Step 1a-pre: up-resolve. Picker,
     // recents, deep-link and bare-dir opens hand this funnel raw paths
     // without walking up; a folder INSIDE an existing vault re-roots to
@@ -387,20 +422,9 @@ async fn open_with_preview_window(
     // Must precede the guard: the guard then sees the vault root itself,
     // so a suspicious vault reached via a subdir still gets its
     // question.
-    let (folder_path, target_file): (String, Option<String>) =
-        match crate::system::nested_site_guard::owning_vault_redirect(folder_path) {
-            Some((root, rel)) => {
-                log::info!(
-                    "\u{1F9ED} '{}' belongs to the vault at '{}'; re-rooting the open",
-                    redact_home_dir(folder_path),
-                    redact_home_dir(&root),
-                );
-                let target =
-                    crate::system::nested_site_guard::redirected_target(&rel, target_file);
-                (root, Some(target))
-            }
-            None => (folder_path.to_string(), target_file.map(str::to_string)),
-        };
+    let (resolved_path, target_file) = up_resolve(folder_path, target_file);
+    let rerooted_from = (resolved_path != folder_path).then(|| PathBuf::from(folder_path));
+    let folder_path = resolved_path;
     let folder_path: &str = &folder_path;
     let target_file: Option<&str> = target_file.as_deref();
 
@@ -438,6 +462,12 @@ async fn open_with_preview_window(
     // already carries `folder_path`.
     let location = describe_vault_location(&root);
 
+    // No await from here to `set_project`: an open superseded while the guard
+    // was asking must not touch the project or the session.
+    if !crate::system::folder_session::registry().is_latest(ticket) {
+        return Err(OpenError::Cancelled);
+    }
+
     // Re-open cancellation: bump the shutdown generation on the re-open mount
     // path so a pending WorkspaceClose teardown no-ops on its gen re-check
     // (the re-mounted webviews share stable labels — a stale close() would
@@ -447,7 +477,7 @@ async fn open_with_preview_window(
     // MUST stay AFTER validate_folder_path: an invalid-path re-open early-returns
     // here without mounting anything or draining the prior session, so it must
     // NOT cancel a pending teardown (doing so would leak the prior folder's
-    // server/watcher/plugins). Still runs before register_session +
+    // server/watcher/plugins). Still runs before the session swap +
     // all webview mounting, so it remains the earliest re-open signal for any
     // path that actually mounts.
     crate::system::shutdown::SHUTDOWN_GEN
@@ -516,12 +546,12 @@ async fn open_with_preview_window(
     // NavigateInPlace reuses all of it untouched (the "reuse live
     // preview"). See MountPlan::replaces_folder_session.
     let session = if plan.replaces_folder_session() {
-        Some(replace_folder_session(app, folder_path).await?)
+        Some(replace_folder_session(app, folder_path, ticket).await?)
     } else {
         None
     };
     if let Some(target) = target_file {
-        let active = session.clone().or_else(|| crate::system::folder_session::registry().get(folder_path));
+        let active = session.clone().or_else(|| crate::infra::folder_state::session_for(Path::new(folder_path)));
         if let Some(active) = active {
             if let Err(e) = focus_open_target(&active, std::path::Path::new(folder_path), target) {
                 log::warn!("Could not focus preview target: {e}");
@@ -560,7 +590,7 @@ async fn open_with_preview_window(
             // Same-folder re-entry leaves a live (possibly open) panel untouched.
             if !same_folder {
                 retire_folder_panels(app).await;
-                teardown_plugin_system(app, folder_path);
+                teardown_previous_plugin_system(app, previous_project_path.as_deref());
             }
             // Main + live preview (different folder or no target): give the
             // page its new folder in place. Server handles stay in ServerState — the
@@ -585,7 +615,7 @@ async fn open_with_preview_window(
             if state == crate::system::MainWindowState::Document {
                 retire_folder_panels(app).await;
             }
-            teardown_plugin_system(app, folder_path);
+            teardown_previous_plugin_system(app, previous_project_path.as_deref());
             let window = crate::system::window_controller::ensure_main_shell(app)?;
             let _ = window.set_title(&title);
             let preview_webview = match app.get_webview("preview") {
@@ -611,12 +641,12 @@ async fn open_with_preview_window(
         {
             log::warn!("Failed to record recent folder: {e}");
         }
-        if let Some(asked_for) = &asked_for {
-            let toast = crate::system::nested_site_guard::opened_inside_toast(
-                crate::infra::app_config::app_language(),
-                asked_for,
-                Path::new(folder_path),
-            );
+        if let Some(toast) = crate::system::nested_site_guard::open_notice(
+            crate::infra::app_config::app_language(),
+            asked_for.as_deref(),
+            rerooted_from.as_deref(),
+            Path::new(folder_path),
+        ) {
             crate::system::feedback_router::present_workspace_toast(app, crate::events::MossEvent::ShowToast(toast));
         }
         // A successful mount admits serving verification; preparation ran

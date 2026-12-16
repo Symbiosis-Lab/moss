@@ -103,17 +103,11 @@ fn placing_a_block_by_number_is_fine_when_the_selector_names_what_it_is() {
 /// an entry that no longer hits. The page title hides above an opening band; on
 /// a page with margin notes a heading clears a right wrap picture before it,
 /// which no selector on the heading alone can say; the footer pairs its line
-/// with its buttons, and its edition with its colophon (it should become a
-/// footer `:::grid`).
+/// with its buttons.
 const CORE_EXCEPTIONS: &[&str] = &[
     ":is(article.container, :where(article.container > section.moss-section)) > .moss-article-title:has(+ [data-width=\"screen\"][data-header=\"over\"])",
     ":is(article.container:has(.moss-sidenote), :where(article.container:has(.moss-sidenote) > section.moss-section)) > .moss-align-right ~ :is(h2, h3, hr)",
-    "footer.container > .moss-edition + .moss-colophon",
-    "footer.container > .moss-edition:has(+ .moss-colophon)",
     "footer.container > p:has(+ .moss-buttons)",
-    "footer.container:has(> .moss-edition + .moss-colophon):not(:has(> section, > .footer-bottom, > .moss-subscribe))",
-    "footer.container:has(> .moss-edition + .moss-colophon):not(:has(> section, > .footer-bottom, > .moss-subscribe)) > :not(.moss-edition, .moss-colophon)",
-    "footer.container:has(> .moss-edition + .moss-colophon):not(:has(> section, > .footer-bottom, > .moss-subscribe))::before",
     "footer.container:has(> p + .moss-buttons)",
     "footer.container:has(> p + .moss-buttons) > :not(p:has(+ .moss-buttons), p + .moss-buttons, .moss-subscribe, :has(+ .moss-subscribe))",
     "footer.container:has(> p + .moss-buttons)::before",

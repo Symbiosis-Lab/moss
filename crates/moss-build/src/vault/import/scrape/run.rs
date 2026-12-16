@@ -53,9 +53,12 @@ static SCRAPE_SEMAPHORE: LazyLock<Semaphore> =
     LazyLock::new(|| Semaphore::new(SCRAPE_CONCURRENCY_LIMIT));
 
 /// Progress update emitted while scraping.
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct ScrapeProgress {
     pub pages_scraped: usize,
+    /// Pages the site's own sitemap declared, when it gave one.
+    #[serde(default)]
+    pub pages_total: Option<usize>,
     /// Pages the import did not finish, which a re-run may bring in.
     pub pages_failed: usize,
     /// Pages the source site itself serves broken.
@@ -73,8 +76,8 @@ pub struct PageGap {
     pub kinds: Vec<String>,
 }
 
-/// Widgets with no static form across a list of pages: one per listed kind.
-pub fn dropped_widgets(gaps: &[PageGap]) -> usize {
+/// Widgets across a list of pages: one per listed kind.
+pub fn widget_kinds(gaps: &[PageGap]) -> usize {
     gaps.iter().map(|g| g.kinds.len()).sum()
 }
 
@@ -101,10 +104,14 @@ pub struct ScrapeResult {
     /// Every page that did not import, with why and who linked to it.
     #[serde(default)]
     pub failures: Vec<PageFailure>,
-    /// Pages an earlier import left as placeholders that were edited since:
-    /// kept, by their path in the folder.
+    /// Placeholder pages an earlier import left that this one kept, by their path
+    /// in the folder: those edited since, and those whose page did not load.
     #[serde(default)]
-    pub edited_stubs: Vec<String>,
+    pub kept_stubs: Vec<String>,
+    /// Pages this import wrote that the person changed before it finished,
+    /// kept as they left them, by their path in the folder.
+    #[serde(default)]
+    pub kept_edited: Vec<String>,
     /// Fetched responses whose Content-Type (declared, or sniffed when
     /// missing/generic) was not HTML/XHTML — a PDF, an image, a calendar
     /// file, an RSS feed, and the like. Never written as a `.md` page.
@@ -157,9 +164,10 @@ pub struct ScrapeResult {
     pub linked_files_downloaded: usize,
     /// Linked files over the size cap: not downloaded, link left as written.
     pub oversized_files: usize,
-    /// Iframes and forms replaced by a link (a hosted page, or the page's
-    /// contact address) because a static site cannot run them.
-    pub widgets_carried: usize,
+    /// Pages with widgets kept in a static form (a hosted page's frame or
+    /// link, the page's contact address) because a static site cannot run
+    /// them, each listed by what was carried as what.
+    pub widget_carries: Vec<PageGap>,
     /// Pages that lost widgets with no static form, in crawl order. A widget
     /// with no static form is removed or left as markup, and listed here by
     /// kind instead of being marked in the page.
@@ -172,6 +180,10 @@ pub struct ScrapeResult {
     /// discovered in-scope URL had been visited — distinct from a crawl that
     /// finished because its queue simply ran out.
     pub capped: bool,
+    /// True when the import was stopped before every discovered URL had been
+    /// fetched. The pages fetched until then are written.
+    #[serde(default)]
+    pub stopped: bool,
     /// Discovered, in-scope URLs still unvisited when the cap stopped the
     /// crawl (deduplicated). Zero whenever `capped` is false.
     pub remaining_urls: usize,
@@ -295,8 +307,6 @@ pub(crate) fn compose_note(
     };
     if article.members_only {
         page.frontmatter.members = Some(moss_core::frontmatter::members::Members::Subscribers);
-        page.body.clear();
-        return Some(page.render(PageStyle::Html));
     }
     page.localize(remote_to_local);
     let mut markdown = page.body;
@@ -306,7 +316,9 @@ pub(crate) fn compose_note(
     }
 
     if markdown.trim().is_empty() {
-        return None;
+        // A locked post with nothing public still has its page.
+        page.body = String::new();
+        return article.members_only.then(|| page.render(PageStyle::Html));
     }
 
     if let Some(title) = article.metadata.title.clone() {
@@ -393,10 +405,14 @@ pub(crate) async fn scrape_into(
     // detection, the asset map, the outcome tally) instead of a dozen loose
     // mutables threaded through the loop by hand — see `crawl_state` for
     // the rules each sub-record owns and why.
-    let mut state = CrawlState::new(&config.start_url, &sitemap);
+    let assets = super::crawl_state::AssetMap::beside(out_dir, Some(&config.start_url))?;
+    let mut state = CrawlState::new(&config.start_url, &sitemap, assets);
     let mut pending = Vec::new();
+    let mut first_writes = super::writer::FirstWrites::default();
     let mut restricted_pages = 0;
     let mut left_site = HashMap::new();
+    // Addresses that serve a page already written, by that page's address.
+    let mut duplicates = HashMap::new();
     // The author's own markdown for recent posts, from the feed the first page declares.
     let mut own_markdown: Option<super::own_markdown::OwnMarkdown> = None;
     // Normalised URLs of the written pages that declare themselves listings.
@@ -408,9 +424,16 @@ pub(crate) async fn scrape_into(
     // that declares none, so a page carrying it took no cover of its own.
     let mut site_image: Option<String> = None;
 
-    while let Some(url) = state.frontier.pop() {
+    let mut stopped = false;
+    // A declared sitemap gives the crawl a known size to show progress against.
+    let pages_total = (!sitemap.urls.is_empty()).then_some(sitemap.urls.len());
+    'crawl: while let Some(url) = state.frontier.pop() {
         if state.frontier.is_visited(&url) {
             continue;
+        }
+        if config.cancel.is_cancelled() {
+            stopped = true;
+            break;
         }
 
         let is_declared = state.cap.is_declared(&url);
@@ -426,6 +449,7 @@ pub(crate) async fn scrape_into(
 
         on_progress(ScrapeProgress {
             pages_scraped: state.tally.scraped(),
+            pages_total,
             pages_failed: state.tally.failed(),
             pages_broken: state.tally.broken(),
             current_url: Some(url.clone()),
@@ -440,7 +464,13 @@ pub(crate) async fn scrape_into(
         // below. A fourth outcome cannot forget to do that.
         let outcome: PageOutcome = 'page: {
         let fetch_host = host_of(&url);
-        state.pacer.wait(&fetch_host).await;
+        tokio::select! {
+            _ = state.pacer.wait(&fetch_host) => {}
+            _ = config.cancel.cancelled() => {
+                stopped = true;
+                break 'crawl;
+            }
+        }
         // A link found on the site that leads off it is reported, not fetched.
         let link_of_site = config.recursive && norm_url(&url) != norm_url(&config.start_url);
         let page_result = fetch_page(&url, &config.client, link_of_site.then_some(&scope)).await;
@@ -542,6 +572,7 @@ pub(crate) async fn scrape_into(
         // unvisited target still sitting in the queue.
         if let Some(canon) = &canonical {
             if state.dedupe.is_duplicate_identity(&url, canon) {
+                duplicates.insert(url.clone(), canon.clone());
                 break 'page PageOutcome::Duplicate;
             }
         }
@@ -590,9 +621,19 @@ pub(crate) async fn scrape_into(
 
         let linked_files = linked_file_urls(&article.markdown, &url, &scope);
         // A picture is often linked as well as shown, so count each address once.
-        let pending: std::collections::HashSet<&String> =
+        let downloads: std::collections::HashSet<&String> =
             article.media_urls.iter().chain(&linked_files).filter(|u| !state.assets.is_settled(u)).collect();
-        let mut progress = FileProgress::new(pending.len());
+        let mut progress = FileProgress::new(downloads.len());
+
+        // The page goes in the folder now, its pictures at their live
+        // addresses, and is written again once they are local.
+        if config.recursive && !downloads.is_empty() {
+            let title = article.metadata.title.clone();
+            if let Some(note) = compose_note(&mut article, &HashMap::new(), None, &url, Some(&scope)) {
+                first_writes.write(out_dir, &scope, &PendingPage::new(&url, &note)?, &pending, held)?;
+            }
+            article.metadata.title = title;
+        }
 
         let images = pictures_in_order(&article.markdown, &article.media_urls);
         let media = MediaWriter {
@@ -657,6 +698,10 @@ pub(crate) async fn scrape_into(
                     }
                 }
                 pending.push(PendingPage::new(&url, &note)?);
+                if config.recursive {
+                    let (page, others) = pending.split_last().expect("a page was just pushed");
+                    first_writes.write(out_dir, &scope, page, others, held)?;
+                }
                 state.tally.record_scraped();
                 let page = url::Url::parse(&url).map_or_else(|_| url.clone(), |u| u.path().to_string());
                 state.tally.record_widgets(&page, &widgets);
@@ -702,16 +747,15 @@ pub(crate) async fn scrape_into(
         }
     }
 
-    // An earlier import's untouched placeholder gives way to the page its
-    // address now serves, or to nothing if it fails again.
     let failures = state.tally.failures();
-    let reached: std::collections::HashSet<String> = pending.iter().filter_map(PendingPage::identity)
-        .chain(failures.iter().filter_map(|f| origin_key(&f.url))).collect();
-    held.clear_earlier_stubs(out_dir, &reached);
-    let redirects = link_rewrites(left_site.clone(), &failures, &scope);
-    let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held)?;
-    let written = paths.write(out_dir, &pending, &redirects, config.recursive)?;
+    let redirects = link_rewrites(left_site.clone(), &duplicates, &scope);
+    let (own, kept_edited) = first_writes.settle(out_dir, held);
+    let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held, &own)?;
+    first_writes.place(out_dir, &paths, &own);
+    let (written, _) = paths.write(out_dir, &pending, &redirects, config.recursive)?;
+    crate::vault::import::items::add_changed_address_redirects(out_dir, url::Url::parse(&config.start_url).ok().as_ref(), &paths, &pending)?;
     let kept_pages = held.note(&pending, &paths);
+    let kept_stubs = held.kept_stubs(&pending);
     // Only the pages this run wrote: a page the folder already had keeps its chrome.
     let fresh: std::collections::HashSet<&String> = written.iter().collect();
     let written_urls: HashMap<String, String> = pending.iter()
@@ -722,7 +766,7 @@ pub(crate) async fn scrape_into(
 
     // The site's chrome is written first: the home note's title becomes the
     // site name, which is the name the pass below strips from every title.
-    let chrome = match &home_page {
+    let mut chrome = match &home_page {
         Some(home) => {
             let capture = Capture {
                 out_dir,
@@ -742,10 +786,12 @@ pub(crate) async fn scrape_into(
     // The address table already names each listing's final path.
     let listings: std::collections::HashSet<String> =
         listing_urls.iter().filter_map(|u| written_urls.get(u)).cloned().collect();
-    super::finalize::finalize_written_pages(out_dir, &written, &listings)?;
+    super::finalize::finalize_written_pages(out_dir, &written, &listings, paths.home())?;
+    super::design::lift_repeated_tail(out_dir, &written, &mut chrome)?;
 
     on_progress(ScrapeProgress {
         pages_scraped: written.len() + kept_pages,
+        pages_total,
         pages_failed: state.tally.failed(),
         pages_broken: state.tally.broken(),
         current_url: None,
@@ -772,7 +818,8 @@ pub(crate) async fn scrape_into(
         failed_pages: state.tally.failed(),
         broken_pages: state.tally.broken(),
         failures,
-        edited_stubs: held.edited_stubs(),
+        kept_stubs,
+        kept_edited,
         skipped_pages: state.tally.skipped(),
         duplicate_pages: state.tally.duplicate(),
         unreachable_variants: state.tally.unreachable_variants(),
@@ -780,10 +827,11 @@ pub(crate) async fn scrape_into(
         left_by_redirect: left_site.len(),
         linked_files_downloaded: state.tally.linked_files_downloaded(),
         oversized_files: state.tally.oversized_files(),
-        widgets_carried: state.tally.widgets_carried(),
+        widget_carries: state.tally.widget_carries(),
         widget_gaps: state.tally.widget_gaps(),
         sized_headings: state.tally.sized_headings(),
         capped: state.cap.capped(),
+        stopped,
         remaining_urls,
         sitemap_urls: sitemap.urls.len(),
         sitemap_truncated: sitemap.truncated,
@@ -795,21 +843,11 @@ pub(crate) async fn scrape_into(
 }
 
 /// Links the writer rewrites besides the pages it wrote: those that left the
-/// site, and those to a page the source never served, which keep pointing
-/// where the source pointed as a path on this site, so the build names them.
-fn link_rewrites(mut left_site: HashMap<String, String>, failures: &[PageFailure], scope: &UrlScope) -> HashMap<String, String> {
-    let broken = failures.iter().filter(|f| f.kind == FailureKind::SourceBroken);
-    left_site.extend(broken.filter_map(|f| Some((norm_url(&f.url)?, path_on_site(scope, &f.url)?))));
+/// site, and those to an address serving a page already written, which point
+/// at that page.
+fn link_rewrites(mut left_site: HashMap<String, String>, duplicates: &HashMap<String, String>, scope: &UrlScope) -> HashMap<String, String> {
+    left_site.extend(duplicates.iter().filter_map(|(url, page)| Some((norm_url(url)?, scope.path_on_site(page)?))));
     left_site
-}
-
-/// `url` as a path on the imported site: the scope's own prefix is the folder's root.
-fn path_on_site(scope: &UrlScope, url: &str) -> Option<String> {
-    let url = url::Url::parse(url).ok()?;
-    let prefix = scope.path_prefix().trim_end_matches('/');
-    let path = url.path().strip_prefix(prefix).filter(|rest| rest.is_empty() || rest.starts_with('/')).unwrap_or(url.path());
-    let path = if path.is_empty() { "/" } else { path };
-    Some(format!("{path}{}", url.query().map(|q| format!("?{q}")).unwrap_or_default()))
 }
 
 /// The page's pictures in document order with their alt text, then the

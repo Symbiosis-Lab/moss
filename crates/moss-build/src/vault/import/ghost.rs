@@ -10,6 +10,7 @@ use super::scrape::{crawl_state::{AssetMap, HostPacer}, fetch::{Client, FileProg
 pub(crate) mod bundle;
 mod handoff;
 mod metadata;
+mod paid;
 
 pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: ImportOptions, client: &Client, held: &mut ImportedPages, progress: Progress<'_>) -> Result<ImportResult, String> {
     let root = std::fs::canonicalize(folder).map_err(|e| e.to_string())?;
@@ -30,22 +31,25 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     let users = rows("users");
     let post_tags = rows("posts_tags");
     let post_authors = rows("posts_authors");
+    let post_tiers = rows("posts_products");
+    let tiers = rows("products");
+    let mut gates = paid::Gates::read(&mut bundle)?;
     let users: Vec<_> = users.into_iter().filter(|user| post_authors.iter().any(|link| link["author_id"] == user["id"])).collect();
     let mut pages = Vec::new();
     let mut ids = HashMap::new();
-    let mut assets = AssetMap::default();
+    let mut assets = AssetMap::beside(folder, site.as_ref().map(url::Url::as_str))?;
     let mut pacer = HostPacer::default();
     let mut restricted = 0;
-    let mut paid = 0;
-    for post in posts {
+    let mut cover_only = 0;
+    for post in &posts {
         let slug = text(&post, "slug").unwrap_or_else(|| text(&post, "id").unwrap_or("post"));
         let source = base.join(&format!("{slug}/")).map_err(|e| e.to_string())?;
         if source.origin() != base.origin() { return Err("Post slug leaves the site's origin".into()); }
-        let access = match text(&post, "visibility").unwrap_or("public") {
-            "public" => None, "members" => Some(Members::Subscribers), _ => Some(Members::Paid),
-        };
-        if access.is_some() { restricted += 1; }
-        if access == Some(Members::Paid) { paid += 1; }
+        let visibility = text(&post, "visibility").unwrap_or("public");
+        let access = (visibility == "members").then_some(Members::Subscribers);
+        // Any other restricted visibility is gated by the paying members' list.
+        let list = (!matches!(visibility, "public" | "members")).then(|| gates.gate(slug, &post, &post_tiers, &tiers, &mut report));
+        if visibility != "public" { restricted += 1; }
         let html = text(&post, "html").unwrap_or("");
         if html.is_empty() { report.push(format!("{slug}: the export has no HTML body; saved an empty page.")); }
         let mut page = ImportedPage {
@@ -65,15 +69,19 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             body: convert(html, &base)?,
         };
         localize(&mut page, &mut bundle, folder, &base, client, site.is_some(), &mut assets, &mut pacer, &mut report).await?;
+        cover_only += usize::from(page.cover_only());
         // Ghost's feed gives each entry its post id as the guid.
         if let (Some(uid), Some(id)) = (text(&post, "uuid"), text(&post, "id")) {
             ids.insert(source.to_string(), (uid.to_string(), id.to_string()));
         }
         let current_url = site.as_ref().map(|_| source.to_string());
-        progress(ScrapeProgress { pages_scraped: pages.len(), pages_failed: 0, pages_broken: 0, current_url, complete: false });
-        pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html))?);
+        progress(ScrapeProgress { pages_scraped: pages.len(), pages_failed: 0, pages_broken: 0, current_url, complete: false, ..Default::default() });
+        let record: Vec<(&str, &str)> = list.iter().map(|name| ("access", name.as_str())).collect();
+        held.recognise(source.as_str(), text(&post, "uuid"), None);
+        pages.push(PendingPage::new(source.as_str(), &page.render_with(&record, PageStyle::Html))?);
     }
-    for tag in tags.iter().filter(|v| text(v, "visibility") != Some("internal")) {
+    let in_use = |tag: &Value| post_tags.iter().any(|link| link["tag_id"] == tag["id"] && posts.iter().any(|post| post["id"] == link["post_id"]));
+    for tag in tags.iter().filter(|v| text(v, "visibility") != Some("internal") && in_use(v)) {
         let (Some(slug), Some(name)) = (text(tag, "slug"), text(tag, "name")) else { continue };
         let source = base.join(&format!("tag/{slug}/")).map_err(|e| e.to_string())?;
         let description = text(tag, "description");
@@ -87,6 +95,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             },
             body: description.unwrap_or("").into(),
         };
+        held.recognise(source.as_str(), None, Some(name));
         pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html))?);
     }
     let home = ImportedPage {
@@ -98,13 +107,22 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         },
         body: String::new(),
     };
-    pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
+    // With no address, nothing tells an earlier import's home page from the person's own.
+    if site.is_none() && folder.join("index.md").exists() {
+        report.push("The folder's home page stays as it is; the export's title and description were not added.".into());
+    } else {
+        pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
+    }
     let subscribers = handoff::retain(&mut bundle, folder, options.private_members_dir.as_deref())?;
     let rows = metadata::rows(&mut bundle, &users, &mut report)?;
     if restricted > 0 {
-        report.push(format!("{restricted} restricted posts retain their full source; builds publish only their public previews."));
+        report.push(match restricted {
+            1 => "1 restricted post retains its full source; builds publish only its public preview.".into(),
+            n => format!("{n} restricted posts retain their full source; builds publish only their public previews."),
+        });
     }
-    if paid > 0 { report.push(format!("{paid} paid posts remain restricted; paid access is not available yet.")); }
+    gates.write(&root, &mut report)?;
+    report.extend(super::page::cover_only_line("Feature images", cover_only));
     report.push(match subscribers {
         Some(_) => "Reader files are waiting in private app data for Import a list after publishing; consume or discard them there.".into(),
         None => "No reader list was included.".into(),

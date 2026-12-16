@@ -79,7 +79,7 @@ fn try_build(root: &Path, trigger: BuildTrigger) -> Result<serde_json::Value, St
         plugins: moss_build::build::PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger,
         reason: None,
         exits_after_build: true,

@@ -43,7 +43,6 @@ impl crate::build::ports::deploy::DeployPorts for HeadlessDeployPorts {
         _identity: &crate::identity::Identity,
         _environment: crate::config::environment::HostingEnvironment,
         _site_id: &str,
-        _folder_path: &str,
         _generation_id: &str,
         _summary: &crate::deploy::change_record::PageChangeSummary,
     ) {
@@ -179,6 +178,7 @@ pub(crate) async fn build_and_describe(
 ) -> Result<(Option<SealedManifest>, Option<crate::build::manifest::change_set::ChangeSet>), String> {
     let _phase = crate::build::phase::PhaseTrace::start("build");
     let captured = capture_accepting(&mut host, accept_removals);
+    let session = host.services.session.clone();
     let message = crate::build::run_pipeline(crate::build::PipelineConfig {
         root: root.clone(),
         progress: crate::build::stdout_sink(),
@@ -205,7 +205,7 @@ pub(crate) async fn build_and_describe(
     // and a guarantee rather than a coincidence.
     let unwritten = crate::system::build_records::records().last_build_failed(root.as_str());
     crate::build::cli_output::finish_cli_build(&message, root.as_str(), false, unwritten);
-    crate::build::cli_output::wait_for_background_tasks(root.as_str()).await;
+    crate::build::cli_output::wait_for_background_tasks(session.as_ref()).await;
     let taken = captured.sealed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     let change_set = captured.change_set.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     if let Some(set) = &change_set { super::profile::pages(set); }
@@ -219,11 +219,13 @@ pub(crate) async fn build_and_describe(
 /// The migration checker uses this to compare output before and after an edit.
 /// History saves and restores read the disk directly and do not call this.
 /// Plugin processing is blocking so the comparison includes plugin content.
-/// This does not register a folder session or replace a running preview.
+/// It builds under a session of its own, so it neither opens the folder nor
+/// replaces a running preview.
 pub async fn build_sealed_now(
     root: &crate::vault::paths::VaultRoot,
 ) -> Result<SealedManifest, String> {
-    let host = crate::cli::host::cli_host_ports(root.as_str());
+    let session = crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(root.as_str()));
+    let host = crate::cli::host::cli_host_ports(&session);
     require_sealed(build_and_seal(root, host, crate::build::PluginMode::Blocking, false).await?)
 }
 
@@ -280,12 +282,6 @@ mod tests {
     /// exactly this reason.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_one_shot_build_hands_its_manifest_to_the_host_announcer() {
-        // Test constraint: `register_session` drains every session in the
-        // process-global registry, so another test registering one while this
-        // build runs shuts this build's session down, its promotion is
-        // withheld or superseded, and the slot stays empty. Tests that
-        // register sessions serialize on this lock.
-        let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         // `../../` deliberately: the workspace `/target`, which is gitignored.
         // `crates/moss-build/target/` is not, and in a shared checkout that is
         // one peer session's `git add -A` away from being committed — the
@@ -301,8 +297,8 @@ mod tests {
             .expect("write index.md");
         let folder = tmp.path().to_string_lossy().to_string();
 
-        let _session = crate::system::folder_session::register_session(&folder);
-        let mut host = crate::cli::host::cli_host_ports(&folder);
+        let session = crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder));
+        let mut host = crate::cli::host::cli_host_ports(&session);
         let slot = capture_seal(&mut host);
 
         crate::build::run_pipeline(crate::build::PipelineConfig {
@@ -346,7 +342,7 @@ mod tests {
 
     async fn deploy_build_with(root: &Path, plugins: crate::build::PluginMode) -> SealedManifest {
         let root = crate::vault::paths::VaultRoot::resolve(root);
-        require_sealed(build_and_seal(&root, crate::cli::host::cli_host_ports(root.as_str()),
+        require_sealed(build_and_seal(&root, crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(root.as_str()))),
             plugins, false).await.unwrap()).unwrap()
     }
 
@@ -500,7 +496,6 @@ mod tests {
         let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let dir = two_page_site("---\ntitle: About\n---\n\nAbout us.\n");
         let folder = dir.path().to_string_lossy().to_string();
-        let _session = crate::system::folder_session::register_session(&folder);
         // The first build writes files the second reads, so the second renders.
         deploy_build(dir.path()).await;
         let first = deploy_build(dir.path()).await;
@@ -523,7 +518,6 @@ mod tests {
         let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let dir = two_page_site("---\ntitle: About\n---\n\n![Team](team.png)\n");
         let folder = dir.path().to_string_lossy().to_string();
-        let _session = crate::system::folder_session::register_session(&folder);
         deploy_build(dir.path()).await;
         deploy_build(dir.path()).await;
         let found = crate::system::build_records::records().publish_preflight(&folder).expect("the build installs its evidence");
@@ -554,10 +548,10 @@ mod tests {
         }
         let dir = two_page_site("---\ntitle: About\n---\n\n```mermaid\nflowchart TD\n  A --> B\n```\n");
         let folder = dir.path().to_string_lossy().to_string();
-        let _session = crate::system::folder_session::register_session(&folder);
+        let session = crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder));
         let refused = build_for_publish(
             dir.path(),
-            crate::cli::host::cli_host_ports(&folder),
+            crate::cli::host::cli_host_ports(&session),
             crate::build::PluginMode::Skip,
             &crate::deploy::push::PublishOverrides::default(),
             &crate::deploy::progress::silent(),
@@ -574,7 +568,6 @@ mod tests {
     async fn a_kept_generation_missing_a_file_is_built_again() {
         let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let dir = two_page_site("---\ntitle: About\n---\n\nAbout us.\n");
-        let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
         deploy_build(dir.path()).await;
         let first = deploy_build(dir.path()).await;
         let page = crate::moss_paths::MossPaths::new(dir.path()).generation_dir(first.generation_id()).join("about/index.html");
@@ -597,7 +590,7 @@ mod tests {
     #[test]
     fn a_kept_seal_is_refused_in_another_folder() {
         let (sealed_in, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let evidence = crate::build::inputs::SealEvidence { root: Some(sealed_in.path().to_path_buf()), ..Default::default() };
+        let evidence = crate::build::inputs::SealEvidence { root: Some(sealed_in.path().to_path_buf()), unlinked_folders: Some(Vec::new()), ..Default::default() };
         let inputs = crate::build::inputs::BuildInputs { evidence: Some(evidence), ..Default::default() };
         let kept = SealedManifest::kept(crate::types::content::SiteHashes { build_inputs: Some(inputs), ..Default::default() }).unwrap();
         assert!(crate::deploy::refuse_foreign_inputs(&kept, sealed_in.path()).is_ok());
@@ -638,7 +631,6 @@ mod tests {
     async fn a_deploy_whose_process_hook_wrote_nothing_still_carries() {
         let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let dir = comment_site();
-        let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
         settle(dir.path()).await;
         let sealed = deploy_build_with(dir.path(), crate::build::PluginMode::Blocking).await;
         let counts = build_counts(dir.path());
@@ -655,7 +647,6 @@ mod tests {
     async fn a_deploy_ships_the_comments_its_process_hook_wrote() {
         let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let dir = comment_site();
-        let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
         settle(dir.path()).await;
         std::env::set_var(COMMENT_TEXT, "Second reader comment");
         let sealed = deploy_build_with(dir.path(), crate::build::PluginMode::Blocking).await;

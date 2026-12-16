@@ -151,7 +151,7 @@ fn extract_walks_snapshot_in_reading_order_with_interleaved_media() {
     // Image at 150/400 of the column interleaves after paragraph 1; the
     // transform query is stripped for the original.
     let expected = "First paragraph about the song.\n\n\
-                    ![cover art](https://i-p.rmcdn.net/acc/2000002/pic.jpg)\n\n\
+                    ![cover art|](https://i-p.rmcdn.net/acc/2000002/pic.jpg)\n\n\
                     Second paragraph with more text.\n\n\
                     ![[https://drive.google.com/uc?export=download&id=FILE1]]\n\n\
                     ![[https://www.youtube.com/watch?v=abc123DEF-_]]";

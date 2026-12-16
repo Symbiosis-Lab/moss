@@ -42,10 +42,12 @@ mod empty_section_note;
 mod generated;
 mod nav_note;
 mod repeat_note;
+mod shown;
 pub(crate) mod stream;
 pub(crate) use generated::generated_folder_listing;
 pub(crate) use nav_note::note_home_map_of_nav_root;
 pub(crate) use stream::is_stream_host;
+pub(crate) use shown::{marker_body, own_listing_from, own_listing_marker, pages_shown, PagesShown};
 pub(crate) use repeat_note::{note_repeated_child_listing, ListingCounts, ListingHost};
 use maps::place_map_with_placement;
 
@@ -267,6 +269,11 @@ fn resolve_folder_embed(
     (verdict, folder_id)
 }
 
+/// The `url_path` of the home page of the folder served at `slug`.
+fn folder_home(slug: &str) -> String {
+    if slug.is_empty() { "index.html".to_string() } else { format!("{slug}/index.html") }
+}
+
 /// The folders (source paths) the unexpanded folder embeds of a page at `from`
 /// name, whether the embed lists the folder or frames it.
 fn embedded_folders(html: &str, from: &str, folders: &crate::build::folder_index::BuildFolderIndex) -> Vec<String> {
@@ -332,6 +339,10 @@ pub(crate) fn generate_children(
             }
             props.marquee = rows.marquee;
             props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
+            // A folder with nothing to list loses its heading with its listing.
+            if let Some(id) = rows.sections.and_then(|s| s.get(&doc.url_path)).filter(|_| props.subfolder) {
+                props.url = Some(format!("#{id}"));
+            }
             props
         })
         .collect();
@@ -407,6 +418,8 @@ pub(crate) struct ListingRowOptions<'a> {
     /// The id prefixes already taken on that page, shared by every listing on
     /// it so a page drawn whole twice keeps its ids apart.
     pub id_scopes: Option<&'a std::cell::RefCell<moss_core::render::cards::stream::IdScopes>>,
+    /// A listed folder whose own listing is on the same page leads there.
+    pub sections: Option<&'a std::collections::HashMap<String, String>>,
 }
 
 /// Where a page's own listing goes when the body asks for it with `![[./]]`.
@@ -435,7 +448,7 @@ fn is_own_listing_spot(
     all_docs: &[ParsedDocument],
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
 ) -> bool {
-    let bare = ParsedMarker { path: parsed.path, from: parsed.from, ..Default::default() } == *parsed;
+    let bare = ParsedMarker { path: parsed.path, from: parsed.from, lazy_cards: parsed.lazy_cards, ..Default::default() } == *parsed;
     bare && target_doc.is_some_and(|target| {
         all_docs.iter().find(|d| d.source_path.as_deref() == Some(from)).is_some_and(|host| {
             host.url_path == target.url_path
@@ -557,7 +570,8 @@ fn expand_document(
     // Every marker here came from an authored `![[folder/|…]]`, never from
     // `synthesize_children_marker`. One SVG identity sequence per page.
     let run = EmbedRun { terms, date_style, ..Default::default() };
-    let shown = ListingHost::of(&documents[i], counts);
+    let folders = crate::build::folder_index::BuildFolderIndex { docs: documents, html_files: &project.html_files, dir_overrides };
+    let shown = ListingHost::of(&documents[i], counts).with_sections(plan.as_ref(), &from, &folders);
     // The markers still carry the authored options, so the page's script
     // gate is read from them before they are replaced by the listing.
     documents[i].features.marquee |= has_marquee_marker(&documents[i]);
@@ -910,12 +924,7 @@ pub(crate) fn select_children_by_slug<'a>(
 
 enum Listed<'a> {
     Iframe(String),
-    Pages {
-        folder_slug: String,
-        target_doc: Option<&'a ParsedDocument>,
-        is_flatten: bool,
-        pages: Vec<&'a ParsedDocument>,
-    },
+    Pages(shown::Chosen<'a>),
 }
 
 /// An embed's target resolved: an app to frame, or the pages it selects
@@ -947,9 +956,7 @@ fn list_pages<'a>(
     // Compute the slugified form for URL-space lookups (target_doc match,
     // folder_prefix filter, "more" href). Keep `folder_id` for source-side
     // lookups (e.g. `project.html_files` carries raw on-disk paths).
-    let url_slug = |id: &str| {
-        moss_core::slug::slugify_path_segments(&crate::build::scan::page_map::resolve_path_with_overrides(id, dir_overrides))
-    };
+    let url_slug = |id: &str| folder_idx.url_slug(id);
     let folder_id_slug = url_slug(&folder_id);
     let classified = verdict.resolved;
     use moss_core::resolve::reference::ReferenceKind;
@@ -1038,7 +1045,7 @@ fn list_pages<'a>(
         all_docs,
         project,
     );
-    Ok(Listed::Pages { folder_slug: folder_id_slug, target_doc, is_flatten, pages })
+    Ok(Listed::Pages(shown::Chosen { folder_slug: folder_id_slug, target_doc, is_flatten, pages }))
 }
 
 /// The marker's own style and group win over the ones detected from its pages.
@@ -1081,54 +1088,46 @@ fn render_one(
     let ordinal = run.ordinal.replace(run.ordinal.get() + 1);
     // Prefer the marker's `from=` (the original markdown source); the
     // page-level `from_md_path` is a safe fallback when older markers omit it.
-    let from = if parsed.from.is_empty() {
-        from_md_path
-    } else {
-        parsed.from
+    let from = if parsed.from.is_empty() { from_md_path } else { parsed.from };
+    let drawn_as = shown::Drawn::of(parsed);
+    if let (shown::Drawn::Map, Some(html)) = (drawn_as, place_maps.and_then(|maps| maps::render_place_root(parsed, ordinal, from, all_docs, maps))) {
+        return Ok(html);
+    }
+    let own_spot_open = is_embed && !run.own_listing_placed.get();
+    let selected = shown::select(parsed, from, own_spot_open, all_docs, project, dir_overrides, place_maps, &|url| host.urls.borrow().contains(url), now)?;
+    if !matches!(selected, shown::Selection::Iframe(_) | shown::Selection::Levels | shown::Selection::CountryMap) {
+        members::warn_unknown_where_fields(from, &parsed.path, &parsed.wheres, all_docs);
+    }
+    let (chosen, is_map) = match selected {
+        shown::Selection::Iframe(html) => return Ok(html),
+        shown::Selection::Levels => return Ok(maps::render_levels(parsed, all_docs)),
+        shown::Selection::CountryMap => return Ok(maps::render(parsed, ordinal, all_docs, place_maps, now)),
+        shown::Selection::Count(count) => return Ok(count.to_string()),
+        shown::Selection::Bars(chosen) => {
+            return bars::draw(parsed, from, chosen.target_doc, &chosen.pages, all_docs, project, run.terms, site_lang, now)
+        }
+        shown::Selection::Own => {
+            run.own_listing_placed.set(true);
+            return Ok(OWN_LISTING_PLACEHOLDER.to_string());
+        }
+        shown::Selection::Map(chosen) => (chosen, true),
+        shown::Selection::Pages(chosen) => (chosen, false),
     };
-    match parsed.style.as_deref() {
-        Some("levels") => return Ok(maps::render_levels(parsed, all_docs)),
-        Some("map") if !parsed.path.ends_with('/') => return Ok(maps::render(parsed, ordinal, all_docs, place_maps, now)),
-        Some("map") => if let Some(html) = place_maps.and_then(|maps| maps::render_place_root(parsed, ordinal, from, all_docs, maps)) {
-            return Ok(html);
-        },
-        _ => {}
-    }
-    let (folder_id_slug, target_doc, is_flatten, folder_docs) =
-        match list_pages(parsed, from, all_docs, project, dir_overrides, now)? {
-            Listed::Iframe(html) => return Ok(html),
-            Listed::Pages { folder_slug, target_doc, is_flatten, pages } => (folder_slug, target_doc, is_flatten, pages),
-        };
-    members::warn_unknown_where_fields(from, &parsed.path, &parsed.wheres, all_docs);
-    // A count is text in the sentence that holds it: the number of pages the
-    // listing keeps, before `limit` and `repeat:none`, which only shape a drawing.
-    match parsed.style.as_deref() {
-        Some("count") => return Ok(folder_docs.len().to_string()),
-        Some("bars") => return bars::draw(parsed, from, target_doc, &folder_docs, all_docs, project, run.terms, site_lang, now),
-        _ => {}
-    }
-    let folder_docs = if parsed.skip_repeats { host.not_yet_drawn(folder_docs) } else { folder_docs };
-
-    if is_embed && !run.own_listing_placed.get() && is_own_listing_spot(parsed, target_doc, from, all_docs, place_maps) {
-        run.own_listing_placed.set(true);
-        return Ok(OWN_LISTING_PLACEHOLDER.to_string());
-    }
+    let shown::Chosen { folder_slug: folder_id_slug, target_doc, is_flatten, pages: folder_docs } = chosen;
     if folder_docs.is_empty() {
         return Ok(String::new());
     }
 
-    if parsed.style.as_deref() == Some("map") {
-        if let Some(map) = place_maps.filter(|map| map.is_place_key(&folder_id_slug)) {
-            // A `style:map` embed is a listing card — always `route: false`,
-            // same as any other aggregate/listing surface (rule: listing
-            // cards never draw a route).
-            if let Some(svg) = map.render_term_map(&folder_id_slug, folder_docs.iter().copied(), from, ordinal, false, true) {
-                return Ok(place_map_with_placement(svg, &parsed.placement, parsed.caption.as_deref()));
-            }
-            warn_map_fallback_once(parsed.path, "has no coordinate-bearing places");
-        } else {
-            warn_map_fallback_once(parsed.path, "is not a place term");
+    if is_map {
+        // A `style:map` embed is a listing card — always `route: false`,
+        // same as any other aggregate/listing surface (rule: listing
+        // cards never draw a route).
+        if let Some(svg) = place_maps.and_then(|map| map.render_term_map(&folder_id_slug, folder_docs.iter().copied(), from, ordinal, false, true)) {
+            return Ok(place_map_with_placement(svg, &parsed.placement, parsed.caption.as_deref()));
         }
+        warn_map_fallback_once(parsed.path, "has no coordinate-bearing places");
+    } else if drawn_as == shown::Drawn::Map {
+        warn_map_fallback_once(parsed.path, "is not a place term");
     }
 
     let members::Ordered { resolved, style: style_resolved, group: effective_group, pre_ordered, limited, truncated, .. } =
@@ -1139,6 +1138,7 @@ fn render_one(
         host.streamed.borrow_mut().extend(limited.iter().filter(|d| stream::drawn_whole(d, &host.url_path)).map(|d| d.url_path.clone()));
     }
     let children_style = style_resolved.value.clone();
+    repeat_note::note_cut_card_texts(from, &children_style, &limited);
 
     let all_docs_refs: Vec<&ParsedDocument> = all_docs.iter().collect();
 
@@ -1151,7 +1151,7 @@ fn render_one(
         None => parsed.placement.clone(),
     };
 
-    let folder_home = if folder_id_slug.is_empty() { "index.html".to_string() } else { format!("{folder_id_slug}/index.html") };
+    let folder_home = folder_home(&folder_id_slug);
     let rows = ListingRowOptions {
         is_embed,
         placement: container_placement,
@@ -1166,6 +1166,7 @@ fn render_one(
         host_url_path: &host.url_path,
         folder: Some(crate::build::served_path::served_address(&folder_home)),
         id_scopes: Some(&host.id_scopes),
+        sections: Some(&host.sections),
     };
 
     // Dispatch rendering based on style.

@@ -32,7 +32,7 @@
 //!
 //! ## Where the files live
 //!
-//! Siblings of the stack dir, never inside it. `onionpress_uninstall` does
+//! Siblings of the stack dir, never inside it. Removing the staged app is
 //! `remove_dir_all(~/.moss/stacks/onionpress)`, so a lock file inside it is
 //! deleted from under a live `flock` — after which two processes each hold a
 //! lock on a different unlinked inode and neither can see the other. The

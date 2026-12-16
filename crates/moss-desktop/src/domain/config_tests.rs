@@ -899,6 +899,7 @@ fn test_deployment_does_not_leak_into_config_toml() {
     config.deploy_method = Some("moss".to_string());
     config.site_id = Some("test-site".to_string());
     save_domain_config(path, &config).unwrap();
+    moss_build::vault::deployment_state::record_site_id(path, "test-site").unwrap();
     set_domain_in_config(path, "example.com").unwrap();
 
     // Save a services.comments setting
@@ -950,6 +951,7 @@ fn test_deployment_state_round_trip_in_state_toml() {
     config.site_id = Some("blog-123".to_string());
     config.last_deployment_url = Some("https://my-blog.com".to_string());
     save_domain_config(path, &config).unwrap();
+    moss_build::vault::deployment_state::record_site_id(path, "blog-123").unwrap();
 
     let loaded = get_domain_config(path).unwrap();
 
@@ -1651,6 +1653,7 @@ fn re_saving_the_deployment_state_does_not_touch_state_toml() {
     let mut config = DomainDeploymentConfig::default();
     config.site_id = Some("her-blog".to_string());
     save_domain_config(path, &config).unwrap();
+    moss_build::vault::deployment_state::record_site_id(path, "her-blog").unwrap();
     update_domain_observation(path, |mut o| {
         o.dns_configured = true;
         o.checked_at = "2025-03-01T00:00:00Z".to_string();

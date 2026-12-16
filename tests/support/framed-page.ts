@@ -26,3 +26,26 @@ export async function gotoFramed(
   await frame.waitForURL(target.href, { waitUntil });
   return frame;
 }
+
+/**
+ * Measure a framed page at every width in one round trip. The frame is resized
+ * from inside, so a state entered once (a hover, a focus) holds at each width,
+ * and a busy machine has no round trip per width to slow down. `measure` runs
+ * in the page and sees nothing from the spec.
+ */
+export async function atWidths<T>(frame: Frame, widths: number[], measure: () => T): Promise<T[]> {
+  return frame.evaluate(
+    ({ widths, source }) => {
+      const run = (0, eval)(`(${source})`) as () => unknown;
+      const box = (window.frameElement as HTMLElement).style;
+      const measured = widths.map((width) => {
+        box.width = `${width}px`;
+        if (window.innerWidth !== width) throw new Error(`asked for ${width}px, the page has ${window.innerWidth}px`);
+        return run();
+      });
+      box.width = "";
+      return measured;
+    },
+    { widths, source: measure.toString() },
+  ) as Promise<T[]>;
+}

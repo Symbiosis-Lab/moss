@@ -23,7 +23,7 @@ fn build(folder: &Path, preview: bool) {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder_path),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder_path))),
         trigger: BuildTrigger::Full, reason: None,
         exits_after_build: true,
         site_url_override: None,

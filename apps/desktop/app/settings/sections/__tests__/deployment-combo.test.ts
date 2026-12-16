@@ -25,7 +25,6 @@ const mockAssignDomain = vi.hoisted(() => vi.fn());
 const mockLinkCustomDomain = vi.hoisted(() => vi.fn());
 const mockProbeDomain = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ status: 'error', error: 'offline' })));
 const mockGetDomainCdn = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ status: 'error', error: 'offline' })));
-const mockSearchDomains = vi.hoisted(() => vi.fn());
 // NAME_SUGGEST commands used by the dropdown adapter.
 // Default returns empty lookup/suggestions so tests that don't care about
 // search results don't hit an undefined return.
@@ -86,7 +85,6 @@ vi.mock('../../../bindings', async (orig) => {
       linkCustomDomain: (...a: unknown[]) => mockLinkCustomDomain(...a),
       probeDomain: () => mockProbeDomain(),
       getDomainCdn: () => mockGetDomainCdn(),
-      searchDomains: (...a: unknown[]) => mockSearchDomains(...a),
       suggestDomainsFast: (...a: unknown[]) => mockSuggestDomainsFast(...a),
       suggestDomainsExtended: (...a: unknown[]) => mockSuggestDomainsExtended(...a),
       saveDomainSelection: (...a: unknown[]) => mockSaveDomainSelection(...a),
@@ -565,7 +563,6 @@ describe('DeploymentSection — Spotlight domain combo', () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     _resetAssignableDomainsCache();
-    mockSearchDomains.mockReset();
     mockSuggestDomainsFast.mockReset();
     mockSuggestDomainsExtended.mockReset();
     // Default: empty suggest responses so tests that don't care about search
@@ -1384,7 +1381,6 @@ describe('DeploymentSection — email-gate footer link', () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     _resetAssignableDomainsCache();
-    mockSearchDomains.mockReset();
     mockSuggestDomainsFast.mockResolvedValue({ status: 'ok', data: { lookup: [], suggestions: [], available_count: 0 } });
     mockSuggestDomainsExtended.mockResolvedValue({ status: 'ok', data: { lookup: [], suggestions: [], available_count: 0 } });
     mockGetAssignableDomains.mockReset();

@@ -48,24 +48,8 @@ pub(crate) use super::content::run_safely;
 
 // ── Commands ───────────────────────────────────────────────────────────────
 
-/// Get the composed content schema (builtin + plugin-contributed fields).
-///
-/// Returns the schema that drives the frontmatter form and validation.
-/// Plugin-contributed fields are merged with the builtin schema at runtime,
-/// following the VS Code `contributes.configuration` pattern.
-#[tauri::command]
-#[specta::specta]
-pub fn get_schema(
-    state: State<'_, crate::state::AppState>,
-    plugin_state: State<'_, std::sync::Arc<crate::plugins::manager::ManagerCache>>,
-) -> Result<moss_core::schema::ContentSchema, String> {
-    run_safely("get_schema", move || Ok(resolve_schema(&state, &plugin_state)))
-}
-
 /// The ONE schema resolution: composed (builtin + plugin-contributed) when the
-/// open project's plugin manager is reachable, builtin otherwise. Both the
-/// form (`get_schema`) and validation (`validate_content`) call this, so what
-/// the editor displays and what it validates against cannot diverge.
+/// open project's plugin manager is reachable, builtin otherwise.
 pub(crate) fn resolve_schema(
     state: &crate::state::AppState,
     plugin_state: &crate::plugins::manager::ManagerCache,
@@ -393,17 +377,6 @@ pub async fn open_email_composer(
     open_editor_surface(app, url, crate::system::utils::PanelOccupant::Composer).await
 }
 
-/// Get the current project root path from AppState.
-#[tauri::command]
-#[specta::specta]
-pub fn get_project_path(state: State<'_, AppState>) -> Result<String, String> {
-    run_safely("get_project_path", move || {
-        let path = state.require_project_path()?;
-        Ok(path.to_string_lossy().to_string())
-    })
-}
-
-
 /// Reveal `target` in the OS file manager. Containment is the caller's:
 /// [`reveal_entry`] validates a vault-relative path first, and the history
 /// store's fixed subpath has nothing to validate.
@@ -466,23 +439,12 @@ mod tests {
     ) -> Result<SaveResult, String> {
         let path = file_path.clone();
         save_with_task(registry, window_id, &path, move || {
-            super::super::content::persist_editor_content(&file_path, &frontmatter, &body, &expected_hash, keep_displaced)
+            super::super::content::persist_editor_content(&file_path, &frontmatter, &body, &expected_hash, keep_displaced, &[])
         })
     }
 
     use super::*;
     use std::sync::Mutex;
-
-    // delete_entry/copy_files_to_project's caller-label gating moved to the
-    // central plugin-panel allowlist
-    // (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) — neither
-    // is on it (copy_files_to_project's `source_paths` are arbitrary host
-    // paths, not vault-scoped — a plugin page could otherwise read any file
-    // the OS user can read into the vault, where it gets built into the
-    // published site), so a browser-panel caller is refused before either
-    // function body ever runs. `batch::delete_entries`
-    // is the multi-entry equivalent. See window_controller.rs's own gate
-    // tests.
 
     /// Create a temp directory inside `target/test-tmp/` (project convention).
     /// Never uses `/tmp` or `$HOME`.

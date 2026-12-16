@@ -192,7 +192,7 @@ fn first_text_plain(blocks: &[Block]) -> String {
 /// Split a hero directive line's args into the positional path (before any
 /// `{`) and the parsed attribute block. Shared by [`parse_hero`] and
 /// [`hero_body_has_overlay_content`] so the two can't drift on where the
-/// image path lives — both need this split to find Priority 1/2's image
+/// image path lives — both need this split to find the `image=` and fence-path forms' image
 /// source before falling back to the body.
 fn split_hero_directive_args(args: &str) -> (&str, crate::ast::attrs::AttrBlock) {
     let trimmed_args = args.trim();
@@ -219,8 +219,8 @@ fn split_hero_directive_args(args: &str) -> (&str, crate::ast::attrs::AttrBlock)
 /// Mirrors [`parse_hero`]'s image-source priority rather than a bare
 /// "any non-blank line" check: when the image comes from the `image=`
 /// attribute or a directive-line path, every body line is overlay text.
-/// But the common shape is Priority 3 (body-image fallback,
-/// e.g. `:::hero {.plate}` / `![cover](cover.jpg)` / `:::`) — there the
+/// But the common shape is the body picture
+/// (e.g. `:::hero {.plate}` / `![cover](cover.jpg)` / `:::`) — there the
 /// leading run of media lines IS the image, not a title, and treating it
 /// as "content" drops the page title, the fault `hero_at_top_owns_title`
 /// exists to prevent.
@@ -229,12 +229,12 @@ pub(crate) fn hero_body_has_overlay_content(args: &str, body: &str) -> bool {
     let has_image_attr = parsed.get("image").is_some();
 
     if has_image_attr || !positional.is_empty() {
-        // Priority 1/2: the image is named on the directive line, so the
+        // The image is named on the directive line, so the
         // body is pure overlay.
         return body.lines().any(|line| !line.trim().is_empty());
     }
 
-    // Priority 3: the leading run of media lines are slides, not overlay.
+    // The leading run of media lines are slides, not overlay.
     let lines: Vec<&str> = body.lines().collect();
     let run = hero_media_run(&lines);
     run.overlay.iter().any(|&k| !lines[k].trim().is_empty())
@@ -284,27 +284,20 @@ pub fn promote_wide_banner(doc: &mut Document, markdown: &str, config: &ParseCon
     Some(range)
 }
 
-/// Parse a `:::hero` block in any of three syntactic forms.
+/// Parse a `:::hero` block. The picture comes from, in order:
+/// 1. `image=path` in the `{...}` block.
+/// 2. A path on the fence line: `:::hero ./path.jpg`, `:::hero ./path.jpg|attrs`
+///    or `:::hero ./path.jpg {.classes}`.
+/// 3. The leading media lines of the body (`![[path|attrs]]`, `![alt](path|attrs)`
+///    or a bare media file name): the first is the picture, each further
+///    consecutive one a crossfading slide. This is how the editor writes a
+///    hero's picture; all three forms build the same page.
+/// 4. None: the renderer emits a `<section>` with no `<img>`.
 ///
-/// Image source priority:
-/// 1. `image=path` attribute in the `{...}` block (new grammar).
-/// 2. **Directive-line path**: `:::hero ./path.jpg` or
-///    `:::hero ./path.jpg|attrs` or `:::hero ./path.jpg {.classes}` —
-///    backward-compat. The path appears as
-///    raw text before any `{...}` attribute block.
-/// 3. **Body-image fallback**: scan first non-empty body line for a
-///    media reference (`![[path|attrs]]`, `![alt](path|attrs)`, or
-///    bare media filename). Step 3 of the grammar migration rewrites
-///    these to use the `image=` attribute.
-/// 4. None — renderer emits a `<section>` with no `<img>`.
-///
-/// Returns `(HeroShortcode, bool, Vec<String>)` where the bool is `true`
-/// when the body-image fallback (Priority 3) fired, signaling the caller
-/// to emit a deprecation warning, and the `Vec<String>` carries warnings
-/// collected while re-parsing the overlay body as a fragment (e.g. a
-/// misspelled `:::name` shortcode nested inside the overlay) — see
-/// [`parse_overlay_to_blocks`].
-pub(super) fn parse_hero(args: &str, body: &str, config: &ParseConfig) -> (HeroShortcode, bool, Diagnostics) {
+/// Returns the hero and the warnings collected while re-parsing the overlay
+/// body as a fragment (e.g. a misspelled `:::name` shortcode nested inside
+/// the overlay), see [`parse_overlay_to_blocks`].
+pub(super) fn parse_hero(args: &str, body: &str, config: &ParseConfig) -> (HeroShortcode, Diagnostics) {
     let (positional, parsed) = split_hero_directive_args(args);
     let classes = parsed.class_string();
     let width = parsed.width.map(str::to_string);
@@ -328,7 +321,7 @@ pub(super) fn parse_hero(args: &str, body: &str, config: &ParseConfig) -> (HeroS
     let from = parsed.get("from").map(str::to_string).filter(|v| !v.trim().is_empty());
     let dark = parsed.get("dark").filter(|v| !v.trim().is_empty()).map(|v| Url::unresolved(v.trim().to_string()));
 
-    // Priority 1: `image=` attribute.
+    // `image=` attribute.
     if let Some(image_value) = parsed.get("image") {
         let (path, attrs_str) = crate::media::split_pipe(image_value);
         let overlay_text = body.trim().to_string();
@@ -359,12 +352,11 @@ pub(super) fn parse_hero(args: &str, body: &str, config: &ParseConfig) -> (HeroS
                 from: from.clone(),
                 dark: dark.clone(),
             },
-            false,
             with_cap_problem(overlay_warnings),
         );
     }
 
-    // Priority 2: directive-line path (legacy syntax). When the
+    // Directive-line path. When the
     // positional text is non-empty, treat it as the image path with
     // optional `|attrs` pipe suffix. Body becomes pure overlay markdown.
     if !positional.is_empty() {
@@ -397,14 +389,13 @@ pub(super) fn parse_hero(args: &str, body: &str, config: &ParseConfig) -> (HeroS
                 from: from.clone(),
                 dark: dark.clone(),
             },
-            false,
             with_cap_problem(overlay_warnings),
         );
     }
 
-    // Priority 3: body-image fallback. Every CONSECUTIVE leading media
-    // line is a background slide (2026-07-27 multi-image hero) — the
-    // first is the primary image, the rest `extra_images`; blank lines
+    // The body picture. Every CONSECUTIVE leading media line is a
+    // background slide: the first is the primary image, the rest
+    // `extra_images`; blank lines
     // between media lines don't end the run. The first non-media,
     // non-empty line starts the overlay.
     // The media/overlay split is `hero_media_run`'s, so the span emitter in
@@ -422,6 +413,18 @@ pub(super) fn parse_hero(args: &str, body: &str, config: &ParseConfig) -> (HeroS
         let Some(mut m) = hero_media_line_span(lines[k]) else {
             continue;
         };
+        // Settings may sit in the brackets as for an ordinary picture
+        // (`![alt|focus:50%,72%](p.png)`); the ones after the path win, and
+        // the brackets are the caption either way.
+        if m.alt.contains('|') {
+            let words = super::parser::standard_image_words(&m.alt);
+            if !words.display.is_empty() || !words.placement.is_empty() || words.pixels.is_some() {
+                if m.attrs.is_empty() {
+                    m.attrs = words.display;
+                }
+                m.alt = words.caption;
+            }
+        }
         // The hero frame sizes its pictures, so a pixel size is dropped, never shown.
         m.attrs = crate::media::split_pixel_size(&m.attrs).0.to_string();
         m.alt = crate::media::split_alt_pixel_size(&m.alt).0.to_string();
@@ -443,7 +446,6 @@ pub(super) fn parse_hero(args: &str, body: &str, config: &ParseConfig) -> (HeroS
             extra_images.push(Url::unresolved(m.path));
         }
     }
-    let used_priority_3 = image_path.is_some();
     let overlay_text = run
         .overlay
         .iter()
@@ -479,7 +481,6 @@ pub(super) fn parse_hero(args: &str, body: &str, config: &ParseConfig) -> (HeroS
             from,
             dark,
         },
-        used_priority_3,
         with_cap_problem(overlay_warnings),
     )
 }
@@ -557,7 +558,7 @@ pub(super) fn parse_caption_inlines(raw: &str, config: &ParseConfig) -> Vec<Inli
     }
 }
 
-/// File extensions recognized as media for hero body-image fallback.
+/// File extensions recognized as media on a hero's body lines.
 pub(crate) const HERO_MEDIA_EXTENSIONS: &[&str] = &[
     "jpg", "jpeg", "png", "gif", "webp", "avif", "svg", "mp4", "webm", "mov",
 ];
@@ -650,7 +651,7 @@ pub(crate) fn hero_media_line_span(line: &str) -> Option<MediaLineSpan> {
 /// Which body lines of a `:::hero` are background-media slides and which are
 /// overlay markdown.
 ///
-/// The Priority-3 consecutive-run rule, lifted verbatim out of [`parse_hero`]
+/// The consecutive-run rule for body pictures, lifted verbatim out of [`parse_hero`]
 /// so the span emitter and the parser cannot drift. `overlay` is literally
 /// the index list `parse_hero` pushes — blank lines INSIDE the run excluded,
 /// everything from the first non-media line onward included — rather than
@@ -711,7 +712,7 @@ pub(crate) fn hero_asset_spans(
     #[allow(clippy::string_slice)]
     let opener_masked = &mask[obase..obase + ocontent];
 
-    // Priority 1: an `image=` attribute anywhere in the (possibly multi-line)
+    // An `image=` attribute anywhere in the (possibly multi-line)
     // attribute block. `parse_attrs_spanned` is handed the rest of the
     // document from the `{` — it returns at the first `}` at item position,
     // so it terminates exactly where the gathered-args form would. See its
@@ -755,7 +756,7 @@ pub(crate) fn hero_asset_spans(
         return;
     }
 
-    // Priority 2: a positional path on the directive line, before any `{`.
+    // A positional path on the directive line, before any `{`.
     // `parse_shortcode_opener` already stripped the colons and the name.
     let opener_trimmed = opener_masked.trim();
     if let Some((_name, args)) = super::shortcode_extract::parse_shortcode_opener(opener_trimmed) {
@@ -786,7 +787,7 @@ pub(crate) fn hero_asset_spans(
         }
     }
 
-    // Priority 3: the leading run of body media lines.
+    // The leading run of body media lines.
     let body: Vec<&str> = (body_start..close)
         .map(|k| {
             let (base, content, _) = table[k];

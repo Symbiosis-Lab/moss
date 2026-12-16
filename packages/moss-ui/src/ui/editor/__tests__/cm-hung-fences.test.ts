@@ -4,7 +4,7 @@ import { EditorView, keymap, runScopeHandlers, type KeyBinding } from '@codemirr
 import { EditorState } from '@codemirror/state';
 import { defaultKeymap, history, undo } from '@codemirror/commands';
 import { forceParsing } from '@codemirror/language';
-import { collectShortcodeBlocks, shortcodeFences } from '@symbiosis-lab/moss-syntax/cm6';
+import { collectShortcodeBlocks, shortcodeFences, shortcodeCaretRail } from '@symbiosis-lab/moss-syntax/cm6';
 import { MARKDOWN_EXTENSIONS } from '../cm-editor';
 import { formatKeysExtension, lineIndicatorExtension, toggleHeading } from '../cm-format-keys';
 import { markdownStyleExtension } from '../cm-markdown-style';
@@ -29,7 +29,7 @@ function mount(src: string, parseTo = Infinity, keys: readonly KeyBinding[] = []
     state: EditorState.create({
       doc,
       selection: { anchor: src.includes('¦') ? src.indexOf('¦') : 0 },
-      extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), history(), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension(), keymap.of(keys)],
+      extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), history(), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension(), shortcodeCaretRail, keymap.of(keys)],
     }),
   });
   forceParsing(view, Math.min(parseTo, doc.length), 1e9);
@@ -129,20 +129,35 @@ describe('a fence has no line type', () => {
   });
 });
 
-describe('the rail', () => {
-  test('every line of a block draws as many rails as blocks enclose it', () => {
-    mount('p\n:::grid\na\n::::buttons\nb\n::::\nc\n:::\nq');
-    const depths = [...view.dom.querySelectorAll('.cm-line')].map((l) => l.classList.contains('cm-sc-rail') ? (l as HTMLElement).style.getPropertyValue('--sc-depth') : '');
-    expect(depths).toEqual(['', '1', '1', '2', '2', '2', '1', '1', '']);
-  });
-});
-
-describe('lanes', () => {
-  test('a block\'s body sits one lane in from its fence, a nested block one more: --sc-ind from the same depth the rail counts', () => {
+describe('rails and shading', () => {
+  /** Per line: its `--sc-depth`/`--sc-shade`, and whether it is shaded; '' for a line outside every block. */
+  const looks = () => [...view.dom.querySelectorAll<HTMLElement>('.cm-line')].map((l) => l.classList.contains('cm-sc-rail')
+    ? `${l.style.getPropertyValue('--sc-depth')}/${l.style.getPropertyValue('--sc-shade')}${l.classList.contains('cm-sc-shaded') ? '+' : ''}`
+    : '');
+  test('every line of a block draws as many rails as blocks enclose it, a fence counting its own block, and no line is indented', () => {
     mount('p\n:::grid\na\n::::buttons\nb\n+++\nc\n::::\nd\n:::\nq');
-    const lines = [...view.dom.querySelectorAll<HTMLElement>('.cm-line')].map((l) => l.classList.contains('cm-sc-rail') ? `${l.style.getPropertyValue('--sc-depth')}/${l.style.getPropertyValue('--sc-ind')}` : '');
-    //            p   :::grid  a      ::::buttons  b      +++    c      ::::   d      :::    q
-    expect(lines).toEqual(['', '1/0', '1/1', '2/1', '2/2', '2/1', '2/2', '2/1', '1/1', '1/0', '']);
+    //                  p   :::grid  a     ::::buttons  b     +++    c     ::::   d     :::    q
+    expect(looks()).toEqual(['', '1/1+', '1/1+', '2/2+', '2/2+', '2/2+', '2/2+', '2/2+', '1/1+', '1/1+', '']);
+    for (const l of view.dom.querySelectorAll<HTMLElement>('.cm-line')) expect(l.style.paddingLeft).toBe('');
+  });
+  test('a named block inside a named block is one shade deeper, a nameless block adds a rail and no shade', () => {
+    mount(':::{.shelf}\na\n:::grid\nb\n::::{.row}\nc\n::::\n::::buttons\nd\n::::\n:::\n:::');
+    expect(looks()).toEqual(['1/0', '1/0', '2/1+', '2/1+', '3/1+', '3/1+', '3/1+', '3/2+', '3/2+', '3/2+', '2/1+', '1/0']);
+  });
+  test('the caret lights the lines of its innermost block and moves nothing else', () => {
+    mount(':::grid\na\n::::buttons\nb\n::::\n:::');
+    const lit = () => [...view.dom.querySelectorAll<HTMLElement>('.cm-line')].map((l) => l.classList.contains('cm-sc-here') ? l.style.getPropertyValue('--sc-here') : '');
+    view.dispatch({ selection: { anchor: doc().indexOf('b') } });
+    expect(lit()).toEqual(['', '', '2', '2', '2', '']);
+    const before = looks();
+    view.dispatch({ selection: { anchor: doc().indexOf('a') } });
+    expect(lit()).toEqual(['1', '1', '1', '1', '1', '1']);
+    expect(looks(), 'the block decorations are the same wherever the caret is').toEqual(before);
+  });
+  test('a nameless block shows its attributes as muted as its colons', () => {
+    mount(':::{.shelf}\na\n:::');
+    const muted = [...view.dom.querySelectorAll('.cm-sc-delim')].map((e) => e.textContent);
+    expect(muted).toEqual([':::', '{.shelf}', ':::']);
   });
 });
 
@@ -182,7 +197,7 @@ describe('a block whose close the parse has not reached', () => {
   });
 });
 
-describe('a press on a paired fence with no options selects its block', () => {
+describe('a press on a paired fence selects its block', () => {
   const hangOf = (needle: string, nth = 0): HTMLElement => {
     let i = -1;
     for (let k = 0; k <= nth; k++) i = doc().indexOf(needle, i + 1);
@@ -196,41 +211,41 @@ describe('a press on a paired fence with no options selects its block', () => {
     el.dispatchEvent(pointer('pointerup'));
   };
   const picked = (): string => { const r = view.state.selection.main; return doc().slice(r.from, r.to); };
-  const SRC = 'a\n\n:::callout\nx\n:::\n\nb';
+  const SRC = 'a\n\n:::grid\nx\n:::\n\nb';
 
   test('the opening fence selects from its line start to the closing fence end', () => {
     mount(SRC);
-    press(hangOf(':::callout'));
-    expect(picked()).toBe(':::callout\nx\n:::');
+    press(hangOf(':::grid'));
+    expect(picked()).toBe(':::grid\nx\n:::');
   });
   test('the closing fence selects the same range, with the head at the end', () => {
     mount(SRC);
     press(hangOf(':::', 1));
-    expect(picked()).toBe(':::callout\nx\n:::');
+    expect(picked()).toBe(':::grid\nx\n:::');
     expect(view.state.selection.main.head).toBe(doc().indexOf('\n\nb'));
   });
   test('nested blocks: each fence selects its own block', () => {
-    mount(':::callout\n::::buttons\nx\n::::\n:::');
+    mount(':::grid\n::::buttons\nx\n::::\n:::');
     press(hangOf('::::buttons'));
     expect(picked()).toBe('::::buttons\nx\n::::');
-    press(hangOf(':::callout'));
-    expect(picked()).toBe(':::callout\n::::buttons\nx\n::::\n:::');
+    press(hangOf(':::grid'));
+    expect(picked()).toBe(':::grid\n::::buttons\nx\n::::\n:::');
   });
   test('a block that ends the document, and one with text right under it', () => {
-    mount('a\n:::callout\nx\n:::');
-    press(hangOf(':::callout'));
-    expect(picked()).toBe(':::callout\nx\n:::');
-    mount(':::callout\nx\n:::\ntail');
-    press(hangOf(':::callout'));
-    expect(picked()).toBe(':::callout\nx\n:::');
+    mount('a\n:::grid\nx\n:::');
+    press(hangOf(':::grid'));
+    expect(picked()).toBe(':::grid\nx\n:::');
+    mount(':::grid\nx\n:::\ntail');
+    press(hangOf(':::grid'));
+    expect(picked()).toBe(':::grid\nx\n:::');
   });
-  test.each(['x\n:::\ny', ':::callout\nx', ':::callout\nx\n::: tail'])('an unpaired fence has no mark to press: %j', (src) => {
+  test.each(['x\n:::\ny', ':::grid\nx', ':::grid\nx\n::: tail'])('an unpaired fence has no mark to press: %j', (src) => {
     mount(src);
     expect(view.dom.querySelector('.cm-hang')).toBeNull();
   });
   test('a press changes no text and adds no undo step; typing then replaces the whole source, one undo restores it', () => {
     mount(SRC);
-    press(hangOf(':::callout'));
+    press(hangOf(':::grid'));
     expect(doc()).toBe(SRC);
     expect(undo(view)).toBe(false);
     view.dispatch(view.state.replaceSelection('Z'));
@@ -241,7 +256,7 @@ describe('a press on a paired fence with no options selects its block', () => {
   test('Backspace and Delete remove the block whole, one undo brings it back', () => {
     for (const k of ['Backspace', 'Delete']) {
       mount(SRC, Infinity, defaultKeymap);
-      press(hangOf(':::callout'));
+      press(hangOf(':::grid'));
       expect(key(k)).toBe(true);
       expect(doc()).toBe('a\n\n\n\nb');
       undo(view);
@@ -250,9 +265,9 @@ describe('a press on a paired fence with no options selects its block', () => {
   });
   test('Shift-arrow extends from the closing end; the opening fence stays the anchor', () => {
     mount(SRC, Infinity, defaultKeymap);
-    press(hangOf(':::callout'));
+    press(hangOf(':::grid'));
     key('ArrowRight', { shiftKey: true });
-    expect(view.state.selection.main.anchor).toBe(doc().indexOf(':::callout'));
+    expect(view.state.selection.main.anchor).toBe(doc().indexOf(':::grid'));
     expect(view.state.selection.main.head).toBe(doc().indexOf('\n\nb') + 1);
   });
   test('copy takes the whole source', () => {
@@ -261,7 +276,7 @@ describe('a press on a paired fence with no options selects its block', () => {
     const event = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), { clipboardData: { clearData() {}, setData(_t: string, text: string) { taken = text; } } });
     let taken = '';
     view.contentDOM.dispatchEvent(event);
-    expect(taken).toBe(':::callout\nx\n:::');
+    expect(taken).toBe(':::grid\nx\n:::');
   });
 });
 

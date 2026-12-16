@@ -97,6 +97,10 @@ impl Site {
     /// A derive it does not await logs after this returns, so the test holds
     /// `turn` until that work is done.
     fn build(&self, turn: &crate::site::Turn, plugins: PluginMode, mode: DeriveMode) {
+        self.build_on(turn, plugins, mode, BuildTrigger::Full);
+    }
+
+    fn build_on(&self, turn: &crate::site::Turn, plugins: PluginMode, mode: DeriveMode, trigger: BuildTrigger) {
         let folder = self.root().to_string_lossy().to_string();
         self.rt.block_on(crate::site::run(turn, PipelineConfig {
             root: VaultRoot::resolve(self.root()),
@@ -104,8 +108,8 @@ impl Site {
             plugins,
             watch: false,
             start_server: false,
-            host: cli_host_ports(&folder),
-            trigger: BuildTrigger::Full, reason: None,
+            host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
+            trigger, reason: None,
             exits_after_build: mode == DeriveMode::Await,
             site_url_override: None,
             server_port: None,
@@ -153,6 +157,38 @@ fn derived_text_is_rendered_and_names_an_inferring_page() {
     assert!(html.contains("world"), "{html}");
     assert!(!html.contains("moss-derived--"), "a ready derivation leaves no status block");
     assert!(title_of(&html).contains("From Facts"), "{}", title_of(&html));
+}
+
+/// Switching the deriving plugin off in `config.toml` keeps every other page's
+/// cached parse, and the page that embedded its text is parsed again.
+#[test]
+fn a_plugin_switched_off_in_config_reparses_only_the_page_that_embeds_it() {
+    let turn = crate::site::alone();
+    let site = Site::new(&[
+        ("a.fake", "bytes"),
+        ("page.md", "---\ntitle: Page\n---\n\nbefore\n\n![[a.fake#text]]\n"),
+        ("other.md", "---\ntitle: Other\n---\n\nNo embed here.\n"),
+    ]);
+    site.build(&turn, PluginMode::Blocking, DeriveMode::Await);
+    site.build(&turn, PluginMode::Blocking, DeriveMode::Await);
+    assert!(site.page("page").contains("Hello"));
+
+    let config = MossPaths::new(site.root()).config();
+    let before = fs::read_to_string(&config).unwrap_or_default();
+    fs::write(&config, format!("{before}\n[plugins.fake-reader]\nenabled = false\n")).unwrap();
+    site.build_on(&turn, PluginMode::Blocking, DeriveMode::Await, BuildTrigger::ContentOnly(vec![config.clone()]));
+
+    let stats = moss_build::build::parse_cache::last_stats().expect("a build publishes parse-cache stats");
+    assert!(stats.eligible, "a config edit keeps the cache: {}", stats.reason);
+    assert_eq!(stats.misses, vec!["page.md".to_string()], "only the embedder reparses");
+    assert!(!site.page("page").contains("Hello"), "the switched-off plugin's text is gone");
+
+    fs::write(&config, &before).unwrap();
+    site.build_on(&turn, PluginMode::Blocking, DeriveMode::Await, BuildTrigger::ContentOnly(vec![config]));
+    let stats = moss_build::build::parse_cache::last_stats().expect("a build publishes parse-cache stats");
+    assert_eq!(stats.misses, vec!["page.md".to_string()], "switched back on, the embedder reparses");
+    assert!(site.page("page").contains("Hello"), "the plugin's text is back");
+    moss_build::build::parse_cache::reset_for_tests();
 }
 
 #[test]

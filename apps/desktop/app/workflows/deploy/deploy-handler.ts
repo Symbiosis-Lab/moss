@@ -24,7 +24,9 @@ import { eventBus, Events, type SyndicationStateChangedEvent, type EmailSendResu
 import { reportPublishProgress, resetPublishProgress } from "../../shared/publish-progress";
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
-import { runPrePublishGates, removalGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import { checkedScope, runPrePublishGates, removalGateDeps, unlinkedGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import { lampTooltip } from '../publication/channel-badge';
+import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 import { addressToastActions, showPublishedAddresses } from "./deploy-addresses";
 import { OnionPressPublishModal, ONIONPRESS_DEPLOY_TOAST_ID } from "./onionpress-publish-modal";
@@ -132,7 +134,8 @@ const SHIP_SEAL_WATCHDOG_MS = 90_000;
  */
 function toCompositionCounts(cs: ChangeSet): CompositionCounts {
   return {
-    classified: cs.classified,
+    // A stale set (a newer seal not yet classified) claims nothing, like an unclassified one.
+    classified: cs.classified && !cs.pending,
     added: cs.added,
     edited: cs.edited,
     deleted: cs.deleted,
@@ -609,7 +612,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], asking: data.asking ?? [], anyOn: data.anyOn, byName: data.byName, resumeDraft: data.resumeDraft };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -687,15 +690,24 @@ export class DeployHandler {
     this.clickHandler();
   }
 
-  /** Send the post on screen to these networks and nothing else, a refused or uncertain copy too. */
-  public sendOnly(...channels: string[]): void {
+  /** Send the post on screen to these networks and nothing else; a `retry` target sends a refused or uncertain copy too. */
+  public sendOnly(...targets: Array<{ channel: string } & Target>): void {
     if (this.publishBusy()) return this.clickHandler();
-    void this.handleDeployClick({ ...this.page, platforms: channels, copiesDue: channels, editors: this.page.editors?.filter((c) => channels.includes(c)), byName: true, resumeDraft: undefined, retry: channels });
+    const channels = targets.map((target) => target.channel);
+    const resume = targets.find((target) => target.kind === 'resume');
+    void this.handleDeployClick({
+      ...this.page, platforms: channels, copiesDue: channels, editors: this.page.editors?.filter((c) => channels.includes(c)), byName: true,
+      resumeDraft: resume?.kind === 'resume' ? resume.draft : undefined,
+      retry: targets.some((target) => target.kind === 'retry') ? targets.filter((target) => target.kind === 'retry').map((target) => target.channel) : undefined,
+    });
   }
 
-  private async handleDeployClick(asked?: PublishScope): Promise<void> {
-    let scope = asked ?? this.page;
+  /** `asTheyAre`: this click already chose to publish unlinked folders unanswered. */
+  private async handleDeployClick(asked?: PublishScope, asTheyAre = false): Promise<void> {
+    const pressed = asked ?? this.page;
     if (this.publishBusy()) return;
+    // Nothing to check or send: the press is for the question alone.
+    if (!pressed.platforms.length && pressed.asking?.length) return window.mossPublicationManager?.askFirst(pressed.asking.map((a) => a.channel));
 
     if (this.verificationPhase) {
       // Supersede: a click during checking nulls the pending walk,
@@ -715,7 +727,7 @@ export class DeployHandler {
     // the double-click guard, since it sets `isDeploying` itself, and every
     // gate that stops the publish calls `setNormalState()` before its modal.
     this.setLoadingState();
-    this.openEditorOnPress(scope);
+    this.openEditorOnPress(pressed);
     const deploySeq = ++this.deploySeq;
     dropLeftNotice();
     // The last run's sheet is not this one's, even when this run has no ship to forget it at.
@@ -725,7 +737,12 @@ export class DeployHandler {
     // A copy deleted on its network switches its channel off; this run must see that.
     await checkCopiesBriefly();
     if (this.isSuperseded(deploySeq)) return;
-    scope = asked ?? this.page;
+    const scope = checkedScope(pressed, this.page);
+    if (!scope.platforms.length) {
+      this.setNormalState();
+      return window.mossPublicationManager?.askFirst(pressed.platforms);
+    }
+    if (this.pressPanel && !scope.editors?.includes(this.pressPanel)) this.closePressPanel();
 
     // Before the site's gates: they read the folder's sealed build, and an open
     // that ended unchanged has not adopted one in this session. A send to
@@ -745,13 +762,14 @@ export class DeployHandler {
     // already opened its own way out; the button goes back to normal under it,
     // and answering re-fires this click.
     const gates = await runPrePublishGates({
-      retry: () => void this.handleDeployClick(scope.retry ? scope : undefined),
+      retry: (leave = asTheyAre) => { if (deploySeq === this.deploySeq) void this.handleDeployClick(scope, leave); },
       publishPreflight: () => runPublishPreflightGate(
         publishPreflightStore,
         this.folderPath,
         (occurrence) => eventBus.emit(Events.OPEN_FILE_IN_EDITOR, occurrence),
       ),
       ...removalGateDeps(this.folderPath, commands),
+      ...unlinkedGateDeps(this.folderPath, asTheyAre, publishPreflightStore, commands),
       staleSources: async () => commands.listStaleSources().then((r) => r.status === "ok" ? r.data : null),
       deployConfig: async () => {
         try {
@@ -1800,8 +1818,8 @@ export class DeployHandler {
    *   - icon untouched  -> isBuiltinChannelInstalled('email').
    *
    * An armed intent then pulls the server's subscriber list (bounded, best
-   * effort) before the zero-subscriber gate; a zero count disarms WITH a
-   * PUSH_NOTICE ("deploy:email-no-subscribers") — never silently.
+   * effort) before counting. A post whose list has nobody on it still opens
+   * the composer, which shows the zero and lets the author pick another list.
    */
   private async resolveEmailSendIntent(
     deployMethod: string | null,
@@ -1879,19 +1897,6 @@ export class DeployHandler {
         return { armed: false };
       }
       const { count: subscriberCount, scope: articleScope } = audience;
-      if (subscriberCount === 0) {
-        // Opted in with nobody to send to: say why, or the email silently never goes.
-        void info('[email-intent] not armed: 0 subscribers after server pull');
-        eventBus.emit<PushNoticeEvent>(Events.PUSH_NOTICE, {
-          task: "deploy:email-no-subscribers",
-          item: null,
-          reason: t('deploy_toast.no_subscribers_yet'),
-          severity: "NeedsAction",
-          scope: "Remote",
-        });
-        return { armed: false };
-      }
-
       this.pendingArticleSend = {
         articleId,
         articleScope,
@@ -2135,7 +2140,7 @@ export class DeployHandler {
   private applyChangeSet(cs: ChangeSet): void {
     const counts = toCompositionCounts(cs);
     this.changeSet = counts;
-    this.changedPages = cs.classified ? new Set(cs.pages.map((p) => p.source_path)) : null;
+    this.changedPages = cs.classified && !cs.pending ? new Set(cs.pages.map((p) => p.source_path)) : null;
     // Gate on the RING, not on `shipInProgress`: the latter clears as soon as
     // the last channel settles, but the ship ring stays mounted for another
     // 1200ms. A seal landing in that window would paint the resting arcs over
@@ -2213,11 +2218,11 @@ export class DeployHandler {
     this.syncSite();
     const inFlight = this.isDeploying || (this.shipRingMounted && !this.verificationPhase);
     if (applyPublishWait(this.button, inFlight)) return;
-    const hasChannels = this.page.platforms.length > 0;
+    const { platforms, asking = [] } = this.page;
 
-    if (!hasChannels) {
+    if (!platforms.length && !asking.length) {
       this.button.disabled = true;
-      this.button.setAttribute('data-tooltip', t('deploy_toast.no_channel_selected'));
+      this.button.setAttribute('data-tooltip', t(this.page.anyOn ? 'changeset.nothing' : 'deploy_toast.no_channel_selected'));
       return;
     }
 
@@ -2253,7 +2258,13 @@ export class DeployHandler {
     this.button.disabled = false;
     // The enabled button's tooltip is the change set, which has an honest
     // sentence in every shape; with none yet the attribute is removed.
-    if (this.changeSet) {
+    if (!platforms.length) {
+      const signedOut = asking.filter((a) => a.signedOut).map((a) => placeName(a.channel));
+      this.button.setAttribute('data-tooltip', [
+        ...(signedOut.length ? [t('copies.held.signed_out', { name: andList(signedOut) })] : []),
+        ...asking.filter((a) => !a.signedOut).map((a) => lampTooltip(placeName(a.channel), 'attention')),
+      ].join(' · '));
+    } else if (this.changeSet) {
       // `cachedHasDeployment` is the only signal that separates "never
       // published" from "published, but not from THIS machine" — it derives
       // from `last_deployment_url` in config.toml, which travels with the site

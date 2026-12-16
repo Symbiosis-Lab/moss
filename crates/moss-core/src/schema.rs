@@ -373,6 +373,7 @@ pub struct PluginSchema<'a> {
 /// Returns the schema and one message per ignored redefinition.
 pub fn compose_schema(
     declared_name_lists: &[String],
+    name_values: &crate::fields::FieldValues,
     declared_fields: &[(String, FieldDefinition)],
     plugins: &[PluginSchema<'_>],
     listing_styles: &[String],
@@ -382,7 +383,11 @@ pub fn compose_schema(
     let fields = &mut schema.frontmatter.fields;
     if let Some(author) = fields.get("author").cloned() {
         for name in declared_name_lists {
-            fields.entry(name.clone()).or_insert_with(|| author.clone());
+            let mut list = author.clone();
+            if let Some(values) = name_values.get(name) {
+                (list.enum_values, list.enum_labels) = choice_enums(values);
+            }
+            fields.entry(name.clone()).or_insert(list);
         }
     }
     // A site's own declaration comes before any plugin's, and never replaces a built-in redeclared only for its place.
@@ -404,10 +409,37 @@ pub fn compose_schema(
             fields.insert(name.clone(), def);
         }
     }
+    if let Some(field) = fields.get_mut("access") {
+        field.enum_labels = Some(ACCESS_LABELS.iter().map(|(value, labels)| {
+            (value.to_string(), ["en", "de", "zh-hans", "zh-hant"].into_iter().zip(labels).map(|(lang, text)| (lang.to_string(), text.to_string())).collect())
+        }).collect());
+    }
     if let Some(field) = fields.get_mut("children_style") {
         field.enum_values.get_or_insert_with(Vec::new).extend(listing_styles.iter().cloned());
     }
     (schema, ignored)
+}
+
+/// What the editor calls the built-in `access` values, as en, de, zh-hans, zh-hant.
+const ACCESS_LABELS: [(&str, [&str; 4]); 2] = [
+    ("everyone", ["Everyone", "Alle", "所有人", "所有人"]),
+    ("subscribers", ["Subscribers", "Abonnenten", "订阅者", "訂閱者"]),
+];
+
+/// Whether `key` (a list name in NFC and lower case) reads as the label of a
+/// built-in `access` value in any language, which a list may not take.
+pub fn is_access_label(key: &str) -> bool {
+    ACCESS_LABELS.iter().flat_map(|(_, labels)| labels).any(|label| label.to_lowercase() == key)
+}
+
+/// The values an editor offers as a menu, and each one's labels by language.
+type ChoiceEnums = (Option<Vec<String>>, Option<BTreeMap<String, BTreeMap<String, String>>>);
+
+fn choice_enums(choices: &[crate::fields::Choice]) -> ChoiceEnums {
+    (
+        Some(choices.iter().map(|c| c.value.clone()).collect()),
+        Some(choices.iter().map(|c| (c.value.clone(), c.labels.iter().cloned().collect())).collect()),
+    )
 }
 
 impl crate::fields::FieldDecl {
@@ -421,16 +453,18 @@ impl crate::fields::FieldDecl {
             FieldKind::Choice => (FieldType::String, Widget::Select, None),
             FieldKind::Page => (FieldType::String, Widget::WikilinkPicker, None),
             FieldKind::Pages => (FieldType::Array, Widget::WikilinkListPicker, None),
-            FieldKind::Text | FieldKind::Url | FieldKind::Period | FieldKind::Count => (FieldType::String, Widget::TextInput, None),
+            FieldKind::Url => (FieldType::String, Widget::TextInput, Some("url".to_string())),
+            FieldKind::Text | FieldKind::Period | FieldKind::Count => (FieldType::String, Widget::TextInput, None),
         };
+        let (enum_values, enum_labels) = if self.kind == FieldKind::Choice { choice_enums(&self.choices) } else { (None, None) };
         Some(FieldDefinition {
             field_type,
             widget: Some(widget),
             required: false,
             default: None,
             format,
-            enum_values: (self.kind == FieldKind::Choice).then(|| self.choices.iter().map(|c| c.value.clone()).collect()),
-            enum_labels: (self.kind == FieldKind::Choice).then(|| self.choices.iter().map(|c| (c.value.clone(), c.labels.iter().cloned().collect())).collect()),
+            enum_values,
+            enum_labels,
             items: None,
             one_of: None,
             description: None,
@@ -465,7 +499,7 @@ mod tests {
         title.description = Some("plugin title".into());
         let fields = HashMap::from([("stars_given".to_string(), title.clone()), ("title".to_string(), title)]);
         let plugins = [PluginSchema { name: "stars", fields: Some(&fields) }];
-        let (schema, ignored) = compose_schema(&["conductor".into()], &[], &plugins, &["board".into()]);
+        let (schema, ignored) = compose_schema(&["conductor".into()], &Default::default(), &[], &plugins, &["board".into()]);
         let fm = &schema.frontmatter.fields;
         assert_eq!(fm["stars_given"].source.as_deref(), Some("stars"));
         assert_ne!(fm["title"].description.as_deref(), Some("plugin title"));
@@ -485,7 +519,7 @@ mod tests {
             FieldDecl { name: "credits".into(), kind: FieldKind::Group, ..Default::default() },
         ];
         let decls: Vec<_> = decls.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect();
-        let (schema, _) = compose_schema(&[], &decls, &[], &[]);
+        let (schema, _) = compose_schema(&[], &Default::default(), &decls, &[], &[]);
         let fm = &schema.frontmatter.fields;
         assert_eq!(fm["venue"].widget, Some(Widget::WikilinkPicker));
         assert_eq!(fm["venue"].label.as_deref(), Some("Venue"));
@@ -579,9 +613,10 @@ mod tests {
         // (`search_engines` — a page's own noindex.)
         // (`chrome` — a page without the site's frame.)
         // (`members` — who may read a page's body.)
+        // (`access` — the same, naming a list too.)
         // (`in_reply_to` — the page this one answers.)
         // (`block_width`, `sections` — the frame around a page's blocks.)
-        assert_eq!(schema.frontmatter.fields.len(), 79);
+        assert_eq!(schema.frontmatter.fields.len(), 80);
     }
 
     #[test]
@@ -603,6 +638,14 @@ mod tests {
         assert_eq!(date.field_type, FieldType::String);
         assert_eq!(date.widget, Some(Widget::DatePicker));
         assert_eq!(date.format.as_deref(), Some("date"));
+    }
+
+    #[test]
+    fn a_declared_url_field_tells_the_editor_it_takes_an_address() {
+        use crate::fields::{FieldDecl, FieldKind};
+        let format = |kind| FieldDecl { kind, ..Default::default() }.definition().unwrap().format;
+        assert_eq!(format(FieldKind::Url).as_deref(), Some("url"));
+        assert_eq!(format(FieldKind::Text), None);
     }
 
     #[test]

@@ -375,3 +375,50 @@ fn an_empty_site_id_is_no_site() {
     assert_eq!(state.site_id, None);
     assert_eq!(slot_for("moss", state.site_id.as_deref()), None, "and no moss target to file a record under");
 }
+
+fn dns(record_type: &str, name: &str, value: &str, ttl: Option<u32>) -> DnsRecord {
+    DnsRecord { record_type: record_type.into(), name: name.into(), value: value.into(), ttl }
+}
+
+#[test]
+fn github_records_for_a_name_inside_a_zone_are_one_cname_and_nothing_for_the_root() {
+    let github = [
+        dns("A", "@", "185.199.108.153", Some(3600)),
+        dns("A", "@", "185.199.109.153", Some(3600)),
+        dns("A", "@", "185.199.110.153", Some(3600)),
+        dns("A", "@", "185.199.111.153", Some(3600)),
+        dns("CNAME", "www", "owner.github.io", Some(600)),
+    ];
+    assert_eq!(
+        records_for(&github, "blog.example.com", "example.com"),
+        [dns("CNAME", "blog", "owner.github.io", Some(600))]
+    );
+    for (host, zone) in [
+        ("example.com", "example.com"),
+        ("www.example.com", "example.com"),
+        ("example.co.uk", "example.co.uk"),
+        ("blog.example.com", "blog.example.com"),
+    ] {
+        assert_eq!(records_for(&github, host, zone), github, "{host}");
+    }
+}
+
+#[test]
+fn records_relative_to_the_connected_name_come_out_relative_to_the_zone() {
+    let ipfs = [dns("TXT", "_dnslink", "dnslink=/ipns/k51", None), dns("CNAME", "@", "gateway.example", None)];
+    assert_eq!(
+        records_for(&ipfs, "notes.blog.example.com", "example.com"),
+        [
+            dns("TXT", "_dnslink.notes.blog", "dnslink=/ipns/k51", None),
+            dns("CNAME", "notes.blog", "gateway.example", None),
+        ]
+    );
+}
+
+#[test]
+fn a_www_row_that_names_no_host_goes_and_the_addresses_stay() {
+    for www in [dns("A", "www", "192.0.2.7", None), dns("CNAME", "www", "@", None), dns("CNAME", "www", "example.com.", None)] {
+        let stored = [dns("A", "@", "192.0.2.7", None), www];
+        assert_eq!(records_for(&stored, "blog.example.com", "example.com"), [dns("A", "blog", "192.0.2.7", None)]);
+    }
+}

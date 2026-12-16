@@ -314,81 +314,6 @@ pub const URL_OBSERVER_SCRIPT: &str = r#"
 })();
 "#;
 
-/// Blank-DOM detection init-script for the login browser-panel.
-///
-/// Injected into the login `browser-panel` only (guarded by `is_login` in
-/// `browser.rs`).  After DOM is ready, waits 3 s for SPA hydration, then
-/// counts `document.body.children`.  An empty body (0 children) fires the
-/// `login-browser-dom-empty` Tauri event, which the shell forwards to
-/// `probe_login_reachability`.
-///
-/// **Conservative** — matters.town/matters.icu is a client-hydrated Next.js
-/// SPA whose `<body>` is near-empty until the JS bundle downloads and hydrates.
-/// A single fixed-delay snapshot races hydration on a slow network and fires a
-/// false "blank". Instead we POLL for a non-empty body and bail the instant it
-/// fills, only concluding "blank" if the body is STILL empty at a longer
-/// deadline. A genuinely blank page (stalled/blocked load that delivered an
-/// empty document) stays empty past the deadline and still fires — the
-/// real-failure signal is preserved.
-///
-/// Mirror of URL_OBSERVER_SCRIPT: fire-and-forget
-/// `emit`, no `eval_with_callback` (not available in tauri 2.10.x).
-pub const BLANK_DOM_CHECK_SCRIPT: &str = r#"
-(function() {
-  if (window.__moss_blank_check__) return;
-  window.__moss_blank_check__ = true;
-
-  function emit(name, payload) {
-    try {
-      if (window.__TAURI__ && window.__TAURI__.event) {
-        window.__TAURI__.event.emit(name, payload);
-      }
-    } catch (e) { /* ignore — cross-origin eval; Tauri IPC is always available */ }
-  }
-
-  // matters.town/matters.icu is a client-hydrated Next.js SPA: the <body> is
-  // near-empty until the JS bundle downloads and hydrates. A single fixed-delay
-  // snapshot races hydration on a slow network and fires a false "blank".
-  // Instead, POLL for a non-empty body and bail the instant it fills; only
-  // conclude "blank" if the body is STILL empty at a longer deadline.
-  var BLANK_POLL_INTERVAL_MS = 250;
-  var BLANK_POLL_DEADLINE_MS = 12000;
-
-  function isBodyNonEmpty() {
-    return !!(document.body && document.body.children.length > 0);
-  }
-
-  function startBlankPoll() {
-    if (isBodyNonEmpty()) return; // hydrated already — nothing to do
-    var deadline = Date.now() + BLANK_POLL_DEADLINE_MS;
-    var timer = setInterval(function () {
-      if (isBodyNonEmpty()) {
-        clearInterval(timer); // page filled in — not blank
-      } else if (Date.now() >= deadline) {
-        clearInterval(timer);
-        emit('login-browser-dom-empty', { count: 0 });
-      }
-    }, BLANK_POLL_INTERVAL_MS);
-  }
-
-  // A document reached DOM-ready ⇒ the navigation delivered a page (transport
-  // OK). Tell the shell so it cancels its no-load navigation watchdog. (The
-  // primary GFW failure RSTs the connection so no document is ever created and
-  // THIS SCRIPT NEVER RUNS — that case is covered by the shell-side watchdog.)
-  function onReady() {
-    emit('login-browser-loaded', {});
-    // Poll up to the deadline for a non-empty body; only fire blank if still empty.
-    startBlankPoll();
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', onReady);
-  } else {
-    onReady();
-  }
-})();
-"#;
-
 /// Initialization script for the action panel's bump SVGs.
 /// Creates two fixed-position SVGs: one at the right edge (main bump when
 /// dragging left) and one at the left edge (consequence bump signaling snap).
@@ -560,12 +485,9 @@ pub use secrets::{clear_plugin_secret, set_plugin_secret};
 
 #[allow(unused_imports)]
 pub use super::plugin_config::{
-    get_bundled_plugin_icon,
     get_plugin_state,
     get_installed_plugin_configs,
-    read_plugin_file,
     write_plugin_file,
-    plugin_file_exists,
     read_project_file,
     read_site_file,
     list_project_files,

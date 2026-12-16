@@ -6,6 +6,7 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { savedWithHash, textHash } from './disk-hash';
 import { Text, type ChangeSet } from '@codemirror/state';
 import { folderHomeTakeover } from '../session/node-class';
@@ -181,6 +182,7 @@ const { mockListen, mockEmit, mockCommands, listenCallbacks, listenCallbacksArra
     emailListSubscribers: vi.fn(),
   };
   const MockChipBar = vi.fn().mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     render: vi.fn(),
     setPageFacts: vi.fn(),
     destroy: vi.fn(),
@@ -391,6 +393,7 @@ function resetMocks(): void {
   mockCommands.pageFacts.mockReset().mockResolvedValue({ status: 'ok', data: { position: null, auto: {} } });
   // Re-apply mock implementations (vi.restoreAllMocks() in prior afterEach strips them)
   MockChipBar.mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     render: vi.fn(),
     setPageFacts: vi.fn(),
     destroy: vi.fn(),
@@ -481,6 +484,8 @@ afterEach(async () => {
   // Each import owns a webview lifetime; retire its DOM listeners before resetModules.
   window.dispatchEvent(new Event('beforeunload'));
 });
+
+await loadEditorOnce();
 
 describe('editor-main folder surface request ownership', () => {
   const root = '/Users/test/blog';
@@ -1596,6 +1601,7 @@ describe('editor-main Editor → Preview sync', () => {
     const OLD_ABS = '/Users/test/blog/content/posts/old.md';
 
     MockChipBar.mockImplementation(() => ({
+      closeEditOverlay: vi.fn().mockReturnValue(true),
       setPageFacts: vi.fn(),
       render: vi.fn(),
       destroy: vi.fn(),
@@ -2035,16 +2041,19 @@ describe('scroll sync always-on', () => {
 
   /** Load a file into a mock CM6 whose scroller is a real element, so the
    *  tests below can dispatch the user's input and the scroll it causes. */
-  async function loadWithRealScroller(): Promise<{ scroller: HTMLElement; caretMoved: () => void; historyKey: (d: 'undo' | 'redo') => void; dispatch: ReturnType<typeof vi.fn> }> {
+  async function loadWithRealScroller(lastLineShows = false): Promise<{ scroller: HTMLElement; content: HTMLElement; caretMoved: (edited?: boolean) => void; historyKey: (d: 'undo' | 'redo') => void; dispatch: ReturnType<typeof vi.fn> }> {
     mockCommands.parseFrontmatter.mockResolvedValue({
       status: 'ok',
       data: { frontmatter: {}, body: '# Hello\n\nSome content.' },
     });
     const scroller = document.createElement('div');
+    const content = document.createElement('div');
+    Object.defineProperty(content, 'offsetTop', { value: 0 });
+    scroller.appendChild(content);
     const dispatch = vi.fn();
-    let onCaretMove: (() => void) | null = null;
+    let onCaretMove: ((edited: boolean) => void) | null = null;
     let onHistoryKey: ((d: 'undo' | 'redo') => void) | null = null;
-    MockCmEditor.mockImplementation((opts: { onCaretMove?: () => void; onHistoryKey?: (d: 'undo' | 'redo') => void }) => {
+    MockCmEditor.mockImplementation((opts: { onCaretMove?: (edited: boolean) => void; onHistoryKey?: (d: 'undo' | 'redo') => void }) => {
       onCaretMove = opts.onCaretMove ?? null;
       onHistoryKey = opts.onHistoryKey ?? null;
       return {
@@ -2052,7 +2061,7 @@ describe('scroll sync always-on', () => {
         cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello\n\nSome content.'),
         getView: vi.fn().mockReturnValue({
           scrollDOM: scroller,
-          contentDOM: { offsetTop: 0 },
+          contentDOM: content,
           dispatch,
           focus: vi.fn(),
           // The pane's click-focus probe checks this after a press; a focused
@@ -2060,7 +2069,7 @@ describe('scroll sync always-on', () => {
           hasFocus: true,
           lineBlockAtHeight: vi.fn().mockReturnValue({ from: 0 }),
           // The last line far below the fold: a long file, not at its end.
-          lineBlockAt: vi.fn().mockReturnValue({ top: 0, bottom: 10_000 }),
+          lineBlockAt: vi.fn().mockReturnValue({ top: 0, bottom: lastLineShows ? 0 : 10_000 }),
           documentTop: 0,
           coordsAtPos: vi.fn().mockReturnValue({ top: 0 }),
           state: {
@@ -2085,7 +2094,7 @@ describe('scroll sync always-on', () => {
     expect(onCaretMove).not.toBeNull();
     // Where CM6 puts its scroller: inside the editor's pane.
     document.getElementById('moss-editor-cm')!.appendChild(scroller);
-    return { scroller, caretMoved: () => onCaretMove!(), historyKey: (d) => onHistoryKey!(d), dispatch };
+    return { scroller, content, caretMoved: (edited = false) => onCaretMove!(edited), historyKey: (d) => onHistoryKey!(d), dispatch };
   }
 
   /** Run `act` and report every editor→preview sync it produced, past both
@@ -2191,12 +2200,138 @@ describe('scroll sync always-on', () => {
         // The whole reason this trigger is tolerable: the preview drops the
         // request when the target is already in view.
         onlyIfOffscreen: true,
-        // Edge short-circuits describe the SCROLLER's position, which says
-        // nothing about where the caret is.
+        // The edges are the caret's: line 7 of a 3-line mock is neither the first nor the last.
         atTop: false,
         atBottom: false,
       }),
     ]);
+  });
+
+  // A key makes the editor scroll to keep the caret in view; that scroll is not
+  // the person's, so it asks only what the caret asks.
+  test('a scroll after a key syncs the caret line and asks the preview not to move if it need not', async () => {
+    const { scroller } = await loadWithRealScroller();
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('keydown'));
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true })]);
+  });
+
+  test('a key that moves the caret and scrolls the editor sends one request', async () => {
+    const { scroller, caretMoved } = await loadWithRealScroller();
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('keydown'));
+      caretMoved();
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toHaveLength(1);
+  });
+
+  test('with the file\'s last screen showing, a key still sends the caret\'s line and not the end of the page', async () => {
+    const { scroller } = await loadWithRealScroller(true);
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('keydown'));
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toEqual([expect.objectContaining({ line: 7, atBottom: false, onlyIfOffscreen: true })]);
+  });
+
+  test('a scroll after a wheel syncs as the person scrolling, not asking the preview to stay', async () => {
+    const { scroller } = await loadWithRealScroller();
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('wheel'));
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toHaveLength(1);
+    expect(syncs[0]).not.toHaveProperty('onlyIfOffscreen');
+  });
+
+  // The preview keeps a place the person scrolled to while they change the text:
+  // what follows a change is marked, and a deliberate move is not.
+  describe('a request that follows a change to the text', () => {
+    test('typing, and the scroll that shows the caret, are marked edited', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); }))
+        .toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true, edited: true })]);
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); scroller.dispatchEvent(new Event('scroll')); }))
+        .toEqual([expect.objectContaining({ edited: true })]);
+    });
+
+    test('a move of the caret alone, on the line just typed on, is sent again, unmarked', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
+      const syncs = syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(false); });
+      expect(syncs).toHaveLength(1);
+      expect(syncs[0]).not.toHaveProperty('edited');
+    });
+
+    test('a click or a wheel ends it: the next request is unmarked, and sent though the line is the same', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
+      const click = syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); });
+      expect(click).toHaveLength(1);
+      expect(click[0]).not.toHaveProperty('edited');
+
+      syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
+      const wheel = syncsDuring(() => { scroller.dispatchEvent(new Event('wheel')); scroller.dispatchEvent(new Event('scroll')); });
+      expect(wheel).toHaveLength(1);
+      expect(wheel[0]).not.toHaveProperty('edited');
+    });
+
+    test('a click on the line last sent, after the preview was scrolled, is sent again', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); })).toHaveLength(1);
+      // The person scrolls the preview; the editor follows it and no longer shows what it last sent.
+      listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3, hand: true });
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); })).toHaveLength(1);
+    });
+
+    test('a press released where the caret already was is sent: it moves no selection, so no caret move says so', async () => {
+      const { scroller, content, caretMoved } = await loadWithRealScroller();
+      syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); });
+      const release = (target: Element, button: number) => target.dispatchEvent(Object.assign(new Event('pointerup', { bubbles: true }), { button }));
+      const syncs = syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); release(content, 0); });
+      expect(syncs).toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true })]);
+      // A drag of the scroll bar and a right click move no caret.
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); release(scroller, 0); })).toEqual([]);
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); release(content, 2); })).toEqual([]);
+    });
+
+    test('a scroll of the preview that is not the person\'s leaves the line last sent as it was', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); })).toHaveLength(1);
+      listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3 });
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); })).toEqual([]);
+    });
+
+    test('the scroll the editor makes to follow the preview is not the person scrolling it', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
+      listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3 });
+      expect(syncsDuring(() => scroller.dispatchEvent(new Event('scroll')))).toEqual([]);
+    });
+  });
+
+  test('a wheel after a key syncs as the person scrolling again', async () => {
+    const { scroller } = await loadWithRealScroller();
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('keydown'));
+      scroller.dispatchEvent(new Event('wheel'));
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toHaveLength(1);
+    expect(syncs[0]).not.toHaveProperty('onlyIfOffscreen');
   });
 
   // A double click in the preview puts the caret on the line it maps to. The
@@ -2354,7 +2489,7 @@ describe('editor-main file-changed listener', () => {
       data: { frontmatter: { title: 'Hello' }, body: '# Hello\n\nbody' },
     });
     MockCmEditor.mockImplementation(cmEditorMock);
-    MockChipBar.mockImplementation(() => ({ setPageFacts: vi.fn(), ...chipBarMock() }));
+    MockChipBar.mockImplementation(() => ({ closeEditOverlay: vi.fn().mockReturnValue(true), setPageFacts: vi.fn(), ...chipBarMock() }));
 
     await bootEditorMain();
 
@@ -2717,6 +2852,7 @@ describe('editor-main FileChangeEvent registry routing', () => {
 
     // Set up mocks with necessary ChipBar.setValues
     MockChipBar.mockImplementation(() => ({
+      closeEditOverlay: vi.fn().mockReturnValue(true),
       setPageFacts: vi.fn(),
       render: vi.fn(),
       destroy: vi.fn(),
@@ -2873,6 +3009,7 @@ describe('editor-main tree rename listeners', () => {
     // Provide a ChipBar mock with setValues so file-changed callbacks
     // can apply frontmatter without throwing.
     MockChipBar.mockImplementation(() => ({
+      closeEditOverlay: vi.fn().mockReturnValue(true),
       setPageFacts: vi.fn(),
       render: vi.fn(),
       destroy: vi.fn(),
@@ -3111,11 +3248,11 @@ describe('editor-main when another writer changes the open file', () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
   let ownEdits: ChangeSet[];
-  async function boot(): Promise<void> {
+  async function boot(page: unknown = { status: 'ok', data: { frontmatter: FM, body: BASE } }): Promise<void> {
     editors = [];
     ownEdits = [];
     setContent = vi.fn((t: string) => { editors.at(-1)!.text = t; });
-    mockCommands.parseFrontmatter.mockResolvedValue({ status: 'ok', data: { frontmatter: FM, body: BASE } });
+    mockCommands.parseFrontmatter.mockResolvedValue(page);
     // One text per editor, restored from a parked document as CM6 does.
     MockCmEditor.mockImplementation((options: { content: string; restore?: { doc: string }; onChange: () => void }) => {
       const inst = { text: options.restore?.doc ?? options.content };
@@ -3179,7 +3316,7 @@ describe('editor-main when another writer changes the open file', () => {
     await outsideWrite('one\ntwo\nthree by an agent\n');
     expect(shown()).toBe('one typed\ntwo\nthree by an agent\n');
     expect(await flush()).toBe(true);
-    expect(saves().at(-1)!.slice(2)).toEqual(['one typed\ntwo\nthree by an agent\n', textHash(FM, 'one\ntwo\nthree by an agent\n'), false]);
+    expect(saves().at(-1)!.slice(2)).toEqual(['one typed\ntwo\nthree by an agent\n', textHash(FM, 'one\ntwo\nthree by an agent\n'), false, []]);
   });
 
   test("an outside write to the line being typed: the person's line is saved over it, keeping the other first", async () => {
@@ -3192,7 +3329,7 @@ describe('editor-main when another writer changes the open file', () => {
     mockCommands.saveEditorContent.mockImplementation(async (...a: [string, unknown, string]) => ({ ...(await savedWithHash(...a)), data: { ...(await savedWithHash(...a)).data, displaced: 'v1' } }));
     expect(await flush()).toBe(true);
     // Named on the disk's hash, so a third write is still refused, and asked to keep what it replaces.
-    expect(saves().at(-1)!.slice(2)).toEqual(['one typed\ntwo\nthree by an agent\n', agent.data.hash, true]);
+    expect(saves().at(-1)!.slice(2)).toEqual(['one typed\ntwo\nthree by an agent\n', agent.data.hash, true, []]);
     await vi.waitFor(() => expect(notices()).toContain('was kept in Versions'));
   });
 
@@ -3213,7 +3350,7 @@ describe('editor-main when another writer changes the open file', () => {
     expect(shown()).toBe('one by an agent\ntwo\nthree\nfour, typed since\n');
     expect(await flush()).toBe(true);
     // An ordinary save: on the base the last save left, keeping nothing.
-    expect(saves().at(-1)!.slice(2)).toEqual(['one by an agent\ntwo\nthree\nfour, typed since\n', textHash(FM, 'one typed\ntwo\nthree\nfour, typed since\n'), false]);
+    expect(saves().at(-1)!.slice(2)).toEqual(['one by an agent\ntwo\nthree\nfour, typed since\n', textHash(FM, 'one typed\ntwo\nthree\nfour, typed since\n'), false, ['title']]);
     await vi.waitFor(() => expect(notices()).not.toContain('was kept in Versions'));
   });
 
@@ -3226,8 +3363,8 @@ describe('editor-main when another writer changes the open file', () => {
       .mockImplementation(savedWithHash);
     expect(await flush()).toBe(true);
     expect(saves().map((c) => c.slice(2))).toEqual([
-      ['one typed\ntwo\nthree\n', textHash(FM, BASE), false],
-      ['one typed\ntwo\nthree by an agent\n', agent.data.hash, false],
+      ['one typed\ntwo\nthree\n', textHash(FM, BASE), false, []],
+      ['one typed\ntwo\nthree by an agent\n', agent.data.hash, false, []],
     ]);
   });
 
@@ -3238,7 +3375,51 @@ describe('editor-main when another writer changes the open file', () => {
     await outsideWrite(BASE, { title: 'Hello', uid: '1a2b3c4d' });
     expect(store.getValues()).toEqual({ title: 'Local edit', uid: '1a2b3c4d' });
     expect(await flush()).toBe(true);
-    expect(saves().at(-1)!.slice(1)).toEqual([{ title: 'Local edit', uid: '1a2b3c4d' }, BASE, textHash({ title: 'Hello', uid: '1a2b3c4d' }, BASE), false]);
+    expect(saves().at(-1)!.slice(1)).toEqual([{ title: 'Local edit', uid: '1a2b3c4d' }, BASE, textHash({ title: 'Hello', uid: '1a2b3c4d' }, BASE), false, []]);
+  });
+
+  test('a cleared field keeps its place through the save and the reload after it', async () => {
+    const full = { title: 'Hello', stage: 'open', deadline: '2026-12-18' };
+    const { stage: _, ...cleared } = full;
+    const read = disk(BASE, full);
+    await boot({ ...read, data: { ...read.data, order: ['title', 'stage', 'deadline'] } });
+    const store = (window as any).__moss_debug.getFrontmatterStore();
+    store.removeField('stage');
+    expect(await flush()).toBe(true);
+    const after = disk('one by an agent\ntwo\nthree\n', { ...cleared, uid: '1a2b3c4d' });
+    mockCommands.parseFrontmatter.mockResolvedValue({ ...after, data: { ...after.data, order: ['title', 'deadline', 'uid'] } });
+    await listenCallbacks.get('moss-event')!({ kind: 'FileChanged', payload: { modified_paths: [FILE_REL] } });
+    store.setField('stage', 'open');
+    expect(await flush()).toBe(true);
+    expect((saves().at(-1) as unknown[])[5]).toEqual(['title', 'stage', 'deadline', 'uid']);
+  });
+
+  test('a field first set on this page keeps its place when it is cleared and set again', async () => {
+    const read = disk(BASE, { title: '漫畫獎' });
+    await boot({ ...read, data: { ...read.data, order: ['title'] } });
+    const store = (window as any).__moss_debug.getFrontmatterStore();
+    for (const step of [
+      () => store.setField('階段', '徵件中'),
+      () => store.setField('截止日期', '2026-12-18'),
+      () => store.removeField('階段'),
+      () => store.setField('階段', '徵件中'),
+    ]) {
+      step();
+      expect(await flush()).toBe(true);
+    }
+    expect((saves().at(-1) as unknown[])[5]).toEqual(['title', '階段', '截止日期']);
+  });
+
+  test('fields first set in one save are remembered in the order the file lists them', async () => {
+    const read = disk(BASE, { title: '漫畫獎' });
+    await boot({ ...read, data: { ...read.data, order: ['title'] } });
+    const store = (window as any).__moss_debug.getFrontmatterStore();
+    store.setField('階段', '徵件中');
+    store.setField('截止日期', '2026-12-18');
+    expect(await flush()).toBe(true);
+    store.removeField('截止日期');
+    expect(await flush()).toBe(true);
+    expect((saves().at(-1) as unknown[])[5]).toEqual(['title', '截止日期', '階段']);
   });
 
   const openFile = (filePath: string) => listenCallbacks.get('editor:load-file')!({ filePath });
@@ -5218,7 +5399,7 @@ describe('editor-main when the open file leaves outside moss', () => {
 
     mockCommands.saveEditorContent.mockImplementation(savedWithHash);
     await fileChanged({ source_renames: [['note.md', 'field-notes.md']] });
-    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenLastCalledWith('/proj/field-notes.md', expect.anything(), expect.anything(), expect.any(String), false), { timeout: 3000 });
+    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenLastCalledWith('/proj/field-notes.md', expect.anything(), expect.anything(), expect.any(String), false, []), { timeout: 3000 });
   });
 
   test('deleted with unsaved text: the document stays, and Save it back creates the file then saves into it', async () => {
@@ -5380,7 +5561,7 @@ describe('the chip bar learns where the build placed the open file', () => {
   test('a failed read offers every field', async () => {
     mockCommands.pageFacts.mockRejectedValue(new Error('no arm'));
     expect(await positionFor('works/poem.md')).toBeNull();
-    expect(lastBar().setPageFacts).toHaveBeenLastCalledWith({ position: null, auto: {}, unread: [], folders: [] });
+    expect(lastBar().setPageFacts).toHaveBeenLastCalledWith({ position: null, auto: {}, unread: [], folders: [], pictures: [] });
   });
 });
 
@@ -5447,7 +5628,7 @@ describe('a page with no answer yet keeps the active document', () => {
     expect(undoDepth(view.state)).toBe(depth);
     await vi.advanceTimersByTimeAsync(1000);
     expect(mockCommands.saveEditorContent).toHaveBeenCalledWith(
-      home, expect.anything(), 'Original body — unsaved', expect.anything(), false,
+      home, expect.anything(), 'Original body — unsaved', expect.anything(), false, [],
     );
     expect(undo(view)).toBe(true);
     expect(editor.getContent()).toBe('Original body');
@@ -5526,6 +5707,56 @@ describe('a page with no answer yet keeps the active document', () => {
     expect(cm.textContent).toContain('Loading page');
     expect(cm.textContent).not.toContain('Still downloading');
     expect(mockEmit).toHaveBeenCalledWith('editor:source-pending', { pending: false, sourcePath: null });
+  });
+
+  describe('a link still being typed is saved, into the file it was typed in', () => {
+    beforeEach(() => {
+      const [, store] = MockChipBar.mock.calls.at(-1)! as unknown as [unknown, { setField: (k: string, v: unknown, o: object) => void }];
+      MockChipBar.mock.results.at(-1)!.value.closeEditOverlay = vi.fn(() => {
+        store.setField('link', 'https://example.org/new', { immediate: true });
+        return true;
+      });
+      mockCommands.saveEditorContent.mockClear();
+    });
+
+    const expectLinkSaved = () => {
+      const [path, frontmatter] = mockCommands.saveEditorContent.mock.calls[0];
+      expect(path).toBe(home);
+      expect(frontmatter).toMatchObject({ link: 'https://example.org/new' });
+    };
+
+    test.each([
+      ['another file', '/Users/test/blog/other.md'],
+      ['a page with no source file', null],
+    ])('when %s opens', async (_, sourcePath) => {
+      await listenCallbacks.get('editor:load-source')!({ sourcePath, isRoot: false, takeover: null, pending: null });
+      expectLinkSaved();
+    });
+
+    test('when the window is hidden without a blur', () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expectLinkSaved();
+    });
+  });
+
+  test('words typed while a save is running are saved when a page with no source file opens', async () => {
+    const view = MockCmEditor.mock.results.at(-1)!.value.getView();
+    const type = (insert: string) => view.dispatch({ changes: { from: view.state.doc.length, insert } });
+    let finish!: (value: unknown) => void;
+    mockCommands.saveEditorContent.mockClear();
+    mockCommands.saveEditorContent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    type(' first');
+    window.dispatchEvent(new Event('blur'));
+    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(1));
+    type(' second');
+    const opened = listenCallbacks.get('editor:load-source')!({ sourcePath: null, isRoot: false, takeover: null, pending: null });
+    finish(await savedWithHash(home, {}, 'Original body first'));
+    await opened;
+    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(2));
+    const [path, , body] = mockCommands.saveEditorContent.mock.calls[1];
+    expect(path).toBe(home);
+    expect(body).toBe('Original body first second');
   });
 
   test.each(['other.md', 'other.png'])('a load superseded while it waits on the outgoing save stops before reading %s', async (target) => {

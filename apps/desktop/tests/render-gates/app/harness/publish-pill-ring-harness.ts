@@ -19,7 +19,7 @@ function show(counts: CompositionCounts, locale: 'en' | 'zh-hans' = 'zh-hans'): 
   button.style.left = '60px';
   button.style.top = '40px';
   button.innerHTML = SEND_ICON;
-  button.dataset.tooltip = formatChangeSetTooltip(counts, true, 'seta');
+  button.dataset.tooltip = formatChangeSetTooltip(counts, true, 'moss hosting');
   button.dataset.tooltipPosition = 'right';
   document.body.appendChild(button);
   new CompositionRing(button).set(counts);

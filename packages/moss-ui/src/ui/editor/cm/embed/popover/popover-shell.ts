@@ -6,9 +6,12 @@
 import { EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/view';
 import { Facet, MapMode, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { t } from '../../../../i18n/index';
+import { refsResolvedEffect } from '../../../cm-reference-resolver';
+import { armOutsideDismiss } from '../../../../shared/ui/dismiss-outside';
+import { mountOverlay, visibleWidth } from '../../../../shared/overlay-layer';
 
-/** At or under this width a popover, and the insert menu, is a sheet from the bottom of the screen. */
-export const SHEET_BREAKPOINT = 560;
+/** At or under this width, on a touch screen, a popover and the insert menu are a sheet from the bottom. */
+const SHEET_BREAKPOINT = 560;
 
 export interface PopoverBody {
   dom: HTMLElement;
@@ -43,7 +46,7 @@ export interface PopoverSpec {
   /** Opens the original; the header offers it when given. */
   open?: () => void;
   /** Where the popover hangs from, in viewport pixels; the object's line when absent. */
-  anchor?: (view: EditorView) => { left: number; top: number; bottom: number };
+  anchor?: (view: EditorView) => Anchor;
   /** A press on this does not count as outside a pinned popover. */
   door?: (target: Element) => boolean;
 }
@@ -88,10 +91,10 @@ export const popoverState = (view: EditorView): Readonly<Shown> | null => view.s
 /** The open popover's element, for the doors that watch the pointer over it. */
 export const popoverDom = (view: EditorView): HTMLElement | null => view.plugin(shellPlugin)?.dom ?? null;
 
-/** The screen decides, not the frame: an editor framed narrow on a wide screen keeps its dropdowns. */
+/** The screen and its pointer decide, not the frame: a narrow pane or frame with a mouse keeps its dropdowns. */
 export const narrow = (view: EditorView): boolean => {
   const win = view.dom.ownerDocument.defaultView;
-  const query = `(max-width: ${SHEET_BREAKPOINT}px)`;
+  const query = `(max-width: ${SHEET_BREAKPOINT}px) and (pointer: coarse)`;
   try {
     return !!win?.top?.matchMedia(query).matches;
   } catch {
@@ -100,26 +103,56 @@ export const narrow = (view: EditorView): boolean => {
 };
 
 const GAP = 8;
+const MIN_HEIGHT = 120;
+
+export type Anchor = { left: number; top: number; bottom: number };
+
+/**
+ * Where a card hangs from: the left edge of the text, and the rows the object takes, from the one it starts on to the
+ * one it ends on. The rows, not the whole wrapped line, so a paragraph taller than the pane still has room beside the object.
+ */
+function embedAnchor(view: EditorView, from: number, to: number): Anchor {
+  const line = view.lineBlockAt(from);
+  // An end of the embed can be a point (its margin tile or hidden brackets): the nearest position inside it with a height is the row.
+  const rowAt = (start: number, step: 1 | -1): { top: number; bottom: number } | null => {
+    try {
+      for (let pos = start, n = 0; n <= 4 && pos >= line.from && pos <= line.to; pos += step, n++) {
+        const c = view.coordsAtPos(pos, step);
+        if (c && c.bottom - c.top > 4) return c;
+      }
+    } catch { /* mid-update: the layout cannot be read; the line stands in until the measure that follows */ }
+    return null;
+  };
+  const first = rowAt(from, 1), last = rowAt(Math.max(from, to), -1) ?? first;
+  const lineTop = view.documentTop + line.top, lineBottom = view.documentTop + line.bottom;
+  // A row at the line's own edge takes the edge, with its padding, so the card touches the line; a row inside a tall wrapped line keeps its own.
+  const edgeTop = first && first.top - lineTop > first.bottom - first.top ? first.top : lineTop;
+  const edgeBottom = last && lineBottom - last.bottom > last.bottom - last.top ? last.bottom : lineBottom;
+  // The inset is on the line, not on the content: the text begins there, and the margin before it holds the tiles.
+  let lineDom: Element = view.contentDOM;
+  try {
+    const node = view.domAtPos(Math.min(from, view.state.doc.length)).node;
+    lineDom = (node instanceof Element ? node : node.parentElement)?.closest('.cm-line') ?? view.contentDOM.querySelector('.cm-line') ?? view.contentDOM;
+  } catch { /* mid-update: the first line's inset is the same one */ lineDom = view.contentDOM.querySelector('.cm-line') ?? view.contentDOM; }
+  const inset = parseFloat(getComputedStyle(lineDom).paddingLeft) || 0;
+  return { left: lineDom.getBoundingClientRect().left + inset, top: edgeTop, bottom: edgeBottom };
+}
 
 class Shell {
   dom: HTMLElement | null = null;
   private shown: Shown | null = null;
   private body: PopoverBody | null = null;
   private sheetHeight = 0;
+  // Which side of its row the card hangs on, kept while the row stays where it is: a card that grows (its picture loads, then its frames) must not hop to the other side under a pointer on its way to the picture.
+  private side: { up: boolean; row: string } | null = null;
   private opened = 0;
+  private resize: ResizeObserver | null = null;
   private readonly onScroll = () => this.place();
-  private readonly onOutside = (e: PointerEvent) => {
-    const s = this.shown;
-    if (!s || s.mode !== 'pinned' || !this.dom) return;
-    const el = e.target as Element;
-    if (this.dom.contains(el) || s.door?.(el)) return;
-    closePopover(this.view);
-  };
+  private disarm: (() => void) | null = null;
 
   constructor(private view: EditorView) {
     view.scrollDOM.addEventListener('scroll', this.onScroll);
     view.dom.ownerDocument.defaultView?.addEventListener('resize', this.onScroll);
-    view.dom.ownerDocument.addEventListener('pointerdown', this.onOutside, true);
   }
 
   update(u: ViewUpdate): void {
@@ -132,9 +165,16 @@ class Shell {
       const modeChanged = next.mode !== this.shown.mode;
       this.shown = next;
       if (modeChanged) this.mark(next);
-      if (u.docChanged) this.body?.refresh?.();
+      if (u.docChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(refsResolvedEffect)))) this.body?.refresh?.();
     }
-    if (this.shown) this.place();
+    // The row is read from the layout, which an update forbids: the card is placed once that is done, never from a guess.
+    if (this.shown) {
+      this.view.requestMeasure({
+        key: this,
+        read: () => this.shown && embedAnchor(this.view, this.shown.from, this.shown.to),
+        write: (a) => { if (a) this.place(a); if (this.dom) this.dom.style.opacity = ''; },
+      });
+    }
   }
 
   /** The doc coordinate where the body's object starts, now. */
@@ -143,7 +183,24 @@ class Shell {
   private mark(s: Shown): void {
     if (!this.dom) return;
     this.dom.dataset.mode = s.mode;
-    if (s.mode === 'pinned' && !this.dom.contains(this.dom.ownerDocument.activeElement)) this.dom.focus({ preventScroll: true });
+    if (s.mode === 'pinned') {
+      if (!this.dom.contains(this.dom.ownerDocument.activeElement)) this.dom.focus({ preventScroll: true });
+      this.armDismiss(this.dom, s);
+    }
+  }
+
+  /** A pinned popover closes on any press outside it, a press in the preview, or the window losing focus; a press on its own tile is that tile's to answer. */
+  private armDismiss(dom: HTMLElement, s: Shown): void {
+    if (this.disarm) return;
+    const doc = dom.ownerDocument;
+    this.disarm = armOutsideDismiss({
+      inside: [dom],
+      allow: (el) => !!s.door?.(el),
+      covers: [],
+      // Focus moving into the popover's own frame is not leaving.
+      suppressBlur: () => doc.activeElement?.tagName === 'IFRAME' && dom.contains(doc.activeElement),
+      onDismiss: () => { this.disarm = null; closePopover(this.view); },
+    });
   }
 
   private build(s: Shown): void {
@@ -182,10 +239,16 @@ class Shell {
       e.stopPropagation();
       closePopover(this.view);
     });
-    doc.body.appendChild(dom);
+    // Unseen, not hidden (a hidden element takes no focus), until its row has been measured.
+    dom.style.opacity = '0';
+    dom.dataset.placement = narrow(this.view) ? 'sheet' : 'below';
+    // A sheet is known without a row: the room for it is made in the next frame, which reads its height.
+    mountOverlay(dom);
     this.dom = dom;
+    // A picture that loads after the card is placed grows what it holds, which a capped card does not show as a size of its own: place again so it still fits.
+    const win = doc.defaultView, RO = win?.ResizeObserver;
+    if (RO) { this.resize = new RO(() => win?.requestAnimationFrame(() => this.place())); this.resize.observe(dom); if (this.body) this.resize.observe(this.body.dom); }
     this.mark(s);
-    this.place();
     if (narrow(this.view)) this.makeRoom(s);
   }
 
@@ -201,38 +264,49 @@ class Shell {
 
   margin(): number { return this.shown && this.dom && narrow(this.view) ? this.sheetHeight : 0; }
 
-  private place(): void {
+  private place(measured?: Anchor): void {
     const s = this.shown, dom = this.dom;
     if (!s || !dom) return;
     const sheet = narrow(this.view);
     dom.dataset.placement = sheet ? 'sheet' : 'below';
-    if (sheet) { dom.style.left = dom.style.top = ''; return; }
+    if (sheet) { dom.style.left = dom.style.top = dom.style.maxHeight = ''; return; }
     const win = this.view.dom.ownerDocument.defaultView!;
-    const line = this.view.lineBlockAt(s.from);
-    const a = s.anchor?.(this.view) ?? {
-      left: this.view.contentDOM.getBoundingClientRect().left + (parseFloat(getComputedStyle(this.view.contentDOM).paddingLeft) || 0),
-      top: this.view.documentTop + line.top,
-      bottom: this.view.documentTop + line.bottom,
-    };
-    const w = dom.offsetWidth, h = dom.offsetHeight;
-    const left = Math.max(GAP, Math.min(a.left - 12, win.innerWidth - w - GAP));
-    // Touching the line, with no gap, so a pointer crossing from one to the other is never over neither.
-    let top = a.bottom;
-    if (top + h > win.innerHeight - GAP) {
-      dom.dataset.placement = 'above';
-      top = a.top - h >= GAP ? a.top - h : Math.max(GAP, win.innerHeight - h - GAP);
-    }
+    const a = s.anchor?.(this.view) ?? measured ?? embedAnchor(this.view, s.from, s.to);
+    const body = dom.querySelector<HTMLElement>('.moss-popover-body');
+    // The cap stays set, so the body keeps its scroll; what the card would be uncapped is what it shows plus what it hides.
+    const natural = dom.offsetHeight + (body ? body.scrollHeight - body.clientHeight : 0);
+    const w = dom.offsetWidth;
+    // Never left of the text: the margin holds the tiles, which must stay visible and clickable.
+    const left = Math.max(GAP, Math.min(a.left, visibleWidth() - w - GAP));
+    const below = win.innerHeight - a.bottom - GAP, above = a.top - GAP;
+    const row = `${Math.round(a.top)}:${Math.round(a.bottom)}:${win.innerHeight}`;
+    // Judged by what a card with its picture and frames usually takes, not by what it holds before they arrive.
+    const wanted = Math.max(natural, 2 * MIN_HEIGHT);
+    if (this.side?.row !== row) this.side = { up: wanted > below && above > below, row };
+    const up = this.side.up;
+    // A row near an edge leaves little room: the card keeps a usable height and overlaps its row rather than vanish.
+    const room = Math.max(MIN_HEIGHT, Math.min(up ? above : below, win.innerHeight * 0.45));
+    const h = Math.min(natural, room);
+    dom.style.maxHeight = `${h}px`;
+    if (up) dom.dataset.placement = 'above';
+    // Touching the row, with no gap, so a pointer crossing from one to the other is never over neither.
+    const top = Math.max(GAP, Math.min(up ? a.top - h : a.bottom, win.innerHeight - h - GAP));
     dom.style.left = `${left}px`;
     dom.style.top = `${top}px`;
   }
 
   private teardown(): void {
+    this.disarm?.();
+    this.disarm = null;
     const wasFocused = !!this.dom && (this.dom.contains(this.dom.ownerDocument.activeElement));
     this.body?.destroy?.();
     this.body = null;
+    this.resize?.disconnect();
+    this.resize = null;
     this.dom?.remove();
     this.dom = null;
     this.sheetHeight = 0;
+    this.side = null;
     this.opened++;
     // Focus returns to the text it came from, not to the page behind a closed panel.
     if (wasFocused) this.view.focus();
@@ -241,7 +315,6 @@ class Shell {
   destroy(): void {
     this.view.scrollDOM.removeEventListener('scroll', this.onScroll);
     this.view.dom.ownerDocument.defaultView?.removeEventListener('resize', this.onScroll);
-    this.view.dom.ownerDocument.removeEventListener('pointerdown', this.onOutside, true);
     this.teardown();
   }
 }

@@ -15,8 +15,10 @@
  *   text column, or of a wider block beside the ruler, so its maximum width is
  *   `reach - GUTTER - labelLeft`, read from the layout. Titles longer than
  *   that, on either ruler, are one line ended with an ellipsis by CSS.
- * - Under `MIN_LABEL` of room a label names nothing, so the ruler stays away
- *   and the contents button is all there is.
+ * - Under `MIN_LABEL` of room a label names nothing beside the text, so the
+ *   titles open over it instead (`data-over`, on either ruler) wherever the
+ *   dashes stand `OVER_CLEARANCE` clear of the text; with less, the ruler
+ *   stays away and the contents button is all there is.
  * - A `contents: pictures` ruler is up wherever the page reserves its lane:
  *   site.css narrows the column there and sets `--moss-contents-lane` on
  *   `body`, and this module reads only whether that is set, so the media
@@ -57,6 +59,11 @@ const GUTTER = 24;
 /** Narrowest label worth showing: about seven CJK characters. Anything less
  *  is a few letters of a title, which names nothing. */
 const MIN_LABEL = 96;
+
+/** How far the dashes must stand from the text for titles to open over it:
+ *  two gutters, so a margin that only just holds the dashes (a centred column
+ *  on a tablet) keeps the contents button. */
+const OVER_CLEARANCE = 2 * GUTTER;
 
 /** Fade out once the `contents=end` marker is above the middle of the window. */
 const HIDE_ABOVE = 0.5;
@@ -159,11 +166,13 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
   /** Measured by `layout` while the ruler can show, null while it cannot.
    *  `edge` is where the margin a band reaches into ends: the text's left for
    *  the plain ruler, whose titles stop short of it, and the dashes' right for
-   *  a pictures ruler, whose text sits beyond its own lane. `bands` is null
-   *  until the next pass that needs them. */
-  let geo: { edge: number; labelLeft: number; bands: Element[] | null } | null = null;
-  /** The labels' last written width; 0 before the first. */
-  let labelWidth = 0;
+   *  a pictures ruler, whose text sits beyond its own lane. `over` is set
+   *  where the titles open over the text. `bands` is null until the next pass
+   *  that needs them. */
+  let geo: { edge: number; labelLeft: number; over: boolean; bands: Element[] | null } | null = null;
+  /** The labels' last written width: null while they open over the text at
+   *  the CSS measure; 0 before the first. */
+  let labelWidth: number | null = 0;
   let disposed = false;
 
   /**
@@ -198,8 +207,8 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
           if (box.top < zone.bottom && box.bottom > zone.top) reach = Math.min(reach, box.left);
         }
       }
-      width = Math.max(0, Math.floor(reach - GUTTER - geo.labelLeft));
-      covered = reach < zone.right || (!opts.pictures && width < MIN_LABEL);
+      width = geo.over ? null : Math.max(0, Math.floor(reach - GUTTER - geo.labelLeft));
+      covered = reach < zone.right || (!opts.pictures && width !== null && width < MIN_LABEL);
     }
     const rendered =
       !nav.hidden &&
@@ -210,7 +219,7 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
     nav.toggleAttribute("data-away", away);
     if (!opts.pictures && width !== labelWidth) {
       labelWidth = width;
-      labels.forEach((label) => (label.style.maxWidth = `${width}px`));
+      labels.forEach((label) => (label.style.maxWidth = width === null ? "" : `${width}px`));
     }
     host.dataset.ruler = !rendered ? "off" : away ? "away" : "on";
   }
@@ -237,20 +246,22 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
     // Up to the gutter before the text is the margin the plain ruler's titles
     // may use.
     const room = Math.floor(textLeft - GUTTER - labelLeft);
+    // The open names (with a pictures ruler, their pictures and the veil
+    // behind them too) stop a gutter short of the text where the margin
+    // holds a `MIN_LABEL` name, and open over the text at full length where
+    // it does not.
+    const span = opts.pictures ? parseFloat(getComputedStyle(nav).getPropertyValue("--moss-contents-span")) : 0;
+    const over = room - span < MIN_LABEL;
     const eligible = opts.pictures
       ? getComputedStyle(document.body).getPropertyValue("--moss-contents-lane").trim() !== "" && fits
-      : !vertical && !rtl && room >= MIN_LABEL && fits;
+      : !vertical && !rtl && fits && (!over || textLeft - listBox.right >= OVER_CLEARANCE);
     nav.hidden = !eligible;
+    nav.toggleAttribute("data-over", eligible && over);
     if (opts.pictures) {
-      // The open names, their pictures and the veil behind them stop a gutter
-      // short of the text, as the plain ruler's titles do. A margin too narrow
-      // for a `MIN_LABEL` name leaves them over the text at full length.
-      const span = parseFloat(getComputedStyle(nav).getPropertyValue("--moss-contents-span"));
-      const fitsBeside = eligible && room - span >= MIN_LABEL;
-      nav.style.setProperty("--moss-contents-room", fitsBeside ? `${room}px` : null);
-      nav.style.setProperty("--moss-contents-reach", fitsBeside ? `${Math.ceil(labelLeft - nav.getBoundingClientRect().left) + room}px` : null);
+      nav.style.setProperty("--moss-contents-room", eligible && !over ? `${room}px` : null);
+      nav.style.setProperty("--moss-contents-reach", eligible && !over ? `${Math.ceil(labelLeft - nav.getBoundingClientRect().left) + room}px` : null);
     }
-    geo = eligible ? { edge: opts.pictures ? listBox.right : textLeft, labelLeft, bands: null } : null;
+    geo = eligible ? { edge: opts.pictures ? listBox.right : textLeft, labelLeft, over, bands: null } : null;
     mark();
     fade();
   }

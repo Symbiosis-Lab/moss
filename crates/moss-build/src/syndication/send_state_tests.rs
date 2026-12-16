@@ -287,3 +287,48 @@ async fn a_post_missing_from_the_latest_build_is_held_when_due_and_unconfirmed_w
         assert!(r.remote.is_none());
     }
 }
+
+#[test]
+fn save_failure_after_adoption_keeps_the_address_and_reports_the_missing_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join(SOURCE), "Body.\n").unwrap();
+    let records = Records::at(root.join(SOURCE));
+    let record = CopyRecord::due(UID, "social", SOURCE, "a/");
+    let sent = adopt(root, &records, &ChannelSpec::default(), record, CopyOutcome::listed(URL));
+    assert_eq!(sent.outcome, Outcome::Posted { url: URL.into() });
+    assert!(sent.write_back.is_some());
+    assert!(std::fs::read_to_string(root.join(SOURCE)).unwrap().contains(URL));
+    let line = render(&[sent]);
+    assert!(!line.contains("nothing was sent"));
+    assert!(!line.contains("not in the page"));
+}
+
+#[test]
+fn save_failure_after_removal_keeps_the_deletion_and_clears_the_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join(SOURCE), format!("---\nsyndicated: [{URL}]\n---\nBody.\n")).unwrap();
+    let records = Records::at(root.join(SOURCE));
+    let mut record = CopyRecord::due(UID, "social", SOURCE, "a/");
+    posted(&mut record);
+    record.state = State::Removing;
+    let sent = crate::syndication::found::forget(root, &records, record, false);
+    assert_eq!(sent.outcome, Outcome::Deleted { url: URL.into() });
+    assert!(sent.write_back.is_some());
+    assert!(!std::fs::read_to_string(root.join(SOURCE)).unwrap().contains(URL));
+}
+
+#[test]
+fn save_failure_before_a_send_holds_it_but_a_lost_answer_stays_uncertain() {
+    let dir = tempfile::tempdir().unwrap();
+    let records = Records::at(dir.path().join("blocked"));
+    std::fs::write(dir.path().join("blocked"), "").unwrap();
+    let mut record = CopyRecord::due(UID, "social", SOURCE, "a/");
+    assert!(matches!(save_before_send(&records, &record), Err(Outcome::Held { why: HeldWhy::NotRecorded, .. })));
+    record.state = State::Unconfirmed;
+    let outcome = Outcome::Unconfirmed { reason: INTERRUPTED.into() };
+    let sent = settle(&records, record, outcome.clone());
+    assert_eq!(sent.outcome, outcome);
+    assert!(sent.write_back.is_some());
+}

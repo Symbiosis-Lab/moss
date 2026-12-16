@@ -3373,6 +3373,86 @@ fn an_unchanged_image_with_no_promised_rung_is_still_skipped() {
     assert!(!staging.join("photo.w800.webp").exists(), "skipped: the worker never ran");
 }
 
+/// Records every `AssetReady` path a build reports.
+#[derive(Default)]
+struct ReadyPaths(std::sync::Mutex<Vec<String>>);
+
+impl crate::build::ports::reporter::BuildReporter for ReadyPaths {
+    fn report(&self, event: &PipelineEvent) {
+        if let PipelineEvent::AssetReady { path, .. } = event {
+            self.0.lock().unwrap().push(path.clone());
+        }
+    }
+}
+
+/// One carry-forward dispatch of `ctx` with `photo.webp` promised, and the paths it
+/// announced as ready.
+fn announced_by_a_dispatch(ctx: &BackgroundContext) -> Vec<String> {
+    let ready = std::sync::Arc::new(ReadyPaths::default());
+    let registry = std::sync::Arc::new(crate::types::assets::AssetRegistry::new());
+    registry.set_pending("photo.webp".to_string(), None, None);
+    registry.set_pending("photo.w800.webp".to_string(), None, None);
+    let mut services = BuildServices::headless();
+    services.reporter = ready.clone();
+    services.assets = Some(registry);
+    dispatch_image_conversions(Some(&services), ctx, None, None).unwrap();
+    let announced = ready.0.lock().unwrap().clone();
+    announced
+}
+
+/// A picture whose output the build had to link back into staging is announced, so
+/// a page that fetched it while it was missing swaps it in; the same picture on
+/// the next build is already staged, was always served, and is not announced, or
+/// every save would fetch every picture again.
+#[test]
+fn an_unchanged_picture_is_announced_ready_only_when_its_file_was_relinked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (700, 420));
+
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp"], "relinked from the store: announced");
+    assert!(staging.join("photo.webp").exists(), "premise: the first dispatch staged it");
+
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "already staged and unchanged: not announced");
+
+    fs::remove_file(staging.join("photo.webp")).unwrap();
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp"], "taken off and put back: announced again");
+}
+
+/// A smaller copy of a picture follows the base's rule: announced when this
+/// dispatch linked it back from the store, not when it was already staged.
+#[test]
+fn an_unchanged_rung_is_announced_ready_only_when_its_file_was_relinked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (1000, 600));
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp", "photo.w800.webp"], "premise: the first build stages both");
+
+    // The worker's own rung has no staging receipt yet: this build links it once.
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.w800.webp"], "premise: the first carry-forward links the worker's rung");
+
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "already staged and unchanged: not announced");
+
+    fs::remove_file(staging.join("photo.w800.webp")).unwrap();
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.w800.webp"], "taken off and put back: announced again");
+}
+
+/// A picture replaced by other bytes under the same name goes to the worker, which
+/// announces what it staged, so the page shows the new one at once.
+#[test]
+fn a_picture_replaced_under_its_name_is_announced_ready() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (1000, 600));
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp", "photo.w800.webp"], "premise: the first build announces its outputs");
+    announced_by_a_dispatch(&ctx); // links the worker's rung, which has no staging receipt yet
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "premise: an unchanged build announces nothing");
+
+    make_big_jpeg(&tmp.path().join("photo.jpg"), 1000, 601);
+    ctx.image_items[0].source_oid = crate::build::cache::ObjectStore::hash_file(&tmp.path().join("photo.jpg")).unwrap();
+    let mut announced = announced_by_a_dispatch(&ctx);
+    announced.sort();
+    assert_eq!(announced, ["photo.w800.webp", "photo.webp"], "the new bytes are announced for the base and its rung");
+    assert!(staging.join("photo.w800.webp").exists());
+}
+
 /// On a machine new to the folder the fingerprints say unchanged, while the
 /// preview scan's own record holds the size alone. The cached encode is reused
 /// and the picture gets the colour and blur its pages wait on.
@@ -6237,7 +6317,7 @@ fn heal_and_verify_variant_never_registers_a_zero_byte_suppressed_rung_as_presen
         "precondition: the stub exists on disk (the weaker .exists() check would pass)"
     );
 
-    let mut healed_count = 0usize;
+    let mut healed = std::collections::HashSet::new();
     let (present, oid) = heal_and_verify_variant(
         &h.objects,
         None,
@@ -6246,12 +6326,13 @@ fn heal_and_verify_variant_never_registers_a_zero_byte_suppressed_rung_as_presen
         &staged,
         "image/webp-w800",
         true,
-        &mut healed_count,
+        "photo.w800.webp",
+        &mut healed,
     );
 
     assert!(!present, "a 0-byte suppressed stub must not read as present");
     assert!(oid.is_none());
-    assert_eq!(healed_count, 0, "a suppressed check is never a heal");
+    assert!(healed.is_empty(), "a suppressed check is never a heal");
 }
 
 // ----- Commit 2: heal a just-dispatched batch's own output inline, at registration -----
@@ -7085,7 +7166,7 @@ fn an_unreadable_source_is_never_cached_as_not_an_image() {
     let src = h._tmp.path().join("evicted.png");
     fs::write(&src, real_png_bytes()).unwrap();
     if !make_unreadable(&src) {
-        eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
         return;
     }
 
@@ -7124,7 +7205,7 @@ fn a_source_that_becomes_readable_again_converts_normally() {
     let oid = "oid_for_a_source_that_arrives";
 
     if !make_unreadable(&src) {
-        eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
         return;
     }
     should_skip(&src, "png", 70, &cfg, &h.transforms, oid, false);
@@ -7178,7 +7259,7 @@ fn registration_over_an_unreadable_variant_reports_it_and_never_fails_it() {
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read_dir(&locked_dir).is_ok() {
         fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).unwrap();
-        eprintln!("skipped: this process can read a 0o000 directory (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 directory (running as root?)");
         return;
     }
 
@@ -8124,7 +8205,7 @@ async fn a_source_changed_under_a_worker_whose_hash_failed_is_encoded_by_the_nex
     fs::set_permissions(vault.pic(), fs::Permissions::from_mode(0o000)).unwrap();
     if fs::File::open(vault.pic()).is_ok() {
         fs::set_permissions(vault.pic(), fs::Permissions::from_mode(0o644)).unwrap();
-        eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
         return;
     }
     vault.dispatch(items, RewriteVault::app_services()).await;
@@ -8368,6 +8449,74 @@ async fn a_picture_waits_for_a_core_from_the_folder_budget() {
     drop(held);
     let cancelled = tokio::time::timeout(std::time::Duration::from_secs(60), batch).await.unwrap().unwrap();
     assert!(!cancelled);
+}
+
+/// Publish pressed while a picture begun in a hidden window is being encoded.
+/// Nothing can raise that thread until the picture is done, so it must not have
+/// been lowered.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::await_holding_lock)] // One publish latch per process.
+async fn a_publish_does_not_wait_for_a_picture_begun_at_background_class() {
+    /// The class of the thread that finished the picture, read on it.
+    struct Finished(std::sync::Mutex<Option<u32>>);
+    impl crate::build::ports::reporter::BuildReporter for Finished {
+        fn report(&self, event: &PipelineEvent) {
+            if matches!(event, PipelineEvent::BackgroundProgress { current: 1, completed: false, .. }) {
+                let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+                // SAFETY: reads the calling thread's own class into a local.
+                unsafe { libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, std::ptr::null_mut()) };
+                *self.0.lock().unwrap() = Some(class as u32);
+            }
+        }
+    }
+
+    let _latch = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().to_path_buf();
+    make_big_jpeg(&root.join("photo.jpg"), 3000, 2000);
+    let moss_dir = root.join(".moss");
+    let staging = MossPaths::from_moss_dir(moss_dir.clone()).staging_dir();
+    fs::create_dir_all(&staging).unwrap();
+    let run_ctx = ImageRunContext {
+        items: vec![ImageConversionItem {
+            source_path: PathBuf::from("photo.jpg"),
+            source_oid: String::new(),
+            ext: "jpg".to_string(),
+            dimensions: Some((3000, 2000)),
+            skip: None,
+            fingerprint: None,
+            scanned_without_colour: false,
+        }],
+        source_path: root.to_string_lossy().to_string(),
+        staging_dir: staging,
+        moss_dir,
+        config: ImageCompressionConfig { min_size_kb: 0, ..Default::default() },
+        dir_overrides: std::collections::HashMap::new(),
+        tx: None,
+        rung_plan: Default::default(),
+        carried_advisories: Vec::new(),
+        suppressed: Default::default(),
+        source_oids: Default::default(),
+    };
+    let session = crate::system::folder_session::FolderSession::new(root.clone());
+    let (_hidden, cadence) = tokio::sync::watch::channel(crate::ops::watch::cadence::Cadence::Background);
+    session.follow_cadence(cadence);
+    let finished = std::sync::Arc::new(Finished(Default::default()));
+    let mut services = BuildServices::headless();
+    services.session = Some(session);
+    services.reporter = finished.clone();
+
+    let batch = tokio::task::spawn_blocking(move || run_image_conversion(&services, &run_ctx));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let progress = crate::deploy::progress::silent();
+    crate::deploy::freeze::with_publish_guard(&progress, async {
+        batch.await.map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let class = finished.0.lock().unwrap().expect("the picture was finished");
+    assert_ne!(class, libc::qos_class_t::QOS_CLASS_BACKGROUND as u32);
 }
 
 /// A picture another machine encoded, whose record and blobs are still in the

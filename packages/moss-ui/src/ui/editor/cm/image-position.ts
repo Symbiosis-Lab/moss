@@ -1,12 +1,11 @@
 /**
  * Where an image is cropped to: the position word in an embed's pipe options
  * (`![[a.jpg|cover top-left]]`, `![[a.jpg|focus:20%,62%]]`), after the pipe in a
- * markdown image's brackets (`![a view|focus:20%,62%](a.jpg)`), or in a hero's
- * `image="path|options"` attribute.
+ * markdown image's brackets (`![a view|focus:20%,62%](a.jpg)`).
  *
  * Reading and writing follow moss-core's `parse_media_attrs`: a position is one
- * of nine names (also `topleft` and the two-word `top left`) or `focus:X%,Y%`
- * with integer percentages. A pipe segment made only of such keywords is the
+ * of nine names (also `topleft` and the two-word `top left`), `focus:X%,Y%` or
+ * the area `focus:X%,Y%,W%,H%`, with integer percentages. A pipe segment made only of such keywords is the
  * frame's options; any other segment (a width, a caption) is left alone.
  */
 
@@ -27,50 +26,32 @@ const NAMED: Record<string, Point> = {
   'bottom-right': { x: 100, y: 100 },
 };
 
-/** A dot this close (in percentage points, on both axes) to a named position takes the name. */
-export const SNAP_POINTS = 4;
-
-const FIT = new Set(['cover', 'contain', 'fill', 'none', 'scale-down', 'scaledown']);
+const FIT = new Set(['cover', 'contain', 'whole', 'fill', 'none', 'scale-down', 'scaledown']);
 const ALIGN = new Set(['align-left', 'align-right', 'alignleft', 'alignright']);
 
-/** The point a position word names, or null when it is not one. */
+/** An area every frame keeps in view, in whole percentages of the picture. */
+export interface Area { x: number; y: number; w: number; h: number }
+
+/** The area a `focus:X%,Y%,W%,H%` word names, or null when it is not one (moss-core's `Area::new`). */
+export function areaOfPosition(word: string): Area | null {
+  const m = /^focus:(\d{1,3})%,(\d{1,3})%,(\d{1,3})%,(\d{1,3})%$/i.exec(word.trim());
+  if (!m) return null;
+  const [x, y, w, h] = m.slice(1).map(Number);
+  return w > 0 && h > 0 && x + w <= 100 && y + h <= 100 ? { x, y, w, h } : null;
+}
+
+/** The point a position word names (an area's centre, rounded up), or null when it is not one. */
 export function pointOfPosition(word: string): Point | null {
   const w = word.trim().toLowerCase().replace(/\s+/g, '-');
   const named = NAMED[w] ?? NAMED[w.replace(/^(top|bottom)(left|right)$/, '$1-$2')];
   if (named) return { ...named };
+  const area = areaOfPosition(w);
+  if (area) return { x: area.x + Math.ceil(area.w / 2), y: area.y + Math.ceil(area.h / 2) };
   const m = /^focus:(\d{1,3})%,(\d{1,3})%$/.exec(w);
   if (!m) return null;
   const x = Number(m[1]);
   const y = Number(m[2]);
   return x <= 100 && y <= 100 ? { x, y } : null;
-}
-
-/** The word to write for a point: a name when within {@link SNAP_POINTS} of one, else `focus:X%,Y%`. */
-export function positionWord(px: number, py: number): string {
-  const clamp = (v: number) => Math.min(100, Math.max(0, v));
-  const x = clamp(px);
-  const y = clamp(py);
-  let best: { name: string; d: number } | null = null;
-  for (const [name, p] of Object.entries(NAMED)) {
-    const dx = Math.abs(p.x - x);
-    const dy = Math.abs(p.y - y);
-    if (dx > SNAP_POINTS || dy > SNAP_POINTS) continue;
-    const d = Math.max(dx, dy);
-    if (!best || d < best.d) best = { name, d };
-  }
-  if (best) return best.name;
-  return `focus:${Math.round(x)}%,${Math.round(y)}%`;
-}
-
-/**
- * The part of an `object-fit: cover` picture that a frame shows, as fractions of
- * the picture, when the focus point is (x, y) in 0..1.
- */
-export function coverRect(imageAspect: number, frameAspect: number, x: number, y: number): { left: number; top: number; width: number; height: number } {
-  const wide = frameAspect > imageAspect;
-  const width = wide ? 1 : frameAspect / imageAspect;
-  const height = wide ? imageAspect / frameAspect : 1;
-  return { left: (1 - width) * x, top: (1 - height) * y, width, height };
 }
 
 // ── Pipe options ─────────────────────────────────────────────────────
@@ -108,15 +89,6 @@ function frameTokens(segment: string): Token[] | null {
   return ts.length > 0 && ts.every(isKeyword) ? ts : null;
 }
 
-/** The last position among the frame segments, as a point. */
-export function positionOfSegments(segments: readonly string[]): Point | null {
-  let found: Point | null = null;
-  for (const seg of segments) {
-    for (const t of frameTokens(seg) ?? []) if (t.position) found = pointOfPosition(t.text);
-  }
-  return found;
-}
-
 /**
  * The segments with `word` as their one position: it replaces the first position
  * found, any other position is dropped, every other token stays. With none to
@@ -142,6 +114,34 @@ export function segmentsWithPosition(segments: readonly string[], word: string):
   return out;
 }
 
+/** The last position word among the frame segments as written, and whether one of them says `whole`. */
+export function framingOfSegments(segments: readonly string[]): { word: string | null; whole: boolean } {
+  let word: string | null = null;
+  let whole = false;
+  for (const seg of segments) {
+    for (const t of frameTokens(seg) ?? []) {
+      if (t.position) word = t.text;
+      else if (t.text.toLowerCase() === 'whole') whole = true;
+    }
+  }
+  return { word, whole };
+}
+
+/** The segments with `whole` in the frame words, or without it. */
+export function segmentsWithWhole(segments: readonly string[], on: boolean): string[] {
+  const kept = segments.flatMap((seg) => {
+    const ts = frameTokens(seg);
+    if (!ts) return [seg];
+    const rest = ts.filter((t) => t.text.toLowerCase() !== 'whole').map((t) => t.text).join(' ');
+    return rest ? [rest] : [];
+  });
+  if (!on) return kept;
+  const frame = kept.findIndex((s) => frameTokens(s));
+  if (frame >= 0) kept[frame] = `${kept[frame].trim()} whole`;
+  else kept.push('whole');
+  return kept;
+}
+
 // ── An embed: `![[path|opts]]` or `![alt|opts](path)` ────────────────
 
 const WIKILINK_EMBED = /^(!\[\[[^\]|]*)((?:\|[^\]]*)?)(\]\])$/;
@@ -157,38 +157,42 @@ function splitEmbed(md: string): { head: string; segments: string[]; tail: strin
   return { head: m[1], segments: m[2].slice(1).split('|').filter((s) => s.trim()), tail };
 }
 
-export function embedPosition(md: string): Point | null {
+const BAREWORD = /^[\p{L}\p{N}:/._-]+$/u;
+
+/** A picture's frame segments as written, and its text with other segments in their place: an embed, or a fence attribute's `key=value`. */
+function pictureWords(md: string): { segments: string[]; join(segments: string[]): string } | null {
   const e = splitEmbed(md);
-  return e ? positionOfSegments(e.segments) : null;
+  if (e) return { segments: e.segments, join: (s) => `${e.head}${s.length ? `|${s.join('|')}` : ''}${e.tail}` };
+  const attr = heroAttrs(`{${md}}`).attrs[0];
+  if (!attr?.value) return null;
+  const [path, ...segments] = attr.value.split('|');
+  return {
+    segments,
+    join: (s) => {
+      const value = [path, ...s].join('|');
+      return `${attr.key}=${BAREWORD.test(value) ? value : `"${value.replace(/[\\"]/g, '\\$&')}"`}`;
+    },
+  };
 }
 
-/** The embed with `word` as its position, or the embed unchanged when `md` is not one. */
-export function embedWithPosition(md: string, word: string): string {
-  const e = splitEmbed(md);
-  if (!e) return md;
-  return `${e.head}|${segmentsWithPosition(e.segments, word).join('|')}${e.tail}`;
+export function pictureFraming(md: string): { word: string | null; whole: boolean } {
+  const p = pictureWords(md);
+  return p ? framingOfSegments(p.segments) : { word: null, whole: false };
+}
+
+/** The picture showing whole in its frames, or not, with every other word kept. */
+export function pictureWithWhole(md: string, on: boolean): string {
+  const p = pictureWords(md);
+  return p ? p.join(segmentsWithWhole(p.segments, on)) : md;
+}
+
+/** The picture with `word` as its position, or `md` unchanged when it is no picture. */
+export function pictureWithPosition(md: string, word: string): string {
+  const p = pictureWords(md);
+  return p ? p.join(segmentsWithPosition(p.segments, word)) : md;
 }
 
 // ── A hero's opening line: `:::hero {image="path|opts" …}` ───────────
-
-const BAREWORD = /^[\p{L}\p{N}:/._-]+$/u;
-
-/** The `image=` attribute of a hero's opening line. */
-export function imageAttrOf(line: string): HeroAttr | null {
-  const attr = heroAttrs(line).attrs.find((a) => a.key === 'image');
-  return attr?.value ? attr : null;
-}
-
-export function imageAttrPosition(attr: HeroAttr): Point | null {
-  return positionOfSegments(attr.value.split('|').slice(1));
-}
-
-/** The replacement text for the whole `image=` attribute. */
-export function imageAttrWithPosition(attr: HeroAttr, word: string): string {
-  const [path, ...rest] = attr.value.split('|');
-  const value = [path, ...segmentsWithPosition(rest, word)].join('|');
-  return BAREWORD.test(value) ? `image=${value}` : `image="${value.replace(/[\\"]/g, '\\$&')}"`;
-}
 
 /** A `:::hero` opening line's `{…}` block: its `key=value` attributes as spans in that line. */
 export interface HeroAttr {

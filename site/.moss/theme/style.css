@@ -97,24 +97,8 @@ footer.container .footer-github::before { content: ""; width: 1em; height: 1em; 
 footer.container .footer-github::after { content: ""; position: absolute; inset: -6px; }
 
 @media (min-width: 900px) and (pointer: fine) {
-  body[data-path*="/docs/"][data-path-menu] .moss-breadcrumb-menu > ul a { padding-block: 5px; }
+  body[data-path*="/docs/"][data-path-menu] .moss-breadcrumb-menu a { padding-block: 5px; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  body[data-path*="/docs/"][data-path-menu] .moss-breadcrumb-menu:has(> ul):not([hidden]) {
-    animation: docs-path-unfold 260ms ease-in;
-    /* The folders ink in once the pane has landed: the delay equals the unfold. */
-    & > ul { animation: docs-path-ink 140ms ease-out 260ms both; }
-    /* A keyboard opening puts focus inside immediately. Don't make it wait for the ink. */
-    &:has(:focus-visible) > ul { animation: none; }
-  }
-}
-/* The opening pane clips its rows without a scrollbar. When the animation
-   ends, the normal overflow rule takes over for long lists. */
-@keyframes docs-path-unfold {
-  from, to { overflow-y: hidden; }
-  from { max-block-size: 0; }
-}
-@keyframes docs-path-ink { from { opacity: 0; } }
 
 /* The contents ruler needs the margin outside the frame; in a narrower window the bar's sections button does its work. A title it shows may reach over the first column, so it brings its own paper. */
 @media (max-width: 1291.98px) { .moss-contents-ruler { display: none; } }
@@ -312,8 +296,9 @@ body[data-path$="/docs/"] {
 .moss-grid.sc-demo > .moss-grid-card:first-child::before { content: "Markdown"; display: block; font-family: var(--moss-font-body); margin-bottom: .6rem; color: var(--moss-color-muted); font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .moss-grid.sc-demo > .moss-grid-card:first-child .moss-code { margin: 0; }
 .moss-grid.sc-demo > .moss-grid-card:first-child pre, .moss-grid.sc-demo > .moss-grid-card:first-child pre code { border: 0; background: transparent; }
+.moss-grid.sc-demo > .moss-grid-card:first-child pre { white-space: pre-wrap; }
 .moss-grid.sc-demo > .moss-grid-card:last-child { align-self: center; border-left: 1px solid var(--moss-border-light); background: var(--moss-color-bg); }
-.moss-grid.sc-demo .moss-grid { margin-block: revert; overflow: visible; border: 0; background: transparent; }
+.moss-grid.sc-demo .moss-grid { margin-block: revert; border: 0; background: transparent; }
 .moss-grid.sc-demo .moss-grid > .moss-grid-card { border: 0; background: transparent; }
 
 @media (max-width: 640px) {

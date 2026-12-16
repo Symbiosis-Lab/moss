@@ -42,11 +42,13 @@ struct Page {
     title: Option<String>,
 }
 
-/// Finish the pages in `written` (paths relative to `out_dir`).
+/// Finish the pages in `written` (paths relative to `out_dir`); `home` is the
+/// home page's file.
 pub(crate) fn finalize_written_pages(
     out_dir: &Path,
     written: &[String],
     listings: &HashSet<String>,
+    home: Option<&str>,
 ) -> Result<(), String> {
     let mut pages = Vec::with_capacity(written.len());
     for relative in written {
@@ -58,7 +60,7 @@ pub(crate) fn finalize_written_pages(
             .and_then(|span| content.get(..span.body)).unwrap_or("").to_string();
         pages.push(Page { relative: relative.clone(), frontmatter, title });
     }
-    let site_name = shared_site_name(&pages);
+    let site_name = shared_site_name(&pages, home);
     let tag_pages = tags_carried(&pages);
     let mut claimed_tags: HashSet<String> = HashSet::new();
 
@@ -71,10 +73,13 @@ pub(crate) fn finalize_written_pages(
             if let Some(next) = with_children_off(&updated) {
                 updated = next;
             }
+            if let Some(next) = super::metadata::feature_picture::without_it(&updated) {
+                updated = next;
+            }
         }
         if let (Some(name), Some(title)) = (&site_name, &page.title) {
             let stripped = strip_site_name(title, &[name]);
-            if page.relative != "index.md" && same_name(title, name) {
+            if Some(page.relative.as_str()) != home && same_name(title, name) {
                 // The site's name is not this page's: its one `# ` heading
                 // is, and with none the file name is.
                 let body = moss_core::frontmatter::frontmatter_span(&updated).and_then(|s| updated.get(s.body..)).unwrap_or("");
@@ -209,15 +214,15 @@ fn only_h1(body: &str) -> Option<String> {
 /// page's own name (its `title:` or `publisher:`) when every other titled page
 /// carries it at an edge behind a separator.
 /// `None` when there is no such name or too few pages.
-fn shared_site_name(pages: &[Page]) -> Option<String> {
+fn shared_site_name(pages: &[Page], home: Option<&str>) -> Option<String> {
     let titles: Vec<&str> = pages.iter().filter_map(|p| p.title.as_deref()).collect();
     if titles.len() > MIN_OTHER_PAGES && titles.iter().all(|t| same_name(t, titles[0])) {
         return Some(titles[0].to_string());
     }
-    let home = pages.iter().find(|p| p.relative == "index.md")?;
+    let home = pages.iter().find(|p| Some(p.relative.as_str()) == home)?;
     let others: Vec<&str> = pages
         .iter()
-        .filter(|p| p.relative != "index.md")
+        .filter(|p| p.relative != home.relative)
         .filter_map(|p| p.title.as_deref())
         .collect();
     let candidates = [home.title.clone(), frontmatter_text(&home.frontmatter, "publisher")];
@@ -418,7 +423,7 @@ mod tests {
 
     fn run(root: &Path, pages: &[&str]) {
         let written: Vec<String> = pages.iter().map(|s| s.to_string()).collect();
-        finalize_written_pages(root, &written, &HashSet::new()).unwrap();
+        finalize_written_pages(root, &written, &HashSet::new(), Some("index.md")).unwrap();
     }
 
     fn read(root: &Path, rel: &str) -> String {
@@ -733,7 +738,7 @@ mod tests {
             ["first-light.md", "second-draft.md", "tag/tuesdays.md", "notes.md"].map(String::from).to_vec();
         let listings = HashSet::from(["tag/tuesdays.md".to_string()]);
 
-        finalize_written_pages(root, &written, &listings).unwrap();
+        finalize_written_pages(root, &written, &listings, Some("index.md")).unwrap();
 
         let claimed = read(root, "tag/tuesdays.md");
         assert!(claimed.contains("tag_page: \"Field Notes\"\n"), "{claimed}");
@@ -756,7 +761,7 @@ mod tests {
         let written: Vec<String> = ["first-light.md", "a.md", "b.md"].map(String::from).to_vec();
         let listings = HashSet::from(["a.md".to_string(), "b.md".to_string()]);
 
-        finalize_written_pages(root, &written, &listings).unwrap();
+        finalize_written_pages(root, &written, &listings, Some("index.md")).unwrap();
 
         assert!(read(root, "a.md").contains("tag_page:"));
         assert_eq!(read(root, "b.md"), ARCHIVE, "the second listing keeps its body");

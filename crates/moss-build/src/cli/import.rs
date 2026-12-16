@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::vault::import::{import_source_in, ImportOptions, ImportSession};
 use crate::vault::import::scrape::design::written_as_headings;
-use crate::vault::import::scrape::run::{dropped_widgets, PageGap, ScrapeProgress, ScrapeResult};
+use crate::vault::import::scrape::run::{widget_kinds, PageGap, ScrapeProgress, ScrapeResult};
 use crate::vault::import::scrape::service::DEFAULT_MAX_PAGES;
 use crate::vault::import::source::is_remote_url;
 use crate::vault::import::widgets::grouped_kinds;
@@ -73,6 +73,7 @@ pub fn run(args: &[String]) -> i32 {
             // The typed address is the person's own site; a --list file's lines are not.
             own_site: (parsed.url.as_deref() == Some(url.as_str()) && is_remote_url(url)).then(|| url.clone()),
             table: parsed.table.clone(),
+            cancel: Default::default(),
         }, &print_progress)).map(|result| {
             for line in result.report { eprintln!("  ↳ {line}"); }
             if let Some(handoff) = result.subscribers {
@@ -135,11 +136,11 @@ pub fn run(args: &[String]) -> i32 {
                 // Widgets a static site cannot run: say what was kept as a
                 // link and what had no static form (each of those also
                 // logged by page and kind).
-                let dropped = dropped_widgets(&res.widget_gaps);
-                if res.widgets_carried > 0 || dropped > 0 {
+                let (carried, dropped) = (widget_kinds(&res.widget_carries), widget_kinds(&res.widget_gaps));
+                if carried > 0 || dropped > 0 {
                     eprintln!(
                         "  ↳ {} widget(s) carried to their hosted page, {} with no static form",
-                        res.widgets_carried, dropped
+                        carried, dropped
                     );
                 }
                 let sized = sized_heading_count(&res.sized_headings);
@@ -209,7 +210,7 @@ pub fn run(args: &[String]) -> i32 {
 
     // One line per page that lost a widget the importer cannot run, before
     // the closing line.
-    for line in widget_gap_lines(&totals.widget_gaps) {
+    for line in widget_gap_lines(&totals.widget_carries, "carried").into_iter().chain(widget_gap_lines(&totals.widget_gaps, "not carried")) {
         eprintln!("{line}");
     }
 
@@ -232,10 +233,10 @@ pub fn run(args: &[String]) -> i32 {
         noted(totals.left_by_redirect, "link(s) left the site by redirect"),
         noted(totals.linked_files_downloaded, "linked file(s) downloaded"),
         noted(totals.oversized_files, "oversized linked file(s) not downloaded"),
-        if totals.widgets_carried > 0 || totals.widgets_dropped() > 0 {
+        if totals.widgets_carried() > 0 || totals.widgets_dropped() > 0 {
             format!(
                 ", {} widget(s) carried to their hosted page, {} with no static form",
-                totals.widgets_carried,
+                totals.widgets_carried(),
                 totals.widgets_dropped()
             )
         } else {
@@ -265,7 +266,7 @@ fn failure_lines(res: &ScrapeResult, folder: &std::path::Path) -> Vec<String> {
             lines.push(format!("  ↳ and {} more {what}", of_kind.len() - NAMED_FAILURES));
         }
     }
-    if !res.failures.is_empty() || !res.edited_stubs.is_empty() {
+    if !res.failures.is_empty() || !res.kept_stubs.is_empty() {
         lines.push(format!("  ↳ report: {}", folder.join(".moss/data/import/report.md").display()));
     }
     lines
@@ -283,15 +284,15 @@ fn noted(count: usize, what: &str) -> String {
 
 /// The summary's widget lines: one per page that lost a widget, then a count
 /// of the pages past the cap, so a site built from script widgets stays readable.
-fn widget_gap_lines(gaps: &[PageGap]) -> Vec<String> {
+fn widget_gap_lines(gaps: &[PageGap], what: &str) -> Vec<String> {
     const CAP: usize = 20;
     let mut lines: Vec<String> = gaps
         .iter()
         .take(CAP)
-        .map(|g| format!("  ↳ {}: not carried: {}", g.page, grouped_kinds(&g.kinds).join(", ")))
+        .map(|g| format!("  ↳ {}: {what}: {}", g.page, grouped_kinds(&g.kinds).join(", ")))
         .collect();
     if gaps.len() > CAP {
-        lines.push(format!("  ↳ and {} more page(s) with widgets not carried", gaps.len() - CAP));
+        lines.push(format!("  ↳ and {} more page(s) with widgets {what}", gaps.len() - CAP));
     }
     lines
 }
@@ -314,7 +315,8 @@ struct ImportTotals {
     left_by_redirect: usize,
     linked_files_downloaded: usize,
     oversized_files: usize,
-    widgets_carried: usize,
+    /// Pages that kept widgets in a static form, across every URL.
+    widget_carries: Vec<PageGap>,
     /// Pages that lost widgets with no static form, across every URL.
     widget_gaps: Vec<PageGap>,
     /// Pages with blocks read as headings by font size, across every URL.
@@ -336,7 +338,7 @@ impl ImportTotals {
         self.left_by_redirect += res.left_by_redirect;
         self.linked_files_downloaded += res.linked_files_downloaded;
         self.oversized_files += res.oversized_files;
-        self.widgets_carried += res.widgets_carried;
+        self.widget_carries.extend(res.widget_carries.iter().cloned());
         self.widget_gaps.extend(res.widget_gaps.iter().cloned());
         self.sized_headings.extend(res.sized_headings.iter().cloned());
         if res.capped {
@@ -344,8 +346,12 @@ impl ImportTotals {
         }
     }
 
+    fn widgets_carried(&self) -> usize {
+        widget_kinds(&self.widget_carries)
+    }
+
     fn widgets_dropped(&self) -> usize {
-        dropped_widgets(&self.widget_gaps)
+        widget_kinds(&self.widget_gaps)
     }
 
     /// Pages the source serves broken do not make an import partial, unless
@@ -749,7 +755,7 @@ mod tests {
         let gaps: Vec<PageGap> = (0..25)
             .map(|i| PageGap { page: format!("/p{i}/"), kinds: vec!["contact form".into()] })
             .collect();
-        let lines = widget_gap_lines(&gaps);
+        let lines = widget_gap_lines(&gaps, "not carried");
         assert_eq!(lines.len(), 21);
         assert_eq!(lines[0], "  ↳ /p0/: not carried: contact form");
         assert_eq!(lines[19], "  ↳ /p19/: not carried: contact form");
@@ -760,6 +766,12 @@ mod tests {
     fn widget_gap_lines_fold_a_repeated_kind_with_its_count() {
         let kinds = vec!["script widget demo-row".into(), "script widget demo-row".into(), "script widget demo-row".into(), "script widget donate-widget".into()];
         let gaps = vec![PageGap { page: "/".into(), kinds }];
-        assert_eq!(widget_gap_lines(&gaps), ["  ↳ /: not carried: script widget demo-row (×3), script widget donate-widget"]);
+        assert_eq!(widget_gap_lines(&gaps, "not carried"), ["  ↳ /: not carried: script widget demo-row (×3), script widget donate-widget"]);
+    }
+
+    #[test]
+    fn widget_gap_lines_name_a_carried_widget_with_its_page() {
+        let gaps = vec![PageGap { page: "/about/".into(), kinds: vec!["newsletter signup as a link (switch it to :::subscribe once the list is in moss)".into()] }];
+        assert_eq!(widget_gap_lines(&gaps, "carried"), ["  ↳ /about/: carried: newsletter signup as a link (switch it to :::subscribe once the list is in moss)"]);
     }
 }

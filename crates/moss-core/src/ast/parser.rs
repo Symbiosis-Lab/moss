@@ -486,8 +486,8 @@ fn linked_figure(inlines: &[Inline], line_ctx: &LineCtx<'_>) -> Option<Block> {
     unlinked[at] = image.clone();
     let em = italic_caption_index(&unlinked)?;
     match try_promote_image_only(unlinked, &[], 0, line_ctx, Caption::Italic(em)) {
-        Ok(Block::Figure { image, caption, width, align, class_names, img_style, italic_caption, .. }) => {
-            Some(Block::Figure { image, caption, width, align, class_names, img_style, italic_caption, link: Some(url.clone()) })
+        Ok(Block::Figure { image, caption, width, align, class_names, display, italic_caption, .. }) => {
+            Some(Block::Figure { image, caption, width, align, class_names, display, italic_caption, link: Some(url.clone()) })
         }
         _ => None,
     }
@@ -602,9 +602,9 @@ fn is_implicit_figure(block: &Block) -> bool {
             width: None,
             align: None,
             class_names,
-            img_style: None,
+            display,
             ..
-        } if class_names.is_empty()
+        } if class_names.is_empty() && display.is_empty()
     )
 }
 
@@ -1345,7 +1345,7 @@ fn try_promote_image_only(
     if words.pixels.is_some() {
         source = Caption::None;
     }
-    let img_style = words.img_style();
+    let display = words.image_display();
     let is_wikilink = matches!(inlines.iter().find(|i| matches!(i, Inline::Image { .. })), Some(Inline::Image { is_wikilink: true, .. }));
     // `Block::Figure.width` carries both width vocabularies: a named token
     // emits `data-width=`, a percent emits an inline `style="width:NN%"`.
@@ -1374,7 +1374,7 @@ fn try_promote_image_only(
     // A display-only wikilink stays a paragraph: the dispatcher builds its figure.
     if (alt_text.is_empty() || matches!(source, Caption::None))
         && placement.is_empty()
-        && (is_wikilink || img_style.is_none())
+        && (is_wikilink || display.is_empty())
         && italic_at.is_none()
     {
         return Err(inlines);
@@ -1431,7 +1431,7 @@ fn try_promote_image_only(
         width: figure_width,
         align: placement.align.map(|side| side.css_class().to_string()),
         class_names: Vec::new(),
-        img_style,
+        display,
         italic_caption: has_italic_caption,
         link: None,
     })
@@ -1668,9 +1668,15 @@ fn parse_inline(events: &[Event<'_>], start: usize) -> (Option<Inline>, usize) {
                     *link_type,
                     pulldown_cmark::LinkType::WikiLink { has_pothole: true }
                 );
+                // pulldown-cmark leaves the scheme off an email autolink.
+                let url = if matches!(*link_type, pulldown_cmark::LinkType::Email) {
+                    format!("mailto:{dest_url}")
+                } else {
+                    dest_url.to_string()
+                };
                 (
                     Some(Inline::Link {
-                        url: Url::unresolved(dest_url.to_string()),
+                        url: Url::unresolved(url),
                         title: title_opt,
                         children,
                         is_wikilink,
@@ -2444,6 +2450,7 @@ fn collect_heading_id_slots<'a>(
             | Block::ThematicBreak
             | Block::SourceMark { .. } | Block::BlockId(_)
             | Block::Figure { .. }
+            | Block::Embed(_)
             | Block::Other(_) => {}
         }
     }

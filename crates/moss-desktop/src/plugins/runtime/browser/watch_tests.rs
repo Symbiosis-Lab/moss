@@ -48,22 +48,23 @@ fn a_page_that_commits_in_the_panel_keeps_the_watch() {
 }
 
 #[test]
-fn only_a_last_fill_that_put_something_in_leaves_a_filled_page() {
+fn only_a_last_fill_that_put_something_in_or_refused_leaves_a_filled_page() {
     let article = fill(json!({ "parts": [{ "html": "<p>a</p>" }] }));
-    assert!(put_in(&article, &filled()));
+    assert!(handed_over(&article, &filled()));
     let titled = fill(json!({ "title": "A title" }));
     let mut answer = filled();
     answer["placed"] = json!(0);
-    assert!(put_in(&titled, &answer));
+    assert!(handed_over(&titled, &answer));
     answer["missing"] = json!(["title"]);
-    assert!(!put_in(&titled, &answer));
+    assert!(!handed_over(&titled, &answer));
 
-    for (key, value) in [("result", json!("refused")), ("placed", json!(0))] {
-        let mut answer = filled();
-        answer[key] = value;
-        assert!(!put_in(&article, &answer), "{key}");
-    }
-    assert!(!put_in(&fill(json!({ "more": true, "parts": [{ "html": "<p>a</p>" }] })), &filled()));
+    let mut answer = filled();
+    answer["placed"] = json!(0);
+    assert!(!handed_over(&article, &answer));
+    // A re-fill refused over a draft holding other text leaves that editor to the person.
+    answer["result"] = json!("refused");
+    assert!(handed_over(&article, &answer));
+    assert!(!handed_over(&fill(json!({ "more": true, "parts": [{ "html": "<p>a</p>" }] })), &filled()));
 }
 
 /// A plugin asks the panel's address with an empty fill, which answers "filled".
@@ -72,7 +73,7 @@ fn an_empty_fill_leaves_no_filled_page() {
     let asks = fill(json!({}));
     let mut answer = filled();
     answer["placed"] = json!(0);
-    assert!(!put_in(&asks, &answer));
+    assert!(!handed_over(&asks, &answer));
 }
 
 #[test]
@@ -84,6 +85,8 @@ fn a_fills_end_is_a_word_and_two_counts() {
     assert_eq!(Line::fill_end(&Ok(refused), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes why=no-change");
     let kept = json!({ "result": "refused", "why": "not-cleared" });
     assert_eq!(Line::fill_end(&Ok(kept), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes why=not-cleared");
+    let short = json!({ "result": "refused", "why": "differs" });
+    assert_eq!(Line::fill_end(&Ok(short), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes why=differs");
     assert_eq!(Line::fill_end(&Ok(json!({ "result": "refused", "why": "My private title" })), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes");
     assert_eq!(Line::fill_end(&Ok(json!({ "result": "My private title" })), "no").to_string(), "fill-end result=other placed=0 missing=0 at=no");
     assert_eq!(Line::fill_end(&Err("My private title".into()), "unset").to_string(), "fill-end result=failed placed=0 missing=0 at=unset");

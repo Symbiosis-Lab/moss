@@ -40,6 +40,7 @@ vi.mock("../../../bindings", () => ({
     pushSite: vi.fn(),
     acceptRemovedAddresses: vi.fn(),
     getPendingRemovals: vi.fn().mockResolvedValue({ removals: [], redirects: [] }),
+    answerUnlinkedFolder: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     addRedirect: vi.fn(),
     getDeployConfig: vi.fn().mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: "github-pages" } }),
     getServerRows: vi.fn().mockResolvedValue({ status: "ok", data: { server: "sftp://you@example.com" } }),
@@ -373,7 +374,7 @@ describe("DeployHandler", () => {
     // after itself — an in-body restore is skipped when an assertion throws.
     (commands.getDeployTargets as any).mockResolvedValue({
       status: "ok",
-      data: { current: "moss", targets: [{ id: "moss", name: "seta", published: false }] },
+      data: { current: "moss", targets: [{ id: "moss", name: "moss hosting", published: false }] },
     });
     (commands.getPublishVerdict as any).mockImplementation(stashedVerdict);
 
@@ -611,12 +612,115 @@ describe("DeployHandler", () => {
       });
     };
     const withCopy = { enabledPlatforms: ["website", "matters"], isOnArticle: true, articleSourcePath: "posts/test.md", copiesDue: ["matters"] };
-    const rail = (checkCopies: () => Promise<boolean>) =>
-      vi.stubGlobal("mossPublicationManager", { checkCopies, refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
+    const rail = (checkCopies: () => Promise<boolean>, askFirst = vi.fn()) =>
+      vi.stubGlobal("mossPublicationManager", { checkCopies, askFirst, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
 
     afterEach(() => vi.unstubAllGlobals());
 
-    /** A copy deleted on its network switches the channel off before this run reads its channels. */
+    test("navigation during the copy check keeps the editor and send on the pressed article and channel", async () => {
+      deployed();
+      let finish!: (checked: boolean) => void;
+      rail(() => new Promise((resolve) => { finish = resolve; }));
+      vi.mocked(commands.sendCopies).mockResolvedValueOnce({
+        status: "ok", data: { answer: "sent", copies: [{ source_path: "posts/test.md", channel: "xcom", outcome: "posted", url: "https://example.org/1" }] },
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton({ ...withCopy, enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
+      mockButton.click();
+      expect(commands.openActionPanel).toHaveBeenCalledWith(null, "xcom", null);
+      expect(commands.sendCopies).not.toHaveBeenCalled();
+
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
+        ...withCopy, articleSourcePath: "posts/other.md", enabledPlatforms: ["website", "linkedin"], copiesDue: ["linkedin"], editors: ["linkedin"],
+      });
+      finish(true);
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect(commands.openActionPanel).toHaveBeenCalledOnce();
+      expect(vi.mocked(commands.sendCopies).mock.calls.map(([, , , request]) => request)).toEqual([
+        { only_source: "posts/test.md", only_channel: "xcom", retry: [] },
+      ]);
+    });
+
+    test("a website-only click cannot add a copy during checking", async () => {
+      deployed();
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, withCopy);
+        return true;
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton({ ...withCopy, enabledPlatforms: ["website"], copiesDue: [] });
+      mockButton.click();
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect((commands as any).sendCopies).not.toHaveBeenCalled();
+    });
+
+    // A site already up to date and Substack turned on while signed out: the
+    // check reads the account and withdraws the only channel the press had.
+    test("a press the check left nothing to send asks the signed-out network to sign in", async () => {
+      deployed();
+      const onlySubstack = { ...withCopy, enabledPlatforms: ["substack"], copiesDue: ["substack"] };
+      const askFirst = vi.fn();
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...onlySubstack, enabledPlatforms: [], copiesDue: [], byName: true });
+        return true;
+      }, askFirst);
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(onlySubstack);
+      mockButton.click();
+      await vi.waitFor(() => expect(askFirst).toHaveBeenCalledWith(["substack"]));
+      expect(commands.sendCopies).not.toHaveBeenCalled();
+      expect(mockButton.classList.contains("loading")).toBe(false);
+    });
+
+    test("an added channel cannot widen a publish that already had one copy", async () => {
+      deployed();
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...withCopy, enabledPlatforms: ["website", "matters", "bluesky"], copiesDue: ["matters", "bluesky"] });
+        return true;
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(withCopy);
+      mockButton.click();
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect(vi.mocked(commands.sendCopies).mock.calls.map(([, , , request]) => request)).toEqual([
+        { only_source: "posts/test.md", only_channel: "matters", retry: [] },
+      ]);
+    });
+
+    test("dropping the last copy in a channel-only send cannot publish the site", async () => {
+      deployed();
+      const check = vi.fn(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...withCopy, enabledPlatforms: [], copiesDue: [] });
+        return true;
+      });
+      rail(check);
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton({ ...withCopy, enabledPlatforms: ["matters"], editors: ["matters"] });
+      mockButton.click();
+      expect(commands.openActionPanel).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(mockButton.classList.contains("loading")).toBe(false));
+      expect(commands.closeActionPanel).toHaveBeenCalledOnce();
+      expect(commands.deploySite).not.toHaveBeenCalled();
+      expect(commands.sendCopies).not.toHaveBeenCalled();
+    });
+
+    test("another selection of the same draft cannot inherit an earlier press", async () => {
+      deployed();
+      const draft = { uid: "u", channel: "linkedin", id: "a", account: "owner" };
+      const selected = { ...withCopy, enabledPlatforms: ["website", "linkedin"], copiesDue: ["linkedin"], editors: ["linkedin"], resumeDraft: draft };
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...selected, resumeDraft: { ...draft } });
+        return true;
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(selected);
+      mockButton.click();
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect(commands.closeActionPanel).toHaveBeenCalledOnce();
+      expect(commands.sendCopies).not.toHaveBeenCalled();
+    });
+
     test("a channel the check switched off sends no copy", async () => {
       deployed();
       rail(async () => {
@@ -1884,7 +1988,7 @@ describe("DeployHandler", () => {
       (commands.getDeployConfig as any).mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: "moss" } });
       (commands.getDeployTargets as any).mockResolvedValue({
         status: "ok",
-        data: { current: "moss", targets: [{ id: "moss", name: "seta", published: true }] },
+        data: { current: "moss", targets: [{ id: "moss", name: "moss hosting", published: true }] },
       });
       (commands.getDeploymentStatus as any).mockResolvedValue({
         status: "ok",
@@ -1923,7 +2027,7 @@ describe("DeployHandler", () => {
       (commands.getDeployConfig as any).mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: "moss" } });
       (commands.getDeployTargets as any).mockResolvedValue({
         status: "ok",
-        data: { current: "moss", targets: [{ id: "moss", name: "seta", published: false }] },
+        data: { current: "moss", targets: [{ id: "moss", name: "moss hosting", published: false }] },
       });
       (commands.getDeploymentStatus as any).mockResolvedValue({
         status: "ok",
@@ -1968,7 +2072,7 @@ describe("DeployHandler", () => {
     test("the previous folder's status landing late is not this folder's", async () => {
       (commands.getDeployTargets as any).mockResolvedValue({
         status: "ok",
-        data: { current: "moss", targets: [{ id: "moss", name: "seta", published: false }] },
+        data: { current: "moss", targets: [{ id: "moss", name: "moss hosting", published: false }] },
       });
 
       // Site A has published; hold its status reply open across the switch.
@@ -1992,7 +2096,7 @@ describe("DeployHandler", () => {
       deployHandler.updateFolderPath("/site/b");
       await enableDeployButton();
       await vi.waitFor(() => {
-        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to seta");
+        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to moss hosting");
       });
 
       // Only now does site A answer — after B's own read has already landed, so
@@ -2000,7 +2104,7 @@ describe("DeployHandler", () => {
       releaseA();
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to seta");
+      expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to moss hosting");
     });
 
     test("the completion toast carries the addresses as actions", async () => {
@@ -2791,7 +2895,7 @@ describe("DeployHandler", () => {
       // With no counts to report the button says what it
       // will do and names the chosen host, rather than falling silent.
       await vi.waitFor(() => {
-        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to seta");
+        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to moss hosting");
       });
     });
   });
@@ -3456,6 +3560,28 @@ describe("DeployHandler", () => {
       vi.useRealTimers();
     });
 
+    test("an edit after a publish enables Publish before the seal tail classifies it", async () => {
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website"] });
+      await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      await new Promise((r) => setTimeout(r, 0));
+      const set = {
+        classified: true, added: 0, edited: 0, deleted: 0, restyled: 0,
+        assets: 0, removed_assets: 0, flat_upload: 0, flat_remove: 0, pages: [], removed: [], pending: false,
+      };
+      fireMossEvent("PublishChangeSet", set);
+      expect(mockButton.getAttribute("data-tooltip")).toBe("Nothing to publish");
+
+      // The backend marks the standing empty set stale when an edit seals.
+      fireMossEvent("PublishChangeSet", { ...set, pending: true });
+      expect(mockButton.getAttribute("data-tooltip")).not.toBe("Nothing to publish");
+      expect(mockButton.disabled).toBe(false);
+
+      // The tail's own set replaces the mark.
+      fireMossEvent("PublishChangeSet", { ...set, edited: 1 });
+      expect(mockButton.getAttribute("data-tooltip")).not.toBe("Nothing to publish");
+    });
+
     test("a site with nothing new still names the copies a publish would send", async () => {
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       const state = { enabledPlatforms: ["website", "bluesky"], isOnArticle: true, articleSourcePath: "posts/a.md" };
@@ -3698,7 +3824,7 @@ describe("DeployHandler", () => {
       // with flat_upload 0 regardless of which channel is enabled. This site
       // HAS a prior deployment, so it is not called new.
       await vi.waitFor(() => {
-        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish to seta");
+        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish to moss hosting");
       });
     });
 
@@ -4131,17 +4257,6 @@ describe("DeployHandler", () => {
       expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
     });
 
-    test("moss + 0 subscribers → modal NOT opened, deploy still proceeds", async () => {
-      mockGetSubscriberCount.mockResolvedValue(0);
-      mockHasEmailIconState.mockReturnValue(true);
-      mockGetEmailIconState.mockReturnValue(true);
-      await setupDeployEnv("moss");
-      mockButton.click();
-      await vi.waitFor(() => { expect(sendCmd("moss")).toHaveBeenCalled(); });
-      await tick();
-      expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
-    });
-
     test("non-moss deploy method → modal NOT opened, deploy still proceeds", async () => {
       mockHasEmailIconState.mockReturnValue(true);
       mockGetEmailIconState.mockReturnValue(true);
@@ -4173,23 +4288,24 @@ describe("DeployHandler", () => {
       expect(syncOrder).toBeLessThan(countOrder);
     });
 
-    test("0 subscribers after the pull → PUSH_NOTICE says why, composer NOT opened", async () => {
+    // The owner's case: an English post on a site whose subscribers all chose
+    // Chinese. The composer opens on the post's own list, shows its zero, and
+    // the author picks another list there.
+    test("a post whose list has no subscribers still opens the composer, on that list", async () => {
+      (commands.getArticleEmailDefaults as any).mockResolvedValue({
+        status: "ok",
+        data: { title: "Default subject", preview: "Default preview", article_path: "en/notes/hello.md" },
+      });
+      mockReadSiteLangs.mockResolvedValue([{ scope: "", lang: "zh" }, { scope: "en", lang: "en" }]);
       mockGetSubscriberCount.mockResolvedValue(0);
       mockHasEmailIconState.mockReturnValue(true);
       mockGetEmailIconState.mockReturnValue(true);
       await setupDeployEnv("moss");
-      const emitSpy = vi.spyOn(eventBus, "emit");
       mockButton.click();
-      await vi.waitFor(() => { expect(sendCmd("moss")).toHaveBeenCalled(); });
-      await vi.waitFor(() => {
-        const notice = emitSpy.mock.calls.find(
-          (c) => c[0] === Events.PUSH_NOTICE && (c[1] as any)?.task === "deploy:email-no-subscribers",
-        );
-        expect(notice).toBeTruthy();
-        expect((notice![1] as any).severity).toBe("NeedsAction");
-      });
-      expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
-      emitSpy.mockRestore();
+      await vi.waitFor(() => { expect(mockButton.classList.contains("success")).toBe(true); });
+      expect((deployHandler as any).pendingArticleSend).toMatchObject({ articleScope: "en", subscriberCount: 0 });
+      await (deployHandler as any).sendReceiptEmail();
+      await vi.waitFor(() => { expect(mockOpenEmailComposerPanel).toHaveBeenCalled(); });
     });
 
     test("subscriber pull failure falls back to the local cache (composer still opens)", async () => {
@@ -4285,10 +4401,11 @@ describe("DeployHandler", () => {
     });
 
     test.each([
-      ["en", "Trial ended. moss hosting is free during the beta."],
-      ["zh-hans", "试用已结束。测试期间，青苔托管免费。"],
-      ["zh-hant", "試用已結束。測試期間，青苔託管免費。"],
-    ] as const)("subscription_expired failure → persistent toast says hosting is free during the beta, with no link (%s)", async (locale, text) => {
+      ["en", "Your moss hosting trial has ended."],
+      ["de", "Deine moss-Hosting-Testphase ist beendet."],
+      ["zh-hans", "你的青苔托管试用期已结束。"],
+      ["zh-hant", "你的青苔託管試用期已結束。"],
+    ] as const)("subscription_expired failure → persistent toast says the moss hosting trial ended, with no button (%s)", async (locale, text) => {
       setLocale(locale);
       onTestFinished(() => setLocale("en"));
       await setupMossDeployFailure("API error: 403 - subscription_expired");
@@ -4301,7 +4418,9 @@ describe("DeployHandler", () => {
       const persistentCalls = (UIUtils.showToast as any).mock.calls.filter(
         (c: any[]) => c[0]?.severity === "NeedsAction" && c[1]?.persistent === true,
       );
-      expect(persistentCalls.map((c: any[]) => c[0])).toEqual([{ what: text, severity: "NeedsAction" }]);
+      expect(persistentCalls.map((c: any[]) => c[0])).toEqual([
+        { what: text, severity: "NeedsAction" },
+      ]);
 
       // And no Blocking toast with a finite duration
       const blockingFiniteCalls = (UIUtils.showToast as any).mock.calls.filter(
@@ -5219,13 +5338,17 @@ describe("DeployHandler", () => {
       ["email-room-skipped (cancel)", () => fireTauriEvent("email-room-skipped")],
     ];
 
-    test.each(EMAIL_TERMINALS)(
-      "(a) email+matters: sendCopies is NOT called until the email terminal [%s]",
-      async (_label, fireTerminal) => {
+    // The long-form article channels wait for the composer the same way.
+    const NETWORKS = [["matters"], ["linkedin", "substack", "xcom"]];
+    const TERMINAL_NETWORKS = EMAIL_TERMINALS.flatMap(([label, fire]) =>
+      NETWORKS.map((n) => [`${label}, ${n.join("+")}`, fire, n] as const));
+    test.each(TERMINAL_NETWORKS)(
+      "(a) email+networks: sendCopies is NOT called until the email terminal [%s]",
+      async (_label, fireTerminal, networks) => {
         armEmailMattersMoss();
         deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
         eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
-          enabledPlatforms: ["website", "email", "matters"],
+          enabledPlatforms: ["website", "email", ...networks],
           isOnArticle: true,
           articleSourcePath: "posts/test.md",
         });
@@ -5649,7 +5772,7 @@ describe("DeployHandler", () => {
 
       test("sendOnly sends the post to that network, a refused copy too, and pushes no site", async () => {
         await show({ enabledPlatforms: ["website", "matters", "bluesky"] });
-        deployHandler.sendOnly("bluesky");
+        deployHandler.sendOnly({ channel: "bluesky", kind: "retry" });
         await vi.waitFor(() => { expect(asked()).toEqual([{ only_source: "posts/test.md", only_channel: "bluesky", retry: ["bluesky"] }]); });
         await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
         expect(commands.pushSite).not.toHaveBeenCalled();
@@ -5661,7 +5784,7 @@ describe("DeployHandler", () => {
         let ready!: (v: unknown) => void;
         (commands.readyToPublishFolder as any).mockReturnValueOnce(new Promise((r) => { ready = r; }));
         await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
-        deployHandler.sendOnly("xcom");
+        deployHandler.sendOnly({ channel: "xcom", kind: "retry" });
         expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
         expect((commands.openActionPanel as any).mock.calls[0][0]).toBeNull();
         let answer!: (v: unknown) => void;
@@ -5676,7 +5799,7 @@ describe("DeployHandler", () => {
 
       test("a press's editor panel closes when the send ends with no page in it", async () => {
         await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
-        deployHandler.sendOnly("xcom");
+        deployHandler.sendOnly({ channel: "xcom", kind: "retry" });
         expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
         await vi.waitFor(() => expect(asked()).toHaveLength(1));
         await vi.waitFor(() => expect(commands.closeActionPanel).toHaveBeenCalledTimes(1));
@@ -5684,7 +5807,7 @@ describe("DeployHandler", () => {
 
       test("a send whose network posts by itself opens no panel", async () => {
         await show({ enabledPlatforms: ["website", "matters", "bluesky"], editors: [] });
-        deployHandler.sendOnly("bluesky");
+        deployHandler.sendOnly({ channel: "bluesky", kind: "retry" });
         await vi.waitFor(() => expect(asked()).toHaveLength(1));
         await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
         expect(commands.openActionPanel).not.toHaveBeenCalled();
@@ -7583,6 +7706,83 @@ describe("DeployHandler", () => {
       await enableDeployButton();
       mockButton.click();
     }
+
+    describe("folders whose pages don't link to the previous and next page", () => {
+      const walks = { folder: "Walks", home: "Walks/Walks.md", step_in: null };
+      const talks = { folder: "Talks", home: "Talks/index.md", step_in: "Work" };
+      const unlinked = (...unlinked_folders: unknown[]) =>
+        (engine.getPublishPreflight as any).mockResolvedValue({
+          status: "ok",
+          data: { build_generation: 1, missing_references: [], unresolved_inputs: [], drafts_linked: [], remote_pictures: [], unlinked_folders },
+        });
+      const title = () => document.querySelector(".moss-modal-title")?.textContent;
+      afterEach(() => {
+        (engine.getPublishPreflight as any).mockResolvedValue({ status: "ok", data: null });
+      });
+
+      test("Publish goes out unanswered, and the next click asks again", async () => {
+        unlinked(walks);
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        expect(title()).toBe("Pages in Walks don't link to the previous and next page");
+        expect(commands.deploySite).not.toHaveBeenCalled();
+
+        button("publish").click();
+        await vi.waitFor(() => expect(commands.deploySite).toHaveBeenCalledTimes(1));
+        expect(modal()).toBeNull();
+        expect(commands.answerUnlinkedFolder).not.toHaveBeenCalled();
+
+        await vi.waitFor(() => {
+          if (!modal()) mockButton.click();
+          expect(modal()).not.toBeNull();
+        });
+        expect(commands.deploySite).toHaveBeenCalledTimes(1);
+      });
+
+      test("each answer is written and built, and the last one publishes", async () => {
+        unlinked(walks, talks);
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        expect(title()).toBe("Pages in 2 folders don't link to the previous and next page");
+        expect(modal()!.textContent).toContain("“No links” also takes this folder out of the links in Work");
+
+        unlinked(talks);
+        button("show-links").click();
+        await vi.waitFor(() => expect(title()).toBe("Pages in Talks don't link to the previous and next page"));
+        expect(commands.answerUnlinkedFolder).toHaveBeenLastCalledWith("/test/folder", "Walks/Walks.md", true);
+        expect(commands.deploySite).not.toHaveBeenCalled();
+
+        unlinked();
+        button("no-links").click();
+        await vi.waitFor(() => expect(commands.deploySite).toHaveBeenCalledTimes(1));
+        expect(commands.answerUnlinkedFolder).toHaveBeenLastCalledWith("/test/folder", "Talks/index.md", false);
+        expect(modal()).toBeNull();
+      });
+
+      test("an answer that could not be written leaves its buttons for another try", async () => {
+        (commands.answerUnlinkedFolder as any).mockResolvedValueOnce({ status: "error", error: "no" });
+        unlinked(walks);
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        button("show-links").click();
+        expect(button("no-links").disabled).toBe(true);
+        await vi.waitFor(() => expect(button("no-links").disabled).toBe(false));
+        expect(commands.deploySite).not.toHaveBeenCalled();
+      });
+
+      test("a list that cannot be read after the answer is written leaves both buttons usable", async () => {
+        unlinked(walks);
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        (engine.getPublishPreflight as any).mockRejectedValue(new Error("unreadable"));
+        button("show-links").click();
+        await vi.waitFor(() => expect(commands.answerUnlinkedFolder).toHaveBeenCalled());
+        await vi.waitFor(() => expect(button("show-links").disabled).toBe(false));
+        expect(button("no-links").disabled).toBe(false);
+        expect(button("show-links").hasAttribute("aria-busy")).toBe(false);
+        expect(commands.deploySite).not.toHaveBeenCalled();
+      });
+    });
 
     test("nothing pending: the publish goes straight through", async () => {
       await clickPublish([]);

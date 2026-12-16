@@ -3,14 +3,15 @@
 //! request the rebuild. It reaches the folder's worker, which builds it and
 //! does not build inline.
 
-use super::open_race_tests::fixture_folder;
+use super::open_race_tests::{a_session, fixture_folder};
 use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn activating_a_plugin_enqueues_a_rebuild_on_the_folders_worker() {
     let (_tmp, folder) = fixture_folder();
-    let host = RebuildHost::resolve(None, folder.clone());
-    ensure_rebuild_worker(None, folder.clone());
+    let session = crate::system::folder_session::FolderSession::new(folder.clone().into());
+    let host = RebuildHost::resolve(None, &session);
+    ensure_rebuild_worker(None, &session);
     let handle = worker::get(&folder).expect("worker registered");
     assert!(handle.last_completed().is_none(), "nothing built yet");
 
@@ -32,7 +33,7 @@ async fn wait_for_a_build(folder: &str, what: &str) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plugin_update_or_removal_enqueues_a_rebuild_on_the_folders_worker() {
     let (_tmp, folder) = fixture_folder();
-    ensure_rebuild_worker(None, folder.clone());
+    ensure_rebuild_worker(None, &a_session(&folder));
     crate::plugins::plugin_install::restart_plugins(None, folder.clone()).await;
     wait_for_a_build(&folder, "the plugins changed").await;
 }
@@ -42,7 +43,7 @@ async fn a_plugin_update_or_removal_enqueues_a_rebuild_on_the_folders_worker() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_site_address_enqueues_a_rebuild_on_the_folders_worker() {
     let (_tmp, folder) = fixture_folder();
-    ensure_rebuild_worker(None, folder.clone());
+    ensure_rebuild_worker(None, &a_session(&folder));
     crate::deploy::save_site_url(None, folder.clone(), "http://example.onion/".into()).await.unwrap();
     wait_for_a_build(&folder, "the site address changed").await;
 }
@@ -54,7 +55,7 @@ async fn a_change_the_app_made_enqueues_a_rebuild_on_the_folders_worker() {
     use moss_build::commands::Change;
     let (_tmp, folder) = fixture_folder();
     let root = std::path::Path::new(&folder);
-    ensure_rebuild_worker(None, folder.clone());
+    ensure_rebuild_worker(None, &a_session(&folder));
     let handle = worker::get(&folder).expect("worker registered");
     let moved = [("untitled.md".to_string(), "quiet-harbour.md".to_string())];
     let created = [root.join("untitled.md").to_string_lossy().into_owned()];

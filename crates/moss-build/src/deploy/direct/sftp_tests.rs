@@ -79,6 +79,7 @@ fn fingerprint(public: &Path) -> String {
 impl Sshd {
     /// Start a server whose only host key is of `host_kind`, trusting
     /// moss's key for the publisher `PUBLISHER`.
+    #[track_caller]
     fn start(host_kind: &str) -> Option<Sshd> {
         Sshd::start_with(host_kind, "", "")
     }
@@ -86,9 +87,10 @@ impl Sshd {
     /// [`Sshd::start`], also trusting the keys in the files `more_keys`
     /// names, with `sftp_args` after the SFTP server (`-d <folder>` starts
     /// sessions in a folder standing in for the home folder).
+    #[track_caller]
     pub(super) fn start_with(host_kind: &str, more_keys: &str, sftp_args: &str) -> Option<Sshd> {
         let (Some(sftp), true) = (sftp_server(), Path::new(SSHD).exists()) else {
-            eprintln!("skipped: no OpenSSH server on this system");
+            crate::skipped::skipped("no OpenSSH server on this system");
             return None;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -446,9 +448,9 @@ async fn a_seal_a_later_build_replaced_is_refused_before_upload() {
     let Some(sshd) = Sshd::start("ed25519") else { return };
     let folder = site_on(&sshd);
     let folder_str = folder.path().to_string_lossy().to_string();
-    let _session = crate::system::folder_session::register_session(&folder_str);
+    let session = crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder_str));
     let root = crate::vault::paths::VaultRoot::resolve(folder.path());
-    let build = || crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(&folder_str), crate::build::PluginMode::Skip, false);
+    let build = || crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(&session), crate::build::PluginMode::Skip, false);
     let first = build().await.unwrap().expect("a seal");
     std::fs::write(folder.path().join("about.md"), "---\ntitle: About\n---\n\nAbout, changed.\n").unwrap();
     build().await.unwrap().expect("a second seal");

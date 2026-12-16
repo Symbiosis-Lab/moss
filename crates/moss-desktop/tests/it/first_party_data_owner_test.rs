@@ -49,9 +49,8 @@ const ALLOW_MARKER: &str = "allow:first-party-plugin-door";
 /// The plugin file commands that take a project-relative path and enforce the
 /// `.moss/` fence. These are the doors a first-party caller must not use.
 ///
-/// Not listed: `readPluginFile` / `writePluginFile` / `pluginFileExists`, whose
-/// paths are relative to a plugin's own storage directory and carry a different
-/// policy; and the no-argument listers, which cannot name a path at all.
+/// Not listed: `writePluginFile`, whose path is relative to a plugin's own
+/// storage directory and carries a different policy; and the no-argument listers, which cannot name a path at all.
 ///
 /// Deleted commands stay listed so re-introducing one is caught here.
 const PLUGIN_FILE_COMMANDS: &[&str] = &[

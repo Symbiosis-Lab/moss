@@ -37,6 +37,13 @@ pub fn cover_alt(title: &str, link_reads_title: bool) -> &str {
     }
 }
 
+/// The shapes a listing card's cover is drawn in.
+const CARD_FRAMES: &[(crate::media::FrameKind, Option<f64>)] = &[
+    (crate::media::FrameKind::ListingCard, None),
+    (crate::media::FrameKind::ListingCardNarrow, None),
+    (crate::media::FrameKind::ListingCardLead, None),
+];
+
 /// Render the appropriate HTML for a cover element.
 ///
 /// When `attrs` has non-default values, an inline `style` attribute is added to
@@ -68,11 +75,10 @@ pub fn cover_html(
     match cover_type {
         CoverType::Image => {
             if let Some(assets) = assets {
-                let style = attrs.to_inline_style();
                 let opts = crate::render::image::ImageRenderOptions {
                     loading,
-                    style: style.as_deref(),
-                    fit: attrs.fit,
+                    display: attrs.display(),
+                    frames: CARD_FRAMES,
                     grid_cell_sizes,
                     ..Default::default()
                 };

@@ -289,14 +289,15 @@ impl CoreConfig {
         crate::terms::config::with_builtins(&self.kinds, &self.disabled)
     }
 
-    /// Each `[fields.<name>] label` that may be read, as language pairs, with
-    /// the problems found. A typed field and a placeable built-in may set one;
-    /// so may a name list a `[terms]` kind reads, which has no type and takes
-    /// only `label`. Any other table is the build's to refuse, and its label
-    /// is never read.
-    pub fn field_labels(&self, raw_kinds: &[RawKind]) -> (crate::fields::FieldLabels, Vec<String>) {
+    /// Each `[fields.<name>] label` that may be read, as language pairs, and
+    /// each name list's `of`, with the problems found. A typed field and a
+    /// placeable built-in may set a label; so may a name list a `[terms]` kind
+    /// reads, which has no type and takes only `label` and `of`. Any other
+    /// table is the build's to refuse, and its label is never read.
+    pub fn field_labels(&self, raw_kinds: &[RawKind]) -> (crate::fields::FieldLabels, crate::fields::FieldValues, Vec<String>) {
         let (listed, _) = crate::terms::config::declared_name_list_fields(raw_kinds);
         let mut labels = BTreeMap::new();
+        let mut values = BTreeMap::new();
         let mut problems = Vec::new();
         for (name, value) in &self.fields {
             let Some(sub) = value.table() else { continue };
@@ -305,8 +306,11 @@ impl CoreConfig {
             } else if sub.get("type").and_then(ConfigValue::text).is_some() {
                 true
             } else if listed.contains(name) {
-                for key in sub.keys().filter(|key| *key != "label") {
-                    problems.push(format!("[fields.{name}] is a name list a [terms] kind reads and takes only label; ignoring \"{key}\""));
+                for key in sub.keys().filter(|key| !matches!(key.as_str(), "label" | "of")) {
+                    problems.push(format!("[fields.{name}] is a name list a [terms] kind reads and takes only label and of; ignoring \"{key}\""));
+                }
+                if let Some(choices) = sub.get("of").and_then(|of| crate::fields::config::choices_of(name, of, &mut problems)) {
+                    values.insert(name.clone(), choices);
                 }
                 true
             } else {
@@ -320,7 +324,7 @@ impl CoreConfig {
                 None => problems.push(format!("[fields.{name}] `label` must be a string or a table of language labels; ignoring it")),
             }
         }
-        (labels, problems)
+        (labels, values, problems)
     }
 
     /// The `[fields.<name>]` declarations, in the order the file writes them, and one problem for each

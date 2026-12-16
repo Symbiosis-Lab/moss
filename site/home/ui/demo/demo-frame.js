@@ -214,17 +214,13 @@ export class DemoFrameElement extends HTMLElement {
    * `getComputedStyle().position` is the same "is this the narrow layout" signal the layout
    * checker already asserts (`checkNarrow`, "expected inline"), so wide vs. narrow is read from
    * the browser's own resolved style rather than duplicating the CSS breakpoint here. Only the
-   * narrow (non-sticky) layout may scroll at all, and only when the frame is mostly out of the
+   * narrow (non-sticky) layout may scroll at all, and only when the frame is not wholly in the
    * viewport — then smoothly, never a hard jump. Focus is handled separately (bindReaderInteraction
    * / runPlayback) with `preventScroll` so it never becomes a second source of motion here. */
   settleView() {
     if (getComputedStyle(this).position === 'sticky') return; // wide layout: already in view
     const rect = this.getBoundingClientRect();
-    const visibleTop = Math.max(rect.top, 0);
-    const visibleBottom = Math.min(rect.bottom, window.innerHeight);
-    const visibleHeight = Math.max(0, visibleBottom - visibleTop);
-    const mostlyOutOfView = rect.height === 0 || visibleHeight < rect.height * 0.5;
-    if (mostlyOutOfView) this.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (rect.top < 0 || rect.bottom > window.innerHeight) this.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   /** Every Play is a fresh load (docs/reference/docs-demo.md, "Who controls the demo"): a scene can

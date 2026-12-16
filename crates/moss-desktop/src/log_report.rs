@@ -710,6 +710,59 @@ fn upload_signer(
     Ok(UploadSigner { workspace_live, open_project, recent: recent_identity })
 }
 
+/// The app-state snapshot a ticket carries, built from stats and in-memory
+/// state only: nothing here takes the identity lock or waits on a file still in
+/// the cloud, so the payload is ready at once whatever else is busy.
+fn app_state_snapshot(
+    state: &crate::state::AppState,
+    signer: &UploadSigner,
+    window: Option<serde_json::Value>,
+) -> AppStateSnapshot {
+    AppStateSnapshot {
+        active_folder: signer.open_project.as_ref().map(|p| p.display().to_string()),
+        // `unknown` while the config that names it is still in the cloud. With no
+        // folder open the environment is Production, so `environment: "production"`
+        // can pair with `active_folder: null`: not "a production project was open".
+        environment: state.active_environment_no_wait().map_or("unknown", |e| e.name()).to_string(),
+        // Non-creating stat of the LIVE project's key (see the field doc: false +
+        // "recent-site" is the launcher case, not "unsigned").
+        identity_present: signer.workspace_live
+            && signer.open_project.as_deref().is_some_and(crate::identity::Identity::exists),
+        identity_context: signer.context(),
+        window,
+    }
+}
+
+/// The managed [`AppState`](crate::state::AppState), owned so it can move to
+/// the blocking pool. Only built after `try_state` has found it.
+struct ManagedState(tauri::AppHandle);
+
+impl std::ops::Deref for ManagedState {
+    type Target = crate::state::AppState;
+    fn deref(&self) -> &Self::Target {
+        use tauri::Manager;
+        self.0.state::<crate::state::AppState>().inner()
+    }
+}
+
+/// The signing key and the environment, resolved on the blocking pool: the
+/// live key can wait on the identity lock and the environment on a config
+/// still in the cloud, and neither may hold an async worker meanwhile.
+async fn signing_identity_and_env<S>(
+    state: S,
+    signer: UploadSigner,
+) -> Result<(crate::identity::Identity, crate::domain::types::HostingEnvironment), String>
+where
+    S: std::ops::Deref<Target = crate::state::AppState> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let identity = signer.into_identity(&state)?;
+        Ok((identity, state.active_environment()))
+    })
+    .await
+    .map_err(|e| format!("Failed to send logs: {e}"))?
+}
+
 /// Async implementation of send_logs, callable from both the Tauri command and menu handler.
 ///
 /// 1. Gets the log directory from `app.path().app_log_dir()`
@@ -751,22 +804,7 @@ pub async fn send_logs_impl(
 
     let signer = upload_signer(app, &state)?;
 
-    let app_state_snapshot = AppStateSnapshot {
-        active_folder: signer.open_project.as_ref().map(|p| p.display().to_string()),
-        // NOTE: `active_environment()` falls back to Production when no folder is
-        // open, so `environment: "production"` can pair with `active_folder: null`
-        // — don't read that pairing as "a production project was open".
-        environment: state.active_environment().name().to_string(),
-        identity_present: signer.workspace_live && {
-            // Non-creating check — does the LIVE project already have a signing
-            // key? (See the field doc: false + "recent-site" is the launcher
-            // case, not "unsigned".)
-            let svc = state.identity_service();
-            svc.as_ref().map(|s| s.exists()).unwrap_or(false)
-        },
-        identity_context: signer.context(),
-        window: Some(crate::system::main_window::window_snapshot(app)),
-    };
+    let app_state_snapshot = app_state_snapshot(&state, &signer, Some(crate::system::main_window::window_snapshot(app)));
     let payload =
         build_log_payload_with_state(&version, os, &logs, user_note, &app_state_snapshot);
 
@@ -774,10 +812,9 @@ pub async fn send_logs_impl(
     if let Some((root, _)) = &signer.recent {
         log::info!("[SendLogs] no live workspace — signing with recent folder {}", root.display());
     }
-    let identity = signer.into_identity(&state)?;
+    let (identity, env) = signing_identity_and_env(ManagedState(app.clone()), signer).await?;
 
     // 7. Create client and send logs
-    let env = state.active_environment();
     let client = crate::domain::seta::client::MossSetaClient::for_environment(&identity, &env);
 
     let ticket = match client.send_logs(&payload).await {
@@ -876,6 +913,68 @@ pub async fn send_logs(app: tauri::AppHandle) -> Result<String, String> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn the_snapshot_is_built_while_another_thread_holds_the_identity_lock() {
+        let dir = tempdir().unwrap();
+        let state = std::sync::Arc::new(crate::state::AppState::new());
+        let signer = UploadSigner { workspace_live: true, open_project: Some(dir.path().to_path_buf()), recent: None };
+        let (held, release) = (std::sync::Arc::new(std::sync::Barrier::new(2)), std::sync::Arc::new(std::sync::Barrier::new(2)));
+        let holder = {
+            let (state, held, release) = (state.clone(), held.clone(), release.clone());
+            std::thread::spawn(move || {
+                let _guard = state.identity_service();
+                held.wait();
+                release.wait();
+            })
+        };
+        held.wait();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let builder = {
+            let state = state.clone();
+            std::thread::spawn(move || tx.send(app_state_snapshot(&state, &signer, None).identity_present).ok())
+        };
+        let built = rx.recv_timeout(std::time::Duration::from_secs(1));
+        release.wait();
+        holder.join().unwrap();
+        builder.join().unwrap();
+        assert_eq!(built, Ok(false), "the snapshot waited for the identity lock");
+    }
+
+    #[test]
+    fn signing_waits_for_the_identity_lock_off_the_async_workers() {
+        let dir = tempdir().unwrap();
+        let state = std::sync::Arc::new(crate::state::AppState::new());
+        state.set_project(dir.path().to_path_buf());
+        let signer = UploadSigner { workspace_live: true, open_project: Some(dir.path().to_path_buf()), recent: None };
+        let (held, release) = (std::sync::Arc::new(std::sync::Barrier::new(2)), std::sync::Arc::new(std::sync::Barrier::new(2)));
+        let holder = {
+            let (state, held, release) = (state.clone(), held.clone(), release.clone());
+            std::thread::spawn(move || {
+                let _guard = state.identity_service();
+                held.wait();
+                release.wait();
+            })
+        };
+        held.wait();
+        // One async worker: a signing step that blocked it would starve the probe.
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let probed = rt.block_on(async {
+            let signing = tokio::spawn(signing_identity_and_env(state.clone(), signer));
+            let (tx, rx) = std::sync::mpsc::channel();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                tx.send(()).ok();
+            });
+            // Waited on the blocking pool, so a starved worker cannot hang the test.
+            let probed = tokio::task::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok()).await.unwrap();
+            release.wait();
+            signing.await.unwrap().ok();
+            probed
+        });
+        holder.join().unwrap();
+        assert!(probed, "signing held an async worker while it waited on the identity lock");
+    }
 
     #[test]
     fn test_read_log_content_reads_log_file() {

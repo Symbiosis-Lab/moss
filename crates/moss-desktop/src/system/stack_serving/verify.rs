@@ -504,18 +504,17 @@ pub enum ControlProbe {
 /// found, once the control probe has confirmed the generation.
 /// "public fetch" column in the verdict table.
 ///
-/// Two outcomes, not three. Reporting "the previous version is still being
-/// served" would mean hashing the body against the sealed manifest's entry,
-/// but a CDN that injects its own script into
-/// every HTML response makes the served bytes differ from the published
-/// bytes on every single request, and moss's own hosting sits behind one.
-/// So the public fetch answers the question it can answer — did the public
-/// address reach this site — and the control probe remains the only
-/// authority on which generation is being served.
+/// The control probe knows which generation the server holds; only this fetch
+/// knows what a visitor gets, since a copy cached in front of the server can
+/// outlive the publish that replaced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicFetch {
-    /// The public address answered 2xx with a page this build produced.
+    /// The public address answered 2xx with a page moss built, and every page
+    /// this publish changed is there as published.
     Reachable,
+    /// The site answers, but a page this publish changed is not there as
+    /// published.
+    Outdated,
     /// The fetch failed: transport (timeout, DNS, TLS), a non-2xx answer, or
     /// a body no moss build could have produced.
     Unreachable,
@@ -535,6 +534,7 @@ pub fn classify_moss_verification(
         ControlProbe::ServingOlderGeneration => PublishVerdictState::Incomplete,
         ControlProbe::ServingNewGeneration => match public {
             PublicFetch::Reachable => PublishVerdictState::Live,
+            PublicFetch::Outdated => PublishVerdictState::Outdated,
             PublicFetch::Unreachable => PublishVerdictState::UnreachableHere,
         },
     }
@@ -595,12 +595,13 @@ pub(super) fn announce(app: &tauri::AppHandle, transition: VerifyTransition) {
             );
         }
         PublishVerdictState::Checking => {}
-        // The three moss-hosting states never originate from this
+        // The moss-hosting states never originate from this
         // OnionPress-specific `Supervisor` fold — the caller emits
         // `MossEvent::PublishVerdict` directly for that target instead of
         // routing through `announce`. Named here only so the match stays
         // exhaustive as the shared enum grows.
         PublishVerdictState::UnreachableHere
+        | PublishVerdictState::Outdated
         | PublishVerdictState::Offline
         | PublishVerdictState::Incomplete => {}
     }
@@ -1312,6 +1313,11 @@ mod tests {
             ),
             PublishVerdictState::UnreachableHere,
             "row 2: confirmed on the server, unreachable from here"
+        );
+        assert_eq!(
+            classify_moss_verification(ControlProbe::ServingNewGeneration, PublicFetch::Outdated),
+            PublishVerdictState::Outdated,
+            "confirmed on the server, but a visitor still gets an older page"
         );
         assert_eq!(
             classify_moss_verification(ControlProbe::Unreachable, PublicFetch::Reachable),

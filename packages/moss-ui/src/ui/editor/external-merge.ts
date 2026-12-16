@@ -11,9 +11,28 @@
 // an editor.
 
 import { ChangeSet } from '@codemirror/state';
+import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
 import { deepEqual } from './document-history';
 
 export interface DocumentText { body: string; frontmatter: Record<string, unknown> }
+
+/** The disk text the buffer was last reconciled with. `keep`: it holds another
+ *  writer's lines the person's text won over, which the save writing over them
+ *  keeps in history first; riding with the base, a parked document keeps it.
+ *  `order`: every frontmatter key seen since the page was opened, in the file's
+ *  order, so the engine can put a cleared field back where it was. */
+export interface DocumentBase extends DocumentText { hash: string; keep?: true; order: string[] }
+
+export function baseFrom(parsed: ParsedFrontmatter): DocumentBase {
+  const fm = parsed.frontmatter;
+  return {
+    hash: parsed.hash,
+    order: parsed.order ?? [],
+    // CM6 holds LF, so the base body is compared in that form.
+    body: parsed.body.replace(/\r\n?/g, '\n'),
+    frontmatter: fm && typeof fm === 'object' && !Array.isArray(fm) ? fm as Record<string, unknown> : {},
+  };
+}
 
 /** A replacement of `a.slice(from, to)` by `insert`. */
 export interface Hunk { from: number; to: number; insert: string }

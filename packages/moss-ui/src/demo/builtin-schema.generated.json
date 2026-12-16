@@ -1,6 +1,22 @@
 {
   "frontmatter": {
     "fields": {
+      "access": {
+        "default": null,
+        "description": "Who can read the page: everyone, subscribers, or the name of a list kept in `.moss/lists/<name>.csv`. Without it the page takes what its folder's `cascade` gives, else everyone. A page that also has `members:` must agree with it or the build refuses the page.",
+        "enum_values": [
+          "everyone",
+          "subscribers"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.access.label",
+        "priority": 80,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
       "also_in": {
         "default": null,
         "description": "Cross-list this page in other folder listings",

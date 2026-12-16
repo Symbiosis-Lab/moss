@@ -22,6 +22,7 @@ mod facts;
 mod footer;
 mod headings;
 mod mapping;
+mod repeated_tail;
 mod style;
 mod theme;
 mod write;
@@ -37,6 +38,7 @@ use super::fetch::Client;
 
 pub(crate) use facts::{norm_url, NavEntry};
 pub(crate) use headings::{read_sized_headings, written_as_headings, SizedHeading};
+pub(crate) use repeated_tail::lift_repeated_tail;
 pub(crate) use style::has_text_link;
 
 /// What the import did about one piece of chrome.
@@ -49,6 +51,9 @@ pub enum ChromePart {
     Written,
     /// Found, but the folder already had its own: left as it was.
     LeftUnchanged,
+    /// The folder's own was left as it was, and this site's says something
+    /// else: the two are for the author to merge.
+    Differs,
 }
 
 /// What a recursive import wrote for the site's chrome and look. All defaults
@@ -62,6 +67,8 @@ pub struct ChromeSummary {
     pub nav: ChromePart,
     pub logo: ChromePart,
     pub footer: ChromePart,
+    /// Pages that keep their own footer because the folder's says something else.
+    pub footer_pages_kept: usize,
     pub favicon: ChromePart,
     /// The design tokens in `.moss/theme/style.css`.
     pub theme: ChromePart,
@@ -82,6 +89,7 @@ impl ChromeSummary {
         let part = |name: &str, p: ChromePart| match p {
             ChromePart::Written => Some(name.to_string()),
             ChromePart::LeftUnchanged => Some(format!("{name} left unchanged")),
+            ChromePart::Differs => Some(format!("{name} left unchanged (this site's differs)")),
             ChromePart::NotFound => None,
         };
         let nav = match self.nav {
@@ -96,7 +104,12 @@ impl ChromeSummary {
         let parts: Vec<String> = [
             nav,
             part("logo", self.logo),
-            part("footer", self.footer),
+            match self.footer {
+                ChromePart::Differs if self.footer_pages_kept > 0 => {
+                    Some(format!("footer left unchanged (this site's differs; {} page(s) keep their own)", self.footer_pages_kept))
+                }
+                other => part("footer", other),
+            },
             part("favicon", self.favicon),
             theme,
         ]
@@ -168,6 +181,7 @@ mod tests {
             nav: ChromePart::Written,
             logo: ChromePart::Written,
             footer: ChromePart::LeftUnchanged,
+            footer_pages_kept: 0,
             favicon: ChromePart::Written,
             theme: ChromePart::Written,
             tokens: 6,

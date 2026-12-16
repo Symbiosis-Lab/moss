@@ -344,6 +344,18 @@ impl BodyPlan {
         dropped.into_iter().map(|id| { let is_answered = answered.iter().any(|(_, alias)| *alias == id); (id, is_answered) }).collect()
     }
 
+    /// Each folder-embed marker that sits right under a heading, with that
+    /// heading's id.
+    pub fn section_embeds(&self) -> Vec<(&str, &str)> {
+        let mut out = Vec::new();
+        for seg in &self.segments {
+            if let BodySegment::Section(section) = seg {
+                section.embeds(&mut out);
+            }
+        }
+        out
+    }
+
     /// Every inline subscribe form in the body, for the Reduce pass that
     /// stamps their scope.
     pub fn subscribe_forms_mut(&mut self) -> impl Iterator<Item = &mut SubscribeEmission> {

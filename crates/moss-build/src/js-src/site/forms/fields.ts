@@ -89,8 +89,8 @@ function focusTarget(field: HTMLElement): HTMLElement | null {
  * the page's own `scroll-padding-top` adds the header's height. `focus()` alone
  * can stop at the window's edge, and on a long plugin form WebKit can leave the
  * window where it was. At the very end of a page there is no room to scroll
- * that far, so the missing room is added under the page until the field is
- * left; otherwise the keyboard or Safari's address pill covers the reason.
+ * that far, so the missing room is added under the page until focus leaves
+ * the form; otherwise the keyboard or Safari's address pill covers the reason.
  */
 let giveBack: (() => void) | undefined;
 
@@ -108,13 +108,22 @@ export function goTo(field: HTMLElement): void {
     const body = document.body;
     const before = body.style.paddingBottom;
     body.style.paddingBottom = `${px(body, 'paddingBottom') + short}px`;
+    // Given back only when focus moves beside the form: a press on the form's own
+    // button blurs the field first (to the button, to nothing, or in WebKit to the
+    // nearest focusable ancestor), and giving the room back then moves the button
+    // out from under the press, which is lost.
+    const form = target.closest('form') ?? target;
+    const left = (e: FocusEvent) => {
+      const to = e.relatedTarget;
+      if (to instanceof Node && !form.contains(to) && !to.contains(form)) undo();
+    };
     const undo = () => {
       body.style.paddingBottom = before;
-      target.removeEventListener('blur', undo);
+      form.removeEventListener('focusout', left);
       if (giveBack === undo) giveBack = undefined;
     };
     giveBack = undo;
-    target.addEventListener('blur', undo);
+    form.addEventListener('focusout', left);
     target.scrollIntoView();
   }
   target.style.scrollMarginBlockStart = '';

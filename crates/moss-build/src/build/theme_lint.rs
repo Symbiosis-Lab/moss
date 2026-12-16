@@ -263,6 +263,11 @@ impl Layered {
         (side(Scope::Light), side(Scope::Dark))
     }
 
+    /// Whether the theme itself sets `token` on its light `:root`.
+    pub(crate) fn theme_sets(&self, token: &str) -> bool {
+        self.theme.iter().any(|(scope, prop, _)| *scope == Scope::Light && prop == token)
+    }
+
     pub(crate) fn colours(&self, token: &str) -> (RootColour, RootColour) {
         let side = |scope| {
             let (value, varies) = self.resolve(token, scope);

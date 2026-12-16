@@ -1152,7 +1152,7 @@ mod tests {
 /// under `task`, carrying advisories and nothing else, its message the first
 /// advisory's text. `None` when there is nothing to say, so every caller can
 /// build its list unconditionally and hand it over.
-fn advisory_event(task: &str, advisories: Vec<Advisory>) -> Option<PipelineEvent> {
+pub(crate) fn advisory_event(task: &str, advisories: Vec<Advisory>) -> Option<PipelineEvent> {
     let message = advisories.first()?.what.clone();
     Some(PipelineEvent::BackgroundProgress {
         task: task.into(),
@@ -1278,31 +1278,33 @@ pub fn report_moss_requirement(
     if let Some(unmet) = &unmet {
         crate::build::cli_output::log_warn_problem!(target: "config", "{unmet}");
     }
+    let running = crate::system::app_version();
+    let needs_action = |what| {
+        advisory_event(
+            "config",
+            vec![Advisory {
+                scope: Scope::Config,
+                severity: Severity::NeedsAction,
+                item: None,
+                what,
+                action: Action::None,
+            }],
+        )
+    };
     let event = match unmet {
         Some(Unmet::SchemaAhead { found }) => make_config_version_ahead_advisory(found),
-        Some(Unmet::Needs { version, by }) => {
-            let running = crate::system::app_version();
-            let what = match by {
-                NeededBy::Site => crate::infra::app_advisory::fmt(
-                    "site_needs_newer_moss",
-                    &[("needed", &version), ("running", running)],
-                ),
-                NeededBy::Plugin(plugin) => crate::infra::app_advisory::fmt(
-                    "plugin_needs_newer_moss",
-                    &[("plugin", &plugin), ("needed", &version), ("running", running)],
-                ),
-            };
-            advisory_event(
-                "config",
-                vec![Advisory {
-                    scope: Scope::Config,
-                    severity: Severity::NeedsAction,
-                    item: None,
-                    what,
-                    action: Action::None,
-                }],
-            )
-        }
+        Some(Unmet::Needs { version, by: NeededBy::Site }) => needs_action(crate::infra::app_advisory::fmt(
+            "site_needs_newer_moss",
+            &[("needed", &version), ("running", running)],
+        )),
+        Some(Unmet::Needs { version, by: NeededBy::Plugin(plugin) }) => needs_action(crate::infra::app_advisory::fmt(
+            "plugin_needs_newer_moss",
+            &[("plugin", &plugin), ("needed", &version), ("running", running)],
+        )),
+        Some(Unmet::UnreadableFloor { floor, plugin }) => needs_action(crate::infra::app_advisory::fmt(
+            "plugin_floor_unreadable",
+            &[("plugin", &plugin), ("floor", &floor)],
+        )),
         // The check ran (config was readable) and found nothing this build:
         // an explicit clear, so the app's per-task sweep can retire a
         // fixed-and-rebuilt advisory instead of waiting for the folder to

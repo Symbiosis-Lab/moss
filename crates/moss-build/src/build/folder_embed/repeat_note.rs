@@ -1,10 +1,12 @@
-//! The page a listing is drawn on, and the note it gets when its own embeds
-//! and its automatic child listing show the same pages.
+//! The page a listing is drawn on, and the notes it gets: when its own embeds
+//! and its automatic child listing show the same pages, and when a card's
+//! text is cut short.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use moss_core::render::cards::stream::IdScopes;
+use crate::build::markdown::body_plan::BodyPlan;
 use crate::build::types::ParsedDocument;
 
 /// What the listings of one build count their cards in where a page says
@@ -47,6 +49,9 @@ pub(crate) struct ListingHost {
     pub count: Option<moss_core::frontmatter_union::ChildrenCount>,
     /// A card on it counted in `count`'s place, set or not.
     pub count_read: Cell<bool>,
+    /// The id of the heading right above each folder's own listing on it, by
+    /// the folder home's `url_path`: that folder's card leads there.
+    pub sections: HashMap<String, String>,
 }
 
 impl ListingHost {
@@ -62,15 +67,21 @@ impl ListingHost {
             streamed: Default::default(),
             id_scopes: RefCell::new(IdScopes::around(&own_html)),
             count_read: Cell::new(false),
+            sections: HashMap::new(),
         }
     }
 
-    /// `pages` without those a listing above on this page drew (`repeat:none`).
-    /// Embeds expand in body order on one thread (this type is not `Sync`), so
-    /// `urls` holds exactly what came before.
-    pub(crate) fn not_yet_drawn<'a>(&self, pages: Vec<&'a ParsedDocument>) -> Vec<&'a ParsedDocument> {
-        let drawn = self.urls.borrow();
-        pages.into_iter().filter(|d| !drawn.contains(&d.url_path)).collect()
+    /// Reads [`Self::sections`] from the page's unexpanded body: a heading
+    /// over nothing but folder embeds is where each of those folders' cards
+    /// leads. A folder embedded under two headings leads to the first.
+    pub(crate) fn with_sections(mut self, plan: Option<&BodyPlan>, from: &str, folders: &crate::build::folder_index::BuildFolderIndex) -> Self {
+        for (id, marker) in plan.map(BodyPlan::section_embeds).unwrap_or_default() {
+            for folder in super::embedded_folders(marker, from, folders) {
+                let home = super::folder_home(&folders.url_slug(&folder));
+                self.sections.entry(home).or_insert_with(|| id.to_string());
+            }
+        }
+        self
     }
 }
 
@@ -84,4 +95,26 @@ pub(crate) fn note_repeated_child_listing(doc: &ParsedDocument, children: &Listi
             "[{page}] {repeated} {noun} listed both by this page's embeds and by its automatic child listing below them; set `children: false` in its frontmatter to keep only the embeds."
         );
     }
+}
+
+/// A `style:summary` or `style:lead` listing shows each card's text; when a
+/// page's opening is longer than a card holds, the writer is told which pages
+/// and how to choose the words.
+pub(crate) fn note_cut_card_texts(from: &str, style: &str, cards: &[&ParsedDocument]) {
+    if !matches!(style, "summary" | "lead") {
+        return;
+    }
+    let cut: Vec<&str> = cards
+        .iter()
+        .filter(|d| d.opening.as_ref().is_some_and(|o| o.cut))
+        .map(|d| d.source_path.as_deref().unwrap_or(d.url_path.as_str()))
+        .collect();
+    if cut.is_empty() {
+        return;
+    }
+    let chars = moss_core::page::excerpt::CARD_TEXT_CHARS;
+    crate::build::cli_output::log_note!(
+        "[{from}] a card shows the first {chars} characters of its page's opening, so these are cut short: {}. A `description:` in the page's frontmatter sets the card's words in full.",
+        cut.join(", ")
+    );
 }

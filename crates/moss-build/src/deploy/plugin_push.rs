@@ -97,7 +97,7 @@ pub fn report_for(result: &DeployResult) -> Result<DeployReport, String> {
 /// next rebuild to pick it up.
 pub async fn run_plugin_deploy(
     folder: &Path,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     overrides: super::push::PublishOverrides,
     sink: &std::sync::Arc<dyn progress::DeploySink>,
@@ -120,9 +120,9 @@ pub async fn run_plugin_deploy(
 
     // The stage-write lock every concurrent-build path takes: `run_pipeline`
     // reaches for it, and so does the seal tail.
-    let _session = crate::system::folder_session::register_session(&folder_str);
+    let session = crate::system::folder_session::registry().open(std::path::Path::new(&folder_str)).await;
 
-    let host = host_ports(&folder_str);
+    let host = host_ports(&session);
     // Taken before `host` moves into the build: this is the manager the
     // build's own hooks ran on, so the deploy hook shares its engine and its
     // already-initialized plugin instances.
@@ -313,9 +313,7 @@ pub async fn run_plugin_deploy_inner(
             DeployResult::Completed { result: hook_result }
         }
         Ok(None) => DeployResult::NoPlugin {
-            message: "No deployment plugin configured.\n\nTo deploy, install a deploy plugin or \
-                      enable one in .moss/config.toml"
-                .to_string(),
+            message: crate::infra::app_advisory::t("deploy_plugin_unavailable"),
         },
         // Catastrophic plugin failure, not a plugin-reported one.
         Err(e) => deploy_failed(e.clone(), e),

@@ -159,6 +159,16 @@ fn the_landing_toast_names_the_site_and_the_folder_and_offers_the_picker() {
 }
 
 #[test]
+fn opening_a_folder_inside_a_site_says_the_whole_site_opened() {
+    use crate::infra::app_config::AppLanguage;
+    for lang in [AppLanguage::En, AppLanguage::ZhHans, AppLanguage::ZhHant, AppLanguage::De] {
+        let toast = open_notice(lang, None, Some(Path::new("/d/潮汐/笔记")), Path::new("/d/潮汐")).expect("a notice");
+        assert!(toast.what.contains("潮汐") && toast.what.contains("笔记"), "{}", toast.what);
+    }
+    assert!(open_notice(AppLanguage::En, None, None, Path::new("/d/潮汐")).is_none());
+}
+
+#[test]
 fn many_nested_never_offers_create_anyway() {
     let r = report(
         RootClass::Normal,

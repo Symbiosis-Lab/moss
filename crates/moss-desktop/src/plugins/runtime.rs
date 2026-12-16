@@ -480,8 +480,7 @@ pub async fn close_signed_in_panel(app: tauri::AppHandle, panel: u64) -> Result<
 /// Run the TCP reachability probe and emit `LoginBrowserFailed` with the
 /// resulting classification.
 ///
-/// Called by the shell when blank-DOM detection fires (init-script emitted
-/// `login-browser-dom-empty` event) or when the navigation timeout fires.
+/// Called by the shell when no login document has arrived within its time limit.
 /// Runs the probe on the current tokio executor — never on the UI thread.
 #[tauri::command]
 #[specta::specta]
@@ -489,8 +488,11 @@ pub async fn probe_login_reachability(app: tauri::AppHandle) -> Result<(), Strin
     use crate::plugins::login_probe::{classify, run_login_probe};
     use crate::events::MossEvent;
 
-    log::info!("[login-probe] Starting reachability probe (blank/timeout detected)");
-    let results = run_login_probe().await;
+    log::info!("[login-probe] Starting reachability probe (no document arrived in time)");
+    let Some(url) = browser::panel_url().and_then(|u| url::Url::parse(&u).ok()) else {
+        return Ok(());
+    };
+    let results = run_login_probe(&url).await;
     log::info!(
         "[login-probe] controls: {}/{}, target: {:?}",
         results.control1_ok,
@@ -499,20 +501,17 @@ pub async fn probe_login_reachability(app: tauri::AppHandle) -> Result<(), Strin
     );
     let reason = classify(&results);
     log::info!("[login-probe] classified as: {:?}", reason);
-    if let Some(url) = browser::panel_url().and_then(|u| url::Url::parse(&u).ok()) {
-        browser::log_sign_in_failure(&url, &format!("{reason:?}"));
-    }
+    browser::log_sign_in_failure(&url, &format!("{reason:?}"));
 
     // The panel hides before the shell learns of the failure, so no reveal can
     // show the page over the failure view.
-    let blank = matches!(reason, crate::plugins::login_probe::LoginFailureReason::LoadedBlank);
-    if !browser::fail_browser_panel(&app, blank) {
+    if !browser::fail_browser_panel(&app) {
         return Ok(());
     }
 
     // Emit to the shell ("main" webview) only — NOT broadcast.
     use tauri::Emitter;
-    let event = MossEvent::LoginBrowserFailed { reason };
+    let event = MossEvent::LoginBrowserFailed { reason, host: url.host_str().unwrap_or_default().to_string() };
     let json = serde_json::to_value(&event)
         .map_err(|e| format!("Failed to serialize LoginBrowserFailed: {}", e))?;
     app.emit_to("main", crate::events::MOSS_EVENT_CHANNEL, json)

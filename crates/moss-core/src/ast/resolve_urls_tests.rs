@@ -136,6 +136,19 @@ fn classifies_mailto() {
 }
 
 #[test]
+fn an_email_autolink_is_not_an_unresolved_target() {
+    let mut doc = parse("<name@example.org>");
+    let graph = graph_with(&["index.md"]);
+    let diagnostics = resolve_urls(&mut doc, &graph, "index.md").diagnostics;
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|d| d.message.contains("Unresolved link target")),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+}
+
+#[test]
 fn resolves_bare_filename_image_against_graph() {
     let mut doc = parse("![My Photo](photo.jpg)");
     let mut b = ContentGraphBuilder::new();
@@ -462,15 +475,16 @@ fn link_wrapping_image_target_path() {
 // -----------------------------------------------------------------
 
 #[test]
-fn pipe_bearing_image_url_unchanged() {
+fn pipe_bearing_image_url_is_missing() {
+    // In `![](...)` the `|` is part of the file name, unlike `![[photo.jpg|contain]]`.
     let mut doc = parse("![alt](photo.jpg|contain)");
     let mut b = ContentGraphBuilder::new();
     b.add_file("assets/photo.jpg", "p");
     let graph = b.build();
-    let outgoing = resolve_urls(&mut doc, &graph, "articles/post.md").outgoing;
+    let found = resolve_urls(&mut doc, &graph, "articles/post.md");
 
-    // Pipe-bearing URLs pass through verbatim, no OutgoingLink emitted.
-    assert!(outgoing.is_empty());
+    assert!(found.outgoing.is_empty());
+    assert!(found.diagnostics.iter().any(|d| d.kind == DiagnosticKind::MissingAsset));
 }
 
 #[test]
@@ -800,6 +814,17 @@ fn image_separator_fallback_rebases_to_root() {
         resolve_image_src("./assets/Summit2099.jpg", "News/post.md", &graph),
         "/assets/Summit2099.jpg"
     );
+}
+
+#[test]
+fn image_under_a_stale_non_latin_folder_is_found_by_name_and_a_missing_one_is_left_alone() {
+    // The editor drops its mark from a picture the build finds; this is the build's side of that.
+    let graph = graph_with(&["圖片/頭像.png", "關於/index.md"]);
+    assert_eq!(
+        resolve_image_src("舊資料夾/頭像.png", "關於/index.md", &graph),
+        "/%E5%9C%96%E7%89%87/%E9%A0%AD%E5%83%8F.png"
+    );
+    assert_eq!(resolve_image_src("舊資料夾/不存在.png", "關於/index.md", &graph), "舊資料夾/不存在.png");
 }
 
 #[test]

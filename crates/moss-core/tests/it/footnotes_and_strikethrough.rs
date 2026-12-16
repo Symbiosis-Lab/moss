@@ -178,7 +178,7 @@ fn footnote_ref_inside_blockquote_gets_numbered_marker() {
 #[test]
 fn footnote_ref_inside_callout_body_gets_numbered_marker() {
     let html = render("> [!note] Title\n> Body[^1].\n\n[^1]: note\n");
-    assert!(html.contains(r#"class="callout""#), "not a callout: {html}");
+    assert!(html.contains(r#"class="moss-callout callout""#), "not a callout: {html}");
     assert!(!html.contains("[^1]"), "marker rendered literally: {html}");
     assert!(
         html.contains(r##"<sup class="moss-footnote-ref" id="fnref-1" tabindex="-1">"##),

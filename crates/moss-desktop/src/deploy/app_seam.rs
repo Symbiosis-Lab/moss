@@ -18,6 +18,7 @@ use moss_build::build::manifest::published_record;
 use moss_build::build::ports::deploy::DeployPorts;
 use moss_build::config::environment::HostingEnvironment;
 use moss_build::deploy::progress::{DeployProgress, DeploySink, DeployStage};
+use moss_build::deploy::public_pages::UnconfirmedPage;
 use moss_build::deploy::view_site_url;
 use moss_build::identity::Identity;
 use moss_build::moss_paths::MossPaths;
@@ -78,11 +79,12 @@ pub fn for_app(app: &tauri::AppHandle) -> Arc<dyn DeploySink> {
 pub(crate) struct AppPorts<'a> {
     app: &'a tauri::AppHandle,
     state: &'a crate::state::AppState,
+    session: Arc<crate::system::folder_session::FolderSession>,
 }
 
 impl<'a> AppPorts<'a> {
-    pub(crate) fn new(app: &'a tauri::AppHandle, state: &'a crate::state::AppState) -> Self {
-        Self { app, state }
+    pub(crate) fn new(app: &'a tauri::AppHandle, state: &'a crate::state::AppState, session: Arc<crate::system::folder_session::FolderSession>) -> Self {
+        Self { app, state, session }
     }
 }
 
@@ -106,9 +108,10 @@ impl DeployPorts for AppPorts<'_> {
         // after `push_site_inner` returns. Safe unconditionally: this fires from inside
         // `record_landed`, which `push_site_inner` awaits before returning, so
         // the write always precedes the same publish's receipt build.
-        self.state.stash_page_change_summary(target, summary.clone());
+        self.session.extension::<crate::infra::folder_state::DesktopFolderState>()
+            .stash_page_change_summary(target, summary.clone());
 
-        if let Some(cs) = recompute_after_landing(folder, target, self.state).await {
+        if let Some(cs) = recompute_after_landing(&self.session, folder, target).await {
             crate::events::emit_moss_event_all(
                 self.app,
                 crate::events::MossEvent::PublishChangeSet(cs),
@@ -163,7 +166,6 @@ impl DeployPorts for AppPorts<'_> {
         identity: &Identity,
         environment: HostingEnvironment,
         site_id: &str,
-        folder_path: &str,
         generation_id: &str,
         summary: &moss_build::deploy::change_record::PageChangeSummary,
     ) {
@@ -171,18 +173,18 @@ impl DeployPorts for AppPorts<'_> {
         // argument live only as long as this call, but the burst must
         // outlive it — that is the whole point of "fire-and-forget".
         let app = self.app.clone();
+        let session = self.session.clone();
         let identity = identity.clone();
         let site_id = site_id.to_string();
-        let folder_path = folder_path.to_string();
         let generation_id = generation_id.to_string();
         let summary = summary.clone();
         tokio::spawn(async move {
             run_moss_verification_burst(
                 &app,
+                &session,
                 &identity,
                 environment,
                 &site_id,
-                &folder_path,
                 &generation_id,
                 &summary,
                 PublishVerdictOrigin::Publish,
@@ -237,6 +239,7 @@ fn moss_resume_inputs(
 /// already initialized).
 pub(crate) fn resume_moss_verification(
     app: &tauri::AppHandle,
+    session: &Arc<crate::system::folder_session::FolderSession>,
     folder_path: &str,
     config: &crate::domain::types::DomainDeploymentConfig,
 ) {
@@ -246,14 +249,14 @@ pub(crate) fn resume_moss_verification(
     let Ok(identity) = state.resolve_identity_for(Path::new(folder_path)) else { return };
     let environment = crate::domain::config::resolve_environment(folder_path);
     let app = app.clone();
-    let folder_path = folder_path.to_string();
+    let session = session.clone();
     tokio::spawn(async move {
         run_moss_verification_burst(
             &app,
+            &session,
             &identity,
             environment,
             &site_id,
-            &folder_path,
             &generation_id,
             &moss_build::deploy::change_record::PageChangeSummary::default(),
             PublishVerdictOrigin::Resume,
@@ -285,14 +288,15 @@ const MOSS_VERIFY_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from
 /// row itself in that state.
 async fn run_moss_verification_burst(
     app: &tauri::AppHandle,
+    session: &Arc<crate::system::folder_session::FolderSession>,
     identity: &Identity,
     environment: HostingEnvironment,
     site_id: &str,
-    folder_path: &str,
     generation_id: &str,
     summary: &moss_build::deploy::change_record::PageChangeSummary,
     origin: PublishVerdictOrigin,
 ) {
+    let folder_path = &*session.folder.to_string_lossy();
     let client = MossSetaClient::for_environment(identity, &environment);
 
     let live = client.live_generation(site_id).await.map(|live| live.generation_id);
@@ -301,15 +305,12 @@ async fn run_moss_verification_burst(
     // The trailing slash matches what a browser actually requests at the
     // site root; `view_site_url` itself never carries one.
     let home_url = format!("{}/", view_site_url(folder_path, site_id, environment));
-    let (public, http_code) = fetch_home_page(&home_url).await;
-
-    let pages = if control == ControlProbe::ServingNewGeneration {
-        verify_page_rows(home_url.trim_end_matches('/'), summary).await
-    } else {
-        Vec::new()
-    };
-
-    let state = classify_moss_verification(control, public);
+    let owed = moss_build::deploy::public_pages::unconfirmed_pages(&session.folder, site_id);
+    let PublicLook { state, public, http_code, pages } =
+        look_at_public_site(&home_url, control, summary, &owed, STILL_SERVED_RETRY_DELAY).await;
+    if state == PublishVerdictState::Live {
+        remember_confirmed(folder_path, generation_id);
+    }
     log::info!(
         target: "deploy",
         "{}",
@@ -328,12 +329,56 @@ async fn run_moss_verification_burst(
     // just-completed publish and from `resume_moss_verification` on folder
     // open, and a global slot would let either one answer for the wrong
     // folder.
-    {
-        use tauri::Manager;
-        app.state::<crate::state::AppState>()
-            .set_latest_moss_verdict(folder_path, Some(verdict.clone()));
-    }
+    session.extension::<crate::infra::folder_state::DesktopFolderState>()
+        .set_latest_moss_verdict(Some(verdict.clone()));
     crate::events::emit_moss_event_all(app, MossEvent::PublishVerdict(verdict));
+}
+
+/// What the public address showed, and the verdict that follows from it.
+struct PublicLook {
+    state: PublishVerdictState,
+    public: PublicFetch,
+    http_code: Option<String>,
+    pages: Vec<PageVerdict>,
+}
+
+/// Everything the burst asks of the public address, folded with the control
+/// probe's answer into the verdict. Takes the address and the pages owed a
+/// check instead of a session, so a test can stand in for the edge.
+async fn look_at_public_site(
+    home_url: &str,
+    control: ControlProbe,
+    summary: &moss_build::deploy::change_record::PageChangeSummary,
+    owed: &[UnconfirmedPage],
+    retry_delay: std::time::Duration,
+) -> PublicLook {
+    let (mut public, mut http_code, mut pages) = (PublicFetch::Unreachable, None, Vec::new());
+    if let Some(clients) = ProbeClients::new() {
+        (public, http_code) = fetch_home_page(&clients, home_url).await;
+        if control == ControlProbe::ServingNewGeneration {
+            let base_url = home_url.trim_end_matches('/');
+            (pages, public) = tokio::join!(
+                verify_page_rows(&clients, base_url, summary, retry_delay),
+                fetch_changed_pages(&clients, base_url, public, owed, retry_delay),
+            );
+        }
+    }
+    PublicLook { state: classify_moss_verification(control, public), public, http_code, pages }
+}
+
+/// Record that `generation_id` was found live, which settles the pages its
+/// publish record still owed a check. A lost write costs one repeated check.
+fn remember_confirmed(folder_path: &str, generation_id: &str) {
+    let saved = crate::domain::config::get_domain_config(folder_path).and_then(|mut config| {
+        if config.last_verified_generation.as_deref() == Some(generation_id) {
+            return Ok(());
+        }
+        config.last_verified_generation = Some(generation_id.to_string());
+        crate::domain::config::save_domain_config(folder_path, &config)
+    });
+    if let Err(e) = saved {
+        log::warn!(target: "deploy", "could not record the confirmed publish: {e}");
+    }
 }
 
 /// The moss-hosting burst's own verdict construction, carved out of
@@ -440,6 +485,7 @@ fn verify_burst_log_line(
     };
     let public = match public {
         PublicFetch::Reachable => "reachable",
+        PublicFetch::Outdated => "outdated",
         PublicFetch::Unreachable => "unreachable",
     };
     format!(
@@ -449,19 +495,36 @@ fn verify_burst_log_line(
     )
 }
 
-/// One `reqwest::Client` builder shared by every probe this burst makes —
-/// the home-page fetch and the page-row probes below all want the same user
-/// agent and the same generous cross-internet timeout, and would otherwise each build their own.
-/// Redirects are the one thing the probes disagree about, so the policy is
-/// the argument: a Moved row has to SEE a 3xx, every other probe wants the
-/// final answer behind one.
-fn verify_client(redirect: reqwest::redirect::Policy) -> Option<reqwest::Client> {
-    crate::system::proxy_reqwest::client_builder()
-        .user_agent(crate::system::user_agent())
-        .timeout(MOSS_VERIFY_FETCH_TIMEOUT)
-        .redirect(redirect)
-        .build()
-        .ok()
+/// The HTTP clients of one burst, built once so its requests share
+/// connections: a publish can change a thousand pages. Redirects are the one
+/// thing the probes disagree about: a Moved row has to SEE a 3xx, every other
+/// probe wants the final answer behind one.
+struct ProbeClients {
+    following: reqwest::Client,
+    not_following: reqwest::Client,
+}
+
+impl ProbeClients {
+    fn new() -> Option<Self> {
+        let build = |redirect| {
+            crate::system::proxy_reqwest::client_builder()
+                .user_agent(crate::system::user_agent())
+                .timeout(MOSS_VERIFY_FETCH_TIMEOUT)
+                .redirect(redirect)
+                .build()
+                .ok()
+        };
+        Some(Self {
+            following: build(reqwest::redirect::Policy::default())?,
+            not_following: build(reqwest::redirect::Policy::none())?,
+        })
+    }
+
+    /// GET `url` as a visitor's browser would: redirects followed, no cookies,
+    /// no cache bypass. `None` when the request itself failed.
+    async fn fetch(&self, url: &str) -> Option<reqwest::Response> {
+        self.following.get(url).send().await.ok()
+    }
 }
 
 /// The attribute moss stamps on the `<html>` element of every page it
@@ -485,31 +548,79 @@ fn looks_like_a_moss_page(body: &[u8]) -> bool {
 /// everything else is `Unreachable`: a transport failure, a non-2xx answer,
 /// or a body no moss build produced.
 ///
-/// The body is never hashed against the sealed manifest: that comparison
-/// cannot succeed behind a CDN that rewrites HTML (moss's own hosting is
-/// behind one), so a healthy site would be told its old version was still
-/// showing. The generation question is the control probe's to answer.
-async fn fetch_home_page(url: &str) -> (PublicFetch, Option<String>) {
-    let Some(client) = verify_client(reqwest::redirect::Policy::default()) else {
-        return (PublicFetch::Unreachable, None);
-    };
-    let response = match client.get(url).send().await {
-        Ok(r) => r,
-        Err(_) => return (PublicFetch::Unreachable, None),
-    };
-    let http_code = Some(response.status().as_u16().to_string());
-    if !response.status().is_success() {
-        return (PublicFetch::Unreachable, http_code);
-    }
-    let Ok(bytes) = response.bytes().await else {
-        return (PublicFetch::Unreachable, http_code);
-    };
-    let outcome = if looks_like_a_moss_page(&bytes) {
+/// Whether the home page is this publish's is asked only when the publish
+/// changed it, with every other changed page, by [`fetch_changed_pages`].
+async fn fetch_home_page(clients: &ProbeClients, url: &str) -> (PublicFetch, Option<String>) {
+    let Some(response) = clients.fetch(url).await else { return (PublicFetch::Unreachable, None) };
+    let status = response.status();
+    let body = response.bytes().await.unwrap_or_default();
+    let outcome = if status.is_success() && looks_like_a_moss_page(&body) {
         PublicFetch::Reachable
     } else {
         PublicFetch::Unreachable
     };
-    (outcome, http_code)
+    (outcome, Some(status.as_u16().to_string()))
+}
+
+/// How many changed pages are fetched at once.
+const CHANGED_PAGE_FETCHES: usize = 8;
+
+/// Fold the pages this publish changed into `home`, the home page's outcome:
+/// `Reachable` only when each address answers a plain GET, as a browser sends
+/// it, with the page as published. A page that does not is asked once more
+/// after `retry_delay`, as a removed row is. An unreachable home page already
+/// decides the verdict, so nothing more is asked.
+async fn fetch_changed_pages(
+    clients: &ProbeClients,
+    base_url: &str,
+    home: PublicFetch,
+    owed: &[UnconfirmedPage],
+    retry_delay: std::time::Duration,
+) -> PublicFetch {
+    use futures::StreamExt;
+
+    if home != PublicFetch::Reachable {
+        return home;
+    }
+    let mut left: Vec<(UnconfirmedPage, PublicFetch)> = owed.iter().map(|page| (page.clone(), PublicFetch::Outdated)).collect();
+    for delay in [std::time::Duration::ZERO, retry_delay] {
+        if left.is_empty() {
+            return PublicFetch::Reachable;
+        }
+        tokio::time::sleep(delay).await;
+        left = futures::stream::iter(left)
+            .map(|(page, _)| async move {
+                let outcome = fetch_changed_page(clients, &page_url(base_url, &page.address), &page).await;
+                (page, outcome)
+            })
+            .buffered(CHANGED_PAGE_FETCHES)
+            .filter(|(_, outcome)| std::future::ready(*outcome != PublicFetch::Reachable))
+            .collect()
+            .await;
+    }
+    if left.iter().any(|(_, outcome)| *outcome == PublicFetch::Outdated) {
+        PublicFetch::Outdated
+    } else if left.is_empty() {
+        PublicFetch::Reachable
+    } else {
+        PublicFetch::Unreachable
+    }
+}
+
+/// An answer that is not the published page is `Outdated`, a 404 for a page
+/// just added included: the address still shows the site as it was. A server
+/// error or no answer says nothing about which version is there.
+async fn fetch_changed_page(clients: &ProbeClients, url: &str, page: &UnconfirmedPage) -> PublicFetch {
+    let Some(response) = clients.fetch(url).await else { return PublicFetch::Unreachable };
+    let status = response.status();
+    if status.is_server_error() {
+        return PublicFetch::Unreachable;
+    }
+    match response.bytes().await {
+        Ok(body) if status.is_success() && page.is_served_by(&body) => PublicFetch::Reachable,
+        Ok(_) => PublicFetch::Outdated,
+        Err(_) => PublicFetch::Unreachable,
+    }
 }
 
 /// GET `url` and hand back the status it answered with, or `None` when the
@@ -518,9 +629,8 @@ async fn fetch_home_page(url: &str) -> (PublicFetch, Option<String>) {
 /// row wants exactly 404 — so the IO lives here once and each row's own
 /// promise stays a one-line test at the call site. `None` is never evidence
 /// in either direction: unreachable says nothing about the site.
-async fn fetch_status(url: &str) -> Option<reqwest::StatusCode> {
-    let client = verify_client(reqwest::redirect::Policy::default())?;
-    client.get(url).send().await.ok().map(|r| r.status())
+async fn fetch_status(clients: &ProbeClients, url: &str) -> Option<reqwest::StatusCode> {
+    clients.fetch(url).await.map(|r| r.status())
 }
 
 /// A Moved row's own check: the old URL must still lead to the new one.
@@ -528,9 +638,8 @@ async fn fetch_status(url: &str) -> Option<reqwest::StatusCode> {
 /// meta-refresh, and a host that turned the rename into a server-side
 /// redirect answers 3xx naming the new path — both keep the promise the row
 /// makes, so this probe must see the 3xx instead of quietly following it.
-async fn fetch_leads_to(url: &str, new_path: &str) -> bool {
-    let Some(client) = verify_client(reqwest::redirect::Policy::none()) else { return false };
-    let Ok(response) = client.get(url).send().await else { return false };
+async fn fetch_leads_to(clients: &ProbeClients, url: &str, new_path: &str) -> bool {
+    let Ok(response) = clients.not_following.get(url).send().await else { return false };
     if response.status().is_success() {
         return true;
     }
@@ -570,27 +679,13 @@ fn page_url(base: &str, pretty_path: &str) -> String {
 /// echoes the record's own `path` (never the URL that was actually fetched),
 /// so the frontend can match a verdict back to its row by `(kind, path)`
 /// alone.
-async fn verify_page_rows(
-    base_url: &str,
-    summary: &moss_build::deploy::change_record::PageChangeSummary,
-) -> Vec<PageVerdict> {
-    verify_page_rows_after(base_url, summary, STILL_SERVED_RETRY_DELAY).await
-}
-
-/// How long a removed row that still answers waits before its one re-check.
-/// The host purges its edge cache asynchronously after a commit, so a file
-/// removed a moment ago can answer 200 for a short while; one settled
-/// verdict taken too early would show a correct publish as failed. The burst
-/// had no timer of its own (the control probe is a single read), so this is
-/// the only one.
-const STILL_SERVED_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// [`verify_page_rows`] with the re-check delay as a parameter, so a test
-/// need not wait it out. One rule for page and address rows: a removed row
+///
+/// One rule for page and address rows: a removed row
 /// that does not answer 404 is probed once more after `retry_delay`, and
 /// only that second answer settles it. The verdict is emitted once, after
 /// both passes, so a row awaiting its re-check stays pending on screen.
-async fn verify_page_rows_after(
+async fn verify_page_rows(
+    clients: &ProbeClients,
     base_url: &str,
     summary: &moss_build::deploy::change_record::PageChangeSummary,
     retry_delay: std::time::Duration,
@@ -607,18 +702,18 @@ async fn verify_page_rows_after(
             // business, and the control probe has already vouched for that.
             PageChangeKind::Added => {
                 let url = page_url(base_url, &record.path);
-                fetch_status(&url).await.is_some_and(|status| status.is_success())
+                fetch_status(clients, &url).await.is_some_and(|status| status.is_success())
             }
             PageChangeKind::Moved => {
                 let old_path = record.old_path.as_deref().unwrap_or_default();
                 let url = page_url(base_url, old_path);
-                fetch_leads_to(&url, &record.path).await
+                fetch_leads_to(clients, &url, &record.path).await
             }
             // The one row whose promise is the inverse of every other's: the
             // old URL is expected to be gone, so only an actual 404 counts.
             PageChangeKind::Removed => {
                 let url = page_url(base_url, &record.path);
-                fetch_status(&url).await == Some(reqwest::StatusCode::NOT_FOUND)
+                fetch_status(clients, &url).await == Some(reqwest::StatusCode::NOT_FOUND)
             }
         };
         out.push(PageVerdict {
@@ -635,7 +730,7 @@ async fn verify_page_rows_after(
         out.push(PageVerdict {
             kind: PublishReceiptPageKind::Removed,
             path: address.path.clone(),
-            ok: fetch_status(&url).await == Some(reqwest::StatusCode::NOT_FOUND),
+            ok: fetch_status(clients, &url).await == Some(reqwest::StatusCode::NOT_FOUND),
         });
     }
     let still: Vec<usize> = (0..out.len())
@@ -645,26 +740,35 @@ async fn verify_page_rows_after(
         tokio::time::sleep(retry_delay).await;
         for i in still {
             let url = page_url(base_url, &out[i].path);
-            out[i].ok = fetch_status(&url).await == Some(reqwest::StatusCode::NOT_FOUND);
+            out[i].ok = fetch_status(clients, &url).await == Some(reqwest::StatusCode::NOT_FOUND);
         }
     }
     out
 }
 
+/// How long a removed row that still answers, or a changed page that is not
+/// current, waits before its one re-check.
+/// The host purges its edge cache asynchronously after a commit, so a file
+/// removed a moment ago can answer 200 for a short while; one settled
+/// verdict taken too early would show a correct publish as failed. The burst
+/// had no timer of its own (the control probe is a single read), so this is
+/// the only one.
+const STILL_SERVED_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Re-derive the publish read model now that the record has moved, and stash it.
 ///
 /// Returns what the caller should PUSH — `None` when there is nothing new to
 /// say, either because no manifest is advertised or because
-/// [`AppState::apply_change_set`] refused a verdict about a folder that is not
-/// the open project.
+/// the session is no longer the open folder.
 ///
 /// Split from `record_landed` so the state transition is testable without a
 /// `tauri::AppHandle`; the emit is the only thing left outside it.
 async fn recompute_after_landing(
+    session: &crate::system::folder_session::FolderSession,
     folder: &Path,
     target: &str,
-    state: &crate::state::AppState,
 ) -> Option<change_set::ChangeSet> {
+    let folder_state = session.extension::<crate::infra::folder_state::DesktopFolderState>();
     let mp = MossPaths::new(folder);
 
     // A publish landing changes one of the change set's two inputs — the
@@ -682,20 +786,19 @@ async fn recompute_after_landing(
     // heuristic in the UI could ever get right.
     let record = published_record::load_for(&mp, Some(target));
     let recomputed = {
-        let live = state.current_sealed_manifest.lock().await;
+        let live = folder_state.current_sealed_manifest.lock().await;
         live.as_ref().map(|m| change_set::classify(record.as_ref(), m.site_hashes_view()))
     };
 
     match recomputed {
-        // `apply_change_set` hands back only what it accepted (it refuses a
-        // verdict about a folder that is not the open project), and the event
-        // payload names no folder — so push exactly that and nothing else.
-        Some(cs) => state.apply_change_set(folder, Some(cs)).await,
+        // The event payload names no folder, so only the open folder's answer
+        // is pushed; a session that was replaced keeps its own stash.
+        Some(cs) => folder_state.apply_change_set(Some(cs)).await.filter(|_| session.is_current()),
         // No manifest is advertised, so there is nothing to diff against and no
         // honest answer to give. `None` ("no answer yet") beats the pre-publish
         // one, which describes work that is now live.
         None => {
-            state.clear_change_set(folder).await;
+            folder_state.clear_change_set().await;
             None
         }
     }

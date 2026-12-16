@@ -66,7 +66,10 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
         }
     };
     let crawled = crawl.is_some();
-    let (scrape, mut assets, mut pacer) = crawl.map_or_else(Default::default, |c| (c.result, c.assets, c.pacer));
+    let (scrape, mut assets, mut pacer) = match crawl {
+        Some(c) => (c.result, c.assets, c.pacer),
+        None => (Default::default(), AssetMap::beside(folder, site.as_ref().map(url::Url::as_str))?, Default::default()),
+    };
 
     let dir = folder.join(ASSETS_SUBDIR);
     let media = MediaWriter { directory: &dir, prefix: ASSETS_PREFIX, client, referer: Some(base.as_str()) };
@@ -83,6 +86,7 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
     let mut types: BTreeMap<&str, usize> = BTreeMap::new();
     // Pages the folder lacks so far, for the count a person watches.
     let mut added = 0;
+    let mut cover_only = 0;
     for place in &places {
         let item = place.item;
         *types.entry(item.post_type.as_str()).or_default() += 1;
@@ -103,12 +107,14 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
             body: if fresh { convert(&item.content, &base)? } else { String::new() },
         };
         localize(&mut page, &media, &mut assets, &mut pacer, &place.source, &scope).await;
+        // A crawled page keeps the body the site showed, so only an export body counts.
+        cover_only += usize::from(fresh && page.cover_only());
         if place.published {
             let source = &place.source;
             rows.extend(item.meta.iter().filter(|(k, v)| k == "_wp_old_slug" && !v.is_empty()).map(|(_, slug)| (former(source, slug), source.to_string())));
             rows.push((source.path().to_string(), source.to_string()));
         }
-        progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages + added, pages_failed: 0, pages_broken: 0, current_url: Some(place.link.to_string()), complete: false });
+        progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages + added, pages_failed: 0, pages_broken: 0, current_url: Some(place.link.to_string()), complete: false, ..Default::default() });
         pages.push(PendingPage::new(place.source.as_str(), &page.render(PageStyle::Html))?);
     }
 
@@ -119,6 +125,7 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
     if unplaced > 0 { report.push(format!("Items with no address of their own (a plugin's records), not imported: {unplaced}.")); }
     let comments: usize = export.items.iter().map(|i| i.comments).sum();
     if comments > 0 { report.push(format!("Comments counted, not imported: {comments}.")); }
+    report.extend(super::page::cover_only_line("Featured images", cover_only));
     let (result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, scrape, progress)?;
     if !crawled && !menu.is_empty() {
         let written: HashMap<String, String> = pages.iter()

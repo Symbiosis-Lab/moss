@@ -39,7 +39,7 @@ impl CrawlState {
     /// if `robots.txt` named one, so a site that already told every crawler
     /// how fast it wants to be hit is never paced faster than that — even
     /// before this crawl has seen a single 429.
-    pub(crate) fn new(start_url: &str, sitemap: &SitemapDiscovery) -> Self {
+    pub(crate) fn new(start_url: &str, sitemap: &SitemapDiscovery, assets: AssetMap) -> Self {
         let declared: HashSet<String> = sitemap.urls.iter().cloned().collect();
         let mut pacer = HostPacer::default();
         if let Some(floor) = sitemap.crawl_delay {
@@ -49,7 +49,7 @@ impl CrawlState {
             frontier: Frontier::seeded(start_url.to_string(), &sitemap.urls),
             cap: CapBudget::new(declared),
             dedupe: Dedupe::default(),
-            assets: AssetMap::default(),
+            assets,
             tally: Tally::default(),
             pacer,
         }
@@ -293,8 +293,14 @@ fn is_page_candidate(url: &str) -> bool {
 #[derive(Default)]
 pub(crate) struct AssetMap {
     assets: HashMap<String, Asset>,
-    /// File name in the assets folder → the URL that owns it in this run.
+    /// File name in the assets folder, as [`disk_key`] folds it → the URL
+    /// that owns it in this run.
     names: HashMap<String, String>,
+}
+
+/// Names a case-insensitive disk (APFS, NTFS) stores as one file share a key.
+fn disk_key(name: &str) -> String {
+    name.to_lowercase()
 }
 
 /// What became of one remote URL the crawl tried to carry in.
@@ -307,6 +313,15 @@ enum Asset {
 }
 
 impl AssetMap {
+    /// A map for an import from `site` into `folder`: the names that pages
+    /// from elsewhere show are owned already, by no URL of this run. With no
+    /// site there is no telling its pages from others, so nothing is owned.
+    pub(crate) fn beside(folder: &std::path::Path, site: Option<&str>) -> Result<Self, String> {
+        let Some(site) = site else { return Ok(Self::default()) };
+        let names = crate::vault::import::items::assets_shown_beside(folder, site)?.into_iter().map(|name| (disk_key(&name), String::new())).collect();
+        Ok(Self { assets: HashMap::new(), names })
+    }
+
     /// Already downloaded, or already tried and given up on.
     pub(crate) fn is_settled(&self, remote: &str) -> bool {
         self.assets.contains_key(remote)
@@ -314,11 +329,11 @@ impl AssetMap {
 
     /// The file name `url` is saved under: `preferred` unless a different
     /// URL already owns it in this run, then `preferred` with the URL's
-    /// hash before the extension. A name left over from an earlier import
-    /// is not an owner — the new file replaces it, so a re-import keeps its
-    /// links stable.
+    /// hash before the extension. A name only this site's earlier import
+    /// shows is not owned: the new file replaces it, so a re-import keeps
+    /// its links stable.
     pub(crate) fn claim_name(&mut self, preferred: String, url: &str) -> String {
-        let owner = self.names.get(&preferred).map(String::as_str);
+        let owner = self.names.get(&disk_key(&preferred)).map(String::as_str);
         let name = if owner.is_none_or(|o| o == url) {
             preferred
         } else {
@@ -328,7 +343,7 @@ impl AssetMap {
                 None => format!("{preferred}-{}", &hash[..8]),
             }
         };
-        self.names.insert(name.clone(), url.to_string());
+        self.names.insert(disk_key(&name), url.to_string());
         name
     }
 
@@ -586,7 +601,8 @@ pub(crate) struct Tally {
     unreachable_files: usize,
     linked_files_downloaded: usize,
     oversized_files: usize,
-    widgets_carried: usize,
+    /// Per page that kept widgets in a static form: its path and what each was.
+    widget_carries: Vec<PageGap>,
     /// Per page that lost widgets: its path and what each lost widget was.
     widget_gaps: Vec<PageGap>,
     /// Per page with blocks read as headings by size: its path and each block.
@@ -642,8 +658,8 @@ impl Tally {
         self.unreachable_files
     }
 
-    pub(crate) fn widgets_carried(&self) -> usize {
-        self.widgets_carried
+    pub(crate) fn widget_carries(&self) -> Vec<PageGap> {
+        self.widget_carries.clone()
     }
 
     pub(crate) fn widget_gaps(&self) -> Vec<PageGap> {
@@ -689,7 +705,9 @@ impl Tally {
     }
 
     pub(crate) fn record_widgets(&mut self, page: &str, found: &WidgetCount) {
-        self.widgets_carried += found.carried;
+        if !found.carried_kinds.is_empty() {
+            self.widget_carries.push(PageGap { page: page.to_string(), kinds: found.carried_kinds.clone() });
+        }
         if !found.dropped_kinds.is_empty() {
             self.widget_gaps.push(PageGap { page: page.to_string(), kinds: found.dropped_kinds.clone() });
         }
@@ -708,7 +726,7 @@ mod tests {
             crawl_delay: Some(Duration::from_secs(1)),
             ..SitemapDiscovery::default()
         };
-        let state = CrawlState::new("https://example.test/", &sitemap);
+        let state = CrawlState::new("https://example.test/", &sitemap, AssetMap::default());
         assert_eq!(
             state.pacer.current_interval("example.test"),
             Duration::from_secs(1),
@@ -718,7 +736,7 @@ mod tests {
 
     #[test]
     fn crawl_state_new_leaves_the_pacer_unpaced_when_no_crawl_delay_is_declared() {
-        let state = CrawlState::new("https://example.test/", &SitemapDiscovery::default());
+        let state = CrawlState::new("https://example.test/", &SitemapDiscovery::default(), AssetMap::default());
         assert_eq!(state.pacer.current_interval("example.test"), Duration::ZERO);
     }
 
@@ -1115,5 +1133,22 @@ mod tests {
         assert_eq!(tally.duplicate(), 1);
         assert_eq!(tally.unreachable_variants(), 1);
         assert_eq!(tally.unreachable_files(), 1);
+    }
+
+    // ── AssetMap ──────────────────────────────────────────────────────
+
+    /// A case-insensitive disk (APFS, NTFS) holds `Photo.JPG` and
+    /// `photo.jpg` as one file, so a name differing only in case is taken.
+    #[test]
+    fn a_picture_name_differing_only_in_case_is_already_owned() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("first.md"), "---\norigin: \"https://first.example/\"\n---\n\n![](./assets/imported/Photo.JPG)\n").unwrap();
+        let mut map = AssetMap::beside(tmp.path(), Some("https://second.example/")).unwrap();
+        assert_ne!(map.claim_name("photo.jpg".into(), "https://second.example/photo.jpg"), "photo.jpg");
+
+        let mut map = AssetMap::default();
+        assert_eq!(map.claim_name("Cover.png".into(), "https://a.example/Cover.png"), "Cover.png");
+        assert_ne!(map.claim_name("cover.png".into(), "https://a.example/cover.png"), "cover.png");
+        assert_eq!(map.claim_name("Cover.png".into(), "https://a.example/Cover.png"), "Cover.png", "its own URL keeps it");
     }
 }

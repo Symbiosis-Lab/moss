@@ -12,7 +12,7 @@ A single DNS record provided by deploy plugins
 name: string;
 ```
 
-Record name: "@" for apex, "www", etc.
+Record name, relative to the connected domain: "@" for the domain itself, "www", etc.
 
 ***
 

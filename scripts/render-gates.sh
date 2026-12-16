@@ -35,6 +35,7 @@
 #   bash scripts/render-gates.sh --jobs auto            # as many as RENDER_GATES_MEM_GB allows; see "Sharding" below
 #   bash scripts/render-gates.sh --check                # every playwright/*.config.ts is classified exactly once; exit 1 and name it otherwise
 #   bash scripts/render-gates.sh comments-cascade       # one, by config name (positional args override the group)
+#   RENDER_GATES_TESTS=<file> bash scripts/render-gates.sh <gate>   # only the tests of one gate that <file> names, as Playwright's --test-list reads it
 #   MOSS_BIN=target/release/moss-cli bash scripts/render-gates.sh   # point at a release build instead of the debug default
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -82,6 +83,7 @@ GATES_BUILD=(
   lead-listing
   poster-listing
   masonry-listing
+  frame-area
   listing-picture-strip
   listing-rows
   stream-listing
@@ -155,7 +157,6 @@ GATES_BUILD=(
   content-grid
   wcag-output
   reorder-invariance
-  archival-footer
   subscribed-state
   subscribe-questions
   subscribe-bodyless
@@ -163,9 +164,9 @@ GATES_BUILD=(
   type-defaults
   diagrams
   browser-editor
-  focus-point
   address-bar
   progress-line
+  preview-morph
   series-nav
   card-min-token
 )
@@ -202,7 +203,7 @@ GATES_NOBUILD=(
 )
 
 # Gates that assert timing which fails under load; --jobs runs them alone.
-SERIAL_GATES=(marquee places-explorer-ring browser-editor focus-point address-bar footnote-target note-number)
+SERIAL_GATES=(marquee places-explorer-ring browser-editor preview-morph address-bar footnote-target note-number)
 
 # One linear-search helper, not three copies of the same loop. No namerefs —
 # this has to run under macOS's bash 3.2, not just CI's bash 5. `"$@"` after
@@ -342,6 +343,11 @@ case "$GROUP" in
     ;;
 esac
 [ ${#POSITIONAL[@]} -gt 0 ] && GATES=("${POSITIONAL[@]}")
+# --select would store the partial run as the gate's green, and another gate has no such tests.
+if [ -n "${RENDER_GATES_TESTS:-}" ] && { [ "$SELECT" = true ] || [ ${#POSITIONAL[@]} -ne 1 ]; }; then
+  echo "RENDER_GATES_TESTS needs exactly one named gate, and no --select" >&2
+  exit 1
+fi
 
 if [ "$DO_LIST" = true ]; then
   printf '%s\n' "${GATES[@]}"
@@ -400,7 +406,7 @@ node "${RENDER_GATES_LAUNCH_PROBE:-scripts/browser-launch-probe.mjs}" ${PROJECT:
 # keeps two gates from building the same site at once.
 # Every run ends early once its first failures share one cause (playwright/one-cause-stop.ts).
 pw() {
-  set -- "$@" --reporter="line,$PWD/playwright/one-cause-stop.ts"
+  set -- "$@" --reporter="line,$PWD/playwright/one-cause-stop.ts" ${RENDER_GATES_TESTS:+--test-list "$RENDER_GATES_TESTS"}
   if [ "$SELECT" = true ]; then
     GATE_INPUTS_OUT="$inputs" NODE_OPTIONS="--require $PWD/tests/support/gate-inputs.cjs${NODE_OPTIONS:+ $NODE_OPTIONS}" \
       npx playwright test "$@"

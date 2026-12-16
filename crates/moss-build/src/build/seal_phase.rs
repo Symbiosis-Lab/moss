@@ -241,7 +241,13 @@ async fn run_materialize_phase(req: PendingSeal) {
     // `stage_dir` plus the generation GC and search-lane request that follow,
     // all of which depend on the generation `ship_phase` is about to freeze.
     let _stage_write_guard = match &session {
-        Some(s) => Some(crate::phase!("lock_wait", { s.lock_stage_write().await })),
+        Some(s) => match crate::phase!("lock_wait", { s.lock_stage_if_current().await }) {
+            Some(guard) => Some(guard),
+            None => {
+                log::info!("seal for a closed opening of this folder left without promoting");
+                return;
+            }
+        },
         None => None,
     };
     let promote_trace = crate::build::phase::PhaseTrace::start("seal_promote");

@@ -107,8 +107,6 @@ const DEFAULT_PROBE_INTERVAL_MS = 30_000;
 export interface PanelContext {
   subdomain: string | null;
   deployMethod: string | null;
-  /** The deployer's `DnsTarget`; on moss hosting seta's own list replaces it. */
-  records?: RecordsModel;
   /** ISO 8601 — when the domain was linked. Dates the ledger's first step. */
   linkedAt?: string | null;
 }
@@ -312,7 +310,7 @@ export class DomainProbeSession {
       // the provider will add it for the user. Merged here so the caller hands
       // in one thing and the instruction block reads one model.
       records: withProvider(
-        recordsToAdd(ctx.records, ctx.deployMethod, this.hosted), this.provider, this.setupUrl,
+        recordsToAdd(this.reading, ctx.deployMethod, this.hosted), this.provider, this.setupUrl,
       ),
       watchedItSettle: this.watchedItSettle || this.finishing,
       checking: this.checking,

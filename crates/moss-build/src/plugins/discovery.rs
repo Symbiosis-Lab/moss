@@ -197,7 +197,7 @@ pub struct Declaring {
     pub untrusted: Vec<Plugin>,
 }
 
-fn not_switched_off(project_path: &str, plugin: &Plugin) -> bool {
+pub(crate) fn not_switched_off(project_path: &str, plugin: &Plugin) -> bool {
     get_plugin_config(project_path, &plugin.manifest.name)
         .map_or(true, |config| config.get("enabled") != Some(&serde_json::Value::Bool(false)))
 }
@@ -249,12 +249,7 @@ pub(crate) fn read_plugin(plugin_dir: &Path) -> Result<Plugin, String> {
     let manifest_content = crate::build::cloud_readiness::read_to_string_with_materialize_wait(&manifest_path, crate::build::cloud_readiness::INTERACTIVE_DEADLINE)
         .map_err(|e| format!("Failed to read manifest.json: {}", e))?;
 
-    // A manifest written for a newer moss fails the full parse; its floor says why.
-    let manifest: PluginManifest = PluginManifest::parse(&manifest_content).map_err(|e| {
-        super::bundled::ManifestFloor::parse(&manifest_content)
-            .and_then(|floor| floor.unmet())
-            .unwrap_or_else(|| format!("Failed to parse manifest.json: {}", e))
-    })?;
+    let manifest = super::bundled::parse_manifest(&manifest_content)?;
 
     // A plugin named after a built-in target would be shadowed by it at
     // publish, so it never loads.
@@ -728,8 +723,15 @@ mod tests {
         let refused = load_plugin(&plugin_dir).err().expect("refused");
         assert!(refused.starts_with("social 2.0.0 needs moss 98.0.0 or newer"), "{refused}");
 
-        // A floor this moss meets leaves the parse error, the real fault.
+        // A floor set too low still leaves a manifest from a newer moss: the
+        // name this moss doesn't know says so, not a parse error.
         fs::write(plugin_dir.join("manifest.json"), manifest("0.0.1")).unwrap();
+        let refused = load_plugin(&plugin_dir).err().expect("refused");
+        assert!(refused.starts_with("social 2.0.0 needs a newer moss"), "{refused}");
+        assert!(refused.contains("`a-type-from-the-future`"), "{refused}");
+
+        // A file that is not a manifest at all is still a parse error.
+        fs::write(plugin_dir.join("manifest.json"), r#"{"name":"social","version":"#).unwrap();
         let refused = load_plugin(&plugin_dir).err().expect("refused");
         assert!(refused.starts_with("Failed to parse manifest.json"), "{refused}");
     }

@@ -161,3 +161,97 @@ export function readScrollPosition(win: Window): ScrollPosition {
   if (atTop && line === 0) line = 1;
   return { line, atTop, atBottom };
 }
+
+/** What the editor asks of the preview beside the line: the two edges, and for
+ *  a caret move, to stay put when the line already shows. */
+export interface ScrollRequest {
+  atTop: boolean;
+  atBottom: boolean;
+  onlyIfOffscreen: boolean;
+}
+
+/**
+ * Scroll `win` so source line `targetLine` sits at its focus line, as the editor
+ * asks. The app's preview runs this through its bridge and the docs' window
+ * runs it on its own preview pane, so the two follow the editor the same way.
+ *
+ * `atTop` wins over `atBottom`, so a page too short to scroll goes to its top.
+ * `atBottom` parks the page at its end: a line-based target stops short there,
+ * since the editor's top visible line comes before its last. A caret move or a
+ * restore after a reload (`onlyIfOffscreen`) leaves the page where it is when it
+ * already rests at the edge asked for or shows the line, or the page would
+ * twitch on every keystroke (QUIET_BAND).
+ *
+ * `line` is the anchor matched (0 at the top, -1 at the end); `scrolled` says
+ * the page moved, which is when the bridge mutes the echo of its own scroll.
+ */
+export function scrollToSourceLine(win: Window, targetLine: number, request: ScrollRequest): { line: number; scrolled: boolean } {
+  const maxTop = Math.max(0, win.document.documentElement.scrollHeight - win.innerHeight);
+  const { best, bestLine, next, nextLine } = anchorsAround(win.document, targetLine);
+  if (request.onlyIfOffscreen) {
+    // Already where the edge asked for, or showing the line: nothing to do.
+    const atEdge = request.atTop ? win.scrollY <= 0 : request.atBottom && win.scrollY >= maxTop - 1;
+    if (atEdge || (best && isAlreadyShowing(best.getBoundingClientRect().top, win.innerHeight))) return { line: bestLine, scrolled: false };
+  }
+  if (request.atTop) {
+    win.scrollTo({ top: 0, behavior: 'smooth' });
+    return { line: 0, scrolled: true };
+  }
+  if (request.atBottom) {
+    win.scrollTo({ top: maxTop, behavior: 'smooth' });
+    return { line: -1, scrolled: true };
+  }
+  if (!best) return { line: bestLine, scrolled: false };
+  // Never scrollIntoView({block:'center'}): it centres inside the scrollport
+  // minus the root's scroll-padding, not at FOCUS_FRACTION of the viewport.
+  let top = best.getBoundingClientRect().top + win.scrollY;
+  if (next && targetLine > bestLine && nextLine > bestLine) {
+    // The span runs to the next anchor's top, not best's own height, so an
+    // unannotated tall block between them (an embed) is crossed rather than
+    // undershot, which would bounce the page between top and bottom.
+    const fraction = (targetLine - bestLine) / (nextLine - bestLine);
+    top = interpolatedScrollTop(win.scrollY, best.getBoundingClientRect().top, next.getBoundingClientRect().top, fraction);
+  }
+  win.scrollTo({ top: Math.max(0, top - win.innerHeight * FOCUS_FRACTION), behavior: 'smooth' });
+  return { line: bestLine, scrolled: true };
+}
+
+/**
+ * Whether a scroll in this page is the reader's: a wheel, a touch, a key or a
+ * press (a scrollbar drag is one) came with it. The restore after a load, a
+ * layout shift and a smooth scroll the editor asked for all scroll with none of
+ * these, so a scroll report that says nothing else cannot claim the place.
+ */
+const INPUT_TYPES = ["wheel", "touchstart", "touchmove", "keydown"] as const;
+/** How long after the last input a scroll still counts as its result, in ms: momentum and a key's smooth scroll. */
+export const INPUT_REACH_MS = 600;
+
+export interface ReaderInput {
+  /** A scroll now is the reader's. */
+  isHand(): boolean;
+  /** The reader has acted since `time` (`Date.now()` ms), or a press is held. */
+  since(time: number): boolean;
+  touch(): void;
+}
+
+export function trackReaderInput(win: Window): ReaderInput {
+  let last = 0;
+  let pressed = false;
+  const touch = () => { last = Date.now(); };
+  const opts = { capture: true, passive: true } as const;
+  for (const type of INPUT_TYPES) win.addEventListener(type, touch, opts);
+  // A press is held while the buttons say so; the release can be swallowed (a native menu, a scrollbar
+  // drag), and the next event says the truth. A mouse only crossing the page is no input.
+  const buttons = (event: Event) => {
+    const was = pressed;
+    pressed = ((event as PointerEvent).buttons ?? 0) !== 0;
+    if (pressed || was || event.type !== "pointermove") touch();
+  };
+  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) win.addEventListener(type, buttons, opts);
+  win.addEventListener("contextmenu", () => { pressed = false; touch(); }, opts);
+  return {
+    isHand: () => pressed || Date.now() < last + INPUT_REACH_MS,
+    since: (time) => pressed || last > time,
+    touch,
+  };
+}

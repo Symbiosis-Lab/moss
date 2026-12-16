@@ -1,7 +1,8 @@
 //! What a site's theme decides about its generated link-preview card.
 //!
 //! Found once per build in `.moss/theme/`: the colours (`--moss-share-card-bg`,
-//! `--moss-share-card-ink`, `--moss-share-card-muted`), the heading face the theme hosts,
+//! `--moss-share-card-ink`, `--moss-share-card-muted`, each else the site's own
+//! `--moss-color-bg`, `-text`, `-muted` when the theme sets them), the heading face the theme hosts,
 //! a picture for the card's inline end (`--moss-share-card-picture`) and a logo
 //! that signs the card in place of the site name (`--moss-share-card-logo`). Every part
 //! is optional; a theme that sets none of them gets the card moss always drew.
@@ -138,11 +139,13 @@ impl CardTheme {
             let (light, _) = layered.colours(token);
             light.root.map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
         };
+        // Moss's own defaults are not the site's look: those keep moss's card.
+        let site_colour = |token: &str| layered.theme_sets(token).then(|| colour(token)).flatten();
         let stripped = strip_comments(css);
         Self {
-            bg: colour("--moss-share-card-bg"),
-            ink: colour("--moss-share-card-ink"),
-            muted: colour("--moss-share-card-muted"),
+            bg: colour("--moss-share-card-bg").or_else(|| site_colour("--moss-color-bg")),
+            ink: colour("--moss-share-card-ink").or_else(|| site_colour("--moss-color-text")),
+            muted: colour("--moss-share-card-muted").or_else(|| site_colour("--moss-color-muted")),
             heading: layered
                 .values("--moss-font-heading")
                 .0
@@ -425,10 +428,19 @@ mod tests {
     fn the_card_tokens_are_read_as_hex_and_a_theme_without_them_sets_nothing() {
         let theme = theme_with(":root { --moss-share-card-bg: rgb(16, 24, 32); --moss-share-card-muted: #aabbcc; }", &[]);
         assert_eq!((theme.bg.as_deref(), theme.ink.as_deref(), theme.muted.as_deref()), (Some("#101820"), None, Some("#aabbcc")));
-        let none = theme_with(":root { --moss-color-bg: #fff; }", &[]);
+        let none = theme_with(":root { --moss-font-body: serif; }", &[]);
         assert!(none.bg.is_none() && none.muted.is_none() && none.heading.is_none() && none.picture.is_none());
         let svg = svg_of(&inputs(theme));
         assert!(svg.contains(r##"fill="#aabbcc""##) && !svg.contains("opacity=\"0.65\""), "{svg}");
+    }
+
+    #[test]
+    fn without_card_tokens_the_card_takes_the_sites_own_colours() {
+        let site = ":root { --cream: #f5efdf; --fir: #203d34; --moss-color-bg: var(--cream); --moss-color-text: var(--fir); --moss-color-muted: #59645b; }";
+        let theme = theme_with(site, &[]);
+        assert_eq!((theme.bg.as_deref(), theme.ink.as_deref(), theme.muted.as_deref()), (Some("#f5efdf"), Some("#203d34"), Some("#59645b")));
+        let carded = theme_with(&format!("{site} :root {{ --moss-share-card-bg: #101820; }}"), &[]);
+        assert_eq!(carded.bg.as_deref(), Some("#101820"), "the card's own token wins");
     }
 
     fn jpeg(w: u32, h: u32, shade: u8) -> Vec<u8> {

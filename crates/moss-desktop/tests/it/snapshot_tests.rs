@@ -458,11 +458,7 @@ fn run_snapshot_test(fixture_name: &str) {
     let input_dir = fixture_dir.join("input");
     let expected_dir = fixture_dir.join("expected");
 
-    // Skip if input doesn't exist
-    if !input_dir.exists() {
-        eprintln!("Skipping {}: input directory not found", fixture_name);
-        return;
-    }
+    assert!(input_dir.exists(), "{fixture_name}: no input directory at {input_dir:?}");
 
     // Create temp directory with unique name
     let temp_dir = std::env::temp_dir().join(format!("moss_snapshot_test_{}", uuid::Uuid::new_v4()));

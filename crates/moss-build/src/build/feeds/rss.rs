@@ -50,7 +50,7 @@ fn percent_encode_feed_url(url: &str) -> String {
 /// RSS. A missing month or day defaults to 1 — RFC 822 has no partial form,
 /// and a feed entry with a coarse timestamp orders better than one with none.
 /// Returns None if the date cannot be parsed.
-fn date_to_rfc822(date_str: &str) -> Option<String> {
+pub(crate) fn date_to_rfc822(date_str: &str) -> Option<String> {
     let pd = moss_core::date::parse_partial_date(date_str)?;
     let year = pd.year;
     let month = pd.month.unwrap_or(1);

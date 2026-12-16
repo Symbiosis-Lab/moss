@@ -12,7 +12,8 @@
 //!
 //! Add a capability by defining its neutral type(s) here and implementing the
 //! same `pub fn` signature in ALL THREE sibling files (`platform_boundary_test`
-//! enforces that the name sets match).
+//! enforces that the name sets match). A body Windows and Linux share lives
+//! once in `platform/stubs.rs`, which both re-export.
 //!
 //! WRITTEN EXCEPTION: `services_cache` is a non-`imp` sibling module here, not a
 //! per-OS body. It is cross-platform logic ABOUT an OS-owned artifact, placed
@@ -28,6 +29,8 @@
     path = "platform/other.rs"
 )]
 mod imp;
+#[cfg(not(target_os = "macos"))]
+mod stubs;
 
 pub use imp::*;
 

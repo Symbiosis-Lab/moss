@@ -13,12 +13,11 @@
  * - Drill-in levels: submenu push (click/Enter/Space/ArrowRight), the back
  *   row, pop (ArrowLeft/Escape/back row) with focus returned to the parent
  *   row, Escape-at-root closes
- * - Viewport clamping (shared clampIntoViewport)
  * - `.ctx-kbd` chips, danger styling, notes, open-closes-previous singleton
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { openCtxMenu, joinCtxGroups, clampIntoViewport, isCtxMenuKey, type CtxMenuEntry, type CtxMenuHandle } from '../ctx-menu';
+import { openCtxMenu, joinCtxGroups, isCtxMenuKey, type CtxMenuEntry, type CtxMenuHandle } from '../ctx-menu';
 import { initTooltips, destroyTooltips } from '../../../components/tooltip';
 import { configureToastRuntime, _resetToastRuntime } from '../toast/toast-runtime';
 
@@ -439,38 +438,6 @@ describe('openCtxMenu — drill-in levels', () => {
     keydown('Escape');
     expect(document.activeElement).toBe(invoker);
     expect(refocus).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('clampIntoViewport', () => {
-  it('pulls an overflowing element back inside the 8px viewport padding', () => {
-    const el = document.createElement('div');
-    el.style.left = '990px';
-    el.style.top = '750px';
-    document.body.appendChild(el);
-    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
-      left: 990, top: 750, right: 1150, bottom: 950, width: 160, height: 200,
-      x: 990, y: 750, toJSON: () => ({}),
-    } as DOMRect);
-    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1000);
-    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
-    clampIntoViewport(el);
-    expect(el.style.left).toBe(`${1000 - 160 - 8}px`);
-    expect(el.style.top).toBe(`${800 - 200 - 8}px`);
-  });
-
-  it('leaves an element that already fits untouched', () => {
-    const el = document.createElement('div');
-    el.style.left = '10px';
-    el.style.top = '20px';
-    document.body.appendChild(el);
-    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
-      left: 10, top: 20, right: 170, bottom: 220, width: 160, height: 200,
-      x: 10, y: 20, toJSON: () => ({}),
-    } as DOMRect);
-    clampIntoViewport(el);
-    expect(el.style.left).toBe('10px');
-    expect(el.style.top).toBe('20px');
   });
 });
 

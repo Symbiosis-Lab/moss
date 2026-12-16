@@ -211,6 +211,18 @@ pub struct CalloutHeading {
     pub numbered_from: Option<HeadingNumber>,
 }
 
+/// A file or web address the author embedded (`![[talk.mp4]]`) that moss draws
+/// as an element of its own: a film, a sound, a PDF, a frame, a 3D model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Embedded {
+    /// The address of the thing itself, query and fragment included.
+    pub href: String,
+    /// The author's caption or name for it, or its file name.
+    pub label: String,
+    /// The element that shows it on the page.
+    pub html: String,
+}
+
 /// A block-level AST node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -378,7 +390,7 @@ pub enum Block {
     /// empty-alt case (omit caption when there is nothing to read).
     ///
     /// The figure-level display params (`width`, `align`, `class_names`,
-    /// `img_style`) are populated only when a figure originates from a
+    /// `display`) are populated only when a figure originates from a
     /// parameterized wikilink embed (`![[photo.jpg|wide cover]]`), which is
     /// routed through this typed node so width/fit/position/align survive.
     /// The CommonMark `![](url)` promotion path (`try_promote_to_figure`)
@@ -398,11 +410,10 @@ pub enum Block {
         /// Extra author-supplied class names appended to the `<figure>` class
         /// list (after `moss-image` and any align class). Empty = none.
         class_names: Vec<String>,
-        /// Inline `style=` fragment for the INNER `<img>` (e.g.
-        /// `object-fit:cover;object-position:left` from a `|cover left`
-        /// embed). `None` omits it. Distinct from any figure-level attribute:
-        /// fit/position style belongs on the image element, not the figure.
-        img_style: Option<String>,
+        /// How the INNER `<img>` fills its frame (from a `|cover left`
+        /// embed): fit and position belong on the image element, not the figure.
+        #[serde(default)]
+        display: crate::media::ImageDisplay,
         /// The caption is the author's italic line under the image
         /// (`![description](x)` then `*caption*`), not the image's own alt
         /// text. The opt-out from implicit figures puts the line back.
@@ -442,6 +453,8 @@ pub enum Block {
     /// list item under that container). The renderer hoists it out to the
     /// document's endnote section.
     FootnoteDefinition { label: String, children: Vec<Block> },
+    /// An embed alone in its paragraph, drawn without a `<p>` around it.
+    Embed(Embedded),
     /// Raw HTML passthrough: a `Tag::HtmlBlock` the author wrote, or a
     /// payload moss synthesized itself (the shortcode sentinel pass in
     /// `dispatch_wikilink_embeds`). Emitted verbatim. NOT a fallback for
@@ -556,6 +569,9 @@ pub enum Inline {
     /// leaves `Block::List`'s shape untouched and avoids a third vector parallel
     /// to `items` / `item_source_lines`.
     TaskMarker(bool),
+    /// An embed beside other content in a paragraph; its element is always
+    /// phrasing content.
+    Embed(Embedded),
     /// Raw inline HTML passthrough (`Event::Html` / `Event::InlineHtml`),
     /// plus the math node `math_text::math_inline` synthesizes.
     /// NOT a fallback for unmodeled pulldown constructs — see the module doc.
@@ -715,7 +731,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         };
@@ -749,7 +765,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         };

@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import {
   ScratchSiteSpec,
   WORKTREE,
@@ -646,6 +647,33 @@ search = true
 floating_nav = true
 `,
     ".moss/theme/style.css": null,
+  },
+};
+
+// The same site in four languages, so the toggle holds three links side by
+// side: each link's hit area has a neighbour that is also a link.
+export const HEADER_HIT_AREAS_MULTILINGUAL_GATE: ScratchSiteSpec = {
+  name: "header-hit-areas-multilingual-gate",
+  files: {
+    ...HEADER_HIT_AREAS_GATE.files,
+    "index.zh-hant.md": `---
+title: 頭部命中區域
+uid: "hha00107"
+---
+
+# 頭部命中區域
+
+用於頭部命中區域渲染門測試的測試站點。
+`,
+    "index.de.md": `---
+title: Klickflächen der Kopfzeile
+uid: "hha00108"
+---
+
+# Klickflächen der Kopfzeile
+
+Eine Testseite für die Klickflächen der Kopfzeile.
+`,
   },
 };
 
@@ -4555,6 +4583,84 @@ precision = "city"
   },
 };
 
+// A site name of long words beside a toggle of four languages: on a phone the
+// room the toggles leave is narrower than the name's longest word.
+const LONG_WORD_NAME_FILES = {
+    "index.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00401"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "index.de.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00402"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "index.zh-hans.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00403"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "index.zh-hant.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00404"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "Essays.md": `---
+title: Essays
+uid: "nso00405"
+nav: true
+---
+
+# Essays
+`,
+    "Photographs.md": `---
+title: Photographs
+uid: "nso00406"
+nav: true
+---
+
+# Photographs
+`,
+    ".moss/config.toml": `schema_version = 5
+
+[site]
+lang = "en"
+search = true
+`,
+};
+
+export const LONG_WORD_NAME_GATE: ScratchSiteSpec = {
+  name: "long-word-name-gate",
+  files: { ...LONG_WORD_NAME_FILES, ".moss/theme/style.css": null },
+};
+
+// A stylesheet of its own takes the masthead off the float and onto the measured split.
+export const LONG_WORD_NAME_THEMED_GATE: ScratchSiteSpec = {
+  name: "long-word-name-themed-gate",
+  files: {
+    ...LONG_WORD_NAME_FILES,
+    ".moss/theme/style.css": `.site-name { font: 800 22px/1.1 Helvetica, Arial, sans-serif; }
+`,
+  },
+};
+
 // ── Hero captions stack with the hero content ────────────────────────────────
 // A multi-slide hero's captions and its overlay content (a link) used to be
 // two absolutely-placed boxes at the same bottom corner, drawn on top of each
@@ -4824,18 +4930,6 @@ export const COLOPHON_CREDIT_BAND: ScratchSiteSpec = {
   files: {
     ...colophonCreditFiles,
     ".moss/config.toml": `${CONFIG_TOML}credit = "Designed by [Example Studio](https://example.org)"\n`,
-    ".moss/theme/style.css": `:root { --moss-footer-bg: #0b1026; --moss-footer-ink: #e8ecf8; }\n`,
-  },
-};
-
-// An archival copy on the same band: the edition line shows the mark in colour
-// at rest, and that colour is the footer's ink too. No footer.md, so the
-// edition block sits directly before the colophon.
-export const COLOPHON_CREDIT_ARCHIVAL_BAND: ScratchSiteSpec = {
-  name: "colophon-credit-archival-band-gate",
-  files: {
-    "index.md": colophonCreditFiles["index.md"],
-    ".moss/config.toml": `${CONFIG_TOML}archival = true\nauthor = "Site Keeper"\n`,
     ".moss/theme/style.css": `:root { --moss-footer-bg: #0b1026; --moss-footer-ink: #e8ecf8; }\n`,
   },
 };
@@ -6767,5 +6861,111 @@ children_style: grid
     ...Object.fromEntries(
       ["First", "Second", "Third", "Fourth", "Fifth"].map((n) => [`season/${n.toLowerCase()}.md`, `---\ntitle: ${n} round\n---\n\nShortlist.\n`]),
     ),
+  },
+};
+
+// ── A marked area in every frame ──
+// A 1000x500 picture with an area marked low and to the right. Each frame crops it differently, so
+// each frame's `--moss-at-*` property differs from the area's centre; the gate reads the position
+// a browser computes and compares it with the property written for that frame.
+function solidPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.alloc(1 + width * 3, 0x66);
+  row[0] = 0;
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+const FRAME_AREA = "focus:60%,60%,20%,40%";
+const frameAreaCard = (title: string, uid: string, date: string) => `---
+title: ${title}
+uid: "${uid}"
+date: ${date}
+cover: pics/wide.png|${FRAME_AREA}
+---
+
+${title}.
+`;
+
+export const FRAME_AREA_GATE: ScratchSiteSpec = {
+  name: "frame-area-gate",
+  files: {
+    "pics/wide.png": solidPng(1000, 500),
+    "index.md": `---
+title: Frame area
+uid: "far00001"
+---
+
+:::hero {image="pics/wide.png|${FRAME_AREA}"}
+# Over the picture
+:::
+
+:::grid 2
+![One](pics/wide.png)
++++
+![Two|${FRAME_AREA}](pics/wide.png)
+:::
+`,
+    "plain.md": `---
+title: Plain hero
+uid: "far00002"
+---
+
+:::hero {image="pics/wide.png|${FRAME_AREA}"}
+:::
+
+Body.
+`,
+    "footer.md": `:::hero {image="pics/wide.png|${FRAME_AREA}" align=top max-height=18rem}
+Write to us.
+:::
+`,
+    "cards/index.md": `---
+title: Cards
+uid: "far00010"
+children_style: grid
+---
+`,
+    "cards/one.md": frameAreaCard("One", "far00011", "2026-04-01"),
+    "cards/two.md": frameAreaCard("Two", "far00012", "2026-03-01"),
+    "cards/three.md": frameAreaCard("Three", "far00013", "2026-02-01"),
+    "lead/index.md": `---
+title: Lead
+uid: "far00020"
+children_style: lead
+children_group: none
+content_width: wide
+---
+`,
+    "lead/one.md": frameAreaCard("Lead one", "far00021", "2026-04-01"),
+    "lead/two.md": frameAreaCard("Lead two", "far00022", "2026-03-01"),
+    "themed/index.md": `---
+title: Themed
+uid: "far00030"
+children_style: grid
+---
+`,
+    "themed/one.md": frameAreaCard("Themed one", "far00031", "2026-04-01"),
+    "themed/two.md": frameAreaCard("Themed two", "far00032", "2026-03-01"),
+    // A theme with its own cover shape puts the picture on the area's centre.
+    ".moss/theme/style.css": `body[data-path="/themed/"] { --moss-card-cover-ratio: 1 / 2; }
+body[data-path="/themed/"] .moss-card-cover img { object-position: var(--moss-at); }
+`,
   },
 };

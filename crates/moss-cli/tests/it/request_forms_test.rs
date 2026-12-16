@@ -70,7 +70,7 @@ fn the_commerce_description_lists_each_form() {
     let f = &json["forms"]["booking"];
     assert_eq!(f["next"], "/booking/received/");
     assert_eq!(f["turnstile"], false);
-    assert_eq!(f["fields"][1], serde_json::json!({"name": "email", "type": "email", "required": true}));
+    assert_eq!(f["fields"][1], serde_json::json!({"name": "email", "label": "Email", "type": "email", "required": true}));
     assert_eq!(f["fields"][2]["options"], serde_json::json!(["Portrait", "Family"]));
 }
 

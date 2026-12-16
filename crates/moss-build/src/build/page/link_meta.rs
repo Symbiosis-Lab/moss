@@ -588,6 +588,11 @@ const MAX_OG_IMAGE_DOWNLOAD_BYTES: u64 = 5 * 1024 * 1024;
 /// that ceiling rather than replacing it.
 const MAX_OG_IMAGE_DIMENSION: u32 = 10_000;
 
+/// The smallest picture a card draws as its cover, the 200×200 floor link
+/// previews elsewhere hold to. A smaller `og:image` is the site's icon, which
+/// the card already shows beside its host; stretched to a cover it is a blur.
+const MIN_OG_IMAGE_EDGE: u32 = 200;
+
 /// Download `image_url`, verify it is a raster image moss's pipeline can
 /// re-encode, and keep it in the site folder (`link_snapshot::store_cover`).
 /// Returns its `cover` name, whose extension is the SNIFFED format (magic
@@ -669,7 +674,10 @@ fn download_og_image(image_url: &str, moss_dir: &Path, timeout: std::time::Durat
     let mut reader = image::ImageReader::new(std::io::Cursor::new(&buf));
     reader.set_format(format);
     reader.limits(limits);
-    reader.decode().map_err(|_| Gone)?;
+    let picture = reader.decode().map_err(|_| Gone)?;
+    if picture.width() < MIN_OG_IMAGE_EDGE || picture.height() < MIN_OG_IMAGE_EDGE {
+        return Err(Gone);
+    }
     link_snapshot::store_cover(moss_dir, &buf, ext).ok_or(Retry)
 }
 
@@ -1760,10 +1768,9 @@ mod tests {
 
     // ── og:image download ───────────────────────────────────────────────
 
-    /// A tiny real (encoded) PNG, generated in-memory — a genuine decodable
-    /// image, not a hand-rolled byte guess.
-    fn tiny_png_bytes() -> Vec<u8> {
-        let img = image::RgbImage::from_pixel(2, 2, image::Rgb([200, 40, 40]));
+    /// A real (encoded) PNG of `width`×`height`, generated in-memory.
+    fn png_bytes(width: u32, height: u32) -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(width, height, image::Rgb([200, 40, 40]));
         let mut buf = std::io::Cursor::new(Vec::new());
         image::DynamicImage::ImageRgb8(img)
             .write_to(&mut buf, image::ImageFormat::Png)
@@ -1815,7 +1822,7 @@ mod tests {
 
     #[test]
     fn download_og_image_stores_a_real_image_and_returns_its_oid_and_format() {
-        let png = tiny_png_bytes();
+        let png = png_bytes(MIN_OG_IMAGE_EDGE, MIN_OG_IMAGE_EDGE);
         let (base, server) = spawn_byte_server(png.clone(), Some("image/png"));
         let (_site, tmp) = site_moss();
         let result = download_og_image(&format!("{base}/cover.png"), &tmp, std::time::Duration::from_secs(5));
@@ -1843,6 +1850,16 @@ mod tests {
         let (_site, tmp) = site_moss();
         let result = download_og_image(&format!("{base}/fake.jpg"), &tmp, std::time::Duration::from_secs(5));
         assert_eq!(result, Err(PictureFailed::Gone), "a lying Content-Type must not bypass the decode check");
+        let _ = server.join();
+    }
+
+    #[test]
+    fn download_og_image_turns_away_a_site_icon() {
+        // A pad names its 32×32 favicon (a PNG behind `favicon.ico`) as its og:image.
+        let (base, server) = spawn_byte_server(png_bytes(32, 32), Some("image/x-icon"));
+        let (_site, tmp) = site_moss();
+        let result = download_og_image(&format!("{base}/assets/favicon.ico"), &tmp, std::time::Duration::from_secs(5));
+        assert_eq!(result, Err(PictureFailed::Gone), "an icon is not a cover");
         let _ = server.join();
     }
 
@@ -2014,7 +2031,7 @@ mod tests {
     #[test]
     fn download_og_image_accepts_a_real_image_well_under_the_dimension_cap() {
         // Guards against an over-tight cap breaking the ordinary case.
-        let (base, server) = spawn_byte_server(tiny_png_bytes(), Some("image/png"));
+        let (base, server) = spawn_byte_server(png_bytes(MIN_OG_IMAGE_EDGE, MIN_OG_IMAGE_EDGE), Some("image/png"));
         let (_site, tmp) = site_moss();
         let result = download_og_image(&format!("{base}/cover.png"), &tmp, std::time::Duration::from_secs(5));
         assert!(result.is_ok(), "an ordinary small image must still download");

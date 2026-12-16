@@ -273,10 +273,9 @@ export function followTargetAt(state: EditorState, pos: number, opts: { pointer?
  * `click` for one gesture, so honouring Ctrl there would open a context menu
  * and then navigate out from under it before it could be read.
  *
- * Exported because THREE things must agree about it — this module's click
- * handler, the `cm-meta-held` class that paints the pointer, and the linked
- * picture's click handler (cm-block-embed-widgets.ts). A cursor that promises a follow
- * the click then refuses is the exact defect this branch started from.
+ * Exported because the click handler here and the `cm-meta-held` class that
+ * paints the pointer must agree about it: a cursor that promises a follow the
+ * click then refuses is a defect.
  */
 export function isFollowChord(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
   return isMacPlatform() ? e.metaKey : e.ctrlKey || e.metaKey;
@@ -404,20 +403,6 @@ export function navigateToReference(
     void openExternal(dest.external);
   }
   return true;
-}
-
-/**
- * Follow a LINK target by text. The pre-embed form of `navigateToReference`,
- * kept because widgets that own their own click surface (the linked-embed image
- * block in cm-live-preview.ts) hold an href, not a document position.
- *
- * @returns true when a navigation was dispatched.
- */
-export function navigateToLinkTarget(
-  resolvedCache: ReferenceCacheRead,
-  target: string,
-): boolean {
-  return navigateToReference(resolvedCache, { text: target, isEmbed: false });
 }
 
 /**

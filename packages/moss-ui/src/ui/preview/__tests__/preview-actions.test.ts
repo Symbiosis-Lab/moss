@@ -6,6 +6,7 @@ import {
   FileChangeEvent,
   NewPageWaitState,
   linkedPaths,
+  swappablePaths,
   changedNonPages,
 } from '../preview-actions';
 
@@ -40,7 +41,7 @@ describe('getFileChangeAction', () => {
       // When navigation history isn't initialized, we can't do smart diff
       // So we fall back to refreshing if there are any changes
       const event = fce({
-        deleted_paths: ['blog/post.md'],
+        deleted_paths: ['blog/post.html'],
       });
       expect(getFileChangeAction(event, null)).toEqual({ type: 'refresh' });
     });
@@ -54,11 +55,13 @@ describe('getFileChangeAction', () => {
   });
 
   describe('deletion detection', () => {
-    it('returns redirect-home when current page source is deleted', () => {
+    // A render shown before its seal tail lists the tail's files as deleted; the copies are among them.
+    it('keeps the page when only its markdown copy is deleted', () => {
       const event = fce({
-        deleted_paths: ['blog/post.md'],
+        deleted_paths: ['about/index.md', 'index.md'],
       });
-      expect(getFileChangeAction(event, 'blog/post.html')).toEqual({ type: 'redirect-home' });
+      expect(getFileChangeAction(event, 'about/index.html')).toEqual({ type: 'none' });
+      expect(getFileChangeAction(event, 'index.html')).toEqual({ type: 'none' });
     });
 
     it('returns redirect-home when current page html is deleted', () => {
@@ -70,14 +73,14 @@ describe('getFileChangeAction', () => {
 
     it('returns none when unrelated file is deleted', () => {
       const event = fce({
-        deleted_paths: ['other/page.md'],
+        deleted_paths: ['other/page.html'],
       });
       expect(getFileChangeAction(event, 'blog/post.html')).toEqual({ type: 'none' });
     });
 
     it('handles multiple deleted paths', () => {
       const event = fce({
-        deleted_paths: ['other1.md', 'blog/post.md', 'other2.md'],
+        deleted_paths: ['other1.html', 'blog/post.html', 'other2.html'],
       });
       expect(getFileChangeAction(event, 'blog/post.html')).toEqual({ type: 'redirect-home' });
     });
@@ -86,17 +89,17 @@ describe('getFileChangeAction', () => {
   describe('rename detection', () => {
     it('returns update-url when current page is renamed', () => {
       const event = fce({
-        moved_output_paths: [['blog/old-post.md', 'blog/new-post.md']],
+        moved_output_paths: [['blog/old-post.html', 'blog/new-post.html']],
       });
       expect(getFileChangeAction(event, 'blog/old-post.html')).toEqual({
         type: 'update-url',
-        newPath: 'blog/new-post.md',
+        newPath: 'blog/new-post.html',
       });
     });
 
     it('returns none when unrelated file is renamed', () => {
       const event = fce({
-        moved_output_paths: [['other/old.md', 'other/new.md']],
+        moved_output_paths: [['other/old.html', 'other/new.html']],
       });
       expect(getFileChangeAction(event, 'blog/post.html')).toEqual({ type: 'none' });
     });
@@ -104,14 +107,14 @@ describe('getFileChangeAction', () => {
     it('handles multiple renamed paths and finds the match', () => {
       const event = fce({
         moved_output_paths: [
-          ['other1/old.md', 'other1/new.md'],
-          ['blog/old-post.md', 'blog/new-post.md'],
-          ['other2/old.md', 'other2/new.md'],
+          ['other1/old.html', 'other1/new.html'],
+          ['blog/old-post.html', 'blog/new-post.html'],
+          ['other2/old.html', 'other2/new.html'],
         ],
       });
       expect(getFileChangeAction(event, 'blog/old-post.html')).toEqual({
         type: 'update-url',
-        newPath: 'blog/new-post.md',
+        newPath: 'blog/new-post.html',
       });
     });
   });
@@ -142,15 +145,15 @@ describe('getFileChangeAction', () => {
   describe('priority ordering', () => {
     it('deletion takes priority over rename', () => {
       const event = fce({
-        deleted_paths: ['blog/post.md'],
-        moved_output_paths: [['blog/post.md', 'blog/new-post.md']],
+        deleted_paths: ['blog/post.html'],
+        moved_output_paths: [['blog/post.html', 'blog/new-post.html']],
       });
       expect(getFileChangeAction(event, 'blog/post.html')).toEqual({ type: 'redirect-home' });
     });
 
     it('deletion takes priority over content change', () => {
       const event = fce({
-        deleted_paths: ['blog/post.md'],
+        deleted_paths: ['blog/post.html'],
         changed_output_files: ['blog/post.html'],
       });
       expect(getFileChangeAction(event, 'blog/post.html')).toEqual({ type: 'redirect-home' });
@@ -158,12 +161,12 @@ describe('getFileChangeAction', () => {
 
     it('rename takes priority over content change', () => {
       const event = fce({
-        moved_output_paths: [['blog/old.md', 'blog/new.md']],
+        moved_output_paths: [['blog/old.html', 'blog/new.html']],
         changed_output_files: ['blog/old.html'],
       });
       expect(getFileChangeAction(event, 'blog/old.html')).toEqual({
         type: 'update-url',
-        newPath: 'blog/new.md',
+        newPath: 'blog/new.html',
       });
     });
   });
@@ -383,6 +386,54 @@ describe('linkedPaths', () => {
       { attributes: { rel: 'icon', href: '/assets/favicon.svg' } },
     ], page);
     expect([...paths].sort()).toEqual(['_moss/style.css', 'assets/favicon.svg', 'dark.css']);
+  });
+});
+
+describe('linkedPaths and the links a page draws nothing from', () => {
+  const page = 'http://localhost:3000/blog/post.html';
+
+  test.each(['manifest', 'canonical', 'author', 'license', 'me', 'search', 'next', 'prev', 'help', 'preconnect', 'dns-prefetch', 'prefetch', 'pingback', 'webmention'])(
+    'leaves out a %s link', (rel) => {
+      expect(linkedPaths([{ attributes: { rel, href: '/x/target' } }], page).size).toBe(0);
+    });
+
+  test.each(['stylesheet', 'icon', 'shortcut icon', 'apple-touch-icon', 'preload', 'modulepreload', 'alternate stylesheet'])(
+    'keeps a %s link', (rel) => {
+      expect([...linkedPaths([{ attributes: { rel, href: '/x/target' } }], page)]).toEqual(['x/target']);
+    });
+});
+
+describe('swappablePaths', () => {
+  const page = 'http://localhost:3000/blog/post.html';
+
+  test('keeps the pictures an img or a picture source shows and the sheets a link or a style loads', () => {
+    const paths = swappablePaths([
+      { tagName: 'img', attributes: { src: 'a.png' } },
+      { tagName: 'source', attributes: { srcset: 'b.w8.webp 8w' } },
+      { tagName: 'link', attributes: { rel: 'stylesheet', href: '/s.css' } },
+      { tagName: 'style', attributes: {}, textContent: '@import url("/t.css");' },
+    ], page);
+    expect([...paths].sort()).toEqual(['blog/a.png', 'blog/b.w8.webp', 's.css', 't.css']);
+  });
+
+  test('leaves out a picture a video, an icon, an object or an embed holds, even when an img also shows it', () => {
+    const paths = swappablePaths([
+      { tagName: 'video', attributes: { poster: 'p.png' } },
+      { tagName: 'link', attributes: { rel: 'icon', href: 'i.png' } },
+      { tagName: 'object', attributes: { data: 'o.png' } },
+      { tagName: 'embed', attributes: { src: 'e.png' } },
+      { tagName: 'img', attributes: { src: 'both.png' } },
+      { tagName: 'video', attributes: { poster: 'both.png' } },
+    ], page);
+    expect([...paths]).toEqual([]);
+  });
+
+  test('leaves out what its extension says nothing about, and a source that plays media', () => {
+    const paths = swappablePaths([
+      { tagName: 'source', attributes: { src: 'clip.png' } },
+      { tagName: 'script', attributes: { src: 'x.js' } },
+    ], page);
+    expect([...paths]).toEqual([]);
   });
 });
 

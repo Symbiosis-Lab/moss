@@ -1009,7 +1009,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
         crate::system::build_records::records().install_publish_preflight(
             &folder_path, types::PublishPreflightProjection {
                 build_generation, missing_references: Vec::new(), unresolved_inputs: evidence.unresolved_structural(),
-                drafts_linked: Vec::new(), remote_pictures: Vec::new(),
+                drafts_linked: Vec::new(), remote_pictures: Vec::new(), unlinked_folders: Vec::new(),
             },
         );
         if matches!(&failure, scan::scan::ScanFailure::Storage(unavailable) if unavailable.pending.is_some()) {
@@ -1340,7 +1340,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     let seal_evidence = crate::build::inputs::SealEvidence::of_render(&folder_path, !cancelled && unresolved_inputs.is_empty() && unready_derivations.pending == 0, &missing_references, &drafts_linked, &remote_pictures);
     crate::system::build_records::records().install_publish_preflight(
         &folder_path,
-        crate::build::types::PublishPreflightProjection { build_generation, missing_references, unresolved_inputs, drafts_linked, remote_pictures },
+        crate::build::types::PublishPreflightProjection { build_generation, missing_references, unresolved_inputs, drafts_linked, remote_pictures, unlinked_folders: scan::sort_inference::unlinked_folders(&build_documents) },
     );
 
     // Beside the other seal-time gate records: how many derived-text blocks
@@ -1392,7 +1392,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
             // Acquire FolderSession clone so the spawned task can decrement
             // its UiBound counter once seal+persist completes.
-            let session_opt = crate::system::folder_session::registry().get(&folder_path);
+            let session_opt = services.session.clone();
 
             // Taken BEFORE spawning so wait_for_in_flight_work gates on this
             // task starting immediately (no window where has_ui_bound() is false).
@@ -1532,7 +1532,6 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                     #[cfg(test)]
                     let _ = ONE_SHOT_TAIL_TEST_HOOK.try_with(|hook| hook("rendered"));
                     let mp = crate::moss_paths::MossPaths::new(std::path::Path::new(&folder_path));
-                    let session = crate::system::folder_session::registry().get(&folder_path);
                     let Some(mut pending) = advertise_sealed(
                         &SealPorts {
                             events: config.host.events.clone(),
@@ -1544,7 +1543,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                         sealed,
                         assets_for_advertise.clone(),
                         std::sync::Arc::new(|_: &str| false),
-                        session.clone(),
+                        services.session.clone(),
                         promotion_epoch,
                         locked_at_nanos,
                         render,
@@ -1615,7 +1614,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 fn generated_message(config: &PipelineConfig, port: Option<u16>) -> String {
     use crate::ops::serve::ownership::{generated_line, preview_ready_line};
     let paths = crate::moss_paths::MossPaths::new(config.source());
-    let generated = generated_line(config.root.name_opt().unwrap_or("unnamed-site"), &paths.current_ptr(), &paths.staging_dir(), port.is_some());
+    let generated = generated_line(config.root.name_opt().unwrap_or("unnamed-site"), &paths.staging_dir(), port.is_some());
     match port {
         Some(port) => format!("{generated}\n{}", preview_ready_line(&format!("http://localhost:{port}"))),
         None => generated,
@@ -1816,7 +1815,7 @@ pub(crate) struct SealGuards {
     pub cache_lease: Option<crate::build::lifecycle::CacheWriteLease>,
     /// Where the finished seal goes; see [`Handoff`].
     pub handoff: Handoff,
-    /// The render gave way to a newer change and was not shown, so the
+    /// The render gave way to a fresh walk and was not shown, so the
     /// generation is withheld too (`WithholdReason::GaveWay`).
     pub gave_way: bool,
 }
@@ -2048,8 +2047,16 @@ async fn advertise_sealed(
     // It serializes WRITERS. It is not, and cannot be, a reader-side guard:
     // the preview server takes no lock, so the rule that keeps it whole is
     // that this phase unlinks only what the render on screen does not name.
+    // A session another opening replaced leaves without writing: the stage is
+    // the new opening's now (see `FolderSession::lock_stage_if_current`).
     let _stage_write_guard = match &session {
-        Some(s) => Some(crate::phase!("lock_wait", { s.lock_stage_write().await })),
+        Some(s) => {
+            let Some(guard) = crate::phase!("lock_wait", { s.lock_stage_if_current().await }) else {
+                log::info!("seal tail for a closed opening of this folder left without writing");
+                return None;
+            };
+            Some(guard)
+        }
         None => None,
     };
     // Tails that seal together queue on this lock. A newer sealed render's
@@ -2086,12 +2093,7 @@ async fn advertise_sealed(
     // Background assets have drained. Validate only the selected page's
     // direct local CSS/script outputs before writing hashes.json or scheduling
     // promotion; media and unrelated pages do not affect preview readiness.
-    let active_session = session.as_ref().filter(|s| {
-        !s.cancel.is_cancelled()
-            && crate::system::folder_session::registry()
-                .get(folder_path)
-                .is_some_and(|current| std::sync::Arc::ptr_eq(&current, s))
-    });
+    let active_session = session.as_ref().filter(|s| !s.cancel.is_cancelled() && s.is_current());
     let selected_requirement = active_session.and_then(|s| s.preview_requirement());
     if guards.gave_way && matches!(&presence_verdict, crate::build::ship::ShipVerdict::Ship) {
         presence_verdict = crate::build::ship::ShipVerdict::Withhold(crate::build::ship::WithholdReason::GaveWay);
@@ -2263,6 +2265,9 @@ async fn advertise_sealed(
         media_rerender_owed,
         parse: crate::build::parse_cache::take_for_seal(std::path::Path::new(folder_path)),
     };
+    // The standing change set describes the adopted generation; say it is
+    // stale now, since the tail that replaces it may be a debounce away.
+    if pending.verdict == crate::build::ship::ShipVerdict::Ship { ports.announcer.note_unadopted_seal(mp.project_root(), pending.sealed.generation_id()).await; }
     // Under the guard, so within one folder session the lane's requests
     // arrive in lock order and its last is the newest render's.
     #[cfg(test)]

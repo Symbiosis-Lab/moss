@@ -12,7 +12,7 @@ pub(crate) fn declared() -> serde_json::Value {
     })
 }
 
-const HOST: &str = "ada.social.example";
+pub(crate) const HOST: &str = "ada.social.example";
 
 fn load(state: &str, url: Option<&str>) -> serde_json::Value {
     serde_json::json!({ "method": "GET", "path": "/api/v1/articles/77", "status": 200, "state": state, "url": url })
@@ -33,10 +33,14 @@ pub(crate) fn recorded() -> serde_json::Value {
     })
 }
 
-fn in_force(recordings: &serde_json::Value, host: Option<&str>) -> Option<Signals> {
+pub(crate) fn in_force(recordings: &serde_json::Value, host: Option<&str>) -> Option<Signals> {
+    in_force_of(&declared(), recordings, host)
+}
+
+fn in_force_of(declared: &serde_json::Value, recordings: &serde_json::Value, host: Option<&str>) -> Option<Signals> {
     let plugin = tempfile::tempdir().unwrap();
     std::fs::write(plugin.path().join(RECORDINGS), recordings.to_string()).unwrap();
-    let signals: Signals = serde_json::from_value(declared()).unwrap();
+    let signals: Signals = serde_json::from_value(declared.clone()).unwrap();
     signals.in_force(plugin.path(), host, &["social.example".into()])
 }
 
@@ -54,6 +58,7 @@ fn only_what_the_recordings_prove_is_in_force() {
         ("published_load", recorded()["draft_load"].clone(), None),
         ("schedule", serde_json::json!([press(200, "live")]), Some(On::Load)),
         ("refused", serde_json::json!([press(200, "live")]), Some(On::Load)),
+        ("refused", serde_json::json!([]), Some(On::Load)),
         ("publish", serde_json::Value::Null, Some(On::Load)),
     ] {
         let mut recordings = recorded();
@@ -62,6 +67,60 @@ fn only_what_the_recordings_prove_is_in_force() {
     }
     let signals: Signals = serde_json::from_value(declared()).unwrap();
     assert_eq!(signals.in_force(Path::new("/no/plugin"), Some(HOST), &["social.example".into()]), None, "no recordings");
+}
+
+fn sent(path: &str, status: u16, draft: &str) -> serde_json::Value {
+    serde_json::json!({ "method": "POST", "path": path, "status": status, "draft": draft, "state": "live", "url": "https://ada.social.example/edit/77" })
+}
+
+/// A network whose publish call to `path` answers with no body to read, so the request,
+/// with the draft's id in it and a 2xx status, is the whole answer; its editor saves
+/// the draft to `save`. The declaration and its recordings.
+fn by_request(path: &str, save: &str) -> (serde_json::Value, serde_json::Value) {
+    let mut declared = declared();
+    declared["answers"][1] = serde_json::json!({ "on": "publish", "method": "POST", "path": path, "request": true, "state": "live" });
+    let mut recordings = recorded();
+    recordings["publish"] = serde_json::json!([sent(path, 200, "77")]);
+    recordings["schedule"] = serde_json::json!([sent("/api/schedule", 200, "77")]);
+    recordings["refused"] = serde_json::json!([sent(path, 422, "77")]);
+    recordings["save"] = serde_json::json!([sent(save, 200, "77")]);
+    (declared, recordings)
+}
+
+fn reads_presses(declared: &serde_json::Value, recordings: &serde_json::Value) -> bool {
+    in_force_of(declared, recordings, Some(HOST)).is_some_and(|s| s.reads(On::Publish))
+}
+
+#[test]
+fn a_press_the_network_answers_without_a_body_is_read_from_its_request() {
+    let (declared, recordings) = by_request("/api/publish-article", "/api/drafts");
+    let signals = in_force_of(&declared, &recordings, Some(HOST)).expect("a recorded press by request is in force");
+    assert!(signals.reads(On::Publish));
+    let standing = |seen: serde_json::Value| {
+        let seen: Seen = serde_json::from_value(seen).unwrap();
+        signals.standing(On::Publish, &[seen], "77", &["social.example".into()]).is_out()
+    };
+    assert!(standing(sent("/api/publish-article", 200, "77")), "a 2xx on this draft is a press");
+    assert!(!standing(sent("/api/publish-article", 500, "77")), "a failed request is not");
+    assert!(!standing(sent("/api/publish-article", 200, "78")), "another draft's request is not");
+}
+
+#[test]
+fn a_request_is_read_as_a_press_only_where_the_editors_other_requests_are_not() {
+    let (declared, recordings) = by_request("/api/publish-article", "/api/drafts");
+    assert!(reads_presses(&declared, &recordings), "a path only a press uses");
+    for key in ["save", "schedule", "refused"] {
+        for none in [serde_json::Value::Null, serde_json::json!([])] {
+            let mut recordings = recordings.clone();
+            recordings[key] = none;
+            assert!(!reads_presses(&declared, &recordings), "no {key} recording: {}", recordings[key]);
+        }
+    }
+    let (declared, recordings) = by_request("/api/graphql", "/api/graphql");
+    assert!(!reads_presses(&declared, &recordings), "the editor saves the draft to the same path");
+    let (declared, mut recordings) = by_request("/api/graphql", "/api/drafts");
+    recordings["schedule"] = serde_json::json!([sent("/api/graphql", 200, "77")]);
+    assert!(!reads_presses(&declared, &recordings), "a schedule goes to the same path");
 }
 
 #[test]
@@ -100,6 +159,27 @@ fn a_load_is_read_from_one_answer_whole() {
     assert_eq!(standing(&[load("draft", None), live]), "not-seen read=2 named=2 missing=agreement");
 }
 
+/// A network that names the draft in the answer's body, not in the path it was asked at.
+#[test]
+fn a_draft_the_network_answers_without_naming_is_gone() {
+    let signals: Signals = serde_json::from_value(serde_json::json!({
+        "address": "https://{host}/edit/{id}",
+        "answers": [{ "on": "load", "method": "GET", "path": "/api/articles", "id": "article.id", "state": "article.state" }],
+        "states": { "draft": ["draft"], "published": ["live"], "scheduled": ["timed"] }
+    })).unwrap();
+    let read = |status: u16, id: Option<&str>| Seen { method: "GET".into(), path: "/api/articles".into(), status, id: id.map(Into::into), draft: None, state: None, url: None };
+    let standing = |seen: &[Seen]| signals.standing(On::Load, seen, "77", &["social.example".into()]).to_string();
+    for status in [200, 404, 410] {
+        assert_eq!(standing(&[read(status, None)]), "gone", "{status}");
+    }
+    assert_eq!(standing(&[read(200, Some("78"))]), "gone", "an answer that names another draft");
+    for status in [401, 403, 429, 500, 503] {
+        assert_eq!(standing(&[read(status, None)]), "not-seen read=1 named=0 missing=id", "{status}");
+    }
+    assert_eq!(standing(&[]), "not-seen read=0 named=0 missing=answer", "no answer at all says nothing");
+    assert_eq!(standing(&[read(200, None), read(200, Some("77"))]), "not-seen read=2 named=1 missing=state", "one answer names it");
+}
+
 #[test]
 fn the_editor_is_known_by_its_host_and_the_drafts_id() {
     let signals = in_force(&recorded(), Some(HOST)).unwrap();
@@ -133,10 +213,10 @@ fn an_answer_that_lists_records_is_read_by_the_drafts_own() {
     let other = record("urn:article:78", "LIVE", "another-x2");
     assert_eq!(said(&[other.clone(), record("urn:article:77", "DRAFT", "")]), Standing::Draft);
     assert_eq!(said(&[record("urn:article:77", "LIVE", "a-title-x1"), other.clone()]), Standing::Published { url: "https://social.example/p/a-title-x1/".into() });
+    for seen in [vec![other], vec![record("77", "DRAFT", "")], vec![record("urn:author:77", "DRAFT", "")]] {
+        assert_eq!(said(&seen), Standing::Gone, "the editor opened this draft and no answer names it: {seen:?}");
+    }
     for seen in [
-        vec![other],
-        vec![record("77", "DRAFT", "")],
-        vec![record("urn:author:77", "DRAFT", "")],
         vec![record("urn:article:77", "DRAFT", ""), record("urn:article:77", "LIVE", "a-title-x1")],
         vec![record("urn:article:77", "LIVE", "")],
         vec![record("urn:article:77", "LIVE", "../../elsewhere")],
@@ -184,7 +264,7 @@ fn resume_draft_requires_a_recorded_article_account_and_matching_editor() {
     channel.spec.forms.push(Form::Long);
     channel.spec.editor.push(Form::Long);
     channel.spec.signals = in_force(&recorded(), Some(HOST));
-    let mut record = CopyRecord::due("page-a", "linkedin", "post.md", "post/");
+    let mut record = CopyRecord::due("page-a", "social", "post.md", "post/");
     record.state = State::HandedOff;
     record.form = Some(Form::Long);
     record.account = Some("owner".into());
@@ -195,7 +275,6 @@ fn resume_draft_requires_a_recorded_article_account_and_matching_editor() {
     equivalent.handoff.as_mut().unwrap().open_url = Some(format!("https://{HOST}/edit/77/?source=editor#draft"));
     assert_eq!(ResumeDraft::of(&equivalent, &channel), Some(selected));
     let changes: &[fn(&mut CopyRecord)] = &[
-        |r| r.channel = "other".into(),
         |r| r.state = State::Posted,
         |r| r.state = State::Due,
         |r| r.account = None,

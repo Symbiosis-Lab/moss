@@ -42,7 +42,7 @@
 //! image extension routes back through the ordinary `render_inline` →
 //! `hooks.render_image` synth path (the `<picture>` shape
 //! `synthesize_image_html` produces is already correct there). A non-image
-//! kind is spliced in via `Inline::Other` ONLY when the dispatcher's answer
+//! kind is spliced in via `Inline::Embed` ONLY when the dispatcher's answer
 //! is known to be phrasing content (`EmitKind::Html`) — a bare `<video>`,
 //! `<audio>`, `<object>`, `<iframe>` or `<model-viewer>`, all legal `<p>`
 //! children. Anything block-level (a captioned `<figure>`) or not known to
@@ -271,7 +271,7 @@ fn embed_pothole(
 ///   no caption, which every per-kind synthesizer emits as a bare element
 ///   (`<video>`, `<audio>`, `<object>`, `<iframe>`, `<model-viewer>`) —
 ///   phrasing content. Its HTML replaces the `Inline::Image` via
-///   `Inline::Other`.
+///   `Inline::Embed`.
 /// - `EmitKind::HtmlFigure` — the same resolution, but with a caption:
 ///   `wrap_embed_with_caption` wraps the element in a block-level
 ///   `<figure><figcaption>`. Splicing that into this paragraph's inline
@@ -312,12 +312,12 @@ fn dispatch_inline_wikilink_embeds(
         };
         let emit = dispatch_embed(&dest_url, pothole.as_deref(), snapshot, graph, source_path);
         match emit.output {
-            EmitKind::Html(html) => {
+            EmitKind::Html(embed) => {
                 if let Some(link) = emit.outgoing_link {
                     result.outgoing_links.push(link);
                 }
                 result.diagnostics.extend(emit.diagnostics);
-                *inline = Inline::Other(html);
+                *inline = Inline::Embed(embed);
             }
             // Not known to be phrasing content — see function doc. Left as
             // the original Inline::Image.
@@ -349,7 +349,7 @@ fn dispatch_embed(
 
 /// Apply the dispatcher's `EmitKind` to `blocks[i]`.
 ///
-/// - `Html` / `HtmlFigure` → replace with `Block::Other(html)` (block-level
+/// - `Html` / `HtmlFigure` → replace with `Block::Embed` (block-level
 ///   raw HTML, bypassing `<p>` wrap — the whole reason `HtmlFigure`'s
 ///   `<figure>` is fine here and only here: this call site is never inside
 ///   a `<p>`).
@@ -369,8 +369,8 @@ fn apply_emit(
     result.diagnostics.extend(emit.diagnostics);
 
     match emit.output {
-        EmitKind::Html(html) | EmitKind::HtmlFigure(html) => {
-            blocks[i] = Block::Other(html);
+        EmitKind::Html(embed) | EmitKind::HtmlFigure(embed) => {
+            blocks[i] = Block::Embed(embed);
         }
         EmitKind::Block(block) => {
             // Image-embed synth-collapse: a typed `Block::Figure` (or other
@@ -741,8 +741,8 @@ mod tests {
     /// emitted, panicking with the actual shape otherwise.
     fn dispatched_html(blocks: &[Block]) -> &str {
         match blocks {
-            [Block::Other(html)] => html,
-            other => panic!("expected one dispatched Block::Other, got {other:?}"),
+            [Block::Embed(embed)] => &embed.html,
+            other => panic!("expected one dispatched Block::Embed, got {other:?}"),
         }
     }
 
@@ -829,10 +829,10 @@ mod tests {
             [Block::Paragraph(inlines)] => inlines
                 .iter()
                 .find_map(|i| match i {
-                    Inline::Other(html) => Some(html.as_str()),
+                    Inline::Embed(embed) => Some(embed.html.as_str()),
                     _ => None,
                 })
-                .unwrap_or_else(|| panic!("no Inline::Other in paragraph: {inlines:?}")),
+                .unwrap_or_else(|| panic!("no Inline::Embed in paragraph: {inlines:?}")),
             other => panic!("expected one Paragraph, got {other:?}"),
         }
     }
@@ -916,7 +916,7 @@ mod tests {
         match &blocks[..] {
             [Block::Paragraph(inlines)] => {
                 assert!(
-                    inlines.iter().all(|i| !matches!(i, Inline::Other(h) if h.contains("<figure"))),
+                    inlines.iter().all(|i| !matches!(i, Inline::Embed(e) if e.html.contains("<figure"))),
                     "a <figure> must never be spliced into paragraph inlines: {inlines:?}"
                 );
                 assert!(

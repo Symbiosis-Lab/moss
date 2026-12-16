@@ -25,6 +25,12 @@ const INLINE: &[&str] = &["strong", "b", "em", "i"];
 /// How a site builder's or theme's footer credit opens.
 const CREDIT_LEADS: &[&str] = &["powered by", "proudly powered by", "published with", "made with", "built with", "created with"];
 
+/// True when `text` opens the way a builder's credit does.
+pub(super) fn is_credit(text: &str) -> bool {
+    let text = collapse(text).to_lowercase();
+    CREDIT_LEADS.iter().any(|lead| text.starts_with(lead))
+}
+
 /// Hosts whose links are a site's social presence. Rows are matched as the
 /// whole host or a parent domain of it.
 const SOCIAL_HOSTS: &[&str] = &[

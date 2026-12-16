@@ -195,6 +195,14 @@ fn standalone_flags_enable_math_and_hard_breaks_without_source_lines() {
 }
 
 #[test]
+fn the_editor_s_preview_marks_each_block_with_the_line_the_editor_shows() {
+    let text = "---\ntitle: Notes\n---\n\nFirst.\n\n%% a note to self %%\n\nSecond.\n";
+    let body = render_page_for_editor("a.md", text, &site(&[])).body_html;
+    assert!(body.contains(r#"<p data-source-line="2">First.</p>"#), "{body}");
+    assert!(body.contains(r#"<p data-source-line="6">Second.</p>"#), "{body}");
+}
+
+#[test]
 fn production_url_classification_preserves_url_kinds() {
     use ast::UrlKind;
     for (raw, kind) in [("mailto:a@example.com", UrlKind::Mailto), ("tel:123", UrlKind::Tel), ("#part", UrlKind::Anchor), ("https://example.com", UrlKind::External), ("//example.com", UrlKind::External), ("data:image/png,x", UrlKind::External)] {

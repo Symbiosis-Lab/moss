@@ -30,7 +30,6 @@ const {
   mockEventBusOn,
   eventBusHandlers,
   mockReloadPlugins,
-  mockReadPluginFile,
   mockGetPluginState,
   mockNewsletterStatus,
 } = vi.hoisted(() => {
@@ -46,7 +45,6 @@ const {
     }),
     eventBusHandlers: handlers,
     mockReloadPlugins: vi.fn().mockResolvedValue(undefined),
-    mockReadPluginFile: vi.fn().mockResolvedValue({ status: "error", error: "not found" }),
     mockGetPluginState: vi.fn().mockResolvedValue({ status: "ok", data: { config: '{}' } }),
   };
 });
@@ -78,7 +76,6 @@ vi.mock("../bindings", () => mocks.bindings({
   getSyndicatorPlugins: mockGetSyndicatorPlugins,
   newsletterStatus: mockNewsletterStatus,
   getPluginState: mockGetPluginState,
-  readPluginFile: mockReadPluginFile,
   getDeploymentStatus: vi.fn().mockResolvedValue({ status: "ok", data: { has_deployment: false, url: null, deployed_at: null, dns_target: null } }),
   // Once-per-open background subscriber refresh (app.ts's
   // refreshSubscribersOnceForOpen) calls this whenever the email channel is
@@ -230,7 +227,6 @@ describe("Plugin settings wiring", () => {
     // Default: no plugins installed
     mockGetInstalledPluginConfigs.mockResolvedValue({ status: "ok", data: [] });
     mockGetSyndicatorPlugins.mockResolvedValue({ status: "ok", data: [] });
-    mockReadPluginFile.mockResolvedValue({ status: "error", error: "not found" });
     mockGetPluginState.mockResolvedValue({ status: "ok", data: { config: '{}' } });
     mockNewsletterStatus.mockResolvedValue({ status: "error", error: "offline" });
   });

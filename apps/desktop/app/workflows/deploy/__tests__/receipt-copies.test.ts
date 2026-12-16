@@ -157,7 +157,7 @@ describe('copyFromSent outcomes', () => {
     const c = one({ outcome: 'left_as_it_was', open_url: 'https://social.example/edit/7' });
     expect(c.state).toBe('left-as-it-was');
     const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
-    expect(row.textContent).toContain('Draft in Bluesky left as it was');
+    expect(row.textContent).toContain('Draft in Bluesky left as it was: Bluesky did not say it is still a draft, so nothing was put in');
     expect(row.textContent).not.toContain('Draft saved');
     expect(row.querySelector('[data-action="open-draft"]')).not.toBeNull();
     expect(row.querySelector('[data-action="retry"]')).not.toBeNull();
@@ -177,4 +177,16 @@ describe('copyFromSent outcomes', () => {
     expect(row.textContent).toContain(t('copies.held.not_named'));
     expect(row.querySelector('[data-action]')).toBeNull();
   });
+});
+
+test.each(['handed_off', 'posted', 'deleted', 'unconfirmed'] as const)('a local save error preserves the %s result on the receipt', (outcome) => {
+  const answer = { channel: 'social', source_path: 'a.md', outcome };
+  const rowText = (write_back?: string) => {
+    const copy = copyFromSent('social', 'Social', [{ ...answer, write_back }], 'a.md');
+    return buildCopiesRow({ kind: 'new', post: 'a.md', copies: [copy] }, { openUrl: () => {} }, true).querySelector('.receipt-copies .receipt-detail-line1 span')!.textContent!;
+  };
+  const message = rowText('internal details');
+  expect(message).toContain(rowText());
+  expect(message).toContain('couldn’t save');
+  expect(message).not.toContain('internal details');
 });

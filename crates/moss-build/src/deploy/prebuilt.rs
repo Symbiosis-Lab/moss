@@ -51,6 +51,13 @@ pub fn build_manifest_from_dir(dir: &Path) -> Result<HashMap<String, String>, St
         ));
     }
 
+    // A moss build keeps its drafts for the preview; another tool's folder has no such list.
+    let root = dir.canonicalize().map_err(|e| format!("could not open {}: {e}", dir.display()))?;
+    let preview_only = match crate::build::manifest::publish_view::preview_only(&root) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        read => read.map_err(|e| format!("could not read which pages of {} are drafts: {e}", dir.display()))?,
+    };
+
     let mut manifest = HashMap::new();
     for entry in walkdir::WalkDir::new(dir).follow_links(true) {
         let entry = entry.map_err(|e| format!("walk error: {}", e))?;
@@ -65,7 +72,7 @@ pub fn build_manifest_from_dir(dir: &Path) -> Result<HashMap<String, String>, St
         // server-side path joins.
         let rel_str = moss_core::slug::slashed(rel);
         // A folder another tool built names no reader and no letter of its own.
-        if crate::build::emit::members::gated_address(&rel_str).is_some() || crate::build::emit::members::is_service_path(&rel_str) {
+        if crate::build::emit::members::withheld(&rel_str) || preview_only.contains(&crate::build::scan::path_collision::logical_path(rel)) {
             continue;
         }
         // The same streaming xxh3_64 the normal build seals into its manifest,

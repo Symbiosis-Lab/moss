@@ -1,5 +1,5 @@
 //! The `[site]` keys the build reads, one entry each, the one set of every
-//! checked config key, and the check that names the keys it does not read.
+//! checked config key, and the check that names each fault in `[site]`.
 //! `moss describe` prints the `[site]` table too, and the drift test in
 //! `cli::describe` fails when a key is read in code and missing here.
 
@@ -29,6 +29,12 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         description: "Whether AI assistants may read pages to answer a person's question. false asks them not to in robots.txt and stops publishing llms.txt. Unset follows `ai_policy`.",
     },
     SiteSettingInfo {
+        name: "publish_source",
+        r#type: "bool",
+        default: Some("false"),
+        description: "Publish the site's Markdown pages and data files, in their original folders, under `_moss/source/` with a README that says what they are. Drafts, members-only text, private comments, pages out of search and front matter fields no page shows are left out. Replaces `archival`.",
+    },
+    SiteSettingInfo {
         name: "ai_policy",
         r#type: "string",
         default: Some("standard"),
@@ -41,22 +47,10 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         description: "Whether AI companies may train models on the site. false asks the known training crawlers not to in robots.txt, adds `noai, noimageai` to every page and reserves text-and-data mining in /.well-known/tdmrep.json. Unset follows `ai_policy`.",
     },
     SiteSettingInfo {
-        name: "archival",
-        r#type: "bool",
-        default: Some("false"),
-        description: "Publish a dated, citable copy: every page shows its edition line and a citation, and the source files travel with the site.",
-    },
-    SiteSettingInfo {
         name: "atproto_did",
         r#type: "string",
         default: None,
         description: "The account identifier (`did:plc:…` or `did:web:…`) that lets the site's domain serve as a Bluesky handle. The build writes it to `.well-known/atproto-did`.",
-    },
-    SiteSettingInfo {
-        name: "author",
-        r#type: "string",
-        default: None,
-        description: "The edition's maker, named in a page's citation when the page has no author of its own.",
     },
     SiteSettingInfo {
         name: "children_count",
@@ -158,7 +152,7 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         name: "license",
         r#type: "string",
         default: None,
-        description: "The licence of the edition, stated on every page of an archival copy and in its source README.",
+        description: "The licence of the site, stated in the README of the published source files (see `publish_source`).",
     },
     SiteSettingInfo {
         name: "selection_tools",
@@ -177,6 +171,12 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         r#type: "string",
         default: Some("none"),
         description: "Small locator map after each place line: \"align-right\", or \"none\" to leave it off.",
+    },
+    SiteSettingInfo {
+        name: "markdown",
+        r#type: "bool",
+        default: None,
+        description: "Whether each listed page is also published as plain markdown, `index.md` beside its `index.html`, named in the page's head. Unset, it is on when the site allows both search engines and AI answers. A page that is unlisted, a draft or out of search by itself never has one.",
     },
     SiteSettingInfo {
         name: "math",
@@ -258,8 +258,98 @@ pub(crate) fn nearest_known_key<'a>(key: &str, known: &[&'a str]) -> Option<&'a 
         .map(|(_, k)| k)
 }
 
+/// A `[site]` key in `.moss/config.toml` the build cannot use as written.
+#[derive(Debug)]
+pub enum SiteFault {
+    /// Not a setting, but close to one.
+    Typo { key: String, meant: &'static str },
+    /// A setting whose value is the wrong kind, so its default applies.
+    WrongType { key: String, want: &'static str, got: String },
+    /// A name moss read once.
+    Retired { key: String, row: &'static moss_core::contract::retired::Retired },
+    /// Not a setting, and near none.
+    Unknown { key: String },
+}
+
+impl SiteFault {
+    /// A setting the person meant and that does not apply. Retired and unknown
+    /// keys stay notes: older moss versions left keys no code reads now.
+    pub fn is_problem(&self) -> bool {
+        matches!(self, SiteFault::Typo { .. } | SiteFault::WrongType { .. })
+    }
+}
+
+impl std::fmt::Display for SiteFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SiteFault::Typo { key, meant } => write!(f, "[site] {key} in .moss/config.toml is not a setting; did you mean {meant}?"),
+            SiteFault::WrongType { key, want, got } => write!(f, "[site] {key} in .moss/config.toml is {got}; it takes {want}"),
+            SiteFault::Retired { key, row } => {
+                let gone = row.replaced_by().and_then(|now| now.strip_prefix("site.")).map_or_else(|| "retired".to_string(), |now| format!("renamed `{now}`"));
+                write!(f, "[site] {key} in .moss/config.toml was {gone} {}; {}", row.when(), row.note)
+            }
+            SiteFault::Unknown { key } if key == "title" => write!(f, "[site] title is not a setting in .moss/config.toml; the site's name is the `title:` of its home page"),
+            SiteFault::Unknown { key } => write!(f, "[site] {key} in .moss/config.toml is not a setting; the build does not read it"),
+        }
+    }
+}
+
+/// `[site]` keys whose value another reader checks and reports: moss-core's
+/// `CoreConfig` and the `embeddable_on` origin list.
+const TYPE_CHECKED_ELSEWHERE: &[&str] = &["lang", "math", "series_position", "children_count", "embeddable_on"];
+
+/// Every fault in a `[site]` table, by key.
+pub fn site_faults(site: &toml::Table) -> Vec<SiteFault> {
+    use moss_core::contract::retired::{find, RetiredKind};
+    let known: Vec<&str> = SITE_SETTINGS.iter().map(|s| s.name).collect();
+    site.iter()
+        .filter_map(|(key, value)| {
+            let Some(setting) = SITE_SETTINGS.iter().find(|s| s.name == key) else {
+                if let Some(row) = find(RetiredKind::ConfigKey, &format!("site.{key}")) {
+                    return Some(SiteFault::Retired { key: key.clone(), row });
+                }
+                return Some(match nearest_known_key(key, &known).filter(|_| key != "title") {
+                    Some(meant) => SiteFault::Typo { key: key.clone(), meant },
+                    None => SiteFault::Unknown { key: key.clone() },
+                });
+            };
+            let (fits, want) = match setting.r#type {
+                "bool" => (value.is_bool(), "true or false"),
+                "string" => (value.is_str(), "text in quotes"),
+                // `site_strs` reads one string as a list of one.
+                "string[]" => (
+                    value.is_str() || value.as_array().is_some_and(|items| items.iter().all(toml::Value::is_str)),
+                    "a list of text in quotes, such as [\"a\", \"b\"]",
+                ),
+                // A type this check does not know; the test below names it.
+                _ => return None,
+            };
+            (!fits && !TYPE_CHECKED_ELSEWHERE.contains(&setting.name)).then(|| SiteFault::WrongType { key: key.clone(), want, got: value_kind(value) })
+        })
+        .collect()
+}
+
+fn value_kind(value: &toml::Value) -> String {
+    match value {
+        toml::Value::String(s) => format!("the text {s:?}"),
+        toml::Value::Integer(n) => format!("the number {n}"),
+        toml::Value::Float(n) => format!("the number {n}"),
+        toml::Value::Boolean(b) => format!("{b}"),
+        toml::Value::Datetime(d) => format!("the date {d}"),
+        toml::Value::Array(_) => "a list".to_string(),
+        toml::Value::Table(_) => "a table".to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn site_faults_checks_every_site_setting_type() {
+        for s in super::SITE_SETTINGS {
+            assert!(["bool", "string", "string[]"].contains(&s.r#type), "site_faults has no check for {} ({})", s.r#type, s.name);
+        }
+    }
     use super::*;
 
     #[test]

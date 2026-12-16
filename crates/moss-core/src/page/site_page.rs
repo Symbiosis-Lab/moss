@@ -412,10 +412,10 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
 
     let slug_entries: Vec<super::page_map::SlugEntry<'_>> = pages.iter().zip(&paths)
         .map(|(p, path)| super::page_map::SlugEntry {
-            url_path: &p.url_path, is_folder: p.is_folder_index, lang: p.lang, slot_only: p.slot_only, source_path: Some(path), plain: bundle.plain.is_plain(path),
+            url_path: &p.url_path, is_folder: p.is_folder_index && winners.contains(*path), lang_tag: &p.content_lang, slot_only: p.slot_only, source_path: Some(path), plain: bundle.plain.is_plain(path),
         })
         .collect();
-    let (moved, _) = super::page_map::resolve_duplicate_slugs(&slug_entries, site_lang);
+    let (moved, _) = super::page_map::resolve_duplicate_slugs(&slug_entries, &bundle.lang);
     for (i, url_path) in moved {
         pages[i].url_path = url_path;
     }
@@ -818,7 +818,7 @@ fn one_page(
     let pageless = fm.partial == Some(true) && fm.listed == Some(true);
     let card = super::card::CardFacts {
         posted_date: fm.date.clone(),
-        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(body, 0).0, bundle.math.unwrap_or(true))),
+        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(body, 0).0, bundle.math.unwrap_or(true)).map(|o| o.text)),
         cover: fm.cover.as_deref().and_then(|c| super::card::frontmatter_cover(c, path)),
         cover_type: fm.cover_type.clone(),
         outlet: super::card::outlet_href(fm.external_url.as_deref(), pageless),

@@ -578,13 +578,11 @@ pub fn generate_blocking_content_for_build(
             // MIRROR OF `process_markdown_file`'s SIGNATURE. Every build-level
             // scalar that reaches that call below — and therefore can change a
             // page's `html_content` without changing its bytes — must appear
-            // here, or a cache hit replays HTML rendered under the old value.
-            // `heading_anchors` was missing until 2026-08-06: it was masked
-            // only by the old markdown-only gate, which a `config.toml` edit
-            // could never pass. Add a parameter there, add it here, in the
-            // same commit. The `[site]` flags ride as one `SiteMarkdown`, the
-            // same value the call takes, so a field added to it needs no edit
-            // here.
+            // here, or a cache hit replays HTML rendered under the old value,
+            // since a `config.toml` edit keeps the cache. Add a parameter
+            // there, add it here. The `[site]` flags ride as one
+            // `SiteMarkdown`, the same value the call takes, so a field added
+            // to it needs no edit here.
             &(crate::build::scan::members::CACHE_REVISION, source_policy, crate::build::parse_cache::site_scalars(
                 site_lang,
                 site_id.as_deref(),
@@ -597,7 +595,7 @@ pub fn generate_blocking_content_for_build(
         ),
     );
 
-    let parse_answers = crate::build::parse_cache::Answers { graph: &content_graph, page_map: &page_map, folder_languages: &folder_languages, home_winners: &home_file_winners };
+    let parse_answers = crate::build::parse_cache::Answers { graph: &content_graph, page_map: &page_map, folder_languages: &folder_languages, home_winners: &home_file_winners, derived: site_config.derivations.as_deref() };
 
     // Process markdown files. Emits `MossEvent::BackgroundProgress` under task
     // "markdown" every MARKDOWN_PROGRESS_STRIDE files so both the GUI
@@ -800,7 +798,7 @@ pub fn generate_blocking_content_for_build(
                     // its parse is not replayed once the text exists.
                     let shows_unready = std::cell::Cell::new(false);
                     let read_derived = |path: &str, fragment: &str| {
-                        let state = derived_site.map_or(moss_core::resolve::embeds::derived::DerivedFragment::Pending, |d| d.read(path, fragment));
+                        let state = parse_session.read_derived(&file_info.path, derived_site, path, fragment);
                         if matches!(
                             state,
                             moss_core::resolve::embeds::derived::DerivedFragment::Pending
@@ -844,6 +842,9 @@ pub fn generate_blocking_content_for_build(
                     // final raw bytes, not from this expanded representation.
                     for diag in &resolve_result.diagnostics {
                         if diag.kind == moss_core::resolve::DiagnosticKind::UnderivedEmbed {
+                            // No reader ran, so no read is recorded that a plugin
+                            // switched back on would fail.
+                            parse_session.withhold(&file_info.path);
                             if site_config.plugins_skipped {
                                 if !plugins_off_noted.swap(true, std::sync::atomic::Ordering::Relaxed) {
                                     log::warn!("Resolve: text embeds show no text because plugins are off for this build (--no-plugins)");
@@ -1008,7 +1009,7 @@ pub fn generate_blocking_content_for_build(
                     let doc = parse_session.recording(&file_info.path, &parse_answers, || {
                         let mut doc = parse(&content)?;
                         if let Some(gate) = access.gate().filter(|_| content != readable) {
-                            doc.members_full = parse(&crate::build::emit::members::with_sign_out(&readable, gate, site_lang)).map(Box::new);
+                            doc.members_full = parse(&crate::build::emit::members::with_sign_out(&readable, gate, site_lang)).map(|full| Box::new(ParsedDocument { markdown_copy: None, ..full }));
                             doc.members_gate = Some(gate);
                         }
                         Some(doc)
@@ -1088,11 +1089,12 @@ pub fn generate_blocking_content_for_build(
     }
     page_source_hashes.extend(parse_session.replayed_sources());
     crate::build::scan::members::check_build(source_path, &gated_embeds, &project_structure.other_files, source_policy)?;
-    let lists = crate::config::lists::Lists::load(Path::new(source_path))?.require(crate::config::lists::named_by(&documents, &project_structure.other_files, source_policy))?;
+    let lists = crate::config::lists::Lists::load(Path::new(source_path));
     drop(evidence_phase);
-    if let Some(event) = crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders) {
+    for event in [crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders), crate::build::progress::advisory_event("scan", lists.advisories())].into_iter().flatten() {
         reporter.report(&event);
     }
+    let lists = lists.require(crate::config::lists::named_by(&documents, &project_structure.other_files, source_policy))?;
     // A drive's copy of a page leaves before uids are assigned, so it claims no
     // address and no uid; the file stays, and the person is asked.
     let held_copies = super::drive_copies::held_copies(&documents, || load_publish_record(&paths, &input_evidence));
@@ -1214,7 +1216,7 @@ pub fn generate_blocking_content_for_build(
         // none of it is skippable by the parse cache — this is the floor on
         // a warm content-only rebuild once Loop A is a cache hit.
         let reduce_start = std::time::Instant::now();
-        url_collisions = resolve_duplicate_slugs_with_lang(&mut documents, site_lang);
+        url_collisions = resolve_duplicate_slugs_with_lang(&mut documents, &site_config.lang);
         pending.record_output_collisions(crate::build::scan::slug::collision_messages(&url_collisions));
         // Sync permalink with updated url_path (dedup may have changed it)
         for doc in &mut documents {
@@ -1266,7 +1268,7 @@ pub fn generate_blocking_content_for_build(
         // (listing card renderer, series-nav, editor inferred-axis hint).
         populate_direct_children_sorts(&mut documents);
         let unlinked = crate::build::scan::sort_inference::unlinked_folders(&documents);
-        if let Some(note) = crate::build::scan::sort_inference::unlinked_note(&unlinked, crate::build::phase::previous_moss_version(source_path_buf).as_deref()) {
+        if let Some(note) = crate::build::scan::sort_inference::unlinked_note(&unlinked) {
             crate::build::cli_output::log_note!("{note}");
         }
         pending.note_unlinked_folders(unlinked);
@@ -1767,6 +1769,7 @@ pub fn generate_blocking_content_for_build(
     pending.record_output_collisions(super::build_shared::verbatim_collisions(&documents, project_structure, &dir_overrides));
     pending.record_output_collisions(project_structure.path_collisions.clone());
     let owned_by_documents = super::build_shared::withhold_shadowed_bodies(&mut documents, project_structure, &dir_overrides);
+    crate::build::markdown::copy::settle(&mut documents, site_config.markdown_copies, &owned_by_documents, &crate::build::markdown::copy::Listings { project: project_structure, dir_overrides: &dir_overrides, place_maps: site_config.place_maps.as_ref(), now });
     // The resolved set now contains both authored and synthetic folders.
     // Stamp every explorer root once so its facade includes the shared places
     // asset URL that its own map markup renders below.
@@ -1784,7 +1787,7 @@ pub fn generate_blocking_content_for_build(
     // Without what that render planned, a page it left on the stage is rendered
     // again: its card is in no manifest.
     let staged_render = crate::build::emit::slots::staged_render(&paths).filter(|render| {
-        !site_config.share_cover.draws_cards() || crate::build::page::og_card::queue::CardQueue::of(source_path).describes(render)
+        !site_config.share_cover.draws_cards() || crate::build::page::og_card::queue::CardQueue::of(services.and_then(|s| s.session.as_ref())).describes(render)
     });
     let verdict = crate::build::render::incremental::verdict::compute(
         &documents,
@@ -2445,6 +2448,7 @@ pub fn generate_blocking_content_for_build(
     // The feeds, llms.txt and sitemap.xml are written after the preview paints.
     let mut site_files = crate::build::feeds::site_files::SiteFiles::new(Path::new(source_path), site_url.as_str(), site_lang, &dir_overrides);
     site_files.theme_font_slices(theme_css.as_mut().map(|themed| std::mem::take(&mut themed.slices)).unwrap_or_default());
+    site_files.markdown_copies(&documents, site_config.publish_source.clone().map(|fields| std::sync::Arc::new(crate::build::emit::source_copy::PublishedSource::read(project_structure, &documents, source_policy, fields))));
     // Only with a real https URL.
     if has_rss {
         let url = site_url.as_str();
@@ -2638,6 +2642,11 @@ pub fn generate_blocking_content_for_build(
     // cannot tell a stale inventory from a current one, so it would report the
     // PREVIOUS build's pages as if they were this build's. Hence the warning:
     // it is the only signal that the two have diverged.
+    let site_pictures = crate::build::page::placements::SiteInputs {
+        project: project_structure, path_resolver: &PathResolver::new().with_dir_overrides(dir_overrides.clone()), source_root: Path::new(source_path),
+        dir_overrides: &dir_overrides, share_cover: site_config.share_cover, filename_covers: &filename_covers, assets: asset_snapshot,
+    };
+    let pictures = crate::build::page::placements::pictures_by_page(&documents, &site_pictures);
     if let Err(e) = crate::build::emit::inventory::write_inventory(
         &documents,
         &moss_dir,
@@ -2645,6 +2654,7 @@ pub fn generate_blocking_content_for_build(
         &layout_config.lang_tag,
         layout_config.typesetting.as_deref(),
         &shared.listing_counts.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+        &pictures,
     ) {
         log::info!("⚠️ Failed to save inventory: {}", e);
     }

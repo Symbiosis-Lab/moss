@@ -1,12 +1,12 @@
 //! Thin WebKit binding for the Ghost import service. One session owns the
 //! process-shared cookie jar; folder cancellation never skips native cleanup.
-use std::sync::{Arc, Mutex, atomic::{AtomicU8, Ordering}};
+use std::sync::{Arc, atomic::{AtomicU8, Ordering}};
 use tauri::Manager;
 use super::ghost_import::{self, LoginPanel, Signal};
 
 /// The running import: the admin origin its panel may show, and what the
 /// person last asked of it.
-struct Active {
+pub(crate) struct Active {
     origin: url::Origin,
     signal: AtomicU8,
 }
@@ -21,15 +21,21 @@ impl Active {
     }
 }
 
-static ACTIVE: Mutex<Option<Arc<Active>>> = Mutex::new(None);
+fn state() -> Option<Arc<crate::infra::folder_state::DesktopFolderState>> {
+    crate::system::folder_session::registry().current().map(|s| s.extension())
+}
+
+fn active() -> Option<Arc<Active>> {
+    state()?.ghost_import.lock().unwrap().clone()
+}
 
 pub fn allow_navigation(url: &url::Url) -> bool {
-    ACTIVE.lock().unwrap().as_ref().is_none_or(|active| active.signal() != Signal::Continue || active.origin == url.origin())
+    active().is_none_or(|active| active.signal() != Signal::Continue || active.origin == url.origin())
 }
 
 /// A trusted host workflow replacing this browser cancels the import first.
 pub fn navigating_to(url: &url::Url) {
-    if let Some(active) = ACTIVE.lock().unwrap().as_ref() {
+    if let Some(active) = active() {
         if active.origin != url.origin() {
             active.send(Signal::Cancel);
         }
@@ -39,7 +45,7 @@ pub fn navigating_to(url: &url::Url) {
 #[tauri::command]
 #[specta::specta]
 pub fn cancel_ghost_import(public_only: bool) {
-    if let Some(active) = ACTIVE.lock().unwrap().as_ref() {
+    if let Some(active) = active() {
         active.send(if public_only { Signal::PublicOnly } else { Signal::Cancel });
     }
 }
@@ -82,9 +88,9 @@ impl LoginPanel for NativePanel {
     }
 }
 
-struct Lease;
+struct Lease(Arc<crate::infra::folder_state::DesktopFolderState>);
 impl Drop for Lease {
-    fn drop(&mut self) { *ACTIVE.lock().unwrap() = None; }
+    fn drop(&mut self) { *self.0.ghost_import.lock().unwrap() = None; }
 }
 
 #[tauri::command]
@@ -96,18 +102,18 @@ pub async fn start_ghost_import(
     folder: String,
     shown_admin: String,
     typed: bool,
+    recursive: bool,
 ) -> Result<crate::scrape::ScrapeResult, crate::scrape::ImportError> {
     let folder = crate::vault::fs::validate_entry_path(&state.require_project_path()?, &folder)?;
     let folder_str = folder.to_string_lossy().into_owned();
     let registry = app.state::<Arc<crate::tasks::TaskRegistry>>().inner().clone();
     let name = url::Url::parse(&source).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_default();
     if !ghost_import::bundle::PRIVATE_STORAGE {
-        let options = moss_build::vault::import::ImportOptions { own_site: crate::scrape::own_site(&source, typed), ..Default::default() };
+        let options = moss_build::vault::import::ImportOptions { recursive, own_site: crate::scrape::own_site(&source, typed), ..Default::default() };
         return crate::scrape::run_import_with_registry(source, folder_str, options, &name, registry, "main".into()).await;
     }
     let project = state.require_project_path()?;
-    let session = crate::system::folder_session::registry().get(&project.to_string_lossy())
-        .ok_or("The import folder is no longer open.")?;
+    let session = crate::infra::folder_state::session_for(&project).ok_or("The import folder is no longer open.")?;
     let cache = app.path().app_cache_dir().map_err(|_| "Private import cache is unavailable.")?;
     let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
     let cache = ghost_import::bundle::storage_outside_site(&cache, &project)?;
@@ -120,29 +126,27 @@ pub async fn start_ghost_import(
         return Err("Ghost's sign-in address changed. Continue again to see it.".into());
     }
     let active = Arc::new(Active { origin: admin_url.origin(), signal: AtomicU8::new(Signal::Continue as u8) });
+    let folder_state = session.extension::<crate::infra::folder_state::DesktopFolderState>();
     {
-        let mut current = ACTIVE.lock().unwrap();
+        let mut current = folder_state.ghost_import.lock().unwrap();
         if current.is_some() {
             return Err("Finish the current Ghost import first.".into());
         }
         *current = Some(active.clone());
     }
-    let lease = Lease;
+    let lease = Lease(folder_state);
     let panel = NativePanel { app: app.clone(), active, session: session.clone(), opened: false.into() };
     let exported = ghost_import::export(&panel, &source, &cache, admin_url).await?;
     drop(lease);
     let toast_app = app.clone();
     let own_site = crate::scrape::own_site(&source, typed);
     let (result, kept) = ghost_import::import_export(exported, own_site, &data, &project, |staged, options, missing| async move {
+        let options = moss_build::vault::import::ImportOptions { recursive, ..options };
         if missing {
             toast(&toast_app, "This Ghost account could export content only.".into());
         }
         let input = staged.map_or(source, |export| export.to_string_lossy().into_owned());
-        tokio::select! {
-            biased;
-            _ = session.cancel.cancelled() => Err("Import cancelled because the folder changed.".into()),
-            result = crate::scrape::run_import_with_registry(input, folder_str, options, &name, registry, "main".into()) => result,
-        }
+        crate::scrape::run_import_with_registry(input, folder_str, options, &name, registry, "main".into()).await
     }).await;
     if kept {
         announce_waiting_readers(&app, &data, &project);

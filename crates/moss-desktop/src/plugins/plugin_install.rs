@@ -43,12 +43,18 @@ pub async fn get_syndicator_plugins(
     state: State<'_, AppState>,
 ) -> Result<Vec<PluginInfo>, String> {
     let project_path = state.require_project_path()?.to_string_lossy().to_string();
+    // Manifest reads can wait on files still in the cloud: keep them off the async runtime.
+    tauri::async_runtime::spawn_blocking(move || syndicator_plugins(&project_path))
+        .await
+        .map_err(|e| format!("Plugin discovery did not finish: {e}"))?
+}
 
+fn syndicator_plugins(project_path: &str) -> Result<Vec<PluginInfo>, String> {
     let mut syndicators: Vec<PluginInfo> = Vec::new();
 
     // Include active built-in channels by checking channels config directly
     // (avoids the full plugin scan that get_available_channels_with_status does)
-    if let Ok(channels_config) = super::discovery::get_channels_config(&project_path) {
+    if let Ok(channels_config) = super::discovery::get_channels_config(project_path) {
         for builtin in super::registry::get_builtin_channel_ids() {
             if channels_config.is_installed(builtin) {
                 syndicators.push(PluginInfo {
@@ -66,7 +72,7 @@ pub async fn get_syndicator_plugins(
     }
 
     // Discover plugin syndicators (lightweight - just reads manifests)
-    let plugins = super::bundled::discover_plugins(&project_path)
+    let plugins = super::bundled::discover_plugins(project_path)
         .map_err(|e| format!("Failed to discover plugins: {}", e))?;
 
     let builtin_ids = super::registry::get_builtin_channel_ids();
@@ -79,7 +85,7 @@ pub async fn get_syndicator_plugins(
         syndicators.push(PluginInfo::from_manifest(&plugin.manifest, &plugin.path));
     }
 
-    syndicators.extend(refused::listed_for_display(&project_path, &syndicators));
+    syndicators.extend(refused::listed_for_display(project_path, &syndicators));
 
     Ok(syndicators)
 }
@@ -176,7 +182,7 @@ pub async fn install_plugin(
     carried::trust_on_first_install(&project_path, &plugin_id);
     super::plugin_config::heal_plugin_contributions(&project_path).await?;
 
-    let host = crate::build_shell::watch::RebuildHost::resolve(Some(app), project_path.clone());
+    let host = crate::build_shell::watch::RebuildHost::resolve_open(Some(app), &project_path);
     activate(&host, &project_path, &plugin_id).await;
     Ok(())
 }
@@ -203,7 +209,7 @@ pub(crate) async fn restart_plugins(app: Option<tauri::AppHandle>, project_path:
     if let Some(app) = &app {
         rediscover_plugins_for_project(app, &project_path);
     }
-    let host = crate::build_shell::watch::RebuildHost::resolve(app, project_path);
+    let host = crate::build_shell::watch::RebuildHost::resolve_open(app, &project_path);
     crate::build_shell::watch::trigger_rebuild_with_lock(&host, None, &[], crate::build::BuildTrigger::Full, crate::build::BuildReason::Plugins).await;
 }
 
@@ -373,7 +379,7 @@ pub async fn refresh_slot_content_impl(
         plugins: crate::build::PluginMode::SlotsOnly,
         watch: false,
         start_server: false,
-        host: crate::events::host_ports(Some(app), project_path),
+        host: crate::events::host_ports(Some(app), &crate::infra::folder_state::session_or_standalone(std::path::Path::new(project_path))),
         trigger: crate::build::BuildTrigger::Full, reason: Some(crate::build::BuildReason::Plugins),
         // GUI plugin-install rebuild — runtime stays alive, async sync handles prewarm.
         exits_after_build: false,
@@ -598,13 +604,6 @@ fn rediscover_plugins_for_project(app: &tauri::AppHandle, project_path: &str) {
         manager.rediscover_plugins();
     }
 }
-
-// The plugin lifecycle commands' (install/update/uninstall_plugin,
-// connect_account) caller-label gating moved to the central plugin-panel
-// allowlist (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) —
-// none of them are on it, so a browser-panel caller is refused before any
-// of these function bodies run. See
-// window_controller.rs's own gate tests.
 
 #[cfg(test)]
 mod sign_in_failure_tests {

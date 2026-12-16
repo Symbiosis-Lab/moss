@@ -54,7 +54,7 @@ declare global {
   interface Window { __shell: ShellIpc }
 }
 
-async function boot(page: Page): Promise<void> {
+async function boot(page: Page, neverAnswer: string[] = []): Promise<void> {
   // A real origin: the shell reads localStorage, which an about:blank page refuses.
   await page.route('http://shell.test/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: new URL(route.request().url()).pathname === '/' ? html : '<!doctype html>' }));
@@ -63,7 +63,7 @@ async function boot(page: Page): Promise<void> {
   // What `inTauri()` reads: the shell takes the desktop paths only inside the app.
   await page.evaluate(() => { (window as unknown as { __TAURI__: unknown }).__TAURI__ = { core: {} }; });
   await page.addScriptTag({ content: script });
-  await page.evaluate(() => {
+  await page.evaluate((names) => {
     Object.assign(window.__shell.answers, {
       get_app_config: { language: 'en' },
       take_pending_toasts: () => window.__shell.toasts.splice(0),
@@ -73,8 +73,9 @@ async function boot(page: Page): Promise<void> {
       // This app owns the folder: no other moss is serving it.
       folder_engine: { mode: 'local', preview_port: null, engine_version: null, health_version: null },
     });
+    for (const cmd of names) window.__shell.answers[cmd] = () => new Promise(() => {});
     document.dispatchEvent(new Event('DOMContentLoaded'));
-  });
+  }, neverAnswer);
   await expect.poll(() => page.evaluate(() => window.__shell.calls.some((c) => c.cmd === 'get_app_config'))).toBe(true);
 }
 
@@ -175,3 +176,23 @@ test('the edit button and the address pill keep clear of each other, at every wi
     }
   }
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`a folder in the cloud shows the running grid and says what it waits on, though the plugin listing never answers (${scheme})`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await boot(page, ['get_syndicator_plugins']);
+    await page.evaluate(() => { window.__shell.answers.build_folder = () => new Promise(() => {}); });
+    await fire(page, 'build-config-changed', { folder_path: '/site', target_file: null, folder_name: 'site', cloud_provider_label: 'iCloud' });
+    await fire(page, 'icloud-sync', { folder: '/site', phase: 'materializing', provider: 'icloud', provider_label: 'iCloud', total: 12, remaining: 9, blocking: 9, downloaded: 3 });
+
+    await expect.poll(() => page.evaluate(() => window.__shell.calls.some((c) => c.cmd === 'build_folder'))).toBe(true);
+    const screen = page.locator('#moss-preview-overlay.visible .moss-waiting-screen');
+    await expect(screen).toBeVisible();
+    await expect(screen.locator('.moss-waiting-screen__meter')).toBeVisible();
+    await expect(page.locator('#moss-preview-overlay #blueprint-canvas')).toBeVisible();
+    await expect(screen).toContainText('iCloud');
+    await expect(screen).toContainText('Keep Downloaded');
+    await expect(page.locator('#moss-preview-overlay')).not.toContainText('Starting moss');
+    await page.screenshot({ path: testInfo.outputPath(`cloud-wait-${scheme}.png`) });
+  });
+}

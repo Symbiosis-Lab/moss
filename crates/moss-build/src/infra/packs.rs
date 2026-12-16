@@ -23,6 +23,7 @@ pub enum Pack {
     InterBold,
     Hls,
     IcuSegmenter,
+    KatexFonts,
 }
 
 // `static`, not `const`: a constant is copied into every codegen unit that reads it.
@@ -32,9 +33,10 @@ static INTER_REGULAR: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
 static INTER_BOLD: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Bold.otf.br"));
 static HLS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/js/video/hls.js.br"));
 static ICU_SEGMENTER: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/icu/segmenter.postcard.br"));
+static KATEX_FONTS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/katex/katex-fonts.tar.br"));
 
 impl Pack {
-    pub const ALL: [Pack; 6] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold, Pack::Hls, Pack::IcuSegmenter];
+    pub const ALL: [Pack; 7] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold, Pack::Hls, Pack::IcuSegmenter, Pack::KatexFonts];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -44,6 +46,7 @@ impl Pack {
             Pack::InterBold => "inter-bold",
             Pack::Hls => "hls",
             Pack::IcuSegmenter => "icu-segmenter",
+            Pack::KatexFonts => "katex-fonts",
         }
     }
 
@@ -55,6 +58,7 @@ impl Pack {
             Pack::InterRegular | Pack::InterBold => "share cards and diagram images",
             Pack::Hls => "streaming videos",
             Pack::IcuSegmenter => "word breaks for Chinese and Japanese search",
+            Pack::KatexFonts => "equations",
         }
     }
 
@@ -67,6 +71,7 @@ impl Pack {
             Pack::InterBold => "82a619b443ccb2f7766b16555c755c7bed3361a71aebc84ccb533d659f1d3cd9",
             Pack::Hls => "9e755dafd66a88393e3fab6dcdb4f929c0a98dff7737bb2ab103c5ead14f30d9",
             Pack::IcuSegmenter => "62229095ba7af2b8a8cd748f2169d2ab38903e9d1a0efe68eb669cdeedf33fa4",
+            Pack::KatexFonts => "97fb4e79ed84239c300f63f106cb06c59adbd5ceec0624492790d2ae128e6f17",
         }
     }
 
@@ -84,6 +89,7 @@ impl Pack {
             Pack::InterBold => "src/assets/fonts/Inter-Bold.otf.br",
             Pack::Hls => "src/assets/js/video/hls.js.br",
             Pack::IcuSegmenter => "data/icu/segmenter.postcard.br",
+            Pack::KatexFonts => "data/katex/katex-fonts.tar.br",
         }
     }
 
@@ -95,6 +101,7 @@ impl Pack {
             Pack::InterBold => INTER_BOLD,
             Pack::Hls => HLS,
             Pack::IcuSegmenter => ICU_SEGMENTER,
+            Pack::KatexFonts => KATEX_FONTS,
         }
     }
 }

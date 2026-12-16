@@ -134,7 +134,7 @@ export function applyHooksReport(report: RunHooksResult, opts: ApplyOpts): void 
       queueOrRun("reconcile-network-error-toast", () => {
         opts.toast.showToast(
           {
-            what: `Couldn't verify your email with seta — open Settings → Publishing to retry.`,
+            what: t('deployment.email.reconcile_toast'),
             severity: "NeedsAction",
           },
           { duration: 5000 },

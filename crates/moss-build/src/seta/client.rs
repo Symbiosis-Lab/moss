@@ -520,6 +520,19 @@ pub struct SignInFolder {
     pub name: Option<String>,
 }
 
+/// What the server says beside a sign-in link it sent. While new accounts are
+/// limited, an address with no account gets no link until the next day; the
+/// server says it to every address alike.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, specta::Type)]
+pub struct SignInSent {
+    pub new_accounts_limited: bool,
+}
+
+#[derive(Deserialize)]
+struct SignInAnswer {
+    new_accounts: Option<String>,
+}
+
 /// Extract the user-facing message from a seta error response body.
 ///
 /// seta returns errors as `{"error": "..."}` JSON; auth endpoints sometimes
@@ -941,7 +954,7 @@ impl MossSetaClient {
         session_id: &str,
         lang: Option<&str>,
         folder: &SignInFolder,
-    ) -> Result<(), SetaError> {
+    ) -> Result<SignInSent, SetaError> {
         let url = self.secure_url("/auth/request");
 
         log::debug!(target: "seta", "POST {} email={}", url, email);
@@ -960,7 +973,9 @@ impl MossSetaClient {
                 (e, _) => e,
             });
         }
-        Ok(())
+        // The link is sent: a body it cannot read says nothing more.
+        let answer = response.json::<SignInAnswer>().await.ok();
+        Ok(SignInSent { new_accounts_limited: answer.and_then(|a| a.new_accounts).as_deref() == Some("limited") })
     }
 
     /// Check email verification status by polling session.

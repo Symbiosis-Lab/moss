@@ -480,7 +480,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
     s.start();
     await vi.advanceTimersByTimeAsync(0);
 
-    const records = s.panel({ ...CTX, records: RECORDS }).records!;
+    const records = s.panel(CTX).records!;
     expect(records.provider).toBe('GoDaddy');
     expect(records.autoSetupUrl).toBeUndefined();
     s.stop();
@@ -494,7 +494,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
     const answers: Array<string | null | undefined> = [null, SIGNED, undefined, null];
     const setupLink = vi.fn(async () => answers.shift());
     const { s } = session([CONNECTING], { provider: async () => DISCOVERED, setupLink });
-    const url = () => s.panel({ ...CTX, records: RECORDS }).records!.autoSetupUrl;
+    const url = () => s.panel(CTX).records!.autoSetupUrl;
     s.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(url()).toBeUndefined();
@@ -550,6 +550,29 @@ describe('DomainProbeSession — what feeds the panel', () => {
     s.stop();
   });
 
+  it('lists the records the probe looked for, and none before it has looked', async () => {
+    vi.useFakeTimers();
+    const blog: ProbeReading = {
+      host: 'blog.example.com',
+      zone: 'example.com',
+      records: [{ status: 'missing', expected: { record_type: 'CNAME', name: 'blog', value: 'owner.github.io' } }],
+      https: { kind: 'skipped' },
+      checked_at: Math.floor(NOW / 1000),
+    };
+    const noZone: ProbeReading = { ...blog, zone: null, records: [] };
+    const { s } = session([noZone, blog], { host: blog.host, cdn: undefined });
+    const panel = () => s.panel({ subdomain: null, deployMethod: 'github' });
+    s.start();
+    await vi.advanceTimersByTimeAsync(0);
+    // No resolver could say which zone the name is in: still looking.
+    expect(panel()).toMatchObject({ state: { label: 'Checking' } });
+    expect(panel().records).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(panel().records).toEqual({ rows: [{ type: 'CNAME', name: 'blog', value: 'owner.github.io' }] });
+    s.stop();
+  });
+
   it('still shows the records when discovery cannot answer', async () => {
     vi.useFakeTimers();
     // Without it the heading falls back to "wherever example.com's nameservers
@@ -562,7 +585,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
     s.start();
     await vi.advanceTimersByTimeAsync(0);
 
-    const records = s.panel({ ...CTX, records: RECORDS }).records!;
+    const records = s.panel(CTX).records!;
     expect(records.rows).toEqual(RECORDS.rows);
     expect(records.provider).toBeUndefined();
     s.stop();
@@ -695,22 +718,21 @@ describe('DomainProbeSession — what feeds the panel', () => {
     vi.useFakeTimers();
     const flaky = reading({ answering: false });
     const { s } = session([CONNECTED, flaky, CONNECTED]);
-    const ctx = { ...CTX, records: { rows: [{ type: 'A' as const, name: '@', value: '45.76.13.224' }] } };
     s.start();
     await vi.advanceTimersByTimeAsync(0);
-    const live = s.panel(ctx);
+    const live = s.panel(CTX);
     expect(live.resting).toBe(true);
 
     s.recheck();
     await vi.advanceTimersByTimeAsync(0);
     // The flaky reading is in: nothing diagnostic appears.
-    const held = s.panel(ctx);
+    const held = s.panel(CTX);
     expect(held).toEqual(live);
     expect(held.ledger).toBeUndefined();
     expect(held.records).toBeUndefined();
 
     await vi.advanceTimersByTimeAsync(1000);
-    expect(s.panel(ctx)).toEqual(live);
+    expect(s.panel(CTX)).toEqual(live);
     s.stop();
   });
 
@@ -718,15 +740,14 @@ describe('DomainProbeSession — what feeds the panel', () => {
     vi.useFakeTimers();
     const down = reading({ found: false, answering: false });
     const { s } = session([CONNECTED, down]);
-    const ctx = { ...CTX, records: { rows: [{ type: 'A' as const, name: '@', value: '45.76.13.224' }] } };
     s.start();
     await vi.advanceTimersByTimeAsync(0);
     s.recheck();
     await vi.advanceTimersByTimeAsync(0);
-    expect(s.panel(ctx).ledger).toBeUndefined();
+    expect(s.panel(CTX).ledger).toBeUndefined();
 
     await vi.advanceTimersByTimeAsync(1000);
-    const panel = s.panel(ctx);
+    const panel = s.panel(CTX);
     expect(panel.ledger).toBeDefined();
     expect(panel.records?.rows).toHaveLength(1);
     s.stop();

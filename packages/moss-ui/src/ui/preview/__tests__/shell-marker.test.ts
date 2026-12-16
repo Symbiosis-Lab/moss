@@ -85,14 +85,10 @@ describe("withoutPreviewParams", () => {
     expect(result).toBe("http://localhost:1420/foo");
   });
 
-  it("preserves other query params when removing the marker", () => {
-    const result = withoutPreviewParams(
-      "http://localhost:1420/foo?a=1&__moss_shell=1&b=2"
+  it("keeps the other query params byte for byte, in order", () => {
+    expect(withoutPreviewParams("http://localhost:1420/foo?q=a%20b&__moss_shell=1&c=1,2&p=~x&_t=1")).toBe(
+      "http://localhost:1420/foo?q=a%20b&c=1,2&p=~x",
     );
-    // Order may shift when params are re-serialized; check semantically.
-    expect(result).toContain("a=1");
-    expect(result).toContain("b=2");
-    expect(result).not.toContain("__moss_shell");
   });
 
   it("preserves the hash when removing the marker", () => {

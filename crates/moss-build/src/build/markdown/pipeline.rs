@@ -37,7 +37,7 @@ fn parse_ready_body(content: &str) -> String {
 
 /// The body's opening, kept only for a page with no description and no byline,
 /// the one page whose cards show it.
-pub(crate) fn card_opening(description: Option<&str>, byline: Option<&[String]>, content: &str, math: bool) -> Option<String> {
+pub(crate) fn card_opening(description: Option<&str>, byline: Option<&[String]>, content: &str, math: bool) -> Option<moss_core::page::excerpt::Opening> {
     let first_byline = byline.and_then(<[String]>::first).map(String::as_str);
     if moss_core::page::card::card_text(description, first_byline, || None).is_some() {
         return None;
@@ -270,9 +270,9 @@ fn schema_frontmatter_warnings(
     moss_core::validation::validate_frontmatter(frontmatter, schema)
         .into_iter()
         .filter(|d| matches!(d.severity, Severity::Error | Severity::Warning))
-        // A plugin may contribute the style, which this static schema cannot
-        // know; `listing_style::apply` judges the value against the plugins.
-        .filter(|d| d.path.as_deref() != Some("children_style"))
+        // Values this static schema cannot know, judged elsewhere: a plugin's
+        // style by `listing_style::apply`, a site's list by `Lists::require`.
+        .filter(|d| !matches!(d.path.as_deref(), Some("children_style" | "access")))
         .map(|d| format!("[{}] frontmatter: {}", file_path, d.message))
         .collect()
 }
@@ -995,13 +995,9 @@ pub fn process_markdown_file(
     // Both resolve streams, one surface. Each unresolved reference remains
     // a build problem as well as a log line.
     for diag in &resolution.diagnostics {
-        crate::build::cli_output::log_warn_problem!(
-            "Resolve: {} — ref '{}' in '{}'",
-            diag.message,
-            diag.reference,
-            diag.source_path
-        );
+        crate::build::cli_output::log_warn_problem!("Resolve: {} — ref '{}' in '{}'", diag.message, diag.reference, diag.source_path);
     }
+    let markdown_copy = crate::build::markdown::copy::print(&doc.blocks, &resolution.diagnostics, is_index_file, &parse_config);
     let outgoing_links = resolution.outgoing;
     // A page's own body may open with a wide picture that is its banner; a
     // slot or a footer keeps its picture where it is written.
@@ -1044,6 +1040,8 @@ pub fn process_markdown_file(
         Some(h) => super::typed_renderers::hero_header_over(&h.shortcode, media_lookup).filter(|_| hero_html.is_some()),
         None => band_over,
     };
+
+    let picture_places = crate::build::page::placements::places_of(&doc, hero_extraction.as_ref().map(|h| &h.shortcode));
 
     // 4. The body's pictures for the cover chain, read after `extract_hero`
     //    so the hero overlay's picture is not counted twice.
@@ -1407,6 +1405,7 @@ pub fn process_markdown_file(
         title_block: frontmatter.title_block,
         members_full: None,
         members_gate: None,
+        markdown_copy: Some(markdown_copy.titled(is_index_file, heading_inputs, is_nav_page)),
         bare: frontmatter.chrome.as_deref() == Some("none"),
         contents_list: moss_core::ast::wants_contents_list(&doc.blocks),
         reader_controls: frontmatter.reader_controls,
@@ -1521,6 +1520,7 @@ pub fn process_markdown_file(
         body_cover_candidates: pictures.body,
         opening_heading,
         hero_overlay_text,
+        picture_places,
         citations: moss_core::ast::quote_source::citations(&doc.blocks),
         features: crate::build::types::PageFeatures {
             inline_subscribe: has_inline_subscribe,
@@ -2196,7 +2196,7 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
     /// refusal — a guard rejection (over-length, deep nesting, CJK/emoji, a
     /// dangerous macro), a parse failure, or output validation — fall back to
     /// the P1 escaped-source `<code class="moss-math">` node, so an equation is
-    /// never blank and the build never aborts. Only *surprising* refusals
+    /// never blank. Only a damaged fonts pack stops the build. *Surprising* refusals
     /// (parse/render/validation) warn; expected guard rejections (the CJK
     /// currency false positive, deliberately-adversarial input) stay quiet and
     /// are surfaced by `moss doctor --math` instead.
@@ -2204,10 +2204,12 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
         match crate::build::markdown::math::render_math(tex, display) {
             Ok(svg) => out.push_str(&svg),
             Err(refusal) => {
-                if refusal.is_unexpected() {
-                    log::warn!("math typeset refused ({refusal:?}); falling back to source: {tex:?}");
+                out.push_str(fallback_html); // a fragment never takes the error
+                match refusal {
+                    super::math::MathRefusal::Pack(e) if !e.is_missing() => self.diagrams.keep_pack_error(e),
+                    r if r.is_unexpected() => log::warn!("math typeset refused ({r:?}); falling back to source: {tex:?}"),
+                    _ => {}
                 }
-                out.push_str(fallback_html);
             }
         }
     }

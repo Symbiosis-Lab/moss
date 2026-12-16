@@ -1819,7 +1819,7 @@ fn a_save_that_renders_identically_announces_its_source_and_no_reload() {
     after.sources.insert("research.md".into(), page_hash("v2"));
     let (plan, heard) = plan_with(Baseline::Shown(before));
 
-    assert!(!plan.announce(&after, &SiteHashes::new(), |_| true, 3), "no output changed: no reload");
+    assert!(!plan.announce(&after, &SiteHashes::new(), |_| true, |_| false, 3), "no output changed: no reload");
     let heard = heard.0.lock().unwrap();
     assert_eq!(heard.len(), 1, "the editor still hears the source change");
     assert_eq!(heard[0].modified_paths.as_deref(), Some(&["research.md".to_string()][..]));
@@ -1869,16 +1869,16 @@ fn a_refresh_plan_takes_the_stash_else_the_disk_else_nothing() {
 fn the_show_event_diffs_against_the_stash_else_hashes_json_else_nothing() {
     let written = |_: &str| true;
     let (plan, heard) = plan_with(Baseline::Shown(page_at("v1")));
-    assert!(plan.announce(&page_at("v2"), &page_at("v2"), written, 1));
+    assert!(plan.announce(&page_at("v2"), &page_at("v2"), written, |_| false, 1));
     assert_eq!(named(&heard), [["research/index.html"]], "the stash wins over a poisoned hashes.json");
 
     let (plan, heard) = plan_with(Baseline::Disk);
-    assert!(!plan.announce(&page_at("v2"), &page_at("v2"), written, 1), "nothing changed against hashes.json: no reload");
-    assert!(plan.announce(&page_at("v2"), &page_at("v1"), written, 2));
+    assert!(!plan.announce(&page_at("v2"), &page_at("v2"), written, |_| false, 1), "nothing changed against hashes.json: no reload");
+    assert!(plan.announce(&page_at("v2"), &page_at("v1"), written, |_| false, 2));
     assert_eq!(named(&heard), [["research/index.html"]], "without a stash, hashes.json is the baseline");
 
     let (plan, heard) = plan_with(Baseline::Gone);
-    assert!(plan.announce(&page_at("v2"), &page_at("v2"), written, 1));
+    assert!(plan.announce(&page_at("v2"), &page_at("v2"), written, |_| false, 1));
     assert_eq!(named(&heard), [["research/index.html"]], "with staging gone, everything is new");
 }
 
@@ -1894,8 +1894,8 @@ fn the_show_event_names_only_keys_whose_bytes_are_already_shown() {
     after.insert("notes/handout.css".into(), "100644:blue".into());
     let (plan, heard) = plan_with(Baseline::Shown(before));
 
-    assert!(plan.announce(&after, &SiteHashes::new(), |key| key == "research/index.html", 7));
-    assert!(!plan.announce(&after, &SiteHashes::new(), |_| false, 8), "a show that names nothing reloads nothing");
+    assert!(plan.announce(&after, &SiteHashes::new(), |key| key == "research/index.html", |_| false, 7));
+    assert!(!plan.announce(&after, &SiteHashes::new(), |_| false, |_| false, 8), "a show that names nothing reloads nothing");
 
     let heard = heard.0.lock().unwrap();
     assert_eq!(heard.len(), 1, "the render that wrote nothing changed sends nothing: {heard:?}");
@@ -3205,9 +3205,6 @@ async fn a_page_rewritten_on_disk_between_two_real_builds_is_in_modified_paths()
 
     let root = crate::vault::paths::VaultRoot::resolve(&folder);
     let folder_key = root.as_str().to_string();
-    // Not in the global session registry: a concurrent test opening a folder
-    // (`register_session`) drains and cancels every registered session, and a
-    // cancelled build records no stash.
     let session = crate::system::folder_session::FolderSession::new(folder.clone());
     let _record = crate::build::lifecycle::lock_for(&crate::moss_paths::MossPaths::new(&folder));
     let cell = crate::moss_paths::Served::test_cell(PathBuf::new());
@@ -3400,11 +3397,23 @@ async fn a_watch_rebuild_sends_file_changed_when_it_shows_the_render() {
 }
 
 /// A root page renamed after a preview build's walk listed it and before the
-/// build read it, while the watcher already queues the rename: that build gives
-/// way instead of announcing the page deleted, and the next build announces a
-/// move, so the preview follows the page instead of going home.
+/// build read it: that build gives way instead of announcing the page deleted,
+/// and the next build announces a move, so the preview follows the page
+/// instead of going home.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_renamed_between_a_builds_walk_and_its_read_is_announced_as_a_move() {
+    rename_between_walk_and_read(true).await;
+}
+
+/// The same when the watcher reports the rename only after that build has
+/// ended, as macOS's file events often do: the build must not wait on the
+/// report to walk again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rename_the_watcher_reports_after_the_build_is_still_announced_as_a_move() {
+    rename_between_walk_and_read(false).await;
+}
+
+async fn rename_between_walk_and_read(watcher_reports_first: bool) {
     use crate::build::cloud_readiness::storage::TestHold;
     use crate::build::progress::PipelineEvent;
     use crate::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
@@ -3478,7 +3487,9 @@ async fn a_page_renamed_between_a_builds_walk_and_its_read_is_announced_as_a_mov
     let reached = tokio::task::spawn_blocking(move || waiting.reached(std::time::Duration::from_secs(30))).await.unwrap();
     assert!(reached.is_some(), "the build's walk stops in notes/");
     std::fs::rename(folder.join("about.md"), folder.join("about-us.md")).unwrap();
-    worker.enqueue(crate::ops::watch::worker::RebuildRequest::full());
+    if watcher_reports_first {
+        worker.enqueue(crate::ops::watch::worker::RebuildRequest::full());
+    }
     hold.release();
     in_flight.await.unwrap().expect("the build in flight");
     assert!(
@@ -3486,7 +3497,7 @@ async fn a_page_renamed_between_a_builds_walk_and_its_read_is_announced_as_a_mov
         "the build that lost about.md mid-build does not announce it deleted: {:?}", mid.changes()
     );
 
-    worker.take();
+    assert!(worker.take().is_some(), "a build is queued to walk the folder again");
     let next = std::sync::Arc::new(Heard::default());
     build(next.clone()).await.expect("the queued build");
     crate::ops::watch::worker::deregister(&folder_key, &worker);
@@ -3544,15 +3555,8 @@ async fn announce_one_save(evict_another_page: bool) {
     let root = crate::vault::paths::VaultRoot::resolve(&folder);
     let folder_key = root.as_str().to_string();
     let mp = crate::moss_paths::MossPaths::new(&folder);
-    // A registered session is the one the seal asks about when it reveals a
-    // render. Inserted rather than `register_session`, which shuts down every
-    // other registered session (a seal test's vault running beside this one);
-    // the lock keeps a test that does call it from shutting down this one.
-    let _serial = evict_another_page.then(|| crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner()));
+    // The session the seal asks about when it reveals a render.
     let session = crate::system::folder_session::FolderSession::new(folder.clone());
-    if evict_another_page {
-        crate::system::folder_session::registry().insert(folder_key.clone(), session.clone());
-    }
     let _record = crate::build::lifecycle::lock_for(&mp);
     let heard = std::sync::Arc::new(Heard::default());
     let build = || {
@@ -3621,7 +3625,6 @@ async fn announce_one_save(evict_another_page: bool) {
         assert!(heard.0.lock().unwrap().iter().any(names_note), "the page reached the preview: {:?}", heard.0.lock().unwrap());
         let kept = load_previous_hashes(&folder_key).files.get("notes/handout.css").cloned();
         assert_eq!(kept, first_css, "the seal withheld build 2, so hashes.json keeps build 1's stylesheet");
-        crate::system::folder_session::registry().remove(&folder_key);
         return;
     }
     let show = heard.0.lock().unwrap().first().cloned().expect("the show sends an event");
@@ -4548,4 +4551,40 @@ fn an_atomic_save_of_a_known_page_is_a_content_edit() {
     assert_eq!(kind(renamed_over(), None), "structural", "with no manifest yet, nothing is known");
     let plain = event(EventKind::Modify(ModifyKind::Data(notify::event::DataChange::Content)), &["a.md"]);
     assert!(matches!(classify_trigger(root, &[&plain], || panic!("a plain write needs no manifest")), BuildTrigger::ContentOnly(_)));
+}
+
+/// A newer render shown before an older render's seal tail wrote its files
+/// lacks those keys; they are still in staging, so the show names none of
+/// them deleted, and only a key gone from staging is.
+#[test]
+fn a_render_shown_before_the_tail_names_no_file_still_in_staging_deleted() {
+    let mut before = page_at("v1");
+    before.insert("research/index.md".into(), "100644:copy".into());
+    before.insert("old/index.html".into(), "100644:old".into());
+    let (plan, heard) = plan_with(Baseline::Shown(before));
+    let on_stage = |key: &str| key == "research/index.md";
+
+    plan.announce(&page_at("v1"), &SiteHashes::new(), |_| true, on_stage, 2);
+    let heard = heard.0.lock().unwrap();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].deleted_paths.as_deref(), Some(&["old/index.html".to_string()][..]), "the copy is still served; the removed page is not");
+}
+
+/// A stale page that stays in staging because no sweep was licensed (a tag,
+/// listing or forwarding page has no source) is dead all the same: the show
+/// names it deleted, since the sweep that would have announced it never runs.
+#[test]
+fn a_stale_page_left_in_staging_without_a_sweep_is_still_named_deleted() {
+    let stage = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(stage.path().join("tags/gone")).unwrap();
+    std::fs::write(stage.path().join("tags/gone/index.html"), "dead").unwrap();
+    let mut before = page_at("v1");
+    before.insert("tags/gone/index.html".into(), "100644:tag".into());
+    let (plan, heard) = plan_with(Baseline::Shown(before));
+    let stale: std::collections::HashSet<String> = ["tags/gone/index.html".to_string()].into();
+
+    plan.announce(&page_at("v1"), &SiteHashes::new(), |_| true, still_served(stage.path(), &stale), 2);
+    let heard = heard.0.lock().unwrap();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].deleted_paths.as_deref(), Some(&["tags/gone/index.html".to_string()][..]));
 }

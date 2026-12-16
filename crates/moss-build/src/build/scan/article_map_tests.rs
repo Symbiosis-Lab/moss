@@ -1009,8 +1009,7 @@ fn article_map_persists_kinds_and_fields_with_members() {
     // re-deriving anything.
     use crate::build::terms::{derive_terms, TermKind};
 
-    let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
-        cards: false,
+    let kinds = vec![TermKind {
         key: "people".to_string(),
         fields: vec![
             "author".to_string(),
@@ -1018,7 +1017,7 @@ fn article_map_persists_kinds_and_fields_with_members() {
             "jury".to_string(),
         ],
         title: "People".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        ..Default::default()
     }];
 
     let mut documents = vec![
@@ -1047,12 +1046,11 @@ fn article_map_omits_a_term_no_field_claims_a_member_for() {
     // its fallback-to-`fields[0]` branch agree.
     use crate::build::terms::{derive_terms, TermKind};
 
-    let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
-        cards: false,
+    let kinds = vec![TermKind {
         key: "people".to_string(),
         fields: vec!["author".to_string(), "editor".to_string()],
         title: "People".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        ..Default::default()
     }];
 
     let mut documents = vec![make_doc("Sam Okafor", "people/sam-okafor/index.html", false)];

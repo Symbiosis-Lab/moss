@@ -509,7 +509,7 @@
  * of `.cm-line`, which is where the reading inset lives. Without an inset of its
  * own the note starts at the pane's left edge and runs its full width, i.e.
  * outside the column of the text it is explaining. `margin-inline` puts it back
- * in the column, mirroring `.cm-lp-image-row`; the vertical gap is
+ * in the column, like `.cm-line`; the vertical gap is
  * `padding-block`, never margin (CM6's height map — see the header of
  * cm-block-embeds.css).
  */

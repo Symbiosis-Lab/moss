@@ -385,3 +385,61 @@ test('the band gives the room back when the cluster goes away', async ({ page })
   expect(Math.abs(after.pillCentreOffset)).toBeLessThanOrEqual(1);
 });
 
+
+// The band lives inside the text column, not over the margin where hung marks
+// and block rails are drawn. At 390px the column's inset is more than the row
+// can spare (cluster + pill need ~329px), so the row keeps the 16px spine there
+// and the pill stays whole.
+for (const width of [1200, 700]) {
+  test(`the band starts at the text column's edge and clears the margin at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await mountEditorChrome(page);
+    await page.evaluate(() => window.__chrome.mountCluster());
+    await settle(page);
+
+    const m = await page.evaluate(() => {
+      const line = document.querySelector('.cm-line') as HTMLElement;
+      const lr = line.getBoundingClientRect();
+      const textLeft = lr.left + parseFloat(getComputedStyle(line).paddingLeft);
+      const textRight = lr.right - parseFloat(getComputedStyle(line).paddingRight);
+      const cl = document.querySelector('.doc-state-cluster')!.getBoundingClientRect();
+      const pill = document.querySelector('.insert-bar-pill')!.getBoundingClientRect();
+      const pane = document.getElementById('moss-editor-cm')!.getBoundingClientRect();
+      return { textLeft, textRight, cl: cl.left, pillRight: pill.right, pane: pane.left };
+    });
+    // The text column really is inset from the pane; otherwise this proves nothing.
+    expect(m.textLeft - m.pane).toBeGreaterThan(30);
+    // Left edge on the column's edge, so the margin column [pane, textLeft) is free.
+    // 4px: the line's `100%` is the scroller less a classic scrollbar, the band's is the pane.
+    expect(Math.abs(m.cl - m.textLeft)).toBeLessThanOrEqual(4);
+    expect(m.pillRight).toBeLessThanOrEqual(m.textRight + 0.5);
+  });
+}
+
+test('a pane too narrow for the inset keeps the spine and a whole pill', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await mountEditorChrome(page);
+  await page.evaluate(() => window.__chrome.mountCluster());
+  await settle(page);
+  const m = await page.evaluate(() => {
+    const cl = document.querySelector('.doc-state-cluster')!.getBoundingClientRect();
+    const pill = document.querySelector('.insert-bar-pill') as HTMLElement;
+    const page_ = document.querySelector('.insert-bar-page') as HTMLElement;
+    const pane = document.getElementById('moss-editor-cm')!.getBoundingClientRect();
+    const band = document.querySelector('.editor-band') as HTMLElement;
+    return {
+      clLeft: cl.left - pane.left,
+      pillW: pill.getBoundingClientRect().width,
+      pageW: page_.scrollWidth,
+      rowMin: parseFloat(getComputedStyle(band).getPropertyValue('--band-row-min')),
+      clW: cl.width,
+    };
+  });
+  expect(m.clLeft).toBeGreaterThanOrEqual(16 - 0.5);
+  // Nothing scissored: the pill is as wide as its buttons plus the page inset.
+  expect(m.pillW).toBeGreaterThanOrEqual(m.pageW + 10 - 0.5);
+  // --band-row-min is what the row actually needs.
+  expect(m.rowMin).toBeCloseTo(m.clW + 16 + m.pageW + 10, 0);
+});

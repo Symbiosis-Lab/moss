@@ -17,16 +17,14 @@ On moss's opening window:
 
 1. Press **New site…** and choose **From an existing site**.
 2. Type the address in **Website address** and press **Continue**.
-3. Press **Bring it in**, then name the new folder.
-
-Or start from an empty folder: on a Mac, right-click it in Finder and choose **Preview Website** (or, in moss, press **Open folder** and choose it). Under **Start writing**, press **URL**, type the address and press **Import**.
+3. Press **Bring it in**.
+4. A window opens with the name **Untitled site**: type the folder's name, choose where it goes and confirm. moss makes the folder, opens it and brings the pages in.
 
 Each page comes with its title, date, cover and pictures, and the preview fills in as pages arrive.
 
 ## With more than the public pages
 
-- **Ghost**: after **Bring it in**, moss opens your Ghost site's sign-in page. Sign in, and moss also brings your drafts and the full text of posts for members. **Public site only** skips it.
-- **A Ghost export or a Douban backup**, as a .zip file kept outside the folder you're bringing the site into: drop it on moss's opening window, then press **Continue** and **Bring it in**.
-- **WordPress**: the app brings the public pages. To add the drafts from a WordPress export, use [[Command line|a command]].
+- **Ghost**: after you name the folder, moss opens your Ghost site's sign-in page. Sign in, and moss also brings your drafts and the full text of posts for members. **Public site only** skips it.
+- **A WordPress export, a Ghost export or a Douban backup**: at step 2, press **Choose file…** and choose it instead of typing an address. A WordPress export also brings its drafts.
 
 Details: [[Command line]], [[Data files]]

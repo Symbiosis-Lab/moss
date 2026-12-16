@@ -134,14 +134,16 @@ struct DomainConnectSettings {
     name_servers: Vec<String>,
 }
 
-/// Find out who hosts `domain`'s DNS.
+/// Find out who hosts the DNS of the zone `host` is in.
 ///
 /// Never fails. The weakest answer — the nameservers, unbranded — is still an
 /// answer, and an empty nameserver list simply means the instruction block
 /// says "wherever this domain's nameservers point", which is the wording moss
 /// used before any of this existed.
-pub async fn discover(domain: &str) -> DnsProvider {
+pub async fn discover(host: &str) -> DnsProvider {
     let client = crate::system::proxy_reqwest::client();
+    let zone = resolver::zone_of(&client, host).await;
+    let domain = zone.as_deref().unwrap_or(host);
 
     let nameservers = resolver::resolve_with(&client, domain, RecordType::Ns)
         .await

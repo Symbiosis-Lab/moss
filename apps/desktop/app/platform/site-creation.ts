@@ -38,13 +38,16 @@ export interface ImportRequest {
   /** Asked before the folder is prepared. Without it the public site is
    *  imported and the waiting readers stay. */
   waiting?: (readers: number) => Promise<WaitingChoice>;
+  /** Called once the folder is prepared and the import's task is about to run,
+   *  so a door can let go while the import goes on. */
+  started?: () => void;
 }
 
 /** A refusal before the import's task exists, which the door shows itself. */
 const refused = (message: string) => ({ status: 'error' as const, error: { message, reported: false } });
 
 /** All import doors preserve the native result and refuse invalid sources before mutation. */
-export async function startImport({ source, typed, target, recognised, waiting }: ImportRequest) {
+export async function startImport({ source, typed, target, recognised, waiting, started }: ImportRequest) {
   if (!recognised) {
     const found = await commands.recogniseImportSource(source, typed);
     if (found.status === 'error') return refused(refusalMessage(found.error));
@@ -66,13 +69,16 @@ export async function startImport({ source, typed, target, recognised, waiting }
       signIn = choice === 'discard';
     }
   }
+  // A new site folder takes the whole site; an open folder takes the one page.
+  const wholeSite = target.kind === 'newFolder';
   if (target.kind === 'newFolder') {
     const prepared = await commands.prepareImportTarget(source, target);
     if (prepared.status === 'error') return refused(prepared.error);
     target = { kind: 'folder', path: prepared.data };
   }
-  if (!signIn || !recognised.admin) return commands.startNativeImportTask(source, target, false, typed);
-  return commands.startGhostImport(source, target.path, recognised.admin, typed);
+  started?.();
+  if (!signIn || !recognised.admin) return commands.startNativeImportTask(source, target, wholeSite, typed);
+  return commands.startGhostImport(source, target.path, recognised.admin, typed, wholeSite);
 }
 
 export const cancelGhostImport = (publicOnly = false) => commands.cancelGhostImport(publicOnly);

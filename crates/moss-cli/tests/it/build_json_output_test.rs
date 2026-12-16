@@ -71,3 +71,23 @@ fn config_build_failure_names_the_line_and_quotes_in_stderr_and_json() {
     let out = build(&site, &["--json"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
 }
+
+#[test]
+fn a_misspelled_site_key_and_a_wrong_typed_value_are_two_problems_in_stderr_and_json() {
+    let tmp = tempfile::tempdir().unwrap();
+    let site = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::write(site.join("index.md"), "# Welcome\n").unwrap();
+    std::fs::create_dir(site.join(".moss")).unwrap();
+    std::fs::write(site.join(".moss/config.toml"), "[site]\npublish_sourse = true\nai_answers = \"yes\"\n").unwrap();
+    let out = build(&site, &["--json"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let typo = "[site] publish_sourse in .moss/config.toml is not a setting; did you mean publish_source?";
+    let wrong_type = "[site] ai_answers in .moss/config.toml is the text \"yes\"; it takes true or false";
+    assert!(stderr.contains(typo) && stderr.contains(wrong_type), "{stderr}");
+    assert!(stderr.contains("2 problems"), "{stderr}");
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
+    let problems: Vec<&str> = json["problems"].as_array().expect("a problems list").iter().filter_map(|p| p.as_str()).collect();
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains(typo)) && problems.iter().any(|p| p.contains(wrong_type)), "{problems:?}");
+}

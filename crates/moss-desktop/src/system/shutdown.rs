@@ -510,10 +510,10 @@ fn teardown_workspace_resources(app: &AppHandle) {
 
     // 1. Fire every registered session's cancel token. Single source of
     //    truth — bridges propagate to the legacy *ConversionState consumers.
-    //    drain() (not remove(active_folder)): the registry, not AppState, is
+    //    close() (not by path): the registry, not AppState, is
     //    what actually holds live sessions.
     crate::preview::takeover::retire(app, None);
-    let sessions = crate::system::folder_session::registry().drain();
+    let sessions = crate::system::folder_session::registry().close();
     for s in &sessions {
         s.cancel.cancel();
     }
@@ -660,6 +660,9 @@ fn teardown_for_restart(app: &AppHandle) {
     app.request_restart();
 }
 
+/// Longest a quit waits for a stopped import to write its fetched pages.
+const STOP_IMPORTS_BEFORE_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Upper bound on how long `settle_all_pending_before_exit` blocks the exit
 /// tail. A real materialize is normally fast; this exists so a vault stuck
 /// behind a cloud-provider stall can never turn "the user quit" into "the
@@ -750,6 +753,9 @@ fn settle_all_pending_before_exit() {
 /// degrades to a logged warn instead. (The `ServerState` lookup just below
 /// already used `try_state`; this brings the other two in line.)
 fn teardown_and_exit(app: &AppHandle, quit_via: QuitVia) {
+    // An import mid-crawl writes the pages it fetched before the process ends.
+    tauri::async_runtime::block_on(crate::scrape::running::stop_all(STOP_IMPORTS_BEFORE_EXIT_TIMEOUT));
+
     // 0. Complete any pending seal before anything else. Unlike
     //    WorkspaceClose (`teardown_workspace_resources`), this path actually
     //    exits the process afterward — the debounced materialize phase

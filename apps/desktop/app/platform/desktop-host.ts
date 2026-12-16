@@ -119,6 +119,7 @@ const desktop: DesktopHost = {
   trustRequest: askTrustFromPreview,
   previewRequirement: (folder, urlPath) => commands.setPreviewRequirement(folder, urlPath),
   downloadTool: (tool) => commands.downloadTool(tool),
+  cancelTask: (taskId) => commands.cancelTask(taskId),
   // The drag plugin has no GTK backend, so Linux ('other') gets no drag-out. `icon: ''` lets the OS draw its own file glyph.
   dragOut: uiPlatform() === 'other' ? undefined : (paths) => startDrag({ item: paths, icon: '' }),
   starterPicker: {

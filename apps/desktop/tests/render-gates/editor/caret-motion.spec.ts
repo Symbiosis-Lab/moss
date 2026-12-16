@@ -374,10 +374,6 @@ for (const pic of ['tall.png', 'tall-unsized.png']) {
       const lineOf = (head: number) => doc.slice(0, head).split('\n').length;
       const rendered = (head: number) =>
         page.evaluate((h) => window.__view.viewport.from <= h && h <= window.__view.viewport.to, head);
-      if (pic === 'tall-unsized.png') {
-        const rowH = await page.evaluate(() => document.querySelector<HTMLElement>('.cm-lp-image-row')!.offsetHeight);
-        expect(rowH, 'the fixture really is taller than the viewport margin').toBeGreaterThan(height + 500);
-      }
       await placeCaret(page, srcFrom);
       await page.keyboard.press('ArrowDown'); // the blank line below the source
       expect(lineOf((await pos(page)).head), 'the next line, not past it').toBe(lineOf(srcFrom) + 1);

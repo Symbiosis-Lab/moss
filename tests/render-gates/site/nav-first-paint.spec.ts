@@ -163,6 +163,8 @@ for (const javaScriptEnabled of [false, true]) {
 // beside them. Fractional widths make a near-fit row wrap at some widths and not others, so every width is tried.
 for (const path of [LONG_TRAIL, SHORT_TRAIL]) {
   test(`on ${path} the toggles share the trail's row, level with any link beside them, at every width`, async ({ page }) => {
+    // 671 resizes outlast the default 30 s while other gates share the machine.
+    test.slow();
     await page.setViewportSize({ width: 1000, height: 900 });
     await page.goto(path, { waitUntil: "load" });
     await settle(page);

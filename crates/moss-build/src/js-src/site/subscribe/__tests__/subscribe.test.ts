@@ -176,6 +176,21 @@ describe('hydrateSubscribeForm', () => {
     expect(checkEmail.textContent).toBe(COPY.en.checkEmail);
   });
 
+  test('a form written without field markup never sends an address that is not one', async () => {
+    const form = mount('en');
+    hydrateSubscribeForm(form);
+    const input = form.querySelector('input')!;
+    input.scrollIntoView = vi.fn(); // jsdom has none
+    input.value = 'invalid';
+
+    form.requestSubmit();
+    await Promise.resolve();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(form.dataset.state).toBe('idle');
+    expect(document.activeElement).toBe(input);
+  });
+
   test('sends the page it is on, so the mailed link brings the reader back here', async () => {
     window.history.replaceState(null, '', '/notes/first/?ref=x#comments');
     const form = mount('en');
@@ -219,6 +234,19 @@ describe('hydrateSubscribeForm', () => {
     const err = form.querySelector<HTMLElement>('[data-copy="error"]')!;
     expect(err.hidden).toBe(false);
     expect(err.textContent).toBe(COPY.en.error);
+  });
+
+  test('a service that takes no sign-ups for now says to try again later, in the page\'s language', async () => {
+    for (const lang of ['en', 'de', 'zh-hans', 'zh-hant'] as const) {
+      const form = mount(lang);
+      hydrateSubscribeForm(form);
+      form.querySelector('input')!.value = 'later@example.com';
+      fetchSpy.mockResolvedValue(new Response(JSON.stringify({ error: 'Too many sign-ups' }), { status: 429 }));
+      form.requestSubmit();
+      await vi.waitFor(() => expect(form.dataset.state, lang).toBe('error'));
+      expect(form.querySelector<HTMLElement>('[data-copy="error"]')!.textContent, lang).toBe(COPY[lang].tryLater);
+      form.remove();
+    }
   });
 
   test('empty input: goes to the field, fetch not called, state stays idle', () => {

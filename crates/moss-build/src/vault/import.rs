@@ -21,6 +21,7 @@ pub(crate) mod earlier_stub;
 pub(crate) mod ghost;
 pub(crate) mod items;
 pub mod source;
+pub use tokio_util::sync::CancellationToken;
 pub use source::{import_source, import_source_in, recognise_source, ImportOptions, ImportResult, ImportSession, RecognisedSource, SourceKind, SubscriberHandoff};
 pub mod infer;
 pub mod media;

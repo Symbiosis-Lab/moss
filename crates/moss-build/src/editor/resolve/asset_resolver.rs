@@ -479,7 +479,7 @@ mod tests {
         std::fs::write(root.join("a/photo.jpg"), b"lower").unwrap();
         std::fs::write(root.join("a/Photo.jpg"), b"upper").unwrap();
         if std::fs::read(root.join("a/photo.jpg")).unwrap() != b"lower" {
-            eprintln!("skipped: this disk is case-insensitive, so it cannot hold case twins");
+            crate::skipped::skipped("this disk is case-insensitive, so it cannot hold case twins");
             return;
         }
         assert_eq!(moss_core::resolve::editor::files::spelled_out_file("a/photo.jpg", "p.md", &site_listing(&root).0), None);

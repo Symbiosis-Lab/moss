@@ -102,6 +102,10 @@ pub struct SealEvidence {
     /// The folder the seal read: a kept seal answers for it, not for wherever it is read.
     pub root: Option<std::path::PathBuf>,
     pub restricts_pages: bool,
+    /// The folders [`unlinked_note`](crate::build::scan::sort_inference::unlinked_note)
+    /// names; `None` in a seal from a moss that kept no list, which is not
+    /// handed over, so the next build looks.
+    pub unlinked_folders: Option<Vec<crate::build::scan::sort_inference::UnlinkedFolder>>,
 }
 
 impl SealEvidence {

@@ -1164,12 +1164,6 @@ fn slot_inject_record_residual_round_trips_through_the_cache() {
     assert_eq!(read_back.residual, vec!["footer-end".to_string()]);
 }
 
-#[test]
-fn a_site_without_archival_hashes_the_slots_it_hashed_before_the_edition_field() {
-    let expected = crate::build::assets::paths::compute_binary_hash(br#"{"entries":{},"feature_styles":[],"listings":{}}"#);
-    assert_eq!(resolved_slots_hash(&ResolvedSlots::empty()), expected);
-}
-
 /// A batch cancelled mid-run stores and links the pages it reached and leaves
 /// the rest owed, with no blob and no staged link to vouch for them.
 #[test]

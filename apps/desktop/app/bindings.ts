@@ -593,21 +593,6 @@ async onionpressStackStatus() : Promise<Result<StackStatus, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * Remove moss's staged OnionPress app, stopping it first.
- * 
- * Deleting a running stack's binary would strand the menubar app, the
- * containers and the Colima VM with no way left to stop them, so the quit
- * path runs first and a stack that refuses to stop aborts the uninstall.
- */
-async onionpressUninstall() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("onionpress_uninstall") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async onionpressNameSuggest() : Promise<Result<NameSuggestion, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("onionpress_name_suggest") };
@@ -1020,27 +1005,6 @@ async abandonCredentialPrompts() : Promise<Result<null, string>> {
 }
 },
 /**
- * Get the icon SVG content for a bundled plugin
- * 
- * Returns the raw SVG content from the embedded binary.
- * This works for plugins that aren't installed yet.
- * 
- * # Arguments
- * * `plugin_id` - ID of the bundled plugin
- * 
- * # Returns
- * * `Ok(String)` - SVG content
- * * `Err(String)` - Error message if plugin or icon not found
- */
-async getBundledPluginIcon(pluginId: string) : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_bundled_plugin_icon", { pluginId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Get plugin state
  * 
  * Returns the current state of a plugin including configuration.
@@ -1079,25 +1043,9 @@ async getInstalledPluginConfigs() : Promise<Result<PluginConfigInfo[], string>> 
     else return { status: "error", error: e  as any };
 }
 },
-async readPluginFile(pluginName: string, relativePath: string) : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("read_plugin_file", { pluginName, relativePath }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async writePluginFile(pluginName: string, relativePath: string, content: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("write_plugin_file", { pluginName, relativePath, content }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async pluginFileExists(pluginName: string, relativePath: string) : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("plugin_file_exists", { pluginName, relativePath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1297,17 +1245,6 @@ async openActionPanel(url: string | null, title: string | null, reveal: PanelRev
 }
 },
 /**
- * moss's own UI may fill for any plugin; a plugin's page in the panel only for itself.
- */
-async fillBrowserPanel(pluginName: string, fill: EditorFill) : Promise<Result<JsonValue, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("fill_browser_panel", { pluginName, fill }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Open a URL in the system's default browser
  */
 async openSystemBrowser(url: string) : Promise<Result<null, string>> {
@@ -1411,8 +1348,7 @@ async browserPanelChrome() : Promise<Result<PanelChrome, string>> {
  * Run the TCP reachability probe and emit `LoginBrowserFailed` with the
  * resulting classification.
  * 
- * Called by the shell when blank-DOM detection fires (init-script emitted
- * `login-browser-dom-empty` event) or when the navigation timeout fires.
+ * Called by the shell when no login document has arrived within its time limit.
  * Runs the probe on the current tokio executor — never on the UI thread.
  */
 async probeLoginReachability() : Promise<Result<null, string>> {
@@ -1593,40 +1529,6 @@ async isBuiltinChannelInstalled(channelId: string) : Promise<Result<boolean, str
 }
 },
 /**
- * Search for available domains
- * 
- * Queries domain availability and pricing via the backend.
- * This is a public endpoint that does NOT require authentication or identity.
- * 
- * The `phase` parameter controls which TLDs to search:
- * - "popular" (default): Search 14 popular TLDs (com, net, org, io, etc.)
- * - "extended": Search 14 extended TLDs (online, site, store, etc.)
- * - "all": Search all 28 TLDs
- */
-async searchDomains(query: string, phase: SearchPhase | null) : Promise<Result<DomainSearchResponse, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("search_domains", { query, phase }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Search for domain suggestions using NAME_SUGGEST API
- * 
- * Returns both exact-match availability (lookup) and AI-generated
- * alternatives (suggestions) in a single API call.
- * This is a public endpoint that does NOT require authentication or identity.
- */
-async suggestDomains(query: string) : Promise<Result<DomainSuggestResponse, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("suggest_domains", { query }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Fast domain suggestions - popular TLDs only (~1s response)
  * 
  * Returns suggestions for popular TLDs (com, net, org, io, dev, app, ai).
@@ -1657,38 +1559,6 @@ async suggestDomainsExtended(query: string) : Promise<Result<DomainSuggestRespon
 }
 },
 /**
- * Get user's owned domains
- * 
- * Returns all domains owned by the user, tied to their email address.
- * Fetches from the backend, which maintains the authoritative list.
- */
-async getUserDomains() : Promise<Result<OwnedDomain[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_user_domains") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Check domain availability using authoritative LOOKUP
- * 
- * This performs a real-time availability check using OpenSRS LOOKUP API,
- * which is more reliable than the cached NAME_SUGGEST results.
- * Use this BEFORE showing the payment form to ensure the domain is
- * actually available for registration.
- * 
- * Returns `DomainAvailabilityResult` with `available` boolean and optional error.
- */
-async checkDomainAvailability(domain: string) : Promise<Result<DomainAvailabilityResult, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("check_domain_availability", { domain }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Initiate domain purchase
  * 
  * Creates a payment intent via the backend and returns details for frontend payment processing.
@@ -1709,33 +1579,6 @@ async initiateDomainPurchase(request: DomainPurchaseRequest) : Promise<Result<Pa
 async completeDomainPurchase(paymentId: string, domain: string, registrant: RegistrantContact) : Promise<Result<DomainPurchaseResult, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("complete_domain_purchase", { paymentId, domain, registrant }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Verify cryptocurrency payment status
- * 
- * Checks blockchain for payment confirmation.
- */
-async verifyCryptoPayment(paymentId: string, txHash: string) : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("verify_crypto_payment", { paymentId, txHash }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Configure DNS for a domain
- * 
- * Sets up DNS records to point domain to the deployment target.
- * DNS configuration will be handled by the backend in production.
- */
-async configureDomainDns(domain: string, records: DnsRecord[]) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("configure_domain_dns", { domain, records }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1832,7 +1675,7 @@ async getMossSetaUrl() : Promise<string> {
 /**
  * Send a sign-in link for the open folder; the frontend polls `session_id`.
  */
-async requestEmailVerification(email: string, sessionId: string) : Promise<Result<null, string>> {
+async requestEmailVerification(email: string, sessionId: string) : Promise<Result<SignInSent, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("request_email_verification", { email, sessionId }) };
 } catch (e) {
@@ -1876,40 +1719,6 @@ async requestReverify(email: string) : Promise<Result<string, string>> {
 async getDomainStatus() : Promise<Result<DomainDeploymentConfig, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_domain_status") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Get live DNS zone records for a domain
- * 
- * Fetches current DNS records from the registrar via the backend.
- * Requires domain ownership (authenticated via identity).
- */
-async getDnsZone(domain: string) : Promise<Result<DnsZoneResponse, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_dns_zone", { domain }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Tauri command: unified domain lifecycle orchestrator.
- * 
- * This is the single entry point for all domain readiness operations from the
- * frontend. Replaces both `ensure_domain_ready_cmd` and `configure_domain_for_deployment`.
- * 
- * Idempotent, self-healing. Configures DNS + platform, then spawns background polling.
- * Returns immediately after configuration; polling emits `show-toast` event when
- * the site responds with HTTP 200.
- * 
- * See [`crate::domain::orchestrator`] module docs for guiding principles.
- */
-async ensureDomainFullyReadyCmd() : Promise<Result<DomainReadyResult, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("ensure_domain_fully_ready_cmd") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2701,8 +2510,8 @@ async getArticleEmailDefaults(folderPath: string, sourcePath: string) : Promise<
 },
 /**
  * Imports `source` into a folder of the open site, its progress drawn as a
- * row in the preview's progress panel. The onboarding URL card always passes
- * `recursive: false`.
+ * row in the preview's progress panel. `recursive` is the whole site, which
+ * only a new site folder asks for; an open folder takes the one page.
  */
 async startNativeImportTask(source: string, target: ImportTarget, recursive: boolean, typed: boolean) : Promise<Result<ScrapeResult, ImportError>> {
     try {
@@ -2737,9 +2546,9 @@ async prepareImportTarget(source: string, target: ImportTarget) : Promise<Result
     else return { status: "error", error: e  as any };
 }
 },
-async startGhostImport(source: string, folder: string, shownAdmin: string, typed: boolean) : Promise<Result<ScrapeResult, ImportError>> {
+async startGhostImport(source: string, folder: string, shownAdmin: string, typed: boolean, recursive: boolean) : Promise<Result<ScrapeResult, ImportError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("start_ghost_import", { source, folder, shownAdmin, typed }) };
+    return { status: "ok", data: await TAURI_INVOKE("start_ghost_import", { source, folder, shownAdmin, typed, recursive }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2907,21 +2716,6 @@ async sendLogs() : Promise<Result<string, string>> {
 }
 },
 /**
- * Get the composed content schema (builtin + plugin-contributed fields).
- * 
- * Returns the schema that drives the frontmatter form and validation.
- * Plugin-contributed fields are merged with the builtin schema at runtime,
- * following the VS Code `contributes.configuration` pattern.
- */
-async getSchema() : Promise<Result<ContentSchema, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_schema") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Open the editor action panel, warm when a pre-warmed panel exists.
  * 
  * Common path: the pre-warmed hidden editor panel exists → present it
@@ -2968,17 +2762,6 @@ async closeEditorPanel() : Promise<Result<null, string>> {
 async openEmailComposer(articleId: string, deployedUrl: string | null) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_email_composer", { articleId, deployedUrl }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Get the current project root path from AppState.
- */
-async getProjectPath() : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_project_path") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3567,8 +3350,8 @@ async undoSpamComment(projectPath: string, outcome: SpamOutcome) : Promise<Resul
  * render its publish button blank until the next rebuild happens to occur.
  * 
  * Before the first seal of the session — and for a stash describing a folder
- * other than the open one, which `AppState::change_set_for_active_folder`
- * decides rather than a parameter — the answer is `ChangeSet::default()`:
+ * other than the open one, which a session's own state cannot hold — the
+ * answer is `ChangeSet::default()`:
  * unclassified, all zero, the empty shape the surfaces already handle.
  * 
  * Lives here, not in `build::manifest::change_set`, for two reasons. That
@@ -3628,6 +3411,19 @@ async acceptRemovedAddresses(folder: string, paths: string[]) : Promise<Result<s
 async addRedirect(folder: string, from: string, to: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("add_redirect", { folder, from, to }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Write `series:` on `home`, the home page of a folder the last build named
+ * as unlinked: `true` shows the links between its pages, `false` goes without
+ * them. Any other file is refused, since the caller names the path.
+ */
+async answerUnlinkedFolder(folder: string, home: string, links: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("answer_unlinked_folder", { folder, home, links }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3951,7 +3747,7 @@ nameservers: string[] }
 export type AdoptRefusal = "unknown-channel" | { "off-host": { expected: string } } | "not-a-post" | "busy" | "unreadable" | { "already-posted": { url: string } }
 export type Adopted = { 
 /**
- * The address could not be written into the page.
+ * A local write to the copy record or page failed.
  */
 write_back?: string | null }
 /**
@@ -4116,23 +3912,6 @@ export type AppOp =
  * Download a command-line tool moss needs, after the user asked for it; `args` is `{"tool": "ffmpeg"|"git"}`.
  */
 "DownloadTool"
-/**
- * One condition under which a field takes effect.
- * Serialized as `{"position": "folder"}`, `{"set": "start"}` or `{"in": "Housing"}`.
- */
-export type AppliesWhen = 
-/**
- * The page sits in this position.
- */
-{ position: PagePosition } | 
-/**
- * The page's frontmatter sets this other field to a non-empty value.
- */
-{ set: string } | 
-/**
- * The page is in this folder, one of [`crate::fields::folders_of`] its path.
- */
-{ in: string }
 /**
  * Default subject and preview text for an article email.
  */
@@ -4574,7 +4353,13 @@ pages: ChangedPage[];
  * filled in degraded mode too: it needs only a record to compare files
  * against, not a page-level baseline. See [`removed_addresses`].
  */
-removed: RemovedAddress[] }
+removed: RemovedAddress[]; 
+/**
+ * A newer seal has been built but not yet classified, so every other field
+ * describes the previous generation. The UI treats it like an unclassified
+ * set; the next classified set replaces it.
+ */
+pending: boolean }
 export type ChangedPage = { source_path: string; verb: PageVerb }
 export type ChannelChoice = { channel: string; on: boolean; origin: ChoiceOrigin; reason?: string | null; 
 /**
@@ -4710,7 +4495,12 @@ export type ChromePart =
 /**
  * Found, but the folder already had its own: left as it was.
  */
-"LeftUnchanged"
+"LeftUnchanged" | 
+/**
+ * The folder's own was left as it was, and this site's says something
+ * else: the two are for the author to merge.
+ */
+"Differs"
 /**
  * What a recursive import wrote for the site's chrome and look. All defaults
  * for a run that did not look (a single-page import).
@@ -4723,7 +4513,11 @@ ran: boolean;
 /**
  * Pages given `nav: true`.
  */
-nav_items: number; nav: ChromePart; logo: ChromePart; footer: ChromePart; favicon: ChromePart; 
+nav_items: number; nav: ChromePart; logo: ChromePart; footer: ChromePart; 
+/**
+ * Pages that keep their own footer because the folder's says something else.
+ */
+footer_pages_kept: number; favicon: ChromePart; 
 /**
  * The design tokens in `.moss/theme/style.css`.
  */
@@ -4740,7 +4534,6 @@ fonts: string[];
  * What the source's look states that no moss token expresses, one line each.
  */
 residuals: string[] }
-export type CodeRule = "paragraphs"
 export type CommentSyncError = { kind: CommentSyncErrorKind; detail: string }
 /**
  * Why a comment sync failed, classified where the typed transport error is
@@ -4794,26 +4587,6 @@ export type ConnectionState = "connecting" | "connected" |
  * A state this moss does not know yet; it asks for a key.
  */
 "other"
-/**
- * The top-level content schema.
- */
-export type ContentSchema = { 
-/**
- * Generator that produced this schema (e.g. "moss").
- */
-generator: string; 
-/**
- * Schema format version.
- */
-version: string; 
-/**
- * Frontmatter field definitions.
- */
-frontmatter: FrontmatterSchema; 
-/**
- * Optional shortcode definitions.
- */
-shortcodes: ShortcodeSchema | null }
 /**
  * Input for setting a cookie on a plugin's domain
  */
@@ -5363,7 +5136,7 @@ export type DnsRecord = {
  */
 record_type: string; 
 /**
- * Record name: "@" for apex, "www", etc.
+ * Record name, relative to the connected domain: "@" for the domain itself, "www", etc.
  */
 name: string; 
 /**
@@ -5378,45 +5151,13 @@ ttl?: number | null }
  * DNS configuration provided by deploy plugins
  * 
  * Plugins are responsible for generating the appropriate DNS records
- * for their platform. moss just passes these through to DNS configuration.
+ * for their platform, for a whole domain. [`records_for`] writes them for a name inside one.
  */
 export type DnsTarget = { 
 /**
  * List of DNS records to configure
  */
 records: DnsRecord[] }
-/**
- * A DNS record returned by the zone GET endpoint.
- */
-export type DnsZoneRecord = { type: string; subdomain: string; value: string; priority: number | null }
-/**
- * Response from DNS zone GET endpoint.
- */
-export type DnsZoneResponse = { domain: string; records: DnsZoneRecord[] }
-/**
- * Result of authoritative domain availability check
- */
-export type DomainAvailabilityResult = { 
-/**
- * The domain that was checked
- */
-domain: string; 
-/**
- * Whether the domain is available for registration
- */
-available: boolean; 
-/**
- * Price in USD (if available from registrar)
- */
-price?: number | null; 
-/**
- * Currency code (e.g., "USD")
- */
-currency?: string | null; 
-/**
- * Error message if the check failed
- */
-error?: string | null }
 /**
  * The flat per-project view of deployment state that every caller reads and
  * writes — NOT the persisted shape. `get_domain_config` composes it from
@@ -5527,7 +5268,9 @@ last_deployed_generation_id?: string | null;
  * `stack_serving` at the moment of the live verdict, never at commit.
  * A deployment whose `metadata.generation` differs from this is still
  * pending verification and resumes on folder open; the pending state is
- * derived from that comparison, never stored.
+ * derived from that comparison, never stored. On moss hosting it is the
+ * host's id of the publish last found live, and settles the pages that
+ * publish's record owed a check (`deploy::public_pages`).
  */
 last_verified_generation?: string | null; 
 /**
@@ -5572,8 +5315,13 @@ export type DomainProbe = {
  */
 host: string; 
 /**
- * Per-record verdicts, in the order the deployer listed them — which is
- * also the order the records table renders, so the UI can zip the two.
+ * The zone the records are added in. `None` when it could not be found
+ * out: then nothing was checked, and `records` is empty for that reason.
+ */
+zone: string | null; 
+/**
+ * Per-record verdicts, in the order the deployer listed them. Their
+ * `expected` side, written for this host, is what the records table lists.
  */
 records: RecordVerdict[]; https: HttpsVerdict; 
 /**
@@ -5620,85 +5368,6 @@ export type DomainPurchaseResult =
  * Purchase failed
  */
 { status: "error"; error: string; error_type: DomainErrorType; refunded?: boolean; canceled?: boolean }
-/**
- * Result of the `ensure_domain_ready` idempotent orchestrator.
- * 
- * Describes the current state of domain + DNS readiness for a project.
- */
-export type DomainReadyResult = 
-/**
- * No domain is configured for this project.
- */
-{ status: "no_domain" } | 
-/**
- * Domain is set but no deployment (and thus no DNS target) exists yet.
- */
-{ status: "needs_deployment"; domain: string } | 
-/**
- * The user's identity has no verified email — required for DNS operations.
- */
-{ status: "needs_email_verification"; domain: string } | 
-/**
- * DNS records were just configured (they were missing/stale).
- */
-{ status: "dns_configured"; domain: string } | 
-/**
- * DNS records already match the expected configuration.
- */
-{ status: "ready"; domain: string } | 
-/**
- * DNS configuration was attempted but failed.
- */
-{ status: "dns_config_failed"; domain: string; error: string } | 
-/**
- * DNS is configured and platform is set up, but site has not responded to HTTP polling yet.
- * The domain should become available within a few minutes.
- */
-{ status: "dns_propagating"; domain: string }
-/**
- * Domain search response with phase metadata
- */
-export type DomainSearchResponse = { 
-/**
- * Search results
- */
-results: DomainSearchResult[]; 
-/**
- * Current search phase
- */
-phase?: SearchPhase; 
-/**
- * Whether more results are available (can search extended TLDs)
- */
-has_more?: boolean; 
-/**
- * Count of available domains in results
- */
-available_count?: number }
-/**
- * Domain search result from availability lookup
- */
-export type DomainSearchResult = { 
-/**
- * The full domain name (e.g., "example.com")
- */
-domain: string; 
-/**
- * Whether the domain is available for registration
- */
-available: boolean; 
-/**
- * Price in USD (if available)
- */
-price: number | null; 
-/**
- * Pricing period (e.g., "yr" for yearly)
- */
-currency: string | null; 
-/**
- * Whether this is a premium domain
- */
-premium: boolean }
 /**
  * DNS and TLS certificate status for an owned domain.
  */
@@ -5815,52 +5484,6 @@ export type DropVerdict =
  */
 { kind: "DocumentInOpenSite"; name: string; site: string } | { kind: "Unsupported"; name: string } | { kind: "Several"; count: number }
 /**
- * What `fillEditor` puts where; mirrors moss-api's `EditorFill`.
- */
-export type EditorFill = { editor: EditorFillTarget; title?: string | null; parts: EditorFillPart[]; rules?: EditorFillRules | null; timeout_ms?: number | null; picture_ms?: number | null; 
-/**
- * Another fill follows: a panel opened to show after its fill stays out of sight.
- */
-more: boolean; cover?: EditorFillCover | null }
-/**
- * An editor's own control that takes one picture: `open` it, give `field` the
- * picture, click `confirm`, and wait for one more `done`. Each is a CSS selector
- * or `text:<words>` (`control` in `fill_editor.js`).
- */
-export type EditorFillControl = { open: string; field: string; confirm?: string | null; done: string }
-/**
- * The article's cover, placed through the editor's own control before the body.
- */
-export type EditorFillCover = ({ open: string; field: string; confirm?: string | null; done: string }) & { picture: EditorFillPicture }
-export type EditorFillPart = { html: string } | { picture: EditorFillPicture }
-export type EditorFillPicture = { url: string; name: string; type: string; base64: string }
-/**
- * Which of moss's reshapings the editor needs.
- */
-export type EditorFillRules = { headings?: HeadingsRule | null; tables?: TablesRule | null; code?: CodeRule | null }
-/**
- * The editor's elements on the network's page, as CSS selectors.
- */
-export type EditorFillTarget = { body: string; title?: string | null; ready?: string | null; 
-/**
- * A file field that takes the pictures before the editor appears.
- */
-upload?: string | null; 
-/**
- * The network keeps pasted pictures at addresses of its own, so one left at
- * the site's address was not taken.
- */
-rehosts: boolean; 
-/**
- * What the editor's addresses begin with. Nothing is put in anywhere else.
- */
-at?: string[] | null; 
-/**
- * The editor's own control for a picture at the caret, for an editor that
- * only previews a pasted one.
- */
-picture?: EditorFillControl | null }
-/**
  * One targetable email audience: a wire `scope` (top-level folder name, or `""`
  * for the root/default) and the language code `lang` used to render its label
  * in the UI (`langName()`).
@@ -5876,10 +5499,6 @@ export type EmailSendMode = { mode: "all" } | { mode: "scope"; value: string } |
 export type EngineMode = "local" | "attached" | "unresponsive"
 export type EngineView = { mode: EngineMode; preview_port: number | null; engine_version: string | null; health_version: string | null }
 export type Exclusion = { base: Audience; addresses: string[] }
-/**
- * The render family a non-folder, non-link target belongs to, by extension.
- */
-export type ExtKind = "Image" | "Iframe" | "Pdf" | "Video" | "Audio" | "Model" | "Transclusion" | "Notebook" | "Table" | "Other"
 /**
  * Result of cookie extraction from a webview
  */
@@ -5932,114 +5551,6 @@ body_base64: string;
  * Content-Type header from response
  */
 content_type: string | null }
-/**
- * A single field definition in the frontmatter schema.
- */
-export type FieldDefinition = { 
-/**
- * The data type of the field.
- */
-type: FieldType; 
-/**
- * Which UI widget to render for this field.
- * `None` for sub-definitions (e.g. array item types) that have
- * no direct UI representation.
- */
-widget?: Widget | null; 
-/**
- * Whether this field is required.
- */
-required?: boolean; 
-/**
- * Default value for the field.
- */
-default?: JsonValue | null; 
-/**
- * Format hint (e.g. "date" for YYYY-MM-DD).
- */
-format?: string | null; 
-/**
- * Allowed values for select/enum fields.
- */
-enum_values?: string[] | null; 
-/**
- * What an editor shows for a value in `enum_values`: value → language tag
- * → label. A value without an entry is shown as it is.
- */
-enum_labels?: { [key in string]: { [key in string]: string } } | null; 
-/**
- * Item definition for array fields.
- */
-items?: JsonValue | null; 
-/**
- * Member variants for a `OneOf` union field. Each member is a full
- * `FieldDefinition` carrying its own `field_type` + `widget`. Only set
- * when `field_type == OneOf`. The specta override mirrors `items` to dodge
- * the self-referential type (the chip bar reads members structurally from
- * JSON; it needs no nominal TS type).
- */
-one_of?: JsonValue[] | null; 
-/**
- * Human-readable description of the field.
- */
-description?: string | null; 
-/**
- * Optional human-readable label for the chip bar. When `None`, the frontend
- * falls back to using the field key.
- */
-label?: string | null; 
-/**
- * The site's own label for a field it declares: language tag → label.
- */
-labels?: { [key in string]: string } | null; 
-/**
- * i18n key for the chip bar label, resolved by the TypeScript registry.
- * `None` when no key is registered (frontend falls back to field name).
- */
-label_key?: string | null; 
-/**
- * Display score for chip bar ordering and add-property search list ordering.
- * Lower values appear first / sort higher in the list.
- * Formula: score = 100 - (Frequency*6 + Importance*4); see schema_fields.rs.
- * 0 means unset (skip-schema or plugin-contributed fields, sort to end).
- * Serialized as "priority" for backwards compatibility with the frontend.
- */
-priority?: number; 
-/**
- * Source of this field definition.
- * `None` for builtin fields, `Some("review")` for plugin-contributed fields.
- * Used by the frontend to group fields by source in the editor form.
- */
-source?: string | null; 
-/**
- * UI group name for the add-property dropdown (e.g. "Common", "Children").
- * `None` for plugin-contributed fields (shown in "Other" group).
- */
-group?: string | null; 
-/**
- * For `Widget::FilePicker` fields, the extension kinds the picker should
- * restrict search results to (e.g. `cover` -> image/video, `logo` ->
- * image only). `None` means unrestricted. Mirrors
- * `schema_fields::BuiltinField::file_kinds` — see that field's doc comment.
- */
-file_kinds?: ExtKind[] | null; 
-/**
- * Where this field can change a page: it applies when any condition holds.
- * `None` means everywhere, an empty list nowhere. An editor reads it to
- * leave out of its add list a field that would do nothing on the open page.
- */
-applies_when?: AppliesWhen[] | null }
-/**
- * Supported field types.
- */
-export type FieldType = "string" | "boolean" | "integer" | "number" | "array" | "object" | 
-/**
- * A union of member variants (see `FieldDefinition::one_of`). The authored
- * value matches exactly one member. Used for fields like `children`
- * (bool | wikilink) and `series` (bool | wikilink-list) whose real value
- * space the older scalar types could not express.
- */
-"oneof"
 /**
  * File change event for live development mode.
  * 
@@ -6199,27 +5710,6 @@ export type FromMossAbout = "sender" |
  */
 "other"
 /**
- * Frontmatter schema: a map of field name to definition.
- */
-export type FrontmatterSchema = { 
-/**
- * Field definitions keyed by field name.
- */
-fields: { [key in string]: FieldDefinition }; 
-/**
- * Field names that exist in the build pipeline's `FrontMatter` struct
- * but are not surfaced in the editor form (the `skip_schema: true`
- * entries from `BUILTIN_FIELDS`). The editor uses this list to filter
- * unknown values it shouldn't render as chips — auto-generated fields,
- * build-only fields, and site-level config.
- * 
- * Empty for plugin-contributed schemas loaded from JSON (they have no
- * notion of internal fields). `#[serde(default)]` keeps backward
- * compatibility with externally-loaded schema JSON that predates this
- * field.
- */
-internal_fields?: string[] }
-/**
  * A picture whose host answered that it is gone.
  */
 export type GonePicture = ({ 
@@ -6276,7 +5766,6 @@ unread: boolean;
  * later send fills it again where nothing can read it. moss's word too.
  */
 unseen: boolean }
-export type HeadingsRule = "two-levels"
 /**
  * Why a copy was left for a later run.
  */
@@ -6579,13 +6068,9 @@ export type LoginFailureReason =
  */
 "unreachable" | 
 /**
- * Controls reachable; TCP connected but TLS handshake failed.
+ * Network appears fine, but no page arrived in time.
  */
-"tls_error" | 
-/**
- * Network appears fine, but the webview page loaded with an empty body.
- */
-"loaded_blank"
+"not_loaded"
 /**
  * A login the browser-panel can show; the shell draws each in its own words.
  */
@@ -6731,7 +6216,11 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
 /**
  * A build failed; the shells say so until the next build starts.
  */
-{ kind: "BuildFailed"; payload: { message: string } } | { kind: "ActionPanelLoaded" } | { kind: "ActionPanelOpened"; payload: ActionPanelOpened } | { kind: "ActionPanelClosed" } | { kind: "DividerPositionChanged"; payload: { position: number } } | 
+{ kind: "BuildFailed"; payload: { message: string } } | { kind: "ActionPanelLoaded" } | 
+/**
+ * A sign-in page's document started arriving in the browser panel.
+ */
+{ kind: "LoginDocumentArrived" } | { kind: "ActionPanelOpened"; payload: ActionPanelOpened } | { kind: "ActionPanelClosed" } | { kind: "DividerPositionChanged"; payload: { position: number } } | 
 /**
  * Preview-tiling mode flip (wry#175 cursor constraint — see
  * system/preview_tiling.rs). `tiled: true` → the preview webview is
@@ -6850,16 +6339,16 @@ folder_path: string } } |
  */
 { kind: "ReturnToEditor" } | 
 /**
- * The login browser-panel (matters.town) failed to load meaningful content:
- * either the navigation timed out or the page body was empty after load.
- * Carries the probe-based classification so the shell can show a calm,
- * reason-specific failure overlay with a single **Retry** button.
+ * No page arrived in the login browser-panel in time. Carries the
+ * probe-based classification and the host the panel was opened at, so the
+ * shell can show a calm, reason-specific failure overlay with a single
+ * **Retry** button.
  * 
  * On receipt the shell HIDES the browser-panel webview (exposing the shell
  * region) and renders the failure overlay.  Retry re-shows the webview and
  * triggers a reload.  Routed via `emit_to("main", …)` — NOT broadcast.
  */
-{ kind: "LoginBrowserFailed"; payload: { reason: LoginFailureReason } } | 
+{ kind: "LoginBrowserFailed"; payload: { reason: LoginFailureReason; host: string } } | 
 /**
  * A sign-in worked; `panel` names the panel showing it. The page stays in
  * view while the shell dries the drop over it, then closes that panel.
@@ -7137,34 +6626,6 @@ seta: SetaNewsletter | null }
 export type OnionOpenOutcome = { opened_with: string }
 export type OutboxOp = { op: "add"; id: string; ts: number; email: string; scope: string } | { op: "remove"; id: string; ts: number; email: string } | { op: "set_scope"; id: string; ts: number; email: string; scope: string } | { op: "import"; id: string; ts: number; rows: ImportRow[]; mode: ImportMode }
 /**
- * User's owned domain
- */
-export type OwnedDomain = { 
-/**
- * The full domain name
- */
-domain: string; 
-/**
- * When the domain was purchased (ISO 8601)
- */
-purchased_at: string; 
-/**
- * When the domain expires (ISO 8601)
- */
-expires_at: string; 
-/**
- * Whether DNS is configured and active
- */
-dns_configured: boolean; 
-/**
- * Whether auto-renewal is enabled
- */
-auto_renew: boolean; 
-/**
- * Domain status: active, expiring, expired, redemption
- */
-status?: string }
-/**
  * One page that did not import.
  */
 export type PageFailure = { url: string; kind: FailureKind; reason: string; 
@@ -7185,12 +6646,6 @@ no_content: boolean }
  * or the source file's name for a local import) and what each lost widget was.
  */
 export type PageGap = { page: string; kinds: string[] }
-/**
- * Where a page sits in its site: an ordinary page, a folder's index, or a
- * home (the site root's index, or the root index of a language tree such as
- * `en/`).
- */
-export type PagePosition = "page" | "folder" | "home"
 /**
  * What happened to one page since the last publish.
  * 
@@ -8409,17 +7864,16 @@ pages: PageVerdict[] }
 export type PublishVerdictOrigin = "publish" | "resume"
 /**
  * The verification state machine's announcable states. `Checking`/`Live`/
- * `Unreachable` are OnionPress's; the other three are moss-hosting's,
+ * `Unreachable` are OnionPress's; the others are moss-hosting's,
  * produced by `classify_moss_verification` — `Live` is shared rather than
  * duplicated between the two.
  * `rename_all` is `snake_case`, not the old `lowercase`, so `UnreachableHere`
  * serializes as `"unreachable_here"`; every pre-existing variant is a single
  * word, so its wire value is unchanged by the switch.
  * 
- * There is deliberately no "the public address is serving an older version"
- * state. A CDN that rewrites HTML on the way out makes the served bytes
- * differ from the published bytes on every request, so that state was
- * unfalsifiable from the client and fired on healthy sites.
+ * A CDN that rewrites HTML makes the served bytes differ from the published
+ * ones on every request, so `Outdated` is decided on the body with the CDN's
+ * own edits undone (`deploy::public_pages`), never on the raw bytes.
  */
 export type PublishVerdictState = "checking" | "live" | "unreachable" | 
 /**
@@ -8428,6 +7882,13 @@ export type PublishVerdictState = "checking" | "live" | "unreachable" |
  * this computer, not the site.
  */
 "unreachable_here" | 
+/**
+ * Control probe confirms the new generation, but moss cannot see the new
+ * version of a page this publish changed: its address answers with
+ * something else. Usually a cached copy, but a proxy that edits the HTML
+ * reads the same.
+ */
+"outdated" | 
 /**
  * The control probe itself is unreachable: this computer looks offline,
  * and nothing about the site can be concluded.
@@ -8829,6 +8290,10 @@ export type Scope =
  */
 export type ScrapeProgress = { pages_scraped: number; 
 /**
+ * Pages the site's own sitemap declared, when it gave one.
+ */
+pages_total?: number | null; 
+/**
  * Pages the import did not finish, which a re-run may bring in.
  */
 pages_failed: number; 
@@ -8865,10 +8330,15 @@ broken_pages?: number;
  */
 failures?: PageFailure[]; 
 /**
- * Pages an earlier import left as placeholders that were edited since:
- * kept, by their path in the folder.
+ * Placeholder pages an earlier import left that this one kept, by their path
+ * in the folder: those edited since, and those whose page did not load.
  */
-edited_stubs?: string[]; 
+kept_stubs?: string[]; 
+/**
+ * Pages this import wrote that the person changed before it finished,
+ * kept as they left them, by their path in the folder.
+ */
+kept_edited?: string[]; 
 /**
  * Fetched responses whose Content-Type (declared, or sniffed when
  * missing/generic) was not HTML/XHTML — a PDF, an image, a calendar
@@ -8936,10 +8406,11 @@ linked_files_downloaded: number;
  */
 oversized_files: number; 
 /**
- * Iframes and forms replaced by a link (a hosted page, or the page's
- * contact address) because a static site cannot run them.
+ * Pages with widgets kept in a static form (a hosted page's frame or
+ * link, the page's contact address) because a static site cannot run
+ * them, each listed by what was carried as what.
  */
-widgets_carried: number; 
+widget_carries: PageGap[]; 
 /**
  * Pages that lost widgets with no static form, in crawl order. A widget
  * with no static form is removed or left as markup, and listed here by
@@ -8958,6 +8429,11 @@ sized_headings: PageGap[];
  * finished because its queue simply ran out.
  */
 capped: boolean; 
+/**
+ * True when the import was stopped before every discovered URL had been
+ * fetched. The pages fetched until then are written.
+ */
+stopped?: boolean; 
 /**
  * Discovered, in-scope URLs still unvisited when the cap stopped the
  * crawl (deduplicated). Zero whenever `capped` is false.
@@ -8990,22 +8466,6 @@ rate_limited_hosts: RateLimitedHost[];
  * icon). Default when the run did not look: a single-page import.
  */
 chrome: ChromeSummary; error: string | null }
-/**
- * Search phase for progressive TLD loading
- */
-export type SearchPhase = 
-/**
- * Popular TLDs (com, net, org, io, etc.)
- */
-"popular" | 
-/**
- * Extended TLDs (online, site, store, etc.)
- */
-"extended" | 
-/**
- * All TLDs
- */
-"all"
 /**
  * Why the service's last use of the value failed.
  */
@@ -9161,7 +8621,7 @@ export type Sent = (
  */
 { outcome: "held"; why: HeldWhy; reason: string }) & { source_path: string; channel: string; 
 /**
- * The address is in moss's record but could not be written into the page.
+ * A local write to the copy record or page failed.
  */
 write_back?: string | null }
 export type SentRecord = { send_id: string; article_id: string; audience: Audience; status?: SentStatus; recipient_count: number | null; sent_at: string; left_out?: string[]; audience_size?: number | null }
@@ -9617,50 +9077,6 @@ export type Severity =
 "Blocking"
 export type ShellTheme = "light" | "dark"
 /**
- * A single shortcode definition.
- */
-export type ShortcodeDefinition = { 
-/**
- * Display name.
- */
-name: string; 
-/**
- * Whether the shortcode wraps content.
- */
-has_content?: boolean; 
-/**
- * Parameter definitions.
- */
-params?: ShortcodeParam[] }
-/**
- * A shortcode parameter.
- */
-export type ShortcodeParam = { 
-/**
- * Parameter name.
- */
-name: string; 
-/**
- * Whether the parameter is required.
- */
-required?: boolean; 
-/**
- * Default value.
- */
-default?: string | null }
-/**
- * Shortcode schema: delimiters and named definitions.
- */
-export type ShortcodeSchema = { 
-/**
- * (open_delimiter, close_delimiter) pair.
- */
-delimiters: [string, string]; 
-/**
- * Named shortcode definitions.
- */
-definitions: { [key in string]: ShortcodeDefinition } }
-/**
  * How the person signs in to the plugin's account. One per plugin, whatever
  * parts it serves.
  */
@@ -9687,6 +9103,12 @@ export type SignIn =
  * plugin's own sentence, or nothing to say beyond the channel's name.
  */
 export type SignInFailure = { kind: "said"; message: string } | { kind: "unsaid" }
+/**
+ * What the server says beside a sign-in link it sent. While new accounts are
+ * limited, an address with no account gets no link until the next day; the
+ * server says it to every address alike.
+ */
+export type SignInSent = { new_accounts_limited: boolean }
 /**
  * One step in a synthesized PanelTask script. The frontend constructs
  * these inline (`{ kind: "progress", fraction: 0.42 }`) so a Playwright
@@ -10161,7 +9583,6 @@ swipe_tracking_enabled: boolean; direction_inverted_from_device: boolean }
  */
 export type SyncFailure = { kind: "unreachable"; message: string } | { kind: "refused"; words: string }
 export type SyncResult = { applied: string[]; rejected: RejectedOp[]; partial: PartialResult[]; state: Subscriber[] }
-export type TablesRule = "rows"
 /**
  * The whole recipe. `files` are written in order and the LAST one is the
  * page the editor opens afterwards — the claim file for a term, the home
@@ -10611,23 +10032,6 @@ video_fraction: number;
  * Progress fraction across all videos (0.0..1.0)
  */
 overall_fraction: number }
-/**
- * UI widget types.
- */
-export type Widget = "text-input" | "text-area" | "date-picker" | "number-input" | "checkbox" | "select" | "tag-input" | "file-picker" | "code-editor" | 
-/**
- * Parent dispatcher for a `OneOf` field: reads `one_of` and renders the
- * active branch's UI. Never falls through to value-type inference.
- */
-"union" | 
-/**
- * Single wikilink/path picker with folder autocomplete (e.g. `children`).
- */
-"wikilink-picker" | 
-/**
- * Ordered list of wikilinks (e.g. `series` explicit order).
- */
-"wikilink-list-picker"
 /**
  * Window identifier for multi-window task isolation. Wraps a `String` so
  * callers can pass either a Tauri `WebviewWindow::label()` (already

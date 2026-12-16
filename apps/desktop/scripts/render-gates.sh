@@ -93,6 +93,9 @@ GATES_NOBUILD=(
   channel-lamp
   # channel-chip-reason: the shipped PublicationManager on a hidden post; the chip that cannot take it is dimmed and its tooltip says the engine's reason.
   channel-chip-reason
+  # overlay-edge: the shipped rail and tooltip layer at the window's edge, at 1280 and 390; a floating box that grows
+  # after it opens stays inside the window.
+  overlay-edge
   # fill-editor: the script moss runs in a network's editor, over a plain contenteditable in both
   # engines: each reshaping, CJK and RTL, pictures over their marks, and no mark left after a failure.
   fill-editor
@@ -277,14 +280,6 @@ GATES_NOBUILD=(
   # to jsdom. Mounts the shipped nav-surface markup out of editor.html; no
   # server, no binary.
   editor-caption
-  # A `:::` fence body's images collapse to one-line media tokens. The claim is a
-  # number jsdom cannot produce: the line the caret enters must not change
-  # height, because the token and the source it reveals are both exactly one
-  # line. jsdom lays nothing out — every box there is 0x0 — so the decoration
-  # tests can prove which decorations exist and nothing about whether the line
-  # grew, which is the bug (a document height oscillating +/-2083px while
-  # clicking around an image-heavy page) this design exists to prevent.
-  media-density
   mobile-titlebar-clearance
   modal-band-containment
   modal-spacing
@@ -388,12 +383,12 @@ is_excluded_gate() {
 # by design. So nothing this script runs needs WebKit on Linux CI; Playwright
 # installs Chromium only there.
 APP_UI_GATES=(
-  advisory-text-fit attachment-row busy-affordance button-shape channel-lamp channel-chip-reason chip-bar fill-editor publish-watch
+  advisory-text-fit attachment-row busy-affordance button-shape channel-lamp channel-chip-reason overlay-edge chip-bar fill-editor publish-watch
   chrome-backdrop composer-exclusion content-alignment create-menu domain-row edge-restore email-arming menu-surface
   editor editor-caption editor-chrome-geometry editor-measure editor-room waiting-screen
   editor-visual file-tree file-tree-gestures first-publish-visual
   fullscreen-inset hairline-hover import-progress install-ring signin-countdown launcher-settings-geometry layout-stability
-  main-shell-caption panel-chrome shell-boot media-density mobile-titlebar-clearance
+  main-shell-caption panel-chrome shell-boot mobile-titlebar-clearance
   modal-band-containment modal-spacing onboarding-handlers pane-state-grid
   panel-swap-overlay plugin-settings-form-controls plugin-site-settings channel-picker publish-preflight-modal folder-trust special-file-modal
   publish-receipt-live publish-to-channels

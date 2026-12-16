@@ -112,6 +112,12 @@ pub fn gated_entries(files: &HashMap<String, String>, gates: &Gates) -> Result<B
     }).collect()
 }
 
+/// Whether only moss hosting may hold this file: a members-only version, or
+/// a service file (letter, Reply-to, list). Any other host serves every file it holds to everyone.
+pub fn withheld(path: &str) -> bool {
+    gated_address(path).is_some() || is_service_path(path)
+}
+
 /// `files` without the members-only versions: what a host that cannot check
 /// membership is sent. Says so when that leaves something out.
 pub fn without_gated(files: &HashMap<String, String>) -> HashMap<String, String> {
@@ -172,6 +178,16 @@ mod tests {
     fn every_service_directory_is_a_service_path() {
         assert!(is_service_path(EMAIL_DIR) && is_service_path(LISTS_DIR));
         assert!(is_service_path(".moss-lists/a.json") && !is_service_path("blog/.moss-lists/a.json") && !is_service_path("index.html"));
+    }
+
+    #[test]
+    fn only_moss_hosting_may_hold_the_members_versions_and_the_letters() {
+        for path in ["_gated/index.html", ".moss-email/sender.json", ".moss-email/welcome.de.json"] {
+            assert!(withheld(path), "{path}");
+        }
+        for path in ["index.html", "post/_gated.html", "notes/.moss-email.txt"] {
+            assert!(!withheld(path), "{path}");
+        }
     }
 
     #[test]

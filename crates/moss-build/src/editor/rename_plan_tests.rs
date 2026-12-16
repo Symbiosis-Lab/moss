@@ -836,7 +836,7 @@ fn a_read_only_page_midway_rolls_the_whole_rename_back() {
     let before = snapshot_tree(root);
     fs::set_permissions(root.join("a3.md"), fs::Permissions::from_mode(0o444)).unwrap();
     if fs::OpenOptions::new().write(true).open(root.join("a3.md")).is_ok() {
-        eprintln!("skipped: this user can write a read-only file (running as root), so the failure cannot be staged");
+        crate::skipped::skipped("this user can write a read-only file (running as root), so the failure cannot be staged");
         return;
     }
 
@@ -1530,7 +1530,7 @@ fn an_unreadable_page_elsewhere_does_not_stop_a_published_address_from_following
     ]);
     fs::set_permissions(root.join("drafts/locked.md"), fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read(root.join("drafts/locked.md")).is_ok() {
-        eprintln!("skipped: this user can read an unreadable file (running as root), so the failure cannot be staged");
+        crate::skipped::skipped("this user can read an unreadable file (running as root), so the failure cannot be staged");
         return;
     }
 
@@ -1553,10 +1553,11 @@ fn a_link_to_a_translated_home_follows_that_translation() {
         (".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\n"),
         ("docs/index.md", "# Docs\n"),
         ("docs/index.zh-hans.md", "# Docs in Chinese\n"),
-        ("index.md", "[d](/docs/) [z](/zh-hans/docs/)\n"),
+        ("docs/index.fr.md", "# Docs in French\n"),
+        ("index.md", "[d](/docs/) [z](/zh-hans/docs/) [f](/fr/docs/)\n"),
     ]);
     do_move(&root, "docs", "guide");
-    assert_eq!(r(&root, "index.md"), "[d](/guide/) [z](/zh-hans/guide/)\n");
+    assert_eq!(r(&root, "index.md"), "[d](/guide/) [z](/zh-hans/guide/) [f](/fr/guide/)\n");
 }
 
 // A link written as a published address cannot follow a page to a name the

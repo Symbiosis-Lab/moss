@@ -1,12 +1,11 @@
 //! Domain Integration Tests
 //!
-//! Combines domain config persistence, DNS generation, seta HTTP client (mocked),
+//! Combines domain config persistence, seta HTTP client (mocked),
 //! and live seta integration tests.
 //!
 //! ## Test categories
 //!
 //! - `config_tests` - Domain configuration persistence (save/load/overwrite)
-//! - `dns_generation_tests` - DNS record generation from plugin DnsTarget
 //! - `seta_client` - Mocked HTTP tests for MossSetaClient (uses mockito)
 //! - `seta_integration` - Live tests against a real hosting-service instance (env-gated)
 //!
@@ -21,9 +20,8 @@
 //! ```
 
 use moss::domain::config::{get_domain_config, save_domain_config};
-use moss::domain::dns::generate_dns_records;
 use moss::domain::seta::client::MossSetaClient;
-use moss::domain::types::{DomainDeploymentConfig, HostingEnvironment, RegistrantContact, SearchPhase};
+use moss::domain::types::{DomainDeploymentConfig, HostingEnvironment, RegistrantContact};
 use moss::identity::Identity;
 use moss::plugins::{types::DnsRecord as PluginDnsRecord, DnsTarget};
 use tempfile::tempdir;
@@ -147,6 +145,7 @@ mod config_tests {
         let mut cfg = get_domain_config(&path).unwrap();
         cfg.site_id = Some("tidal".to_string());
         save_domain_config(&path, &cfg).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&path, "tidal").unwrap();
 
         // Simulate what push_site() now does: save deployment with VPS A records
         record_publish(
@@ -190,7 +189,6 @@ mod config_tests {
     #[test]
     fn test_full_push_site_to_orchestrator_config_roundtrip() {
         use moss::domain::config::{record_publish, set_domain_in_config, PublishOutcome};
-        use moss::domain::dns::generate_dns_records;
 
         let temp_dir = tempdir().expect("Should create temp dir");
         let path = temp_dir.path().to_string_lossy().to_string();
@@ -202,6 +200,7 @@ mod config_tests {
         let mut cfg = get_domain_config(&path).unwrap();
         cfg.site_id = Some("tidal".to_string());
         save_domain_config(&path, &cfg).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&path, "tidal").unwrap();
 
         // Step 2: push_site saves deployment with DnsTarget
         record_publish(
@@ -238,14 +237,10 @@ mod config_tests {
         assert!(config.dns_target.is_some());
         assert!(!config.dns_configured);
 
-        // Step 4: Orchestrator generates DNS records from target
-        let target = config.dns_target.unwrap();
-        let records = generate_dns_records("example.com", &target, "moss");
+        let records = config.dns_target.unwrap().records;
         assert_eq!(records.len(), 2);
-        assert_eq!(records[0].record_type, "A");
-        assert_eq!(records[0].value, "45.76.13.224");
-        assert_eq!(records[1].record_type, "A");
-        assert_eq!(records[1].name, "www");
+        assert_eq!((records[0].record_type.as_str(), records[0].value.as_str()), ("A", "45.76.13.224"));
+        assert_eq!((records[1].record_type.as_str(), records[1].name.as_str()), ("A", "www"));
     }
 
     /// The switch round-trip the state-ownership fix exists for: publish to A
@@ -287,6 +282,7 @@ mod config_tests {
         let mut cfg = get_domain_config(&path).unwrap();
         cfg.site_id = Some("site-a".to_string());
         save_domain_config(&path, &cfg).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&path, "site-a").unwrap();
         record_publish(
             &path,
             "moss:site-a",
@@ -356,183 +352,6 @@ mod config_tests {
         assert!(set.classified, "the round trip must not degrade the change set");
         assert_eq!(set.added, 1);
         assert_eq!((set.edited, set.deleted, set.restyled), (0, 0, 0));
-    }
-}
-
-// ============================================================================
-// DNS Record Generation Tests
-// ============================================================================
-
-mod dns_generation_tests {
-    use super::*;
-
-    #[test]
-    fn test_generate_cname_records() {
-        // New approach: plugins provide records directly
-        let target = DnsTarget {
-            records: vec![
-                PluginDnsRecord {
-                    record_type: "CNAME".to_string(),
-                    name: "@".to_string(),
-                    value: "site.netlify.app".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "CNAME".to_string(),
-                    name: "www".to_string(),
-                    value: "site.netlify.app".to_string(),
-                    ttl: None,
-                },
-            ],
-        };
-
-        let records = generate_dns_records("example.com", &target, "netlify");
-
-        assert_eq!(records.len(), 2);
-
-        // Both should be CNAME records
-        for record in &records {
-            assert_eq!(record.record_type, "CNAME");
-            assert_eq!(record.value, "site.netlify.app");
-            assert_eq!(record.ttl, Some(3600)); // Default TTL applied
-        }
-
-        // One for apex (@), one for www
-        let names: Vec<&str> = records.iter().map(|r| r.name.as_str()).collect();
-        assert!(names.contains(&"@"));
-        assert!(names.contains(&"www"));
-    }
-
-    #[test]
-    fn test_generate_a_records() {
-        // Plugins provide A records directly
-        let target = DnsTarget {
-            records: vec![
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "1.2.3.4".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "5.6.7.8".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "CNAME".to_string(),
-                    name: "www".to_string(),
-                    value: "example.com.".to_string(),
-                    ttl: None,
-                },
-            ],
-        };
-
-        let records = generate_dns_records("example.com", &target, "vps");
-
-        // Should have 2 A records + 1 CNAME for www
-        assert_eq!(records.len(), 3);
-
-        let a_records: Vec<_> = records.iter().filter(|r| r.record_type == "A").collect();
-        assert_eq!(a_records.len(), 2);
-
-        let cname_records: Vec<_> = records.iter().filter(|r| r.record_type == "CNAME").collect();
-        assert_eq!(cname_records.len(), 1);
-        assert_eq!(cname_records[0].name, "www");
-    }
-
-    #[test]
-    fn test_generate_github_pages_records() {
-        // GitHub Pages plugin provides all records directly
-        let target = DnsTarget {
-            records: vec![
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "185.199.108.153".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "185.199.109.153".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "185.199.110.153".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "185.199.111.153".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "CNAME".to_string(),
-                    name: "www".to_string(),
-                    value: "user.github.io".to_string(),
-                    ttl: None,
-                },
-            ],
-        };
-
-        let records = generate_dns_records("example.com", &target, "github-pages");
-
-        // Should have 4 A records + 1 CNAME for www
-        assert_eq!(records.len(), 5);
-
-        let a_records: Vec<_> = records.iter().filter(|r| r.record_type == "A").collect();
-        assert_eq!(a_records.len(), 4);
-
-        // All A records should point to apex
-        for record in &a_records {
-            assert_eq!(record.name, "@");
-        }
-
-        let cname_records: Vec<_> = records.iter().filter(|r| r.record_type == "CNAME").collect();
-        assert_eq!(cname_records.len(), 1);
-        assert_eq!(cname_records[0].name, "www");
-        assert_eq!(cname_records[0].value, "user.github.io");
-    }
-
-    #[test]
-    fn test_record_ttl_default_applied() {
-        // Records without TTL get default 3600
-        let target = DnsTarget {
-            records: vec![PluginDnsRecord {
-                record_type: "CNAME".to_string(),
-                name: "@".to_string(),
-                value: "example.com".to_string(),
-                ttl: None,
-            }],
-        };
-
-        let records = generate_dns_records("test.com", &target, "test");
-
-        for record in records {
-            assert_eq!(record.ttl, Some(3600), "TTL should be 1 hour (3600 seconds)");
-        }
-    }
-
-    #[test]
-    fn test_record_ttl_custom_preserved() {
-        // Records with custom TTL keep their value
-        let target = DnsTarget {
-            records: vec![PluginDnsRecord {
-                record_type: "A".to_string(),
-                name: "@".to_string(),
-                value: "1.2.3.4".to_string(),
-                ttl: Some(7200),
-            }],
-        };
-
-        let records = generate_dns_records("test.com", &target, "test");
-
-        assert_eq!(records[0].ttl, Some(7200), "Custom TTL should be preserved");
     }
 }
 
@@ -622,150 +441,6 @@ mod seta_client {
                 &identity,
                 "http://api.mosspub.com",
             );
-        }
-    }
-
-    mod domain_search {
-        use super::*;
-
-        #[tokio::test]
-        async fn test_search_domains_success() {
-            let (mut server, mut client, _identity) = setup_mock_client().await;
-
-            let mock = server
-                .mock("GET", "/api/domains/search")
-                .match_query(Matcher::AllOf(vec![
-                    Matcher::UrlEncoded("q".into(), "example".into()),
-                    Matcher::UrlEncoded("phase".into(), "popular".into()),
-                ]))
-                .with_status(200)
-                .with_header("content-type", "application/json")
-                .with_body(
-                    r#"{
-                    "results": [
-                        {"domain": "example.com", "available": true, "price": 12.99, "currency": "USD"},
-                        {"domain": "example.io", "available": false, "price": null, "currency": null}
-                    ],
-                    "phase": "popular",
-                    "hasMore": true,
-                    "availableCount": 1
-                }"#,
-                )
-                .create_async()
-                .await;
-
-            let result = client
-                .search_domains("example", &SearchPhase::Popular)
-                .await;
-
-            mock.assert_async().await;
-            assert!(result.is_ok());
-
-            let response = result.unwrap();
-            assert_eq!(response.results.len(), 2);
-            assert_eq!(response.phase, "popular");
-            assert!(response.has_more);
-            assert_eq!(response.available_count.unwrap(), 1);
-
-            assert_eq!(response.results[0].domain, "example.com");
-            assert!(response.results[0].available);
-            assert_eq!(response.results[0].price, Some(12.99));
-
-            assert_eq!(response.results[1].domain, "example.io");
-            assert!(!response.results[1].available);
-            assert!(response.results[1].price.is_none());
-        }
-
-        #[tokio::test]
-        async fn test_search_domains_empty_result() {
-            let (mut server, mut client, _identity) = setup_mock_client().await;
-
-            let mock = server
-                .mock("GET", "/api/domains/search")
-                .match_query(Matcher::AllOf(vec![
-                    Matcher::UrlEncoded("q".into(), "xyz".into()),
-                    Matcher::UrlEncoded("phase".into(), "popular".into()),
-                ]))
-                .with_status(200)
-                .with_header("content-type", "application/json")
-                .with_body(
-                    r#"{
-                    "results": [],
-                    "phase": "popular",
-                    "hasMore": true,
-                    "availableCount": 0
-                }"#,
-                )
-                .create_async()
-                .await;
-
-            let result = client.search_domains("xyz", &SearchPhase::Popular).await;
-
-            mock.assert_async().await;
-            assert!(result.is_ok());
-            let response = result.unwrap();
-            assert!(response.results.is_empty());
-            assert_eq!(response.available_count.unwrap(), 0);
-        }
-
-        #[tokio::test]
-        async fn test_search_domains_api_error() {
-            let (mut server, mut client, _identity) = setup_mock_client().await;
-
-            let mock = server
-                .mock("GET", "/api/domains/search")
-                .match_query(Matcher::Any)
-                .with_status(500)
-                .with_body("Internal server error")
-                .create_async()
-                .await;
-
-            let result = client
-                .search_domains("test", &SearchPhase::Popular)
-                .await;
-
-            mock.assert_async().await;
-            assert!(result.is_err());
-        }
-
-        /// Test backward compatibility with old API format that doesn't include
-        /// phase, hasMore, and availableCount fields.
-        /// This captures the bug: "missing field `phase` at line 1 column 168"
-        #[tokio::test]
-        async fn test_search_domains_backward_compatible_with_old_api() {
-            let (mut server, mut client, _identity) = setup_mock_client().await;
-
-            // Old API format: only returns results array, no phase metadata
-            let mock = server
-                .mock("GET", "/api/domains/search")
-                .match_query(Matcher::Any)
-                .with_status(200)
-                .with_header("content-type", "application/json")
-                .with_body(
-                    r#"{"results": [
-                    {"domain": "example.com", "available": true, "price": 12.99, "currency": "USD"},
-                    {"domain": "example.io", "available": false, "price": null, "currency": null}
-                ]}"#,
-                )
-                .create_async()
-                .await;
-
-            let result = client
-                .search_domains("example", &SearchPhase::Popular)
-                .await;
-
-            mock.assert_async().await;
-            assert!(
-                result.is_ok(),
-                "Should handle old API format without phase fields"
-            );
-
-            let response = result.unwrap();
-            assert_eq!(response.results.len(), 2);
-            // Should use sensible defaults when fields are missing
-            assert_eq!(response.phase, "popular"); // Default to requested phase
-            assert!(!response.has_more); // Default to false
-            assert_eq!(response.available_count.unwrap(), 1); // Should compute from results
         }
     }
 
@@ -1014,13 +689,13 @@ mod seta_integration {
         Some((client, identity))
     }
 
-    /// Skip test if MOSS_SETA_URL is not set.
+    /// A named skip if MOSS_SETA_URL is not set.
     macro_rules! require_seta {
         () => {
             match setup_integration_client() {
                 Some(client) => client,
                 None => {
-                    eprintln!("Skipping test: MOSS_SETA_URL not set");
+                    crate::skipped::skipped("MOSS_SETA_URL not set");
                     return;
                 }
             }
@@ -1038,96 +713,6 @@ mod seta_integration {
         let client = MossSetaClient::for_environment(&identity, &HostingEnvironment::Production);
         // If we get here without panic, the client was created successfully
         let _ = client;
-    }
-
-    #[tokio::test]
-    #[ignore] // Run manually: cargo test --test domain_tests -- --ignored
-    async fn test_moss_seta_domain_search() {
-        let (_temp, _identity, mut client) = {
-            let temp = tempdir().unwrap();
-            let identity = Identity::generate().unwrap();
-            let url =
-                get_seta_url().unwrap_or_else(|| "https://api.mosspub.com".to_string());
-            let client = MossSetaClient::with_identity_and_url(&identity, &url);
-            (temp, identity, client)
-        };
-
-        let result = client
-            .search_domains("testdomain", &SearchPhase::Popular)
-            .await;
-
-        match result {
-            Ok(response) => {
-                println!(
-                    "Found {} domains (phase: {}, available: {:?})",
-                    response.results.len(),
-                    response.phase,
-                    response.available_count
-                );
-                for domain in &response.results {
-                    println!(
-                        "  {} - available: {}, price: {:?}",
-                        domain.domain, domain.available, domain.price
-                    );
-                }
-            }
-            Err(e) => {
-                println!(
-                    "Domain search error (may be expected if seta not running): {}",
-                    e
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires MOSS_SETA_URL
-    async fn test_search_domains_returns_results() {
-        let (mut client, _identity) = require_seta!();
-
-        // Search for a common TLD - should return results from OpenSRS Horizon
-        let result = client
-            .search_domains("testdomain123456", &SearchPhase::Popular)
-            .await;
-
-        assert!(result.is_ok(), "Domain search failed: {:?}", result.err());
-
-        let response = result.unwrap();
-        // OpenSRS should return at least some TLD variations
-        assert!(
-            !response.results.is_empty(),
-            "Expected at least one domain result"
-        );
-
-        // Verify structure of returned data
-        for domain in &response.results {
-            assert!(!domain.domain.is_empty(), "Domain name should not be empty");
-            // Price should be present for available domains
-            if domain.available {
-                assert!(
-                    domain.price.is_some(),
-                    "Available domain should have a price"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires MOSS_SETA_URL
-    async fn test_search_domains_with_specific_tld() {
-        let (mut client, _identity) = require_seta!();
-
-        // Search with a full domain name
-        let result = client
-            .search_domains("example.com", &SearchPhase::Popular)
-            .await;
-
-        assert!(result.is_ok(), "Domain search failed: {:?}", result.err());
-
-        let response = result.unwrap();
-        // Should include .com in results
-        let has_com = response.results.iter().any(|d| d.domain.ends_with(".com"));
-        assert!(has_com, "Expected .com domain in results");
     }
 
     #[tokio::test]

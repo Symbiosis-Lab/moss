@@ -26,6 +26,7 @@ const OWN_PROCESS: &[&str] = &[
     "incremental_site_oracle",
     "incremental_surface_equivalence",
     "link_preview_setting_test",
+    "list_build_error_language_test",
     "luminance_lazy_test",
     "members_public_test",
     "nav_external_url_test",
@@ -49,8 +50,8 @@ const OWN_PROCESS: &[&str] = &[
 ];
 
 mod accordion_callouts_test;
+mod linked_media_into_spaced_folder_test;
 mod ai_switches_test;
-mod archival_closing_picture_test;
 mod bare_year_date_test;
 mod beacon_file_test;
 mod body_heading_replaces_title_note_test;
@@ -78,7 +79,9 @@ mod country_map_contrast_test;
 mod country_map_search_test;
 mod cross_edition_listing_test;
 mod declared_name_list_test;
+mod name_list_of_test;
 mod derived_embed_test;
+mod draft_only_media_test;
 mod dragged_embed_test;
 mod edit_build_problems_test;
 mod edition_home_listing_test;
@@ -89,6 +92,7 @@ mod escaping_symlink_note_test;
 mod event_when_test;
 mod external_url_page_test;
 mod feed_window_test;
+mod ffmpeg_source;
 mod filename_date_test;
 mod first_build_media_test;
 mod folder_embed_indexless_test;
@@ -96,17 +100,24 @@ mod folder_redirect_test;
 mod folder_rows_test;
 mod folder_url_embed_test;
 mod folder_when_test;
+mod folder_link_by_source_path_parity_test;
 mod folder_wikilink_parity_test;
 mod form_inbox_test;
 mod footer_closing_picture_test;
 mod footer_touch_target_test;
+mod frame_area_build_test;
+mod inventory_pictures_test;
+mod frame_shapes_test;
 mod gallery_viewer_test;
 mod german_edition_test;
+mod language_home_test;
 mod guide_content_selectors_test;
 mod folder_index_test;
 mod hardlink_invariant_test;
+mod header_morph_chunk_test;
 mod hero_from_test;
 mod hero_listing_test;
+mod hero_spellings_test;
 mod hero_poster_test;
 mod hls_ladder_shape_test;
 mod home_h1_test;
@@ -181,12 +192,16 @@ mod shadowed_index_md_test;
 mod share_card_theme_test;
 mod share_image_pick_test;
 mod site;
-mod site_archival_test;
+mod publish_source_test;
 mod site_icon_verify_test;
 mod site_identity_test;
 mod site_lang_holds_test;
 mod site_logo_served_url_test;
 mod skill_package_paths_test;
+mod skipped;
+mod skips_are_named_test;
+#[cfg(target_os = "macos")]
+mod finder_alias;
 mod source_line_test;
 mod source_provenance_test;
 mod source_safety_test;
@@ -208,6 +223,7 @@ mod term_listing_placement_test;
 mod simplify_test;
 mod site_children_count_test;
 mod term_root_embed_test;
+mod terms_folder_page_test;
 mod terms_nav_test;
 mod theme_asset_hash_test;
 mod theme_divider_test;

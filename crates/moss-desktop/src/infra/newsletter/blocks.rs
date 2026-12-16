@@ -124,7 +124,7 @@ fn resolve_urls_in_block(block: &mut Block, base: &UrlBase) {
                 resolve_urls_in_inlines(cap, base);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) | Block::Shortcode(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) | Block::Shortcode(_) => {}
     }
 }
 
@@ -151,6 +151,7 @@ fn resolve_urls_in_inline(inline: &mut Inline, base: &UrlBase) {
         | Inline::LineBreak
         | Inline::FootnoteRef(_)
         | Inline::TaskMarker(_)
+        | Inline::Embed(_)
         | Inline::Other(_) => {}
     }
 }
@@ -490,7 +491,7 @@ fn render_email_block(block: &Block, state: &mut EmailHtmlState, out: &mut Strin
         }
         // Draws nothing, and an email is parsed without source lines, so none is here.
         Block::SourceMark { .. } | Block::BlockId(_) => {}
-        Block::Other(_) => {
+        Block::Other(_) | Block::Embed(_) => {
             // Raw HTML passthrough — dropped for email-client safety.
         }
     }
@@ -563,6 +564,8 @@ fn render_email_inline(inline: &Inline, state: &mut EmailHtmlState, out: &mut St
             out.push_str(if *checked { "[x]&nbsp;" } else { "[ ]&nbsp;" });
         }
         Inline::LineBreak => out.push_str("<br>\n"),
+        // An embedded film, sound or frame is raw HTML too.
+        Inline::Embed(_) => {}
         Inline::Other(html) => {
             if let Some((tex, display)) = math_node_parts(html) {
                 match crate::build::emit::math_png::email_math_html(&tex, display, state.site_url) {

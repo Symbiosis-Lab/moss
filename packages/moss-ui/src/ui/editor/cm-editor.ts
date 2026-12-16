@@ -14,11 +14,15 @@ import { isolateHistory, historyField } from '@codemirror/commands';
 import type { EditorReferenceResolution } from '@symbiosis-lab/moss-ui';
 import { toml } from '@codemirror/legacy-modes/mode/toml';
 import { getLocale, t } from "../i18n/index";
+import { csvEditingExtension } from "../csv/cm-csv";
+import { mountCsvEditor, type CsvEditor } from "../csv/csv-view";
 import { UNDO_KEY, REDO_KEY } from "../utils/kbd-label";
 import { installBackgroundClickCaret } from './cm-background-click';
 import { shortcodeDivergenceCheck } from './cm-shortcode-scanner';
 import {
   shortcodeBlockExtension,
+  shortcodeCaretRail,
+  shortcodePick,
   mossHighlightExtension,
   linkClickableExtension,
   styleAid,
@@ -28,7 +32,8 @@ import {
 import { createApplyEmbedWidth } from './embed-width';
 import { embedPopoverExtension } from './cm/embed/popover/embed-popover';
 import { builtPageSource } from './cm/embed/popover/page-body';
-import { followFilePath, followTarget, navigateToReference, linkNavExtension, navigateToLinkTarget, chordTrackingExtension } from './cm-link-nav';
+import { busPreview, enginePictures } from './cm/embed/popover/picture-body';
+import { followFilePath, navigateToReference, linkNavExtension, chordTrackingExtension } from './cm-link-nav';
 import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateAnswered, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
@@ -38,9 +43,8 @@ import { closeInsertMenu, ownFolderPage } from './cm-slash-menu';
 import { frontMatterApart } from './cm/fence-insert';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
-import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
 import { embedTilesExtension } from './cm/embed/embed-tiles';
-import type { ResolveImageFn } from './cm-block-embed-widgets';
+import type { ResolveImageFn, ResolveEmbedFn } from './cm/embed/embed-lines';
 import { actAtCaretExtension } from './cm-act-at-caret';
 import { createReferenceResolver, type FileEventsCoordinator } from './cm-reference-resolver';
 import { insertCommentAndEdit } from './cm-comment';
@@ -58,10 +62,9 @@ import { sourceAssetUrl } from './source-asset-url';
 import { jsonEditingExtension } from './cm-json';
 import { osDropCaret, blockDropCursor } from './cm-os-drop-caret';
 import { clearOutsideWashLater, outsideWashOf, revealFlashExtension } from './cm-reveal-flash';
-import { BOTTOM_BAND, menuStaysInView, roomBelowLastLine, titleMargin } from './cm-scroll-sync';
+import { BOTTOM_BAND, roomBelowLastLine, titleMargin } from './cm-scroll-sync';
 import { dropExtension, type RefFor } from './cm-drop';
 import { caretLineExtension } from './cm/caret-line';
-import { focusPointExtension } from './cm/focus-point';
 import { heroWordsExtension } from './cm/hero-words';
 import { pictureActExtension } from './cm/picture-act';
 import { pictureAtCaretField } from './cm/picture-context';
@@ -116,6 +119,7 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
     }
     case 'json': return [json(), jsonEditingExtension()];
     case 'toml': return StreamLanguage.define(toml);
+    case 'csv': return csvEditingExtension();
     case 'plain': return [];
   }
 }
@@ -192,7 +196,7 @@ export interface CmEditorOptions {
    * appended through `view.dispatch` needs a real `EditorView`, and the boot
    * tests hand `editor-main` a stand-in with no `dispatch`.
    */
-  onCaretMove?: () => void;
+  onCaretMove?: (edited: boolean) => void;
   /**
    * ⌘Z / ⌘⇧Z pressed with the caret in the body. Return true if handled.
    *
@@ -330,6 +334,8 @@ export class CmEditor {
   private onBeforeDestroy?: () => void;
   private readonly uninstallBackgroundClick: () => void;
   private readonly heldCompartment = new Compartment();
+  /** The table beside a CSV's text, with the band's switch and the seam for marks; null for every other file. */
+  readonly csv: CsvEditor | null;
 
   constructor(options: CmEditorOptions) {
     // Resolve the path once at construction for language/file-type detection.
@@ -354,7 +360,6 @@ export class CmEditor {
       // file opened via a page's asset link maps clicks too).
       ...revealFlashExtension(),
       roomBelowLastLine,
-      menuStaysInView,
       EditorView.lineWrapping,
       ...(options.onHistoryKey
         ? [
@@ -376,7 +381,7 @@ export class CmEditor {
         // caret maps through it, and that must not send the preview anywhere.
         const external = update.transactions.some(tr => tr.annotation(externalUpdate));
         if (external) return;
-        if (update.selectionSet || update.docChanged) options.onCaretMove?.();
+        if (update.selectionSet || update.docChanged) options.onCaretMove?.(update.docChanged);
         if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some(endsGesture));
       }),
       // The title sits in `.cm-scroller` above the text; the band below keeps
@@ -458,8 +463,6 @@ export class CmEditor {
       // second asset/link resolver.
       let resolveImage: ResolveImageFn | undefined;
       let resolveEmbed: ResolveEmbedFn | undefined;
-      let navigateLink: NavigateLinkFn | undefined;
-      let canFollowLink: CanFollowLinkFn | undefined;
       if (options.getFromFile) {
         const refResolver = createReferenceResolver({
           getFromFile: options.getFromFile,
@@ -504,16 +507,6 @@ export class CmEditor {
           else openCardAt(this.view, target.from);
           return true;
         }));
-        // A link-wrapped embed renders as one clickable image; Cmd/Ctrl+click on
-        // it must land exactly where the same href would from link TEXT, so it
-        // shares linkNavExtension's rule rather than re-deriving one.
-        navigateLink = (href) => navigateToLinkTarget(refResolver.resolvedCache, href);
-        // The affordance half of the same rule: a card wrapped in an external,
-        // anchor-only or not-yet-written link has nowhere to go, and must not
-        // paint a hand or offer an Open that does nothing.
-        canFollowLink = (href) =>
-          followTarget(refResolver.resolvedCache.get(href, false)) !== null;
-
         // Render images directly from source via moss-source:// — no preview
         // server required. Images are always available regardless of server state.
         resolveImage = (target) => {
@@ -544,6 +537,12 @@ export class CmEditor {
             open: (target) => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true }); },
             setWidth: (view, from, width) => { void applyEmbedWidth(view, from, width); },
             page: builtPageSource({ file: pathOpts.fromFile, saveNow: options.saveNow, fileEvents: options.fileEvents }),
+            picture: enginePictures({
+              file: () => { const file = options.getFromFile?.(), root = options.getProjectRoot?.(); return file && root ? toAbsolute(file, root) : null; },
+              saveNow: options.saveNow,
+              preview: busPreview(uiHost.bus, () => options.getFromFile?.() ?? ''),
+              fileEvents: options.fileEvents,
+            }),
             pick: pickOpts,
           }),
           chordTrackingExtension(),
@@ -569,21 +568,10 @@ export class CmEditor {
         );
       }
 
-      // `onSetWidth` performs the drag-resize / double-click-reset doc edit.
-      // `this.view` is assigned at the end of the constructor (after this
-      // extension is built), so read it lazily at gesture time.
-      extensions.push(blockEmbedsExtension({
-        resolveImage,
-        resolveEmbed,
-        navigateLink,
-        canFollowLink,
-        onSetWidth: (from, _to, width) => { void applyEmbedWidth(this.view, from, width); },
-      }));
       extensions.push(embedTilesExtension({ resolveImage, resolveEmbed }));
       const currentFile = () => options.getFromFile?.() ?? '';
       const host = uiHost.bus;
       extensions.push(pictureAtCaretField);
-      extensions.push(focusPointExtension({ path: currentFile, host, resolveImage }));
       extensions.push(heroWordsExtension(currentFile, host));
       extensions.push(caretLineExtension(currentFile, host));
       extensions.push(expandDerivedExtension({ label: () => t('editor.expand_derived'), getFrontmatter: options.getFrontmatter, applyFrontmatter: options.applyFrontmatter, onFacts: options.onDerivedFacts, expand: expandViaBackend(engine.expandDerived, () => options.getFromFile?.()) }));
@@ -597,6 +585,8 @@ export class CmEditor {
           legacyDividerTooltip: () => t('shortcode.divider.legacy_tooltip'),
         },
       }));
+      extensions.push(shortcodeCaretRail);
+      extensions.push(shortcodePick);
       extensions.push(shortcodeDivergenceCheck());
       // OS-drag horizontal drop indicator driven from Tauri over-coords.
       // dropCursor() cannot see OS drags; osDropCaret() handles them instead.
@@ -682,6 +672,7 @@ export class CmEditor {
       : EditorState.create({ doc: options.content, extensions });
 
     this.view = new EditorView({ state, parent: options.container });
+    this.csv = fileType === 'csv' ? mountCsvEditor({ view: this.view, container: options.container, path: () => options.getFromFile?.() }) : null;
     this.onBeforeDestroy = options.onBeforeDestroy;
     // Background-click caret placement (cm-background-click.ts): clicks in the
     // pane that miss the contentDOM still place the cursor. A plain DOM
@@ -772,6 +763,7 @@ export class CmEditor {
   destroy(): void {
     this.uninstallBackgroundClick();
     this.onBeforeDestroy?.();
+    this.csv?.destroy();
     this.view.destroy();
   }
 }

@@ -177,13 +177,10 @@ pub(crate) fn entries_for_pages<'a>(
     pages: impl IntoIterator<Item = &'a String>,
     documents: &[crate::build::types::ParsedDocument],
 ) -> Vec<SitemapEntry> {
-    let is_linkblog = |d: &crate::build::types::ParsedDocument| -> bool {
-        crate::build::scan::page_map::external_url(&d.raw_frontmatter).is_some()
-    };
     pages
         .into_iter()
         .filter(|k| !crate::build::served_path::is_not_found_address(k))
-        .filter(|k| !documents.iter().any(|d| d.url_path == **k && (!d.is_named_outside() || is_linkblog(d))))
+        .filter(|k| !documents.iter().any(|d| d.url_path == **k && !d.is_home_here()))
         .map(|url_path| SitemapEntry {
             url_path: url_path.clone(),
             lastmod: documents.iter().find(|d| d.url_path == *url_path).and_then(|d| d.date.clone()),

@@ -19,7 +19,7 @@
 
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { BaseModal } from '@symbiosis-lab/moss-ui/ui/shared/ui/base-modal';
-import type { DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection, PendingRemoval, PendingRemovals, ProposedRedirect } from '../../platform/fs';
+import type { DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection, PendingRemoval, PendingRemovals, ProposedRedirect, UnlinkedFolder } from '../../platform/fs';
 import { PublishPreflightStore } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 
 export type { ReferenceOccurrence, PublishPreflightProjection } from '../../platform/fs';
@@ -88,6 +88,16 @@ abstract class PreflightReportModal extends BaseModal {
 
   protected initialFocus(): HTMLElement | null {
     return this.title;
+  }
+
+  protected button(className: string, action: string, label: string, press: (button: HTMLButtonElement) => void): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.dataset.action = action;
+    button.textContent = label;
+    button.addEventListener('click', () => press(button));
+    return button;
   }
 
   /** The second section's title, when one report carries two. */
@@ -321,18 +331,8 @@ export class RemovedAddressModal extends PreflightReportModal {
 
   protected report(): PreflightReport {
     const { pending: { removals, redirects }, host } = this.options;
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'moss-btn moss-btn-secondary';
-    cancel.dataset.action = 'cancel';
-    cancel.textContent = t('removed_addresses.cancel');
-    cancel.addEventListener('click', () => this.close());
-    const accept = document.createElement('button');
-    accept.type = 'button';
-    accept.className = 'moss-btn moss-btn-primary';
-    accept.dataset.action = 'publish-anyway';
-    accept.textContent = t('removed_addresses.publish_anyway');
-    accept.addEventListener('click', () => {
+    const cancel = this.button('moss-btn moss-btn-secondary', 'cancel', t('removed_addresses.cancel'), () => this.close());
+    const accept = this.button('moss-btn moss-btn-primary', 'publish-anyway', t('removed_addresses.publish_anyway'), () => {
       this.accepting = true;
       accept.disabled = cancel.disabled = true;
       // Only rows still pending are accepted: a redirected address is kept, not lost.
@@ -399,12 +399,7 @@ export class RemovedAddressModal extends PreflightReportModal {
         ? t('removed_addresses.cause_folder_moved', { count, to: redirect.to })
         : t('removed_addresses.cause_moved', { to: redirect.to }),
     );
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'moss-link--subtle moss-publish-preflight-open';
-    button.dataset.action = 'redirect';
-    button.textContent = t('removed_addresses.redirect');
-    button.addEventListener('click', () => {
+    const button = this.button('moss-link--subtle moss-publish-preflight-open', 'redirect', t('removed_addresses.redirect'), () => {
       button.disabled = true;
       button.setAttribute('aria-busy', 'true');
       void this.options.onRedirect(redirect.from, redirect.to).then((fresh) => {
@@ -441,5 +436,87 @@ export class RemovedAddressModal extends PreflightReportModal {
     cause.appendChild(text);
     row.appendChild(cause);
     return { row, cause: text };
+  }
+}
+
+export interface UnlinkedFoldersModalOptions {
+  folders: UnlinkedFolder[];
+  /** Write one folder's answer on its home page; resolves to the folders still
+   *  unanswered once it has built, or `null` when it could not be written. */
+  onAnswer: (home: string, links: boolean) => Promise<UnlinkedFolder[] | null>;
+  /** Go on with this publish: every folder has answered, or the author chose to
+   *  publish as it is. */
+  onPublish: () => void;
+}
+
+/** Folders ordered by hand whose pages don't link to the previous and next
+ *  page. It never holds a publish: an unanswered folder goes out as it is. */
+export class UnlinkedFoldersModal extends PreflightReportModal {
+  constructor(private readonly options: UnlinkedFoldersModalOptions) {
+    super();
+  }
+
+  protected report(): PreflightReport {
+    return {
+      title: this.heads(this.options.folders),
+      rowsLabel: t('unlinked_folders.rows_aria'),
+      rows: this.options.folders.map((folder) => this.folderRow(folder)),
+      actions: [
+        this.button('moss-btn moss-btn-secondary', 'cancel', t('removed_addresses.cancel'), () => this.close()),
+        this.button('moss-btn moss-btn-primary', 'publish', t('toolbar.publish'), () => this.publish()),
+      ],
+    };
+  }
+
+  private heads(folders: UnlinkedFolder[]): string {
+    return folders.length === 1
+      ? t('unlinked_folders.title_one', { folder: folders[0].folder })
+      : t('unlinked_folders.title_many', { count: folders.length });
+  }
+
+  private publish(): void {
+    this.close();
+    this.options.onPublish();
+  }
+
+  private folderRow({ folder, home, step_in }: UnlinkedFolder): HTMLLIElement {
+    const row = document.createElement('li');
+    row.className = 'moss-publish-preflight-row';
+    const name = document.createElement('span');
+    name.className = 'moss-publish-preflight-reference';
+    name.textContent = folder;
+    const note = document.createElement('div');
+    note.className = 'moss-publish-preflight-source moss-publish-preflight-cause';
+    note.textContent = step_in === null ? '' : t('unlinked_folders.step_in', { folder: step_in });
+    row.append(name, note);
+
+    const answers = document.createElement('div');
+    answers.className = 'moss-publish-preflight-answers';
+    const answer = (action: string, label: string, links: boolean, done: string) =>
+      this.button('moss-link--subtle moss-publish-preflight-open', action, label, (pressed) => {
+        for (const button of buttons) button.disabled = true;
+        pressed.setAttribute('aria-busy', 'true');
+        void this.options.onAnswer(home, links).then((left) => {
+          pressed.removeAttribute('aria-busy');
+          if (!left || left.some((f) => f.home === home)) {
+            for (const button of buttons) button.disabled = false;
+            return;
+          }
+          // Publish or Cancel may have been pressed while the answer was built.
+          if (!this.isOpen()) return;
+          if (!left.length) return this.publish();
+          this.retitle(this.heads(left));
+          note.textContent = done;
+          answers.remove();
+          this.initialFocus()?.focus();
+        });
+      });
+    const buttons = [
+      answer('show-links', t('unlinked_folders.show_links'), true, t('unlinked_folders.links_shown')),
+      answer('no-links', t('unlinked_folders.no_links'), false, t('unlinked_folders.no_links')),
+    ];
+    answers.append(...buttons);
+    row.append(answers);
+    return row;
   }
 }

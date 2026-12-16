@@ -124,9 +124,10 @@ fn wording_of(value: &serde_yaml::Value) -> Option<Wording> {
     }
 }
 
-/// A count wording that every place which counts writes, or a place that
-/// restates the site's own. `[site]` reaches each place that writes none, so
-/// one such place, or one with other words, is reason to say nothing.
+/// The count wording most places write, or a place that restates the site's
+/// own. `[site]` reaches each place that writes none, so one such place is
+/// reason to say nothing; a place with other words keeps them. While a place
+/// restates the site's own, moving another wording to `[site]` would change it.
 fn repeated_wording(config: &ConfigFile, rows: &[InventoryEntry], pages: &[Page]) -> Vec<Finding> {
     let mut writes: Vec<(Wording, String, &str)> = Vec::new();
     for kind in config.terms_kinds().into_iter().filter(|k| !k.counts.is_empty()) {
@@ -145,7 +146,7 @@ fn repeated_wording(config: &ConfigFile, rows: &[InventoryEntry], pages: &[Page]
     for (wording, place, key) in writes {
         groups.entry(wording).or_default().push((place, key));
     }
-    let one = everywhere && groups.len() == 1;
+    let most = groups.iter().filter(|(_, p)| everywhere && !groups.contains_key(site) && p.len() > 1).max_by_key(|(_, p)| p.len()).map(|(w, _)| w.clone());
     let mut out = Vec::new();
     for (wording, places) in groups {
         if wording == site {
@@ -154,7 +155,7 @@ fn repeated_wording(config: &ConfigFile, rows: &[InventoryEntry], pages: &[Page]
                 message: format!("delete {key}; children_count under [site] says the same."),
                 path: place,
             }));
-        } else if one && places.len() > 1 {
+        } else if most.as_ref() == Some(&wording) {
             let text = wording.iter().map(|(_, t)| t.as_str()).next().unwrap_or_default();
             let list: Vec<&str> = places.iter().map(|(p, _)| p.as_str()).collect();
             out.push(Finding {

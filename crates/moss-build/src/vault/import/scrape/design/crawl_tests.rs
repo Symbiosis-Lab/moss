@@ -166,7 +166,7 @@ async fn what_the_folder_already_has_is_left_as_it_is() {
     assert!(!out.join("assets/favicon.svg").exists());
     assert_eq!(
         res.chrome.line().unwrap(),
-        "site chrome: nav 3 item(s), logo, footer left unchanged, favicon left unchanged"
+        "site chrome: nav 3 item(s), logo, footer left unchanged (this site's differs), favicon left unchanged"
     );
 }
 
@@ -456,4 +456,23 @@ async fn a_token_named_only_in_a_comment_is_no_override_of_the_author_s() {
 
     let css = read(out, ".moss/theme/style.css");
     assert!(css.starts_with(own.trim_end()) && css.contains("--moss-color-text: #202020;"), "{css}");
+}
+
+#[tokio::test]
+async fn a_menu_item_worded_unlike_its_page_title_keeps_its_words_as_the_nav_label() {
+    let header = "<header><nav><ul><li><a href=\"/about\">about</a></li>\
+        <li><a href=\"/work\">\u{2724} Work \u{2724}</a></li>\
+        <li><a href=\"/contact\">Contact</a></li></ul></nav></header>";
+    let mut pages = full_pages();
+    pages[0].1 = home_html(HEAD_FULL, header, FOOTER_FULL);
+    let site = site(&pages, &[("/logo.svg", SVG), ("/favicon.svg", SVG)]).await;
+    let tmp = tempfile::tempdir().unwrap();
+    crawl(&site, tmp.path()).await;
+
+    let about = read(tmp.path(), "about.md");
+    assert!(about.contains("\nnav: true\norder: 1\nnav_label: \"about\"\n---\n"), "{about}");
+    let work = read(tmp.path(), "work.md");
+    assert!(work.contains("\nnav_label: \"\u{2724} Work \u{2724}\"\n"), "{work}");
+    let contact = read(tmp.path(), "contact.md");
+    assert!(!contact.contains("nav_label"), "a label equal to the title says nothing new: {contact}");
 }

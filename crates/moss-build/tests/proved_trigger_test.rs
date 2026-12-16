@@ -40,7 +40,7 @@ fn run(root: &Path, trigger: BuildTrigger, plugins: moss_build::build::PluginMod
         plugins,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger, reason: None,
         exits_after_build: true,
         site_url_override: site_url.map(str::to_string),
@@ -693,6 +693,7 @@ fn inputs_a_build_moves_itself_still_let_the_next_build_prove() {
 #[derive(Default)]
 struct Heard {
     change_sets: Mutex<Vec<Option<moss_build::build::manifest::change_set::ChangeSet>>>,
+    unadopted: Mutex<Vec<String>>,
     stage_ready: std::sync::atomic::AtomicUsize,
     completed_on: Mutex<Vec<Option<u16>>>,
     page_ticks: std::sync::atomic::AtomicUsize,
@@ -726,6 +727,9 @@ impl moss_build::build::ports::announcer::SealAnnouncer for Ear {
     async fn publish_change_set(&self, _project_root: &Path, change_set: Option<moss_build::build::manifest::change_set::ChangeSet>) {
         self.0.change_sets.lock().unwrap().push(change_set);
     }
+    async fn note_unadopted_seal(&self, _project_root: &Path, generation_id: &str) {
+        self.0.unadopted.lock().unwrap().push(generation_id.to_string());
+    }
 }
 
 const PREVIEW_PORT: u16 = 47_311;
@@ -745,7 +749,7 @@ fn serve_with(root: &Path, cell: &moss_build::moss_paths::ServedCell, trigger: B
     use moss_build::build::{run_pipeline, PipelineConfig};
     let heard = std::sync::Arc::new(Heard::default());
     let folder = root.to_string_lossy().into_owned();
-    let mut host = moss_build::cli::host::cli_host_ports(&folder);
+    let mut host = moss_build::cli::host::cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder)));
     host.site_dir = Some(cell.clone());
     host.launch_server = Some(std::sync::Arc::new(|_, _| Box::pin(async { Ok(PREVIEW_PORT) })));
     host.services.reporter = std::sync::Arc::new(Ear(heard.clone()));
@@ -843,6 +847,19 @@ fn a_settle_render_counts_no_pages_to_the_host_where_a_full_render_does() {
     assert_eq!(settle.stage_ready.load(std::sync::atomic::Ordering::SeqCst), full.stage_ready.load(std::sync::atomic::Ordering::SeqCst), "the settle still hands its stage to the server");
 }
 
+/// A seal tells the host about its generation before the debounced tail
+/// classifies it, so a change set standing from the last publish can be marked
+/// stale in the window between an edit and that tail.
+#[test]
+fn a_seal_names_its_generation_to_the_host_before_its_tail_speaks() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (site, cell) = served_site();
+    let (_, heard) = serve_as(site.root(), &cell, BuildTrigger::Full);
+    let named = heard.unadopted.lock().unwrap().clone();
+    assert_eq!(named.len(), 1, "one seal, one notice: {named:?}");
+    assert!(!named[0].is_empty());
+}
+
 /// The stopped open publishes the change set a proved open would: the same
 /// verdict, from the persisted manifest rather than a fresh seal.
 #[test]
@@ -907,7 +924,7 @@ fn a_build_that_neither_serves_nor_exits_does_not_stop() {
         plugins: moss_build::build::PluginMode::SlotsOnly,
         watch: false,
         start_server: false,
-        host: moss_build::cli::host::cli_host_ports(&folder),
+        host: moss_build::cli::host::cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger: BuildTrigger::Unobserved, reason: None,
         exits_after_build: false,
         site_url_override: None,

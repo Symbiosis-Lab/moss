@@ -166,10 +166,11 @@ A footer with nothing to show — no `footer.md`, no `footer: true` pages, no fe
 
 #### Closing picture
 
-End `footer.md` with a `:::hero` and the page closes with that picture, edge to edge, the last thing on the page. The words sit on the picture where `align` puts them (`align=top` is the top, for a sky) at every width, including a phone, and moss's own colophon moves onto the picture's bottom edge. `dark=` names the picture dark mode shows in place of `image=`. A `caption="…"` on the hero is the picture's credit, set small at its foot on the end side, in the theme's quieter text colour or its page colour, whichever reads there. Where the picture is quiet under the words, they are set in dark or light ink straight on it with no panel, and over a busy picture they keep the panel; `panel=always` or `panel=none` forces either. On a phone the words take the top and the picture keeps at least half of its own height below them. Add `fade=top` and the picture rises out of the page: its top fades into the page colour, and the words sit on the fade. `max-height="clamp(440px, 50vw, 680px)"` caps the picture's height (one length in px, rem or vw, or `clamp()` of px, rem and vw lengths), and `image="closing.jpg|focus:50%,72%"` says which part stays in view; moss measures the words over the part that shows.
+End `footer.md` with a `:::hero` and the page closes with that picture, edge to edge, the last thing on the page. The words sit on the picture where `align` puts them (`align=top` is the top, for a sky) at every width, including a phone, and moss's own colophon moves onto the picture's bottom edge. `dark=` names the picture dark mode shows in place of the first line's. A `caption="…"` on the hero is the picture's credit, set small at its foot on the end side, in the theme's quieter text colour or its page colour, whichever reads there. Where the picture is quiet under the words, they are set in dark or light ink straight on it with no panel, and over a busy picture they keep the panel; `panel=always` or `panel=none` forces either. On a phone the words take the top and the picture keeps at least half of its own height below them. Add `fade=top` and the picture rises out of the page: its top fades into the page colour, and the words sit on the fade. `max-height="clamp(440px, 50vw, 680px)"` caps the picture's height (one length in px, rem or vw, or `clamp()` of px, rem and vw lengths), and `![|focus:50%,72%](closing.jpg)` says which part stays in view; moss measures the words over the part that shows.
 
 ```
-:::hero {image=closing.jpg dark=closing-night.jpg align=top}
+:::hero {dark=closing-night.jpg align=top}
+![](closing.jpg)
 ## The shelf is open. What should stand on it next?
 
 [Propose a collection](https://example.org/new)
@@ -332,6 +333,7 @@ A site is its folder, but not all of `.moss/` goes where the folder goes. What a
 - `.moss/identity/`, the folder's sign-in key: whoever has a copy of the folder can publish it. A folder other people write in can keep it outside: set `MOSS_IDENTITY_DIR` to the folder that holds it, and moss reads the key there and never writes one into the site;
 - `.moss/keys/`, the other keys a publish signs with;
 - `.moss/data/`, the visits, subscribers, form answers and other records ([[Data files]]);
+- `.moss/lists/`, the lists of readers a page can be for, one address per row;
 - `.moss/history/`, the earlier versions of pages;
 - `.moss/agents/`, `.moss/maps/`, `.moss/logs/` and `.moss/cache/`.
 

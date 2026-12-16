@@ -7,7 +7,6 @@
 // based sync. The anchor ID algorithm must match Rust's
 // obsidian_heading_anchor() in crates/moss-core/src/heading/anchor.rs.
 
-import { completionStatus } from '@codemirror/autocomplete';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
 // ── Pure functions (tested directly) ────────────────────────────────────
@@ -249,63 +248,39 @@ export function revealLine(view: Pick<EditorView, 'scrollDOM' | 'contentDOM' | '
  * Room below the last line, so a jump can lift a file's last lines to
  * REVEAL_FRACTION, but only while the file already overflows the editor. A
  * file that fits gets none: the room would make it scroll, and WebKit's
- * scrollbar would narrow the measure. The room is `.moss-room-below`'s margin
+ * scrollbar would narrow the measure. The room is the part of the pane below
+ * the reveal line less the padding the content already has there, so it never
+ * outgrows a pane that shares the window with the file tree. It is written as
+ * `--moss-room-below` on the editor and read by the content's margin
  * (editor.css), so it changes neither the content's height (the test for
  * overflow) nor its width.
  */
 export const roomBelowLastLine = ViewPlugin.fromClass(class {
+  /** CodeMirror drops a resize that comes within 75 ms of its last update, so a pane resized on its own (the file tree opening) may never reach `update`. */
+  private readonly resize = new ResizeObserver(() => this.measure());
   constructor(readonly view: EditorView) {
+    this.resize.observe(view.scrollDOM);
     this.measure();
   }
   update(u: ViewUpdate): void {
     if (u.geometryChanged || u.heightChanged) this.measure();
   }
+  destroy(): void {
+    this.resize.disconnect();
+  }
   measure(): void {
     this.view.requestMeasure({
-      read: (v) => v.contentDOM.offsetHeight > v.scrollDOM.clientHeight,
-      write: (overflows, v) => { v.dom.classList.toggle('moss-room-below', overflows); },
+      read: (v) => {
+        const pane = v.scrollDOM.clientHeight;
+        return v.contentDOM.offsetHeight > pane ? Math.max(0, Math.round(pane * (1 - REVEAL_FRACTION) - v.documentPadding.bottom)) : 0;
+      },
+      write: (room, v) => {
+        const size = `${room}px`;
+        if (v.dom.style.getPropertyValue('--moss-room-below') !== size) v.dom.style.setProperty('--moss-room-below', size);
+      },
     });
   }
 });
-
-/**
- * Keep an open completion menu on screen when the page grows above the caret,
- * as a picture does when it draws late. CM6 hides a menu whose caret
- * line has left the visible part, and scrolls back to the caret only on a key:
- * its own scroll anchor is lost when a second update lands in the frame that
- * draws it. A caret the person scrolled away from is left alone.
- */
-export const menuStaysInView = ViewPlugin.fromClass(class {
-  /** The caret's height in the document when it was last visible; null with no menu, or scrolled away from. */
-  caretTop: number | null = null;
-  private gone = false;
-  constructor(readonly view: EditorView) {}
-  update(u: ViewUpdate): void {
-    if (completionStatus(u.state) === null) this.caretTop = null;
-    else this.measure();
-  }
-  measure(): void {
-    this.view.requestMeasure({
-      key: this,
-      read: (v) => {
-        const caret = v.coordsAtPos(v.state.selection.main.head);
-        const pane = v.scrollDOM.getBoundingClientRect();
-        const margins = v.state.facet(EditorView.scrollMargins).map((m) => m(v));
-        const top = pane.top + Math.max(0, ...margins.map((m) => m?.top ?? 0));
-        const bottom = pane.bottom - Math.max(0, ...margins.map((m) => m?.bottom ?? 0));
-        return caret && { top: caret.top - pane.top + v.scrollDOM.scrollTop, shown: caret.bottom > top && caret.top < bottom };
-      },
-      write: (caret) => {
-        const was = this.caretTop;
-        this.caretTop = caret?.shown ? caret.top : null;
-        if (!caret || caret.shown || was === null || Math.abs(caret.top - was) < 1) return;
-        // CM6 refuses a dispatch inside its measure.
-        queueMicrotask(() => { if (!this.gone) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head) }); });
-      },
-    });
-  }
-  destroy(): void { this.gone = true; }
-}, { eventObservers: { scroll() { if (this.caretTop !== null) this.measure(); } } });
 
 type RevealView = Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispatch' | 'lineBlockAt' | 'documentTop' | 'focus'>;
 

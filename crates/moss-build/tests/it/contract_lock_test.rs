@@ -155,9 +155,19 @@ fn date(s: &str) -> Option<(u32, u32, u32)> {
 }
 
 /// Removals that skip the year of notice. Each one changes no theme's page,
-/// or replaces its thing on purpose and names what to style instead, so the
+/// or replaces its thing on purpose and names what to style instead, or is
+/// part of an opt-in setting its owner withdrew, named with the setting, so the
 /// waiver is pinned here, where adding another is a reviewed test edit.
 const NOTICE_WAIVED: &[&str] = &[
+    // The `[site] archival` edition line and citation, withdrawn with the
+    // setting's rename to `publish_source`; `[site] author` only fed the citation.
+    "config-key:site.author",
+    "class:moss-cite",
+    "class:moss-cite-label",
+    "class:moss-cite-text",
+    "class:moss-edition",
+    "class:moss-edition-line",
+    "class:moss-edition-rights",
     // The honeypot div went with it, and its one rule only hid that div.
     "class:moss-form__hp",
     // The section name went with it: the sections button is its glyph alone.

@@ -89,6 +89,8 @@ pub fn compute_page_facade(doc: &ParsedDocument) -> String {
     }
     doc.content = String::new();
     doc.html_content = String::new();
+    // The page's HTML holds a line for its markdown copy, and none of the text.
+    doc.markdown_copy = doc.markdown_copy.map(|_| Default::default());
     // The plan's SHAPE — segment boundaries, the lede split, typed grid cells
     // — still matters and still goes through `Debug`; only the emitted HTML
     // each segment carries is replaced by its own digest first.
@@ -180,6 +182,7 @@ fn surface_debug(doc: &ParsedDocument) -> String {
     stripped.content = String::new();
     stripped.html_content = String::new();
     stripped.body_plan = None;
+    stripped.markdown_copy = None;
     stripped.outgoing_links = Vec::new();
     // Same class as `outgoing_links`: which files this page transcludes is a
     // fact about its own body, invisible to any other page's render. It stays
@@ -925,6 +928,18 @@ mod tests {
         let slot = ParsedDocument { slot_only: true, ..plain };
         let placing_slot = ParsedDocument { slot_only: true, ..placing };
         assert_ne!(surface_debug(&placing_slot), surface_debug(&slot));
+    }
+
+    #[test]
+    fn a_markdown_copys_text_moves_no_fingerprint_and_having_one_moves_the_page() {
+        let copy = |text: &str| Some(serde_json::from_value(serde_json::json!({"text": text, "places": [], "titled": false, "when": null})).unwrap());
+        let without = ParsedDocument { content: "body".to_string(), ..Default::default() };
+        let one = ParsedDocument { markdown_copy: copy("one"), ..without.clone() };
+        let two = ParsedDocument { markdown_copy: copy("two"), ..without.clone() };
+        assert_ne!(one.markdown_copy, two.markdown_copy);
+        assert_eq!(compute_page_facade(&one), compute_page_facade(&two));
+        assert_ne!(compute_page_facade(&one), compute_page_facade(&without));
+        assert_eq!(surface_debug(&one), surface_debug(&without));
     }
 
     #[test]

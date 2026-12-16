@@ -49,7 +49,7 @@ fn hosted_page_iframe_becomes_a_titled_link() {
     let (md, count) = run(&html);
     assert!(md.contains("![[https://pay.example/donate/123|Give to the studio]]"), "{md}");
     assert!(md.contains("[Give to the studio](https://pay.example/donate/123)"), "{md}");
-    assert_eq!(count, WidgetCount { carried: 1, ..Default::default() });
+    assert_eq!((count.carried(), count.dropped()), (1, 0));
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn an_iframe_that_fades_in_is_carried() {
     let html = page("", r#"<iframe src="https://letters.example/archive" title="Letter archive" style="border:none;opacity:0;transition:opacity 0.3s"></iframe>"#);
     let (md, count) = run(&html);
     assert!(md.contains("[Letter archive](https://letters.example/archive)"), "{md}");
-    assert_eq!(count.carried, 1);
+    assert_eq!(count.carried(), 1);
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn google_forms_iframe_without_a_row_is_a_frame_labelled_by_its_host() {
         "{md}"
     );
     assert!(md.contains("[docs.google.com](https://docs.google.com/forms/d/e/1FAIpQLSc/viewform?embedded=true)"), "{md}");
-    assert_eq!(count.carried, 1);
+    assert_eq!(count.carried(), 1);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn untitled_iframe_is_labelled_by_its_row_then_its_host() {
     assert!(md.contains("[Donate](https://donorbox.org/embed/x)"), "{md}");
     assert!(md.contains("![[https://forms.example/f/1|forms.example]]"), "{md}");
     assert!(md.contains("[forms.example](https://forms.example/f/1)"), "{md}");
-    assert_eq!(count.carried, 2);
+    assert_eq!(count.carried(), 2);
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn contact_form_becomes_the_footer_mailto() {
     let (md, count) = run(&html);
     assert!(md.contains("[hello@studio.example](mailto:hello@studio.example)"), "{md}");
     assert!(!md.contains("<form"));
-    assert_eq!(count, WidgetCount { carried: 1, ..Default::default() });
+    assert_eq!((count.carried(), count.dropped()), (1, 0));
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn hosted_form_action_becomes_a_link() {
     let main = r#"<form action="https://forms.tally.so/r/abc" title="Apply"><input name="a"><textarea></textarea></form>"#;
     let (md, count) = run(&page("", main));
     assert!(md.contains("[Apply](https://forms.tally.so/r/abc)"), "{md}");
-    assert_eq!(count.carried, 1);
+    assert_eq!(count.carried(), 1);
 }
 
 #[test]
@@ -177,6 +177,10 @@ fn page_without_widgets_is_returned_untouched() {
         "/tests/fixtures/scrape/paywalled-news-article.html"
     ))
     .unwrap();
+    // Its one widget is a video; the page without it has none.
+    const VIDEO: &str = r#"<video autoplay muted controls src="https://news.example.com/wp-content/uploads/2024/03/ferry-first-sailing.mp4"></video>"#;
+    assert!(html.contains(VIDEO));
+    let html = html.replace(VIDEO, "");
     let base = Url::parse(PAGE).unwrap();
     let (out, count) = carry_widgets(&html, &base);
     assert_eq!(out, html);
@@ -192,10 +196,11 @@ fn table_rows_use_only_reachable_marker_role_href_combinations() {
             (IframeSrcHost, Carry | Chrome, Src) => true,
             (FormActionHost, Carry | Chrome, Action) => true,
             (AttrToken, Carry, Attr(_)) => true,
+            (ScriptSrc, Carry, AttrThen(..)) => true,
             _ => false,
         };
         assert!(ok, "row {} uses a combination no code path reads", r.pattern);
-        if r.marker != AttrToken {
+        if !matches!(r.marker, AttrToken | ScriptSrc) {
             assert_eq!(r.pattern, r.pattern.to_ascii_lowercase());
             assert!(!r.pattern.contains(['/', ':']), "host rows are bare hosts: {}", r.pattern);
         }
@@ -241,7 +246,31 @@ fn an_image_whose_alt_is_a_file_name_is_written_without_alt() {
     );
     let md = run(&html).0;
     assert!(md.contains("![](https://site.example/img/harbour.jpg)"), "{md}");
-    assert!(md.contains("![A quay at dusk](https://site.example/img/quay.jpg)"), "{md}");
+    assert!(md.contains("![A quay at dusk|](https://site.example/img/quay.jpg)"), "{md}");
+}
+
+/// A page never shows an image's alt text, so the import keeps it as alt
+/// text only (the trailing `|`), not as a caption under the picture.
+#[test]
+fn an_images_alt_text_stays_alt_text_not_a_caption() {
+    let html = page(
+        "",
+        r#"<p>Intro text.</p><div class="smp-content"><img src="/img/mural.jpg" alt="mural painting city wall commission"></div><p>More text.</p>"#,
+    );
+    let md = run(&html).0;
+    assert!(md.contains("![mural painting city wall commission|](https://site.example/img/mural.jpg)"), "{md}");
+}
+
+/// A video whose file is named only on its `<source>`, inside a page
+/// builder's module, is carried as moss's embed of that file.
+#[test]
+fn a_video_named_on_its_source_is_carried() {
+    let html = page(
+        "",
+        r#"<p>Intro text.</p><smp-content data-module="video"><div class="smp-video"><video controls playsinline loop autoplay><source src="/media/walkthrough.mp4" type="video/mp4"></video></div></smp-content><p>More text.</p>"#,
+    );
+    let md = run(&html).0;
+    assert!(md.contains("walkthrough.mp4]]"), "{md}");
 }
 
 #[test]
@@ -255,7 +284,7 @@ fn a_gallery_container_is_one_gallery_block_with_each_image_once() {
 </div></div></div>"#,
     );
     let md = run(&html).0;
-    let block = ":::gallery\n![](https://site.example/img/one.jpg)\n![Two boats](https://site.example/img/two.jpg)\n:::";
+    let block = ":::gallery\n![](https://site.example/img/one.jpg)\n![Two boats|](https://site.example/img/two.jpg)\n:::";
     assert!(md.contains(block), "{md}");
     assert_eq!(md.matches("one.jpg").count(), 1, "{md}");
 }
@@ -346,7 +375,7 @@ fn map_block_with_an_address_title_becomes_a_map_frame_with_directions() {
     let (md, count) = run(&page("", &map_block(json)));
     assert!(md.contains("![[https://www.google.com/maps?q=51.501,-0.121&z=14&output=embed|Map of Example Hall]]"), "{md}");
     assert!(md.contains("[Directions](https://www.google.com/maps/dir/?api=1&destination=51.501,-0.121)"), "{md}");
-    assert_eq!(count.carried, 1);
+    assert_eq!(count.carried(), 1);
 }
 
 #[test]
@@ -373,7 +402,7 @@ fn map_block_in_the_current_markup_reads_its_location_from_data_context() {
     let (md, count) = run(&html);
     assert!(md.contains("![[https://www.google.com/maps?q=40,-73&z=12&output=embed|Map of Example Hall]]"), "{md}");
     assert!(md.contains("[Directions](https://www.google.com/maps/dir/?api=1&destination=40,-73)"), "{md}");
-    assert_eq!(count.carried, 1);
+    assert_eq!(count.carried(), 1);
 }
 
 #[test]
@@ -416,7 +445,7 @@ fn a_hyphenated_tag_with_a_carry_token_row_is_carried_not_listed() {
     let html = page("", r#"<calendly-inline-widget data-url="https://calendly.com/example/intro"></calendly-inline-widget>"#);
     let (md, count) = run(&html);
     assert!(md.contains("[Book a time](https://calendly.com/example/intro)"), "{md}");
-    assert_eq!(count, WidgetCount { carried: 1, ..Default::default() });
+    assert_eq!((count.carried(), count.dropped()), (1, 0));
 }
 
 #[test]
@@ -424,7 +453,7 @@ fn an_iframe_inside_a_custom_element_is_carried_and_the_element_is_not_listed() 
     let html = page("", r#"<my-embed><iframe src="https://pay.example/donate/9" title="Give"></iframe></my-embed>"#);
     let (md, count) = run(&html);
     assert!(md.contains("[Give](https://pay.example/donate/9)"), "{md}");
-    assert_eq!(count, WidgetCount { carried: 1, ..Default::default() });
+    assert_eq!((count.carried(), count.dropped()), (1, 0));
 }
 
 #[test]
@@ -447,6 +476,14 @@ fn empty_elements_of_a_page_builders_layout_family_are_not_lost_widgets() {
     let main = r#"<demo-section><demo-row><demo-column><demo-content><p>Real text.</p></demo-content></demo-column><demo-column></demo-column></demo-row><demo-content></demo-content></demo-section><donate-widget></donate-widget>"#;
     let (md, count) = run(&page("", main));
     assert_eq!(count.dropped_kinds, ["script widget donate-widget"]);
+    assert!(md.contains("Real text."), "{md}");
+}
+
+#[test]
+fn an_outermost_layout_section_holding_only_empty_modules_is_not_a_lost_widget() {
+    let main = r#"<p>Real text.</p><demo-section><demo-container><demo-row><demo-column><demo-content><div><p>&nbsp;</p></div></demo-content></demo-column></demo-row></demo-container></demo-section>"#;
+    let (md, count) = run(&page("", main));
+    assert!(count.dropped_kinds.is_empty(), "got: {:?}", count.dropped_kinds);
     assert!(md.contains("Real text."), "{md}");
 }
 
@@ -585,4 +622,49 @@ fn a_numbered_heading_read_as_a_paragraph_keeps_its_escape() {
     let long = "01. This heading runs on as a full paragraph of running text, long enough and ending in a full stop, so the reader takes it for a paragraph that a theme only styled large, which happens on pages built in a page builder where every block is a heading tag of some level.";
     let md = run(&page("", &format!("<h2>{long}</h2>"))).0;
     assert!(md.contains("01\\. This heading runs on"), "{md}");
+}
+
+const GHOST_SIGNUP_MODULE: &str = r#"<smp-row id="row-3"><smp-column id="column-4" data-xl-width="8"><smp-content-wrapper><smp-content id="content-6" data-module="text"><div class="is-content"><h2>Letters</h2></div></smp-content><smp-content id="content-7" data-module="code"><div class="is-content smp-code"><div style="min-height:58px"><script src="https://cdn.jsdelivr.net/ghost/signup-form@~0.2/umd/signup-form.min.js" data-site="DATA_SITE" async></script></div></div></smp-content></smp-content-wrapper></smp-column></smp-row>"#;
+
+#[test]
+fn a_hosted_signup_in_the_page_body_is_carried_as_a_buttons_link() {
+    let module = GHOST_SIGNUP_MODULE.replace("DATA_SITE", "https://letters.example.test/");
+    let (md, count) = run(&page("", &format!("<p>Letters arrive once a month.</p>{module}")));
+    assert!(md.contains(":::buttons\n[Subscribe](https://letters.example.test/#/portal/signup)\n:::"), "{md}");
+    assert_eq!(count.carried_kinds, [SIGNUP_CARRY]);
+    assert_eq!(count.dropped(), 0);
+    assert!(!md.contains("jsdelivr"), "{md}");
+}
+
+#[test]
+fn a_hosted_signup_without_an_http_site_is_counted_as_dropped() {
+    let module = GHOST_SIGNUP_MODULE.replace("DATA_SITE", "javascript:alert(1)");
+    let (md, count) = run(&page("", &module));
+    assert_eq!(count.dropped_kinds, ["embedded script from cdn.jsdelivr.net"]);
+    assert!(!md.contains(":::buttons"), "{md}");
+}
+
+#[test]
+fn a_hosted_signup_in_the_footer_stays_dropped() {
+    let module = GHOST_SIGNUP_MODULE.replace("DATA_SITE", "https://letters.example.test/");
+    let (md, count) = run(&page(&module, ""));
+    assert_eq!(count, WidgetCount::default());
+    assert!(!md.contains("portal/signup") && !md.contains(":::buttons"), "{md}");
+}
+
+#[test]
+fn an_emoji_drawn_as_a_picture_comes_back_as_its_character() {
+    let emoji = |alt: &str, size: &str| {
+        format!(r#"<img class="emoji" role="img" draggable="false" {size} src="https://cdn.example.test/svg/25aa.svg" alt="{alt}">"#)
+    };
+    let body = format!(
+        "<p>North Press {}/ River Archive {}/ Fern Camp</p><p>Made by {} hand {}</p>",
+        emoji("▪", ""),
+        emoji("▪", r#"width="16" height="16""#),
+        emoji("team badge", ""),
+        emoji("ℹ\u{fe0f}", ""),
+    );
+    let (md, _) = run(&page("", &body));
+    assert!(md.contains("North Press ▪/ River Archive ▪/ Fern Camp"), "{md}");
+    assert!(md.contains("![team badge|](https://cdn.example.test/svg/25aa.svg) hand ℹ\u{fe0f}"), "a picture with a worded alt stays a picture: {md}");
 }

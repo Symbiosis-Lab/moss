@@ -18,7 +18,7 @@
 
 import { applyFold, foldedCrumbs, inlineAvailableExtent } from "./breadcrumb-fold";
 import { barPanels } from "./bar-panels";
-import { mountTrailPanel } from "./path-menu";
+import { hangPanel, mountTrailPanel } from "./path-menu";
 import { teardownStack } from "../teardown";
 
 /** Everything the previous `initMastheadFold()` bound, undone on the next call. */
@@ -39,11 +39,11 @@ export function initMastheadFold(): void {
   if (!navContent || crumbs.length < 2) return;
 
   // The panel is a sibling of `.nav-left`, which clips its own overflow, so it
-  // is positioned against `.nav-content`. It hangs off `.nav-left` all the
-  // same: on a phone `.nav-content` also holds the rows below the trail.
+  // is positioned against `.nav-content`, the frame.
   const panel = document.createElement("div");
   panel.className = "moss-breadcrumb-menu";
-  mountTrailPanel(stack, barPanels(stack, navContent, navLeft), {
+  const panels = barPanels(stack, navContent, navLeft, (menu, word) => hangPanel(menu, word, navContent));
+  mountTrailPanel(stack, panels, {
     trail: navLeft, after: navLeft, panel, moreBtn, levels: () => foldedCrumbs(crumbs),
   });
 
@@ -64,10 +64,7 @@ export function initMastheadFold(): void {
       moreBtn: moreBtn!,
       moreSep: moreSep!,
       // `.nav-left` takes the row's free space (flex-grow 999) and clips its
-      // overflow, so its own box IS the room on offer. applyFold reads this
-      // before unhiding anything — unhiding first can bounce `.nav-right`
-      // between rows and the measurement would chase a layout that stops
-      // existing the moment the fold is re-applied. Under vertical writing
+      // overflow, so its own box IS the room on offer. Under vertical writing
       // the trail's flex row runs top-to-bottom, so the room on offer is a
       // height, not a width — `inlineAvailableExtent` reads whichever one is
       // actually the trail's inline axis.

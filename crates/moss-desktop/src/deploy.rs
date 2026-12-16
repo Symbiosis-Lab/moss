@@ -135,7 +135,10 @@ async fn push_site_command_body(
     // been verified yet, and `get_publish_verdict("moss", folder_path)` must
     // not hand the email composer a stale "live" answer for an article that
     // hasn't published under the new generation.
-    state.set_latest_moss_verdict(&folder_path_str, None);
+    let session = crate::infra::folder_state::session_for(&folder_path)
+        .ok_or_else(|| "The open folder has changed".to_string())?;
+    let folder_state = session.extension::<crate::infra::folder_state::DesktopFolderState>();
+    folder_state.set_latest_moss_verdict(None);
 
     // Register this entire publish as a Detached background task. From the
     // moment the user clicks Publish, they expect the work to complete even
@@ -177,14 +180,14 @@ async fn push_site_command_body(
     // refuse is knowable now, not minutes in.
     let identity = state.publish_identity(&folder_path, Some(&site_id))?;
 
-    let sealed = resolve_sealed_manifest_for_deploy(state, app, &folder_path_str, &folder_path, sink).await?;
+    let sealed = resolve_sealed_manifest_for_deploy(app, &session, &folder_path_str, &folder_path, sink).await?;
 
-    let ports = app_seam::AppPorts::new(app, state);
-    let events_lock = state.events_sync_lock(&site_id);
+    let ports = app_seam::AppPorts::new(app, state, session.clone());
+    let events_lock = folder_state.events_sync_lock(&site_id);
     let cx = PushContext { folder_path: &folder_path, identity: &identity, site_id: &site_id, sink, ports: &ports, events_lock: &events_lock };
     // Called when hosting answers with an address the pages were not built
     // with: the stored address has moved, so `rebuild_if_stale` builds again.
-    let rebuild = || async { Ok(resolve_sealed_manifest_for_deploy(state, app, &folder_path_str, &folder_path, sink).await?) };
+    let rebuild = || async { Ok(resolve_sealed_manifest_for_deploy(app, &session, &folder_path_str, &folder_path, sink).await?) };
     let pushed = push_site_inner(sealed, &cx, rebuild).await?;
     let Some((mut receipt, answer)) = receipt_and_answer(pushed, first_publish) else {
         return Ok(PushAnswer::NeedsSetup);
@@ -194,7 +197,7 @@ async fn push_site_command_body(
     // stashed this target's page-change summary before returning — fold
     // it in here, leaving `pages`/counts at their zero defaults on a miss.
     if let Some(target) = moss_build::config::deployment::slot_for("moss", Some(&site_id)) {
-        fold_page_change_summary(&mut receipt, state, &target);
+        fold_page_change_summary(&mut receipt, &folder_state, &target);
     }
     crate::system::feedback_router::announce_publish_receipt(app, receipt);
     Ok(answer)
@@ -213,7 +216,7 @@ fn receipt_and_answer(pushed: PushResult, first_publish: bool) -> Option<(Publis
 /// Read-and-clear `target`'s stashed page-change summary and fold it into
 /// `receipt`, leaving `receipt.pages` and its `uploaded.pages_*` counts at
 /// their zero defaults on a miss.
-fn fold_page_change_summary(receipt: &mut PublishReceipt, state: &crate::state::AppState, target: &str) {
+fn fold_page_change_summary(receipt: &mut PublishReceipt, state: &crate::infra::folder_state::DesktopFolderState, target: &str) {
     let Some(summary) = state.take_page_change_summary(target) else { return };
     receipt.uploaded.pages_added = summary.pages_added;
     receipt.uploaded.pages_updated = summary.pages_updated;
@@ -246,8 +249,8 @@ fn page_change_record_to_receipt_page(
 /// render its publish button blank until the next rebuild happens to occur.
 ///
 /// Before the first seal of the session — and for a stash describing a folder
-/// other than the open one, which `AppState::change_set_for_active_folder`
-/// decides rather than a parameter — the answer is `ChangeSet::default()`:
+/// other than the open one, which a session's own state cannot hold — the
+/// answer is `ChangeSet::default()`:
 /// unclassified, all zero, the empty shape the surfaces already handle.
 ///
 /// Lives here, not in `build::manifest::change_set`, for two reasons. That
@@ -259,9 +262,10 @@ fn page_change_record_to_receipt_page(
 #[tauri::command]
 #[specta::specta]
 pub async fn get_publish_change_set(
-    state: tauri::State<'_, crate::state::AppState>,
+    _state: tauri::State<'_, crate::state::AppState>,
 ) -> Result<crate::build::manifest::change_set::ChangeSet, String> {
-    Ok(state.change_set_for_active_folder().await)
+    let Some(session) = crate::system::folder_session::registry().current() else { return Ok(Default::default()) };
+    Ok(session.extension::<crate::infra::folder_state::DesktopFolderState>().change_set().await)
 }
 
 
@@ -304,8 +308,8 @@ async fn drain_in_flight_work(
 /// seal+persist task. If that slot is still empty, publish fails fast rather
 /// than falling back to disk and risking an empty or stale deploy.
 async fn resolve_sealed_manifest_for_deploy(
-    state: &tauri::State<'_, crate::state::AppState>,
     app: &tauri::AppHandle,
+    session: &std::sync::Arc<crate::system::folder_session::FolderSession>,
     folder_path_str: &str,
     folder_path: &Path,
     sink: &std::sync::Arc<dyn progress::DeploySink>,
@@ -322,14 +326,15 @@ async fn resolve_sealed_manifest_for_deploy(
     // Watch mode keeps the output fresh, so this drains and rebuilds only
     // what a publish needs that it cannot (`rebuild_if_stale`).
     let moss_paths = MossPaths::new(folder_path);
-    rebuild_if_stale(app, state, &moss_paths, folder_path, sink).await?;
+    rebuild_if_stale(app, session, &moss_paths, folder_path, sink).await?;
 
     // `rebuild_if_stale` drained whatever sealed last. An empty slot now means
     // the build's materialize failed; never fall back to hashes.json, which is
     // the empty/stale-manifest race. `require_sealed` is the one refusal every
     // publish route shares.
     let sealed = {
-        let slot = state.current_sealed_manifest.lock().await;
+        let folder_state = session.extension::<crate::infra::folder_state::DesktopFolderState>();
+        let slot = folder_state.current_sealed_manifest.lock().await;
         moss_build::deploy::one_shot::require_sealed(slot.clone())?
     };
 
@@ -352,7 +357,7 @@ async fn resolve_sealed_manifest_for_deploy(
 /// (OnionPress, GitHub Pages) so neither duplicates or skips it.
 pub(crate) async fn rebuild_if_stale(
     app: &tauri::AppHandle,
-    state: &tauri::State<'_, crate::state::AppState>,
+    session: &std::sync::Arc<crate::system::folder_session::FolderSession>,
     moss_paths: &MossPaths,
     folder_path: &Path,
     sink: &std::sync::Arc<dyn progress::DeploySink>,
@@ -360,7 +365,7 @@ pub(crate) async fn rebuild_if_stale(
     use tauri::Manager;
 
     let folder_path_str = &folder_path.to_string_lossy();
-    ready_to_publish(app, state, folder_path, sink).await?;
+    ready_to_publish(app, session, folder_path, sink).await?;
     // `metadata` follows the `current` symlink, so a dangling one reads as no
     // output and rebuilds instead of failing at upload.
     let output_missing = std::fs::metadata(moss_paths.current_ptr()).is_err();
@@ -369,7 +374,7 @@ pub(crate) async fn rebuild_if_stale(
     let url_mismatch = if output_missing {
         false // the rebuild below re-resolves anyway
     } else {
-        let built = moss_build::deploy::one_shot::require_sealed(state.current_sealed_manifest.lock().await.as_ref())?.site_url().map(str::to_string);
+        let built = moss_build::deploy::one_shot::require_sealed(session.extension::<crate::infra::folder_state::DesktopFolderState>().current_sealed_manifest.lock().await.as_ref())?.site_url().map(str::to_string);
         let moved = site_url_moved(built, folder_path_str)?;
         if let Some((built, expected)) = &moved {
             log::info!("deploy: generation was built for {}, publishing at {expected}; rebuilding", built.as_deref().unwrap_or("<unknown>"));
@@ -388,7 +393,7 @@ pub(crate) async fn rebuild_if_stale(
     if let Some((label, trigger)) = publish_rebuild(moss_paths, output_missing, url_mismatch, index_stale).await {
         log::info!("deploy: {label} before publishing (no output: {output_missing}, stale search: {index_stale})");
         sink.stage(progress::DeployStage::Rebuilding, 0, 0, label);
-        run_publish_rebuild(app, folder_path, trigger, sink).await?;
+        run_publish_rebuild(app, session, folder_path, trigger, sink).await?;
     } else {
         sink.stage(progress::DeployStage::Rebuilding, 1, 1, "No rebuild needed");
     }
@@ -462,6 +467,7 @@ pub(crate) fn publish_rebuild_config(
 /// slot holds what it sealed.
 async fn run_publish_rebuild(
     app: &tauri::AppHandle,
+    session: &std::sync::Arc<crate::system::folder_session::FolderSession>,
     folder_path: &Path,
     trigger: crate::build::BuildTrigger,
     sink: &std::sync::Arc<dyn progress::DeploySink>,
@@ -469,7 +475,7 @@ async fn run_publish_rebuild(
     let folder_path_str = &folder_path.to_string_lossy();
     crate::build::run_pipeline(publish_rebuild_config(
         folder_path,
-        crate::events::host_ports(Some(app), folder_path_str),
+        crate::events::host_ports(Some(app), session),
         crate::build_shell::live_port_resolver(Some(app), folder_path_str),
         trigger,
     ))
@@ -478,9 +484,7 @@ async fn run_publish_rebuild(
 
     // The seal task this build spawned is detached: a slot read before it
     // drains can still name the previous generation.
-    if let Some(session) = crate::system::folder_session::registry().get(folder_path_str) {
-        drain_in_flight_work(&session, sink).await?;
-    }
+    drain_in_flight_work(session, sink).await?;
     // The drain waits only for the seal's per-build half; materialize is debounced.
     moss_build::build::seal_phase::settle(&MossPaths::new(folder_path)).await;
     Ok(())
@@ -492,24 +496,22 @@ async fn run_publish_rebuild(
 /// cannot speak for the folder ([`stale_slot`]), build again.
 pub(crate) async fn ready_to_publish(
     app: &tauri::AppHandle,
-    state: &crate::state::AppState,
+    session: &std::sync::Arc<crate::system::folder_session::FolderSession>,
     folder_path: &Path,
     sink: &std::sync::Arc<dyn progress::DeploySink>,
 ) -> Result<(), String> {
     let _liveness = activity::BuildLiveness::attach(app);
     let folder_path_str = folder_path.to_string_lossy();
-    if let Some(session) = crate::system::folder_session::registry().get(&folder_path_str) {
-        drain_in_flight_work(&session, sink).await?;
-    }
-    let host = crate::build_shell::watch::RebuildHost::resolve(Some(app.clone()), folder_path_str.to_string());
+    drain_in_flight_work(session, sink).await?;
+    let host = crate::build_shell::watch::RebuildHost::resolve(Some(app.clone()), session);
     wait_for_rebuild_quiet(&host, sink).await?;
     let moss_paths = MossPaths::new(folder_path);
     moss_build::build::seal_phase::settle(&moss_paths).await;
     // After the settle: it is what records how a pending seal ended.
-    let Some((reason, trigger)) = stale_slot(state.current_sealed_manifest.lock().await.as_ref(), &moss_paths) else { return Ok(()) };
+    let Some((reason, trigger)) = stale_slot(session.extension::<crate::infra::folder_state::DesktopFolderState>().current_sealed_manifest.lock().await.as_ref(), &moss_paths) else { return Ok(()) };
     log::info!("deploy: {reason}; building again before publishing");
     sink.stage(progress::DeployStage::Rebuilding, 0, 0, "Rebuilding site");
-    run_publish_rebuild(app, folder_path, trigger, sink).await
+    run_publish_rebuild(app, session, folder_path, trigger, sink).await
 }
 
 /// The address a manifest was `built` for and the one `folder` publishes at,
@@ -552,7 +554,8 @@ pub async fn ready_to_publish_folder(
     // Silent: the push re-runs this readiness inside its guard with the real
     // sink. Reported here, a click that ends before any push (a gate stops it,
     // or no site is pushed) leaves the panel on Preparing with no exit.
-    ready_to_publish(&app, &state, Path::new(&folder_path), &progress::silent()).await
+    let session = crate::infra::folder_state::session_for(Path::new(&folder_path)).ok_or("The open folder has changed")?;
+    ready_to_publish(&app, &session, Path::new(&folder_path), &progress::silent()).await
 }
 
 /// How long deploy waits on an in-flight watch rebuild that reports NO progress
@@ -829,7 +832,7 @@ pub async fn set_deploy_target(
 /// are built from it.
 pub(crate) async fn save_site_url(app: Option<tauri::AppHandle>, folder_path: String, url: String) -> Result<(), String> {
     crate::domain::config::set_site_url(&folder_path, Some(url))?;
-    let host = crate::build_shell::watch::RebuildHost::resolve(app, folder_path);
+    let host = crate::build_shell::watch::RebuildHost::resolve_open(app, &folder_path);
     crate::build_shell::watch::trigger_rebuild_with_lock(&host, None, &[], crate::build::BuildTrigger::Full, crate::build::BuildReason::SiteAddress).await;
     Ok(())
 }
@@ -891,12 +894,12 @@ pub async fn check_remote_pictures(folder_path: String, site_url: String) -> mos
 }
 
 pub(crate) use moss_build::config::deployment::{MOSS_TARGET_ID, SERVER_TARGET_ID};
-/// The built-in host's name wherever moss names it. Staging is seta's own test
-/// service, so it is seta too; a local server is not, and is named by its address.
-pub(crate) fn moss_target_name(env: &moss_build::config::environment::HostingEnvironment) -> &'static str {
+/// The built-in host's name wherever the app names it, in the app's language.
+/// Staging is moss hosting too; a local server is named by its address.
+pub(crate) fn moss_target_name(env: &moss_build::config::environment::HostingEnvironment) -> String {
     match env {
-        moss_build::config::environment::HostingEnvironment::Local => env.host(),
-        _ => "seta",
+        moss_build::config::environment::HostingEnvironment::Local => env.host().to_string(),
+        _ => crate::infra::app_advisory::t("moss_hosting"),
     }
 }
 
@@ -919,7 +922,7 @@ fn resolve_deploy_targets(project_path: &str) -> DeployTargets {
     let mut targets = vec![DeployTargetInfo {
         published: published.contains(MOSS_TARGET_ID),
         id: MOSS_TARGET_ID.to_string(),
-        name: moss_target_name(&crate::domain::config::resolve_environment(project_path)).to_string(),
+        name: moss_target_name(&crate::domain::config::resolve_environment(project_path)),
     }];
     targets.push(DeployTargetInfo {
         published: published.contains(SERVER_TARGET_ID),
@@ -1123,10 +1126,12 @@ pub async fn sync_analytics_events(
     if let Some(read) = crate::domain::events_sync::read_from_plugin(&app, &folder_path_str).await {
         return read.map_err(|words| SyncFailure::Refused { words });
     }
-    sync_hosted_events(&state, &folder_path, &folder_path_str).await.map_err(|message| SyncFailure::Unreachable { message })
+    let session = crate::infra::folder_state::session_for(&folder_path)
+        .ok_or_else(|| SyncFailure::Unreachable { message: "The open folder has changed".into() })?;
+    sync_hosted_events(&state, &session, &folder_path, &folder_path_str).await.map_err(|message| SyncFailure::Unreachable { message })
 }
 
-async fn sync_hosted_events(state: &crate::state::AppState, folder_path: &std::path::Path, folder_path_str: &str) -> Result<usize, String> {
+async fn sync_hosted_events(state: &crate::state::AppState, session: &crate::system::folder_session::FolderSession, folder_path: &std::path::Path, folder_path_str: &str) -> Result<usize, String> {
     let config = crate::domain::config::get_domain_config(folder_path_str).unwrap_or_default();
 
     // Only sync if deployed to moss
@@ -1143,7 +1148,7 @@ async fn sync_hosted_events(state: &crate::state::AppState, folder_path: &std::p
     // Serialize concurrent sync calls for the same site to prevent duplicate
     // events in events.jsonl (both this command and the post-publish path can
     // race on the same cursor value).
-    let lock = state.events_sync_lock(&site_id);
+    let lock = session.extension::<crate::infra::folder_state::DesktopFolderState>().events_sync_lock(&site_id);
     let _guard = lock.lock().await;
 
     moss_build::vault::analytics::sync_events(&client, folder_path, &site_id)

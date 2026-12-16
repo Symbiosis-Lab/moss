@@ -29,9 +29,10 @@ pub(super) use crate::media::{html_escape_attr as escape_attr, html_escape_text 
 #[non_exhaustive]
 pub struct ImageAttrs<'a> {
     pub title: Option<&'a str>,
-    /// A `style=` fragment for the `<img>`: display words (`object-fit:cover`)
-    /// or a percent width.
-    pub img_style: Option<&'a str>,
+    /// How the picture fills its frame, from its display words.
+    pub display: crate::media::ImageDisplay,
+    /// An unpromoted picture's percent width (`40%`), written on the `<img>`.
+    pub percent: Option<&'a str>,
     /// The enclosing figure's width (`wide|page|screen|body`, or a percent),
     /// from which a snapshot-aware impl declares `sizes=`.
     pub width: Option<&'a str>,
@@ -330,13 +331,11 @@ pub trait RenderHooks {
                     out.push('>');
                     // The item's display words share the synthesizer's one style attribute.
                     let display = crate::media::parse_media_attrs(&item.attrs);
-                    let media_style = display.to_inline_style();
                     let style_frag =
                         item.title.as_ref().map(|t| format!(r#"title="{}""#, crate::media::html_escape(t)));
                     let opts = crate::render::image::ImageRenderOptions {
                         extra_attrs: style_frag.as_deref(),
-                        style: media_style.as_deref(),
-                        fit: display.fit,
+                        display: display.display(),
                         ..Default::default()
                     };
                     let item_html = crate::render::image::synthesize_image_html(
@@ -1081,19 +1080,13 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
     /// `title` is the CommonMark image title — emitted as a `title=""`
     /// HTML attribute on the rendered `<img>` (or `<picture>`'s inner
     /// `<img>`).
-    /// Snapshot-aware figure-inner image. `img_style` (fit/position from a
-    /// parameterized wikilink embed) flows through
-    /// `ImageRenderOptions.extra_attrs` onto the inner `<img>`; the
-    /// synthesizer's `extra_has_style` guard then suppresses its
-    /// LQIP/dominant-color `style=` so the two declarations never collide
-    /// (the same guard the legacy fast-path relied on). `img_style: None`
-    /// yields `ImageRenderOptions::default()` — byte-identical to before the
-    /// synth-collapse.
+    /// Snapshot-aware figure-inner image. `display` and `percent` share the
+    /// inner `<img>`'s one `style` attribute with the placeholder.
     ///
     /// `sizes=` is the synthesizer's decision; this hands it the `data-width`
     /// token, the grid cell scope ([`begin_grid_cells`]) and the typesetting.
     fn render_image(&self, out: &mut String, src: &ResolvedUrl, alt: &str, attrs: ImageAttrs<'_>) {
-        let ImageAttrs { title, img_style, width, pixels } = attrs;
+        let ImageAttrs { title, display, percent, width, pixels } = attrs;
         let assets = match self.assets {
             Some(a) => a,
             None => {
@@ -1115,8 +1108,9 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
         let cell_scope = self.grid_cell_sizes.borrow();
         let opts = crate::render::image::ImageRenderOptions {
             extra_attrs: title_attr.as_deref(),
-            style: img_style,
-            fit: img_style.and_then(crate::media::Fit::of_style),
+            display,
+            percent,
+            frames: if cell_scope.is_empty() { &[] } else { &[(crate::media::FrameKind::GridCell, None)] },
             grid_cell_sizes: cell_scope.last().map(String::as_str),
             data_width: width,
             vertical: self.vertical,
@@ -1156,7 +1150,7 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
 /// do not call this either.
 fn push_bare_img(out: &mut String, src: &ResolvedUrl, alt: &str, attrs: ImageAttrs<'_>) {
     // `width` only informs `sizes=` on a srcset ladder, which this shape cannot emit.
-    let ImageAttrs { title, img_style, pixels, width: _ } = attrs;
+    let ImageAttrs { title, display, percent, pixels, width: _ } = attrs;
     out.push_str(r#"<img src=""#);
     out.push_str(&escape_attr(&src.href));
     out.push('"');
@@ -1172,14 +1166,7 @@ fn push_bare_img(out: &mut String, src: &ResolvedUrl, alt: &str, attrs: ImageAtt
         out.push_str(&escape_attr(t));
         out.push('"');
     }
-    if let Some(s) = img_style {
-        out.push_str(r#" style=""#);
-        out.push_str(&escape_attr(s));
-        out.push('"');
-        if let Some(fit) = crate::media::Fit::of_style(s) {
-            out.push_str(&format!(r#" data-fit="{}""#, fit.to_css_value()));
-        }
-    }
+    out.push_str(&crate::render::image::display_attrs(None, display, percent, Vec::new()));
     out.push_str(" />");
 }
 
@@ -2252,10 +2239,10 @@ mod tests {
     }
 
     #[test]
-    fn trait_default_render_image_carries_img_style() {
+    fn trait_default_render_image_carries_display_words() {
         // Both in-workspace impls override `render_image`, so the trait's own
         // default body is reachable only by a downstream crate — nothing here
-        // exercises it. It used to drop `img_style` on the floor, which is
+        // exercises it. It used to drop the display words on the floor, which is
         // half of what made a past regression possible, so pin it directly
         // via a minimal impl rather than leaving the claim untested.
         use crate::ast::{ResolvedUrl, UrlKind};
@@ -2266,7 +2253,7 @@ mod tests {
             &mut out,
             &ResolvedUrl::new("cat.jpg", UrlKind::Asset),
             "A cat",
-            ImageAttrs { img_style: Some("object-fit:cover"), ..Default::default() },
+            ImageAttrs { display: crate::media::parse_media_attrs("cover").display(), ..Default::default() },
         );
         assert_eq!(
             out,
@@ -2275,7 +2262,7 @@ mod tests {
     }
 
     #[test]
-    fn hero_overlay_figure_keeps_embed_img_style() {
+    fn hero_overlay_figure_keeps_embed_display_words() {
         // A past regression: `![[photo.jpg|cover left]]` inside a :::hero
         // overlay lost its `object-fit`/`object-position` while the
         // identical embed rendered correctly everywhere else. The overlay
@@ -2298,7 +2285,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: Some("object-fit:cover;object-position:left".into()),
+            display: crate::media::parse_media_attrs("cover left").display(),
             italic_caption: false,
             link: None,
         }];
@@ -2530,7 +2517,7 @@ mod tests {
             width: width.map(String::from),
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         }

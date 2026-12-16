@@ -18,10 +18,16 @@ describe('progress-panel stage state machine', () => {
   });
 
   it('scanning and compiling both read "Updating…", with or without counts', () => {
-    expect(computeStageLabel({ stage: 'scanning', found: 42 })).toEqual({ text: 'Updating…', percent: null });
+    expect(computeStageLabel({ stage: 'scanning', found: 42 }).text).toBe('Updating…');
     expect(computeStageLabel({ stage: 'scanning' }).text).toBe('Updating…');
     expect(computeStageLabel({ stage: 'compiling', phase: 'markdown', current: 0, total: 0 }).text).toBe('Updating…');
     expect(computeStageLabel({ stage: 'compiling', phase: 'pages', current: 40, total: 554 }).text).toBe('Updating…');
+  });
+
+  it('the hover names the work under "Updating…" with its counts', () => {
+    expect(computeStageLabel({ stage: 'scanning', found: 42 }).detail).toBe('Scanning files… (42 found)');
+    expect(computeStageLabel({ stage: 'compiling', phase: 'pages', current: 40, total: 82 }).detail)
+      .toBe('Generating pages… (40 / 82)');
   });
 
   it("the first-open screen's sentence keeps the found count", () => {

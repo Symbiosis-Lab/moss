@@ -18,12 +18,15 @@ use super::{
 /// binary's headless build does differently: its store runs the `.moss`
 /// migrations on disk, and an in-process build with no shell
 /// (`build_sync(_, true)` in tests) can still be asked for a server.
-pub fn host_ports(app: Option<&tauri::AppHandle>, folder_path: &str) -> crate::build::HostPorts {
+pub fn host_ports(
+    app: Option<&tauri::AppHandle>,
+    session: &std::sync::Arc<crate::system::folder_session::FolderSession>,
+) -> crate::build::HostPorts {
     use tauri::Manager;
 
     let Some(app) = app else {
         let mut ports = crate::build::HostPorts::headless(
-            folder_path,
+            session,
             std::sync::Arc::new(AppStore { app: None }),
         );
         // The serve closure for an in-process build with no shell. The CLI
@@ -57,7 +60,7 @@ pub fn host_ports(app: Option<&tauri::AppHandle>, folder_path: &str) -> crate::b
         return ports;
     };
 
-    let services = build_services_from_app(app, folder_path);
+    let services = build_services_from_app(app, session);
     let launch_server = {
         let app = app.clone();
         std::sync::Arc::new(
@@ -89,7 +92,7 @@ pub fn host_ports(app: Option<&tauri::AppHandle>, folder_path: &str) -> crate::b
             .try_state::<crate::types::runtime::SiteDirectoryState>()
             .map(|s| s.current_dir.clone()),
         events: tier2_reporter(Some(app)),
-        announcer: std::sync::Arc::new(AppAnnouncer::new(app.clone())),
+        announcer: std::sync::Arc::new(AppAnnouncer::new(app.clone(), session.clone())),
         // One process, one runtime: the GUI process runs `tauri::async_runtime`
         // and the spawner must land work on it.
         spawner: std::sync::Arc::new(TauriSpawner),
@@ -144,12 +147,11 @@ impl crate::build::HostStore for AppStore {
     /// Each field clones the `Arc` out of Tauri's managed state so the build pipeline
     /// can outlive any individual Tauri command scope.
     ///
-    /// `folder_path` identifies the folder being built so the right `FolderSession`
-    /// is attached. If no session is registered for that path (e.g. early in the
-    /// startup race), `session` is None and UiBound counter ops are no-ops.
+    /// `session` is the folder's session, attached so UiBound counters and the
+    /// stage lock are the folder's own.
     pub(crate) fn build_services_from_app(
         app: &tauri::AppHandle,
-        folder_path: &str,
+        session: &std::sync::Arc<crate::system::folder_session::FolderSession>,
     ) -> crate::types::services::BuildServices {
         use crate::types::assets::AssetRegistry;
         use crate::types::content::MediaMetadata;
@@ -158,8 +160,6 @@ impl crate::build::HostStore for AppStore {
             VideoConversionState,
         };
         use tauri::Manager;
-
-        let session = crate::system::folder_session::registry().get(folder_path);
 
         let cancellation = app
             .try_state::<std::sync::Arc<VideoConversionState>>()
@@ -210,7 +210,7 @@ impl crate::build::HostStore for AppStore {
             .map(|s| (*s).clone());
 
         crate::types::services::BuildServices {
-            session,
+            session: Some(session.clone()),
             cancellation,
             image_cancellation,
             notebook_cancellation,

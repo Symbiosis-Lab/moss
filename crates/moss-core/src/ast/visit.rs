@@ -14,7 +14,7 @@
 
 use super::document::Document;
 use super::extract_form::{FormAction, FormShortcode};
-use super::node::{Block, Inline};
+use super::node::{Block, Embedded, Inline};
 use super::shortcode::{Shortcode, ShortcodeKind};
 use super::url::Url;
 
@@ -167,7 +167,7 @@ where
                 visit_urls_in_block(nested, v);
             }
         }
-        Block::Other(html) => v.raw_html(html),
+        Block::Other(html) | Block::Embed(Embedded { html, .. }) => v.raw_html(html),
         Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) => {
             // No URLs in these.
         }
@@ -262,7 +262,7 @@ where
                 visit_urls_in_inline(nested, v);
             }
         }
-        Inline::Other(html) => v.raw_html(html),
+        Inline::Other(html) | Inline::Embed(Embedded { html, .. }) => v.raw_html(html),
         Inline::Text(_)
         | Inline::Code(_)
         | Inline::LineBreak
@@ -332,6 +332,7 @@ pub fn for_each_child_sequence(block: &Block, mut f: impl FnMut(&[Block]) -> boo
         | Block::ThematicBreak
         | Block::SourceMark { .. } | Block::BlockId(_)
         | Block::Figure { .. }
+        | Block::Embed(_)
         | Block::Other(_) => true,
     }
 }
@@ -1032,7 +1033,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         }]);
@@ -1062,7 +1063,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         }]);
@@ -1102,7 +1103,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         }]);
@@ -1145,7 +1146,7 @@ mod tests {
                 width: None,
                 align: None,
                 class_names: Vec::new(),
-                img_style: None,
+                display: Default::default(),
                 italic_caption: false,
                 link: None,
             },

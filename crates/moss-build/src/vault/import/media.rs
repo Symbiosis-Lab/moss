@@ -2,6 +2,10 @@
 //! CDN transform queries hiding originals, provider thumbnails standing in
 //! for embeds, and file-carrying viewer URLs (Google Drive previews).
 
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use regex::Regex;
 use scraper::ElementRef;
 use url::Url;
 
@@ -91,19 +95,30 @@ const ORIGINAL_MEDIA_RULES: &[OriginalMediaRule] = &[
     },
 ];
 
-/// Rewrite a URL through the original-media table. `None` when the host has
-/// no row (leave the URL alone) or it is already in the row's canonical
-/// form (nothing to rewrite).
+/// Ghost resizes an upload under `/content/images/size/w1200/…` (optionally
+/// `w600h400`, then `format/webp/`) and keeps the upload itself at the same
+/// path without those segments. Keyed on the path, since a Ghost site serves
+/// it from its own domain or from `storage.ghost.io`.
+static GHOST_RESIZED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"/content/images/size/(?:w\d+(?:h\d+)?|h\d+)/(?:format/[a-z0-9]+/)?").expect("static regex")
+});
+
+/// The address of the original behind a resized picture: Ghost's path, or a
+/// row of the original-media table. `None` when neither applies or the URL is
+/// already the original's.
 pub(crate) fn original_media_url(url: &str) -> Option<String> {
-    let parsed = Url::parse(url).ok()?;
+    let mut parsed = Url::parse(url).ok()?;
+    if let Cow::Owned(path) = GHOST_RESIZED.replace(parsed.path(), "/content/images/") {
+        parsed.set_path(&path);
+        return Some(parsed.to_string());
+    }
     let host = parsed.host_str()?;
     let rule = ORIGINAL_MEDIA_RULES.iter().find(|r| r.host == host)?;
     if parsed.query() == Some(rule.query) {
         return None;
     }
-    let mut rewritten = parsed;
-    rewritten.set_query(Some(rule.query));
-    Some(rewritten.to_string())
+    parsed.set_query(Some(rule.query));
+    Some(parsed.to_string())
 }
 
 /// Recover a YouTube watch URL from a lightbox thumbnail
@@ -286,6 +301,17 @@ mod tests {
                 .as_deref(),
             Some("https://static1.squarespace.com/static/abc/t/def/1234/photo.jpg?format=original")
         );
+    }
+
+    #[test]
+    fn ghost_resized_picture_is_asked_for_as_uploaded() {
+        let original = "https://storage.ghost.io/c/41/6b/site/content/images/2025/07/board.jpg";
+        for size in ["w1200/", "w600h400/", "h300/", "w750/format/webp/"] {
+            let resized = original.replace("/images/", &format!("/images/size/{size}"));
+            assert_eq!(original_media_url(&resized).as_deref(), Some(original), "{size}");
+        }
+        assert_eq!(original_media_url(original), None);
+        assert_eq!(original_media_url("https://example.com/size/w1200/2025/07/board.jpg"), None);
     }
 
     #[test]

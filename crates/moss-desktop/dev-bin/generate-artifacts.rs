@@ -760,10 +760,6 @@ fn run_shortcode_catalog() -> Result<(), String> {
             "crates/moss-core/tests/fixtures/folder-embed-params.vectors.json",
             "packages/moss-syntax/fixtures/folder-embed-params.vectors.json",
         ),
-        (
-            "crates/moss-core/tests/fixtures/fence-counts.vectors.json",
-            "packages/moss-syntax/fixtures/fence-counts.vectors.json",
-        ),
     ];
     let root = workspace_root();
     for (src, dst) in FIXTURE_COPIES {

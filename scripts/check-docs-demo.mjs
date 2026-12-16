@@ -9,6 +9,7 @@ import { string } from '../site/home/ui/demo/strings.js';
 import { readFileSync } from 'node:fs';
 import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
 import { findMarkdownFiles, findSceneLinks, SITE_DIR } from './check-demo-scenes.mjs';
+import { watchAim, readAim, aimFaults } from './docs-demo-aim.mjs';
 
 const input = process.argv[2];
 if (!input) {
@@ -546,6 +547,44 @@ async function checkNarrow(browser, engine) {
   });
 }
 
+// A docs page whose demo window takes the right half leaves the text too little margin for a
+// section title beside it at 1440: the contents ruler stays up there, and its titles open over the
+// text on the page's colour, so the page keeps a contents list at rest.
+async function checkContentsRulerBesideDemo(browser, engine) {
+  await withPlainPage(browser, '/docs/your-folder/folders/', { width: 1440, height: 900 }, async (page) => {
+    await page.evaluate(() => {
+      const second = document.querySelectorAll('main h2[id]')[1];
+      window.scrollTo(0, second.getBoundingClientRect().top + window.scrollY - 200);
+    });
+    await page.waitForTimeout(300);
+    const dash = page.locator('.moss-contents-ruler a').first();
+    assert(await dash.isVisible(), `[${engine}] no contents ruler on the folders page at 1440`);
+    await dash.hover();
+    await page.waitForTimeout(300);
+    const r = await page.evaluate(() => {
+      const nav = document.querySelector('.moss-contents-ruler');
+      const label = nav.querySelector('.moss-contents-ruler-label');
+      const box = label.getBoundingClientRect();
+      const style = getComputedStyle(label);
+      return {
+        ruler: document.querySelector('body > header')?.dataset.ruler,
+        over: nav.hasAttribute('data-over'),
+        dashes: [...nav.querySelectorAll('.moss-contents-ruler-dash')].map((d) => Math.round(d.getBoundingClientRect().width)),
+        opacity: style.opacity,
+        background: style.backgroundColor,
+        width: box.width,
+        textLeft: document.querySelector('main h2[id]').getBoundingClientRect().left,
+        right: box.right,
+      };
+    });
+    assert(r.ruler === 'on', `[${engine}] header reads data-ruler=${r.ruler}, expected on: ${JSON.stringify(r)}`);
+    assert(r.dashes.length >= 2 && r.dashes.every((w) => w > 0), `[${engine}] ruler dashes have no width: ${JSON.stringify(r)}`);
+    assert(r.over && r.right > r.textLeft, `[${engine}] the title should open over the text: ${JSON.stringify(r)}`);
+    assert(r.opacity === '1' && !/rgba\(.*, 0\)|transparent/.test(r.background) && r.width >= 96,
+      `[${engine}] the open title is not legible over the text: ${JSON.stringify(r)}`);
+  });
+}
+
 // h. A page with a demo frame is as wide as any other docs page, and the header, the article
 // and the page turn share their left and right edges on both. The footer has no edges to share:
 // its mark and its line stand centred under the article.
@@ -755,8 +794,7 @@ async function inWindow(page, fn, arg) {
   }
 }
 
-const windowPath = (locale) => DEMO_PAGES.find(({ path, markers }) => markers.includes(WINDOW_SCENE)
-  && (locale === 'en' ? !/^\/zh-/.test(path) : path.startsWith(`/${locale}/`)))?.path;
+const windowPath = (locale) => livePath(WINDOW_SCENE, locale);
 
 // The window's state as a reader sees it: what the editor holds, what the preview's page shows.
 const windowState = (page) => inWindow(page, ({ el, shell, editor, host, hostDoc, pane, editorText, paneText }) => {
@@ -1190,6 +1228,64 @@ const WINDOW_TESTS = {
     });
   },
 
+  // The preview follows the editor's scroll, one way, as in the app: a line far down comes up in the
+  // pane, and the editor's end brings the pane to its own end.
+  async 'window-scroll-sync'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await page.locator('moss-window-demo').scrollIntoViewIfNeeded();
+      const last = 'Paragraph 60 of a long page.';
+      await typeAtEnd(page, '\n\n');
+      await page.keyboard.insertText(Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of a long page.`).join('\n\n'));
+      await waitWindow(page, ({ paneText, arg }) => paneText.includes(arg), last);
+      await previewQuiet(page);
+      const box = await editorFrame(page).locator('.cm-scroller').boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      const wheel = async (dy) => {
+        for (let i = 0; i < 10; i++) await page.mouse.wheel(0, dy / 10);
+        await page.waitForTimeout(1500); // the editor waits out the scroll, the pane scrolls smoothly
+      };
+      const seen = () => inWindow(page, ({ editor, pane }) => {
+        const scroller = editor.contentDocument.querySelector('.cm-scroller');
+        const top = scroller.getBoundingClientRect().top;
+        const line = [...editor.contentDocument.querySelectorAll('.cm-line')]
+          .find((l) => l.getBoundingClientRect().top >= top && l.textContent.trim())?.textContent;
+        const win = pane.contentWindow;
+        const el = line && [...pane.contentDocument.querySelectorAll('p')].find((p) => p.textContent.trim() === line);
+        return {
+          line,
+          at: el ? Math.round(el.getBoundingClientRect().top) : null,
+          height: win.innerHeight,
+          scrollY: Math.round(win.scrollY),
+          end: Math.round(pane.contentDocument.documentElement.scrollHeight - win.innerHeight),
+        };
+      });
+      await page.keyboard.press('ControlOrMeta+Home');
+      await page.waitForTimeout(500);
+      await wheel(2200); // past the scene's own lines, into the paragraphs
+      const mid = await seen();
+      assert(mid.line && mid.scrollY > 0 && mid.at !== null && mid.at >= -8 && mid.at <= mid.height * 0.6,
+        `[${engine}] scrolling the editor to a line far down: the pane did not bring it up ${JSON.stringify(mid)}`);
+      await wheel(40000);
+      const end = await seen();
+      assert(end.end > 0 && Math.abs(end.scrollY - end.end) <= 2, `[${engine}] scrolling the editor to its end: the pane is not at its own end ${JSON.stringify(end)}`);
+
+      // A link clicked in the pane opens another page there while the editor keeps its file:
+      // the editor's scroll no longer moves the pane, as in the app.
+      const own = (await windowState(page)).path;
+      await clickInPane(page, 'a.breadcrumb-segment');
+      await waitWindow(page, ({ hostDoc, arg }) => hostDoc.documentElement.dataset.path !== arg, own, 8000);
+      await previewQuiet(page);
+      const other = await seen();
+      assert(other.end > 0, `[${engine}] the page the link opens is too short to show a stray scroll ${JSON.stringify(other)}`);
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await wheel(-3000);
+      await wheel(40000); // the editor at its end asks the pane for its own end
+      const after = await seen();
+      assert(Math.abs(after.scrollY - other.scrollY) <= 2,
+        `[${engine}] the pane shows another page, yet the editor's scroll moved it from ${other.scrollY} to ${after.scrollY}`);
+    });
+  },
+
   // A press the stub refuses says so beside the control, inside the window, until the next input.
   async 'window-refusal'(browser, engine) {
     await withWindow(browser, engine, {}, async (page) => {
@@ -1271,13 +1367,13 @@ const WINDOW_TESTS = {
   async 'editor-insert-menu'(browser, engine) {
     const catalog = readFileSync(new URL('../packages/moss-ui/src/ui/editor/cm-shortcode-catalog.ts', import.meta.url), 'utf8');
     const gridLabel = (locale) => catalog.slice(catalog.indexOf(locale === 'en' ? 'en: {' : `'${locale}': {`)).match(/'slash\.grid\.label': '([^']+)'/)[1];
-    const pageOf = (locale) => DEMO_PAGES.find(({ path, markers }) => markers.includes('insert-block')
-      && (locale === 'en' ? !/^\/zh-/.test(path) : path.startsWith(`/${locale}/`)))?.path;
+    const pageOf = (locale) => livePath('insert-block', locale);
     for (const locale of ['en', 'zh-hans']) {
       const path = pageOf(locale);
       assert(path, `[${engine}] no ${locale} page carries the insert-block demo`);
       for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
-        const page = await openPage(browser, { width, height: 900 }, { colorScheme });
+        // The sheet is for a touch screen: the 390 case is a phone, so it has touch.
+        const page = await openPage(browser, { width, height: 900 }, { colorScheme, hasTouch: width === 390 });
         try {
           await page.goto(new URL(path, base).href, { waitUntil: 'load' });
           await page.waitForSelector('moss-editor-demo iframe', { state: 'attached' });
@@ -1325,7 +1421,7 @@ const WINDOW_TESTS = {
   async 'window-plugins-gate'(browser, engine) {
     const SCENE = 'settings-preview-features';
     for (const locale of ['en', 'zh-hans']) for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
-      const path = DEMO_PAGES.find(({ path: p, markers }) => markers.includes(SCENE) && (locale === 'en' ? !/\/zh-han[st]\//.test(p) : p.includes(`/${locale}/`)))?.path;
+      const path = livePath(SCENE, locale);
       assert(path, `[${engine}] no ${locale} page links ${SCENE}`);
       const page = await openPage(browser, { width, height: 900 }, { colorScheme });
       try {
@@ -1384,7 +1480,7 @@ const COMPOSER_TESTS = {
     const { text } = (await sceneData(COMPOSER_SCENE)).steps[0].write;
     for (const locale of ['en', 'zh-hans']) for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
       const at = `[${engine}] ${locale} ${width} ${colorScheme}`;
-      const path = DEMO_PAGES.find(({ path: p, markers }) => markers.includes(COMPOSER_SCENE) && (locale === 'en' ? !/\/zh-han[st]\//.test(p) : p.includes(`/${locale}/`)))?.path;
+      const path = livePath(COMPOSER_SCENE, locale);
       assert(path, `${at}: no built page carries the ${COMPOSER_SCENE} scene`);
       const page = await openPage(browser, { width, height: 900 }, { colorScheme });
       try {
@@ -1441,26 +1537,32 @@ const COMPOSER_TESTS = {
 // inside the page, then hands it to the reader.
 
 const LIVE_LOCALES = ['en', 'zh-hans'];
-const livePath = (scene, locale) => DEMO_PAGES.find(({ path, markers }) => markers.includes(scene)
+const livePath = (scene, locale, slug) => DEMO_PAGES.find(({ path, markers }) => markers.includes(scene)
+  && (!slug || slug.test(decodeURIComponent(path)))
   && (locale === 'en' ? !/^\/zh-/.test(path) : path.startsWith(`/${locale}/`)))?.path;
 
-/** Plays `scene` in `tag` on each width, theme and language, then runs `reader` on the page with its frame. */
-async function eachLive(browser, engine, tag, scene, reader) {
-  for (const locale of LIVE_LOCALES) for (const width of [1280, 390]) for (const theme of ['light', 'dark']) {
-    const path = livePath(scene, locale);
+/** Plays `scene` in `tag` on each width, theme and language, then runs `reader` on the page with its frame.
+ * `slug` narrows the page, `locales` the languages, and `before(page, frame)` runs ahead of the play, its result
+ * reaching `reader` last. */
+async function eachLive(browser, engine, tag, scene, reader, { slug, locales = LIVE_LOCALES, themes = ['light', 'dark'], before } = {}) {
+  for (const locale of locales) for (const width of [1280, 390]) for (const theme of themes) {
+    const path = livePath(scene, locale, slug);
     assert(path, `[${engine}] no built page carries the ${scene} scene in ${locale}`);
     const at = `[${engine} ${locale} ${width} ${theme}]`;
     const page = await openPage(browser, { width, height: 900 });
     try {
       await page.goto(new URL(path, base).href, { waitUntil: 'load' });
-      await page.waitForSelector(`${tag} iframe`, { timeout: 15000 });
+      await page.waitForSelector(`${tag} iframe`, { state: 'attached', timeout: 15000 });
+      await page.locator(tag).scrollIntoViewIfNeeded();
+      await page.waitForSelector(`${tag} iframe`, { state: 'visible', timeout: 15000 });
       await page.evaluate(async (want) => {
         for (let guard = 0; document.documentElement.dataset.theme !== want && guard < 3; guard++) window.toggleTheme();
       }, theme);
       await page.locator(tag).scrollIntoViewIfNeeded();
       await page.waitForFunction((t) => document.querySelector(`${t} iframe`)?.contentDocument?.documentElement?.dataset.ready === '1', tag, { timeout: 20000 });
+      const was = await before?.(page, page.frameLocator(`${tag} iframe`));
       await page.locator(`moss-demo-marker[name="${scene}"] button`).click();
-      await page.waitForFunction((t) => document.querySelector(t).phase === 'done', tag, { timeout: await paceBoundMs(scene) });
+      await page.waitForFunction(([t, name]) => { const el = document.querySelector(t); return el.phase === 'done' && el.load?.name === name; }, [tag, scene], { timeout: await paceBoundMs(scene) });
       const box = await page.evaluate(([t, want]) => {
         const el = document.querySelector(t);
         const r = el.getBoundingClientRect();
@@ -1475,14 +1577,41 @@ async function eachLive(browser, engine, tag, scene, reader) {
         };
       }, [tag, theme]);
       assert(box.inside && box.pageScroll && box.frameScroll && box.theme, `${at} the figure: ${JSON.stringify(box)}`);
-      await reader(page, page.frameLocator(`${tag} iframe`), at, locale);
+      await reader(page, page.frameLocator(`${tag} iframe`), at, locale, was);
     } finally {
       await page.close();
     }
   }
 }
 
+// The title bar's new-page button: the scene plays to done and opens a page the folder did not have.
+// What the editor holds is `read`'s; `before` waits for it to exist, the reader waits for it to change.
+async function editorChanged(page, read, was) {
+  for (const end = Date.now() + 15000; Date.now() < end; await page.waitForTimeout(100)) {
+    const now = await read(page).catch(() => null);
+    if (now != null && now !== was) return now;
+  }
+  return null;
+}
+const newPageTest = (tag, scene, slug, read) => (browser, engine) => eachLive(browser, engine, tag, scene,
+  async (page, frame, at, locale, was) => assert(await editorChanged(page, read, was) !== null, `${at} the ${scene} scene opened no new page`),
+  { slug, locales: ['en', 'zh-hans', 'zh-hant'], before: (page) => editorChanged(page, read, null) });
+
 const LIVE_TESTS = {
+  // Every scene linked from the docs, in every language and at both widths: each press lands inside the
+  // control it names, and a step that opens a page leaves the preview on the editor's page.
+  async 'live-aim'(browser, engine) {
+    const scenes = [...new Set(DEMO_PAGES.flatMap(({ markers }) => markers))];
+    for (const scene of scenes) {
+      const { surface = 'editor' } = await sceneData(scene);
+      const tag = `moss-${surface}-demo`;
+      await eachLive(browser, engine, tag, scene, async (page, frame, at) => {
+        const faults = aimFaults(await readAim(page));
+        assert(!faults.length, `${at} the ${scene} scene: ${faults.join('; ')}`);
+      }, { locales: ['en', 'zh-hans', 'zh-hant'], themes: ['light'], before: (page) => watchAim(page, tag) });
+    }
+  },
+
   // The scene opens the home page's comments and marks the spam; the reader's Show and Hide act on the list.
   async 'live-comments-moderation'(browser, engine) {
     await eachLive(browser, engine, 'moss-editor-demo', 'moderate-comments', async (page, frame, at) => {
@@ -1509,6 +1638,9 @@ const LIVE_TESTS = {
       assert(await note.textContent() === string(locale, 'onlyInApp'), `${at} the other tab's note reads ${await note.textContent()}`);
     });
   },
+
+  'live-new-page': newPageTest('moss-window-demo', 'new-page', /\/how-moss-works\/|\/青苔如何(运作|運作)\//, (page) => inWindow(page, ({ editor }) => editor?.contentWindow?.__editor?.text ?? null)),
+  'live-create-page': newPageTest('moss-editor-demo', 'create-page', /\/start-from-scratch\/|\/从空文件夹开始\/|\/從空資料夾開始\//, editorText),
 };
 
 // The spec file is the list: a row without a test, or a test without a row, is red.
@@ -1522,6 +1654,50 @@ function checkInteractionSpec() {
     ...rows.filter((id, i) => rows.indexOf(id) !== i).map((id) => `the spec lists "${id}" twice`),
   ];
   assert(problems.length === 0, `docs-demo-interactions.md and the window and composer tests disagree: ${problems.join('; ')}`);
+}
+
+// "How moss works" opens on a still of the moss window (the page's figure, not the live demo). It
+// has to follow the reader's colour scheme and language.
+const HOW_MOSS_WORKS = { en: '/docs/your-folder/how-moss-works/', 'zh-hans': '/zh-hans/docs/your-folder/how-moss-works/' };
+
+async function withHowMossWorks(browser, lang, viewport, colorScheme, fn) {
+  const page = await openPage(browser, viewport, { colorScheme });
+  await page.goto(new URL(HOW_MOSS_WORKS[lang], base).href, { waitUntil: 'load' });
+  try {
+    await page.locator('figure.is-window').first().scrollIntoViewIfNeeded();
+    await fn(page);
+  } finally {
+    await page.close();
+  }
+}
+
+// The picture the figure shows right now, as its source and the share of it that is light.
+const shownWindowStill = (page) => page.evaluate(async () => {
+  const img = [...document.querySelectorAll('figure.is-window img')].find((el) => el.getClientRects().length);
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const context = canvas.getContext('2d');
+  context.drawImage(img, 0, 0);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  let light = 0;
+  for (let i = 0; i < data.length; i += 4) if ((data[i] + data[i + 1] + data[i + 2]) / 3 > 128) light++;
+  return { src: new URL(img.src).pathname, light: light / (data.length / 4) };
+});
+
+async function checkHowMossWorksWindowIsDark(browser, engine) {
+  await withHowMossWorks(browser, 'en', { width: 1280, height: 900 }, 'dark', async (page) => {
+    const { src, light } = await shownWindowStill(page);
+    assert(light < 0.15, `[${engine}] under a dark colour scheme the window still ${src} is ${Math.round(light * 100)}% light`);
+  });
+}
+
+async function checkHowMossWorksWindowFollowsLanguage(browser, engine) {
+  await withHowMossWorks(browser, 'zh-hans', { width: 1280, height: 900 }, 'light', async (page) => {
+    const { src } = await shownWindowStill(page);
+    assert(/\.zh-hans\./.test(src), `[${engine}] the zh-hans window still is ${src}, not a Chinese one`);
+  });
 }
 
 async function withBrowser(launcher, fn) {
@@ -1549,9 +1725,12 @@ const CHECKS = [
   checkThemeFollowsPage,
   checkToolbarShowsOnFocusAndFits,
   checkNarrow,
+  checkContentsRulerBesideDemo,
   checkPageEdges,
   checkPlayDoesNotShiftPage,
   checkInteractionSpec,
+  checkHowMossWorksWindowIsDark,
+  checkHowMossWorksWindowFollowsLanguage,
   ...Object.entries({ ...WINDOW_TESTS, ...COMPOSER_TESTS, ...LIVE_TESTS }).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
 ];
 const only = process.env.DEMO_ONLY; // a substring of a check's name, to run a few

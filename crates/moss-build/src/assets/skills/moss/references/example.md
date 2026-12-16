@@ -120,7 +120,9 @@ Body text.
    file in each.
 3. Add `.moss/theme/style.css` only when you need visual customization —
    not before.
-4. Add `cover: banner.jpg` for a hero image; you do not need
+4. Add `cover: banner.jpg` for the picture a page's card, its feed entry
+   and a folder's home draw; a post shows only the pictures its body places,
+   so a picture above its text goes in the body. You do not need
    `children_style:` — moss picks the listing style from the content (summary
    when children have covers or decks, compact dated index otherwise), so set
    it only to override that choice.

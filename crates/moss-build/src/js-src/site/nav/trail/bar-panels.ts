@@ -18,8 +18,14 @@ export type BarPanels = ReturnType<typeof barPanels>;
  * @param container the panels' containing block, around the bar because the
  *                  bar clips its own overflow
  * @param bar       the visible bar a panel hangs off
+ * @param place     puts an open panel under what opened it; by default under the bar
  */
-export function barPanels(stack: Stack, container: HTMLElement, bar: HTMLElement) {
+export function barPanels(
+  stack: Stack,
+  container: HTMLElement,
+  bar: HTMLElement,
+  place: (menu: HTMLElement, opener: HTMLElement) => void = (menu, opener) => placePanel(menu, opener, bar),
+) {
   const { on } = stack;
   let opened: { opener: HTMLElement; menu: HTMLElement } | null = null;
 
@@ -38,9 +44,11 @@ export function barPanels(stack: Stack, container: HTMLElement, bar: HTMLElement
     opened = { opener, menu };
     menu.hidden = false;
     opener.setAttribute("aria-expanded", "true");
-    placePanel(menu, opener, container, bar);
+    place(menu, opener);
+    // Open at the top; scroll only to bring the current row in, with three rows under it.
     const current = menu.querySelector<HTMLElement>("[aria-current]");
-    menu.scrollTop = current ? current.offsetTop - menu.clientHeight / 2 : 0;
+    const below = current ? current.offsetTop + 4 * current.offsetHeight - menu.clientHeight : 0;
+    menu.scrollTop = Math.max(0, below);
     if (moveFocus) (current ?? menu.querySelector("a"))?.focus({ preventScroll: true });
   }
 

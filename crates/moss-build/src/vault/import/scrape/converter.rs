@@ -94,6 +94,28 @@ fn apply_overrides(metadata: &mut ArticleMetadata, overrides: MetadataOverrides)
 /// sign-in inside the post content.
 const LOCKED_POST: &str = ".gh-post-upgrade-cta, .gh-content [data-portal=signin]";
 
+/// `html` up to the box that locks its post: the part the site shows everyone.
+/// `None` when nothing locks it, and empty when nothing stands before the box.
+fn before_the_lock(html: &str) -> Option<String> {
+    let mut doc = scraper::Html::parse_document(html);
+    let locked = doc.select(&scraper::Selector::parse(LOCKED_POST).unwrap()).next()?;
+    let content = |node: &scraper::ElementRef| node.value().classes().any(|class| class == "gh-content");
+    let lock = std::iter::once(locked).chain(locked.ancestors().filter_map(scraper::ElementRef::wrap))
+        .find(|node| node.parent().and_then(scraper::ElementRef::wrap).is_some_and(|parent| content(&parent)))
+        .unwrap_or(locked);
+    let shown = lock.prev_siblings().filter_map(scraper::ElementRef::wrap).any(|node| {
+        node.text().any(|text| !text.trim().is_empty())
+            || std::iter::once(node).chain(node.descendants().filter_map(scraper::ElementRef::wrap))
+                .any(|el| matches!(el.value().name(), "img" | "iframe" | "video" | "audio"))
+    });
+    if !shown { return Some(String::new()); }
+    let hidden: Vec<_> = std::iter::once(lock.id()).chain(lock.next_siblings().map(|node| node.id())).collect();
+    for id in hidden {
+        if let Some(mut node) = doc.tree.get_mut(id) { node.detach(); }
+    }
+    Some(doc.html())
+}
+
 /// Extract article markdown + metadata from raw HTML.
 ///
 /// `base_url` is used to resolve relative image URLs into absolute ones.
@@ -116,6 +138,11 @@ pub fn extract_article_with_snapshot(
     // Metadata is parsed from the raw HTML so JSON-LD / OG /
     // <html lang> survive the clutter strip.
     let mut metadata = derive(html);
+    // A locked post keeps what stands before its box, whatever else is offered for it.
+    let preview = before_the_lock(html);
+    let members_only = preview.is_some();
+    let html = preview.as_deref().unwrap_or(html);
+    let (snapshot, own) = if members_only { (None, None) } else { (snapshot, own) };
     let mut widgets = WidgetCount::default();
     let mut sized_headings = Vec::new();
 
@@ -163,6 +190,21 @@ pub fn extract_article_with_snapshot(
         },
     };
 
+    // og:image in the resolved form the download maps are keyed by
+    // (`Url::to_string` re-encodes paths and trailing slashes), so the cover
+    // `metadata::cover_source` picks is found in `remote_to_local`.
+    if let Some(ref og_url) = metadata.og_image {
+        let abs = resolve_url(og_url, &base).unwrap_or_else(|| og_url.clone());
+        metadata.og_image = Some(crate::vault::import::media::original_media_url(&abs).unwrap_or(abs));
+    }
+    let markdown = match (&metadata.og_image, own) {
+        (Some(cover), None) if !metadata.listing => match super::metadata::feature_picture::above_the_text(html, cover, &markdown, base_url) {
+            Some(picture) => format!("{picture}\n\n{markdown}"),
+            None => markdown,
+        },
+        _ => markdown,
+    };
+
     drop_contradicted_html_lang(&mut metadata, &markdown);
 
     let mut media_urls: HashSet<String> = HashSet::new();
@@ -196,25 +238,15 @@ pub fn extract_article_with_snapshot(
     for url in extract_localizable_embed_urls(&markdown) {
         media_urls.insert(url);
     }
-    // Ensure the og:image URL is queued for download so the cover chosen by
-    // `metadata::cover_source` can be found in `remote_to_local` after the asset
-    // loop. og:image is always an absolute URL — resolve against base anyway
-    // to normalise trailing slashes, but fall back to inserting it verbatim.
-    if let Some(ref og_url) = metadata.og_image {
-        let abs = resolve_url(og_url, &base).unwrap_or_else(|| og_url.clone());
-        let abs = crate::vault::import::media::original_media_url(&abs).unwrap_or(abs);
-        media_urls.insert(abs.clone());
-        // Keep og_image in the resolved form: the chosen cover is used as a
-        // lookup key into maps keyed by the
-        // resolved URL, and the two forms differ whenever Url::to_string
-        // normalizes (percent-encoding of non-ASCII paths, trailing slashes).
-        metadata.og_image = Some(abs);
-    }
+    media_urls.extend(metadata.og_image.clone());
 
-    let members_only = scraper::Html::parse_document(html).select(&scraper::Selector::parse(LOCKED_POST).unwrap()).next().is_some();
+    let markdown = match members_only && !markdown.trim().is_empty() {
+        true => format!("{}\n\n{}\n", markdown.trim_end(), moss_core::frontmatter::members::MARKER),
+        false => markdown,
+    };
     Article {
         members_only,
-        markdown: if members_only { String::new() } else { markdown },
+        markdown,
         media_urls,
         metadata,
         widgets,
@@ -982,6 +1014,19 @@ mod tests {
         let locked = extract_article(&page(r#"<section class="paywall"><h2>For members</h2><button data-portal="signup">Join</button><button data-portal="signin">Sign in</button></section>"#), "https://journal.example/notes/");
         assert!(locked.members_only);
         assert!(locked.markdown.is_empty(), "{}", locked.markdown);
+        let preview = "<p>The harbour clock ran four minutes slow, and the town had arranged itself around the difference.</p>";
+        for lock in [
+            r#"<section class="paywall"><h2>For members</h2><div><button data-portal="signin">Sign in</button></div></section>"#,
+            r#"<aside class="gh-post-upgrade-cta"><div class="gh-post-upgrade-cta-content"><h2>For members</h2><a data-portal="signup">Join</a></div></aside>"#,
+        ] {
+            let opened = extract_article_with_snapshot(&page(&format!("{preview}{lock}<p>Read next</p>")), None, Some("Read next, the whole text."), "https://journal.example/notes/");
+            assert!(opened.members_only);
+            assert!(opened.markdown.contains("The harbour clock ran"), "the public opening is lost: {}", opened.markdown);
+            assert!(opened.markdown.trim_end().ends_with(moss_core::frontmatter::members::MARKER), "{}", opened.markdown);
+            for after in ["For members", "Join", "Sign in", "Read next"] {
+                assert!(!opened.markdown.contains(after), "{after} is in the text: {}", opened.markdown);
+            }
+        }
         let open = extract_article(&page(r#"<p>Open text long enough to keep as the body of this public post.</p><form data-members-form><input data-members-email><button>Subscribe</button></form>"#), "https://journal.example/notes/");
         assert!(!open.members_only, "a signup form and a header sign-in do not lock a post");
     }

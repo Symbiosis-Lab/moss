@@ -127,7 +127,7 @@ describe('showActionPanelTitlebar / hideActionPanelTitlebar', () => {
 
     test('asks the host to reload and clears the failure view, which would cover the reloaded page', async () => {
       showActionPanelTitlebar('Matters', 'matters');
-      await showLoginFailureOverlay('offline');
+      await showLoginFailureOverlay('offline', 'blog.example.test');
       await pressReload();
       expect(invoke).toHaveBeenCalledWith('browser_chrome_action', { action: 'reload' });
       expect(document.querySelector('.moss-login-failure-overlay--visible')).toBeNull();

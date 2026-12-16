@@ -1,0 +1,13 @@
+{
+  "source_oid": "ace0c000b4a24697",
+  "source_size": 8988,
+  "transforms": {
+    "math-render": {
+      "oid": "4489ea11e17849a86ccab186469772b03e883ff980455b69124f5b140fdf76a1",
+      "size": 8988,
+      "params": {
+        "v": 1
+      }
+    }
+  }
+}

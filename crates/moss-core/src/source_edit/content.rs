@@ -16,6 +16,7 @@ pub fn parse_frontmatter_of(content: String) -> Result<ParsedFrontmatter, String
     Ok(ParsedFrontmatter {
         hash,
         frontmatter: fm_json,
+        order: crate::frontmatter::field_order(&content),
         body: doc.body,
         has_frontmatter: doc.frontmatter_range.is_some(),
         frontmatter_error: doc.frontmatter_error,

@@ -22,7 +22,7 @@ pub struct BuildFolderIndex<'a> {
 
 impl BuildFolderIndex<'_> {
     /// The address a source folder is served at.
-    fn url_slug(&self, root_rel: &str) -> String {
+    pub(crate) fn url_slug(&self, root_rel: &str) -> String {
         slugify_path_segments(&crate::build::scan::page_map::resolve_path_with_overrides(root_rel, self.dir_overrides))
     }
 }

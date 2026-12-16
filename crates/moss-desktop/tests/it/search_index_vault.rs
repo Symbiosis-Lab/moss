@@ -34,7 +34,7 @@ fn vault() -> Option<PathBuf> {
 #[ignore = "requires MOSS_REFERENCE_VAULT (a scratch copy of the test vault)"]
 fn search_index_timing_against_the_reference_vault() {
     let Some(root) = vault() else {
-        eprintln!("MOSS_REFERENCE_VAULT unset — skipping");
+        crate::skipped::skipped("MOSS_REFERENCE_VAULT unset");
         return;
     };
     let root_str = root.to_string_lossy().to_string();

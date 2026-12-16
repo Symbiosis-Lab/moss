@@ -148,6 +148,46 @@ fn a_wording_is_moved_to_the_site_only_when_every_place_that_counts_writes_it() 
     assert!(said(&site, Kind::Repeated).is_empty(), "{:?}", said(&site, Kind::Repeated));
 }
 
+/// A kind with words of its own keeps them under `[site]`, so it does not hide the repeat of the others.
+#[test]
+fn a_wording_five_kinds_repeat_is_said_once_beside_a_kind_with_its_own() {
+    let kinds = ["towns", "rivers", "topics", "stages", "regions"];
+    let mut config: String = kinds.iter().map(|k| format!("\n[terms.{k}]\nfields = [\"{k}\"]\ncount = \"{{n}} entry|{{n}} entries\"\n")).collect();
+    config.push_str("\n[terms.sources]\nfields = [\"sources\"]\ncount = \"{n} source|{n} sources\"\n");
+    let fields: String = kinds.iter().chain(["sources"].iter()).map(|k| format!("{k}: [A]\n")).collect();
+    let page = format!("---\ntitle: X\n{fields}---\n");
+    let pages = [("index.md", "---\ntitle: Home\n---\n"), ("x.md", page.as_str())];
+    let site = Site::with_config(&config, &pages);
+    let repeated = said(&site, Kind::Repeated);
+    assert_eq!(repeated.len(), 1, "{repeated:?}");
+    assert!(repeated[0].contains("write the count wording \"{n} entry|{n} entries\"; write it once as children_count under [site]."), "{repeated:?}");
+    assert_eq!(kinds.iter().filter(|k| repeated[0].contains(&format!("[terms.{k}]"))).count(), 5, "{repeated:?}");
+
+    let moved = format!("children_count = \"{{n}} entry|{{n}} entries\"\n{}", config.replace("count = \"{n} entry|{n} entries\"\n", ""));
+    assert!(output(&site) == output(&Site::with_config(&moved, &pages)), "following the advice changes the build");
+}
+
+/// Kinds that restate the site's own wording leave `[site]` where it is: moving
+/// another kind's wording there would change theirs once they are deleted.
+#[test]
+fn a_wording_most_kinds_repeat_stays_put_while_others_restate_the_sites() {
+    let own = ["rivers", "towns"];
+    let kinds = ["topics", "stages", "regions"];
+    let mut config = String::from("children_count = \"{n} source|{n} sources\"\n");
+    config.extend(own.iter().map(|k| format!("\n[terms.{k}]\nfields = [\"{k}\"]\ncount = \"{{n}} source|{{n}} sources\"\n")));
+    config.extend(kinds.iter().map(|k| format!("\n[terms.{k}]\nfields = [\"{k}\"]\ncount = \"{{n}} entry|{{n}} entries\"\n")));
+    let fields: String = own.iter().chain(kinds.iter()).map(|k| format!("{k}: [A]\n")).collect();
+    let page = format!("---\ntitle: X\n{fields}---\n");
+    let pages = [("index.md", "---\ntitle: Home\n---\n"), ("x.md", page.as_str())];
+    let site = Site::with_config(&config, &pages);
+    assert_eq!(said(&site, Kind::Repeated), Vec::<String>::new());
+    let restated: Vec<String> = said(&site, Kind::Default).into_iter().filter(|f| f.contains("children_count under [site]")).collect();
+    assert_eq!(restated, own.map(|k| format!(".moss/config.toml [terms.{k}]: delete count; children_count under [site] says the same.")));
+
+    let deleted = config.replace("fields = [\"towns\"]\ncount = \"{n} source|{n} sources\"\n", "fields = [\"towns\"]\n").replace("fields = [\"rivers\"]\ncount = \"{n} source|{n} sources\"\n", "fields = [\"rivers\"]\n");
+    assert!(output(&site) == output(&Site::with_config(&deleted, &pages)), "following the advice changes the build");
+}
+
 #[test]
 fn a_repeated_value_goes_to_the_home_the_folder_has() {
     let page = "---\ntitle: P\nnav: false\n---\n";

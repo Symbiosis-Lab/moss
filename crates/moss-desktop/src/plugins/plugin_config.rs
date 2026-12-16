@@ -21,34 +21,11 @@ use super::commands::{PluginState, PluginConfigInfo};
 use super::types::Capability;
 use super::project_files::{
     list_project_files_impl,
-    list_project_tree_impl, plugin_file_exists_impl,
-    read_plugin_file_impl,
+    list_project_tree_impl,
     read_project_file_impl, read_site_file_impl,
     write_plugin_file_impl,
     list_site_files_with_sizes_impl, ProjectFileEntry, SiteFileInfo,
 };
-
-// ============================================================================
-// Plugin Icon Commands
-// ============================================================================
-
-/// Get the icon SVG content for a bundled plugin
-///
-/// Returns the raw SVG content from the embedded binary.
-/// This works for plugins that aren't installed yet.
-///
-/// # Arguments
-/// * `plugin_id` - ID of the bundled plugin
-///
-/// # Returns
-/// * `Ok(String)` - SVG content
-/// * `Err(String)` - Error message if plugin or icon not found
-#[tauri::command]
-#[specta::specta]
-pub fn get_bundled_plugin_icon(plugin_id: String) -> Result<String, String> {
-    super::bundled::get_bundled_plugin_icon(&plugin_id)
-        .ok_or_else(|| format!("Icon not found for plugin '{}'", plugin_id))
-}
 
 // ============================================================================
 // Plugin State / Config Commands
@@ -219,26 +196,9 @@ pub(crate) fn collect_installed_plugin_configs(
 // ============================================================================
 // Plugin Storage API - Plugin's private directory
 // ============================================================================
-// These commands provide access to a plugin's private storage directory:
-// .moss/plugins/{plugin_name}/
-//
-// Storage is the plugin's directory itself; config is just a file in it:
-// readPluginFile("config.json").
-
-
-#[tauri::command]
-#[specta::specta]
-pub async fn read_plugin_file(
-    state: State<'_, AppState>,
-    webview: tauri::Webview,
-    plugin_name: String,
-    relative_path: String,
-) -> Result<String, String> {
-    require_plugin_caller(&webview, &plugin_name)?;
-    let project_path = state.require_project_path()?.to_string_lossy().to_string();
-    read_plugin_file_impl(&project_path, &plugin_name, &relative_path).await
-}
-
+// A plugin's private storage is its directory, .moss/plugins/{plugin_name}/;
+// config is just a file in it. Plugins read it through the engine's host
+// functions; this command is the settings page writing on a plugin's behalf.
 
 #[tauri::command]
 #[specta::specta]
@@ -252,19 +212,6 @@ pub async fn write_plugin_file(
     require_plugin_caller(&webview, &plugin_name)?;
     let project_path = state.require_project_path()?.to_string_lossy().to_string();
     write_plugin_file_impl(&project_path, &plugin_name, &relative_path, &content).await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn plugin_file_exists(
-    state: State<'_, AppState>,
-    webview: tauri::Webview,
-    plugin_name: String,
-    relative_path: String,
-) -> Result<bool, String> {
-    require_plugin_caller(&webview, &plugin_name)?;
-    let project_path = state.require_project_path()?.to_string_lossy().to_string();
-    plugin_file_exists_impl(&project_path, &plugin_name, &relative_path).await
 }
 
 // ============================================================================
@@ -427,9 +374,7 @@ mod caller_identity_tests {
     fn every_plugin_storage_command_checks_its_caller() {
         let src = include_str!("plugin_config.rs");
         for (command, implementation) in [
-            ("read_plugin_file", "read_plugin_file_impl"),
             ("write_plugin_file", "write_plugin_file_impl"),
-            ("plugin_file_exists", "plugin_file_exists_impl"),
         ] {
             let body = &src[src.find(&format!("pub async fn {command}(")).expect(command)..];
             let check = body.find("require_plugin_caller(&webview, &plugin_name)?").unwrap_or(usize::MAX);

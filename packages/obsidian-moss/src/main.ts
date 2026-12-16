@@ -57,23 +57,6 @@ export default class MossPlugin extends Plugin {
     this.registerEditorSuggest(new MossFieldSuggest(this, (path) => this.siteOf(path)));
     this.registerEditorSuggest(new BlockSuggest(this.app));
     registerEditorActions(this);
-    this.addCommand({
-      id: "show-fields",
-      name: "Show moss fields in Properties",
-      callback: async () => {
-        const file = this.app.workspace.getActiveFile();
-        const schema = file && this.siteOf(file.path)?.schema;
-        if (!schema) return void new Notice("No moss folder in this vault.");
-        const result = await registerMossPropertyTypes(this, schema, this.registeredPropertyTypes);
-        if (result.status === "unsupported") {
-          new Notice("Showing moss fields in Properties requires Obsidian 1.16 or later.");
-        } else if (result.status === "unreadable") {
-          new Notice(`Cannot read ${result.path}; left it unchanged.`);
-        } else {
-          new Notice(result.added.length ? `Registered ${result.added.length} fields.` : "Fields already registered.");
-        }
-      },
-    });
     this.registerView(PAGE_PREVIEW_VIEW_TYPE, (leaf) => new PagePreviewView(leaf, this));
     for (const event of ["create", "delete", "rename"] as const) {
       this.registerEvent((this.app.vault as Events).on(event, () => this.scheduleRebuild()));

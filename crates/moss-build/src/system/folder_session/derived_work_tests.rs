@@ -58,10 +58,7 @@ async fn a_watch_start_attaches_its_cadence_to_the_folder_session() {
 
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().canonicalize().unwrap().to_string_lossy().to_string();
-    // Inserted directly: `register_session` drains every other session in the
-    // process, including concurrently running tests' own.
     let session = FolderSession::new(std::path::PathBuf::from(&folder));
-    super::super::registry().insert(folder.clone(), session.clone());
     let (cadence_tx, cadence) = watch::channel(Cadence::Live);
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
     let dispatch: RebuildDispatch = Arc::new(|_| Box::pin(async {}));
@@ -69,6 +66,7 @@ async fn a_watch_start_attaches_its_cadence_to_the_folder_session() {
         Arc::new(|_, _| Box::pin(async { worker::AttemptOutcome::Completed }));
     start(WatchConfig {
         folder_path: folder.clone(),
+        session: session.clone(),
         spawner: Arc::new(crate::build::ports::spawner::TokioSpawner),
         shutdown_rx,
         emit: Arc::new(|_| {}),
@@ -82,65 +80,6 @@ async fn a_watch_start_attaches_its_cadence_to_the_folder_session() {
     assert!(session.derived_work_gate().is_closed(), "the session must follow the watch's cadence");
 
     let _ = shutdown_tx.send(());
-    super::super::registry().remove(&folder);
-}
-
-/// Work already under way runs at background QoS while hidden and at its own
-/// class while visible, as with a gate that has no cadence.
-#[cfg(target_os = "macos")]
-#[test]
-fn pacing_runs_a_thread_at_background_qos_while_hidden_and_at_its_own_class_while_visible() {
-    use libc::qos_class_t::{QOS_CLASS_BACKGROUND, QOS_CLASS_USER_INITIATED};
-    let _latch = crate::deploy::freeze::single_flight_tests::TEST_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    let (tx, rx) = watch::channel(Cadence::Background);
-    let gate = DerivedWorkGate::following(rx);
-    std::thread::spawn(move || {
-        // SAFETY: the calling thread's own QoS.
-        assert_eq!(unsafe { libc::pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0) }, 0);
-
-        gate.pace_this_thread();
-        assert_eq!(crate::infra::qos::current().0 as u32, QOS_CLASS_BACKGROUND as u32);
-        gate.pace_this_thread();
-        assert_eq!(crate::infra::qos::current().0 as u32, QOS_CLASS_BACKGROUND as u32);
-
-        tx.send_replace(Cadence::Live);
-        gate.pace_this_thread();
-        assert_eq!(crate::infra::qos::current().0 as u32, QOS_CLASS_USER_INITIATED as u32);
-
-        DerivedWorkGate::default().pace_this_thread();
-        assert_eq!(crate::infra::qos::current().0 as u32, QOS_CLASS_USER_INITIATED as u32);
-    })
-    .join()
-    .unwrap();
-}
-
-/// A publish waits on the encodes in flight, so while one is under way they
-/// run at the thread's own class even though the window is hidden.
-#[cfg(target_os = "macos")]
-#[tokio::test]
-async fn pacing_leaves_a_thread_alone_while_a_publish_is_in_flight() {
-    use libc::qos_class_t::QOS_CLASS_USER_INITIATED;
-    let _latch = crate::deploy::freeze::single_flight_tests::TEST_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    let (_tx, rx) = watch::channel(Cadence::Background);
-    let gate = DerivedWorkGate::following(rx);
-    let sink = crate::deploy::progress::silent();
-    let class = crate::deploy::freeze::with_publish_guard(&sink, async move {
-        Ok::<_, String>(std::thread::spawn(move || {
-            // SAFETY: the calling thread's own QoS.
-            assert_eq!(unsafe { libc::pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0) }, 0);
-            gate.pace_this_thread();
-            crate::infra::qos::current().0 as u32
-        })
-        .join()
-        .unwrap())
-    })
-    .await
-    .unwrap();
-    assert_eq!(class, QOS_CLASS_USER_INITIATED as u32);
 }
 
 /// A gate taken before the watch starts follows the cadence attached after

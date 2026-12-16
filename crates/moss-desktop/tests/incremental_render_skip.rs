@@ -488,12 +488,13 @@ fn assert_assets_resolve(root: &Path, phase: &str) {
 }
 
 /// Every root-relative script URL a page publishes: `<script src>` plus the
-/// `data-share-card` attribute that carries the lazy chunk's URL.
+/// `data-share-card` and `data-header-morph` attributes that carry the lazy
+/// chunks' URLs.
 fn script_urls(html: &str) -> Vec<String> {
     let mut out = Vec::new();
     for tag in html.split("<script ").skip(1) {
         let tag = &tag[..tag.find('>').unwrap_or(tag.len())];
-        for attr in ["src=\"", "data-share-card=\""] {
+        for attr in ["src=\"", "data-share-card=\"", "data-header-morph=\""] {
             if let Some(rest) = tag.split_once(attr) {
                 if let Some((url, _)) = rest.1.split_once('"') {
                     out.push(url.to_string());

@@ -29,8 +29,8 @@ fn set_mode(dir: &Path, mode: u32) {
 }
 
 /// A built site whose next build renders and then has nowhere to put its
-/// site. `None` where the folder cannot be made read-only: root writes through
-/// the mode, so nothing would fail.
+/// site. `None`, named as a skip, where the folder cannot be made read-only:
+/// root writes through the mode, so nothing would fail.
 struct Unwritable {
     _tmp: tempfile::TempDir,
     home: tempfile::TempDir,
@@ -39,6 +39,7 @@ struct Unwritable {
 }
 
 impl Unwritable {
+    #[track_caller]
     fn new() -> Option<Self> {
         let home = tempfile::tempdir().unwrap();
         let tmp = tempfile::tempdir().unwrap();
@@ -55,6 +56,7 @@ impl Unwritable {
 
         set_mode(&made.generations, 0o555);
         if std::fs::write(made.generations.join("probe"), "").is_ok() {
+            crate::skipped::skipped("this process can write a read-only folder (running as root?)");
             return None;
         }
         std::fs::write(made.site.join("index.md"), "---\ntitle: Home\n---\n\nSecond words.\n").unwrap();

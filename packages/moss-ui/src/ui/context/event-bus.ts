@@ -209,11 +209,17 @@ export interface SyndicationStateChangedEvent {
    * email send instead of re-deriving the source from the preview URL.
    */
   articleSourcePath: string | null;
+  /** Which opening of the page this is: the same file opened again is another visit. */
+  visit?: number;
   /** This post's chosen places, other than the site, that publishing would send to now. */
   copiesDue?: string[];
   /** Those of `copiesDue` whose send hands the copy to the network's editor. */
   editors?: string[];
   resumeDraft?: { uid: string; channel: string; id: string; account: string };
+  /** The channels that are on and wait for the author, signed out or failed; `enabledPlatforms` leaves them out. */
+  asking?: Array<{ channel: string; signedOut: boolean }>;
+  /** Some channel is on, even with nothing to send; `enabledPlatforms` leaves that one out. */
+  anyOn?: boolean;
   /** A chosen network waits for the author to sign in, so a publish names the ones it sends to. */
   byName?: boolean;
 }

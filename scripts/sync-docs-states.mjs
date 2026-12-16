@@ -13,6 +13,8 @@ function fail(why) { console.error(why); process.exit(1); }
 
 for (const t of things) {
   if (!states[t.state] || !pages[t.page]) fail(`${t.id}: unknown state or page`);
+  // The upcoming list names services a reader will be able to choose, never moss's own features.
+  if (coming(t) && !['plugin', 'service'].includes(t.kind)) fail(`${t.id}: only a coming service provider is listed as on the way`);
   if (t.roadmap && (available(t) || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\/(?:issues|pull)\/\d+|\/releases\/tag\/[\w./-]+|\/(?:tree|blob)\/[\w./-]+)?\/?$/.test(t.roadmap))) {
     fail(`${t.id}: a roadmap link is to the code on GitHub, for work readers cannot use yet`);
   }

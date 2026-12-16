@@ -324,6 +324,7 @@
   #col { opacity: calc(1 - var(--xf)); }
   #c4 .scene-text { color: color-mix(in srgb, var(--text), white calc(var(--xf) * 100%)); }
   #c4 .lede { color: inherit; }
+  #c4 .lede a { color: inherit; text-underline-offset: 3px; }
   /* faded to nothing is not gone: settled on the close, the page behind it is
      made inert so no control of scenes 1-4 can still be clicked or tabbed into */
   .page[inert] { pointer-events: none; }
@@ -394,6 +395,7 @@
   #closing-film { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: #101110; }
   #five-in { z-index: 1; width: min(1000px, calc(100% - 144px)); padding: 72px 0; }
   #five h2 { max-width: 22ch; margin-inline: auto; }
+  #five-headline span { display: inline-block; }
   .closing-lede { max-width: 48ch; margin: 0 auto 30px; color: rgba(255,255,255,.82); font-size: 17px; line-height: 1.55; }
   .closing-lede a { color: #fff; }
   #downloads, #routes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
@@ -561,22 +563,22 @@
     <section class="scene" id="c1"><div class="scene-text">
       <h2>Write anywhere.<br>Publish everywhere.</h2>
       <p class="lede">Write in your folder with Markdown files. Collaborate through any cloud drive. One click to preview, another to publish anywhere.</p>
-      <div class="btns"><a class="moss-btn" data-role="primary" data-track="cta-download" href="#downloads">Download moss</a><a class="moss-btn" data-role="secondary" data-track="cta-get-started" href="/get-started/">Get started →</a></div>
+      <div class="btns"><a class="moss-btn" data-role="primary" data-track="cta-download" href="#downloads">Download moss</a><a class="moss-btn" data-role="secondary" data-track="cta-get-started" href="/docs/">Get started →</a></div>
     </div></section>
     <section class="scene" id="c2"><div class="scene-text">
       <h2>Friendly for humans.<br>Powerful for machines.</h2>
       <p class="lede">Everything lives in local files, ready for your favorite editor or coding agent. Instant previews and an intuitive interface make your site pleasant to use and effortless to maintain.</p>
-      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-editor" href="/get-started/editor/">moss editor →</a><a class="moss-btn" data-role="secondary" data-track="cta-theme" href="/get-started/design/">Writing a theme →</a></div>
+      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-editor" href="/docs/write/editor/">moss editor →</a><a class="moss-btn" data-role="secondary" data-track="cta-theme" href="/docs/make-it-yours/themes/">Writing a theme →</a></div>
     </div></section>
     <section class="scene" id="c3"><div class="scene-text">
       <h2 id="c3-h2">As light as your folder.<br>As vast as the internet.</h2>
       <p class="lede">moss optimizes and packages your files into a website, from prose and video to JavaScript sketches and Jupyter notebooks.</p>
-      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-media-types" href="/get-started/links/">Media types →</a><a class="moss-btn" data-role="secondary" data-track="cta-request-types" href="https://github.com/Symbiosis-Lab/moss/issues/new?title=Media%20type%20request%3A%20&amp;labels=enhancement" target="_blank" rel="noopener">Request new types</a></div>
+      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-media-types" href="/docs/write/links/">Media types →</a><a class="moss-btn" data-role="secondary" data-track="cta-request-types" href="https://github.com/Symbiosis-Lab/moss/issues/new?title=Media%20type%20request%3A%20&amp;labels=enhancement" target="_blank" rel="noopener">Request new types</a></div>
     </div></section>
     <section class="scene" id="c4"><div class="scene-text">
       <h2>Publish to your internet,<br>your way.</h2>
-      <p class="lede">Choose your host and sync the same content to multiple channels. Write your own plugin or install one from the registry, from email newsletters to IPFS and Nostr.</p>
-      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-plugin" href="/get-started/extend/">Writing a plugin →</a><a class="moss-btn" data-role="secondary" data-track="cta-registry" href="https://github.com/Symbiosis-Lab/moss-registry" target="_blank" rel="noopener">moss registry</a></div>
+      <p class="lede">Choose your host and sync the same content to multiple channels. Write your own plugin or install one from the registry, from email newsletters to IPFS and Nostr. AI companies are asked not to train on your site, unless you'd rather they did. <a href="/docs/on-the-web/ai/">How to change this →</a></p>
+      <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-plugin" href="/docs/make-it-yours/plugins/">Writing a plugin →</a><a class="moss-btn" data-role="secondary" data-track="cta-registry" href="https://github.com/Symbiosis-Lab/moss-registry" target="_blank" rel="noopener">moss registry</a></div>
     </div></section>
     <section class="scene" id="c5" aria-hidden="true"><div class="edge"></div></section>
   </div>
@@ -589,8 +591,8 @@
   <div id="closing-film" aria-hidden="true"><video id="loop" muted playsinline loop preload="none" tabindex="-1"></video><div id="scrim"></div></div>
   <div id="five-in">
     <noscript><style>.signup, [data-copy] { display: none; }</style><p>To subscribe for updates, enable JavaScript. Downloads and installation commands work without it.</p></noscript>
-    <h2 id="five-headline">Free during the beta.</h2>
-    <p class="closing-lede">Already have a site? Bring it from Squarespace, WordPress or Ghost.<br>AI companies are asked not to train on your site, unless you'd rather they did.<br><a href="/docs/ai/">How to change this →</a></p>
+    <h2 id="five-headline">Make the thing.<br><span>moss takes it</span> <span>to your readers.</span></h2>
+    <p class="closing-lede">Already have a site? <a href="/docs/your-folder/import/">Bring it from Squarespace, WordPress or Ghost →</a></p>
     <div id="install">
       <div id="downloads" aria-label="Download moss">
         <div class="download-choice"><a class="moss-btn" data-role="primary" data-platform="macos" data-track="download-macos" title="Download moss for macOS (universal DMG)" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg" target="_blank" rel="noopener">macOS</a><small class="availability">macOS 12 or later</small></div>

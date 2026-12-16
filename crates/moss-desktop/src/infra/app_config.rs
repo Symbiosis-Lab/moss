@@ -710,12 +710,6 @@ mod tests {
         assert_eq!(conf["identifier"], SHIPPED_IDENTIFIER);
     }
 
-    // set_app_config's caller-label gating moved to the central plugin-panel
-    // allowlist (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) —
-    // it is not on it (nor is `set_send_reports`: a plugin page must not answer
-    // for the person), so a browser-panel caller is refused before this
-    // function body ever runs. See window_controller.rs's own gate tests.
-
     #[test]
     fn early_config_path_matches_tauri_layout() {
         // Must resolve to <platform data dir>/<bundle id>/app-config.json —

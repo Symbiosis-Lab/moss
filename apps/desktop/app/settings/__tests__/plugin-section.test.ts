@@ -17,7 +17,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const {
   mockWritePluginFile,
-  mockReadPluginFile,
   mockRefreshSlotContent,
   mockGetPluginState,
   mockUninstallPlugin,
@@ -31,7 +30,6 @@ const {
 
   return {
     mockWritePluginFile: vi.fn().mockResolvedValue({ status: "ok", data: null }),
-    mockReadPluginFile: vi.fn().mockResolvedValue({ status: "error", error: "not found" }),
     mockRefreshSlotContent: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     mockGetPluginState: vi.fn().mockResolvedValue({
       status: "ok",
@@ -54,7 +52,6 @@ vi.mock("../../bindings", () => ({
     getAvailableChannels: mockGetAvailableChannels,
     getChannelIcon: vi.fn().mockResolvedValue({ status: "error", error: "missing" }),
     updatePlugin: mockUpdatePlugin,
-    readPluginFile: mockReadPluginFile,
     refreshSlotContent: mockRefreshSlotContent,
     getPluginState: mockGetPluginState,
     installBuiltinChannel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
@@ -389,10 +386,6 @@ describe("PluginSection", () => {
 
   describe("matters", () => {
     it("shows no import status and no image list: the folder is never filled from Matters", async () => {
-      mockReadPluginFile.mockResolvedValue({
-        status: "ok",
-        data: JSON.stringify([{ url: "https://assets.matters.news/embed/dead.jpg", filePaths: ["posts/a.md"], failedAt: "2026-06-24T00:00:00.000Z" }]),
-      });
       section = new PluginSection(makePluginConfig({
         plugin_id: "matters",
         config_values: { lastSyncedAt: "2026-06-24T00:00:00.000Z" },
@@ -401,7 +394,6 @@ describe("PluginSection", () => {
 
       expect(container.querySelector(".moss-services-row__sync")).toBeNull();
       expect(container.textContent).not.toContain("dead.jpg");
-      expect(mockReadPluginFile).not.toHaveBeenCalled();
     });
   });
 });

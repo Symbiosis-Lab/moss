@@ -65,7 +65,7 @@ const PER_LINE: ShortcodeAttrSpec = ShortcodeAttrSpec { range: Some((1, 6)), ..S
 
 /// How a block reads the column count written first on its fence line (`:::grid 3`) or as
 /// `per-line=`. `tests/fixtures/fence-counts.vectors.json` holds the lines and counts the
-/// parser reads, so an editor that reads them from this spec can be checked against it.
+/// parser reads.
 #[derive(serde::Serialize, Clone, Copy)]
 pub struct CountSpec {
     /// A ratio (`1:2`) counts as its parts; otherwise only a whole number is a count.
@@ -146,7 +146,7 @@ fn entry(kind: ShortcodeKind) -> ShortcodeCatalogEntry {
         ShortcodeKind::Subscribe => (SUBSCRIBE, None, "subscribe {button=\"${1:Subscribe}\"}\n:::"),
         ShortcodeKind::Buttons => (&[], None, "buttons\n[${1:Get started}](${2:/})\n:::"),
         ShortcodeKind::Gallery => (GALLERY, None, "gallery ${1:3}\n![](${2:photo.jpg})\n:::"),
-        ShortcodeKind::Hero => (HERO, Some("image"), "hero {image=${1:photo.jpg}}\n# ${2:Title}\n${3:Subtitle}\n:::"),
+        ShortcodeKind::Hero => (HERO, Some("image"), "hero\n![](${1:photo.jpg})\n# ${2:Title}\n${3:Subtitle}\n:::"),
         ShortcodeKind::Grid => (GRID, None, "grid ${1:2}\n${2:cell one}\n+++\n${3:cell two}\n:::"),
         ShortcodeKind::Recent => (RECENT, None, "recent {count=${1:5}}\n${2:No posts yet.}\n:::"),
         ShortcodeKind::Form => (
@@ -261,6 +261,23 @@ mod tests {
                 e.canonical_template
             );
         }
+    }
+
+    #[test]
+    fn hero_template_writes_its_picture_as_an_embed_in_the_body() {
+        let e = catalog().into_iter().find(|e| e.kind == ShortcodeKind::Hero).expect("hero entry");
+        let doc = crate::ast::parser::parse(&format!(":::{}\n", template_with_wide(e.canonical_template).trim_start_matches(":::")));
+        let hero = doc
+            .blocks
+            .iter()
+            .find_map(|b| match b {
+                crate::ast::Block::Shortcode(crate::ast::Shortcode::Hero(h)) => Some(h),
+                _ => None,
+            })
+            .expect("the template parses as a hero");
+        assert!(!e.canonical_template.contains("image="), "{:?}", e.canonical_template);
+        assert!(hero.image.is_some(), "the template's body embed is the hero's picture");
+        assert!(!hero.overlay_text.is_empty(), "the words stay the overlay");
     }
 
     #[test]

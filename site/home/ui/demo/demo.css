@@ -88,12 +88,11 @@ moss-analytics-demo {
 
 @media (max-width: 600px) {
   .moss-demo__frame-wrap {
-    /* Roughly 60% of the viewport (see docs/reference/docs-demo.md, "Fitting the page") — low enough
-       that a phone reader's first screen still shows some of the prose the frame follows.
-       min-height keeps the editor itself usable on a short viewport instead of tracking 56vh all
-       the way down. */
-    height: 56vh;
-    min-height: 320px;
+    /* Edge to edge, about 60% of the small viewport: the first screen keeps some of the prose the
+       frame follows. svh, so the height does not jump as the browser's toolbar shows and hides. */
+    margin-inline: calc(-1 * var(--moss-container-padding));
+    height: clamp(360px, 62svh, 600px);
+    min-height: 0;
     border-inline: 0;
     border-radius: 0;
   }

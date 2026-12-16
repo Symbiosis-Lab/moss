@@ -168,6 +168,8 @@ export async function revealAndOpenNewEntry(
 type CommandResult<T> = { status: 'ok'; data: T } | { status: 'error'; error: string };
 
 export interface CreateFlowDeps {
+  /** Resolves once any file load in flight has finished moving the tree's create anchor. */
+  loadSettled(): Promise<void>;
   projectRoot(): string;
   fileTree(): CreateFlowTree | null;
   /** Registry-domain (relative) path of the open file, or null. */
@@ -255,7 +257,7 @@ export class CreateFlow {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       if (e.shiftKey && (e.key === 'N' || e.key === 'n')) {
         e.preventDefault();
-        this.newFolder();
+        void this.newFolder();
       } else if (!e.shiftKey && e.key === 'n') {
         e.preventDefault();
         void this.newPage();
@@ -285,8 +287,7 @@ export class CreateFlow {
 
   // ── Destination ──────────────────────────────────────────────────────────
 
-  /** The create destination derived from the tree's breadcrumb anchor.
-   *  `activePath` is frozen display state — read via the anchor, never written. */
+  /** The folder a new page goes in, from the tree's `createAnchor`. */
   private currentTarget(): { dir: string; dirName: string } {
     const anchor = this.deps.fileTree()?.createAnchor ?? null;
     const dir = anchor ? resolveCreateTarget(anchor.path, anchor.isDir) : PROJECT_ROOT_REL;
@@ -320,6 +321,7 @@ export class CreateFlow {
     if (!root) return;
     this.creating = true;
     try {
+      await this.deps.loadSettled();
       const { dir, dirName } = opts?.dir !== undefined
         ? { dir: opts.dir, dirName: this.dirNameOf(opts.dir) }
         : this.currentTarget();
@@ -436,7 +438,8 @@ export class CreateFlow {
   }
 
   /** ⇧⌘N: folders keep the inline-name input — the name IS the content. */
-  newFolder(): void {
+  async newFolder(): Promise<void> {
+    await this.deps.loadSettled();
     const { dir } = this.currentTarget();
     void this.deps.fileTree()?.startCreate(dir, 'folder');
   }
@@ -493,7 +496,7 @@ export class CreateFlow {
    *  first row (⌘N) and the plain page is "Blank page"; with two or more, they
    *  are listed first and the plain page stays "New Page". */
   private createRows(dir: string, langs: SiteLanguagesInfo, matching: TemplateMeta[], sole: TemplateMeta | null): CtxMenuEntry[] {
-    const newFolder: CtxMenuEntry = { label: t('tree.new_folder'), id: 'new-folder', kbd: '⇧⌘N', action: () => { this.newFolder(); } };
+    const newFolder: CtxMenuEntry = { label: t('tree.new_folder'), id: 'new-folder', kbd: '⇧⌘N', action: () => { void this.newFolder(); } };
     const others = matching.filter((m) => m !== sole);
     if (sole) {
       return [

@@ -9,31 +9,6 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-/// Domain search result from seta.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct DomainSearchResult {
-    pub domain: String,
-    pub available: bool,
-    pub price: Option<f64>,
-    pub currency: Option<String>,
-}
-
-/// Wrapper for domain search API response.
-/// Supports backward compatibility with old API format that only returns results.
-#[derive(Debug, Deserialize)]
-pub struct DomainSearchResponse {
-    pub results: Vec<DomainSearchResult>,
-    /// Phase of search (optional for backward compatibility with old API)
-    #[serde(default)]
-    pub phase: String,
-    /// Whether more TLDs are available to search (optional, defaults to false)
-    #[serde(rename = "hasMore", default)]
-    pub has_more: bool,
-    /// Count of available domains (optional, will be computed if missing)
-    #[serde(rename = "availableCount")]
-    pub available_count: Option<u32>,
-}
-
 /// Payment intent response for domain purchase.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct PaymentIntentResponse {
@@ -69,36 +44,6 @@ pub struct DomainRegistrationResponse {
     /// Why `attached` is false, when the server says.
     #[serde(default)]
     pub attach_error: Option<String>,
-}
-
-/// User domains response from seta.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct UserDomainsResponse {
-    pub domains: Vec<UserDomain>,
-    /// Email the domains are associated with (if available)
-    pub email: Option<String>,
-}
-
-/// Individual domain in the user domains response.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct UserDomain {
-    pub domain: String,
-    pub registered_at: i64,
-    pub expires_at: i64,
-    #[serde(default)]
-    pub dns_configured: bool,
-    #[serde(default = "default_true")]
-    pub auto_renew: bool,
-    #[serde(default = "default_active")]
-    pub status: String,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_active() -> String {
-    "active".to_string()
 }
 
 /// Reference to the site a domain is assigned to. Object-shaped for
@@ -195,18 +140,6 @@ pub struct StoredPaymentMethodRemote {
     pub exp_year: u32,
 }
 
-/// Search phase for progressive TLD loading
-#[derive(Serialize, Deserialize, Debug, Clone, Type)]
-#[serde(rename_all = "lowercase")]
-pub enum SearchPhase {
-    /// Popular TLDs (com, net, org, io, etc.)
-    Popular,
-    /// Extended TLDs (online, site, store, etc.)
-    Extended,
-    /// All TLDs
-    All,
-}
-
 /// Response from domain suggest endpoint
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
 pub struct DomainSuggestResponse {
@@ -221,24 +154,6 @@ pub struct DomainSuggestResponse {
     /// Populated from seta when the query contained a dot.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "exact_match")]
     pub exact_match: Option<DomainSuggestion>,
-}
-
-/// Result of authoritative domain availability check
-#[derive(Serialize, Deserialize, Debug, Clone, Type)]
-pub struct DomainAvailabilityResult {
-    /// The domain that was checked
-    pub domain: String,
-    /// Whether the domain is available for registration
-    pub available: bool,
-    /// Price in USD (if available from registrar)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub price: Option<f64>,
-    /// Currency code (e.g., "USD")
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub currency: Option<String>,
-    /// Error message if the check failed
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
 }
 
 /// ICANN-required registrant contact information.
@@ -340,22 +255,6 @@ pub struct SubscriptionStatus {
     /// Unix timestamp (seconds) when subscription expires; `None` if no expiry
     #[serde(rename = "expiresAt", default)]
     pub expires_at: Option<u64>,
-}
-
-impl Default for SearchPhase {
-    fn default() -> Self {
-        SearchPhase::Popular
-    }
-}
-
-impl std::fmt::Display for SearchPhase {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SearchPhase::Popular => write!(f, "popular"),
-            SearchPhase::Extended => write!(f, "extended"),
-            SearchPhase::All => write!(f, "all"),
-        }
-    }
 }
 
 /// Domain suggestion from NAME_SUGGEST API

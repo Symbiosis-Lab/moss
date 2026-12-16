@@ -186,7 +186,7 @@ fn as_shown(typed: &str) -> String {
 }
 
 fn hostile_texts(config: &str) -> site::Site {
-    let site = site::Site::unbuilt("en", &format!("url = \"https://gifts.example/\"\nsearch = true\narchival = true\n{config}"), &[
+    let site = site::Site::unbuilt("en", &format!("url = \"https://gifts.example/\"\nsearch = true\npublish_source = true\n{config}"), &[
         ("index.md", "Home of the owner"), ("about.md", "About the owner"),
         ("Entwurf.md", "---\ndraft: true\n---\nwayin-secret of the owner"),
         ("Geschenke/index.md", "---\ntitle: All the gifts\n---\nChosen."),

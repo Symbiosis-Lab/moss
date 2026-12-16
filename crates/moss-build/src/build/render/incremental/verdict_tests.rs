@@ -672,14 +672,13 @@ fn the_group_set_is_keyed_by_shape_not_by_host() {
 fn a_places_toml_only_edit_full_renders_via_surface_changed_and_moves_membership() {
     let h = Harness::new();
 
-    let places_kind = |parent_of_kyoto: &str| crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
-        cards: false,
+    let places_kind = |parent_of_kyoto: &str| crate::build::terms::TermKind {
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
+        is_place: true,
         parents: [("places/kyoto".to_string(), parent_of_kyoto.to_string())].into_iter().collect(),
-        explorer: None, line: None, slugs: Default::default(),
+        ..Default::default()
     };
 
     let mut before_docs = vec![doc("posts/a/index.html", PageKind::Article, "A body", Some("A"))];

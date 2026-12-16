@@ -1054,6 +1054,36 @@ header[data-row] .moss-nav-island-menu {
 header[data-row="hidden"] > .main-nav {
   transform: translateY(-100%);
 }
+/* The row turning back into the header (header-morph.ts): the header at rest
+   draws its parts over an inert copy of the row, outside the boxes that clip
+   the path at rest, and the page title travels over both. */
+.moss-row-stand-in {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 90;
+  pointer-events: none;
+}
+.moss-row-stand-in > header > .main-nav {
+  background: none;
+}
+.moss-row-stand-in-ground {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--moss-row-ground, var(--moss-color-bg));
+}
+header[data-row-morph],
+[data-row-morph-title] {
+  position: relative;
+  z-index: 92;
+}
+header[data-row-morph] :is(.main-nav, .nav-content, .nav-left, .nav-right) {
+  overflow: visible;
+}
+.moss-row-morph-rule {
+  position: absolute;
+  pointer-events: none;
+}
 @media (prefers-reduced-motion: no-preference) {
   header[data-row] > .main-nav {
     transition: transform var(--moss-header-scroll-duration, 0.2s) var(--moss-header-scroll-ease, ease-out);
@@ -1452,6 +1482,15 @@ footer.container > section > :is(h1, h2, h3, h4, h5, h6) {
   margin-block-end: var(--moss-space-xs);
 }
 
+/* A picture's position is the centre of the area its author marked, where no
+   rule below has a frame to place it for. A frame whose shape a rule sets reads
+   its own `--moss-at-*` property from the picture, written for that shape. A
+   theme that gives a frame another shape sets `object-position: var(--moss-at)`
+   on that picture, with the selector it uses for the shape. */
+:where(img, video) {
+  object-position: var(--moss-at, 50% 50%);
+}
+
 /*
  * Closing picture: a footer.md whose last block is a hero (the build marks it
  * `moss-hero-closing` and makes it `mobile=overlay`, so the hero rules lay out
@@ -1511,7 +1550,21 @@ body > footer.container > .moss-hero-closing[data-mobile="overlay"][data-overlay
   }
 }
 body > footer.container > .moss-hero-closing[data-align="top"] :is(img, video) {
-  object-position: var(--moss-hero-object-position, bottom);
+  object-position: var(--moss-at-pick, var(--moss-hero-object-position, bottom));
+}
+/* A hero's picture reads the area its author marked through `--moss-at-pick`,
+   the property for a phone's box, then a desktop's from 48rem. Every rule that
+   sets a hero's `object-position` reads it before the author's named position.
+   A bare `var()`: with no area the pick is unset and that rule's own fallback
+   stands. allow:runtime-token --moss-at written inline by the build on a picture
+   with a marked area. */
+.moss-hero :is(img, video) {
+  --moss-at-pick: var(--moss-at-hero-phone, var(--moss-at));
+}
+@media (width >= 48rem) {
+  .moss-hero :is(img, video) {
+    --moss-at-pick: var(--moss-at-hero, var(--moss-at));
+  }
 }
 /* With the words at the top of the picture they start `clamp(8px, 2vw, 24px)` below its
    edge, close to the page it rises from, and the display heading sets tight (1.08);
@@ -1946,11 +1999,15 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
 }
 
 /* --- subscribed: a browser signed in to the site sees the word in place of
-   the field and button; subscribe.ts sets the root attribute before paint --- */
+   the field and button; subscribe.ts sets the root attribute before paint.
+   A list's sign-in box keeps its field: a signed-in reader the host still
+   shows it to is not on the list, and may sign in with another email. --- */
 .moss-subscribe-form[data-moss-hosted="true"] .moss-subscribe-subscribed { display: none; }
-:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"] > :not(.moss-subscribe-subscribed) { display: none; }
+:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"]:not([data-door="list"]) > :not(.moss-subscribe-subscribed) { display: none; }
+:root:not([data-moss-subscribed]) .moss-list-door[data-signed-in],
+:root[data-moss-subscribed] .moss-list-door:not([data-signed-in]) { display: none; }
 /* The state leads with the success circle; email.css ends it where the button ended. */
-:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"] .moss-subscribe-subscribed {
+:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"]:not([data-door="list"]) .moss-subscribe-subscribed {
   display: flex;
   flex: 1;
   align-items: center;
@@ -2347,7 +2404,7 @@ footer.container hr {
   --moss-mark-paint: currentColor;
   --moss-mark-drop-paint: currentColor;
   --moss-mark-fade: 240ms;
-  /* The inks the mark shows in colour, here and in archival.css. mark.css's
+  /* The inks the mark shows in colour. mark.css's
      follow the page's theme, not the band under the colophon: on a footer
      band the theme declares, `--moss-footer-ink` is the ink that reads, so
      both halves take it. Declared here, on the `.moss-mark` element, because
@@ -3234,6 +3291,22 @@ body > header .site-name {
   column-gap: var(--moss-space-md);
 }
 
+/* A plain name's column holds at least its longest word. Where that leaves the
+   toggles no room (`stack`, set by nav-split.ts) they take a row of their own,
+   and only a word wider than the whole row still breaks. `:where` keeps both at
+   the split's own weight, so a theme's grid-template replaces either. */
+.nav-content[data-nav-split]:where(:not(:has(.breadcrumb-segment))) {
+  grid-template-columns: minmax(min-content, 1fr) auto;
+}
+
+.nav-content[data-nav-split="stack"] {
+  grid-template: "name" "icons" "links" / minmax(0, 1fr);
+}
+
+.nav-content[data-nav-split="stack"] .nav-icons {
+  justify-self: end;
+}
+
 .nav-content[data-nav-split] .nav-right {
   display: contents;
 }
@@ -3263,6 +3336,11 @@ body > header .site-name {
 @media (20rem < width) {
   .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed]) {
     display: flow-root;
+  }
+
+  /* A word with no room beside the toggles moves below them whole; `break-word` would cut it there. A word wider than the row still breaks (`data-nav-break`, set by nav-split.ts). */
+  .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed], [data-nav-break]) .site-name {
+    overflow-wrap: normal;
   }
 
   /* Half the toggles' height above the text's centre, which sits about half a cap height above the baseline. In the name's own font, so a logo whose name has no text sets the line's top itself. */
@@ -3443,14 +3521,11 @@ body > header .site-name {
 .github-link:focus-visible { outline: 2px solid var(--moss-color-ui-accent); outline-offset: 2px; }
 
 /* Every CORE header control's invisible hit area is the same two
-   declarations plus its own `inset` — content/position live once here, and
-   the other three insets follow this one below. `.nav-search-btn::before`
-   (search.css) can't join this group: `search` is a gated partial, and
-   `stylesheet_tests::a_partial_only_styles_elements_it_owns` enforces that
-   core never styles a selector a partial also styles, or appending the
-   partial could change which rule wins — that guard doesn't know a pseudo-
-   element variant is "the same enough" to fold, only that `.nav-search-btn`
-   would stop being a token unique to the partial. It keeps its own,
+   declarations plus its own `inset` — content/position live once here.
+   `.nav-search-btn::before` (search.css) can't join this group: `search` is
+   a gated partial, and `stylesheet_tests::a_partial_only_styles_elements_it_owns`
+   enforces that core never styles a selector a partial also styles, or
+   appending the partial could change which rule wins. It keeps its own,
    identical two lines instead. */
 .nav-theme-btn::before,
 .nav-lang-link::before,
@@ -3461,20 +3536,25 @@ body > header .site-name {
   position: absolute;
 }
 
-/* Invisible 44px hit area, no change to the 36px visible pill. .nav-theme-btn
-   is the LAST of the three .nav-icons toggles (search, language, theme — see
-   the cluster-order test) — its own inline-end is free (the group's edge, out
-   toward the container padding) but its inline-start faces .nav-lang-toggle
-   (or, on a single-language site, .nav-search-btn directly) across the
-   cluster's fixed 4px gap. Both of that gap's occupants ask for hit-area
-   here, so it is split down the middle — 2px in, not the 4px a lone edge
-   gets — or the two expansions would overlap by design. Logical (not
-   left/right) because vertical.css rotates this row so the "row" runs
-   top-to-bottom instead: inline-start/end tracks whichever physical edge
-   that actually is. */
-.nav-theme-btn::before {
+/* A button in the cluster (`.nav-icons`: contents, search, language,
+   theme) reaches 4px past its box toward the 44px a finger needs, but only
+   2px into each 4px gap it shares with a neighbour, half the gap, so two
+   neighbours meet and never overlap. Only the cluster's own two ends reach
+   the full 4px. Structural rather than per control, because which control
+   sits at an end depends on the page: the contents button comes first only
+   on a page with sections. `:where()` keeps these at a bare pseudo-element's
+   specificity, so a control's own rule below may reach further where it
+   has room. Logical, because vertical.css turns the row to run top to
+   bottom. */
+:where(.nav-icons > button)::before {
   inset-block: -4px;
-  inset-inline: -2px -4px;
+  inset-inline: -2px;
+}
+:where(.nav-icons > :first-child)::before {
+  inset-inline-start: -4px;
+}
+:where(.nav-icons > :last-child)::before {
+  inset-inline-end: -4px;
 }
 
 /* Theme toggle — "classic" animated SVG (https://toggles.dev/classic) */
@@ -3533,9 +3613,11 @@ body > header .site-name {
    A radius here would be inert (nothing paints a background or a border on
    this element) and would read to the next editor as if it did something. */
 .nav-lang-toggle {
+  --_lang-gap: 0.25rem;
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: var(--_lang-gap);
   height: var(--moss-nav-toggle-size);
   padding-inline: 0.5rem;
   box-sizing: border-box;
@@ -3570,30 +3652,37 @@ body > header .site-name {
   outline-offset: 2px;
 }
 
-/* Invisible 44px hit area. `.nav-lang-link` (the other-language glyph, e.g.
-   "简") is the smallest control in the cluster — 13x22.75px at the default
-   reading size — so both axes need reach, and unlike the other four
-   controls the reach can stay entirely inside `.nav-lang-toggle`'s own
-   58.5x36px box, never touching the shared .nav-icons gaps its neighbours
-   reach into — so neither `.nav-search-btn`'s nor `.nav-theme-btn`'s own
-   inset needs to change for this case, and this rule cannot overlap either
-   one regardless of what they claim.
+/* Invisible hit area. A language link is the smallest control in the
+   cluster (13x22.75px for "简" at the default reading size). A hit area
+   grows only into space no other control can claim:
 
-   Block: `.nav-lang-toggle` is the same 36px tall box as its two button
-   siblings, and `.nav-lang-link` sits centered inside it (6.625px of
-   clearance above and below, half of 36 - 22.75) — -10.625px reaches
-   4px beyond the TOGGLE's own edge, matching how far the siblings' own
-   -4px reaches beyond their identical 36px box.
+   Block: -10.625px reaches 4px past `.nav-lang-toggle`'s 36px box, as far
+   as the two button siblings reach past theirs.
 
-   Inline is asymmetric because `.nav-lang-link` is the toggle's LAST
-   child. Inline-start crosses `.nav-lang-current` ("EN") and the " / "
-   separator — both inert text, safe to cover — using 35 of the ~37.5px
-   between this link and the toggle's own start edge, well clear of it.
-   Inline-end has far less room before the toggle's own end edge (8px) and
-   needs far less: 7px, through the toggle's own end-padding alone. */
+   Inline: into the toggle's own gap on each side, up to the separator or
+   the current-language label and never over it. Past a separator lies the
+   next link's half, so any longer reach takes the neighbour's clicks once a
+   site has three languages. The last link also takes the toggle's end
+   padding and its 2px half of the cluster gap beyond; the next button
+   takes the other half. */
 .nav-lang-link::before {
   inset-block: -10.625px;
-  inset-inline: -35px -7px;
+  inset-inline: calc(-1 * var(--_lang-gap));
+}
+.nav-lang-link:last-of-type::before {
+  inset-inline-end: calc(-0.5rem - 2px);
+}
+
+/* A toggle with one other language holds a single thing to click, so that
+   link's hit area is the whole toggle (the link stays static so the toggle
+   is the containing block), grown into the cluster's gaps by the same 4px
+   and 2px its sibling buttons reach. */
+.nav-lang-link:only-of-type {
+  position: static;
+}
+.nav-lang-link:only-of-type::before {
+  inset-block: -4px;
+  inset-inline: -2px;
 }
 
 /* Article Header */
@@ -4390,9 +4479,12 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   block-size: 1lh;
 }
 
-/* Invisible 44px hit area over the 32px icon: 6px on every side. */
+/* Invisible 44px hit area over the 32px icon. The button is the cluster's
+   first, so its start side faces the menu across the row's wider gap; its
+   end side takes the cluster's 2px split (`.nav-icons > button::before`). */
 .moss-nav-island-sections::before {
-  inset: -6px;
+  inset-block: -6px;
+  inset-inline-start: -6px;
 }
 
 .moss-nav-island-sections:hover,
@@ -4463,36 +4555,52 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   outline-offset: -2px;
 }
 
+/* The trail's panel hangs from the line its word stands on (path-menu.ts
+   places it, and sets its largest height from where it starts): square on
+   top, with no top border, so it reads as falling out of the line. */
+.moss-breadcrumb-menu {
+  padding-block: 4px 8px;
+  border-block-start: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .moss-breadcrumb-menu:not([hidden]) {
+    animation: moss-path-open 160ms ease-out;
+  }
+}
+
+@keyframes moss-path-open {
+  from { opacity: 0; transform: scaleY(0.98); }
+}
+
 /* A folder's pages (path-menu.ts): its own page, then its listing, and under
    each folder among them that folder's listing. The columns are on the list,
    not the panel, because a scrolling box with columns scrolls sideways.
    allow:runtime-token --moss-path-columns set on the panel by path-menu.ts,
    the number of folders with rows, up to four. */
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) ul {
+.moss-breadcrumb-menu ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) > ul {
+.moss-breadcrumb-menu > ul {
   columns: var(--moss-path-columns, 1) 11rem;
   column-gap: 5px;
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li {
+.moss-breadcrumb-menu li {
   margin: 0;
   break-inside: avoid;
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a {
-  padding-inline-start: 30px;
-}
-
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current] {
+.moss-breadcrumb-menu li a[aria-current] {
   color: var(--moss-color-text);
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current]::before {
+.moss-breadcrumb-menu li a[aria-current]::before {
   content: "";
   position: absolute;
   inset-inline-start: 4px;
@@ -4503,18 +4611,27 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   background: var(--moss-color-ui-accent);
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a[aria-current]::before {
-  inset-inline-start: 18px;
+/* With columns, the panel spans the frame: the folder's own page heads them
+   over a rule, and each folder's name heads its rows. */
+.moss-breadcrumb-menu:has(ul ul) {
+  width: auto;
+  max-width: none;
 }
 
-/* As wide as its columns, and no wider than the bar it hangs off. */
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu):has(ul ul) {
-  width: calc(var(--moss-path-columns) * 14rem);
-  max-width: 100%;
+.moss-breadcrumb-menu > a + ul {
+  margin-block-start: 4px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--moss-border-light);
 }
 
-.moss-nav-island-menu:has(ul ul) {
-  max-width: min(100% - 2 * var(--moss-container-padding), var(--moss-content-width));
+/* Padding, not margin: WebKit carries a margin over to the next column's top. */
+.moss-breadcrumb-menu > ul > li:has(> ul) {
+  padding-block-end: 10px;
+}
+
+.moss-breadcrumb-menu > ul > li:has(> ul) > a {
+  font-weight: 600;
+  color: var(--moss-color-text);
 }
 
 /* The sections panel marks its rows the way the contents ruler marks its
@@ -4691,6 +4808,14 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
 
 .moss-contents-ruler a[aria-current="true"] .moss-contents-ruler-label {
   color: var(--moss-color-text);
+}
+
+/* Where the margin holds no title (`data-over`), titles open over the text on
+   the page's own colour, cut at the measure. */
+.moss-contents-ruler[data-over]:not([data-contents="pictures"]) .moss-contents-ruler-label {
+  max-inline-size: var(--moss-contents-measure);
+  padding-inline-end: 8px;
+  background: var(--moss-color-bg);
 }
 
 /* Open: under a pointer where hover exists, on keyboard focus, or after the
@@ -4930,6 +5055,16 @@ main > * {
   background: linear-gradient(to right, var(--moss-contents-veil, var(--moss-color-bg)) min(calc(var(--moss-contents-measure) + 5rem), calc(100% - var(--moss-contents-span))), transparent);
   mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 40px), transparent);
   transition: transform 180ms ease-out, block-size 180ms ease-out;
+}
+
+/* Where the margin holds no name (`data-over`), names and veil open over the
+   text at full length. */
+.moss-contents-ruler[data-over][data-contents="pictures"] .moss-contents-ruler-label {
+  max-inline-size: var(--moss-contents-measure);
+}
+
+.moss-contents-ruler[data-over] .moss-contents-ruler-veil {
+  inline-size: calc(var(--moss-contents-measure) + 14rem);
 }
 
 .moss-contents-ruler[data-lens] .moss-contents-ruler-veil {
@@ -7213,6 +7348,9 @@ article a:where(:not(.moss-btn)):focus {
   .moss-cards[data-layout="grid"] .moss-card-cover {
     aspect-ratio: var(--moss-card-cover-ratio, 3 / 4);
   }
+  .moss-cards[data-layout="grid"] .moss-card-cover :is(img, video) {
+    object-position: var(--moss-at-card-narrow, var(--moss-at, 50% 50%));
+  }
 
   .moss-cards[data-layout="grid"] .moss-card-cover,
   .moss-cards[data-layout="grid"] .moss-card-body {
@@ -7251,6 +7389,9 @@ article a:where(:not(.moss-btn)):focus {
   aspect-ratio: var(--moss-card-cover-ratio, 4 / 3);
   overflow: hidden;
   background-color: var(--moss-picture-ground, var(--moss-color-surface));
+}
+.moss-card-cover :is(img, video) {
+  object-position: var(--moss-at-card, var(--moss-at, 50% 50%));
 }
 
 /* Cover media sit in the box's flow and fill it. A ratio set on the box crops
@@ -7888,6 +8029,7 @@ span.moss-embed-missing {
     margin-block-start: calc((1em - 1lh) / 2);
   }
   .moss-cards[data-lead] > .moss-card:first-child .moss-card-cover { aspect-ratio: 3 / 2; }
+  .moss-cards[data-lead] > .moss-card:first-child .moss-card-cover :is(img, video) { object-position: var(--moss-at-card-lead, var(--moss-at, 50% 50%)); }
   .moss-cards[data-lead] > .moss-card:first-child .moss-card-title { font-size: clamp(1.9rem, 3.2vw, 2.9rem); }
   .moss-cards[data-lead] > .moss-card:not(:first-child) { border: 0; padding-block: var(--moss-space-sm) 0; }
   .moss-cards[data-lead] > .moss-card:not(:first-child) .moss-card-description { -webkit-line-clamp: 3; }
@@ -8104,7 +8246,7 @@ body > footer.container:has(> .moss-hero-closing) {
      crops); --moss-hero-object-position lets portrait/face heroes opt to center. */
   max-block-size: var(--moss-hero-max-height, 70vb);
   object-fit: cover;
-  object-position: var(--moss-hero-object-position, top);
+  object-position: var(--moss-at-pick, var(--moss-hero-object-position, top));
   display: block;
   margin: 0;
   z-index: 0;
@@ -8280,7 +8422,7 @@ body > footer.container:has(> .moss-hero-closing) {
      crops); --moss-hero-object-position lets portrait/face heroes opt to center. */
   max-block-size: var(--moss-hero-max-height, 70vb);
   object-fit: cover;
-  object-position: var(--moss-hero-object-position, top);
+  object-position: var(--moss-at-pick, var(--moss-hero-object-position, top));
   display: block;
   margin: 0;
   z-index: 0;
@@ -8304,7 +8446,7 @@ body > footer.container:has(> .moss-hero-closing) {
   border-radius: 0;
   background: none;
   object-fit: cover;
-  object-position: var(--moss-hero-object-position, top);
+  object-position: var(--moss-at-pick, var(--moss-hero-object-position, top));
   max-block-size: var(--moss-hero-max-height, 70vb);
 }
 
@@ -8684,7 +8826,7 @@ body > footer.container:has(> .moss-hero-closing) {
   .moss-hero[data-overlay] video,
   .moss-hero[data-overlay] .moss-ambient-video video[data-loop] {
     max-block-size: none;
-    object-position: var(--moss-hero-object-position, top);
+    object-position: var(--moss-at-pick, var(--moss-hero-object-position, top));
   }
 
   /* Every slide fills the slides box and its picture covers it. Without this
@@ -9334,6 +9476,7 @@ body > footer.container:has(> .moss-hero-closing) {
   aspect-ratio: var(--moss-grid-image-ratio, 1 / 1);
   border-radius: var(--moss-grid-image-radius, 8px);
   object-fit: var(--moss-grid-image-fit, cover);
+  object-position: var(--moss-at-cell, var(--moss-at, 50% 50%));
   /* Overrides `article img`'s `margin: var(--moss-space-xl) 0` (site.css
      ~2448) so the image sits flush with the top of its `.moss-grid-card`
      cell — a grid stays top-aligned (`.moss-grid`'s `align-items:

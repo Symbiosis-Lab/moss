@@ -194,10 +194,10 @@ fn refresh_offsets(value: &str) -> Vec<usize> {
 /// ones moss emits for its own scripts and placeholders to load. Only a
 /// root-relative value is touched. `data-path` and `data-page-key` are a
 /// page's identity, not a URL to load, and stay as the site wrote them.
-const URL_ATTRS: [&str; 25] = [
+const URL_ATTRS: [&str; 26] = [
     "href", "src", "poster", "action", "formaction", "data", "xlink:href",
     "data-placeholder-src", "data-thumb-src", "data-src", "data-article", "data-hls", "data-bot-check",
-    "data-share-card", "data-share-cover", "data-share-qr",
+    "data-share-card", "data-header-morph", "data-share-cover", "data-share-qr",
     "data-world", "data-tiles", "data-places", "data-labels", "data-layers", "data-hydrate-url",
     "data-search", "data-link", "data-next",
 ];

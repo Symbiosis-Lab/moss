@@ -42,6 +42,9 @@ const LINE_HEADING: Record<string, Decoration> = Object.fromEntries(
 const indicatorLabel = (h: Pick<Hang, 'kind' | 'level'>): string =>
   h.kind === 'heading' ? t('indicator.heading', { level: String(h.level) }) : t('indicator.quote');
 
+/** A fence of more colons than this shrinks so its mark is no wider than six at full size, which the rails of a five-rail pane leave room for. */
+const FENCE_FULL_SIZE_COLONS = 6;
+
 /** An indicator in the margin: brightens on hover, names its line type in a tooltip, and is the click target of the line-type menu (cm-format-keys.ts). A fence has no line type, so its marker carries none of that. A grip (cm/grip-drag.ts) is also dragged. */
 const markHang = (state: EditorState, h: Hang, lineFrom: number) =>
   Decoration.mark({
@@ -51,10 +54,14 @@ const markHang = (state: EditorState, h: Hang, lineFrom: number) =>
       ...((h.kind === 'heading' || h.kind === 'quote') && { 'data-indicator': h.kind, 'data-tooltip': indicatorLabel(h), 'data-tooltip-position': 'top' }),
       ...((h.kind === 'divider' || isFence(h)) && { 'data-indicator': h.kind }),
       ...(isGrip(h, lineFrom) && { 'data-grip': '' }),
+      ...(/\s$/.test(state.sliceDoc(h.from, h.to)) && { 'data-trail': '' }),
+      ...(isFence(h) && h.to - h.from > FENCE_FULL_SIZE_COLONS && { style: `--moss-hang-scale: ${(0.8 * FENCE_FULL_SIZE_COLONS) / (h.to - h.from)}` }),
     },
   });
 const LINE_HUNG = Decoration.line({ class: 'cm-hung' });
 const MARK_HANG_RUN = Decoration.mark({ class: 'cm-hang-run' });
+/** A run whose last indicator ends in a space gives it back like a lone one does. */
+const MARK_HANG_RUN_TRAIL = Decoration.mark({ class: 'cm-hang-run', attributes: { 'data-trail': '' } });
 
 export type { SyntaxNode };
 
@@ -177,7 +184,7 @@ export function buildMarkdownStyleDecorations(
       // `> # h`: both indicators hang from the same static position and would overlap, so a run of several is positioned as one box and the indicators sit side by side inside it.
       let last = i;
       while (hangs[last + 1] && state.doc.lineAt(hangs[last + 1].from).from === lineFrom) last++;
-      if (last > i) decos.push({ from: h.from, to: hangs[last].to, deco: MARK_HANG_RUN });
+      if (last > i) decos.push({ from: h.from, to: hangs[last].to, deco: /\s$/.test(state.sliceDoc(hangs[last].from, hangs[last].to)) ? MARK_HANG_RUN_TRAIL : MARK_HANG_RUN });
     }
     decos.push({ from: h.from, to: h.to, deco: markHang(state, h, lineFrom) });
   }
@@ -347,9 +354,9 @@ function handleInlineMath(
 /**
  * An embed's source (`![[path|50%]]`, `![alt](path)`) stays on screen as text:
  * brackets and any `|width` suffix faint, the path in the link colour. The
- * picture or player is a block widget below the line (cm-block-embeds.ts), so
- * nothing here is replaced. An embed inside a line of prose draws nothing at
- * all: these marks are all it is, and its picture is in the hover card.
+ * picture or player is never drawn under the line: its margin tile and the
+ * popover show it, so nothing here is replaced. An embed inside a line of prose
+ * has these marks alone, and its picture is in the popover.
  */
 function styleEmbedSource(node: NodeWithCursor, decos: DecoRange[]): void {
   const cur = node.node.cursor();

@@ -89,7 +89,7 @@ impl Site {
     pub fn preview(&self, path: &str, text: &str, base_href: &str) -> String {
         let revision = page::content_hash(text.as_bytes());
         let text = &*self.policy.plain_source(path, text);
-        let mut page = page::render_page(path, text, &self.inputs);
+        let mut page = page::render_page_for_editor(path, text, &self.inputs);
         if let Some(heading) = self.pages.folder_heading(path, moss_core::frontmatter::body(text)).filter(|h| !h.is_empty()) {
             page.body_html = format!("{heading}\n{}", page.body_html);
         }
@@ -164,9 +164,9 @@ pub fn build_tree(entries_json: &str, options_json: &str) -> Result<String, Stri
 /// is a JSON array of u8 values, preserving the exact bytes to write. Conflict
 /// documents have the engine's `ParsedFrontmatter` shape; after a successful
 /// host write (or `already-saved`), the host reports `SaveResult::Saved`.
-pub fn decide_save(disk_text: Option<&str>, expected_hash: Option<&str>, frontmatter_json: &str, body: &str) -> Result<String, String> {
+pub fn decide_save(disk_text: Option<&str>, expected_hash: Option<&str>, frontmatter_json: &str, body: &str, order: &[String]) -> Result<String, String> {
     let frontmatter = decode(frontmatter_json)?;
-    encode(&moss_core::source_edit::decide_save(disk_text.map(str::as_bytes), expected_hash, &frontmatter, body)?)
+    encode(&moss_core::source_edit::decide_save(disk_text.map(str::as_bytes), expected_hash, &frontmatter, body, order)?)
 }
 
 /// The same parsed document and raw-byte hash as the editor's read command.

@@ -17,6 +17,7 @@
 //! | FileChanged | wired | `MOSS_EVENT_CHANNEL` |
 //! | PreviewServerFailed | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelLoaded | wired | `MOSS_EVENT_CHANNEL` |
+//! | LoginDocumentArrived | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelOpened | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelClosed | wired | `MOSS_EVENT_CHANNEL` |
 //! | DividerPositionChanged | wired | `MOSS_EVENT_CHANNEL` |
@@ -125,8 +126,8 @@ fn emit_named_to(app: &tauri::AppHandle, label: &str, event_name: &str, payload:
     let _ = app.emit_to(label, event_name, payload);
 }
 
-/// Broadcast a MossEvent to EVERY live webview (emit_to per label — never the
-/// isolated `app.emit()` broadcast) AND the SSE carrier, so a caller never has
+/// Broadcast a MossEvent to EVERY live webview (emit_to per label) AND the SSE
+/// carrier, so a caller never has
 /// to choose between the two reach guarantees [`emit_moss_event`] and this
 /// function. Two `PublishVerdict` producers that picked different ones would
 /// diverge silently.
@@ -137,6 +138,10 @@ fn emit_named_to(app: &tauri::AppHandle, label: &str, event_name: &str, payload:
 /// — the editor/action panel is a CHILD webview (`window.add_child(...)` in
 /// `editor/panel.rs`) that `webview_windows()` filters out, so it would never
 /// receive the event. Used by `set_app_locale` for the live language switch.
+///
+/// `app.emit()` reaches child webviews too, and `emit_to(label)` reaches every
+/// webview with an untargeted listener, not only the one named: a listener here
+/// can hear one event once per live webview.
 pub fn emit_moss_event_all(app: &tauri::AppHandle, event: MossEvent) {
     use tauri::Manager;
     crate::preview::server::events::publish(&event);
@@ -151,19 +156,23 @@ pub fn emit_moss_event_all(app: &tauri::AppHandle, event: MossEvent) {
 ///
 /// Behavior is the seal tail's former inline code, verbatim:
 ///
-/// - `promoted` broadcasts per webview rather than `app.emit()` — the action
-///   panel is a CHILD webview, and a subscriber there would silently never hear
-///   an isolated broadcast (see `emit_moss_event_all`).
-/// - `publish_change_set`'s push obeys the stash (`AppState::apply_change_set`):
-///   the event names no folder, so emitting what the stash refused would paint
-///   the folder we LEFT on the open one's publish button.
+/// - `promoted` broadcasts per webview (see `emit_moss_event_all`), the action
+///   panel being a CHILD webview.
+/// - `publish_change_set` pushes only while its session is the open one: the
+///   event names no folder, so a tail from the folder we LEFT would paint its
+///   counts on the open one's publish button.
 pub struct AppAnnouncer {
     app: tauri::AppHandle,
+    session: std::sync::Arc<crate::system::folder_session::FolderSession>,
 }
 
 impl AppAnnouncer {
-    pub fn new(app: tauri::AppHandle) -> Self {
-        Self { app }
+    pub fn new(app: tauri::AppHandle, session: std::sync::Arc<crate::system::folder_session::FolderSession>) -> Self {
+        Self { app, session }
+    }
+
+    fn folder_state(&self) -> std::sync::Arc<crate::infra::folder_state::DesktopFolderState> {
+        self.session.extension()
     }
 }
 
@@ -179,23 +188,24 @@ impl crate::build::ports::announcer::SealAnnouncer for AppAnnouncer {
     }
 
     async fn adopt_sealed(&self, sealed: crate::build::manifest::SealedManifest) {
-        use tauri::Manager;
-        if let Some(s) = self.app.try_state::<crate::state::AppState>() {
-            let mut slot = s.current_sealed_manifest.lock().await;
-            *slot = Some(sealed);
-        }
+        *self.folder_state().current_sealed_manifest.lock().await = Some(sealed);
     }
 
     async fn publish_change_set(
         &self,
-        project_root: &std::path::Path,
+        _project_root: &std::path::Path,
         change_set: Option<crate::build::manifest::change_set::ChangeSet>,
     ) {
-        use tauri::Manager;
-        if let Some(s) = self.app.try_state::<crate::state::AppState>() {
-            if let Some(cs) = s.apply_change_set(project_root, change_set).await {
-                emit_moss_event_all(&self.app, MossEvent::PublishChangeSet(cs));
-            }
+        let stored = self.folder_state().apply_change_set(change_set).await;
+        if let Some(cs) = stored.filter(|_| self.session.is_current()) {
+            emit_moss_event_all(&self.app, MossEvent::PublishChangeSet(cs));
+        }
+    }
+
+    async fn note_unadopted_seal(&self, _project_root: &std::path::Path, generation_id: &str) {
+        let pending = self.folder_state().mark_change_set_pending(generation_id).await;
+        if let Some(cs) = pending.filter(|_| self.session.is_current()) {
+            emit_moss_event_all(&self.app, MossEvent::PublishChangeSet(cs));
         }
     }
 }

@@ -486,12 +486,12 @@ mod tests {
     #[test]
     fn test_e2e_external_site_notebook() {
         let Some(root) = extended_fixture_root() else {
-            eprintln!("skipping: MOSS_NOTEBOOK_FIXTURE not set");
+            crate::skipped::skipped("MOSS_NOTEBOOK_FIXTURE not set");
             return;
         };
         let nb = "resources/tide-tables.ipynb";
         if !root.join(nb).exists() {
-            eprintln!("skipping: {} not under MOSS_NOTEBOOK_FIXTURE", nb);
+            crate::skipped::skipped(&format!("{} not under MOSS_NOTEBOOK_FIXTURE", nb));
             return;
         }
 

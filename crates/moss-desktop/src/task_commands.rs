@@ -58,6 +58,10 @@ pub async fn cancel_task(
     task_id: TaskId,
     registry: State<'_, Arc<TaskRegistry>>,
 ) -> Result<(), String> {
+    // A running import ends itself once it has written what it fetched.
+    if crate::scrape::running::stop(task_id) {
+        return Ok(());
+    }
     let Some((window_id, scope)) = locate_task(&registry, task_id) else {
         return Err(format!("task {task_id} not found"));
     };

@@ -13,7 +13,7 @@
 use super::document::{BlockMeta, Document};
 use super::footnotes::{self, FootnoteCtx};
 use super::hooks::{escape_attr, escape_text, HeadingMarks, ImageAttrs, RenderHooks};
-use super::node::{Block, CalloutKind, ColumnAlignment, Fold, Inline};
+use super::node::{Block, CalloutKind, ColumnAlignment, Embedded, Fold, Inline};
 use super::url::Url;
 use crate::i18n::passage::{render_text, Passage, PassageMarks};
 
@@ -401,7 +401,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             children,
         } => {
             // Byte shape that production HTML assumes —
-            // `<div class="callout" data-type="{slug}"> /
+            // `<div class="moss-callout callout" data-type="{slug}"> /
             //   <div class="callout-title">{title}</div> /
             //   <div class="callout-content">…</div>
             // </div>`. `data-fold` marks Obsidian foldable callouts; it is
@@ -418,7 +418,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             };
             out.push_str("<");
             out.push_str(wrapper);
-            out.push_str(r#" class="callout" data-type=""#);
+            out.push_str(r#" class="moss-callout callout" data-type=""#);
             out.push_str(kind.as_slug());
             out.push_str(r#"""#);
             if let (Some(name), true) = (group, fold.is_some()) {
@@ -712,7 +712,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             width,
             align,
             class_names,
-            img_style,
+            display,
             italic_caption: _,
             link,
         } => {
@@ -731,7 +731,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             // would otherwise emit `<figcaption></figcaption>`.
             //
             // Figure-level display params (`width`, `align`, `class_names`,
-            // `img_style`) are populated only by parameterized wikilink
+            // `display`) are populated only by parameterized wikilink
             // embeds. The class list / `data-width=` byte shape matches
             // `render::image::wrap_in_figure_full` so an embed-sourced figure
             // and a CommonMark `![](url)` figure with the same params are
@@ -756,7 +756,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             if let Some(w) = width {
                 if w.ends_with('%') {
                     // Content-relative percent → inline style on the figure.
-                    // The figure has never carried `style=` (img_style lives on
+                    // The figure has never carried `style=` (display words live on
                     // the inner <img>), so there is no collision; the centering
                     // CSS keys off the same shape.
                     out.push_str(r#" style="width:"#);
@@ -800,7 +800,7 @@ fn render_block<H: RenderHooks + ?Sized>(
                             img_out,
                             r,
                             alt,
-                            ImageAttrs { title: title.as_deref(), img_style: img_style.as_deref(), width: width.as_deref(), pixels },
+                            ImageAttrs { title: title.as_deref(), display: *display, width: width.as_deref(), pixels, ..Default::default() },
                         );
                     }
                     Url::Unresolved(s) => {
@@ -894,7 +894,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             }
             render_blocks_with(hooks, out, children, fnotes);
         }
-        Block::Other(html) => {
+        Block::Other(html) | Block::Embed(Embedded { html, .. }) => {
             if let Some(marks) = hooks.passages() {
                 marks.raw_html(html);
             }
@@ -1057,8 +1057,8 @@ pub(super) fn render_inline<H: RenderHooks + ?Sized>(
             };
             // An image inside a link or running text is not promoted to a
             // figure, so its size and display words are read here.
-            let (alt, img_style, pixels) = super::picture_row::inline_image_attrs(alt, *is_wikilink, size);
-            hooks.render_image(out, resolved, &alt, ImageAttrs { title: title.as_deref(), img_style: img_style.as_deref(), pixels, ..Default::default() });
+            let (alt, display, percent, pixels) = super::picture_row::inline_image_attrs(alt, *is_wikilink, size);
+            hooks.render_image(out, resolved, &alt, ImageAttrs { title: title.as_deref(), display, percent, pixels, ..Default::default() });
         }
         Inline::Emphasis(children) => {
             out.push_str("<em>");
@@ -1101,6 +1101,7 @@ pub(super) fn render_inline<H: RenderHooks + ?Sized>(
             });
         }
         Inline::LineBreak => out.push_str("<br />\n"),
+        Inline::Embed(embed) => out.push_str(&embed.html),
         Inline::Other(html) => {
             // A math node is an `Inline::Other` carrying the P1
             // escaped-source `<code class="moss-math">` payload. Route it

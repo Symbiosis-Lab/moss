@@ -8,7 +8,7 @@ use moss_build::build::BuildTrigger;
 mod site;
 
 const SECRET: &str = "quartz-private-sentinel-837461";
-const CONFIG: &str = "schema_version = 6\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\nsearch = true\narchival = true\n[ai]\nllms_txt = true\n";
+const CONFIG: &str = "schema_version = 6\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\nsearch = true\npublish_source = true\n[ai]\nllms_txt = true\n";
 
 fn assert_public(site: &site::Site) {
     let mut count = 0;
@@ -50,8 +50,11 @@ fn members_bodies_never_reach_public_outputs_or_transclusions() {
         ("index.md", "---\ntitle: Journal\n---\nWelcome.\n\n![[members]]\n\n![[no-preview]]\n\n![[paid]]\n\n![[invalid]]\n\n![[broken]]\n"),
         ("members.md", &marked), ("no-preview.md", &no_marker), ("paid.md", &paid),
         ("invalid.md", &invalid), ("broken.md", &broken),
+        ("letters/index.md", "---\ntitle: Letters\n---\n"), ("letters/first.md", &marked.replace("A public title", "First letter")),
     ]);
     assert_public(&site);
+    let listing = site.html("letters/index.html");
+    assert!(listing.contains("Visible preview.") && !listing.contains("members-only"), "the card shows the opening words alone: {listing}");
     assert!(site.html("members/index.html").contains("Visible preview."));
     assert!(site.html("index.html").contains("Visible preview."), "public transclusion keeps the preview");
     assert!(site.html("paid/index.html").contains("Paid public preview."));
@@ -152,7 +155,7 @@ fn uncertain_members_frontmatter_exposes_no_metadata_or_preview() {
     for (path, source) in &sources {
         assert_eq!(fs::read_to_string(site.root.join(path)).unwrap(), *source);
         let archived = site.html(&format!("_moss/source/{path}"));
-        assert!(archived.contains("members: null"));
+        assert!(archived.contains("<!--members-only-->") && !archived.contains("members:"), "{path}");
         let url = path.to_lowercase().replace(".md", "/index.html");
         assert!(!site.output(&format!("_gated/{url}")).exists());
     }
@@ -268,7 +271,8 @@ fn read_first_access_preserves_legacy_audiences_and_withholds_ambiguous_artifact
     site::build_sync(&site.root.to_string_lossy(), BuildTrigger::ContentOnly(vec![site.root.join("matched.md")])).unwrap();
     assert_public(&site);
     assert!(!site.output("_gated/matched/index.html").exists());
-    assert!(site.html("_moss/source/matched.md").contains("members: null"));
+    let archived = site.html("_moss/source/matched.md");
+    assert!(archived.contains("<!--members-only-->") && !archived.contains("members:"));
 }
 
 #[test]

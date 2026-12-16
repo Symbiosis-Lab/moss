@@ -56,6 +56,8 @@ mod locator_placement_test;
 mod logging_test;
 mod map_layers_build_test;
 mod map_layers_tiles_test;
+mod markdown_copies_private_test;
+mod markdown_copies_test;
 mod migrate_cli_test;
 mod min_moss_version_test;
 mod move_asks_rebuild_test;
@@ -68,6 +70,8 @@ mod picture_viewer_test;
 mod plain_tab_reload_test;
 mod plugin_hash_cli_test;
 mod publish_identity_dir_test;
+mod public_output_test;
+mod source_link_test;
 mod rename_help_test;
 mod render_cli_test;
 mod request_forms_test;
@@ -88,3 +92,5 @@ mod unwritten_site_exit_test;
 mod watch_during_picture_batch_test;
 #[path = "../../../moss-core/tests/it/layout.rs"]
 mod layout;
+#[path = "../../../moss-build/tests/it/skipped.rs"]
+mod skipped;

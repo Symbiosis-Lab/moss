@@ -91,20 +91,63 @@ function fillFolder(panel: HTMLElement, folders: Folders, key: string): void {
     .filter((url) => url === here || (url !== key && here.startsWith(url)))
     .sort((a, b) => b.length - a.length)[0];
 
+  const row = ([url, name]: Row): HTMLAnchorElement => {
+    const a = link(siteUrl(url), name);
+    if (url === current) a.setAttribute("aria-current", url === here ? "page" : "true");
+    return a;
+  };
   const list = (rows: Row[], nested: Row[][]): HTMLUListElement => {
     const ul = document.createElement("ul");
-    rows.forEach(([url, name], i) => {
+    rows.forEach((r, i) => {
       const li = document.createElement("li");
-      const a = link(siteUrl(url), name);
-      if (url === current) a.setAttribute("aria-current", url === here ? "page" : "true");
-      li.append(a);
+      li.append(row(r));
       if (nested[i]?.length) li.append(list(nested[i], []));
       ul.append(li);
     });
     return ul;
   };
   panel.style.setProperty("--moss-path-columns", String(Math.max(1, Math.min(MAX_COLUMNS, groups))));
-  panel.replaceChildren(list(rows, groups ? nested : []));
+  // With columns, the folder's own page heads them all, outside the list:
+  // WebKit drops a list row that spans the columns.
+  if (groups && rows[0][0] === key) panel.replaceChildren(row(rows[0]), list(rows.slice(1), nested.slice(1)));
+  else panel.replaceChildren(list(rows, groups ? nested : []));
+}
+
+/** At the top of the page, the panel's distance under the word. */
+const REST_GAP = 8;
+/** The room a panel leaves at the window's foot. */
+const FOOT_GAP = 24;
+
+/**
+ * Hang an open panel from the line its word stands on: in the row, from the
+ * row's lower edge; at the top of the page, just under the word. A panel with
+ * columns spans the frame; a list starts its rows' text under the word's.
+ * `frame` is the panel's containing block, the header's `.nav-content`.
+ */
+export function hangPanel(menu: HTMLElement, word: HTMLElement, frame: HTMLElement): void {
+  const box = frame.getBoundingClientRect();
+  const at = word.getBoundingClientRect();
+  const row = word.closest("header[data-row]")?.querySelector(":scope > .main-nav");
+  const top = row ? row.getBoundingClientRect().bottom : at.bottom + REST_GAP;
+  menu.style.top = `${top - box.top}px`;
+  menu.style.maxBlockSize = `calc(100dvh - ${Math.round(top)}px - ${FOOT_GAP}px)`;
+
+  let x = box.left;
+  if (menu.querySelector("ul ul")) {
+    menu.style.left = menu.style.right = "0px";
+  } else {
+    menu.style.removeProperty("right");
+    menu.style.left = "0px";
+    const px = (el: Element, side: string): number => parseFloat(getComputedStyle(el).getPropertyValue(side)) || 0;
+    const first = menu.querySelector("a");
+    const inset = px(menu, "padding-left") + px(menu, "border-left-width") + (first ? px(first, "padding-left") : 0);
+    const width = menu.getBoundingClientRect().width;
+    // The text never starts left of the frame, and the panel never passes its right edge.
+    const right = Math.min(box.right, document.documentElement.clientWidth);
+    x = Math.max(0, Math.min(Math.max(at.left + px(word, "padding-left"), box.left) - inset, right - width));
+    menu.style.left = `${x - box.left}px`;
+  }
+  menu.style.transformOrigin = `${at.left - x}px 0`;
 }
 
 /**

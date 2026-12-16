@@ -1259,7 +1259,8 @@ describe('context menu actions on the vault operations', () => {
     clickMenuItem('Delete');
 
     await vi.waitFor(() => expect(deleteModal()).not.toBeNull());
-    expect(deleteModal()!.querySelector('.moss-modal-title')?.textContent).toBe('Deleting this breaks 1 link');
+    expect(deleteModal()!.querySelector('.moss-modal-title')?.textContent).toBe('Move "assets" to Trash?');
+    expect(deleteModal()!.querySelector('.moss-modal-body')?.textContent).toBe('Deleting this breaks 1 link');
     expect(mockDeleteEntries).not.toHaveBeenCalled();
     answerDelete('cancel');
   });

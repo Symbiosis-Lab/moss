@@ -285,6 +285,8 @@ fn project_child(
     stripped.uid = None;
     // The text count is read only by the page's own article header.
     stripped.article_text_count = 0;
+    // The page's own body as markdown: body-derived, and no card renders it.
+    stripped.markdown_copy = None;
 
     // The card's own facts, so the digest moves when the card does: a page
     // added two levels down re-renders every host of this card.
@@ -532,8 +534,8 @@ pub fn listing_globals(
         ("image_files", debug_hash(&without_placeholders(&project.image_files))),
         ("video_files", debug_hash(&project.video_files)),
         // The day the build is as of (`inputs::effective_now`): past and
-        // upcoming events, calendars, event heroes and the archival edition
-        // date all read it, so a new day renders every page once.
+        // upcoming events, calendars and event heroes read it, so a new day
+        // renders every page once.
         ("build_day", debug_hash(&build_day)),
     ]
     .into_iter()

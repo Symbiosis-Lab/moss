@@ -83,7 +83,7 @@ fn render_with(sent: &[Sent], advice: bool) -> String {
         };
         out.push_str(&format!("{} — {line}\n", s.source_path));
         if let Some(e) = &s.write_back {
-            out.push_str(&format!("  the address is in moss's record but not in the page: {e}\n"));
+            out.push_str(&format!("  could not save all local changes: {e}\n"));
         }
     }
     out

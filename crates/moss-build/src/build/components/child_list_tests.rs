@@ -242,7 +242,19 @@ fn an_external_url_takes_the_card_href_and_the_local_one_becomes_the_permalink()
     let p = props(&docs[0], &docs);
     assert_eq!(p.url.as_deref(), Some("https://example.com/piece"));
     assert_eq!(p.permalink.as_deref(), Some("/links/elsewhere/"));
-    assert_eq!(p.kicker.as_deref(), Some("The Paper"));
+    assert_eq!(p.kicker.as_deref(), Some("The Paper · example.com"));
+}
+
+#[test]
+fn a_card_that_leads_off_the_site_names_the_host_in_its_kicker() {
+    // A gift page whose card goes straight to the shop's ticket page.
+    let mut d = doc("gifts/live-tickets/index.html", "Live tickets");
+    d.raw_frontmatter.insert(
+        "external_url".to_string(),
+        serde_json::Value::String("https://www.example.com/tickets".to_string()),
+    );
+    let docs = vec![d];
+    assert_eq!(props(&docs[0], &docs).kicker.as_deref(), Some("example.com"));
 }
 
 #[test]

@@ -110,9 +110,25 @@ header .nav-icons button { color: #fff; }
 export const HEADER_SCROLL_HOSTILE_GATE: ScratchSiteSpec = {
   name: "header-scroll-hostile-gate",
   files: {
-    "index.md": `---\ntitle: Harbour Notes\nuid: "hsh00001"\n---\n\n## Quays\n\n${paragraphs(12)}\n\n## Salt\n\n${paragraphs(12)}\n\n## Lamps\n\n${paragraphs(12)}\n`,
+    "index.md": `---\ntitle: Harbour Notes\nuid: "hsh00001"\nlogo: mark.svg\n---\n\n## Quays\n\n${paragraphs(12)}\n\n## Salt\n\n${paragraphs(12)}\n\n## Lamps\n\n${paragraphs(12)}\n`,
+    "mark.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="#e8c26a"/></svg>`,
     ".moss/theme/style.css": HOSTILE_CSS,
     ".moss/config.toml": `schema_version = 5\n\n[site]\nlang = "en"\nname = "Alder Street Press"\nfloating_nav = true\nsearch = true\n`,
+  },
+};
+
+/** A path that fits whole at rest on a phone, beside nothing, and folds into
+ *  `…` in the row: names long enough that the controls take a line of their
+ *  own at rest only when the path is whole. */
+export const TRAIL_PAGE = "/guide/folder/import/";
+export const HEADER_SCROLL_TRAIL_GATE: ScratchSiteSpec = {
+  name: "header-scroll-trail-gate",
+  files: {
+    "index.md": `---\ntitle: Tern\nuid: "hst00000"\n---\n\n${paragraphs(6)}\n`,
+    "guide/index.md": `---\ntitle: Guides and how-tos\nuid: "hst00001"\n---\n\n${paragraphs(6)}\n`,
+    "guide/folder/index.md": `---\ntitle: Your own folder on disk\nuid: "hst00002"\n---\n\n${paragraphs(6)}\n`,
+    "guide/folder/import.md": `---\ntitle: Bringing a site in\nuid: "hst00003"\n---\n\n${paragraphs(16)}\n`,
+    ".moss/config.toml": `schema_version = 5\n\n[site]\nlang = "en"\nname = "Tern"\nfloating_nav = true\nsearch = true\n`,
   },
 };
 
@@ -120,6 +136,9 @@ export const HEADER_SCROLL_HOSTILE_GATE: ScratchSiteSpec = {
  *  words, `SHAPE_PAGE` has a path and the menu words; the spec strips the
  *  menu from it in the response for the path alone. */
 export const SHAPE_PAGE = "/archive/volume/letters/";
+/** A page of the English site with a translation, so its header has the
+ *  language switch, which the row folds away with the theme button. */
+export const TRANSLATED_PAGE = "/archive/volume/replies/";
 const SHAPE_WORDS = {
   en: { name: "Alder Street Press", menu: ["Reading", "Contributors", "Submissions", "About", "Events", "Support"], archive: "Archive", volume: "The Second Volume", page: "Letters written in the rainy season" },
   de: { name: "Verlag an der Erlenstraße", menu: ["Lesungen", "Mitwirkende", "Einreichungen", "Über uns", "Veranstaltungen", "Unterstützung"], archive: "Archiv", volume: "Der zweite Jahrgang", page: "Briefe aus der Regenzeit an die Freunde" },
@@ -138,6 +157,10 @@ export const shapeSite = (lang: ShapeLang): ScratchSiteSpec => {
     "archive/volume/letters.md": page(w.page, `hss${lang}03`),
     ".moss/config.toml": `schema_version = 5\n\n[site]\nlang = "${lang}"\nname = "${w.name}"\nfloating_nav = true\nsearch = true\n`,
   };
+  if (lang === "en") {
+    files["archive/volume/replies.md"] = page("Replies from the coast", "hssenr1");
+    files["zh-hans/archive/volume/replies.md"] = page("海边的回信", "hssenr2");
+  }
   w.menu.forEach((word, i) => (files[`m${i}.md`] = `---\ntitle: ${word}\nuid: "hss${lang}m${i}"\nnav: true\n---\n\n${paragraphs(1)}\n`));
   return { name: `header-scroll-shape-${lang}`, files };
 };

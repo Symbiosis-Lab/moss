@@ -102,7 +102,13 @@ pub async fn sync_sent(client: &EmailClient, data_dir: &Path) -> Result<()> {
 /// Confirm the local record of a send seta has finished, or deduped (an
 /// earlier call sent it; the article is still emailed once). A send seta is
 /// still finishing stays in flight, which resumes under the same send id.
-pub fn record_send_result(sent_path: &Path, result: &SendResult) -> Result<()> {
+///
+/// seta answers with another id than `asked` when another computer is already
+/// sending the letter; the record takes that id, the one the send is followed by.
+pub fn record_send_result(sent_path: &Path, asked: &str, result: &SendResult) -> Result<()> {
+    if result.send_id != asked {
+        storage::sent_take_id(sent_path, asked, &result.send_id)?;
+    }
     match result.state {
         None | Some(SendState::Sent) => storage::sent_confirm(sent_path, &result.send_id, result.recipient_count),
         Some(_) => Ok(()),

@@ -301,7 +301,7 @@ fn check_folder_keeps_the_host_exit_code_contract() {
 pub fn publish(
     folder: &std::path::Path,
     route: &DeployRoute,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     flags: &DeployFlags,
 ) -> Result<DeployReport, String> {
     // After the argument and folder checks, and both unconditional.
@@ -373,7 +373,7 @@ pub fn publish(
 async fn dispatch(
     folder: &std::path::Path,
     route: &DeployRoute,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     flags: &DeployFlags,
     sink: &Arc<dyn DeploySink>,
@@ -423,7 +423,7 @@ async fn dispatch(
 async fn send(
     folder: &std::path::Path,
     route: &DeployRoute,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     flags: &DeployFlags,
     sink: &Arc<dyn DeploySink>,
@@ -495,7 +495,7 @@ async fn send(
 /// build and publish.
 async fn server_route(
     folder: &std::path::Path,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     flags: &DeployFlags,
     sink: &Arc<dyn DeploySink>,
@@ -1291,6 +1291,42 @@ mod dry_run_tests {
 
         let dry = dry_run_with(&fx, DeployFlags { dry_run: true, overwrite_newer: true, ..DeployFlags::default() }).await;
         assert!(dry.refusal.is_none(), "{dry:?}");
+    }
+
+    /// A server that is not serving this folder's last publish (an older
+    /// build, as when it lost the newest generation) holds files the record
+    /// says it has, so the record's count of nothing to upload is not reported.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_server_serving_an_older_build_is_not_reported_as_nothing_to_upload() {
+        // Deployed before this folder's record was published.
+        let fx = Fixture::answered_by(false, StandIn::json(200, r#"{"generation_id":"older","deployed_at":1789030800}"#).await);
+        let site = fx.dir.path().join("_site");
+        std::fs::create_dir_all(&site).unwrap();
+        std::fs::write(site.join("index.html"), "<p>hi</p>").unwrap();
+        crate::build::manifest::published_record::save(
+            &MossPaths::new(fx.dir.path()),
+            &PublishedSnapshot {
+                generation_id: "ours".into(),
+                target: "moss:dry-test".into(),
+                published_at: "2026-09-20T09:12:30+00:00".into(),
+                files: crate::deploy::prebuilt::build_manifest_from_dir(&site).unwrap(),
+                asset_source_to_output: Some(Default::default()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let dry = prebuilt_dry_run(&fx).await;
+        assert!(dry.refusal.is_none(), "{dry:?}");
+        assert!(
+            matches!(&dry.transfer, crate::deploy::dry_run::Transfer::ServerDiffers { live, .. } if live == "older"),
+            "{:?}",
+            dry.transfer
+        );
+        assert!(!dry.render().contains("would upload 0"), "{}", dry.render());
+
+        let built = dry_run_against(&fx).await;
+        assert!(matches!(&built.transfer, crate::deploy::dry_run::Transfer::ServerDiffers { .. }), "{:?}", built.transfer);
     }
 
     /// A folder that never published: no `site_id`, and `moss env` run or not.

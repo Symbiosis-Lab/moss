@@ -79,6 +79,7 @@ impl Site {
             last_deployed_generation_id: Some(generation.into()), ..Default::default()
         };
         crate::vault::deployment_state::save_domain_config(&self.root().to_string_lossy(), &config).unwrap();
+        crate::vault::deployment_state::record_site_id(&self.root().to_string_lossy(), "example").unwrap();
     }
 
     fn records(&self) -> Records { Records::in_vault(&crate::moss_paths::MossPaths::new(self.root())) }
@@ -166,7 +167,7 @@ async fn a_deleted_copy_resent_after_an_unpublished_rebuild_carries_the_live_art
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path();
     let root = crate::vault::paths::VaultRoot::resolve(folder);
-    let _session = crate::system::folder_session::register_session(root.as_str());
+    let session = crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(root.as_str()));
     echo_channel(folder, "long", false);
     std::fs::write(folder.join(".moss/state.toml"), "[deployment]\nsite_id = \"site-1\"\n").unwrap();
     std::fs::write(folder.join("index.md"), "---\ntitle: Home\n---\nWelcome.\n").unwrap();
@@ -174,7 +175,7 @@ async fn a_deleted_copy_resent_after_an_unpublished_rebuild_carries_the_live_art
         std::fs::write(folder.join("a.md"), format!("---\ntitle: A note\nuid: {UID}\nsyndicate: [long]\n---\n{body}\n")).unwrap();
     };
     let build = || async {
-        let host = crate::cli::host::cli_host_ports(root.as_str());
+        let host = crate::cli::host::cli_host_ports(&session);
         require_sealed(build_and_seal(&root, host, crate::build::PluginMode::Skip, false).await.unwrap()).unwrap()
     };
     let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());

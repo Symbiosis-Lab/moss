@@ -420,18 +420,18 @@ describe('sash arithmetic', () => {
   });
 
   describe('maxTreeHeight', () => {
-    // No chip-bar term: the chip bar is document content inside the CM
-    // scroller (Amendment III), so only the divider sits between nav and
-    // editor as budgeted chrome.
-    test('normal case: 800px window minus divider and min editor', () => {
-      // 800 - 1 - 144 = 655
-      expect(maxTreeHeight(800, 1, MIN_EDITOR_H)).toBe(655);
+    test('a tall window keeps its share for the editor', () => {
+      // 844 - 12 - round(844 * 0.4) = 832 - 338
+      expect(maxTreeHeight(844, 12)).toBe(494);
+    });
+
+    test('a short window keeps MIN_EDITOR_H for the editor', () => {
+      expect(maxTreeHeight(300, 1)).toBe(300 - 1 - MIN_EDITOR_H);
     });
 
     test('returns negative when inputs exceed windowH', () => {
-      // 140 - 1 - 144 = -5
-      // Negative is fine — the caller clamps the floor against minH.
-      expect(maxTreeHeight(140, 1, MIN_EDITOR_H)).toBe(-5);
+      // The caller clamps the floor against the breadcrumb-only minimum.
+      expect(maxTreeHeight(140, 1)).toBe(-5);
     });
   });
 });

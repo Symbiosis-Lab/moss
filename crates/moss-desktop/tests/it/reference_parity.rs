@@ -132,7 +132,7 @@ fn build_and_editor_folder_index_agree() {
     let build_idx = BuildFolderIndex {
         docs: &f.docs,
         html_files: &f.html_files,
-        dir_overrides: &Default::default(),
+        dir_overrides: &f.map.dir_overrides,
     };
     let editor_idx = EditorFolderIndex::new(f.tmp.path(), &f.map);
 
@@ -164,13 +164,11 @@ fn build_and_editor_folder_index_agree() {
             build_idx.dir_has_static_index(q),
             "dir_has_static_index({q:?}) diverged"
         );
-        if q != "選集" {
-            assert_eq!(
-                editor_idx.is_dir(q),
-                build_idx.is_dir(q),
-                "is_dir({q:?}) diverged"
-            );
-        }
+        assert_eq!(
+            editor_idx.is_dir(q),
+            build_idx.is_dir(q),
+            "is_dir({q:?}) diverged"
+        );
     }
 
     // ── The bare-folder reference ────────────────────────────────────────────
@@ -179,9 +177,10 @@ fn build_and_editor_folder_index_agree() {
         editor_idx.dir_has_markdown_index("collections"),
         "`![[/collections/]]` renders in the build; it must not be red in the editor"
     );
-    // …and the SOURCE directory must not ALSO go green, or the editor would
-    // promise a listing the build never emits.
-    assert!(!editor_idx.dir_has_markdown_index("選集"));
+    // …and the SOURCE directory goes green too: the build reads it through
+    // the same `url:` override.
+    assert!(build_idx.dir_has_markdown_index("選集"));
+    assert!(editor_idx.dir_has_markdown_index("選集"));
 
     // ── The larger half: an index-less folder with children ─────────────────
     assert!(build_idx.dir_has_markdown_index("writings"));
@@ -194,11 +193,7 @@ fn build_and_editor_folder_index_agree() {
     );
     assert!(!editor_idx.dir_has_markdown_index("Resources/app"));
 
-    // ── Enumerated divergence 1: is_dir on an override source directory ─────
-    assert!(editor_idx.is_dir("選集"), "the editor sees the real directory");
-    assert!(!build_idx.is_dir("選集"), "the build only knows the URL");
-
-    // ── Enumerated divergence 2: an article's pretty URL ────────────────────
+    // ── Enumerated divergence: an article's pretty URL ────────────────────
     // The build's document set puts an article at `<url>/index.html`, so its
     // folder predicate says yes — and then renders an empty listing. The
     // editor's URL half is `ArticleMap::pages` (folder-index docs) only.
@@ -573,16 +568,7 @@ fn term_links_classify_as_the_build_deploys() {
             key: (*ns).to_string(),
             fields: vec![(*field).to_string()],
             title: (*ns).to_string(),
-            titles: vec![],
-            counts: Vec::new(),
-            sort: Vec::new(),
-            is_place: false,
-            parents: Default::default(),
-            explorer: None,
-            line: None,
-            slugs: Default::default(),
-            cards: false,
-            roles: Default::default(),
+            ..Default::default()
         })
         .collect();
     let terms = moss::build::terms::derive_terms(&mut docs, kinds);

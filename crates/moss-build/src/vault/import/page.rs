@@ -32,8 +32,18 @@ pub(crate) struct ImportedPage {
 }
 
 impl ImportedPage {
+    /// A cover its body does not place, which the page will not show.
+    pub fn cover_only(&self) -> bool {
+        self.frontmatter.cover.as_deref().is_some_and(|cover| !self.body.contains(cover))
+    }
+
     pub fn render(&self, style: PageStyle) -> String {
-        let mut out = render_frontmatter(&self.frontmatter, style);
+        self.render_with(&[], style)
+    }
+
+    /// [`Self::render`] with `record` fields that are no typed page field.
+    pub fn render_with(&self, record: &[(&str, &str)], style: PageStyle) -> String {
+        let mut out = render_frontmatter_with(&self.frontmatter, record, style);
         match style {
             PageStyle::Html => out.push_str(&self.body),
             PageStyle::Backup => {
@@ -73,6 +83,12 @@ impl ImportedPage {
 
 /// Keep the original field order for each reader; append new typed fields in
 /// declaration order. Never iterate a HashMap to serialize an imported page.
+/// The report line for an export's `pictures` (the source's own word) kept
+/// in `cover:` only: the export cannot say whether the theme showed them.
+pub(crate) fn cover_only_line(pictures: &str, count: usize) -> Option<String> {
+    (count > 0).then(|| format!("{pictures} in cover: only, not shown on their page: {count}."))
+}
+
 pub(crate) fn render_frontmatter(fields: &FrontMatter, style: PageStyle) -> String {
     render_frontmatter_with(fields, &[], style)
 }

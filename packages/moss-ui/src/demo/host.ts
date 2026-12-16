@@ -22,13 +22,15 @@ const { vault, defaultOpenRel } = seed
 // The editor opens the page its address names, and the preview renders the page it names.
 const openAt = (source: string) => history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ ...(seed && { seed: 'parent' }), lang, source })}`);
 openAt(defaultOpenRel);
-// The address follows the open page: one picked from the files or a link, and one that moves when
-// it becomes a folder (Create page from `[[`), after the command's own change; the preview is told again.
+// The address follows the open page, however it opened (the files, a link, the new-page button):
+// the editor says so once a page has loaded. One that moves when it becomes a folder (Create page
+// from `[[`) follows after the command's own change. The preview is told again.
+export const bus = inPageBus();
 const follow = (path: string) => {
   openAt(path.replace(/^\/vault\/[^/]+\//, ''));
   window.dispatchEvent(new Event('moss-demo-change'));
 };
-document.addEventListener('editor:file-selected', (e) => follow((e as CustomEvent<{ filePath: string }>).detail.filePath));
+bus.on<{ path: string }>('editor:file-ready', ({ path }) => follow(path));
 document.addEventListener('editor:file-renamed', (e) => follow((e as CustomEvent<{ newPath: string }>).detail.newPath));
 
 // A focus inside the frame must not scroll the docs page around it.
@@ -37,11 +39,29 @@ HTMLElement.prototype.focus = function (options) { focus.call(this, { ...options
 
 // What the docs page's preview pane renders from (site/home/ui/demo/surfaces/window.js): the
 // folder's texts, read again after every command the editor sends.
-(window as unknown as { __mossDemoFolder: unknown }).__mossDemoFolder = { rootName: vault.rootName, texts: () => vault.texts() };
+(window as unknown as { __mossDemoFolder: unknown }).__mossDemoFolder = { root: vault.root, rootName: vault.rootName, texts: () => vault.texts() };
 const comments = demoComments(`${vault.root}/${vault.rootName}.md`, lang);
 const call = demoTransport(vault, comments);
 
+// The editor in the docs' window follows the app: its scroll goes to the window around it, which
+// moves the preview pane the way the app's preview bridge does.
+bus.on('scroll-sync:editor-to-preview', (sync) => {
+  if (window.parent !== window) window.parent.postMessage({ mossScrollSync: sync }, location.origin);
+});
+
+// In the docs window (app-window.html) the editor sits in a window with traffic lights, so it keeps
+// their space as the app's does; elsewhere it fills a bare frame, as in a browser tab.
+const inWindow = window.parent !== window && '__docsWindow' in window.parent;
+const docsWindow = {
+  isFullscreen: async () => false,
+  isMaximized: async () => false,
+  minimize() {},
+  toggleMaximize() {},
+  close() {},
+};
+
 fillHost({
+  ...(inWindow && { window: docsWindow }),
   engine: {
     call: async (cmd, args) => {
       try {
@@ -52,7 +72,7 @@ fillHost({
     },
     on: async () => () => {},
   },
-  bus: inPageBus(),
+  bus,
   comments: comments.moderation,
   sourceAssetBase: '/__moss/source',
   openExternal: async () => refuse('open_external', 'open-external'),

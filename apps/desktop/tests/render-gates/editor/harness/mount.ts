@@ -27,6 +27,7 @@ const css = (p: string): string => stripImports(readFileSync(resolve(ROOT, p), '
 const sheets = [
   css('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tokens.css'),
   css('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/primitives.css'),
+  css('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/editor-tokens.css'),
   css('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/inline-status.css'),
   css('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tooltip.css'),
   css("node_modules/@symbiosis-lab/moss-ui/src/ui/style.css"),

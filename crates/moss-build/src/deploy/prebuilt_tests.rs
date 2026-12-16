@@ -389,3 +389,24 @@ fn a_prebuilt_folder_sends_no_members_only_file_and_no_letter() {
     paths.sort();
     assert_eq!(paths, ["index.html", "post/index.html"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_moss_build_sent_as_a_prebuilt_folder_sends_no_draft() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mp = crate::moss_paths::MossPaths::new(tmp.path());
+    let build = mp.generation_dir("0123456789abcdef");
+    for page in ["index.html", "plan/index.html", "entw\u{fc}rfe/index.html"] {
+        std::fs::create_dir_all(build.join(page).parent().unwrap()).unwrap();
+        std::fs::write(build.join(page), page).unwrap();
+    }
+    crate::build::manifest::publish_view::hold_back_for_tests(tmp.path(), "0123456789abcdef", &["plan/index.html", "entw\u{fc}rfe/index.html"]).unwrap();
+    let link = tmp.path().join("site");
+    std::os::unix::fs::symlink(&build, &link).unwrap();
+    for dir in [&build, &link] {
+        assert_eq!(build_manifest_from_dir(dir).unwrap().into_keys().collect::<Vec<_>>(), ["index.html"]);
+    }
+
+    std::fs::write(crate::build::manifest::publish_view::receipt_path(&mp.generations_dir(), "0123456789abcdef"), "[").unwrap();
+    assert!(build_manifest_from_dir(&build).unwrap_err().contains("drafts"));
+}

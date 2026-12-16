@@ -38,10 +38,10 @@
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
-    
+    <link rel="alternate" type="text/markdown" href="/callouts/index.md">
     
     <script>var t=null;try{t=localStorage.getItem("moss-theme")}catch(e){}document.documentElement.setAttribute("data-theme",t||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"));</script>
-    <link rel="stylesheet" href="/_moss/style.f2fe385349cebbf0.css">
+    <link rel="stylesheet" href="/_moss/style.35d47f05bd5de50d.css">
     
 </head>
 <body data-path="/callouts/"><a class="moss-skip-link" data-pagefind-ignore href="#main-content">Skip to content</a>
@@ -50,7 +50,7 @@
             <div class="nav-content">
                 <div class="nav-icons"><button class="nav-theme-btn" type="button" aria-label="Toggle theme" onclick="toggleTheme()"><svg class="theme-toggle-icon" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="1em" height="1em" fill="currentColor" stroke-linecap="round" viewBox="0 0 32 32"><clipPath id="theme-toggle__classic__cutout"><path d="M0-5h30a1 1 0 0 0 9 13v24H0Z"/></clipPath><g clip-path="url(#theme-toggle__classic__cutout)"><circle cx="16" cy="16" r="9.34"/><g stroke="currentColor" stroke-width="1"><path d="M16 5.5v-4"/><path d="M16 30.5v-4"/><path d="M1.5 16h4"/><path d="M26.5 16h4"/><path d="m23.4 8.6 2.8-2.8"/><path d="m5.7 26.3 2.9-2.9"/><path d="m5.8 5.8 2.8 2.8"/><path d="m23.4 23.4 2.9 2.9"/></g></g></svg></button></div><div class="nav-left"><a href="/" class="site-name" data-trail-crumb>Callouts demo</a></div><div class="nav-right"></div>
             </div>
-        </nav><script>"use strict";(()=>{var a=["compact","split","stack","scroll","flat"];function r(t,e,o=!1){for(let n of a)t.removeAttribute(`data-nav-${n}`);e&&t.setAttribute(`data-nav-${e}`,""),t.toggleAttribute("data-nav-owned",o)}function s(t){r(t,null,!0);let e=t.querySelector(".nav-right"),o=e!==null&&getComputedStyle(e).display==="contents",n=o||getComputedStyle(t).flexWrap==="nowrap";return r(t,null,n),{owned:n,flattened:o}}var l=document.querySelector(".nav-content");if(l){let{owned:t,flattened:e}=s(l),o=getComputedStyle(l),n=l.querySelector(".mobile-menu-button");t&&!e&&(!n||getComputedStyle(n).display==="none")&&o.getPropertyValue("--moss-nav-phone").trim()!=="1"&&!o.writingMode.startsWith("vertical")&&l.scrollWidth>l.clientWidth&&r(l,"scroll",!0)}})();</script>
+        </nav><script>"use strict";(()=>{var s=["compact","split","stack","scroll","flat","break"];function r(t,e,o=!1,n=""){for(let a of s)t.removeAttribute(`data-nav-${a}`);e&&t.setAttribute(`data-nav-${e}`,n),t.toggleAttribute("data-nav-owned",o)}function c(t){r(t,null,!0);let e=t.querySelector(".nav-right"),o=e!==null&&getComputedStyle(e).display==="contents",n=o||getComputedStyle(t).flexWrap==="nowrap";return r(t,null,n),{owned:n,flattened:o}}var l=document.querySelector(".nav-content");if(l){let{owned:t,flattened:e}=c(l),o=getComputedStyle(l),n=l.querySelector(".mobile-menu-button");t&&!e&&(!n||getComputedStyle(n).display==="none")&&o.getPropertyValue("--moss-nav-phone").trim()!=="1"&&!o.writingMode.startsWith("vertical")&&l.scrollWidth>l.clientWidth&&r(l,"scroll",!0)}})();</script>
     </header>
 
     
@@ -59,21 +59,21 @@
             <h1 class="moss-article-title">Callouts</h1>
 
 <h2 id="default-type-note"><span id="default-type-(note)"></span><span class="moss-heading-end">Default type (note)<a class="moss-heading-anchor" href="#default-type-note" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="note">
+<div class="moss-callout callout" data-type="note">
   <div class="callout-title">Note</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="custom-title"><span class="moss-heading-end">Custom title<a class="moss-heading-anchor" href="#custom-title" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="note">
+<div class="moss-callout callout" data-type="note">
   <div class="callout-title">Custom Title Here</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="multi-paragraph"><span class="moss-heading-end">Multi-paragraph<a class="moss-heading-anchor" href="#multi-paragraph" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="note">
+<div class="moss-callout callout" data-type="note">
   <div class="callout-title">Long callout</div>
   <div class="callout-content">
 <p>First paragraph.</p>
@@ -81,7 +81,7 @@
 </div>
 </div>
 <h2 id="nested-markdown-bold-and-list"><span id="nested-markdown-(bold-and-list)"></span><span class="moss-heading-end">Nested markdown (bold and list)<a class="moss-heading-anchor" href="#nested-markdown-bold-and-list" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="tip">
+<div class="moss-callout callout" data-type="tip">
   <div class="callout-title">Tip</div>
   <div class="callout-content">
 <p>Example content with <strong>bold text</strong>.</p>
@@ -93,11 +93,11 @@
 </div>
 </div>
 <h2 id="nested-callout"><span class="moss-heading-end">Nested callout<a class="moss-heading-anchor" href="#nested-callout" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="note">
+<div class="moss-callout callout" data-type="note">
   <div class="callout-title">Outer callout</div>
   <div class="callout-content">
 <p>Outer content.</p>
-<div class="callout" data-type="tip">
+<div class="moss-callout callout" data-type="tip">
   <div class="callout-title">Inner callout</div>
   <div class="callout-content">
 <p>Inner content.</p>
@@ -106,111 +106,111 @@
 </div>
 </div>
 <h2 id="tip"><span class="moss-heading-end">tip<a class="moss-heading-anchor" href="#tip" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="tip">
+<div class="moss-callout callout" data-type="tip">
   <div class="callout-title">Tip</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="warning"><span class="moss-heading-end">warning<a class="moss-heading-anchor" href="#warning" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="warning">
+<div class="moss-callout callout" data-type="warning">
   <div class="callout-title">Warning</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="caution"><span class="moss-heading-end">caution<a class="moss-heading-anchor" href="#caution" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="warning">
+<div class="moss-callout callout" data-type="warning">
   <div class="callout-title">Warning</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="important"><span class="moss-heading-end">important<a class="moss-heading-anchor" href="#important" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="tip">
+<div class="moss-callout callout" data-type="tip">
   <div class="callout-title">Tip</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="info"><span class="moss-heading-end">info<a class="moss-heading-anchor" href="#info" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="info">
+<div class="moss-callout callout" data-type="info">
   <div class="callout-title">Info</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="abstract"><span class="moss-heading-end">abstract<a class="moss-heading-anchor" href="#abstract" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="abstract">
+<div class="moss-callout callout" data-type="abstract">
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="todo"><span class="moss-heading-end">todo<a class="moss-heading-anchor" href="#todo" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="todo">
+<div class="moss-callout callout" data-type="todo">
   <div class="callout-title">Todo</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="success"><span class="moss-heading-end">success<a class="moss-heading-anchor" href="#success" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="success">
+<div class="moss-callout callout" data-type="success">
   <div class="callout-title">Success</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="question"><span class="moss-heading-end">question<a class="moss-heading-anchor" href="#question" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="question">
+<div class="moss-callout callout" data-type="question">
   <div class="callout-title">Question</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="failure"><span class="moss-heading-end">failure<a class="moss-heading-anchor" href="#failure" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="failure">
+<div class="moss-callout callout" data-type="failure">
   <div class="callout-title">Failure</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="danger"><span class="moss-heading-end">danger<a class="moss-heading-anchor" href="#danger" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="danger">
+<div class="moss-callout callout" data-type="danger">
   <div class="callout-title">Danger</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="bug"><span class="moss-heading-end">bug<a class="moss-heading-anchor" href="#bug" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="bug">
+<div class="moss-callout callout" data-type="bug">
   <div class="callout-title">Bug</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="example"><span class="moss-heading-end">example<a class="moss-heading-anchor" href="#example" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="example">
+<div class="moss-callout callout" data-type="example">
   <div class="callout-title">Example</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="quote"><span class="moss-heading-end">quote<a class="moss-heading-anchor" href="#quote" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="quote">
+<div class="moss-callout callout" data-type="quote">
   <div class="callout-title">Quote</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="pending"><span class="moss-heading-end">pending<a class="moss-heading-anchor" href="#pending" aria-label="Permalink to this section"></a></span></h2>
-<div class="callout" data-type="todo">
+<div class="moss-callout callout" data-type="todo">
   <div class="callout-title">Todo</div>
   <div class="callout-content">
 <p>Example content.</p>
 </div>
 </div>
 <h2 id="a-heading-as-the-title"><span class="moss-heading-end">A heading as the title<a class="moss-heading-anchor" href="#a-heading-as-the-title" aria-label="Permalink to this section"></a></span></h2>
-<details class="callout" data-type="question" data-fold="closed">
+<details class="moss-callout callout" data-type="question" data-fold="closed">
   <summary class="callout-title"><h3 id="what-is-it"><span id="what-is-it?"></span><span class="moss-heading-end">What is it?<a class="moss-heading-anchor" href="#what-is-it" aria-label="Permalink to this section"></a></span></h3></summary>
   <div class="callout-content">
 <p>The title is a heading in the outline, and the answer is the text under it.</p>
@@ -232,10 +232,10 @@
         </a>
     </div>
 
-    <script src="/_moss/js/theme.1e372376ca1473d6.js"></script>
+    <script src="/_moss/js/theme.541e91d9c84114db.js"></script>
     <script src="/_moss/js/preview.c3fab5c528f7468c.js"></script>
-    <script src="/_moss/js/heading-anchor.4838bf23b1c5f770.js"></script>
-    <script src="/_moss/js/math-copy.617a96ac9057567c.js"></script>
+    <script src="/_moss/js/heading-anchor.8c8a2493de0f12e8.js"></script>
+    <script src="/_moss/js/math-copy.a0631cefced34dd8.js"></script>
     
 </body>
 </html>

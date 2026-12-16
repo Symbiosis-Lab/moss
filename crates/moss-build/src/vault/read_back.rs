@@ -459,6 +459,8 @@ pub struct RequestForm {
     pub name: String,
     /// In the order the form declared them, older ASCII-only names folded in.
     pub fields: Vec<String>,
+    /// A field's words as the newest entry that stored them reads; a bare name reads as itself.
+    pub labels: BTreeMap<String, String>,
     pub entries: Vec<RequestEntry>,
 }
 
@@ -483,20 +485,37 @@ pub fn request_forms(root: &Path) -> std::io::Result<Vec<RequestForm>> {
     }
     Ok(forms.into_iter().map(|(name, entries)| {
         let mut declared: Vec<&str> = Vec::new();
-        for field in entries.iter().flat_map(|e| e["fields"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
+        let mut labels: BTreeMap<String, String> = BTreeMap::new();
+        for (field, label) in entries.iter().flat_map(|e| e["fields"].as_array().into_iter().flatten()).filter_map(stored_field) {
             if !declared.contains(&field) {
                 declared.push(field);
             }
+            labels.insert(field.to_string(), label.to_string());
         }
         let fields = columns(&declared);
+        labels.retain(|name, _| fields.contains(&name.as_str()));
         let entries = entries.iter().map(|e| RequestEntry {
             seq: key_of(e, "seq").unwrap_or_default(),
             received_at: key_of(e, "receivedAt").unwrap_or_default(),
             page: e["page"].as_str().map(str::to_string),
             answers: fields.iter().map(|f| (f.to_string(), picks(answer(&e["answers"], f)))).collect(),
         }).collect();
-        RequestForm { name: name.to_string(), fields: fields.into_iter().map(str::to_string).collect(), entries }
+        RequestForm { name: name.to_string(), fields: fields.into_iter().map(str::to_string).collect(), labels, entries }
     }).collect())
+}
+
+/// A field as an entry stores it: a bare name (older rows) or `{name, label}`.
+/// The label is the question's words and never names a column, so a reworded
+/// label does not read as a new question.
+fn stored_field(v: &Value) -> Option<(&str, &str)> {
+    match v {
+        Value::String(name) => Some((name, name)),
+        Value::Object(_) => {
+            let name = v["name"].as_str()?;
+            Some((name, v["label"].as_str().unwrap_or(name)))
+        }
+        _ => None,
+    }
 }
 
 fn picks(v: &Value) -> Vec<String> {

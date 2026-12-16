@@ -1,5 +1,5 @@
 use super::*;
-use super::super::project_files::write_project_file_impl;
+use super::super::project_files::{plugin_file_exists_impl, read_plugin_file_impl, write_project_file_impl};
 use tempfile::TempDir;
 
 // ========================================================================

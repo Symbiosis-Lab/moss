@@ -317,8 +317,13 @@ impl Refusal {
     /// way in — a direction override inside the version would otherwise
     /// reverse moss's sentence, at whatever length the manifest chose.
     pub fn sentence(&self, manifest: &PluginManifest) -> String {
-        let name = bounded(&manifest.name, MAX_NAME);
-        let version = bounded(&manifest.version, MAX_NAME);
+        self.sentence_for(&manifest.name, &manifest.version)
+    }
+
+    /// [`Refusal::sentence`] for a manifest only partly read.
+    pub(crate) fn sentence_for(&self, name: &str, version: &str) -> String {
+        let name = bounded(name, MAX_NAME);
+        let version = bounded(version, MAX_NAME);
         match self {
             Refusal::Revoked { reason } => {
                 format!("{name} {version} was withdrawn by the plugin registry: {reason}")
@@ -719,7 +724,12 @@ pub(crate) fn incompatible_sentence(name: &str, version: &str, needs: &str, host
 /// running it would fail the same deep, unreadable way the floor exists to
 /// prevent. The sentence names the unreadable value, so the author can fix it.
 pub(crate) fn outran_its_host(manifest: &PluginManifest) -> Option<Refusal> {
-    let floor = manifest.min_moss_version.as_deref()?;
+    floor_refusal(manifest.min_moss_version.as_deref()?)
+}
+
+/// What a plugin's floor alone refuses: the one reading of it, shared by the
+/// loader and the site's outward doors.
+pub(crate) fn floor_refusal(floor: &str) -> Option<Refusal> {
     // The floor is publisher-authored inside the artifact (the hash pins
     // provenance, not intent) and it lands in an `aria-label`, so it is
     // bounded like a revocation reason. `host` is moss's own and needs none.

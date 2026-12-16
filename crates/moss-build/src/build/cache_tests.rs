@@ -2733,7 +2733,7 @@ fn gc_deletes_nothing_when_a_mark_input_is_unreadable() {
         let locked = locked_input(&mp, &record);
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
         if fs::read(&locked).is_ok() {
-            eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+            crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
             return;
         }
 

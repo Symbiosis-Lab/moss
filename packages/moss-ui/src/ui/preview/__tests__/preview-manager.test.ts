@@ -128,8 +128,9 @@ vi.mock('../navigation-manager', () => ({
     }
     // Both return false so refresh() exercises the cache-busting iframe.src
     // fallback (morph default-ON tries morph first, then reload, then iframe.src).
-    async morph() { return 'failed'; }
+    async morph() { return { applied: false, reason: 'morph-error' }; }
     async reload() { return false; }
+    swapAssets() {}
     async callBridge(...args: unknown[]) { mockNavState.bridgeCalls.push(args); return mockNavState.bridgeAnswer?.(...args) ?? null; }
   },
 }));
@@ -1999,7 +2000,7 @@ describe('PreviewManager', () => {
 
     test('a FileChanged before the first bridge navigation waits for it before requesting a morph', async () => {
       const nav = (previewManager as any).navigationManager;
-      const morph = vi.spyOn(nav, 'morph').mockResolvedValue('applied');
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
       nav.beginNavigation('http://localhost:8080/');
       expect(nav.getCurrentUrl()).toBe('http://localhost:8080/');
       expect(nav.getActivePage()).toBeNull();
@@ -2040,7 +2041,7 @@ describe('PreviewManager', () => {
       host.reportPaint = reportPaint;
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
-      vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue('applied');
+      vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue({ applied: true });
       const refreshSpy = vi.spyOn(previewManager, 'refresh');
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
@@ -2055,7 +2056,7 @@ describe('PreviewManager', () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
-      const morph = vi.spyOn(nav, 'morph').mockResolvedValue('applied');
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
       nav.beginNavigation('http://localhost:3000/about.html');
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
@@ -2091,7 +2092,7 @@ describe('PreviewManager', () => {
       await refresh.mock.results[1].value;
       expect(reload).toHaveBeenCalledTimes(2);
       expect(vi.mocked(info)).toHaveBeenLastCalledWith(
-        '[preview-refresh] trigger=file-changed action=refresh path=blog/post.html changed=0 outcome=morph-failed→reload',
+        '[preview-refresh] trigger=file-changed action=refresh path=blog/post.html changed=0 outcome=morph-failed→reload reason=morph-error',
       );
     });
 
@@ -2108,7 +2109,7 @@ describe('PreviewManager', () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
-      vi.spyOn(nav, 'morph').mockResolvedValue('declined');
+      vi.spyOn(nav, 'morph').mockResolvedValue({ applied: false, reason: 'author-script' });
       const reload = vi.spyOn(nav, 'reload').mockResolvedValue(true);
       nav.beginNavigation(mockNavState.currentUrl);
 
@@ -2131,7 +2132,7 @@ describe('PreviewManager', () => {
     test('a FileChanged affecting the current page: morph lands → outcome=morph-applied', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
-      vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue('applied');
+      vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue({ applied: true });
       const refreshSpy = vi.spyOn(previewManager, 'refresh');
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
@@ -2150,7 +2151,7 @@ describe('PreviewManager', () => {
       });
       const nav = (previewManager as any).navigationManager;
       const leave = () => { nav.beginNavigation('http://localhost:3000/about/'); meanwhile(tick); };
-      vi.spyOn(nav, 'morph').mockImplementation(async () => { if (step === 'morph') leave(); return step === 'morph' ? 'applied' : 'failed'; });
+      vi.spyOn(nav, 'morph').mockImplementation(async () => { if (step === 'morph') leave(); return step === 'morph' ? { applied: true } : { applied: false, reason: 'morph-error' }; });
       vi.spyOn(nav, 'reload').mockImplementation(async () => { leave(); return true; });
       const complete = vi.spyOn((previewManager as any).hairline, 'complete').mockImplementation(() => {});
       vi.useFakeTimers();
@@ -2193,7 +2194,7 @@ describe('PreviewManager', () => {
       expect(mockProgressPanel.changedElsewhere).toHaveBeenCalledTimes(1);
     });
 
-    test('a FileChanged naming a stylesheet the page links reloads it, with no morph → action=reload-linked', async () => {
+    test('a FileChanged naming a stylesheet the page links swaps it in place, with no reload or morph', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
@@ -2202,16 +2203,56 @@ describe('PreviewManager', () => {
         // resolved in preview-actions.test.ts against the real URL).
         { attributes: { rel: 'stylesheet', href: 'http://localhost:3000/notes/handout.css' } },
       ]);
-      const morph = vi.spyOn(nav, 'morph').mockResolvedValue('applied');
-      vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
+      const reload = vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      const swap = vi.spyOn(nav, 'swapAssets').mockImplementation(() => {});
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['notes/handout.css', 'sitemap.xml'] });
 
       await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
-        '[preview-refresh] trigger=file-changed action=reload-linked path=blog/post.html changed=2 outcome=reload',
+        '[preview-refresh] trigger=file-changed action=swap-assets path=blog/post.html changed=2 outcome=assets-swapped',
       ));
       expect(callBridge).toHaveBeenCalledWith('document.querySelectorAll', expect.stringContaining('link[href]'));
+      expect(swap).toHaveBeenCalledWith(['notes/handout.css']);
       expect(morph).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    test('a FileChanged naming a video the page plays reloads it, and the line says which file', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      vi.spyOn(nav, 'callBridge').mockResolvedValue([{ attributes: { src: 'http://localhost:3000/notes/clip.mp4' } }]);
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
+      vi.spyOn(nav, 'reload').mockResolvedValue(true);
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['notes/clip.mp4'] });
+
+      await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
+        '[preview-refresh] trigger=file-changed action=reload-linked path=blog/post.html changed=1 outcome=reload reason=linked-file-changed detail=notes/clip.mp4',
+      ));
+      expect(morph).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['a video poster', { tagName: 'video', attributes: { poster: 'http://localhost:3000/notes/cover.png' } }],
+      ['an icon link', { tagName: 'link', attributes: { rel: 'icon', href: 'http://localhost:3000/notes/cover.png' } }],
+      ['an embed', { tagName: 'embed', attributes: { src: 'http://localhost:3000/notes/cover.png' } }],
+    ])('a FileChanged naming a picture the page only uses as %s reloads, since a swap cannot reach it', async (_, element) => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      vi.spyOn(nav, 'callBridge').mockResolvedValue([element]);
+      vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
+      vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      const swap = vi.spyOn(nav, 'swapAssets').mockImplementation(() => {});
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['notes/cover.png'] });
+
+      await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
+        '[preview-refresh] trigger=file-changed action=reload-linked path=blog/post.html changed=1 outcome=reload reason=linked-file-changed detail=notes/cover.png',
+      ));
+      expect(swap).not.toHaveBeenCalled();
     });
 
     test('a FileChanged naming only files the page does not load → outcome=none(page unaffected)', async () => {
@@ -2231,20 +2272,20 @@ describe('PreviewManager', () => {
       expect(refreshSpy).not.toHaveBeenCalled();
     });
 
-    test('an event naming the page and a stylesheet it loads reloads rather than morphs, so the stylesheet is fetched again', async () => {
+    test('an event naming the page and a stylesheet it loads morphs the page, then swaps the stylesheet', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
-      vi.spyOn(nav, 'callBridge').mockResolvedValue([{ attributes: { href: 'http://localhost:3000/_moss/theme/style.css' } }]);
-      const morph = vi.spyOn(nav, 'morph').mockResolvedValue('applied');
-      vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      vi.spyOn(nav, 'callBridge').mockResolvedValue([{ tagName: 'link', attributes: { rel: 'stylesheet', href: 'http://localhost:3000/_moss/theme/style.css' } }]);
+      const order: string[] = [];
+      vi.spyOn(nav, 'morph').mockImplementation(async () => { order.push('morph'); return { applied: true }; });
+      const reload = vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      vi.spyOn(nav, 'swapAssets').mockImplementation(() => { order.push('swap'); });
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html', '_moss/theme/style.css'] });
 
-      await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
-        '[preview-refresh] trigger=file-changed action=reload-linked path=blog/post.html changed=2 outcome=reload',
-      ));
-      expect(morph).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(order).toEqual(['morph', 'swap']));
+      expect(reload).not.toHaveBeenCalled();
     });
 
     test('an event naming the page and files it does not load morphs the page', async () => {
@@ -2252,7 +2293,7 @@ describe('PreviewManager', () => {
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
       vi.spyOn(nav, 'callBridge').mockResolvedValue([]);
-      vi.spyOn(nav, 'morph').mockResolvedValue('applied');
+      vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html', 'rss.xml'] });
 
@@ -2269,7 +2310,7 @@ describe('PreviewManager', () => {
       await previewManager.refresh('file-changed');
 
       expect(vi.mocked(info)).toHaveBeenCalledWith(
-        '[preview-refresh] trigger=file-changed action=refresh path=post.html changed=0 outcome=morph-failed→reload',
+        '[preview-refresh] trigger=file-changed action=refresh path=post.html changed=0 outcome=morph-failed→reload reason=morph-error',
       );
     });
 
@@ -2277,13 +2318,13 @@ describe('PreviewManager', () => {
       mockNavState.currentUrl = 'http://localhost:3000/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
-      vi.spyOn(nav, 'morph').mockResolvedValue('declined');
+      vi.spyOn(nav, 'morph').mockResolvedValue({ applied: false, reason: 'author-script' });
       vi.spyOn(nav, 'reload').mockResolvedValue(true);
 
       await previewManager.refresh('file-changed');
 
       expect(vi.mocked(info)).toHaveBeenCalledWith(
-        '[preview-refresh] trigger=file-changed action=refresh path=post.html changed=0 outcome=reload',
+        '[preview-refresh] trigger=file-changed action=refresh path=post.html changed=0 outcome=reload reason=author-script',
       );
     });
 
@@ -2310,7 +2351,7 @@ describe('PreviewManager', () => {
         await previewManager.refresh('other');
 
         expect(vi.mocked(info)).toHaveBeenCalledWith(
-          '[preview-refresh] trigger=other action=refresh path=post.html changed=0 outcome=reload',
+          '[preview-refresh] trigger=other action=refresh path=post.html changed=0 outcome=reload reason=morph-disabled',
         );
       } finally {
         localStorage.removeItem('moss.preview.morph');
@@ -2387,7 +2428,7 @@ describe('PreviewManager', () => {
 
       expect(refreshSpy).toHaveBeenCalledTimes(1);
       expect(refreshLines()).toEqual([
-        '[preview-refresh] trigger=other action=refresh path=blog/post.html changed=0 outcome=iframe-nav-fallback',
+        '[preview-refresh] trigger=other action=refresh path=blog/post.html changed=0 outcome=iframe-nav-fallback reason=morph-error',
       ]);
     });
 
@@ -2402,7 +2443,7 @@ describe('PreviewManager', () => {
 
       expect(refreshSpy).toHaveBeenCalledTimes(1);
       expect(refreshLines()).toEqual([
-        '[preview-refresh] trigger=other action=refresh path=blog/old-post.html changed=0 outcome=iframe-nav-fallback',
+        '[preview-refresh] trigger=other action=refresh path=blog/old-post.html changed=0 outcome=iframe-nav-fallback reason=morph-error',
       ]);
     });
   });

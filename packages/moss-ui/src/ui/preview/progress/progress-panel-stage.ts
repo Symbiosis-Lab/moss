@@ -302,7 +302,8 @@ export interface StageLabel {
 /**
  * The preview's headline. Scanning and compiling are one thing to the person
  * watching — the preview is updating — so they share one word; the counts
- * stay in `percent` and in the full-window screen's `stageCountText`.
+ * stay in `percent`, in the hover (`detail`) and in the full-window screen's
+ * `stageCountText`.
  */
 export function computeStageLabel(input: StageLabelInput): StageLabel {
   switch (input.stage) {
@@ -312,7 +313,7 @@ export function computeStageLabel(input: StageLabelInput): StageLabel {
     case 'opening':
       return { text: t('pstage.opening'), percent: null };
     case 'scanning':
-      return { text: t('pstage.updating'), percent: null };
+      return { text: t('pstage.updating'), percent: null, detail: stageCountText(input) };
     case 'materializing': {
       const pct = input.total > 0 ? (input.downloaded / input.total) * 100 : null;
       return {
@@ -328,6 +329,7 @@ export function computeStageLabel(input: StageLabelInput): StageLabel {
       return {
         text: t('pstage.updating'),
         percent: input.total > 0 ? (input.current / input.total) * 100 : null,
+        detail: stageCountText(input),
       };
   }
 }

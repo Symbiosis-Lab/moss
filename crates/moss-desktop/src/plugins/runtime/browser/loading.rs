@@ -71,15 +71,13 @@ impl PanelLoad {
         }
     }
 
-    /// The page reported a failure (`blank`: it rendered blank). `true` means
-    /// hide the webview now and report it. A page that finished loading ignores
-    /// a failure report unless it rendered blank, so its failure view shows.
+    /// No page arrived in time. `true` means hide the webview now and report
+    /// it. A page that finished loading ignores a failure report.
     /// A page revealed by the deadline can still fail: it was shown before it
     /// finished. An absent panel has nothing to hide.
-    pub(crate) fn fail(&mut self, blank: bool) -> bool {
+    pub(crate) fn fail(&mut self) -> bool {
         match *self {
-            PanelLoad::Absent | PanelLoad::Held => false,
-            PanelLoad::Shown { finished: true } if !blank => false,
+            PanelLoad::Absent | PanelLoad::Held | PanelLoad::Shown { finished: true } => false,
             PanelLoad::Loading { .. } | PanelLoad::Shown { .. } | PanelLoad::Failed | PanelLoad::Parked { .. } => {
                 *self = PanelLoad::Failed;
                 true

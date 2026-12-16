@@ -1,5 +1,7 @@
+.nojekyll
 .well-known/tdmrep.json
 about/index.html
+about/index.md
 assets/favicon-16.png
 assets/favicon-180.png
 assets/favicon-256.png
@@ -10,12 +12,15 @@ favicon.ico
 feed.json
 feed.xml
 index.html
+index.md
 llms.txt
 manifest.webmanifest
 notes/bank.png
 notes/bank.webp
 notes/index.html
+notes/index.md
 notes/spring/index.html
+notes/spring/index.md
 qr/about.svg
 qr/index.svg
 qr/notes.svg
@@ -27,6 +32,8 @@ robots.txt
 rss.xml
 sitemap.xml
 tags/flood/index.html
+tags/flood/index.md
 tags/index.html
 talk/event.ics
 talk/index.html
+talk/index.md

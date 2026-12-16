@@ -10,7 +10,7 @@ builds_on:
   - "[[Page properties]]"
 ---
 
-Make a page for [[Subscribers|subscribers]] on a site you publish with [[Hosting|moss hosting]]. Signed-in subscribers read the full page at the same address. Everyone else sees the public preview.
+Make a page for [[Subscribers|subscribers]] on a site you publish with [[Hosting|seta]]. Signed-in subscribers read the full page at the same address. Everyone else sees the public preview.
 
 ## Make a page members-only
 
@@ -30,4 +30,4 @@ Readers can subscribe or sign in from the page. The link in their email brings t
 
 ## On a different host
 
-If you choose another host in moss, such as GitHub Pages, everyone sees the public preview. That host does not unlock the full page for your subscribers. A custom domain on moss hosting still works with members-only pages.
+If you choose another host in moss, such as GitHub Pages, everyone sees the public preview. That host does not unlock the full page for your subscribers. A custom domain on seta still works with members-only pages.

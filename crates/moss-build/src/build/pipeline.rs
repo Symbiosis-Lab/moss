@@ -882,7 +882,7 @@ pub struct PipelineRunOutput {
     /// tail separately checks complete-generation evidence before changing
     /// the durable manifest or `current` generation.
     pub publishable: bool,
-    /// This build gave way to a newer queued change
+    /// This build gave way to a fresh walk it queued
     /// (`ops::watch::worker::gives_way`); its seal is withheld.
     pub gave_way: bool,
     /// Whether the preview reloads for this build (`watch::RefreshPlan::announce`);
@@ -1247,7 +1247,7 @@ fn build_inner(
         .and_then(|s| s.session.as_ref())
         .map(|s| crate::phase!("lock_wait", { s.blocking_lock_stage_write() }));
     // After both locks: a one-shot build keeps the folder's until its cards are drawn.
-    let card_queue = crate::build::page::og_card::queue::CardQueue::of(folder_path);
+    let card_queue = crate::build::page::og_card::queue::CardQueue::of(services.and_then(|s| s.session.as_ref()));
     let painting = card_queue.hold();
     // A complete prior route can stay on immutable `current` while staging is
     // rewritten. Final readiness below decides whether to show the new stage.
@@ -1469,6 +1469,9 @@ fn build_inner(
     for sentence in withheld {
         crate::build::cli_output::log_warn_problem!(target: "plugin", "{sentence}");
     }
+    // `archival` is the former name of `publish_source`.
+    let publish_source = site_bool("publish_source").or_else(|| site_bool("archival")).unwrap_or(false)
+        .then(|| crate::build::emit::source_copy::site_fields(&listing_field_decls, &cfg.as_ref().map(|c| c.terms_kinds()).unwrap_or_default()));
     let site_config = crate::build::render::SiteConfig {
         lang: site_lang.clone(),
         lang_declared: site_lang_declared,
@@ -1529,6 +1532,8 @@ fn build_inner(
         site_url_override,
         declared_redirects: cfg.as_ref().map(|c| c.declared_redirects()).unwrap_or_default(),
         ai: crate::build::feeds::robots::AiSettings::from_config(cfg.as_ref()),
+        markdown_copies: crate::build::feeds::robots::AiSettings::publishes_markdown(cfg.as_ref()),
+        publish_source,
         identity: crate::config::site_identity::SiteIdentity::from_config(cfg.as_ref(), &[enabled_plugins.as_slice(), untrusted.as_slice()].concat(), root.path()),
         // One switch: the per-site Services-tab toggle, absent key = off
         // (graduated out of `experimental.preview_features` 2026-08-31).
@@ -1618,28 +1623,13 @@ fn build_inner(
         None => ResolvedSlots::empty(),
     };
     crate::build::emit::listing_style::apply(&documents, project_structure, &site_result.term_index, &listing_field_decls, &stage_dir, &mut pending, &mut resolved_slots, build_now);
-    // `[site] archival`: off by default; the source copy is written first because the id is a hash of it.
-    let edition = crate::build::emit::archival::from_build(
-        site_bool("archival").unwrap_or(false),
-        crate::build::emit::archival::SiteFacts {
-            structure: project_structure,
-            documents: &documents,
-            site_url: pending.site_url().map(str::to_string),
-            author: site_str("author"),
-            license: site_str("license"),
-            lang: &site_lang,
-            folder_name: root.name_opt(),
-            now: build_now,
-            source_policy: &background_ctx.source_policy,
-        },
+    crate::build::emit::source_copy::from_build(
+        background_ctx.site_files.as_ref().and_then(|files| files.published_source()),
+        crate::build::emit::source_copy::SiteFacts { structure: project_structure, documents: &documents, license: site_str("license") },
         &stage_dir,
         &mut pending,
-        || resolved_slots.link_feature_style("archival"),
     )
-    .map_err(|e| format!("edition source copy: {e}"))?;
-    if let Some(edition) = edition {
-        resolved_slots.set_edition(edition);
-    }
+    .map_err(|e| format!("source copy: {e}"))?;
     // Injects slots (and plugin listings) over the stage, re-registers every page it
     // rewrote, and settles the `MOSS_INCREMENTAL_VERIFY=1` carry check. See `build::emit::slots`.
     let slot_batch = crate::build::emit::slots::apply_to_stage_and_manifest(
@@ -1807,6 +1797,7 @@ fn build_inner(
     }
 
     crate::build::phase::record_value("served_staging", usize::from(publishable));
+    let stale_keys: std::collections::HashSet<String> = stale_html.iter().map(|(key, _)| key.clone()).collect();
     if has_output_changes {
         let stale_html = crate::build::lifecycle::StaleHtml::licence(sweep_permit.as_ref(), publishable, Path::new(folder_path), stale_html);
         remove_stale_html(&stage_dir, &stale_html, pending.blocking_keys());
@@ -1824,7 +1815,7 @@ fn build_inner(
         pending.note_shown();
         // A key the show names must already be bytes in staging: one registered
         // before it is written would be named early here and never by the tail.
-        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, seq)
+        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, super::watch::still_served(&stage_dir, &stale_keys), seq)
     });
     log::debug!(target: "timing", "[build] staging: switch_to_stage: {:?}", build_start.elapsed());
 

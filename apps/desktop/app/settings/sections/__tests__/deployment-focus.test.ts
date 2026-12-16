@@ -17,7 +17,6 @@ const mockGetDomainStatus = vi.hoisted(() => vi.fn());
 const mockGetDomainStatusForHost = vi.hoisted(() => vi.fn());
 const mockGetAssignableDomains = vi.hoisted(() => vi.fn());
 const mockAssignDomain = vi.hoisted(() => vi.fn());
-const mockSearchDomains = vi.hoisted(() => vi.fn());
 const mockSuggestDomainsFast = vi.hoisted(() => {
   const f = vi.fn();
   f.mockResolvedValue({ status: 'ok', data: { lookup: [], suggestions: [], available_count: 0 } });
@@ -62,7 +61,6 @@ vi.mock('../../../bindings', async (orig) => {
       getDomainStatusForHost: (...a: unknown[]) => mockGetDomainStatusForHost(...a),
       getAssignableDomains: (...a: unknown[]) => mockGetAssignableDomains(...a),
       assignDomain: (...a: unknown[]) => mockAssignDomain(...a),
-      searchDomains: (...a: unknown[]) => mockSearchDomains(...a),
       suggestDomainsFast: (...a: unknown[]) => mockSuggestDomainsFast(...a),
       suggestDomainsExtended: (...a: unknown[]) => mockSuggestDomainsExtended(...a),
       saveDomainSelection: (...a: unknown[]) => mockSaveDomainSelection(...a),

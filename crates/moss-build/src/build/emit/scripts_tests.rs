@@ -21,6 +21,7 @@ fn all_on() -> SiteAssets {
         link_preview: true,
         heading_anchors: true,
         selection_tools: true,
+        header_row: true,
         selection_comments: true,
         math: true,
         media_pages: true,
@@ -128,7 +129,7 @@ fn gates_change_which_scripts_ship() {
     assert!(off.contains("theme"), "'theme' must ship regardless of config");
     assert!(off.contains("nav-owned"), "every masthead's owner is read before the first paint");
     // And the gated ones are genuinely absent.
-    for gated in ["preview", "heading-anchor", "math-copy", "code-copy", "search", "fullscreen", "share-card", "selection"] {
+    for gated in ["preview", "heading-anchor", "math-copy", "code-copy", "search", "fullscreen", "share-card", "selection", "header-morph"] {
         assert!(!off.contains(gated), "'{gated}' must not ship when its gate is off");
     }
 }
@@ -145,6 +146,7 @@ fn each_gate_reads_a_distinct_fact() {
         (&["event-ends"], |a| a.event_ends = true),
         (&["search"], |a| a.search = true),
         (&["selection", "share-card"], |a| a.selection_tools = true),
+        (&["header-morph"], |a| a.header_row = true),
         (&["selection"], |a| a.selection_comments = true),
         (&["fullscreen"], |a| a.media_pages = true),
         (&["fullscreen"], |a| a.viewer = true),
@@ -228,25 +230,32 @@ fn eager_bundles_are_not_es_modules() {
     }
 }
 
-/// The point of Milestone B: share-card's weight left theme.js.
-///
-/// Pinned as a ratio rather than a byte count so it survives ordinary code
-/// growth but fails if a static `import` re-links the chunk into the parent —
-/// which is exactly how it got there, via one `cleanBlockText` import.
+#[test]
+fn header_morph_is_not_bundled_into_theme() {
+    let theme = SITE_SCRIPTS.iter().find(|s| s.name == "theme").unwrap();
+    assert!(
+        !text(theme).contains("moss-row-morph-rule"),
+        "theme.js contains the header morph — something re-linked it statically"
+    );
+}
+
 #[test]
 fn share_card_is_not_bundled_into_theme() {
     let theme = SITE_SCRIPTS.iter().find(|s| s.name == "theme").unwrap();
-    let share = SITE_SCRIPTS.iter().find(|s| s.name == "share-card").unwrap();
     assert!(
         !text(theme).contains("drawJustifiedWrappedLine"),
         "theme.js contains the share-card text engine — something re-linked it statically"
     );
-    assert!(
-        text(theme).len() < text(share).len() * 3,
-        "theme.js is {} bytes against share-card's {}; the split has regressed",
-        text(theme).len(),
-        text(share).len()
-    );
+}
+
+/// theme.js ships on every page. A ratchet: lower it whenever theme.js shrinks,
+/// and raise it only in a commit that says what the bytes bought.
+const THEME_BYTES: usize = 55_800;
+
+#[test]
+fn theme_stays_inside_its_byte_budget() {
+    let theme = SITE_SCRIPTS.iter().find(|s| s.name == "theme").unwrap();
+    assert!(text(theme).len() <= THEME_BYTES, "theme.js is {} bytes against its budget of {THEME_BYTES}", text(theme).len());
 }
 
 /// `all_hashes` must cover the table. It is the input to
@@ -301,7 +310,7 @@ fn shell_tags_follow_the_table_in_order() {
     assert_eq!(names, expected, "the shell block must be SITE_SCRIPTS order");
     // `theme` is eager but placed by its own template, and the lazy chunk has
     // no tag at all — neither may leak here.
-    for placed in ["theme", "share-card"] {
+    for placed in ["theme", "share-card", "header-morph"] {
         assert!(!names.contains(&placed), "'{placed}' is not placed by the shell block");
     }
     assert!(

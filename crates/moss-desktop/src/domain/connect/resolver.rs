@@ -31,15 +31,15 @@ const RESOLVERS: [&str; 2] = [
 
 /// The record types moss ever asks about.
 ///
-/// `Ns` is not part of verification — it is how provider discovery finds out
-/// who actually hosts the zone, which is a different question answered with
-/// the same lookup.
+/// `Ns` and `Soa` are not part of verification: they say who hosts the zone
+/// and which zone a name is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordType {
     A,
     Cname,
     Txt,
     Ns,
+    Soa,
 }
 
 impl RecordType {
@@ -51,6 +51,7 @@ impl RecordType {
             RecordType::A => 1,
             RecordType::Ns => 2,
             RecordType::Cname => 5,
+            RecordType::Soa => 6,
             RecordType::Txt => 16,
         }
     }
@@ -59,6 +60,7 @@ impl RecordType {
         match self {
             RecordType::A => "A",
             RecordType::Ns => "NS",
+            RecordType::Soa => "SOA",
             RecordType::Cname => "CNAME",
             RecordType::Txt => "TXT",
         }
@@ -98,13 +100,23 @@ struct DohResponse {
     status: u16,
     #[serde(rename = "Answer", default)]
     answer: Vec<DohAnswer>,
+    #[serde(rename = "Authority", default)]
+    authority: Vec<DohAnswer>,
 }
 
 #[derive(Debug, Deserialize)]
 struct DohAnswer {
+    /// The name the record is at. One resolver ends it with a dot, one doesn't.
+    name: String,
     #[serde(rename = "type")]
     record_type: u16,
     data: String,
+}
+
+impl DohAnswer {
+    fn owner(&self) -> String {
+        self.name.trim_end_matches('.').to_ascii_lowercase()
+    }
 }
 
 /// A TXT answer arrives as one or more quoted character-strings; a long value
@@ -144,13 +156,18 @@ fn answer_value(rtype: RecordType, data: &str) -> String {
     }
 }
 
-/// Ask one resolver, once.
+/// RCODE 3: this name does not exist. Distinct from an empty answer, which
+/// means the name exists with no record of this type (a domain with an A
+/// record but no TXT yet, the normal state halfway through a setup).
+const NXDOMAIN: u16 = 3;
+
+/// Ask one resolver, once. An `Ok` is an answer, "no such name" included.
 async fn query_one(
     client: &reqwest::Client,
     endpoint: &str,
     host: &str,
     rtype: RecordType,
-) -> Result<Vec<String>, ResolveError> {
+) -> Result<DohResponse, ResolveError> {
     let response = client
         .get(endpoint)
         .query(&[("name", host), ("type", rtype.query_name())])
@@ -173,26 +190,33 @@ async fn query_one(
         .await
         .map_err(|e| ResolveError::Unreachable(e.to_string()))?;
 
-    // RCODE 3 — authoritative "this name does not exist". Distinct from an
-    // empty answer set, which means the name exists with no record of this
-    // type (a domain with an A record but no TXT yet — the normal state
-    // halfway through a user's transcription).
-    if body.status == 3 {
-        return Err(ResolveError::NxDomain);
-    }
-    if body.status != 0 {
+    if body.status != 0 && body.status != NXDOMAIN {
         return Err(ResolveError::Unreachable(format!(
             "{endpoint} answered RCODE {}",
             body.status
         )));
     }
 
-    Ok(body
-        .answer
-        .iter()
-        .filter(|a| a.record_type == rtype.code())
-        .map(|a| answer_value(rtype, &a.data))
-        .collect())
+    Ok(body)
+}
+
+/// The first resolver's answer, or the second's when the first gave none.
+async fn query(
+    client: &reqwest::Client,
+    host: &str,
+    rtype: RecordType,
+) -> Result<DohResponse, ResolveError> {
+    let mut last = ResolveError::Unreachable("no resolver configured".to_string());
+    for endpoint in RESOLVERS {
+        match query_one(client, endpoint, host, rtype).await {
+            Ok(body) => return Ok(body),
+            Err(e) => {
+                log::debug!(target: "dns", "resolver {endpoint} failed for {host} {}: {e}", rtype.query_name());
+                last = e;
+            }
+        }
+    }
+    Err(last)
 }
 
 /// Look up `host` over DNS-over-HTTPS.
@@ -214,22 +238,63 @@ pub async fn resolve_with(
     host: &str,
     rtype: RecordType,
 ) -> Result<Vec<String>, ResolveError> {
-    let mut last = ResolveError::Unreachable("no resolver configured".to_string());
-    for endpoint in RESOLVERS {
-        match query_one(client, endpoint, host, rtype).await {
-            Ok(values) => return Ok(values),
-            // An authoritative "no such name" is an answer, not a failure of
-            // this resolver — asking a second one cannot change it, and
-            // falling through would double every lookup for a domain the user
-            // has typo'd.
-            Err(ResolveError::NxDomain) => return Err(ResolveError::NxDomain),
-            Err(e) => {
-                log::debug!(target: "dns", "resolver {endpoint} failed for {host} {}: {e}", rtype.query_name());
-                last = e;
-            }
+    let body = query(client, host, rtype).await?;
+    if body.status == NXDOMAIN {
+        return Err(ResolveError::NxDomain);
+    }
+    Ok(body
+        .answer
+        .iter()
+        .filter(|a| a.record_type == rtype.code())
+        .map(|a| answer_value(rtype, &a.data))
+        .collect())
+}
+
+/// The zone `host` is in: the name its records are added under at the DNS
+/// provider. `None` when no resolver could say.
+///
+/// Asked of DNS, because the number of labels doesn't tell: `example.co.uk` is
+/// a zone's root, and `blog.example.com` can be one.
+pub async fn zone_of(client: &reqwest::Client, host: &str) -> Option<String> {
+    zone_by(host, |name| async move { query(client, &name, RecordType::Soa).await.ok() }).await
+}
+
+/// `zone_of` with the question passed in. Two labels are their own zone, and
+/// cost no lookup.
+async fn zone_by<F, Fut>(host: &str, soa: F) -> Option<String>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Option<DohResponse>>,
+{
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let mut name = match host.strip_prefix("www.") {
+        Some(rest) if rest.contains('.') => rest,
+        _ => &host,
+    };
+    while name.matches('.').count() > 1 {
+        let body = soa(name.to_string()).await?;
+        // A name with a CNAME is no zone's root, and the SOA beside it is that
+        // of the name it points at.
+        if body.answer.iter().any(|a| a.record_type == RecordType::Cname.code() && a.owner() == name) {
+            name = name.split_once('.')?.1;
+            continue;
+        }
+        let zone = body
+            .answer
+            .iter()
+            .chain(&body.authority)
+            .filter(|a| a.record_type == RecordType::Soa.code())
+            .map(DohAnswer::owner)
+            .find(|zone| !zone.contains('.') || name == zone || name.ends_with(&format!(".{zone}")))?;
+        if zone.contains('.') {
+            return Some(zone);
+        }
+        // The registry answered: nobody has registered a name here yet.
+        while let Some((_, parent)) = name.split_once('.').filter(|(_, p)| p.contains('.')) {
+            name = parent;
         }
     }
-    Err(last)
+    Some(name.to_string())
 }
 
 /// One pass over every slot `expected` names.

@@ -591,6 +591,19 @@ pub fn folder_language_code(code: &str) -> Option<&'static str> {
     }
 }
 
+/// The directory an edition in `tag` is published under: the code
+/// [`folder_language_code`] folds it to (`zh-CN` to `zh-hans`, `de-AT` to
+/// `de`), else the tag itself. Whether a page is in the site's own edition is
+/// [`is_site_language`]'s answer, not a comparison of these codes.
+///
+/// ```
+/// assert_eq!(moss_core::home::edition_code("zh-Hans"), "zh-hans");
+/// assert_eq!(moss_core::home::edition_code("pt-BR"), "pt-br");
+/// ```
+pub fn edition_code(tag: &str) -> String {
+    folder_language_code(tag).map_or_else(|| tag.to_lowercase(), str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

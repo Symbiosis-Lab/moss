@@ -113,6 +113,48 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "How far the playing clip of a sequence hero has played, 0 to 1. Set by the script on each indicator segment from the video's time; the segment's bar fills by that fraction. Read-only for a theme: restyle the bar, do not set this.",
     },
     CustomProp {
+        name: "--moss-at",
+        owner: "img, video",
+        default: "50% 50%",
+        description: "The centre of a picture's marked area, as an `object-position`, for any frame that has no `--moss-at-*` of its own. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme. A theme that gives a frame its own shape sets `object-position: var(--moss-at)` on that picture.",
+    },
+    CustomProp {
+        name: "--moss-at-hero",
+        owner: "moss-hero",
+        default: "var(--moss-at)",
+        description: "Where a hero picture sits in the hero's wide frame, so the marked area stays in view at that shape. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-hero-phone",
+        owner: "moss-hero",
+        default: "var(--moss-at)",
+        description: "Where a hero picture sits in the hero's frame on a phone. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-card",
+        owner: "moss-card-cover",
+        default: "var(--moss-at, 50% 50%)",
+        description: "Where a listing card's cover sits in the card's frame. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-card-narrow",
+        owner: "moss-card-cover",
+        default: "var(--moss-at, 50% 50%)",
+        description: "Where a listing card's cover sits in a grid listing's narrower frame. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-card-lead",
+        owner: "moss-card-cover",
+        default: "var(--moss-at, 50% 50%)",
+        description: "Where the lead card's cover sits in its wider frame, in a listing with a lead. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-cell",
+        owner: "moss-grid-card",
+        default: "var(--moss-at, 50% 50%)",
+        description: "Where a picture sits in a grid cell's frame. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
         name: "--moss-hero-object-position",
         owner: "moss-hero",
         default: "top",
@@ -427,19 +469,19 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp {
         name: "--moss-share-card-bg",
         owner: ":root",
-        default: "#faf8f5",
+        default: "the theme's --moss-color-bg, else #faf8f5",
         description: "Ground of the card moss draws for a link preview when a page has no picture of its own. Read by the build, not by a stylesheet, from the theme's `:root`; any opaque colour. Set it when the card should not be moss's paper, for example a dark site's night.",
     },
     CustomProp {
         name: "--moss-share-card-ink",
         owner: ":root",
-        default: "#1a1816",
+        default: "the theme's --moss-color-text, else #1a1816",
         description: "Title colour of the link-preview card. Read by the build from the theme's `:root`.",
     },
     CustomProp {
         name: "--moss-share-card-muted",
         owner: ":root",
-        default: "the ink at 65%",
+        default: "the theme's --moss-color-muted, else the ink at 65%",
         description: "Site-name colour of the link-preview card. Read by the build from the theme's `:root`. The card's face is the lead family of `--moss-font-heading` when the theme hosts it as a `.ttf` or `.otf` (a `.ttf` of the same name beside a `.woff2` counts); otherwise Inter, and the build says which file to add.",
     },
     CustomProp {
@@ -596,7 +638,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-footer-ink",
         owner: "footer.container",
         default: "var(--moss-color-muted)",
-        description: "Colour of the text, links and headings in the footer. Hover and focus keep the accent colour; the colophon keeps its own at rest, and its mark takes this colour when reached for (and at rest on an archival copy, where the mark shows in colour). The footer's own text defaults to `var(--moss-color-muted)`, its authored links to `var(--moss-color-accent)` and its headings and generated link list to `var(--moss-color-text)`; setting this replaces all of them with one colour. Use it with `--moss-footer-bg` so the text stays readable on the band.",
+        description: "Colour of the text, links and headings in the footer. Hover and focus keep the accent colour; the colophon keeps its own at rest, and its mark takes this colour when reached for. The footer's own text defaults to `var(--moss-color-muted)`, its authored links to `var(--moss-color-accent)` and its headings and generated link list to `var(--moss-color-text)`; setting this replaces all of them with one colour. Use it with `--moss-footer-bg` so the text stays readable on the band.",
     },
     CustomProp {
         name: "--moss-footer-rule",
@@ -698,7 +740,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-colophon-mark-ink",
         owner: "moss-colophon-icon",
         default: "var(--moss-footer-ink, var(--moss-mark-ink))",
-        description: "The colour the colophon's mark takes for its black half when it shows in colour: reached for, and at rest on an archival copy. It is the footer's ink when the theme sets one, so the mark reads on a dark footer band, and moss's own ink otherwise. A theme sets `--moss-footer-ink`, not this.",
+        description: "The colour the colophon's mark takes for its black half when it shows in colour, as when the credit is reached for. It is the footer's ink when the theme sets one, so the mark reads on a dark footer band, and moss's own ink otherwise. A theme sets `--moss-footer-ink`, not this.",
     },
     CustomProp {
         name: "--moss-colophon-mark-drop",

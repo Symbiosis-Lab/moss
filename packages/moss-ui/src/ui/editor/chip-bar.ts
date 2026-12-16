@@ -6,11 +6,13 @@
 import type { ContentSchema, DeclaredField, FieldDefinition, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
 import type { PageFacts } from '@symbiosis-lab/moss-ui';
 import { openOverlay, type OverlayHandle } from './overlay';
+import { type AccessLists, buildAccessEditor } from '../csv/lists/access-editor';
 import { buildEventTimeEditor } from './event-time-editor';
 import { attachTermSuggestions, followTermChip, refreshVaultTerms } from './chip-term-nav';
 import { fromNameList, toNameList } from "../utils/name-list";
 import { joinCtxGroups, openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { armOutsideDismiss } from "../shared/ui/dismiss-outside";
+import { removeToastById, showToast } from "../shared/ui/toast/toast-manager";
 import { stripWikilinkBrackets, wikilinkTarget, wrapWikilink } from '@symbiosis-lab/moss-syntax';
 import type { FrontmatterStore, FrontmatterValues } from './frontmatter-store';
 import { suggestionFor, paintSuggestion, sameSuggestions, type Suggestions } from './expand-derived/chip-suggestions';
@@ -18,11 +20,12 @@ import { t, chipDetail, fieldHint, formatDate, onLocaleChange, type UiStringMap 
 import { sourceAssetUrl } from './source-asset-url';
 import { browseButton, canBrowse } from './asset-picker/browse-button';
 import { deepEqual as chipValuesEqual } from './document-history';
-import { appliesHere, autoHint, choiceText, fieldLabel, NO_PAGE_FACTS } from './field-applies';
+import { appliesHere, autoHint, choiceMenu, choiceText, fieldLabel, NO_PAGE_FACTS } from './field-applies';
 import { langName } from "../i18n/lang-names";
 import { createGenerationToken } from "../shared/utils/generation-token";
 import { engine } from '../engine';
 import { newSettingRow } from './chip-new-setting';
+import { applyCorrectionPolicy, isTypingUrlStart, valueProblem, WIDGET_EDITORS } from './field-widgets';
 
 /** A chip field entry: key, schema definition, and current value. */
 interface ChipField { key: string; def: FieldDefinition | null; value: unknown; suggestion?: string }
@@ -177,138 +180,9 @@ const SEARCH_DEBOUNCE_MS = 150;
  */
 const HOVER_INTENT_MS = 150;
 
-// ── Autocorrect policy ───────────────────────────────────────────────
-//
-// Two classes of field:
-//   Prose (text-area widget): descriptive text that benefits from OS-level
-//     spellcheck and autocapitalize. We still disable autocorrect (OS
-//     autocorrect silently rewrites URLs and field values mid-keystroke).
-//   Identifier (text-input, tag-input, and any structured picker): machine-
-//     readable values (slug, URL, lang, translationKey, tags …). Full
-//     suppression: autocorrect + autocapitalize + spellcheck off, plus
-//     autocomplete=off so the browser does not suggest previous field values.
-//
-// The discriminator is the WIDGET TYPE string — text-area is unambiguously
-// prose; text-input is unambiguously identifier (even `title` uses text-input
-// in the schema, so it follows the same rule for consistency).
-
-function applyCorrectionPolicy(
-  el: HTMLInputElement | HTMLTextAreaElement,
-  isProse: boolean,
-): void {
-  // autocorrect=off on all fields — OS autocorrect silently rewrites
-  // structured values (URLs, dates, identifiers) mid-keystroke.
-  el.setAttribute('autocorrect', 'off');
-  if (isProse) {
-    // Prose: keep OS-level spellcheck and autocapitalize (first-word cap,
-    // proper-noun detection) — they help composition without mangling values.
-    el.setAttribute('autocapitalize', 'sentences');
-    el.spellcheck = true;
-  } else {
-    // Identifier: suppress all correction surfaces.
-    el.setAttribute('autocapitalize', 'off');
-    el.spellcheck = false;
-    el.autocomplete = 'off';
-  }
-}
-
-// ── Widget editors table ─────────────────────────────────────────────
-// Every "simple" widget (i.e. anything that maps to a single <input>,
-// <select>, or <textarea>) shares the same shell: pop header, focus on
-// open, Escape to close, commit on edit. Per-widget differences are:
-//   - element kind + initial value formatting
-//   - which event fires the commit (input vs change)
-//   - how to coerce the raw string back to the value the YAML cares about
-//   - whether Enter closes the popover (true for text-input only — Enter
-//     in a number field, date field, etc. is meaningful to the widget)
-//
-// Tag-input is NOT in this table: it has a different DOM (chip-list + add
-// input) and multi-key handling (Enter to add, Backspace on empty to pop)
-// that doesn't fold into the build/event/parse triple.
-
-type WidgetInputEl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-
-interface WidgetEditorSpec {
-  build(def: FieldDefinition | null, value: unknown): WidgetInputEl;
-  event: 'change' | 'input';
-  parse(raw: string): unknown;
-  closeOnEnter?: boolean;
-}
-
-const WIDGET_EDITORS: Record<string, WidgetEditorSpec> = {
-  'date-picker': {
-    build: (_def, v) => {
-      const el = document.createElement('input');
-      el.type = 'date';
-      const s = String(v ?? '');
-      if (s) el.value = s.length > 10 ? s.slice(0, 10) : s;
-      // Date fields are structured/identifier — full suppression.
-      applyCorrectionPolicy(el, false);
-      return el;
-    },
-    event: 'change',
-    parse: (raw) => raw || null,
-  },
-  'select': {
-    build: (def, v) => {
-      const el = document.createElement('select');
-      const empty = document.createElement('option');
-      empty.value = '';
-      empty.textContent = t('chip.ui.select_placeholder');
-      el.appendChild(empty);
-      const cur = String(v ?? '');
-      for (const opt of def?.enum_values ?? []) {
-        const o = document.createElement('option');
-        o.value = opt;
-        o.textContent = choiceText(def, opt);
-        if (opt === cur) o.selected = true;
-        el.appendChild(o);
-      }
-      return el;
-    },
-    event: 'change',
-    parse: (raw) => raw || null,
-  },
-  'text-area': {
-    build: (_def, v) => {
-      const el = document.createElement('textarea');
-      el.value = String(v ?? '');
-      el.rows = 3;
-      // Prose widget: keep autocapitalize + spellcheck, only disable autocorrect.
-      applyCorrectionPolicy(el, true);
-      return el;
-    },
-    event: 'input',
-    parse: (raw) => raw,
-  },
-  'number-input': {
-    build: (_def, v) => {
-      const el = document.createElement('input');
-      el.type = 'number';
-      el.value = v != null ? String(v) : '';
-      // Numbers are structured — full suppression.
-      applyCorrectionPolicy(el, false);
-      return el;
-    },
-    event: 'input',
-    parse: (raw) => raw ? Number(raw) : null,
-  },
-  'text-input': {
-    build: (_def, v) => {
-      const el = document.createElement('input');
-      el.type = 'text';
-      el.value = String(v ?? '');
-      // Identifier widget: full suppression (url, slug, lang, translationKey,
-      // title, publisher, external_url — all text-input fields are
-      // machine-readable or short-form identifiers in the moss schema).
-      applyCorrectionPolicy(el, false);
-      return el;
-    },
-    event: 'input',
-    parse: (raw) => raw,
-    closeOnEnter: true,
-  },
-};
+/** How long the typing in a date field rests before a bad date is named. */
+const DATE_PAUSE_MS = 700;
+const LINK_NOT_SAVED = 'link-not-saved';
 
 /** Sort group names by GROUP_SORT_ORDER, unknowns at end alphabetically. */
 function sortGroups(groups: string[]): string[] {
@@ -399,12 +273,17 @@ export class ChipBar {
   private onFieldEdit: (key: string, before: unknown, after: unknown) => void = () => {};
   /** @see the `onSchema` constructor option. */
   private onSchema: (schema: ContentSchema) => void = () => {};
+  private readonly lists: AccessLists | null;
   /**
    * The value of the field an open edit popover owns, as it was when the
-   * popover opened. `closePop` compares against it and emits at most one
+   * popover opened. `closeAnyOverlay` compares against it and emits at most one
    * history entry for the whole visit.
    */
   private editSnapshot: { key: string; before: unknown } | null = null;
+  /** The open popover's unsaved text, for a field that saves once per edit. */
+  private saveOnClose: (() => boolean) | null = null;
+  /** Whether that text is one its save would refuse. */
+  private holdsRefused: () => boolean = () => false;
   /**
    * Set for the duration of destroy(). A teardown closes the popover, and that
    * close must not emit a history entry: it runs after the store is gone and
@@ -440,7 +319,7 @@ export class ChipBar {
   // Removes the document-level dismiss listeners of a provisional checkbox
   // ghost (which has no popover to own its dismissal). Null when none armed.
   private provisionalDismissCleanup: (() => void) | null = null;
-  // Set for exactly one closePop(): right-clicking a provisional ghost closes
+  // Set for exactly one closeAnyOverlay(): right-clicking a provisional ghost closes
   // its edit popover to make room for the context menu, and that close must
   // NOT be read as the user dismissing the ghost (onOverlayClosed's usual
   // rule). The ctx menu then owns the ghost's fate: "Remove setting" dismisses,
@@ -469,6 +348,8 @@ export class ChipBar {
       onFieldEdit?: (key: string, before: unknown, after: unknown) => void;
       /** The schema changed under the bar (the writer declared a setting); the next page's bar should get this one. */
       onSchema?: (schema: ContentSchema) => void;
+      /** The site's lists, for "Who can read". */
+      lists?: AccessLists;
     },
   ) {
     this.schema = schema;
@@ -479,6 +360,7 @@ export class ChipBar {
     this.slotRole = opts?.slotRole ?? null;
     this.onFieldEdit = opts?.onFieldEdit ?? (() => {});
     this.onSchema = opts?.onSchema ?? (() => {});
+    this.lists = opts?.lists ?? null;
     // Subscribe to store changes: re-render when values change externally.
     // The store notifies immediately on setField so chip-bar reflects every
     // user interaction without buffering. External writes (onFileChanged) also
@@ -593,7 +475,12 @@ export class ChipBar {
    */
   private redraw(): void {
     if (this.activeOverlay) this.pendingRefresh = true;
-    else if (this.container) this.renderChips();
+    else if (this.container) {
+      const held = this.container.contains(document.activeElement)
+        ? document.activeElement?.closest<HTMLElement>('.chip[data-key]')?.dataset.key : undefined;
+      this.renderChips();
+      if (held) this.focusField(held);
+    }
   }
 
   /**
@@ -632,7 +519,7 @@ export class ChipBar {
   }
 
   destroy(): void {
-    // closePop() below fires onOverlayClosed, whose emit would run against a
+    // closeAnyOverlay() below fires onOverlayClosed, whose emit would run against a
     // store that is about to be destroyed and stamp itself with the INCOMING
     // document's generation — forging exactly the stale entry the stamp exists
     // to prevent. The history's own reset() runs before this, not after.
@@ -641,7 +528,7 @@ export class ChipBar {
     this.onChipHoverEnd();
     this.disarmProvisionalDismiss();
     this.provisional = null;
-    this.closePop();
+    this.closeAnyOverlay();
     this.unsubscribe();
     this.localeUnsub();
     this.resizeObserver?.disconnect();
@@ -701,6 +588,23 @@ export class ChipBar {
     chip.classList.add('moss-revealed');
   }
 
+  /** Put the keyboard on a field's chip, or on the add button when the page has no such chip. */
+  focusField(fieldName: string): void {
+    if (this.hiddenFields.some(f => f.key === fieldName)) this.promoteToFront(fieldName);
+    (this.container?.querySelector<HTMLElement>(`.chip[data-key="${CSS.escape(fieldName)}"]`) ?? this.unifiedBtn)?.focus();
+  }
+
+  /** Make `el` a Tab stop that answers Enter and Space as a click. */
+  private actAsButton(el: HTMLElement, signal?: AbortSignal): void {
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+    el.addEventListener('keydown', (e) => {
+      if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      el.click();
+    }, { signal });
+  }
+
   /**
    * The double-click strength of {@link revealField}: a DOUBLE click in the
    * preview commits to the edit, so open the chip's editor exactly as clicking the chip
@@ -753,16 +657,25 @@ export class ChipBar {
     return this.activeOverlay?.kind === 'edit';
   }
 
-  /** Close an open edit popover, flushing its history entry. */
-  closeEditOverlay(): void {
-    if (this.activeOverlay?.kind === 'edit') this.closePop();
+  /**
+   * Close an open edit popover, flushing its history entry. False when what was typed in it could not be saved.
+   * `keepRefused` leaves such a popover open, for a window going out of sight: a close that follows still finds the text.
+   */
+  closeEditOverlay({ keepRefused = false } = {}): boolean {
+    if (this.activeOverlay?.kind !== 'edit') return true;
+    if (keepRefused && this.holdsRefused()) return false;
+    const kept = this.finishEdit();
+    this.closeAnyOverlay();
+    return kept;
   }
 
-  /** Close whatever overlay is open, any kind. The chip bar scrolls with the
-   *  document (Amendment III), and a body-portaled popover would float away
-   *  from its anchor — the scroller's scroll closes it instead. */
+  /**
+   * Close whatever overlay is open, any kind; safe when none is. The chip bar
+   * scrolls with the document, and a body-portaled popover would float away
+   * from its anchor, so the scroller's scroll closes it too.
+   */
   closeAnyOverlay(): void {
-    this.closePop();
+    this.activeOverlay?.handle.close();
   }
 
   flashChip(key: string): void {
@@ -871,7 +784,7 @@ export class ChipBar {
   }
 
   private renderChips(): void {
-    this.closePop();
+    this.closeAnyOverlay();
     this.disarmProvisionalDismiss();
     const bar = this.container;
     if (!bar) return;
@@ -978,21 +891,15 @@ export class ChipBar {
     // A real tab stop, not just a click target: the menu it opens hands focus
     // BACK here on Escape, and a control that cannot hold focus makes that
     // restoration a no-op that drops the user at <body>.
-    btn.setAttribute('role', 'button');
+    this.actAsButton(btn, signal);
     btn.setAttribute('aria-label', t('chip.add_property'));
     btn.setAttribute('aria-haspopup', 'listbox');
-    btn.tabIndex = 0;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (this.activeOverlay?.kind === 'unified') { this.closePop(); return; }
-      this.closePop();
+      if (this.activeOverlay?.kind === 'unified') { this.closeAnyOverlay(); return; }
+      this.closeAnyOverlay();
       btn.classList.add('on');
       this.showUnifiedDropdown(btn);
-    }, { signal });
-    btn.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      btn.click();
     }, { signal });
     bar.appendChild(btn);
     this.unifiedBtn = btn;
@@ -1130,6 +1037,7 @@ export class ChipBar {
     const c = document.createElement('span');
     c.className = 'chip';
     c.dataset.key = key;
+    this.actAsButton(c, signal);
     if (provisional) c.classList.add('chip--provisional');
     else if (this.pageFacts.unread.includes(key)) c.classList.add('chip--unread');
     const widget = provisional
@@ -1202,10 +1110,10 @@ export class ChipBar {
       if (this.followTermChip(e, key)) return;
       e.stopPropagation();
       if (this.activeOverlay?.kind === 'edit' && this.activeOverlay.key === key) {
-        this.closePop();
+        this.closeAnyOverlay();
         return;
       }
-      this.closePop();
+      this.closeAnyOverlay();
       c.classList.add('on');
       this.showEdit(c, key, def, widget);
     }, { signal });
@@ -1339,12 +1247,19 @@ export class ChipBar {
    * through `store.setField` directly.
    */
   private commitField(key: string, value: unknown, opts: { immediate?: boolean } = {}): void {
+    if (key === 'access') {
+      // The build refuses a page whose `members:` and `access:` disagree, so
+      // the old key goes. Everyone stays written: an absent key inherits a
+      // folder's rule.
+      this.store.removeField('members');
+    }
     if (value === null) {
       // A provisional chip cleared to empty has nothing to remove — the key
       // was never written. It stays provisional; dismissal drops the ghost.
       if (this.provisional?.key === key) return;
       const beforeRemove = this.store.getValues()[key];
       this.store.removeField(key);
+      this.repaintChipValue(key);
       this.emitOutsideOverlay(key, beforeRemove);
       return;
     }
@@ -1361,6 +1276,7 @@ export class ChipBar {
     // that popover's span — the boundary owns it. Emitting here as well would
     // double count: adding tags `a` then `b` and closing would log {[],[a]},
     // {[a],[a,b]} AND {[],[a,b]}, so the second undo walks the value forward.
+    this.repaintChipValue(key);
     this.emitOutsideOverlay(key, before);
   }
 
@@ -1450,21 +1366,20 @@ export class ChipBar {
 
   // ── Popovers ────────────────────────────────────────────────────────
 
-  /**
-   * Close the currently-open overlay (if any). Triggers the overlay's
-   * onClose, which clears `activeOverlay`, removes `.on` styling, and
-   * fires a deferred re-render if `pendingRefresh` was set while the
-   * overlay was open.
-   *
-   * Idempotent — safe to call when nothing is open. Named `closePop`
-   * for historical continuity; covers all three overlay kinds.
-   */
-  private closePop(): void {
-    this.activeOverlay?.handle.close();
+  /** Save what the open popover holds back until its edit ends. False when it could not be saved. */
+  private finishEdit(): boolean {
+    const save = this.saveOnClose;
+    this.saveOnClose = null;
+    this.holdsRefused = () => false;
+    return save?.() ?? true;
   }
 
   /** Shared post-close cleanup wired into every openOverlay({ onClose }). */
   private onOverlayClosed(): void {
+    // While `activeOverlay` still names the field, so the visit stays one history
+    // entry. A teardown's store is already gone, and its leaver closed this first.
+    if (this.tearingDown) this.saveOnClose = null;
+    else this.finishEdit();
     const closed = this.activeOverlay;
     this.activeOverlay = null;
     // Close the history boundary before anything below can write to the store.
@@ -1511,15 +1426,23 @@ export class ChipBar {
     // which is what makes undoing the first commit a REMOVE rather than a write
     // back to a value that never existed.
     this.editSnapshot = { key, before: this.store.getValues()[key] };
+    // Only a close by key returns to the chip: a click or a scroll has already taken the user elsewhere.
+    let closingKey = false;
     const handle = openOverlay({
       className: 'pop',
       position: { kind: 'below', anchor },
-      onClose: () => this.onOverlayClosed(),
+      onClose: () => {
+        this.onOverlayClosed();
+        if (closingKey && !this.tearingDown) this.focusField(key);
+      },
       // The system file dialog blurs this webview by existing; that blur is
       // the Browse button working, not the user leaving. Outside clicks still
       // dismiss throughout (shared/ui/dismiss-outside.ts, `suppressBlur`).
-      suppressBlur: () => this.assetDialogOpen,
+      // A refused link stays too: closing the window blurs it first.
+      suppressBlur: () => this.assetDialogOpen || this.holdsRefused(),
       build: (root) => {
+        root.addEventListener('keydown', (e) => { closingKey = e.key === 'Escape' || e.key === 'Enter'; }, true);
+        root.addEventListener('keyup', () => { closingKey = false; }, true);
         // Header
         const hdr = document.createElement('div');
         hdr.className = 'pop-hdr';
@@ -1530,7 +1453,7 @@ export class ChipBar {
         const x = document.createElement('span');
         x.className = 'pop-x';
         x.textContent = '\u00d7';
-        x.addEventListener('click', () => this.closePop());
+        x.addEventListener('click', () => this.closeAnyOverlay());
         hdr.appendChild(x);
         root.appendChild(hdr);
 
@@ -1543,6 +1466,12 @@ export class ChipBar {
           : undefined;
         if (widget === 'date-picker') value ??= suggestion;
 
+        const field = {
+          stored: value,
+          label: fieldLabel(def, key),
+          commit: (v: string | null) => this.commitField(key, v, { immediate: true }),
+          close: () => this.closeAnyOverlay(),
+        };
         if (widget === 'union') {
           this.buildUnionEditor(root, key, def, value);
         } else if (widget === 'tag-input') {
@@ -1550,16 +1479,9 @@ export class ChipBar {
         } else if (widget === 'file-picker') {
           this.buildFilePickerEditor(root, key, value, def);
         } else if (widget === 'event-time') {
-          root.appendChild(buildEventTimeEditor({
-            stored: value,
-            suggestion,
-            label: fieldLabel(def, key),
-            commit: (v) => {
-              this.commitField(key, v, { immediate: true });
-              this.repaintChipValue(key);
-            },
-            close: () => this.closePop(),
-          }));
+          root.appendChild(buildEventTimeEditor({ ...field, suggestion }));
+        } else if (key === 'access' && this.lists) {
+          root.appendChild(buildAccessEditor({ ...field, def, lists: this.lists }));
         } else {
           this.buildSimpleEditor(root, key, widget, def, value);
         }
@@ -1581,8 +1503,8 @@ export class ChipBar {
       // input only appears after "Folder…". Focusing that input at open would
       // pop the folder datalist over the choice — which is why the Child Pages
       // chip read as folder-search-only. Focus the selected segment instead.
-      const inp = handle.el.querySelector(widget === 'union' ? '.pop-union-seg[tabindex="0"]' : 'input, textarea, select') as HTMLElement;
-      inp?.focus();
+      const inp = handle.el.querySelector('.pop-who input:checked') ?? handle.el.querySelector(widget === 'union' ? '.pop-union-seg[tabindex="0"]' : 'input, textarea, select');
+      (inp as HTMLElement | null)?.focus();
     });
   }
 
@@ -1599,8 +1521,53 @@ export class ChipBar {
     const spec = WIDGET_EDITORS[widget] ?? WIDGET_EDITORS['text-input'];
     const el = spec.build(def, value);
     el.className = 'pop-input';
-    el.addEventListener(spec.event, () => {
-      const parsed = spec.parse((el as HTMLInputElement).value);
+    const message = document.createElement('div');
+    message.id = 'pop-problem';
+    message.setAttribute('role', 'alert');
+    const show = (problem: string | null) => {
+      message.textContent = problem ?? '';
+      if (problem === null) el.removeAttribute('aria-invalid');
+      else el.setAttribute('aria-invalid', 'true');
+    };
+    el.setAttribute('aria-describedby', message.id);
+    const check = () => show(isTypingUrlStart(el, def) ? null : valueProblem(el, def));
+    if (el.type !== 'date') el.addEventListener('input', check);
+    else {
+      // Half a date is bad input too, and an empty field sends only key events
+      // until its date is valid, so a bad date waits for the typing to pause.
+      let pause: ReturnType<typeof setTimeout>;
+      for (const typed of ['input', 'keyup']) {
+        el.addEventListener(typed, () => {
+          clearTimeout(pause);
+          pause = setTimeout(check, DATE_PAUSE_MS);
+        });
+      }
+    }
+    const isLink = def?.format === 'url';
+    const read = () => spec.parse(isLink ? el.value.trim() : el.value);
+    if (isLink) {
+      // Any start of an address can be a valid address, so a link saved while it
+      // is typed puts a wrong one in the file.
+      const opened = el.value;
+      this.holdsRefused = () => el.value !== opened && valueProblem(el, def) !== null;
+      this.saveOnClose = () => {
+        if (el.value === opened) return true;
+        const problem = valueProblem(el, def);
+        if (problem !== null) {
+          // Stays until dismissed: a refused close brings the window back to it.
+          showToast(
+            { what: t('chip.ui.link_not_saved', { problem, text: el.value.trim() }), severity: 'NeedsAction' },
+            { id: LINK_NOT_SAVED, persistent: true },
+          );
+          return false;
+        }
+        removeToastById(LINK_NOT_SAVED);
+        this.commitField(key, read(), { immediate: true });
+        return true;
+      };
+    } else el.addEventListener(spec.event, () => {
+      if (valueProblem(el, def) !== null) return;
+      const parsed = read();
       // select and date-picker fire 'change' (discrete gesture) → immediate write.
       // text-input and text-area fire 'input' (per-character) → debounced write.
       // number-input fires 'input' → debounced (same as text).
@@ -1609,12 +1576,13 @@ export class ChipBar {
       // select/date/number) removes the key; the first non-null commit
       // materializes a provisional chip.
       this.commitField(key, parsed, { immediate });
-      this.repaintChipValue(key);
     });
     (el as HTMLElement).addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { this.closePop(); return; }
+      if (e.key === 'Escape') { this.closeAnyOverlay(); return; }
       if (e.key !== 'Enter') return;
-      if (spec.closeOnEnter) { this.closePop(); return; }
+      const problem = valueProblem(el, def);
+      if (problem !== null) { show(problem); return; }
+      if (spec.closeOnEnter) { this.closeAnyOverlay(); return; }
       // Enter in a textarea types a newline — never a commit gesture.
       if (el instanceof HTMLTextAreaElement) return;
       // Enter accepts what the widget currently shows. For a provisional
@@ -1622,11 +1590,12 @@ export class ChipBar {
       // picker's prefilled "today" suggestion, which 'change' alone would
       // never fire for. (A no-op re-commit on an existing chip is absorbed
       // by the store's equality short-circuit.)
-      const parsed = spec.parse((el as HTMLInputElement).value);
+      const parsed = read();
       if (parsed !== null) this.commitField(key, parsed, { immediate: true });
-      this.closePop();
+      this.closeAnyOverlay();
     });
-    p.appendChild(el);
+    show(valueProblem(el, def));
+    p.append(el, message);
   }
 
   // Union editor: a three-way segmented choice [On] [Off] [Folder…]. The
@@ -1719,7 +1688,7 @@ export class ChipBar {
         this.repaintChipValue(key);
       });
       inp.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') this.closePop();
+        if (e.key === 'Escape') this.closeAnyOverlay();
       });
     }
 
@@ -1745,7 +1714,6 @@ export class ChipBar {
           rx.addEventListener('click', () => {
             arr.splice(i, 1);
             this.commitField(key, arr.length ? [...arr] : true, { immediate: true });
-            this.repaintChipValue(key);
             // An empty list is `true`, so the segment must follow the pill.
             if (!arr.length) { mode = 'on'; paint(); }
             renderList(true);
@@ -1766,7 +1734,6 @@ export class ChipBar {
             if (v2) {
               arr.push(wrapWikilink(v2));
               this.commitField(key, [...arr]);
-              this.repaintChipValue(key);
               renderList(true);
             }
           }
@@ -1807,7 +1774,7 @@ export class ChipBar {
     for (const [m, b] of segs) {
       b.addEventListener('click', () => choose(m, false));
       b.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.closePop(); return; }
+        if (e.key === 'Escape') { this.closeAnyOverlay(); return; }
         const i = order.indexOf(m);
         const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1
           : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
@@ -1840,15 +1807,23 @@ export class ChipBar {
     // Every edit here is a discrete gesture → immediate write.
     const writeNames = () => {
       this.commitField(key, isOneOf ? fromNameList(tagArr) : [...tagArr], { immediate: true });
-      this.repaintChipValue(key);
+    };
+
+    // A name list that publishes its values with `of` is picked from a menu of
+    // the values not yet given, each by its label, as a choice is.
+    const published = def?.enum_values?.length ? def.enum_values : null;
+    const menu = published ? document.createElement('select') : null;
+    const renderMenu = () => {
+      if (menu && published) menu.replaceChildren(...choiceMenu(def, published.filter((v) => !tagArr.includes(v))).options);
     };
 
     const renderTags = () => {
       td.innerHTML = '';
+      renderMenu();
       tagArr.forEach((t, i) => {
         const tag = document.createElement('span');
         tag.className = 'pop-tag';
-        tag.textContent = t;
+        tag.textContent = choiceText(def, t);
         tag.addEventListener('click', (e) => {
           this.followTermChip(e, key, t);
         });
@@ -1868,6 +1843,17 @@ export class ChipBar {
     renderTags();
     p.appendChild(td);
 
+    if (menu) {
+      menu.addEventListener('change', () => {
+        if (!menu.value) return;
+        tagArr.push(menu.value);
+        writeNames();
+        renderTags();
+      });
+      p.appendChild(menu);
+      return;
+    }
+
     const inp = document.createElement('input');
     inp.className = 'pop-input';
     inp.placeholder = t('chip.ui.tag_input_hint');
@@ -1886,7 +1872,7 @@ export class ChipBar {
         writeNames();
         renderTags();
       }
-      if (e.key === 'Escape') this.closePop();
+      if (e.key === 'Escape') this.closeAnyOverlay();
     });
     attachTermSuggestions(inp, key, p);
     p.appendChild(inp);
@@ -1968,17 +1954,16 @@ export class ChipBar {
     const commitRaw = (immediate: boolean): void => {
       const raw = inp.value.trim();
       this.commitField(key, raw ? wrapWikilink(raw) : null, { immediate });
-      this.repaintChipValue(key);
     };
 
     // Commit a chosen dropdown item — a discrete gesture (mouse click or
     // Enter-on-highlighted), so it writes immediately and closes the popover.
-    // No interim repaintChipValue call here: closePop() synchronously
+    // No interim repaintChipValue call here: closeAnyOverlay() synchronously
     // triggers onOverlayClosed's full renderChips() (the store's subscriber
     // already flagged pendingRefresh from setField, above), so a targeted
     // repaint here would just be overwritten before the next paint — same
     // reasoning as the add-property dropdown's row-click (chip-bar.ts, "Store
-    // subscriber fires renderChips() after closePop clears activeOverlay").
+    // subscriber fires renderChips() after closeAnyOverlay clears activeOverlay").
     const selectItem = (item: WikilinkCompletion): void => {
       clearSearchTimer();
       // `insert` is the reference form the backend chose for THIS file — path-
@@ -1992,7 +1977,7 @@ export class ChipBar {
       const ref = item.insert;
       inp.value = ref;
       this.commitField(key, wrapWikilink(ref), { immediate: true });
-      this.closePop();
+      this.closeAnyOverlay();
     };
 
     // Move the highlight to `index` IN PLACE — toggle the .is-highlighted
@@ -2101,16 +2086,16 @@ export class ChipBar {
         } else {
           // No dropdown match: commit the raw typed text and close — same
           // outcome as commitRaw(true), but skips its interim repaint since
-          // closePop()'s full renderChips() supersedes it immediately (see
+          // closeAnyOverlay()'s full renderChips() supersedes it immediately (see
           // selectItem's comment above).
           clearSearchTimer();
           const raw = inp.value.trim();
           this.commitField(key, raw ? wrapWikilink(raw) : null, { immediate: true });
-          this.closePop();
+          this.closeAnyOverlay();
         }
       } else if (e.key === 'Escape') {
         clearSearchTimer();
-        this.closePop();
+        this.closeAnyOverlay();
       }
     });
 
@@ -2154,7 +2139,7 @@ export class ChipBar {
     // not count as the user dismissing it (retainProvisionalOnClose).
     const isGhost = this.provisional?.key === key;
     if (isGhost) this.retainProvisionalOnClose = true;
-    this.closePop();
+    this.closeAnyOverlay();
 
     const def = this.schema.frontmatter.fields[key] ?? null;
 
@@ -2587,7 +2572,7 @@ export class ChipBar {
       }
     }
     this.promotedKeys = [key, ...this.promotedKeys.filter(k => k !== key)];
-    // renderChips() calls closePop() — so the unified menu closes too.
+    // renderChips() calls closeAnyOverlay() — so the unified menu closes too.
     this.renderChips();
     this.flipFromPositions(oldPositions);
   }

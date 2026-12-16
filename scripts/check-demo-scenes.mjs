@@ -250,6 +250,12 @@ async function main() {
     if (surfacesOnPage.size > 1) {
       errors.push(`${page} mixes demo surfaces (${[...surfacesOnPage].join(', ')}) — one surface per page today (docs/reference/docs-demo.md, "Surfaces")`);
     }
+    // Rule 7: one ▶ per scene on a page.
+    const seen = new Set();
+    for (const { name } of pageLinks) {
+      if (seen.has(name)) errors.push(`${page} links scene "${name}" more than once — one ▶ per scene`);
+      seen.add(name);
+    }
   }
 
   if (errors.length > 0) {

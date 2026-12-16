@@ -42,7 +42,7 @@ fn commerce_of(subscribe_page: &str, email_channel: &str, plugin: Option<&str>) 
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: moss_build::cli::host::cli_host_ports(root.to_str().unwrap()),
+        host: moss_build::cli::host::cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(root.to_str().unwrap()))),
         trigger: BuildTrigger::Full,
         reason: None,
         exits_after_build: true,

@@ -52,11 +52,14 @@ pub(crate) struct Seta {
     pub accepts_gzip: bool,
     /// How many sends an open answer invites at once.
     pub concurrency: u32,
+    /// Entries the server stores already, as from a generation it served: an
+    /// open never asks for them.
+    pub holds: Vec<String>,
 }
 
 impl Default for Seta {
     fn default() -> Self {
-        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None, url: None, accepts_gzip: true, concurrency: 6 }
+        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None, url: None, accepts_gzip: true, concurrency: 6, holds: Vec::new() }
     }
 }
 
@@ -177,7 +180,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
             if deploy != state.deploy {
                 state.deploy = deploy;
                 state.files = files.len();
-                state.needed = files.iter().map(|(p, e)| (p.clone(), (e.clone(), manifest["sizes"][e].as_u64().unwrap()))).collect();
+                state.needed = files.iter().filter(|(_, e)| !seta.holds.contains(e)).map(|(p, e)| (p.clone(), (e.clone(), manifest["sizes"][e].as_u64().unwrap()))).collect();
             }
             take_parts(req, &mut state.needed);
             Reply::Json(200, answer_for(state))
@@ -752,9 +755,10 @@ async fn a_site_the_server_never_registered_is_registered_and_published() {
 }
 
 /// A folder whose last publish served each `(path, entry)` of `served` as
-/// rendition `k1`, and a build that encoded each again as other bytes; returns
-/// the entries the build made, in order.
-fn re_encoded(dir: &std::path::Path, served: &[(&str, &str)]) -> (SealedManifest, Vec<String>) {
+/// rendition `k1`, and a build that encoded each again as other bytes and made
+/// the image variants `images`; returns the entries the build made for
+/// `served`, in order.
+fn re_encoded(dir: &std::path::Path, served: &[(&str, &str)], images: &[(&str, &[u8])]) -> (SealedManifest, Vec<String>) {
     use crate::build::coordinator::{apply, EmitMessage};
     let mut pending = PendingManifest::for_build(SiteHashes::default(), crate::build::cloud_ledger::InputEvidence::new(dir));
     pending.register(&ServedPath::from_source("index.html").unwrap(), b"<h1>home</h1>", HashBucket::Files);
@@ -763,11 +767,14 @@ fn re_encoded(dir: &std::path::Path, served: &[(&str, &str)]) -> (SealedManifest
         pending.register(&ServedPath::from_source(path).unwrap(), bytes, HashBucket::VideoOutputs);
         apply(&mut pending, EmitMessage::Derived { rel_path: (*path).into(), key: "k1".into() });
     }
+    for (path, bytes) in images {
+        pending.register(&ServedPath::from_source(path).unwrap(), bytes, HashBucket::ImageVariants);
+    }
     let sealed = pending.seal();
     let gen_dir = MossPaths::new(dir).generation_dir(sealed.generation_id());
     std::fs::create_dir_all(&gen_dir).unwrap();
     std::fs::write(gen_dir.join("index.html"), b"<h1>home</h1>").unwrap();
-    for (path, bytes) in &encodes {
+    for (path, bytes) in encodes.iter().map(|(p, b)| (*p, b.as_slice())).chain(images.iter().copied()) {
         std::fs::write(gen_dir.join(path), bytes).unwrap();
     }
     let mut record = crate::build::manifest::change_set::PublishedSnapshot::from_sealed(&sealed, &crate::config::deployment::slot_for("moss", Some(SITE)).unwrap(), "2026-01-01T00:00:00Z".into());
@@ -799,7 +806,7 @@ async fn a_rendition_encoded_again_under_its_published_key_is_not_sent() {
         })
     })).await;
     let dir = tempfile::tempdir().unwrap();
-    let (sealed, encoded) = re_encoded(dir.path(), &[("clip.mp4", &served)]);
+    let (sealed, encoded) = re_encoded(dir.path(), &[("clip.mp4", &served)], &[]);
 
     let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
 
@@ -811,19 +818,24 @@ async fn a_rendition_encoded_again_under_its_published_key_is_not_sent() {
     assert_eq!(crate::deploy::publish_record_for(dir.path(), SITE).unwrap().live_generation_id(), "kept");
 }
 
-/// The host lost the renditions the record names: each goes with its own
-/// bytes, and the record names those. Four of them, since the transfer's
-/// drift self-heal would quietly correct up to three entries and then refuse
-/// the rest as a systemic mismatch.
+/// The server's only generation is an older build, and the folder's record
+/// names a newer one that never landed there: each kept rendition goes with
+/// its own bytes and the record names those, the image variant the server
+/// lacks goes too, nothing it holds is sent, and the new build goes live. Four
+/// renditions, since the transfer's drift self-heal would quietly correct up
+/// to three entries and then refuse the rest as a systemic mismatch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn kept_renditions_the_host_no_longer_holds_are_sent_with_their_own_bytes() {
+async fn a_server_that_lost_the_newest_build_gets_every_rendition_it_lacks() {
     let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-    let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+    let entry = |bytes: &[u8]| crate::types::content::file_entry(&crate::build::assets::paths::compute_binary_hash(bytes));
+    let (kept_image, new_image): (&[u8], &[u8]) = (b"an image variant the older build served", b"an image variant only the newer builds made");
+    let older = Seta { holds: vec![entry(b"<h1>home</h1>"), entry(kept_image)], ..Seta::default() };
+    let seta = DeployStandIn::serve(older, Box::new(|_, _| None)).await;
     let dir = tempfile::tempdir().unwrap();
     let paths = ["a.mp4", "b.mp4", "c.mp4", "d.mp4"];
     let served: Vec<String> = (0..paths.len()).map(|i| crate::types::content::file_entry(&format!("{:016x}", 0xaa + i))).collect();
     let pairs: Vec<(&str, &str)> = paths.iter().zip(&served).map(|(p, e)| (*p, e.as_str())).collect();
-    let (sealed, encoded) = re_encoded(dir.path(), &pairs);
+    let (sealed, encoded) = re_encoded(dir.path(), &pairs, &[("kept.800.webp", kept_image), ("new.800.webp", new_image)]);
 
     let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
 
@@ -835,6 +847,11 @@ async fn kept_renditions_the_host_no_longer_holds_are_sent_with_their_own_bytes(
         assert!(sent.contains(entry), "{path}'s encode was never sent");
         assert_eq!(recorded_rendition(dir.path(), path), (entry.clone(), "k1".to_string()));
     }
+    assert!(sent.contains(&entry(new_image)), "the image variant the server lacks was never sent");
+    assert!(!sent.contains(&entry(kept_image)) && !sent.contains(&entry(b"<h1>home</h1>")), "sent what the server holds: {sent:?}");
+    let files: std::collections::HashMap<String, String> = serde_json::from_value(last_opened(&seen)).unwrap();
+    let live = crate::deploy::publish_record_for(dir.path(), SITE).unwrap().live_generation_id();
+    assert_eq!(live, crate::build::assets::paths::compute_manifest_generation_id(&files), "the new build is not what went live");
 }
 
 /// The bytes the sends of `seen` put on the wire: what `sent_kb` counts.

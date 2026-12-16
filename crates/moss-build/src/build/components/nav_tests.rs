@@ -2741,6 +2741,34 @@ fn nav_mode_home_link_has_no_aria_current_off_home() {
 }
 
 #[test]
+fn nav_mode_root_index_nav_label_names_home_and_is_not_listed_twice() {
+    let mut index = make_doc("index.html", "Startseite", None, Some(true));
+    index.nav_label = Some("Spendenliste".to_string());
+    let mut documents = nav_mode_documents();
+    documents[0] = index;
+    let html = NavigationBuilder::new(&documents, "My Site", None, crate::i18n::Language::En, true)
+        .with_header_mode(HeaderMode::Nav)
+        .generate_navigation();
+    assert_eq!(html.matches(r#"href="/""#).count(), 1, "one link to the root: {html}");
+    assert!(html.contains(r#"<a href="/">Spendenliste</a>"#), "got: {html}");
+    assert!(!html.contains("Startseite"), "got: {html}");
+}
+
+#[test]
+fn nav_mode_root_index_without_nav_label_leaves_one_home_link() {
+    let mut index = make_doc("index.html", "Startseite", None, Some(true));
+    index.nav_label = None;
+    let mut documents = nav_mode_documents();
+    documents[0] = index;
+    let html = NavigationBuilder::new(&documents, "My Site", None, crate::i18n::Language::En, true)
+        .with_header_mode(HeaderMode::Nav)
+        .generate_navigation();
+    assert_eq!(html.matches(r#"href="/""#).count(), 1, "one link to the root: {html}");
+    assert!(html.contains(r#"<a href="/">Home</a>"#), "got: {html}");
+    assert!(!html.contains("Startseite"), "got: {html}");
+}
+
+#[test]
 fn nav_mode_items_follow_weight_order_after_home() {
     // Blog carries order 1, About order 2 — Home always leads regardless.
     let documents = nav_mode_documents();

@@ -222,3 +222,49 @@ async fn a_run_with_no_app_leaves_the_sign_in_record_alone() {
     assert_eq!(records.get(UID, "acct").unwrap().state, State::Due);
     assert_eq!(sign_ins.get("acct").unwrap(), before);
 }
+
+/// The channel loads its queue before reporting the missing page. Block the
+/// second record's save then, without permissions, clocks or a racing task.
+async fn expect_failed_save(root: &Path, records: &Records, articles: &ArticleMap) {
+    records.save(&CopyRecord::due("first", "acct", "missing.md", "0/")).unwrap();
+    let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
+    let emit = |s: &Sent| {
+        assert_ne!(s.outcome, Outcome::Sending, "no publication may start");
+        if s.source_path == "missing.md" {
+            assert!(matches!(s.outcome, Outcome::Held { why: HeldWhy::NotPublished, .. }));
+            let copies = crate::moss_paths::MossPaths::new(root).deploy_dir().join("copies");
+            std::fs::rename(&copies, root.join("saved")).unwrap();
+            std::fs::write(copies, "").unwrap();
+        }
+    };
+    let sent = send_due(root, &manager, articles, &SendOptions::test("https://example.org", &emit)).await;
+    assert!(matches!(&sent[..], [_, Sent { source_path, outcome: Outcome::Held { why: HeldWhy::NotRecorded, .. }, .. }] if source_path == SOURCE), "{sent:?}");
+}
+
+#[tokio::test]
+async fn save_failure_running_an_account_switch_holds_the_update() {
+    for (account, was_held) in [("did:b", false), ("did:a", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (records, articles) = site(root, State::Posted, Some("did:a"));
+        let mut record = records.get(UID, "acct").unwrap();
+        record.held_for_account = was_held;
+        records.save(&record).unwrap();
+        channel(root, Some(account), REFUSE_ALL);
+        expect_failed_save(root, &records, &articles).await;
+    }
+}
+
+#[tokio::test]
+async fn save_failure_running_an_unchanged_update_holds_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::Due, None);
+    channel(root, Some("did:a"), &super::retry_tests::publishes("1"));
+    assert!(matches!(&run(root, &articles).await[..], [Outcome::Posted { .. }]));
+    let mut record = records.get(UID, "acct").unwrap();
+    record.update_due = true;
+    records.save(&record).unwrap();
+    channel(root, Some("did:a"), REFUSE_ALL);
+    expect_failed_save(root, &records, &articles).await;
+}

@@ -9,7 +9,7 @@ import { ViewPlugin, type EditorView } from '@codemirror/view';
 import { extractImageTargets, type ImageTarget } from '@symbiosis-lab/moss-syntax/cm6';
 import type { Bus } from '../../host';
 import { EDITOR_PICTURE_ACT, type PictureAct, type PictureActRequest } from '../session/editor-position';
-import { focusDotEffect } from './focus-point';
+import { openEmbedPopover } from './embed/popover/embed-popover';
 import { isCaptionSegment } from './image-position';
 
 export interface PictureActOptions {
@@ -63,8 +63,7 @@ export function pictureActExtension(opts: PictureActOptions): Extension {
         void opts.replace(view, picture);
         return;
       case 'focus':
-        // The focus instrument works on a line's first picture (a hero's, on its fence).
-        if (index === 0) view.dispatch({ effects: focusDotEffect.of(line) });
+        openEmbedPopover(view, picture.nodeFrom, 'pinned');
         return;
       case 'description': {
         if (picture.attr) return;
@@ -84,6 +83,8 @@ export function pictureActExtension(opts: PictureActOptions): Extension {
   };
   return ViewPlugin.define((view) => {
     const off = opts.host.on<{ line: number } & PictureActRequest>(EDITOR_PICTURE_ACT, (p) => run(view, p.line, p.act, p.picture));
-    return { destroy: off };
+    return {
+      destroy: off,
+    };
   });
 }

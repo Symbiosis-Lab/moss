@@ -1,7 +1,7 @@
 /**
  * Block-decoration StateField for shortcode blocks: pairs Open↔Close fence
  * markers from the synchronous Lezer tree and decorates them. The document alone
- * decides how a block renders, never the caret. The colons of a paired opening
+ * decides how a block's layout and text render; the caret only colours one rail (`cm-shortcode-caret-rail.ts`). The colons of a paired opening
  * fence and the whole closing fence hang into the margin (see `shortcodeFences`).
  *
  * On a long document the tree can stop short of the end; the field rebuilds when
@@ -43,6 +43,12 @@ export interface ShortcodeBlockInfo {
   attrs: string;
   closeFrom: number;  // start of the close-fence line
   arity: number;      // colon count of the fence (3 for `:::`, 4 for `::::`, …)
+  /** How many blocks enclose it, itself included: the outermost is 1. Its rail place; the stylesheet caps how many rails draw. */
+  depth: number;
+  /** How many named blocks enclose it, itself included. A nameless block (`::: {.row}`) has a rail and no shading of its own. */
+  shade: number;
+  /** The depth of the innermost named block around it, itself included, or 0: the rail its shading starts at. */
+  shadeFrom: number;
   children: ShortcodeBlockInfo[]; // nested blocks (e.g. `::::buttons` in `:::grid`)
 }
 
@@ -79,7 +85,7 @@ interface ShortcodePairs {
  * keeps its margin run, so it does not flicker unhung when the parse reaches the close.
  */
 function pairShortcodes(state: EditorState, tree: Tree): ShortcodePairs {
-  interface OpenMarker { from: number; arity: number; name: string; attrs: string; children: ShortcodeBlockInfo[]; fence: ShortcodeFence; }
+  interface OpenMarker { from: number; arity: number; name: string; attrs: string; children: ShortcodeBlockInfo[]; fence: ShortcodeFence; depth: number; shade: number; shadeFrom: number; }
   const stack: OpenMarker[] = [];
   const blocks: ShortcodeBlockInfo[] = [];
   const fences: ShortcodeFence[] = [];
@@ -97,8 +103,10 @@ function pairShortcodes(state: EditorState, tree: Tree): ShortcodePairs {
             else if (c.name === 'ShortcodeAttrs') attrs = state.doc.sliceString(c.from, c.to).trim();
           } while (c.nextSibling());
         }
-        const fence: ShortcodeFence = { from: node.from, to: node.from + arity, role: 'open', depth: stack.length + 1 };
-        stack.push({ from: lineFrom, arity, name, attrs, children: [], fence });
+        const outer = stack[stack.length - 1];
+        const depth = stack.length + 1;
+        const fence: ShortcodeFence = { from: node.from, to: node.from + arity, role: 'open', depth };
+        stack.push({ from: lineFrom, arity, name, attrs, children: [], fence, depth, shade: (outer?.shade ?? 0) + (name ? 1 : 0), shadeFrom: name ? depth : outer?.shadeFrom ?? 0 });
       } else if (node.name === 'ShortcodeCloseLine') {
         // A bare colon line closes the innermost open block, whatever its
         // colon count; with nothing open it is ordinary text.
@@ -106,7 +114,7 @@ function pairShortcodes(state: EditorState, tree: Tree): ShortcodePairs {
         if (open) {
           const block: ShortcodeBlockInfo = {
             from: open.from, to: node.to, name: open.name, attrs: open.attrs,
-            closeFrom: node.from, arity: open.arity, children: open.children,
+            closeFrom: node.from, arity: open.arity, children: open.children, depth: open.depth, shade: open.shade, shadeFrom: open.shadeFrom,
           };
           if (stack.length > 0) stack[stack.length - 1].children.push(block);
           else blocks.push(block);
@@ -178,6 +186,13 @@ export const shortcodeFences = (state: EditorState): readonly ShortcodeFence[] =
 
 /** The `+++` cell dividers inside paired blocks, in document order (needs `shortcodeBlockField` installed). */
 export const shortcodeDividers = (state: EditorState): readonly ShortcodeDivider[] => pairsOf(state).dividers;
+
+/** The start of every line of `block`, its fences included. */
+export function blockLineStarts(state: EditorState, block: ShortcodeBlockInfo): number[] {
+  const out: number[] = [];
+  for (let n = state.doc.lineAt(block.from).number; n <= state.doc.lineAt(block.to).number; n++) out.push(state.doc.line(n).from);
+  return out;
+}
 
 /** Flatten a block tree to a document-ordered list (parent before children). */
 export function flattenBlocks(blocks: ShortcodeBlockInfo[]): ShortcodeBlockInfo[] {
@@ -360,6 +375,7 @@ const MARK_SC_ATTR_KEY = Decoration.mark({ class: 'cm-sc-attr-key' });
 function addOpenFenceTokenMarks(
   builder: RangeSetBuilder<Decoration>,
   ln: { from: number; text: string },
+  nameless: boolean,
 ): void {
   const m = SHORTCODE_OPEN_RE.exec(ln.text);
   if (!isOpenMatch(m)) return;
@@ -371,6 +387,8 @@ function addOpenFenceTokenMarks(
 
   const brace = ln.text.indexOf('{', m![1].length + m![2].length + nameLen);
   if (brace === -1) return;
+  // A nameless block is only its attributes, which are machinery like the colons.
+  if (nameless) { builder.add(ln.from + brace, ln.from + ln.text.trimEnd().length, MARK_SC_DELIM); return; }
   builder.add(ln.from + brace, ln.from + brace + 1, MARK_SC_DELIM); // {
   const kvs = parseAttrKvSpans(ln.text.slice(brace));
   if (kvs === null) return; // malformed attrs → the build reads no attrs; stay quiet
@@ -400,11 +418,10 @@ function buildBlockDecorations(
 ): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const dividerAt = new Map(dividers.map((d) => [state.doc.lineAt(d.from).from, d]));
-  // `--sc-depth` is how many blocks enclose the line (a fence counts its own block); `--sc-ind`, how many lanes its text sits in: a fence or divider sits at its own block's outer edge, a body line inside it. The lane's width and the phone's cap are CSS (cm-markdown-style.css).
-  const marksOwnBlock = (kind: string) => kind === 'fence' || kind === 'divider';
-  const line = (kind: string, depth: number) => Decoration.line({
-    class: `cm-sc-line cm-sc-line-${kind} cm-sc-rail`,
-    attributes: { style: `--sc-depth:${depth};--sc-ind:${marksOwnBlock(kind) ? depth - 1 : depth}` },
+  // A line holds `--sc-depth`, how many rails it draws, and, when its block is shaded, `--sc-shade`, how many shades deep, and `--sc-from`, the rail the shading starts at; the stylesheet (cm-markdown-style.css) turns both into pixels and caps them.
+  const line = (kind: string, b: ShortcodeBlockInfo, extra: Record<string, string> = {}) => Decoration.line({
+    class: `cm-sc-line cm-sc-line-${kind} cm-sc-rail${b.shade ? ' cm-sc-shaded' : ''}`,
+    attributes: { style: `--sc-depth:${b.depth};--sc-shade:${b.shade};--sc-from:${b.shadeFrom}`, ...extra },
   });
   for (const top of blocks) {
     const subtree = flattenBlocks([top]);
@@ -412,30 +429,28 @@ function buildBlockDecorations(
     const closeByStart = new Map<number, ShortcodeBlockInfo>();
     for (const b of subtree) { openByStart.set(b.from, b); closeByStart.set(b.closeFrom, b); }
 
-    // Lines inside n nested blocks sit beside n stacked rails; a fence line counts its own block.
-    let depth = 0;
+    const around: ShortcodeBlockInfo[] = [];
     let pos = state.doc.lineAt(top.from).from;
     while (pos <= top.to) {
       const ln = state.doc.lineAt(pos);
-      if (openByStart.has(ln.from)) {
-        builder.add(ln.from, ln.from, line('fence', ++depth));
-        addOpenFenceTokenMarks(builder, ln);
+      const open = openByStart.get(ln.from);
+      if (open) {
+        around.push(open);
+        builder.add(ln.from, ln.from, line('fence', open));
+        addOpenFenceTokenMarks(builder, ln, !open.name);
       } else if (closeByStart.has(ln.from)) {
-        builder.add(ln.from, ln.from, line('fence', depth--));
+        builder.add(ln.from, ln.from, line('fence', around.pop()!));
         addFenceLineMark(builder, ln);
       } else if (isCellDividerLine(ln.text) && dividesCellsAt(ln.from, subtree)) {
         const d = dividerAt.get(ln.from);
-        builder.add(ln.from, ln.from, Decoration.line({
-          class: `cm-sc-line cm-sc-line-divider cm-sc-rail`,
-          attributes: { style: `--sc-depth:${depth};--sc-ind:${depth - 1}`, ...(d?.block === 'grid' && { 'data-label': strings.cellLabel(d.cell) }) },
-        }));
+        builder.add(ln.from, ln.from, line('divider', around[around.length - 1], d?.block === 'grid' ? { 'data-label': strings.cellLabel(d.cell) } : {}));
         addFenceLineMark(builder, ln);
       } else if (isLegacyDividerLine(ln.text) && legacyDividesCellsAt(ln.from, subtree)) {
-        builder.add(ln.from, ln.from, line('legacy-divider', depth));
+        builder.add(ln.from, ln.from, line('legacy-divider', around[around.length - 1]));
         builder.add(ln.to, ln.to,
           Decoration.widget({ widget: new LegacyDividerHintWidget(ln.from, strings), side: 1 }));
       } else {
-        builder.add(ln.from, ln.from, line('body', depth));
+        builder.add(ln.from, ln.from, line('body', around[around.length - 1]));
       }
       if (ln.to + 1 > top.to) break;
       pos = ln.to + 1;

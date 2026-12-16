@@ -212,11 +212,11 @@ fn parse_shortcode_by_name(
             (Some(Shortcode::Gallery(sc)), warns)
         }
         "hero" => {
-            // Body media lines are the CANONICAL multi-slide grammar (the
-            // only way to express a crossfading hero), not a deprecated
-            // fallback — the old Priority-3 deprecation warning retired
-            // with the multi-image hero.
-            let (sc, _used_p3, fragment_warnings) = super::extract_hero::parse_hero(args, body, config);
+            // Body media lines are the canonical way to write a hero's
+            // picture, and the only way to write several slides. `image=`
+            // and a path on the fence are read as well and build the same
+            // page, so none of the three forms warns.
+            let (sc, fragment_warnings) = super::extract_hero::parse_hero(args, body, config);
             let mut warns = fragment_warnings;
             if let Some(ref v) = sc.mobile {
                 if v != "overlay" {
@@ -1674,7 +1674,7 @@ fn extract_with_state(
             // 2. Typed-known name (subscribe / buttons / gallery / hero / grid)
             //    — extract into the typed AST and substitute a sentinel.
             //    Parse-time deprecation warnings (e.g. legacy `---` dividers
-            //    in grid, body-image fallback in hero) are threaded back via
+            //    in grid) are threaded back via
             //    the warnings vector.
             //
             // 3. Anything else — render as a `moss-unknown-shortcode` div

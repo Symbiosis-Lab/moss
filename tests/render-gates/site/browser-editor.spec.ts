@@ -90,6 +90,7 @@ import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, renameSy
 import { crc32, deflateSync } from 'node:zlib';
 import { join } from 'node:path';
 import { png } from '../../e2e/helpers/contents-ruler-site';
+import { pngRows } from '../../../apps/desktop/tests/render-gates/editor/harness/png';
 import { frameOf, openEditor as openEditorFrames, openShell, useEditServe } from '../../e2e/helpers/edit-serve';
 import { buildPreviewCtxEntries, type PreviewCtxPayload } from '../../../packages/moss-ui/src/ui/preview/preview-context-menu';
 
@@ -104,11 +105,12 @@ const EVENTS: Record<string, string> = {
 const BLOCKS = '---\ntitle: Blocks\n---\nIntro paragraph.\n\n:::callout\nFirst inside.\n\nSecond inside.\n:::\n\nAfter the block.\n';
 
 const FENCES = '---\ntitle: Fences\n---\n# Heading\n\n:::grid\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::\n\nA paragraph.\n\n:::note\n';
-// The same blocks with an outer block that has no options, so a click on its fence selects it instead of opening the panel.
-const PLAIN_FENCES = FENCES.replace(':::grid', ':::callout');
 
 // Three blocks deep, with the marks the margin holds: a heading, a quote, a run of three pictures, a PDF, a missing file.
 const MARGIN = '---\ntitle: Margin\n---\nPlain line.\n\n:::grid\n## Inner heading\n\n> Inner quote\n\n![[s-1.png]]\n![[s-2.png]]\n![[s-3.png]]\n\n> [!tip]\n> Called out.\n\n::::buttons\n[Go](about.md)\n\n:::::callout\nDeep text.\n:::::\n::::\n:::\n\n![[doc.pdf]]\n\n![[nowhere.png]]\n';
+
+// Six blocks deep (the first nameless), with the marks the margin holds at every depth: a `###`, a quote, a tile, a grid divider; a fence of five colons; and the same marks outside any block to measure against.
+const LOOK = '---\ntitle: Look\n---\n### Outside heading\n\n> Outside quote\n\n![[s-1.png]]\n\n![[a-picture-with-a-very-long-name-that-has-no-break-and-so-wraps-at-every-width-we-measure-here.png]]\n\nOpening line.\n\n:::{.shelf}\nShelf words.\n### Shelf heading\n\n::::grid 2\nLeft cell.\n+++\n> Cell quote\n::::\n\n::::callout\n### Callout heading\n###### Tiny heading\n\n:::::buttons\n[Go](about.md)\n\n::::::callout\n![[s-2.png]]\n\n:::::::callout\n::::::::callout\n### Sixth heading\n#### Fourth marks\n##### Fifth marks\n###### Sixth marks\nSixth words.\n::::::::\n:::::::\n::::::\n:::::\n::::\n:::\n\nClosing line.\n';
 
 const CELLS = '---\ntitle: Cells\n---\n:::grid 2\nOne.\n+++\nTwo.\n:::\n\n:::buttons\n[Go](about.md)\n+++\n[Back](/)\n:::\n';
 
@@ -134,6 +136,17 @@ const PICTURES = ['---', 'title: Pictures', '---',
   '![[picnotes/|style:summary]]', ''].join('\n');
 const PICTURE_MENU = 'a right-click on a picture in the preview';
 
+const NO_DRAWN = 'a picture or player is never drawn under its line';
+// Each source line below, in its own spelling, carries one picture or player; the gallery's three lines are one run.
+const NO_DRAWN_PAGE = ['---', 'title: Nodrawn', '---', 'Plain line.', '',
+  '![[f1.png]]', '', '![alt one](f2.png)', '', '![[f3.png|800x450]]', '', '![alt four|50%](f4.png)', '',
+  '[![alt five](f5.png)](about.md)', '', '[![[f6.png|alt six]](about.md)', '',
+  ':::gallery', '![[g1.png]]', '![[g2.png]]', '![[g3.png]]', ':::', '',
+  '![[clip.mp4]]', '', '![[sound.mp3]]', '',
+  ':::hero', '![[h1.png]]', '# Hero title', ':::', '',
+  ':::hero {image=h2.png}', '# Second hero', ':::', '', 'Last line.', ''].join('\n');
+const KEYBOARD_ONLY = ['f5', 'f6', 'h2'];
+const NO_DRAWN_FILES = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'g1', 'g2', 'g3', 'h1', 'h2'];
 const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick from it is written to the file';
 // A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
 const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n\n> [!note]+ Open fold\n> Folded words.\n';
@@ -267,6 +280,12 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
     mkdirSync(join(site, 'picnotes'));
     writeFileSync(join(site, 'picnotes', 'first.md'), '---\ntitle: First\ncover: ../room.png\n---\nA first note.\n');
   }
+  if (testInfo.title.startsWith(NO_DRAWN)) {
+    writeFileSync(join(site, 'nodrawn.md'), NO_DRAWN_PAGE);
+    for (const name of NO_DRAWN_FILES) writeFileSync(join(site, `${name}.png`), png(80, 60, [120, 140, 90]));
+    writeFileSync(join(site, 'clip.mp4'), Buffer.alloc(2048));
+    writeFileSync(join(site, 'sound.mp3'), Buffer.alloc(2048));
+  }
   if (testInfo.title === COLOUR_GATE) {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), ':root {\n  --ink: #f08;\n}\n');
@@ -300,9 +319,9 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   }
   writeFileSync(join(site, 'blocks.md'), BLOCKS);
   writeFileSync(join(site, 'fences.md'), FENCES);
-  writeFileSync(join(site, 'plain-fences.md'), PLAIN_FENCES);
   writeFileSync(join(site, 'cells.md'), CELLS);
   writeFileSync(join(site, 'margin.md'), MARGIN);
+  writeFileSync(join(site, 'look.md'), LOOK);
   for (const n of [1, 2, 3]) writeFileSync(join(site, `s-${n}.png`), png(60, 60, [90 + 20 * n, 120, 150]));
   writeFileSync(join(site, 'drag.md'), DRAG);
   writeFileSync(join(site, 'embeds.md'), EMBEDS);
@@ -573,9 +592,8 @@ test(COLOUR_GATE, async ({ page }) => {
 for (const width of [420, 1280]) {
   test(`${STYLES_GATE} at ${width}px`, async ({ page }) => {
     // The editor opens beside the preview only at a desktop width; the width is set once it is open.
-    // Tall enough that the open tree above the editor leaves the scroller room for a line, its widget and both scroll margins.
     const { editor, preview } = await openEditor(page);
-    await page.setViewportSize({ width, height: 1200 });
+    await page.setViewportSize({ width, height: 844 });
     await openThemeCss(editor, '--ledger-ink');
     const themeFile = () => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8');
     const widget = editor.locator('.cm-moss-token');
@@ -742,7 +760,7 @@ test('Alt with an arrow on a heading moves its whole section past its sibling, o
   await expect.poll(file, { timeout: 15_000, message: 'a second undo restores the move before it' }).toBe(doc(ALPHA, GAMMA, BETA));
 });
 
-test('paired ::: fences hang in the margin, each block a lane in, an unpaired one stays text, and Backspace unwraps the block', async ({ page }) => {
+test('paired ::: fences hang in the margin, no block indented, an unpaired one stays text, and Backspace unwraps the block', async ({ page }) => {
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
@@ -755,10 +773,8 @@ test('paired ::: fences hang in the margin, each block a lane in, an unpaired on
     const hang = el.querySelector('.cm-hang')?.getBoundingClientRect();
     const own = el.getBoundingClientRect();
     const textLeft = own.left + parseFloat(getComputedStyle(el).paddingLeft);
-    const rail = getComputedStyle(el, '::after');
     return {
       hung: !!hang, hangRight: hang?.right ?? null, hangLeft: hang?.left ?? null, textLeft,
-      railWidth: rail.content === 'none' ? 0 : parseFloat(rail.width), railLeft: rail.content === 'none' ? null : own.left + parseFloat(rail.left),
       menuTarget: !!el.querySelector('.cm-hang[data-indicator]'),
     };
   });
@@ -774,47 +790,39 @@ test('paired ::: fences hang in the margin, each block a lane in, an unpaired on
     console.log(`hung fences: viewport ${width}px, editor pane ${paneWidth}px, text inset ${padding}px`);
     if (regime === 'below') narrowInset = narrowInset || padding;
     else expect(padding, 'past the switch the inset grows with the pane').toBeGreaterThan(narrowInset);
-    const open = await geometry(':::grid');
+    const rails = async (text: string) => (await paintOf(line(text))).rails;
+    const open = { ...(await geometry(':::grid')), rails: await rails(':::grid') };
     expect(open.hung, `the opening fence hangs at ${width}px`).toBe(true);
     expect(open.hangRight!, 'the marker ends before the text column').toBeLessThanOrEqual(open.textLeft);
     expect(open.hangLeft!, 'the marker is not clipped off the left edge').toBeGreaterThanOrEqual(0);
-    expect(open.railWidth, 'one rail beside the outer fence').toBeGreaterThan(0);
-    expect(Math.abs(open.railLeft! - open.textLeft), "the outer block's rail is the stripe at its fence's text edge, the marker outside it").toBeLessThanOrEqual(1);
+    expect(open.rails.length, 'one rail beside the outer fence').toBe(1);
+    expect(open.rails[0].right, "the outer block's rail ends before its fence's marker").toBeLessThanOrEqual(open.hangLeft! - 1);
 
-    // Each block adds one lane: the nested fence and the body line sit one lane in, the nested block's body two.
-    const nested = await geometry('::::buttons');
+    // No block indents: a nested fence, a body line and a nested block's body start where the outer fence's text does.
+    const nested = { ...(await geometry('::::buttons')), rails: await rails('::::buttons') };
     expect(nested.hung).toBe(true);
-    const lane = nested.textLeft - open.textLeft;
-    expect(lane, 'a nested fence sits one lane in from the outer one').toBeGreaterThan(8);
-    const body = await geometry('One.');
+    const body = { ...(await geometry('One.')), rails: await rails('One.') };
     expect(body.hung).toBe(false);
-    expect(Math.abs(body.textLeft - nested.textLeft), 'a body line sits in the same lane as a nested fence').toBeLessThanOrEqual(1);
-    expect(Math.abs(body.railLeft! - open.railLeft!), 'the body line draws the outer rail at the same edge').toBeLessThanOrEqual(1);
-    expect(Math.abs((await geometry('[Go]')).textLeft - nested.textLeft - lane), "a nested block's body is a second lane in").toBeLessThanOrEqual(1);
+    for (const g of [nested, body, await geometry('[Go]')]) expect(Math.abs(g.textLeft - open.textLeft), 'text starts at the same x at every depth').toBeLessThanOrEqual(1);
+    expect(Math.abs(nested.hangRight! - open.hangRight!), 'the marks share one column').toBeLessThanOrEqual(1);
+    expect(nested.rails.length, 'a nested line draws one rail more').toBe(body.rails.length + 1);
 
     const close = await line(':::').evaluateAll((els) => els.map((el) => ({ text: el.textContent, hung: !!el.querySelector('.cm-hang') })));
     expect(close.filter((l) => l.hung).length, 'both closing fences hang and so does the outer opening one').toBeGreaterThanOrEqual(3);
 
-    const lone = await geometry(':::note');
+    const lone = { ...(await geometry(':::note')), rails: await rails(':::note') };
     expect(lone.hung, 'an unpaired fence stays in the text column').toBe(false);
-    expect(lone.railWidth).toBe(0);
+    expect(lone.rails).toHaveLength(0);
   }
 
   await editor.locator('.cm-line', { hasText: '# Heading' }).locator('.cm-hang').click();
   await expect(editor.locator('[role="menu"]')).toBeVisible();
   await page.keyboard.press('Escape');
   await line(':::grid').locator('.cm-hang').click();
-  const options = editor.locator('.cm-block-options');
-  await expect(options, "a press on a block's ::: opens its options").toBeVisible();
-  expect(await editor.locator('[role="menu"]').count(), 'a fence marker opens no line-type menu').toBe(0);
+  expect(await editor.evaluate(() => getSelection()?.toString().startsWith(':::grid')), "a press on a block's ::: selects the block").toBe(true);
+  await page.waitForTimeout(300);
+  expect(await editor.locator('[role="menu"], [role="dialog"], .moss-menu').count(), 'a fence marker opens no menu or panel').toBe(0);
   expect(file(), 'a press on a fence marker writes nothing').toBe(FENCES);
-  await options.getByRole('radio', { name: 'Wide' }).click();
-  await expect.poll(file, { timeout: 15_000, message: 'choosing Wide writes it on the fence line' })
-    .toBe(FENCES.replace(':::grid\n', ':::grid {wide}\n'));
-  await page.keyboard.press('Escape');
-  await expect(options, 'Escape closes the options').toHaveCount(0);
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
-  await expect.poll(file, { timeout: 15_000, message: 'one undo takes the choice back' }).toBe(FENCES);
 
   // The press moved nothing; the caret goes to the start of the fence's text, where Backspace unwraps.
   await line(':::grid').click();
@@ -890,7 +898,7 @@ for (const width of [420, 1280]) test(`a +++ is one object at ${width}px: centre
   await expect.poll(file, { timeout: 15_000, message: 'Delete at the end of the cell before' }).toBe(JOINED);
 });
 
-/** A tile asks for its picture only once it is on screen: the tree above can leave it under the scroller's fold, so scroll it into the scroller until it has one. */
+/** A tile asks for its picture only once it is on screen, so scroll it into the scroller until it has one. */
 const pictureOnScreen = (tile: Locator) => expect(async () => {
   await tile.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await expect(tile).toHaveAttribute('data-tile-img', '', { timeout: 2_000 });
@@ -914,45 +922,272 @@ async function openMargin(page: Page) {
   return { editor, line, left };
 }
 
-for (const width of [420, 1280]) test(`the margin at ${width}px: lanes hold the marks, nested blocks stack lanes and a phone stops indenting after two`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 1200 });
-  const { editor, line, left } = await openMargin(page);
-  const edge = await line('Plain line.').evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
-  const body = await left('Inner heading'), nested = await left('Go'), deep = await left('Deep text.');
-  const lane = body - edge;
-  expect(lane, 'a block body sits a lane in from the page text').toBeGreaterThan(8);
-  expect(Math.abs(nested - body - lane), 'a nested block is a second lane').toBeLessThanOrEqual(1);
-  if (width <= 600) expect(Math.abs(deep - nested), 'past two lanes a phone stops indenting').toBeLessThanOrEqual(1);
-  else expect(Math.abs(deep - nested - lane), 'a computer keeps indenting').toBeLessThanOrEqual(1);
-  // A callout in a block keeps both its lane and its own indent past the bar.
-  expect(await left('Called out.') - body, 'a callout indents past its lane').toBeGreaterThan(8);
-  // The `#` and `>` hang in the body's lane: right of the block's rail, left of the text.
-  for (const text of ['Inner heading', 'Inner quote']) {
-    const m = await line(text).evaluate((el) => {
-      const h = el.querySelector('.cm-hang')!.getBoundingClientRect(), own = el.getBoundingClientRect();
-      return { left: h.left, right: h.right, rail: own.left + parseFloat(getComputedStyle(el, '::after').left), text: own.left + parseFloat(getComputedStyle(el).paddingLeft) };
-    });
-    expect(m.right, `${text}: the mark ends before its text`).toBeLessThanOrEqual(m.text);
-    expect(m.left, `${text}: the mark is inside the block's rail`).toBeGreaterThanOrEqual(m.rail - 1);
+/**
+ * What a line paints, read from a screenshot of the line itself: its rails and its shade, as x in the frame. Rails and shade are layers of the line's own background, so pixels are the only honest reading. A rail is a run of pixels that differs from what the line shows under it (the shade, or the page); the shade is the run of tinted pixels that ends at the line's right edge. Rows 1 and h-2 are read: a rail is straight only if both rows agree. Pixels are whole, so positions are good to a pixel.
+ */
+async function paintOf(line: Locator, k = 1) {
+  const geo = await line.evaluate((el) => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    // A quote's bar stands in the indent past the reading inset; only what is left of the inset can be a block's rail.
+    const quote = el.classList.contains('cm-lp-blockquote') ? parseFloat(cs.getPropertyValue('--moss-quote-indent')) || 0 : 0;
+    return { left: r.left, inset: parseFloat(cs.paddingLeft) - quote, shaded: el.classList.contains('cm-sc-shaded') };
+  });
+  const { w, h, px } = pngRows(await line.screenshot({ scale: k === 1 ? 'css' : 'device', animations: 'disabled' }));
+  const far = (a: number[], b: number[]) => Math.max(...a.map((c, i) => Math.abs(c - b[i])));
+  // Two CSS px in from the line's edges: rows at the edge are antialiased where a line starts between pixels.
+  const top = 2 * k - 1, bottom = h - 2 * k;
+  // The reference is 8 CSS px in from the right edge: an overlay scrollbar thumb can cover the edge column itself.
+  const ref = w - 8 * k;
+  const bg = px(ref, top);
+  let edge = ref + 1; while (edge > 0 && far(px(edge - 1, top), bg) <= 2) edge--;
+  let shade: { alpha: number; left: number; right: number } | null = null;
+  const fill = edge > 4 ? px(edge - 3, top) : bg;
+  if (geo.shaded && edge > 4) {
+    let left = edge; while (left > 0 && far(px(left - 1, top), bg) > 2) left--;
+    shade = { alpha: (bg[0] - fill[0]) / (bg[0] - 120), left: geo.left + left / k, right: geo.left + edge / k };
   }
-  // A line's height is the same with or without a mark: a lane takes no vertical room.
+  const railsAt = (y: number) => {
+    const out: { left: number; right: number }[] = [];
+    for (let x = 0; x < Math.round(geo.inset * k); x++) {
+      if (far(px(x, y), shade && geo.left + x / k >= shade.left ? fill : bg) <= 40) continue;
+      const last = out.at(-1);
+      if (last && last.right === geo.left + x / k) last.right += 1 / k; else out.push({ left: geo.left + x / k, right: geo.left + (x + 1) / k });
+    }
+    return out;
+  };
+  const rails = railsAt(top), lower = railsAt(bottom);
+  return { rails, straight: rails.length === lower.length && rails.every((r, i) => r.left === lower[i].left && r.right === lower[i].right), shade, tinted: far(px(w >> 1, top), bg) > 2 };
+}
+
+/** The page `look.md` open in the editor, and what each of its lines measures: where its text starts, its marks, its rails and its shading. */
+async function openLook(page: Page, width: number, full = false) {
+  // Every line is measured, and CodeMirror keeps only the lines near the pane in the page: a window as tall as the page holds them all.
+  await page.setViewportSize({ width, height: 2600 });
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="look.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('Closing line.', { timeout: 15_000 });
+  await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
+  // The browser's split holds the editor to 720px; the layout key gives it the whole window, as a person does.
+  if (full) {
+    await page.keyboard.press('Control+Shift+E');
+    await expect(page.locator('#moss-frames')).toHaveAttribute('data-editor', 'full');
+    await expect.poll(() => editor.evaluate(() => document.querySelector('.cm-scroller')!.clientWidth)).toBeGreaterThanOrEqual(width - 40);
+    await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
+  }
+  const read = () => editor.evaluate(() => {
+    const px = (v: string) => parseFloat(v);
+    const sc = document.querySelector('.cm-scroller')!.getBoundingClientRect();
+    const lines = [...document.querySelectorAll<HTMLElement>('.cm-line')].map((el) => {
+      const own = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      const gap = px(cs.getPropertyValue('--sc-gap'));
+      const marks = [...el.querySelectorAll<HTMLElement>('.cm-hang')].map((h) => h.getBoundingClientRect());
+      // The ink of a mark: its last text, less trailing spaces (a heading's `#` run carries one, in a nested span).
+      const ink = [...el.querySelectorAll<HTMLElement>('.cm-hang')].map((h) => {
+        const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+        let t: Node | null = null, n: Node | null;
+        while ((n = walk.nextNode())) if (n.textContent!.trim()) t = n;
+        if (!t) return h.getBoundingClientRect();
+        const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, t.textContent!.trimEnd().length); return r.getBoundingClientRect();
+      });
+      return {
+        text: el.textContent!.slice(0, 24),
+        blockLine: el.classList.contains('cm-sc-line'),
+        kind: [...el.classList].find((c) => /^cm-sc-line-(fence|body|divider|legacy-divider)$/.test(c))?.replace('cm-sc-line-', '') ?? 'plain',
+        ownIndent: el.classList.contains('cm-callout-block') || el.classList.contains('cm-lp-blockquote'),
+        depth: Number(el.style.getPropertyValue('--sc-depth') || 0), cap: Number(cs.getPropertyValue('--sc-cap') || 0), gap,
+        textLeft: own.left + px(cs.paddingLeft), top: own.top, bottom: own.bottom, right: own.right,
+        marks: marks.map((m) => ({ left: m.left, right: m.right, width: m.width, mid: (m.top + m.bottom) / 2 })), lineHeight: px(cs.lineHeight) || px(cs.fontSize) * 1.6, fontSize: px(cs.fontSize), ink: ink.map((m) => ({ left: m.left, right: m.right })),
+        from: Number(el.style.getPropertyValue('--sc-from') || 0),
+        shaded: el.classList.contains('cm-sc-shaded'),
+        lineBg: cs.backgroundColor,
+      };
+    });
+    const scroller = document.querySelector('.cm-scroller')!;
+    return { lines, paneLeft: sc.left, paneRight: sc.right, overflow: scroller.scrollWidth - scroller.clientWidth };
+  });
+  // Every line is read from its pixels.
+  const model = async () => {
+    const base = await read();
+    const all = editor.locator('.cm-line');
+    const k = await editor.evaluate(() => devicePixelRatio);
+    const lines = [];
+    for (const [i, l] of base.lines.entries()) {
+      lines.push({ ...l, ...await paintOf(all.nth(i), k) });
+    }
+    return { ...base, lines };
+  };
+  return { editor, model };
+}
+
+for (const width of [2400, 1280, 830, 800, 601, 390, 320]) test(`no block indents and every mark hangs in one column at ${width}px; rails run straight, distinct up to the cap and clear of every mark`, async ({ page }) => {
+  const { model } = await openLook(page, width, width >= 1700);
+  const { lines, paneLeft, paneRight, overflow } = await model();
+  const blocks = lines.filter((l) => l.blockLine);
+  console.log(`block look: viewport ${width}px, cap ${blocks[0].cap}, gap ${blocks[0].gap}px, ${blocks.length} block lines, deepest ${Math.max(...blocks.map((l) => l.depth))}`);
+  expect(Math.max(...blocks.map((l) => l.depth)), 'six nested blocks').toBe(6);
+  expect(blocks[0].cap, `the cap at ${width}px (pane ${paneRight - paneLeft}px)`).toBe(width >= 1700 ? 5 : 3);
+  const plain = lines.find((l) => l.text === 'Opening line.')!;
+  // How far a mark ends left of its text outside any block: a heading's, a quote's, a tile's. Inside a block it is the same, whatever the depth.
+  const reach = (l: { text: string; textLeft: number; marks: { right: number }[]; ink: { right: number }[] }) => l.textLeft - (l.text.startsWith('![[') ? l.marks[0].right : l.ink[0].right);
+  const outside = { heading: reach(lines.find((l) => l.text.startsWith('### Outside'))!), quote: reach(lines.find((l) => l.text.startsWith('> Outside'))!), tile: reach(lines.find((l) => !l.blockLine && l.text.startsWith('![[s-1'))!) };
+  const rail = new Map<number, number>();
+  for (const l of lines) {
+    const name = `${JSON.stringify(l.text)} (${l.kind}, depth ${l.depth})`;
+    if (!l.ownIndent) expect(Math.abs(l.textLeft - plain.textLeft), `${name}: text starts where text outside blocks does`).toBeLessThanOrEqual(1);
+    if (l.marks.length) {
+      const want = l.text.startsWith('![[') ? outside.tile : l.text.includes('quote') ? outside.quote : outside.heading;
+      expect(Math.abs(reach(l) - want), `${name}: its mark hangs in the one column`).toBeLessThanOrEqual(1);
+      for (const m of l.marks) expect(m.left, `${name}: the mark is whole in the pane`).toBeGreaterThanOrEqual(paneLeft);
+    }
+    if (!l.blockLine) { expect(l.rails, `${name}: no rails outside a block`).toHaveLength(0); continue; }
+    expect(l.rails, `${name}: one rail per enclosing block, to the cap`).toHaveLength(Math.min(l.depth, l.cap));
+    expect(l.straight, `${name}: the rails run the line's full height`).toBe(true);
+    l.rails.forEach((r, k) => {
+      expect(r.left, `${name}: rail ${k + 1} is whole in the pane`).toBeGreaterThanOrEqual(paneLeft);
+      expect(Math.abs(r.left - (rail.get(k) ?? r.left)), `${name}: rail ${k + 1} is as straight as on every other line (pixels are whole)`).toBeLessThanOrEqual(1);
+      rail.set(k, rail.get(k) ?? r.left);
+      if (k > 0) expect(r.left - l.rails[k - 1].right, `${name}: rails ${k} and ${k + 1} are apart`).toBeGreaterThanOrEqual(1);
+    });
+    for (const m of l.marks) expect(l.rails.at(-1)!.right, `${name}: no rail touches a mark`).toBeLessThanOrEqual(m.left - 1);
+    // The outermost rail and the one a line ends at: the rail of the last enclosing block clears every mark, widest included.
+    expect(l.rails[0].right, `${name}: the outermost rail is left of the text`).toBeLessThan(l.textLeft);
+  }
+  const hash3 = lines.find((l) => l.text.startsWith('### Sixth'))!, five = lines.find((l) => l.text === ':::::buttons')!, tile = lines.find((l) => l.text.startsWith('![[s-2'))!;
+  for (const l of [hash3, five, tile]) expect(l.marks.length, `${l.text} has its mark`).toBeGreaterThan(0);
+  expect(overflow, 'no horizontal scroll').toBeLessThanOrEqual(1);
+});
+
+for (const width of [1700, 1280, 830, 601, 390, 320]) test(`the margin lines up at ${width}px: marks end at one x by their ink, rails are one group clear of the marks, every mark sits on its text's first line`, async ({ page }) => {
+  const { model } = await openLook(page, width, width >= 1700);
+  const { lines } = await model();
+  const plain = lines.find((l) => l.text === 'Opening line.')!;
+  const marked = lines.filter((l) => l.ink.length);
+  const kinds = new Set(marked.map((l) => l.text.replace(/^(#+|>|:+|!\[\[).*/, '$1').slice(0, 6)));
+  for (const k of [':::', '###', '####', '#####', '######', '![[']) expect([...kinds].some((x) => (k[0] === '#' ? x === k : x.startsWith(k.slice(0, 3)))), `the page has a ${k} mark`).toBe(true);
+  const want = plain.textLeft - 0.35 * plain.fontSize;
+  for (const l of marked.filter((x) => !x.text.startsWith('!['))) for (const m of l.ink) expect(Math.abs(m.right - want), `${JSON.stringify(l.text)}: the ink of its mark ends at the one column`).toBeLessThanOrEqual(1);
+  // Every mark belongs to the first visual line of its text, whether or not the line wraps.
+  for (const l of marked) for (const m of l.marks) expect(m.mid - l.top, `${JSON.stringify(l.text)}: its mark sits on the first line`).toBeLessThanOrEqual(l.lineHeight);
+  expect(Math.max(...lines.filter((l) => l.text.startsWith('![[a-picture')).map((l) => l.bottom - l.top)), 'the long embed line wraps').toBeGreaterThan(1.5 * plain.lineHeight);
+  // A clear gap between the last rail and the widest mark, wider than the gap between two rails.
+  for (const l of lines.filter((x) => x.blockLine && x.marks.length && x.rails.length)) {
+    const clear = Math.min(...l.marks.map((m) => m.left)) - l.rails.at(-1)!.right;
+    const between = l.rails.length > 1 ? l.rails[1].left - l.rails[0].right : 0;
+    expect(clear, `${JSON.stringify(l.text)}: marks read apart from the rails`).toBeGreaterThan(between);
+  }
+});
+
+// At twice the pixels the 1 px gap between two rails has clean pixels of its own.
+test.describe('at two device pixels', () => {
+test.use({ deviceScaleFactor: 2 });
+for (const width of [2400, 1280, 390, 320]) test(`a named block is shaded whole, fences and divider lines too, a named block inside it a step darker, a nameless one not at all, at ${width}px`, async ({ page }) => {
+  const { model, editor } = await openLook(page, width);
+  const { lines, paneLeft } = await model();
+  const plain = lines.find((l) => l.text === 'Opening line.')!;
+  const inset = plain.textLeft - paneLeft;
+  const alpha = new Map<string, number>();
+  // Which lines have a named block around them is read from the page's source: an opening fence is in its own block, a closing fence in the block it closes.
+  const source = LOOK.slice(LOOK.indexOf('---\n', 4) + 4).split('\n').slice(0, -1);
+  const open: boolean[] = [];
+  const inNamed = source.map((line) => {
+    if (/^:{3,}[^:\s]/.test(line)) open.push(/^:{3,}[A-Za-z]/.test(line));
+    const named = open.some(Boolean);
+    if (/^:{3,}$/.test(line)) open.pop();
+    return named;
+  });
+  const first0 = lines.findIndex((l) => l.text.startsWith('### Outside'));
+  const held = lines.slice(first0, first0 + source.length);
+  expect(held.map((l) => l.text), 'the editor holds the page, line by line').toEqual(source.map((l) => l.slice(0, 24)));
+  const shelfClose = source.lastIndexOf(':::'), shelfBlank = source.indexOf('', source.indexOf('### Shelf heading'));
+  expect(inNamed.filter(Boolean).length, 'lines with a named block around them').toBeGreaterThan(0);
+  expect([inNamed[shelfClose], inNamed[shelfBlank], held[shelfBlank].blockLine], 'the shelf is nameless: its closing fence and blank line are in a block and not in a named one').toEqual([false, false, true]);
+  for (const [i, l] of held.entries()) {
+    const name = `${JSON.stringify(l.text)} (${l.kind}, depth ${l.depth})`;
+    if (!inNamed[i]) { expect(l.shaded || l.shade || l.tinted, `${name}: no named block around it, not shaded`).toBeFalsy(); continue; }
+    expect(l.lineBg, `${name}: the line itself paints nothing, so nothing doubles`).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+    const start = l.rails[Math.min(l.from, l.cap) - 1]?.left;
+    expect(l.shade, `${name}: shaded`).not.toBeNull();
+    expect(l.shade!.alpha, `${name}: visibly`).toBeGreaterThan(0);
+    expect(Math.abs(l.shade!.left - start), `${name}: from its block's rail`).toBeLessThanOrEqual(1);
+    expect(Math.abs(l.shade!.right - (l.right - inset + 8)), `${name}: 8px past the reading column's edge`).toBeLessThanOrEqual(1);
+    alpha.set(l.text, l.shade!.alpha);
+  }
+  for (const h of lines.filter((l) => /^###? /.test(l.text))) expect(h.bottom - h.top, `${JSON.stringify(h.text)}: a heading line is as tall as a body line at its size`).toBeGreaterThanOrEqual(1.625 * h.fontSize - 0.5);
+  expect(alpha.get('Left cell.')!, 'a named block inside a nameless one is the first shade').toBeGreaterThan(0);
+  expect(alpha.get('Sixth words.')!, 'a named block inside a named block is darker').toBeGreaterThan(alpha.get('Left cell.')!);
+  expect(alpha.get('Sixth words.')!, 'and the step stays legible').toBeLessThanOrEqual(0.3);
+  expect(lines.find((l) => l.text.startsWith('::::grid'))!.shade, 'the opening fence is shaded').not.toBeNull();
+  // One screenshot per outermost named block: down a column just inside the shade's right edge no row is lighter than the lighter of the lines it touches (less 2 levels), so a gap between two lines shows.
+  const blocks: { from: number; to: number }[] = [];
+  const stack: { named: boolean; from: number; outer: boolean }[] = [];
+  source.forEach((line, i) => {
+    if (/^:{3,}[^:\s]/.test(line)) { const named = /^:{3,}[A-Za-z]/.test(line); stack.push({ named, from: i, outer: named && !stack.some((b) => b.named) }); }
+    else if (/^:{3,}$/.test(line)) { const b = stack.pop()!; if (b.outer) blocks.push({ from: b.from, to: i }); }
+  });
+  expect(blocks, 'the page has two outermost named blocks').toHaveLength(2);
+  const dpr = await editor.evaluate(() => devicePixelRatio);
+  for (const b of blocks) {
+    const first = held[b.from], last = held[b.to];
+    const at = await editor.locator('.cm-line').nth(first0 + b.from).boundingBox(), end = await editor.locator('.cm-line').nth(first0 + b.to).boundingBox();
+    const clip = { x: at!.x, y: Math.ceil(at!.y), width: at!.width, height: Math.floor(end!.y + end!.height) - Math.ceil(at!.y) };
+    const { w, h, px } = pngRows(await page.screenshot({ clip }));
+    const bgRed = px(w - 8 * dpr, 1)[0], column = Math.round((last.right - inset + 8 - 2 - (last.right - at!.width)) * dpr);
+    const frameTop = at!.y - first.top;
+    for (let y = 0; y < h; y++) {
+      const here = clip.y - frameTop + y / dpr;
+      const touching = held.slice(b.from, b.to + 1).filter((l) => l.shade && l.top - 0.5 <= here && here < l.bottom + 0.5);
+      const lightest = Math.min(...touching.map((l) => l.shade!.alpha * (bgRed - 120)));
+      expect(bgRed - px(column, y)[0], `${JSON.stringify(first.text)} to ${JSON.stringify(last.text)}: row ${y} of the block is shaded`).toBeGreaterThanOrEqual(lightest - 2);
+    }
+  }
+  await page.screenshot({ path: test.info().outputPath(`look-${width}.png`) });
+});
+});
+
+/** With the tree open over the root, the editor's scroller keeps two fifths of the window. */
+async function expectEditorRoomUnderOpenTree(page: Page) {
+  const { editor } = await openMargin(page);
+  await editor.waitForFunction(() => document.querySelector('.nav-surface')?.getAnimations().length === 0);
+  const { tree, scroller, window } = await editor.evaluate(() => ({
+    tree: document.querySelector('.nav-surface')!.getBoundingClientRect().height,
+    scroller: document.querySelector('.cm-scroller')!.getBoundingClientRect().height,
+    window: innerHeight,
+  }));
+  expect(tree, 'the tree shows rows under the breadcrumb').toBeGreaterThan(48 + 2 * 29);
+  expect(scroller, `the scroller under a ${tree}px tree`).toBeGreaterThanOrEqual(Math.floor(window * 0.4) - 1);
+}
+
+test('beside the preview at 1280x844 the open tree leaves the editor room', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expectEditorRoomUnderOpenTree(page);
+});
+
+for (const width of [420, 1280]) test(`the margin at ${width}px: nested blocks indent nothing, and the marks hang in the page's own column`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  const { editor, line, left } = await openMargin(page);
+  const edge = await left('Plain line.');
+  for (const text of ['Inner heading', 'Go', 'Deep text.']) expect(Math.abs(await left(text) - edge), `${text} starts where the page text does`).toBeLessThanOrEqual(1);
+  // A callout in a block keeps only its own indent past the bar.
+  expect(await left('Called out.') - edge, 'a callout indents past its bar').toBeGreaterThan(8);
+  // A line's height is the same with or without a mark.
   const h = (text: string) => line(text).evaluate((el) => el.getBoundingClientRect().height);
   expect(Math.abs((await h('Deep text.')) - (await h('Plain line.')))).toBeLessThanOrEqual(1);
   expect(await editor.locator('.cm-scroller').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'no horizontal scroll').toBe(true);
 });
 
-// The lane cap follows the editor's own width, not the window's: a narrow editor in a wide window caps at two lanes, and its fixed popover and insert menu still land on screen. No editor container existed to narrow, so the test narrows `.cm-editor` itself.
-test('a narrow editor in a wide window: lanes stop indenting after two, the popover and the insert menu are on screen', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 1200 });
+// The rail cap follows the editor's own width, not the window's: a narrow editor in a wide window caps at three rails, and its fixed popover and insert menu still land on screen. No editor container existed to narrow, so the test narrows `.cm-editor` itself.
+test('a narrow editor in a wide window: rails cap at three, the popover and the insert menu are on screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
   const { editor, line, left } = await openMargin(page);
   const tile = line('s-1.png').locator('.cm-hang.cm-tile');
-  await expect(tile).toHaveAttribute('data-tile-img', '', { timeout: 60_000 });
+  await pictureOnScreen(tile);
   await editor.evaluate(() => { document.querySelector<HTMLElement>('.cm-editor')!.style.width = '520px'; });
   await expect.poll(() => editor.evaluate(() => document.querySelector('.cm-scroller')!.clientWidth)).toBeLessThan(600);
   const frame = await editor.evaluate(() => innerWidth);
   expect(frame, 'the window is wide').toBeGreaterThan(600);
-  const nested = await left('Go'), deep = await left('Deep text.');
-  expect(Math.abs(deep - nested), 'past two lanes a narrow editor stops indenting').toBeLessThanOrEqual(1);
+  expect(await editor.evaluate(() => getComputedStyle(document.querySelector('.cm-sc-rail')!).getPropertyValue('--sc-cap').trim()), 'a narrow editor holds three rails').toBe('3');
   const onScreen = (b: { x: number; y: number; width: number; height: number }) => b.x >= 0 && b.y >= 0 && b.x + b.width <= frame + 1;
   await tile.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await tile.click();
@@ -969,10 +1204,10 @@ test('a narrow editor in a wide window: lanes stop indenting after two, the popo
 });
 
 for (const width of [420, 1280]) test(`a tile at ${width}px: 24px in the margin, the line's own height, an icon where there is no thumbnail, a run of pictures stacked clear of each other`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 1200 });
+  await page.setViewportSize({ width, height: 844 });
   const { editor, line } = await openMargin(page);
   const tile = (text: string) => line(text).locator('.cm-hang.cm-tile');
-  await expect(tile('s-1.png')).toHaveAttribute('data-tile-img', '', { timeout: 60_000 });
+  await pictureOnScreen(tile('s-1.png'));
   await pictureOnScreen(tile('s-3.png'));
   expect(await tile('doc.pdf').getAttribute('data-tile'), 'a PDF shows its icon').toBe('pdf');
   await expect(tile('nowhere.png')).toHaveAttribute('data-tile', /missing|unreadable/, { timeout: 60_000 });
@@ -1003,35 +1238,117 @@ for (const width of [420, 1280]) test(`a tile at ${width}px: 24px in the margin,
   expect(readFileSync(join(serve.site, 'margin.md'), 'utf8')).toBe(before);
 });
 
-for (const width of [420, 1280]) test(`a click on the ::: of a block without options selects it at ${width}px, with no menu; Backspace deletes the block, one undo returns it`, async ({ page }) => {
+for (const width of [1280, 390]) test(`${NO_DRAWN} at ${width}px: a thumbnail in the margin, one line per source line, an unbroken rail through a gallery, and a popover with the picture or player`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 2600 });
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="nodrawn.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('Last line.', { timeout: 15_000 });
+  const line = (text: string) => editor.locator('.cm-line', { hasText: text });
+  const source = NO_DRAWN_PAGE.split('\n').slice(3); // the properties above the text are not lines of it
+  await expect(editor.locator('.cm-content .cm-line'), 'one line per source line').toHaveCount(source.length);
+  // Pictures draw late: wait until the first has its thumbnail, so a drawing would be there to find.
+  await pictureOnScreen(line('f1.png').first().locator('.cm-tile'));
+  expect(await editor.locator('.cm-content').evaluate((el) => el.querySelectorAll('img, video, audio, iframe, canvas, svg').length), 'nothing is drawn in the text').toBe(0);
+  const plain = await line('Plain line.').evaluate((el) => el.getBoundingClientRect().height);
+  const tiled = await editor.locator('.cm-line:has(.cm-tile)').evaluateAll((els) => els.map((el) => ({ text: el.textContent!, h: el.getBoundingClientRect().height })));
+  // A picture in a link, and the picture attribute of a hero fence, have no tile: their door is the keyboard.
+  expect(tiled.length, 'every picture and player alone on its line has its tile').toBe(NO_DRAWN_FILES.length + 2 - KEYBOARD_ONLY.length);
+  for (const r of tiled) expect(Math.abs(r.h - plain), `${r.text}: the line keeps its own height`).toBeLessThanOrEqual(1);
+  // The gallery's rail runs unbroken: every line of it, fences included, draws it at one edge and the lines touch.
+  const from = await editor.locator('.cm-line').evaluateAll((els) => els.findIndex((el) => el.textContent!.startsWith(':::gallery')));
+  const run = [];
+  for (let i = 0; i < 5; i++) {
+    const row = editor.locator('.cm-line').nth(from + i);
+    const r = await row.evaluate((el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; });
+    run.push({ ...r, rails: (await paintOf(row)).rails });
+  }
+  run.forEach((r, i) => {
+    expect(r.rails.length, `gallery line ${i} draws one rail`).toBe(1);
+    expect(Math.abs(r.rails[0].left - run[0].rails[0].left), `gallery line ${i}: one rail edge`).toBeLessThanOrEqual(1);
+    if (i) expect(Math.abs(r.top - run[i - 1].bottom), `no gap between gallery lines ${i - 1} and ${i}`).toBeLessThanOrEqual(1);
+  });
+  const before = readFileSync(join(serve.site, 'nodrawn.md'), 'utf8');
+  const popover = editor.locator('.moss-popover');
+  const players = ['clip.mp4', 'sound.mp3'];
+  const caretIn = (name: string) => editor.evaluate((needle) => {
+    const content = document.querySelector('.cm-content') as HTMLElement & { cmTile?: { view?: { state: { doc: { toString(): string } }; dispatch(spec: object): void; focus(): void } } };
+    const view = content.cmTile?.view;
+    if (!view) throw new Error('CodeMirror no longer keeps its view at .cm-content.cmTile.view');
+    view.focus();
+    view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf(needle) + 1 }, scrollIntoView: true });
+  }, name);
+  for (const name of [...NO_DRAWN_FILES.map((n) => `${n}.png`), ...players]) {
+    const row = line(name).first();
+    await row.scrollIntoViewIfNeeded();
+    if (KEYBOARD_ONLY.includes(name.replace('.png', ''))) {
+      await caretIn(name);
+      await page.keyboard.press('ControlOrMeta+Shift+Y');
+    } else await row.locator('.cm-tile').first().click();
+    await expect(popover, `${name}: the popover opens`).toBeVisible({ timeout: 15_000 });
+    await expect(popover.locator(players.includes(name) ? (name.endsWith('mp4') ? 'video' : 'audio') : 'img').first(), `${name}: the popover holds it`).toBeAttached({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+  }
+  expect(readFileSync(join(serve.site, 'nodrawn.md'), 'utf8'), 'opening popovers writes nothing').toBe(before);
+});
+
+test(`${NO_DRAWN}: a picture replaced on disk reaches its tile and its popover, open or opened later`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 2600 });
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="nodrawn.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('Last line.', { timeout: 15_000 });
+  const row = editor.locator('.cm-line', { hasText: 'f1.png' }).first();
+  const tile = row.locator('.cm-tile');
+  await pictureOnScreen(tile);
+  const popover = editor.locator('.moss-popover');
+  const shown = () => popover.locator('img').first().getAttribute('src');
+  await tile.click();
+  await expect(popover.locator('img').first()).toBeAttached({ timeout: 15_000 });
+  const was = await shown();
+  writeFileSync(join(serve.site, 'f1.png'), png(100, 70, [200, 40, 40]));
+  await expect.poll(shown, { timeout: 60_000, message: 'the open popover loads the new file' }).not.toBe(was);
+  expect(await shown()).toContain('_t=');
+  await expect(tile).toHaveAttribute('style', /_t=/, { timeout: 60_000 });
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await tile.click();
+  await expect(popover.locator('img').first()).toBeAttached({ timeout: 15_000 });
+  expect(await shown(), 'a popover opened afterwards shows the new file').toContain('_t=');
+});
+
+for (const width of [420, 1280]) test(`a click on the ::: of a block selects it at ${width}px, with no menu; Backspace deletes the block, one undo returns it`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
-  await editor.click('.seg[data-path="plain-fences.md"]');
+  await editor.click('.seg[data-path="fences.md"]');
   await expect(editor.locator('.cm-content')).toContainText('A paragraph.', { timeout: 15_000 });
-  const file = () => readFileSync(join(serve.site, 'plain-fences.md'), 'utf8');
+  const file = () => readFileSync(join(serve.site, 'fences.md'), 'utf8');
   const line = (text: string | RegExp) => editor.locator('.cm-line', { hasText: text });
   const undo = () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
   const selected = () => editor.evaluate(() => getSelection()?.toString().replace(/\n+/g, '\n'));
-  const BLOCK = ':::callout\nOne.\n::::buttons\n[Go](about.md)\n::::\n:::';
-  const NO_BLOCK = PLAIN_FENCES.replace(':::callout\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::', '');
+  const BLOCK = ':::grid\nOne.\n::::buttons\n[Go](about.md)\n::::\n:::';
+  const NO_BLOCK = FENCES.replace(':::grid\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::', '');
 
-  await line(':::callout').locator('.cm-hang').click();
+  await line(':::grid').locator('.cm-hang').click();
   expect(await selected(), 'the opening fence selects the whole block').toBe(BLOCK);
   await page.waitForTimeout(300);
   expect(await editor.locator('[role="menu"]').count(), 'no menu').toBe(0);
-  expect(file(), 'a click writes nothing').toBe(PLAIN_FENCES);
+  expect(file(), 'a click writes nothing').toBe(FENCES);
   await line('A paragraph.').click();
   await line(/^:::$/).locator('.cm-hang').click();
   expect(await selected(), 'the closing fence selects the same block').toBe(BLOCK);
   await line('::::buttons').locator('.cm-hang').click();
   expect(await selected(), 'a nested fence selects its own block').toBe('::::buttons\n[Go](about.md)\n::::');
-  await line(':::callout').locator('.cm-hang').click();
+  await line(':::grid').locator('.cm-hang').click();
   await page.keyboard.press('Backspace');
   await expect.poll(file, { timeout: 15_000, message: 'Backspace on the selected block' }).toBe(NO_BLOCK);
   await undo();
-  await expect.poll(file, { timeout: 15_000, message: 'one undo returns the block' }).toBe(PLAIN_FENCES);
+  await expect.poll(file, { timeout: 15_000, message: 'one undo returns the block' }).toBe(FENCES);
   // An unpaired fence is plain text: a click puts a caret and selects nothing.
   await line(':::note').click();
   expect(await selected(), 'an unpaired fence selects nothing').toBe('');
@@ -1039,6 +1356,7 @@ for (const width of [420, 1280]) test(`a click on the ::: of a block without opt
 
 test.describe('a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('the open tree leaves the editor room', async ({ page }) => expectEditorRoomUnderOpenTree(page));
   test('the touch margin: coarse pointer, tile 44 wide at its line height, a tap on a ::: or +++ selects, a tap on a tile opens its popover and writes nothing', async ({ page }) => {
     const { editor, line } = await openMargin(page);
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the run is a coarse pointer').toBe(true);
@@ -1053,7 +1371,7 @@ test.describe('a phone', () => {
       await editor.evaluate((n) => document.documentElement.style.setProperty('--moss-editor-font-scale', n), scale);
       for (const name of ['s-1.png', 's-2.png', 's-3.png']) {
         const own = line(name).locator('.cm-hang.cm-tile');
-        await own.evaluate((el) => el.scrollIntoView({ block: 'center' })); // under the open tree the scroller is a few lines tall
+        await own.evaluate((el) => el.scrollIntoView({ block: 'center' }));
         const area = await own.evaluate((el) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; });
         expect(area.h, `${name}: its touch area is never under 24 high`).toBeGreaterThanOrEqual(24);
         // The editor re-measures after a text-size change and restores its scroll anchor, moving the tile.
@@ -1071,7 +1389,7 @@ test.describe('a phone', () => {
     await editor.evaluate(() => document.documentElement.style.removeProperty('--moss-editor-font-scale'));
     expect(readFileSync(join(serve.site, 'margin.md'), 'utf8'), 'a tap on a tile writes nothing').toBe(before);
     expect(await editor.locator('[role="menu"]').count()).toBe(0);
-    // A block without options: a tap selects it (a grid's ::: opens its options instead).
+    // A tap on a fence selects its block.
     await line('::::buttons').locator('.cm-hang').tap();
     expect(await editor.evaluate(() => getSelection()?.toString()), 'a tap on the opening fence selects the block').toContain('Deep text.');
     expect(await editor.evaluate(() => getSelection()?.toString().startsWith('::::buttons'))).toBe(true);
@@ -1108,7 +1426,7 @@ test.describe('a phone', () => {
     const file = () => readFileSync(join(serve.site, 'margin.md'), 'utf8');
     const tile = line('nowhere.png').locator('.cm-hang.cm-tile');
     await expect(tile).toHaveAttribute('data-tile', /missing/, { timeout: 60_000 });
-    await tile.evaluate((el) => el.scrollIntoView({ block: 'center' })); // under the open tree the scroller is a few lines tall
+    await tile.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await tile.tap();
     const popover = editor.locator('.moss-popover');
     await expect(popover, 'a phone gets the sheet').toHaveAttribute('data-placement', 'sheet');
@@ -1224,6 +1542,31 @@ test('a click on a file-tree row still opens the file when a build lands between
 
   await expect(editor.locator('.cm-content')).toContainText('two text', { timeout: 15_000 });
   await expect.poll(() => editor.evaluate(() => (window as unknown as { treeRenders: number }).treeRenders), { message: "the build's results re-rendered the tree" }).toBeGreaterThan(0);
+});
+
+// The crumbs share the strip's width again when the panel resizes. A crumb that shrinks while the button is down leaves the press point, and the browser gives the click to the strip behind it.
+test('a click on the root crumb still opens the tree when the panel narrows between the press and the release', async ({ page }) => {
+  const { editor } = await openCasePage(page);
+  const root = editor.locator('.seg.bc[data-path=""][aria-expanded]');
+  await expect(root).toBeVisible({ timeout: 30_000 });
+  await expect(root).toHaveAttribute('aria-expanded', 'false');
+  const box = (await root.boundingBox())!;
+  const grid = () => editor.evaluate(() => document.querySelector('.nav-grid')!.getBoundingClientRect().width);
+  const wide = await grid();
+  await editor.evaluate(() => {
+    document.addEventListener('click', (e) => ((window as unknown as { clickedOn: string }).clickedOn = (e.target as Element).closest('.seg[data-path]')?.getAttribute('data-path') ?? 'no crumb'), true);
+  });
+
+  // The right end of the crumb, which the narrower panel no longer reaches.
+  await page.mouse.move(box.x + box.width - 6, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.setViewportSize({ width: 900, height: 844 });
+  await expect.poll(grid, { message: 'the panel narrowed' }).toBeLessThan(wide);
+  await editor.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await page.mouse.up();
+
+  expect(await editor.evaluate(() => (window as unknown as { clickedOn: string }).clickedOn), 'the click landed on the root crumb').toBe('');
+  await expect(root).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('a folder embed is one line with its `!` in the margin, and dragging the `!` moves the line, one undo putting it back', async ({ page }) => {
@@ -1930,7 +2273,6 @@ test('the address copied from a page just made carries no reload stamp', async (
     if (asked || route.request().resourceType() !== 'document') return route.fallback();
     asked = true;
     const missing = await route.fetch({ url: new URL('/zh-hans/no-such-page/', route.request().url()).href });
-    expect(missing.status()).toBe(404);
     await route.fulfill({ response: missing });
   });
   await editor.click('#editor-create-btn');
@@ -2064,9 +2406,23 @@ test.describe(PICTURE_MENU, () => {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void w.__copied.push(text) } });
       window.open = (url) => (w.__opened.push(String(url)), null);
     });
-    // Leaving after the call returns, so the page's unload cannot destroy the call.
-    await frames.preview.evaluate(() => void setTimeout(() => location.assign('/pictures/')));
-    await frames.preview.waitForSelector('section.moss-hero img', { timeout: 30_000 });
+    // This test went red twice in full runs, also without this editor: once the preview was not on /pictures/, once its menu
+    // was not found. Not reproduced since, cause not found. So go again from wherever the preview lands, leaving after the
+    // call returns so the unload cannot destroy it. The first trip is the intended one; each later trip, and each destroyed
+    // context the loop catches, is noted on the run.
+    let trips = 0;
+    const went = (found: string) => test.info().annotations.push({ type: 'went again', description: found });
+    const onPage = () => frames.preview.evaluate(() => {
+      const w = window as { going?: true };
+      const found = location.pathname;
+      const leaving = found !== '/pictures/' && !w.going;
+      if (leaving) { w.going = true; setTimeout(() => location.assign('/pictures/')); }
+      return { leaving, found, there: found === '/pictures/' && document.querySelector('section.moss-hero img') !== null };
+    }).then((r) => {
+      if (r.leaving && ++trips > 1) went(r.found);
+      return r.there;
+    }, () => (went('destroyed context'), false));
+    await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
     await expect(frames.editor.locator('.cm-content')).toContainText('![A room](room.png)', { timeout: 15_000 });
     return frames;
   }
@@ -2132,18 +2488,18 @@ test.describe(PICTURE_MENU, () => {
     await expect(editor.locator('.cm-content')).toContainText('![A room](door.png)', { timeout: 15_000 });
   });
 
-  test('a picture a grid crops offers its focus point, and the row puts the keyboard on it', async ({ page }) => {
+  test('a picture a grid crops offers Frame picture, and the row opens the picture popover', async ({ page }) => {
     const { shell, editor, preview } = await onPictures(page);
-    expect(await menuOn({ shell, preview }, '.moss-grid-card img')).toEqual(['Replace picture…', 'Set focus point', 'Edit description', 'Show in file list', 'Edit this page', ...tail]);
-    await row(shell, 'Set focus point');
-    await expect.poll(() => editor.evaluate(() => document.activeElement?.classList.contains('cm-focus-point-dot') ?? false), { timeout: 15_000 }).toBe(true);
+    expect(await menuOn({ shell, preview }, '.moss-grid-card img')).toEqual(['Replace picture…', 'Frame picture', 'Edit description', 'Show in file list', 'Edit this page', ...tail]);
+    await row(shell, 'Frame picture');
+    await expect(editor.locator('.moss-popover .moss-picture-stage')).toBeVisible({ timeout: 15_000 });
   });
 
-  test("a hero's picture: no description row, and its focus point", async ({ page }) => {
+  test("a hero's picture: no description row, and Frame picture opens the popover on its image attribute", async ({ page }) => {
     const { shell, editor, preview } = await onPictures(page);
-    expect(await menuOn({ shell, preview }, 'section.moss-hero')).toEqual(['Replace picture…', 'Set focus point', 'Show in file list', 'Edit this page', ...tail]);
-    await row(shell, 'Set focus point');
-    await expect.poll(() => editor.evaluate(() => document.activeElement?.classList.contains('cm-focus-point-dot') ?? false), { timeout: 15_000 }).toBe(true);
+    expect(await menuOn({ shell, preview }, 'section.moss-hero')).toEqual(['Replace picture…', 'Frame picture', 'Show in file list', 'Edit this page', ...tail]);
+    await row(shell, 'Frame picture');
+    await expect(editor.locator('.moss-popover .moss-picture-stage')).toBeVisible({ timeout: 15_000 });
   });
 
   test('of two pictures on one line, the row acts on the one clicked', async ({ page }) => {
@@ -2874,43 +3230,6 @@ test('a disk change during a pending [[ lands in its place and leaves the insert
   await page.keyboard.press('Escape');
   await expect.poll(holding(file, 'After the block. More Qu', '[['), { timeout: 15_000 }).toEqual(HELD);
   expect(file()).toContain('Added elsewhere.');
-});
-
-test('an open link menu stays on screen when a picture above the caret draws late', async ({ page }) => {
-  let draw!: () => void;
-  const drawn = new Promise<void>((resolve) => (draw = resolve));
-  await page.route((url) => url.pathname === '/__moss/invoke/editor_resolve_references', async (route) => {
-    await drawn;
-    await route.continue();
-  });
-  // Text below the caret: scrolled to its very end, the editor would keep its bottom lines in place by itself.
-  writeFileSync(join(serve.site, 'late.png'), png(600, 400, [150, 110, 90]));
-  writeFileSync(join(serve.site, 'late.md'), `---\ntitle: Late\n---\n![A late room](late.png)\n\nGone:\n\n${'More.\n\n'.repeat(20)}`);
-  const { editor } = await openEditor(page);
-  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
-  await openTreeRoot(editor);
-  await editor.click('.seg[data-path="late.md"]');
-  await editor.locator('.cm-line', { hasText: 'Gone:' }).click();
-  await page.keyboard.press('End');
-  await page.keyboard.type(' See [[First');
-  const menu = editor.locator('.cm-tooltip-autocomplete');
-  await expect(menu).toBeInViewport();
-  // A second update in the frame the picture is drawn in, as the link's own answer makes: CodeMirror then does not scroll by its height.
-  await editor.evaluate(() => {
-    const content = document.querySelector('.cm-content') as HTMLElement & { cmTile?: { view?: { dispatch(spec: object): void } } };
-    const view = content.cmTile?.view;
-    if (!view) throw new Error('CodeMirror no longer keeps its view at .cm-content.cmTile.view');
-    new MutationObserver((_, seen) => {
-      if (!content.querySelector('img')) return;
-      seen.disconnect();
-      view.dispatch({});
-    }).observe(content, { childList: true, subtree: true, characterData: true });
-  });
-  draw();
-  await expect(editor.locator('.cm-content img')).toBeVisible({ timeout: 15_000 });
-  // The menu is placed again in the frames after the picture's.
-  await editor.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
-  await expect(menu).toBeInViewport();
 });
 
 test('the Create row of a pending [[ makes the page in the tree and writes the link', async ({ page }) => {

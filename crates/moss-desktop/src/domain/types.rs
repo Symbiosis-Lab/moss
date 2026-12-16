@@ -14,67 +14,9 @@ pub use moss_build::config::environment::HostingEnvironment;
 // re-exported here so `domain::types::…` paths and the specta bindings that
 // name them keep resolving.
 pub use moss_build::seta::domains::{
-    BillingAddress, ChargeSavedResult, DomainAvailabilityResult, DomainSuggestResponse,
-    DomainSuggestion, RegistrantContact, SearchPhase, SubscriptionStatus,
+    BillingAddress, ChargeSavedResult, DomainSuggestResponse, DomainSuggestion,
+    RegistrantContact, SubscriptionStatus,
 };
-
-/// Domain search result from availability lookup
-#[derive(Serialize, Deserialize, Debug, Clone, Type)]
-pub struct DomainSearchResult {
-    /// The full domain name (e.g., "example.com")
-    pub domain: String,
-    /// Whether the domain is available for registration
-    pub available: bool,
-    /// Price in USD (if available)
-    pub price: Option<f64>,
-    /// Pricing period (e.g., "yr" for yearly)
-    pub currency: Option<String>,
-    /// Whether this is a premium domain
-    pub premium: bool,
-}
-
-
-
-/// Domain search response with phase metadata
-#[derive(Serialize, Deserialize, Debug, Clone, Type)]
-pub struct DomainSearchResponse {
-    /// Search results
-    pub results: Vec<DomainSearchResult>,
-    /// Current search phase
-    #[serde(default)]
-    pub phase: SearchPhase,
-    /// Whether more results are available (can search extended TLDs)
-    #[serde(default)]
-    pub has_more: bool,
-    /// Count of available domains in results
-    #[serde(default)]
-    pub available_count: u32,
-}
-
-
-
-/// User's owned domain
-#[derive(Serialize, Deserialize, Debug, Clone, Type)]
-pub struct OwnedDomain {
-    /// The full domain name
-    pub domain: String,
-    /// When the domain was purchased (ISO 8601)
-    pub purchased_at: String,
-    /// When the domain expires (ISO 8601)
-    pub expires_at: String,
-    /// Whether DNS is configured and active
-    pub dns_configured: bool,
-    /// Whether auto-renewal is enabled
-    pub auto_renew: bool,
-    /// Domain status: active, expiring, expired, redemption
-    #[serde(default = "default_status")]
-    pub status: String,
-}
-
-fn default_status() -> String {
-    "active".to_string()
-}
-
 
 /// Payment method type
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
@@ -257,8 +199,6 @@ pub enum DomainReadyResult {
     DnsConfigured { domain: String },
     /// DNS records already match the expected configuration.
     Ready { domain: String },
-    /// DNS configuration was attempted but failed.
-    DnsConfigFailed { domain: String, error: String },
     /// DNS is configured and platform is set up, but site has not responded to HTTP polling yet.
     /// The domain should become available within a few minutes.
     DnsPropagating { domain: String },

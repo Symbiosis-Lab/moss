@@ -56,7 +56,14 @@ pub struct Answer {
     /// the editor's address: `urn:article:{id}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id_as: Option<String>,
+    /// The state's path in the reply; with `request`, the state's word itself.
     pub state: String,
+    /// The reply has nothing to read (the network answers a press with no body):
+    /// the request alone is the answer, by its path and a 2xx status, with the
+    /// draft's id in its path, query or body. `state` is the word it stands for,
+    /// and the article's address is the editor's own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// The article's address, where the answer has only its last part, as
@@ -122,6 +129,8 @@ struct Recordings {
     publish: Option<Vec<Seen>>,
     schedule: Option<Vec<Seen>>,
     refused: Option<Vec<Seen>>,
+    /// The editor saving the draft by itself, which a request answer must not read as a press.
+    save: Option<Vec<Seen>>,
 }
 
 /// Where an article stands, as its network's answers say it.
@@ -130,6 +139,9 @@ pub enum Standing {
     Draft,
     Scheduled,
     Published { url: String },
+    /// The editor asked its network for the draft and every answer to that was
+    /// well-formed and did not name it: the draft no longer exists there.
+    Gone,
     /// Never "not published": how many answers were read, how many named the
     /// draft, and what the nearest one lacked.
     NotSeen { read: usize, named: usize, missing: &'static str },
@@ -150,6 +162,7 @@ impl std::fmt::Display for Standing {
             Self::Draft => write!(f, "draft"),
             Self::Scheduled => write!(f, "scheduled"),
             Self::Published { .. } => write!(f, "published"),
+            Self::Gone => write!(f, "gone"),
             Self::NotSeen { read, named, missing } => write!(f, "not-seen read={read} named={named} missing={missing}"),
         }
     }
@@ -179,10 +192,18 @@ impl Signals {
     }
 
     fn proven(&self, on: On, r: &Recordings, domains: &[String]) -> bool {
-        let reads = |seen: &Option<Vec<Seen>>| seen.as_ref().map(|s| self.standing(on, s, &r.id, domains));
+        // An empty recording shows nothing, so it proves no more than a missing one.
+        let reads = |seen: &Option<Vec<Seen>>| seen.as_ref().filter(|s| !s.is_empty()).map(|s| self.standing(on, s, &r.id, domains));
         match on {
             On::Load => matches!((reads(&r.draft_load), reads(&r.published_load)), (Some(Standing::Draft), Some(Standing::Published { .. }))),
-            On::Publish => matches!((reads(&r.publish), reads(&r.schedule), reads(&r.refused)), (Some(Standing::Published { .. }), Some(Standing::Scheduled), Some(Standing::NotSeen { .. }))),
+            On::Publish => {
+                let by = |request| self.answers.iter().any(|a| a.on == On::Publish && a.request == request);
+                let not_seen = |seen| matches!(reads(seen), Some(Standing::NotSeen { .. }));
+                // A reply says scheduled in its own words. A request says only that it was sent,
+                // so the editor's other requests for the draft must not read as a press.
+                let schedule = if by(false) { matches!(reads(&r.schedule), Some(Standing::Scheduled)) } else { not_seen(&r.schedule) };
+                matches!(reads(&r.publish), Some(Standing::Published { .. })) && schedule && not_seen(&r.refused) && (!by(true) || not_seen(&r.save))
+            }
         }
     }
 
@@ -206,17 +227,22 @@ impl Signals {
     /// whole; two answers that disagree say nothing.
     fn standing(&self, on: On, seen: &[Seen], id: &str, domains: &[String]) -> Standing {
         let (mut read, mut named, mut lacks) = (0, 0, 0);
+        // Reads that asked for this draft and got a clean answer that left it out.
+        let mut left_out = 0;
         let mut said: Option<Standing> = None;
         for s in seen {
             let Some((answer, in_path)) = self.answers.iter().filter(|a| a.on == on && a.method.eq_ignore_ascii_case(&s.method)).find_map(|a| Some((a, id_in(&a.path, &s.path)?))) else { continue };
             read += 1;
             let names = match (&answer.draft, &answer.id) {
+                _ if answer.request => s.draft.as_deref(),
                 (Some(_), _) => s.draft.as_deref(),
                 (None, Some(_)) => s.id.as_deref(),
                 (None, None) => Some(in_path),
             };
             if !answer.names(names, id) {
                 lacks = lacks.max(1);
+                // A 5xx or an auth refusal says nothing of the draft; a read of another draft's address is not about this one.
+                left_out += usize::from((in_path.is_empty() || in_path == id) && matches!(s.status, 200..=299 | 404 | 410));
                 continue;
             }
             named += 1;
@@ -225,6 +251,9 @@ impl Signals {
                 Ok(standing) if said.as_ref().is_some_and(|was| *was != standing) => return Standing::NotSeen { read, named, missing: "agreement" },
                 Ok(standing) => said = Some(standing),
             }
+        }
+        if on == On::Load && said.is_none() && read > 0 && left_out == read {
+            return Standing::Gone;
         }
         said.unwrap_or(Standing::NotSeen { read, named, missing: LACKS[lacks] })
     }
@@ -293,7 +322,7 @@ pub struct ResumeDraft {
 
 impl ResumeDraft {
     pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
-        let article_editor = record.channel == "linkedin" && record.form == Some(Form::Long)
+        let article_editor = record.form == Some(Form::Long)
             && channel.spec.takes(Form::Long) && channel.spec.waits_in_editor(record.form);
         if !article_editor || record.state != State::HandedOff || record.remote.is_some()
             || record.stays.is_some() || record.handoff.as_ref()?.scheduled {
@@ -400,7 +429,7 @@ pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSp
             record.update_due = false;
         }
         Standing::Draft => record.handoff.get_or_insert_default().unread = false,
-        Standing::NotSeen { .. } => {
+        Standing::NotSeen { .. } | Standing::Gone => {
             let outcome = Outcome::left_unread(&mut record, filled);
             return settle(records, record, outcome);
         }

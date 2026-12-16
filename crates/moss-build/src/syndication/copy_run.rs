@@ -154,11 +154,15 @@ impl CopyRuns {
     /// re-fill refused) is theirs until they publish, skip or close it.
     pub async fn panel_free(&self, folder: &str) {
         let Some((run, stop)) = self.inner().runs.iter().rev().find(|(_, f, _)| f == folder).map(|(id, _, stop)| (*id, stop.clone())) else { return };
+        self.while_in_panel(stop, |(r, _, _)| *r == run).await
+    }
+
+    async fn while_in_panel(&self, stop: CancellationToken, held: impl Fn(&(u64, u64, Holder)) -> bool) {
         loop {
             let panel = self.inner().panel.clone();
             let mut changed = std::pin::pin!(panel.notified());
             changed.as_mut().enable();
-            if stop.is_cancelled() || !self.inner().in_panel.iter().any(|(r, _, _)| *r == run) {
+            if stop.is_cancelled() || !self.inner().in_panel.iter().any(&held) {
                 return;
             }
             tokio::select! {
@@ -307,6 +311,12 @@ impl CopyHeld {
             (draft.id, draft.open_url) = (Some(id), Some(url));
         }
         draft
+    }
+
+    /// Until the copy's page leaves the panel (a press, a skip, a close) or its send is stopped.
+    pub async fn page_gone(&self) {
+        let Some(stop) = self.runs.stop_of(&self.holder) else { return };
+        self.runs.while_in_panel(stop, |(_, _, h)| *h == self.holder).await
     }
 
     /// The send this copy belongs to was stopped.

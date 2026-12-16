@@ -252,6 +252,11 @@ export type AppliesWhen =
  */
 { in: string }
 
+/**
+ * A rectangle of a picture, `focus:x%,y%,w%,h%` with integer percentages.
+ */
+export type Area = { x: number; y: number; w: number; h: number }
+
 export type AssetProvenance = "literal" | "bare-fuzzy" | "separator-fallback" | "case-mismatch"
 
 /**
@@ -421,9 +426,21 @@ pages: ChangedPage[];
  * filled in degraded mode too: it needs only a record to compare files
  * against, not a page-level baseline. See [`removed_addresses`].
  */
-removed: RemovedAddress[] }
+removed: RemovedAddress[]; 
+/**
+ * A newer seal has been built but not yet classified, so every other field
+ * describes the previous generation. The UI treats it like an unclassified
+ * set; the next classified set replaces it.
+ */
+pending: boolean }
 
 export type ChangedPage = { source_path: string; verb: PageVerb }
+
+export type CheckListArgs = { 
+/**
+ * The list as the editor holds it now, not as saved.
+ */
+text: string }
 
 /**
  * The top-level content schema.
@@ -544,6 +561,11 @@ kind: string }
  * The declared field's key, and the schema with it, which the editor takes in place of the one it opened with.
  */
 export type DeclaredField = { key: string; schema: ContentSchema }
+
+/**
+ * Whether the list was deleted; if not, the pages that are for it.
+ */
+export type Deleted = { deleted: boolean; pages: string[] }
 
 /**
  * One way to reach the published site.
@@ -721,7 +743,7 @@ line: number | null }
  */
 export type EditorBootstrap = { 
 /**
- * Composed content schema (builtin + plugin fields) — same source as `get_schema`.
+ * Composed content schema (builtin + plugin fields) — same source as `validate_content`.
  */
 schema: ContentSchema; 
 /**
@@ -1214,6 +1236,52 @@ export type FolderDerivationChoice = { show: string } | "keep"
 
 export type FolderPathArgs = { folderPath: VaultPath }
 
+export type FrameAreaArgs = { area: Area; 
+/**
+ * The picture's width over height.
+ */
+imageRatio: number; 
+/**
+ * Each frame's width over height.
+ */
+frameRatios: number[] }
+
+/**
+ * The frames the build draws a picture in, one per shape the stylesheet gives it.
+ * The inventory names each picture's frames by kind; a host draws them from the ratios beside.
+ */
+export type FrameKind = 
+/**
+ * The opening hero from 48rem.
+ */
+"hero_desktop" | 
+/**
+ * The opening hero on a phone.
+ */
+"hero_phone" | 
+/**
+ * A listing card's cover.
+ */
+"listing_card" | 
+/**
+ * A listing card's cover in a narrow grid.
+ */
+"listing_card_narrow" | 
+/**
+ * The lead card's cover.
+ */
+"listing_card_lead" | 
+/**
+ * A picture in a grid's cell.
+ */
+"grid_cell"
+
+/**
+ * How a frame shows a picture: the `object-position` percentages, rounded to
+ * two places, and whether the frame is too small to keep the whole area.
+ */
+export type Framed = { x: number; y: number; cut: boolean }
+
 /**
  * Frontmatter schema: a map of field name to definition.
  */
@@ -1235,6 +1303,27 @@ fields: { [key in string]: FieldDefinition };
  * field.
  */
 internal_fields?: string[] }
+
+/**
+ * How a list file starts.
+ */
+export type Header = 
+/**
+ * Row 1 has an `email` column.
+ */
+"row" | 
+/**
+ * No `email` column, but row 1 starts with an address: a one-column list, row 1 included.
+ */
+"absent" | 
+/**
+ * Nothing but blank rows: an empty list.
+ */
+"empty" | 
+/**
+ * No `email` column and no address in the first cell: not a list moss can use.
+ */
+"missing"
 
 /**
  * Where the resolved heading text came from. New variants are added when a
@@ -1318,6 +1407,25 @@ export type LinkSyntax =
  */
 export type ListDirectoryArgs = { path: VaultPath; showInternal: boolean }
 
+export type ListNameArgs = { name: string }
+
+/**
+ * A list a page can use.
+ */
+export type ListSummary = { 
+/**
+ * The file's own name, as the screen shows it.
+ */
+name: string; 
+/**
+ * What matching, uniqueness and the host use.
+ */
+key: string; people: number; 
+/**
+ * Source paths of the pages it is for.
+ */
+pages: string[] }
+
 /**
  * Walks the open folder; a caller's `path` is not read, for the reason
  * [`ListDirectoryArgs`] gives. A loose document's folder is listed only to a
@@ -1330,6 +1438,8 @@ export type ListVersionsArgs = { scope: VersionScope;
  * A site or folder version's id: its drill-down instead of the timeline.
  */
 version: string | null }
+
+export type ListsRead = { lists: ListSummary[]; refused: RefusedFile[] }
 
 /**
  * The reason the login browser-panel triggered the failure view.
@@ -1350,13 +1460,9 @@ export type LoginFailureReason =
  */
 "unreachable" | 
 /**
- * Controls reachable; TCP connected but TLS handshake failed.
+ * Network appears fine, but no page arrived in time.
  */
-"tls_error" | 
-/**
- * Network appears fine, but the webview page loaded with an empty body.
- */
-"loaded_blank"
+"not_loaded"
 
 /**
  * A login the browser-panel can show; the shell draws each in its own words.
@@ -1409,7 +1515,11 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
 /**
  * A build failed; the shells say so until the next build starts.
  */
-{ kind: "BuildFailed"; payload: { message: string } } | { kind: "ActionPanelLoaded" } | { kind: "ActionPanelOpened"; payload: ActionPanelOpened } | { kind: "ActionPanelClosed" } | { kind: "DividerPositionChanged"; payload: { position: number } } | 
+{ kind: "BuildFailed"; payload: { message: string } } | { kind: "ActionPanelLoaded" } | 
+/**
+ * A sign-in page's document started arriving in the browser panel.
+ */
+{ kind: "LoginDocumentArrived" } | { kind: "ActionPanelOpened"; payload: ActionPanelOpened } | { kind: "ActionPanelClosed" } | { kind: "DividerPositionChanged"; payload: { position: number } } | 
 /**
  * Preview-tiling mode flip (wry#175 cursor constraint — see
  * system/preview_tiling.rs). `tiled: true` → the preview webview is
@@ -1528,16 +1638,16 @@ folder_path: string } } |
  */
 { kind: "ReturnToEditor" } | 
 /**
- * The login browser-panel (matters.town) failed to load meaningful content:
- * either the navigation timed out or the page body was empty after load.
- * Carries the probe-based classification so the shell can show a calm,
- * reason-specific failure overlay with a single **Retry** button.
+ * No page arrived in the login browser-panel in time. Carries the
+ * probe-based classification and the host the panel was opened at, so the
+ * shell can show a calm, reason-specific failure overlay with a single
+ * **Retry** button.
  * 
  * On receipt the shell HIDES the browser-panel webview (exposing the shell
  * region) and renders the failure overlay.  Retry re-shows the webview and
  * triggers a reload.  Routed via `emit_to("main", …)` — NOT broadcast.
  */
-{ kind: "LoginBrowserFailed"; payload: { reason: LoginFailureReason } } | 
+{ kind: "LoginBrowserFailed"; payload: { reason: LoginFailureReason; host: string } } | 
 /**
  * A sign-in worked; `panel` names the panel showing it. The page stays in
  * view while the shell dries the drop over it, then closes that panel.
@@ -1776,7 +1886,11 @@ unread: string[];
  * The page's [`folders_of`](moss_core::fields::folders_of), which decide
  * the fields declared `in` a folder. Known from its path, built or not.
  */
-folders: string[] }
+folders: string[]; 
+/**
+ * [`InventoryEntry::pictures`].
+ */
+pictures: PagePicture[] }
 
 /**
  * One page of the served build.
@@ -1790,6 +1904,20 @@ url_path: string;
  * Its `<title>`, or a name made from its path when it has none.
  */
 title: string }
+
+/**
+ * A picture of a page with the frames the build draws it in, so an editor can
+ * show an area as each frame would.
+ */
+export type PagePicture = { 
+/**
+ * Its path from the site root, percent-decoded, with no leading slash.
+ */
+src: string; 
+/**
+ * The picture's own width over height.
+ */
+image_ratio: number; frames: PictureFrame[] }
 
 /**
  * Where a page sits in its site: an ordinary page, a folder's index, or a
@@ -1965,6 +2093,10 @@ hash: string;
  */
 frontmatter: JsonValue; 
 /**
+ * The frontmatter's keys in the file's order, for a save to hand back.
+ */
+order?: string[]; 
+/**
  * The markdown body (everything after the closing `---`).
  */
 body: string; 
@@ -2001,6 +2133,12 @@ export type PathsArgs = { paths: VaultPath[] }
  * embed a page takes.
  */
 export type PickedRef = { row: WikilinkCompletion; embed: string }
+
+/**
+ * A frame a picture is drawn in: its kind, and its width over height as the
+ * build draws it (the stylesheet's own shape unless the page changes it).
+ */
+export type PictureFrame = { label: FrameKind; ratio: number }
 
 /**
  * One entry being renamed or moved, project-relative to both sides.
@@ -2114,7 +2252,12 @@ drafts_linked?: DraftLinkOccurrence[];
  * Pictures the pages show from other sites: candidates the publish
  * probes, never a verdict.
  */
-remote_pictures?: ReferenceOccurrence[] }
+remote_pictures?: ReferenceOccurrence[]; 
+/**
+ * Folders ordered by hand whose pages don't link to the previous and next
+ * page, and whose home has not said whether they should.
+ */
+unlinked_folders?: UnlinkedFolder[] }
 
 /**
  * The single record a finished publish hands to the frontend, replacing
@@ -2265,17 +2408,16 @@ export type PublishVerdictOrigin = "publish" | "resume"
 
 /**
  * The verification state machine's announcable states. `Checking`/`Live`/
- * `Unreachable` are OnionPress's; the other three are moss-hosting's,
+ * `Unreachable` are OnionPress's; the others are moss-hosting's,
  * produced by `classify_moss_verification` — `Live` is shared rather than
  * duplicated between the two.
  * `rename_all` is `snake_case`, not the old `lowercase`, so `UnreachableHere`
  * serializes as `"unreachable_here"`; every pre-existing variant is a single
  * word, so its wire value is unchanged by the switch.
  * 
- * There is deliberately no "the public address is serving an older version"
- * state. A CDN that rewrites HTML on the way out makes the served bytes
- * differ from the published bytes on every request, so that state was
- * unfalsifiable from the client and fired on healthy sites.
+ * A CDN that rewrites HTML makes the served bytes differ from the published
+ * ones on every request, so `Outdated` is decided on the body with the CDN's
+ * own edits undone (`deploy::public_pages`), never on the raw bytes.
  */
 export type PublishVerdictState = "checking" | "live" | "unreachable" | 
 /**
@@ -2284,6 +2426,13 @@ export type PublishVerdictState = "checking" | "live" | "unreachable" |
  * this computer, not the site.
  */
 "unreachable_here" | 
+/**
+ * Control probe confirms the new generation, but moss cannot see the new
+ * version of a page this publish changed: its address answers with
+ * something else. Usually a cached copy, but a proxy that edits the HTML
+ * reads the same.
+ */
+"outdated" | 
 /**
  * The control probe itself is unreachable: this computer looks offline,
  * and nothing about the site can be concluded.
@@ -2296,6 +2445,12 @@ export type PublishVerdictState = "checking" | "live" | "unreachable" |
 "incomplete"
 
 export type ReadVersionArgs = { id: string; path: string }
+
+export type Reason = "not-address" | 
+/**
+ * An address already on an earlier row; it changes nothing.
+ */
+"repeat"
 
 /**
  * One reference to resolve: the raw target text plus whether it appeared in an
@@ -2359,6 +2514,19 @@ in_cloud: string[] }
 export type ReferenceSlot = { from: number; to: number }
 
 /**
+ * A file in the lists folder that no page can use.
+ */
+export type RefusedFile = { file: string; 
+/**
+ * `name`, `twin` or `file`.
+ */
+reason: string; 
+/**
+ * The sentence for a `file` reason; the other files of a `twin` group.
+ */
+detail: string[] }
+
+/**
  * Why a public address that was live is not in this build.
  */
 export type RemovalReason = 
@@ -2411,6 +2579,8 @@ source?: string | null }
 
 export type RenameArgs = { oldPath: VaultPath; newPath: VaultPath }
 
+export type RenameListArgs = { old: string; new: string }
+
 /**
  * What a rename or move did, project-wide.
  */
@@ -2439,6 +2609,19 @@ in_cloud_pages: string[];
 undo_id: string }
 
 export type RenameTemplateArgs = { id: string; newName: string }
+
+/**
+ * What reading a list's text found, row by row.
+ */
+export type Report = { header: Header; 
+/**
+ * The column the addresses are read from.
+ */
+emailColumn: number | null; 
+/**
+ * The distinct addresses.
+ */
+people: number; rows: RowNote[]; unusable: Unusable | null }
 
 export type ResolveAssetArgs = { target: string; fromFile: VaultPath }
 
@@ -2521,7 +2704,24 @@ export type RestoreVersionArgs = { id: string; scope: VersionScope; mode: Restor
  */
 export type RootClass = { kind: "normal" } | { kind: "cloud_provider_root"; provider: string } | { kind: "home_dir" } | { kind: "system_special"; which: string } | { kind: "filesystem_root" }
 
-export type SaveEditorContentArgs = { filePath: VaultPath; frontmatter: JsonValue; body: string; expectedHash: string; keepDisplaced?: boolean }
+/**
+ * A row that is not counted as a person of its own.
+ */
+export type RowNote = { 
+/**
+ * As a spreadsheet numbers it: the first row is 1.
+ */
+row: number; reason: Reason; 
+/**
+ * The row a [`Reason::Repeat`] repeats.
+ */
+repeatOf: number | null }
+
+export type SaveEditorContentArgs = { filePath: VaultPath; frontmatter: JsonValue; body: string; expectedHash: string; keepDisplaced?: boolean; 
+/**
+ * The `order` the page was read with; a field put back returns to its place.
+ */
+order?: string[] }
 
 /**
  * What an editor save did. A failure to write is an `Err`; this is the
@@ -3335,6 +3535,30 @@ export type UndoRenameArgs = { undoId: string }
 export type UndoResult = { restored_files: string[]; skipped: SkippedFile[] }
 
 /**
+ * A folder whose pages moss before 0.15.30 linked to the previous and next
+ * page from its order alone, and that sets no `series:` to keep them.
+ */
+export type UnlinkedFolder = { 
+/**
+ * The folder as the author named it.
+ */
+folder: string; 
+/**
+ * The home page's file, which `moss migrate` gives `series: true`.
+ */
+home: string; 
+/**
+ * The folder above whose previous and next links run through this one's
+ * home, which `series: false` there takes it out of.
+ */
+step_in: string | null }
+
+/**
+ * Why a list file holds no list.
+ */
+export type Unusable = "no-email-column" | "too-many-rows" | "too-large"
+
+/**
  * A path a caller names. Its only way to a real path is [`resolve`], so no
  * command and no host can skip the confinement.
  */
@@ -3501,6 +3725,7 @@ export type EngineCommands = {
 	editor_resolve_asset: { args: ResolveAssetArgs; out: ResolvedAsset | null };
 	editor_resolve_references: { args: ResolveReferencesArgs; out: EditorReferenceResolution[] };
 	set_image_width: { args: SetImageWidthArgs; out: string };
+	frame_area: { args: FrameAreaArgs; out: Framed[] };
 	editor_bootstrap: { args: BootstrapArgs; out: EditorBootstrap };
 	parse_frontmatter: { args: FileArgs; out: ParsedFrontmatter };
 	list_directory: { args: ListDirectoryArgs; out: DirEntry[] };
@@ -3535,6 +3760,8 @@ export type EngineCommands = {
 	site_languages: { args: NoArgs; out: SiteLanguages };
 	page_translations: { args: PageTranslationsArgs; out: TranslationSlot[] };
 	derivation_state: { args: NoArgs; out: FolderDerivation[] };
+	read_lists: { args: NoArgs; out: ListsRead };
+	check_list: { args: CheckListArgs; out: Report };
 	create_files: { args: CreateFilesArgs; out: string[] };
 	create_folder: { args: CreateFolderArgs; out: string };
 	delete_entry: { args: PathArgs; out: null };
@@ -3554,6 +3781,9 @@ export type EngineCommands = {
 	set_folder_derivation: { args: SetFolderDerivationArgs; out: string[] };
 	declare_field: { args: DeclareFieldArgs; out: DeclaredField };
 	publish_copy_as_page: { args: PublishCopyArgs; out: null };
+	create_list: { args: ListNameArgs; out: null };
+	rename_list: { args: RenameListArgs; out: null };
+	delete_list: { args: ListNameArgs; out: Deleted };
 	create_template: { args: CreateTemplateArgs; out: string };
 	rename_template: { args: RenameTemplateArgs; out: null };
 	delete_template: { args: TemplateIdArgs; out: null };
@@ -3569,6 +3799,7 @@ export const ENGINE_TIER = {
 	editor_resolve_asset: "public_read",
 	editor_resolve_references: "public_read",
 	set_image_width: "public_read",
+	frame_area: "public_read",
 	editor_bootstrap: "session_read",
 	parse_frontmatter: "session_read",
 	list_directory: "session_read",
@@ -3603,6 +3834,8 @@ export const ENGINE_TIER = {
 	site_languages: "session_read",
 	page_translations: "session_read",
 	derivation_state: "session_read",
+	read_lists: "session_read",
+	check_list: "session_read",
 	create_files: "write",
 	create_folder: "write",
 	delete_entry: "write",
@@ -3622,6 +3855,9 @@ export const ENGINE_TIER = {
 	set_folder_derivation: "write",
 	declare_field: "write",
 	publish_copy_as_page: "write",
+	create_list: "write",
+	rename_list: "write",
+	delete_list: "write",
 	create_template: "write",
 	rename_template: "write",
 	delete_template: "write",
@@ -3637,6 +3873,7 @@ export type EngineParams = {
 	editor_resolve_asset: [target: string, fromFile: VaultPath];
 	editor_resolve_references: [targets: RefTarget[], fromFile: VaultPath];
 	set_image_width: [imageMd: string, width: string | null];
+	frame_area: [area: Area, imageRatio: number, frameRatios: number[]];
 	editor_bootstrap: [sourcePath: VaultPath | null];
 	parse_frontmatter: [filePath: VaultPath];
 	list_directory: [path: VaultPath, showInternal: boolean];
@@ -3671,6 +3908,8 @@ export type EngineParams = {
 	site_languages: [];
 	page_translations: [path: VaultPath];
 	derivation_state: [];
+	read_lists: [];
+	check_list: [text: string];
 	create_files: [files: NewFile[]];
 	create_folder: [parentDir: string, name: string];
 	delete_entry: [path: VaultPath];
@@ -3682,7 +3921,7 @@ export type EngineParams = {
 	scan_references_for_delete: [paths: VaultPath[]];
 	clean_references_and_delete: [paths: VaultPath[]];
 	undo_rename: [undoId: string];
-	save_editor_content: [filePath: VaultPath, frontmatter: JsonValue, body: string, expectedHash: string, keepDisplaced?: boolean];
+	save_editor_content: [filePath: VaultPath, frontmatter: JsonValue, body: string, expectedHash: string, keepDisplaced?: boolean, order?: string[]];
 	restore_version: [id: string, scope: VersionScope, mode: RestoreMode];
 	save_version: [label: string | null];
 	write_editor_file_binary: [relativePath: VaultPath, dataBase64: string];
@@ -3690,6 +3929,9 @@ export type EngineParams = {
 	set_folder_derivation: [folder: string, choice: FolderDerivationChoice];
 	declare_field: [name: string, kind: string];
 	publish_copy_as_page: [copy: string, original: string];
+	create_list: [name: string];
+	rename_list: [old: string, new: string];
+	delete_list: [name: string];
 	create_template: [sourcePath: VaultPath, name: string, isHome: boolean, translations: ([string, VaultPath])[] | null];
 	rename_template: [id: string, newName: string];
 	delete_template: [id: string];
@@ -3703,6 +3945,7 @@ export const ENGINE_PARAMS = {
 	editor_resolve_asset: ["target", "fromFile"],
 	editor_resolve_references: ["targets", "fromFile"],
 	set_image_width: ["imageMd", "width"],
+	frame_area: ["area", "imageRatio", "frameRatios"],
 	editor_bootstrap: ["sourcePath"],
 	parse_frontmatter: ["filePath"],
 	list_directory: ["path", "showInternal"],
@@ -3737,6 +3980,8 @@ export const ENGINE_PARAMS = {
 	site_languages: [],
 	page_translations: ["path"],
 	derivation_state: [],
+	read_lists: [],
+	check_list: ["text"],
 	create_files: ["files"],
 	create_folder: ["parentDir", "name"],
 	delete_entry: ["path"],
@@ -3748,7 +3993,7 @@ export const ENGINE_PARAMS = {
 	scan_references_for_delete: ["paths"],
 	clean_references_and_delete: ["paths"],
 	undo_rename: ["undoId"],
-	save_editor_content: ["filePath", "frontmatter", "body", "expectedHash", "keepDisplaced"],
+	save_editor_content: ["filePath", "frontmatter", "body", "expectedHash", "keepDisplaced", "order"],
 	restore_version: ["id", "scope", "mode"],
 	save_version: ["label"],
 	write_editor_file_binary: ["relativePath", "dataBase64"],
@@ -3756,6 +4001,9 @@ export const ENGINE_PARAMS = {
 	set_folder_derivation: ["folder", "choice"],
 	declare_field: ["name", "kind"],
 	publish_copy_as_page: ["copy", "original"],
+	create_list: ["name"],
+	rename_list: ["old", "new"],
+	delete_list: ["name"],
 	create_template: ["sourcePath", "name", "isHome", "translations"],
 	rename_template: ["id", "newName"],
 	delete_template: ["id"],

@@ -22,7 +22,6 @@ const mockGetDomainStatus = vi.hoisted(() => vi.fn());
 const mockGetDomainStatusForHost = vi.hoisted(() => vi.fn());
 const mockGetAssignableDomains = vi.hoisted(() => vi.fn());
 const mockAssignDomain = vi.hoisted(() => vi.fn());
-const mockSearchDomains = vi.hoisted(() => vi.fn());
 // NAME_SUGGEST commands used by the combo adapter.
 const mockSuggestDomainsFast = vi.hoisted(() => {
   const f = vi.fn();
@@ -84,7 +83,6 @@ vi.mock('../../../bindings', async (orig) => {
       getDomainStatusForHost: (...a: unknown[]) => mockGetDomainStatusForHost(...a),
       getAssignableDomains: (...a: unknown[]) => mockGetAssignableDomains(...a),
       assignDomain: (...a: unknown[]) => mockAssignDomain(...a),
-      searchDomains: (...a: unknown[]) => mockSearchDomains(...a),
       suggestDomainsFast: (...a: unknown[]) => mockSuggestDomainsFast(...a),
       suggestDomainsExtended: (...a: unknown[]) => mockSuggestDomainsExtended(...a),
       saveDomainSelection: (...a: unknown[]) => mockSaveDomainSelection(...a),
@@ -230,7 +228,6 @@ describe('DeploymentSection — Stripe payment widget', () => {
     _resetAssignableDomainsCache();
     mockPaymentWidgetCallbacks = {};
     mockGetDomainStatusForHost.mockResolvedValue({ status: 'ok', data: { dns_ok: false, cert_ok: false, last_checked: 0, first_configured_at: null } });
-    mockSearchDomains.mockReset();
     mockSuggestDomainsFast.mockReset();
     mockSuggestDomainsExtended.mockReset();
     mockSuggestDomainsFast.mockResolvedValue({ status: 'ok', data: { lookup: [], suggestions: [], available_count: 0 } });

@@ -6,10 +6,12 @@ import { initMastheadFold } from "../nav/trail/masthead-fold";
  * asked of real engines in tests/render-gates/site/path-menu.spec.ts.
  */
 describe("a word in the path opens its folder", () => {
+  /** The panel's rows: its head row, if any, then each first-level row with its own rows. */
   const rows = (): string[][] =>
-    [...document.querySelectorAll(".moss-breadcrumb-menu > ul > li")].map((li) =>
-      [...li.querySelectorAll("a")].map((a) => a.textContent ?? ""),
+    [...document.querySelectorAll(".moss-breadcrumb-menu > a, .moss-breadcrumb-menu > ul > li")].map((el) =>
+      (el.matches("a") ? [el] : [...el.querySelectorAll("a")]).map((a) => a.textContent ?? ""),
     );
+  const head = (): string | undefined => document.querySelector(".moss-breadcrumb-menu > a")?.textContent ?? undefined;
   const word = () => document.querySelector<HTMLAnchorElement>("a.breadcrumb-segment")!;
 
   async function open(folders: Record<string, [string, string][]>): Promise<void> {
@@ -34,6 +36,7 @@ describe("a word in the path opens its folder", () => {
       "/docs/write/": [["/docs/write/", "Write"], ["/docs/write/links/", "Links"]],
     });
     expect(rows()).toEqual([["Get started"], ["Write", "Links"], ["FAQ"]]);
+    expect(head(), "the folder's own page heads the columns, outside the list").toBe("Get started");
   });
 
   test("a page the folder's own listing shows is not listed again under its folder", async () => {
@@ -49,6 +52,7 @@ describe("a word in the path opens its folder", () => {
     const docs: [string, string][] = [["/docs/", "Docs"], ["/docs/write/", "Write"]];
     await open({ "/docs/": docs, "/docs/write/": [["/docs/write/", "Write"], ...many(99)] });
     expect(rows()).toEqual([["Docs"], ["Write"]]);
+    expect(head(), "one level has no head row").toBeUndefined();
     document.dispatchEvent(new CustomEvent("moss-morph-patched"));
     await open({ "/docs/": docs, "/docs/write/": [["/docs/write/", "Write"], ...many(98)] });
     expect(rows().flat()).toHaveLength(100);

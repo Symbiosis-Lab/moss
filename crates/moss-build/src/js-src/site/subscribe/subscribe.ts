@@ -116,9 +116,11 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
 
     const email = (input.value ?? '').trim();
     if (!checkForm(form)) return;
-    // A form a theme wrote without the field markup still never sends an empty address.
-    if (!email) {
+    // A form a theme wrote without the field markup, which checkForm cannot see,
+    // still never sends an empty address or one that is not an address.
+    if (!input.checkValidity()) {
       goTo(input);
+      input.reportValidity();
       return;
     }
 
@@ -190,7 +192,7 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       // A 2xx that does not say the address is subscribed (an empty or
       // unreadable body, a proxy's page) is not a subscription.
       if (!res.ok || (!signIn && (data.subscribed !== true || data.confirmationSent !== true))) {
-        showStatus(form, 'error', copy);
+        showStatus(form, 'error', copy, res.status === 429 ? copy.tryLater : undefined);
         setState(form, 'error', btn);
         return;
       }

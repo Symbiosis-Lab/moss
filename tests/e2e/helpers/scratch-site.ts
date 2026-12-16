@@ -16,8 +16,9 @@
  * sync (`execSync`, `fs`) so a config can call it without top-level await.
  */
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
-import { execSync } from "node:child_process";
+import { execSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { openCrateDir } from "../../support/crate-paths";
@@ -145,13 +146,21 @@ export function buildScratchSite(spec: ScratchSiteSpec): string {
     fs.rmSync(path.join(siteDir, ".moss/cache"), { recursive: true, force: true });
     const home = `${siteDir}.home`;
     fs.rmSync(home, { recursive: true, force: true });
-    const report = execSync(`"${MOSS_BIN}" build "${siteDir}" --no-plugins --json`, {
+    linkAssetCache(home);
+    const build = spawnSync(MOSS_BIN, ["build", siteDir, "--no-plugins", "--json"], {
       cwd: siteDir,
-      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
       timeout: 120_000,
       env: mossEnv(home, spec.siteUrl ? { MOSS_SITE_URL: spec.siteUrl } : {}),
     });
-    const builtDir: string | undefined = JSON.parse(report.toString("utf8")).output;
+    if (build.error || build.status !== 0) {
+      throw new Error(`${tag} the build of ${siteDir} failed: ${build.error ?? build.stderr}`);
+    }
+    // moss still exits 0 here, having published the notebook without its viewer.
+    const noBundle = build.stderr.match(/^Warning: JupyterLite not available.*/m);
+    if (noBundle) throw new Error(`${tag} ${noBundle[0]}`);
+    const report = build.stdout;
+    const builtDir: string | undefined = JSON.parse(report).output;
     if (!builtDir) {
       throw new Error(`${tag} the build of ${siteDir} named no output: ${report}`);
     }
@@ -213,6 +222,18 @@ function siteScriptsHash(): string {
  */
 export function mossEnv(home: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   return { ...process.env, HOME: home, XDG_DATA_HOME: path.join(home, "data"), XDG_CACHE_HOME: path.join(home, "cache"), ...extra };
+}
+
+/**
+ * Lets a build under the fresh `home` use the bundles this machine has already
+ * downloaded. moss keys them by digest and locks their publishing; the rest of
+ * `~/.moss` stays out of the gate's reach.
+ */
+function linkAssetCache(home: string): void {
+  const cache = path.join(os.homedir(), ".moss/assets");
+  fs.mkdirSync(cache, { recursive: true });
+  fs.mkdirSync(path.join(home, ".moss"), { recursive: true });
+  fs.symlinkSync(cache, path.join(home, ".moss/assets"));
 }
 
 /** The built dir a previous run recorded for this exact input set, if usable. */

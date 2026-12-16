@@ -230,7 +230,7 @@ mod tests {
         let root = dir.path().to_string_lossy().to_string();
         crate::system::build_records::records().install_publish_preflight(
             &root,
-            crate::build::types::PublishPreflightProjection { build_generation: 7, missing_references: vec![], unresolved_inputs: vec![], drafts_linked: vec![], remote_pictures: vec![] },
+            crate::build::types::PublishPreflightProjection { build_generation: 7, missing_references: vec![], unresolved_inputs: vec![], drafts_linked: vec![], remote_pictures: vec![], unlinked_folders: Vec::new() },
         );
 
         let out = commands::session_read::dispatch(&*ctx, "get_publish_preflight", json!({ "folderPath": root }))
@@ -258,13 +258,11 @@ mod tests {
         std::fs::create_dir_all(MossPaths::new(dir.path()).build_dir()).expect("build.nosync");
 
         let mut map = crate::build::scan::article_map::ArticleMap::new();
-        map.kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
-            cards: false,
+        map.kinds = vec![crate::build::terms::TermKind {
             key: "people".to_string(),
             fields: vec!["author".to_string()],
             title: "People".to_string(),
-            titles: Vec::new(), counts: Vec::new(), is_place: false,
-            parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            ..Default::default()
         }];
         map.terms.insert(
             "people/sorrel".to_string(),

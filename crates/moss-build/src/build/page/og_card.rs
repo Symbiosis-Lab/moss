@@ -1382,7 +1382,7 @@ mod tests {
             // layer" failure this test exists to avoid. CI installs
             // fonts-noto-cjk (.github/workflows/pr.yml) so this should not fire
             // there.
-            eprintln!("SKIPPED: no Chinese font on this host; the CJK face choice is unasserted");
+            crate::skipped::skipped("no Chinese font on this host; the CJK face choice is unasserted");
             return;
         }
 
@@ -1439,7 +1439,7 @@ mod tests {
         let has_hant = TRADITIONAL_FAMILIES.iter().any(|f| has_family(f));
         let has_hans = SIMPLIFIED_FAMILIES.iter().any(|f| has_family(f));
         if !(has_hant && has_hans) {
-            eprintln!("SKIPPED: host lacks a Traditional or Simplified face; the resolver is unasserted");
+            crate::skipped::skipped("host lacks a Traditional or Simplified face; the resolver is unasserted");
             return;
         }
 

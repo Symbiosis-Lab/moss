@@ -219,7 +219,6 @@ pub fn resolve_urls(
 /// - On `Found`: rewrite to relative asset path; push OutgoingLink.
 /// - On `Unresolved`: leave URL as author-input (mark resolved-as-asset so
 ///   the renderer accepts it).
-/// - Pipe-bearing URLs pass through unchanged.
 /// - External / data / mailto / anchor / explicit-relative pass through.
 fn resolve_image_urls(
     doc: &mut Document,
@@ -256,7 +255,6 @@ fn resolve_image_urls(
 /// same logic can apply to structural image URLs that live on shortcode
 /// args (Hero, Gallery). Behavior:
 /// - Already `Url::Resolved` → no-op.
-/// - Pipe-bearing → pass through verbatim.
 /// - External, anchor, data URLs → pass through (the resolver finds no file for
 ///   these, so they fall through to the verbatim passthrough arm).
 /// - Separator-bearing, bare filename, or `/`-absolute → routed through
@@ -282,13 +280,6 @@ fn resolve_asset_url(
         Url::Unresolved(s) => s.clone(),
         Url::Resolved(_) => return false,
     };
-
-    // Pipe-bearing URLs pass through unchanged: authors use `![[file.jpg|attrs]]` for typed params; pipe in standard
-    // markdown URL is literal and intentionally 404s.
-    if raw.contains('|') {
-        *url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::Asset));
-        return false;
-    }
 
     // External, anchor, and data URLs are not asset filesystem references.
     // Pass them through before resolving (which only understands
@@ -461,7 +452,7 @@ fn resolve_shortcode_image_urls(
         | Block::Figure { .. }
         | Block::CodeBlock { .. }
         | Block::ThematicBreak
-        | Block::SourceMark { .. } | Block::BlockId(_)
+        | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_)
         | Block::Other(_) => {}
     }
 }
@@ -777,7 +768,7 @@ where
                 walk_images_in_block(nested, f);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) => {}
     }
 }
 
@@ -853,6 +844,7 @@ where
         | Inline::LineBreak
         | Inline::FootnoteRef(_)
         | Inline::TaskMarker(_)
+        | Inline::Embed(_)
         | Inline::Other(_) => {}
     }
 }
@@ -931,7 +923,7 @@ where
                 walk_links_in_block(nested, f);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) => {}
     }
 }
 
@@ -1020,6 +1012,7 @@ where
         | Inline::LineBreak
         | Inline::FootnoteRef(_)
         | Inline::TaskMarker(_)
+        | Inline::Embed(_)
         | Inline::Other(_) => {}
     }
 }
@@ -1055,7 +1048,7 @@ fn gather_text_inline(inline: &Inline, out: &mut String) {
         // A marker is a pointer, not prose: it must not leak into a
         // description, a slug, or a numeric-column probe. A task checkbox is
         // the same — `- [x] Ship it` should summarize as "Ship it".
-        Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Other(_) => {}
+        Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Embed(_) | Inline::Other(_) => {}
     }
 }
 

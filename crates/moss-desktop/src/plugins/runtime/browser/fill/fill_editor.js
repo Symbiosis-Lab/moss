@@ -128,34 +128,10 @@ function select(el, range) {
   document.dispatchEvent(new Event("selectionchange"));
 }
 
-// The caret at the end of the editor's last text, where the next part goes:
-// editors map a selection on their own text nodes to their model.
-function caretAtEnd(el) {
-  var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  var last = null;
-  while (walker.nextNode()) if (walker.currentNode.nodeValue.trim()) last = walker.currentNode;
+function caret(el) {
   var range = document.createRange();
-  if (last) range.setStart(last, last.nodeValue.length);
-  else { range.selectNodeContents(el); range.collapse(false); }
-  select(el, range);
-}
-
-// Selects what the editor holds, for `cleared`'s delete and for a paste over a
-// draft that already holds the article. The range runs over the editor's own
-// text nodes, as caretAtEnd's does; an editor with no text yet gets the caret.
-function selectAll(el) {
-  var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  var first = null, last = null;
-  while (walker.nextNode()) {
-    if (!walker.currentNode.nodeValue.trim()) continue;
-    first = first || walker.currentNode;
-    last = walker.currentNode;
-  }
-  if (!first && !el.querySelector("img,video,iframe,figure")) return caretAtEnd(el);
-  var range = document.createRange();
-  // A text range would leave a picture before or after the text behind.
-  if (el.querySelector("img,video,iframe,figure")) range.selectNodeContents(el);
-  else { range.setStart(first, 0); range.setEnd(last, last.nodeValue.length); }
+  range.selectNodeContents(el);
+  range.collapse(false);
   select(el, range);
 }
 
@@ -222,32 +198,57 @@ async function changed(el, before, ms) {
   return false;
 }
 
-// Until `el` has not changed for `quiet` ms, or `ms` passes.
+// Until `el`'s text and picture count have not changed for `quiet` ms, or `ms` passes. A caret or an autosave
+// that rewrites attributes does not count, or an editor that does so every moment would hold the fill for `ms`.
 async function stillFor(el, quiet, ms) {
-  var until = Date.now() + ms;
-  while (Date.now() < until && await changed(el, el.innerHTML, quiet)) {}
+  var key = function () { return text(el) + "|" + el.querySelectorAll("img").length; };
+  var until = Date.now() + ms, last = key(), since = Date.now();
+  while (Date.now() < until && Date.now() - since < quiet) {
+    await sleep(100);
+    if (key() !== last) { last = key(); since = Date.now(); }
+  }
 }
 
-var empty = function (el) { return !text(el) && !el.querySelector("img,video,iframe"); };
-
-// Empties the editor through its own delete, so its model drops the old
-// article too. False when it keeps any of it.
-async function cleared(el) {
-  if (empty(el)) return true;
-  selectAll(el);
-  await sleep(SELECT_MS);
-  edit(function () { document.execCommand("delete"); });
-  await sleep(SELECT_MS);
-  return empty(el);
+// Empty rich editors can contain a paragraph and a trailing break. Treat
+// unfamiliar elements as content, even when they have no text.
+function fieldHolds(el, value) {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value === value;
+  return text(el) === value.trim() && !el.querySelector(":not(p,div,span,br), [contenteditable=false], [role=img]");
 }
 
-// Whether the editor's text and picture count already are the html's.
-function holds(el, html) {
+function occupied(el) { return el && !fieldHolds(el, ""); }
+
+// Some pages draw the editor only after the first upload. A cover, on the
+// other hand, needs an editor whose contents we can check before opening it.
+function emptyEditor(editor, upload) {
+  var body = control(editor.body);
+  return !outside() && (body || upload) && !occupied(body) && !occupied(editor.title && control(editor.title));
+}
+
+async function beforeMedia(editor, upload) {
+  if (!emptyEditor(editor, upload)) return false;
+  await sleep(1500);
+  return !!emptyEditor(editor, upload);
+}
+
+// Only an identical article needs no write. A picture count cannot establish
+// identity, and an existing picture mark is never ours to replace.
+function identical(el, html) {
+  var blocks = function (node) { return Array.from(node.childNodes).filter(function (n) { return n.nodeType !== 3 || n.nodeValue.trim(); }); };
+  var have = blocks(el), want = blocks(parse(html));
+  return have.length === want.length && have.every(function (n, i) { return n.isEqualNode(want[i]); });
+}
+
+// Editors choose their own block spacing and may drop pasted pictures.
+// Extra media or text, including a second copy, must never trigger a delete.
+function matchesPaste(el, html) {
+  var bare = function (node) { return (node.textContent || "").replace(/\s+/g, ""); };
   var want = parse(html);
-  return text(el) === text(want) && el.querySelectorAll("img").length === want.querySelectorAll("img").length;
+  var media = "img,video,audio,iframe,object,embed,svg,canvas,hr";
+  return bare(el) === bare(want) && el.querySelectorAll(media).length <= want.querySelectorAll(media).length;
 }
 
-async function setTitle(el, value) {
+async function setTitle(el, value, safe) {
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     // A framework field keeps its own copy of the value, updated only by the native setter and an input event.
     var proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
@@ -255,8 +256,9 @@ async function setTitle(el, value) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
     return el.value === value;
   }
-  selectAll(el);
+  caret(el);
   await sleep(SELECT_MS);
+  if (!safe() || occupied(el)) return false;
   paste(el, { html: "", text: value });
   return text(el) === value.trim();
 }
@@ -286,6 +288,29 @@ function unmark(el, marks) {
   });
 }
 
+// The block a mark sits in, when that block holds nothing but the mark.
+function markBlock(el, mark) {
+  var node = getSelection().rangeCount ? getSelection().getRangeAt(0).startContainer : null;
+  var blk = node && (node.nodeType === 1 ? node : node.parentElement);
+  while (blk && blk !== el && blk.parentElement !== el && !/^(P|DIV|LI|H[1-6])$/.test(blk.tagName)) blk = blk.parentElement;
+  return blk && blk !== el && blk.textContent === mark ? blk : null;
+}
+
+// The mark's paragraph is left empty once its picture stands elsewhere, which
+// shows as a blank line under the picture. It is selected whole and deleted by
+// the editor's own delete; a collapsed forward delete would eat the next
+// paragraph's first letter. A block the editor already dropped, or one holding
+// anything, stays, and a delete that changed the text is undone.
+function dropEmpty(el, blk) {
+  if (!blk || !el.contains(blk) || blk === el || !blk.nextElementSibling) return;
+  if (blk.textContent.trim() || blk.querySelector("img,video,iframe,figure")) return;
+  var text = el.textContent, range = document.createRange();
+  range.selectNode(blk);
+  select(el, range);
+  edit(function () { document.execCommand("delete"); });
+  if (el.textContent !== text) edit(function () { document.execCommand("undo"); });
+}
+
 // Where the host drops a picture: its mark's place, which the mark leaves first,
 // since a drop inside its text would cut it in two. A drop the page itself leaves
 // alone does nothing: WebKit would open the file over the draft. For the
@@ -295,6 +320,7 @@ function spot(job) {
   if (!el || !selectText(el, job.mark)) return {};
   getSelection().getRangeAt(0).startContainer.parentElement.scrollIntoView({ block: "center", behavior: "instant" });
   var r = getSelection().getRangeAt(0).getBoundingClientRect(), x = r.left + 2, y = r.top + r.height / 2;
+  window.__mossMarkBlock = job.caret ? null : markBlock(el, job.mark);
   unmark(el, [job.mark]);
   if (job.caret) { select(el, getSelection().getRangeAt(0)); return { x: x, y: y }; }
   var hit = document.elementFromPoint(x, y);
@@ -314,7 +340,10 @@ function spot(job) {
 async function took(job) {
   var hosted = function (all) { return all.filter(function (src) { return !local(src); }).length; };
   var now = await settled(job.target, job.held, local);
-  return { placed: now.length > job.held.length && hosted(now) > hosted(job.held) };
+  var placed = now.length > job.held.length && hosted(now) > hosted(job.held);
+  if (placed) dropEmpty(document.querySelector(job.target), window.__mossMarkBlock);
+  window.__mossMarkBlock = null;
+  return { placed: placed };
 }
 
 async function gone(el, needle, ms) {
@@ -355,24 +384,29 @@ async function fill(job) {
   var answer = { result: "filled", placed: 0, missing: [], left: [], pastes: [], url: location.href, page: documentId() };
   var body = null, pictures = [], wait = job.timeout_ms || 20000;
   // With a file field the pictures go there and the editor gets only the text.
-  var shots = [], pasted = [];
+  var shots = [], pasted = [], ownMarks = false;
+  var title = function () { return job.editor.title && document.querySelector(job.editor.title); };
+  var refuse = function (why) {
+    answer.result = "refused";
+    answer.why = why || "not-cleared";
+    answer.left = [];
+    return answer;
+  };
   job.parts.forEach(function (p) { (job.editor.upload && p.html === undefined ? shots : pasted).push(p); });
   try {
     if (job.editor.upload) {
       var field = await waitFor(job.editor.upload, wait);
       if (!field) { answer.result = "no-editor"; return answer; }
+      if (!(await beforeMedia(job.editor, true)) || control(job.editor.upload) !== field || field.files.length) return refuse();
       answer.placed = upload(field, shots, answer.missing);
       // Nothing was chosen, so the page has no reason to draw its editor.
-      if (!answer.placed) { answer.result = "refused"; answer.why = "no-upload"; return answer; }
+      if (!answer.placed) return refuse("no-upload");
     }
     var ready = await waitFor(job.editor.ready || job.editor.body, wait);
     body = ready && document.querySelector(job.editor.body);
     // After an upload the field was there, so the page did not take the pictures.
     if (!body) { answer.result = job.editor.upload ? "refused" : "no-editor"; answer.why = "no-body"; return answer; }
-    if (job.title && job.editor.title) {
-      var titleEl = document.querySelector(job.editor.title);
-      if (!titleEl || !(await setTitle(titleEl, job.title))) answer.missing.push("title");
-    }
+    if (!job.title && !job.parts.length) return answer;
     var html = pasted.map(function (p) {
       if (p.html !== undefined) return p.html;
       if (!p.picture.base64) { answer.missing.push(p.picture.url); return ""; }
@@ -380,17 +414,43 @@ async function fill(job) {
       return "<p>" + mark(pictures.length) + "</p>";
     }).join("");
     var shaped = reshape(html, job.rules, topLevel(pasted));
-    if (!shaped.text && !/<img/i.test(shaped.html)) return answer;
-    // A saved draft can arrive after its editor; pasting before then, or over a
-    // selection the editor never took, appends to it.
+    // A saved draft may arrive after the editor. Neither the draft address
+    // nor a matching substring tells us which parts the author has edited.
     await stillFor(body, 1500, wait);
-    if (!holds(body, shaped.html) && !(await cleared(body))) { answer.result = "refused"; answer.why = "not-cleared"; return answer; }
-    selectAll(body);
-    await sleep(SELECT_MS);
-    var before = body.innerHTML;
-    paste(body, shaped);
-    // A draft already holding this content shows no change to a replacing paste.
-    if (!(await changed(body, before, 3000)) && !holds(body, shaped.html)) { answer.result = "refused"; answer.why = "no-change"; return answer; }
+    var titleEl = title();
+    var current = function () { return control(job.editor.body) === body && title() === titleEl; };
+    var same = function () { return titleEl && job.title && fieldHolds(titleEl, job.title); };
+    var titleTaken = function () { return occupied(titleEl) && !same(); };
+    if (!current() || titleTaken()) return refuse();
+    if (occupied(body)) {
+      if (pictures.length || (job.title && job.editor.title && !same()) || !identical(body, shaped.html)) return refuse();
+      await pastedPictures(job.editor, shaped.html, answer);
+      return answer;
+    }
+    var hasBody = shaped.text || /<img/i.test(shaped.html);
+    if (hasBody) {
+      caret(body);
+      await sleep(SELECT_MS);
+      if (!current() || occupied(body) || titleTaken()) return refuse();
+      var before = body.innerHTML;
+      paste(body, shaped);
+      if (!(await changed(body, before, 3000))) return refuse("no-change");
+      await stillFor(body, 1500, wait);
+      body = control(job.editor.body);
+    }
+    // Leave the title alone until the body has settled, then check both
+    // again after a contenteditable title has taken the selection.
+    var safe = function () { return body && current() && (hasBody ? matchesPaste(body, shaped.html) : !occupied(body)); };
+    if (!safe() || titleTaken()) return refuse("differs");
+    if (job.title && job.editor.title && !same()) {
+      if (!titleEl || !(await setTitle(titleEl, job.title, safe))) {
+        if (!safe() || occupied(titleEl)) return refuse("differs");
+        answer.missing.push("title");
+      }
+      if (!safe()) return refuse("differs");
+    }
+    if (!hasBody) return answer;
+    ownMarks = true;
     // An editor that shows no change within this long after a picture's paste
     // does not take pasted files, so the rest are not pasted. One with a picture
     // control may only preview a pasted file, so none is pasted.
@@ -399,6 +459,7 @@ async function fill(job) {
       var m = mark(i + 1);
       var picture = pictures[i];
       if (takes && selectText(body, m)) {
+        var blk = markBlock(body, m);
         await sleep(SELECT_MS);
         var shown = body.innerHTML;
         paste(body, { file: { name: picture.name, type: picture.type, base64: picture.base64 } });
@@ -406,7 +467,7 @@ async function fill(job) {
         // An upload can take a while once the editor has shown it began.
         var took = takes && await gone(body, m, job.picture_ms || 15000);
         answer.pastes.push(took ? "placed" : takes ? "slow" : "ignored");
-        if (took) { answer.placed++; continue; }
+        if (took) { dropEmpty(body, blk); answer.placed++; continue; }
       } else answer.pastes.push(takes ? "no-mark" : "skipped");
       // The host drops what a paste leaves, or puts it in through the editor's
       // picture control, and the rest go to it at once.
@@ -426,7 +487,7 @@ async function fill(job) {
   } finally {
     // A mark left by a throw would stay in the author's draft.
     if (answer.error) answer.left = [];
-    for (var k = 0; body && k < pictures.length; k++) {
+    for (var k = 0; ownMarks && k < pictures.length; k++) {
       if ((body.textContent || "").indexOf(mark(k + 1)) < 0 || answer.left.some(function (l) { return l.picture === k + 1; })) continue;
       if (answer.missing.indexOf(pictures[k].url) < 0) answer.missing.push(pictures[k].url);
       unmark(body, [mark(k + 1)]);
@@ -675,6 +736,10 @@ async function step(job) {
   if (job.step === "first") {
     for (var end = Date.now() + job.ms; ; await sleep(200)) {
       var first = job.targets.findIndex(control);
+      if (first === 1 && job.editor) {
+        var safe = await beforeMedia(job.editor);
+        return { first: job.targets.findIndex(control), safe: safe };
+      }
       if (first >= 0 || Date.now() > end || signIn()) return { first: first };
     }
   }
@@ -699,6 +764,7 @@ async function step(job) {
   }
   if (job.step === "click") { el.click(); return { clicked: true }; }
   if (job.step === "file") {
+    if (job.editor && (!emptyEditor(job.editor) || el.files.length || (job.done && control(job.done)))) return { blocked: true };
     var dt = new DataTransfer();
     dt.items.add(toFile(job.picture));
     el.files = dt.files;

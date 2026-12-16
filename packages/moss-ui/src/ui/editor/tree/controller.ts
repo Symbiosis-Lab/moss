@@ -119,7 +119,7 @@ import { TreeMenu } from './menu';
 import { TreeRefresh } from './refresh';
 import { TreeDerivations } from './derivations';
 import { TreeDnd, treeTrace } from './dnd';
-import { isParkedHeight, maxTreeHeight, navH, MIN_EDITOR_H, ROW_H } from './spine-projection';
+import { isParkedHeight, maxTreeHeight, navH, ROW_H } from './spine-projection';
 
 
 /**
@@ -240,6 +240,7 @@ export class FileTree {
    * one notifySelectionChanged at the end.
    */
   private set activeEntryId(id: EntryId | null) {
+    this.shownFolderId = null;
     if (id === null) this.selection.clear();
     else this.selection.setSingle(id);
     this.registry.setActive(id);
@@ -377,16 +378,25 @@ export class FileTree {
     return this.registry.pathOf(id);
   }
 
+  /** The folder `showFolder` put on screen, until a file is opened. */
+  private shownFolderId: EntryId | null = null;
+
+  /** What the editor shows: the folder shown last, else the open file. */
+  private get shownPath(): string | null {
+    return this.registry.pathOf(this.shownFolderId) ?? this.currentFilePath;
+  }
+
   /**
-   * The breadcrumb anchor (activePath leaf) as a READ-ONLY query for the
-   * Untitled-first create flow (create-flow.ts): `resolveCreateTarget()`
-   * derives the create destination from it. Never a write path into
-   * `activePath`.
+   * Where the user is, for `resolveCreateTarget()` to derive a create
+   * destination from: what the editor shows. The
+   * breadcrumb is only the fallback, since it stays frozen while the tree is
+   * open. A file under `.moss` is no place for a page.
    */
   public get createAnchor(): { path: string; isDir: boolean } | null {
-    const leaf = this.view.anchor[this.view.anchor.length - 1];
-    if (leaf === undefined) return null;
-    return { path: leaf, isDir: this.isDirectory(leaf) };
+    const here = this.shownPath;
+    const path = here !== null && !isMossInternalPath(here) ? here : this.view.anchor[this.view.anchor.length - 1];
+    if (path === undefined) return null;
+    return { path, isDir: this.isDirectory(path) };
   }
 
   // ── Drag and drop — tree/dnd.ts ────────────────────────────────────────
@@ -646,9 +656,6 @@ export class FileTree {
 
   /** The context menus (tree/menu.ts). Built in mount(), closed by its signal. */
   private menu: TreeMenu | null = null;
-
-  // Chrome heights — updated at drag mousedown and on window resize
-  private chromeDividerH = 0;
 
   /** Type-ahead (tree/keyboard.ts): the prefix the user is typing, reset on a pause. */
   private readonly typeAhead = new TypeAhead();
@@ -1025,9 +1032,10 @@ export class FileTree {
 
   /**
    * Park the sash at its minimum height (breadcrumb-only) — WITHOUT touching
-   * `overrides`. Two entry points: the divider double-click (which toggles —
-   * revealFromPark() is the other) and Cmd+Shift+←. The chip-bar double-click and
-   * Escape routed here ; both were removed as hidden one-way gestures.
+   * `overrides`. Every gesture that closes the tree ends here: the divider
+   * double-click (which toggles — revealFromPark() is the other half),
+   * Cmd+Shift+←, a breadcrumb close that leaves no rows, and a drag released
+   * at the minimum.
    *
    * This replaces the old
    * collapse(), which cleared every open folder into a `lastOpenOverrides`
@@ -1037,15 +1045,15 @@ export class FileTree {
    *
    * RE-ANCHORS THE BREADCRUMB (carried over from the old collapse()):
    * parking at minimum height is the one moment the breadcrumb should track
-   * the currently-open file (see highlight()'s isAtMinHeight() re-key) — so
-   * when a file is open, route through navigateTo() to re-point `activePath`
+   * what the editor shows (see highlight()'s isAtMinHeight() re-key), because
+   * its menu renames and deletes the page it names — so route through navigateTo() to re-point `activePath`
    * and re-render/re-fit. navigateTo() never touches `overrides` either.
    */
   parkAtMinHeight(): void {
     this.update(v => parkAt(v, navH(0)));
-    const openFile = this.currentFilePath;
-    if (openFile !== null) {
-      this.navigateTo(openFile);
+    const shown = this.shownPath;
+    if (shown !== null) {
+      this.navigateTo(shown);
     } else {
       this.render.applyWrapperHeight();
     }
@@ -1516,7 +1524,6 @@ export class FileTree {
     let activePointerId: number | null = null;
 
     const onResize = () => {
-      this.readChromeHeights();
       // Keep the stored park honest after a window resize — clamp between
       // minH (navH(0)) and the new floor so the parked value can neither exceed
       // available space nor fall below the breadcrumb-only minimum.
@@ -1536,7 +1543,6 @@ export class FileTree {
 
     handle.addEventListener('pointerdown', (e: PointerEvent) => {
       startY = e.clientY;
-      this.readChromeHeights();
       // Baseline for the live-resize: the height the model says the surface
       // has, which is what applyWrapperHeight last wrote.
       startHeight = liveHeight = this.render.surfaceHeight();
@@ -1631,11 +1637,11 @@ export class FileTree {
       wrapper.classList.remove('no-transition');
       this.update(v => parkAt(v, liveHeight));
       logGesture(`gesture=drag-release outcome=parked height=${liveHeight}`);
+      if (this.isAtMinHeight()) this.parkAtMinHeight();
     };
     handle.addEventListener('pointerup', endDrag, { signal });
     handle.addEventListener('pointercancel', endDrag, { signal });
 
-    this.readChromeHeights();
     this.render.applyWrapperHeight();
   }
 
@@ -1714,18 +1720,9 @@ export class FileTree {
 
   // ── Nav-Surface Height ──────────────────────────────────────────────
 
-  /** Read live chrome heights from the DOM. Called at drag-start and on resize. */
-  private readChromeHeights(): void {
-    this.chromeDividerH = document.getElementById('divider')?.offsetHeight ?? 0;
-  }
-
-  /** Maximum nav-surface height that leaves at least MIN_EDITOR_H for the editor. */
+  /** The most the nav surface may take: read live, since the notes and bars around the editor come and go. */
   private computeFloor(): number {
-    return maxTreeHeight(
-      window.innerHeight,
-      this.chromeDividerH,
-      MIN_EDITOR_H,
-    );
+    return maxTreeHeight(window.innerHeight, chromeHeight());
   }
 
   // ── Event Handlers ────────────────────────────────────────────────────
@@ -1748,11 +1745,13 @@ export class FileTree {
     // one-click way back from every park gesture.
     if (!isParkedHeight(this.view.park) && this.isOpen(path)) {
       // CLOSE a breadcrumb folder: keep any parked drag-height intact so the
-      // panel shrinks only as far as min(park, contentH).
+      // panel shrinks only as far as min(park, contentH). With no rows left the
+      // tree is closed, and the breadcrumb takes the open page.
       this.setFolderAt(path, 'default');
       this.render.render();
       this.render.applyWrapperHeight();
       logGesture(`gesture=${gesture} outcome=closed path=${path}`);
+      if (this.isAtMinHeight()) this.parkAtMinHeight();
       return;
     }
     // OPEN a breadcrumb folder: this is a breadcrumb expand,
@@ -1908,6 +1907,7 @@ export class FileTree {
     this.navigateTo(this.render.homeEntry(folderRel)?.path ?? folderRel);
     this.dispatchFolderSurface(folderRel, opts);
     this.selectFolder(folderRel);
+    if (this.render.homeEntry(folderRel) === null) this.shownFolderId = this.registry.getByPath(folderRel);
   }
 
   /**
@@ -2199,4 +2199,16 @@ export class FileTree {
       this.showFolder(createdPath, { justCreated: true });
     }
   }
+}
+
+/** The height of the editor column's rows besides the tree and the editor: the divider, notes, status and comment bars. */
+function chromeHeight(): number {
+  let h = 0;
+  for (const el of document.getElementById('moss-editor-root')?.children ?? []) {
+    if (el.id === 'nav-surface' || el.id === 'moss-editor-cm') continue;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.position === 'absolute' || style.position === 'fixed') continue;
+    h += el.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+  }
+  return h;
 }

@@ -79,11 +79,6 @@ sha2 = "0.10"
 # Keep the feature list identical to the [dependencies] entry below — the
 # note there explains how a divergence compiles moss-build twice.
 moss-build = { path = "../moss-build" }
-# Unconditional for the reason explained on the [dependencies] copy below.
-# This copy exists only because moss-build (above) is
-# also needed here for build.rs's zip_extract helper, which pulls in
-# ratex-svg -> ratex-katex-fonts -> rust_embed transitively.
-rust-embed = { version = "8", features = ["debug-embed"] }
 
 [dependencies]
 # Workspace crates
@@ -195,34 +190,6 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Optional dependency for AI-assisted development (enabled via --features mcp)
 tauri-plugin-mcp-bridge = { git = "https://github.com/Symbiosis-Lab/mcp-server-tauri.git", branch = "main", optional = true }
 
-# Forces real (not disk-read) embedding in `ratex-katex-fonts`'s `rust_embed`
-# derive, unconditionally (a windows-only entry would let mac/Linux dev builds
-# use cheaper disk-read embedding), because without `debug-embed`, `rust_embed`'s
-# debug builds read assets from the compile-time source path at runtime; on a *cross-compiled*
-# Windows debug/test binary that's a macOS/Linux path, so every equation
-# degraded to `<text>` (which validate_svg rejects). Windows-only broke
-# `cargo xwin check`, though: `moss-build` (below, both as a normal and a
-# `[build-dependencies]` dependency — see its comment) pulls in this same
-# `ratex-svg` -> `ratex-katex-fonts` -> `rust_embed` chain a second time, for
-# a *host*-platform build of `zip_extract`. `rust-embed-impl` (the proc-macro
-# behind `#[derive(rust_embed::Embed)]`) is a host-only artifact, and Cargo
-# bakes ITS codegen decision (embed unconditionally vs. read from disk) from
-# a single, project-wide resolution of "debug-embed" — it does not compile
-# once per requester. Cargo resolves `[build-dependencies]` features against
-# the HOST platform and normal `[dependencies]` features against whatever
-# `--target` is being compiled, so a windows-only gate on only ONE of those
-# two dependency kinds can never agree with the other when cross-compiling
-# FROM a non-Windows host TO Windows (proven empirically: gating the
-# `[build-dependencies]` copy on `cfg(windows)` too still left `cargo xwin
-# check` broken, because that gate evaluates against the Mac host, which is
-# never "windows"). Both copies must resolve the same way in every
-# configuration, so both are unconditional now. The cost is real but small:
-# mac/Linux dev builds now also embed the ~0.49 MB of KaTeX font data instead
-# of reading it from disk — but that data is static (vendored fonts, never
-# edited), so the crate that embeds it (`ratex-katex-fonts`, a leaf
-# dependency) only pays the cost when IT recompiles, not on every edit-loop
-# iteration of moss's own code.
-rust-embed = { version = "8", features = ["debug-embed"] }
 # Reads the binary macOS Services cache and the running bundle's Info.plist
 # (platform/services_cache.rs). Deliberately NOT macOS-gated: services_cache.rs
 # is cross-platform on purpose so Linux CI compiles and tests the staleness
@@ -275,6 +242,8 @@ gtk = "0.18"
 libc = "0.2"
 
 [dev-dependencies]
+# The mock runtime, for counting what one menu press delivers.
+tauri = { version = "2.8", features = ["test"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # `test-fixtures` exposes `MossPaths::ensure_dirs`, the `.moss` skeleton builder
 # ten tests here use to stand up a fixture. Dev-only on purpose: it has no
@@ -291,7 +260,7 @@ usvg = { version = "0.42", default-features = false, features = ["text", "system
 tiny-skia = "0.11"
 ratex-parser = "=0.1.13"
 ratex-layout = "=0.1.13"
-ratex-svg = { version = "=0.1.13", features = ["standalone", "embed-fonts"] }
+ratex-svg = { version = "=0.1.13", features = ["standalone"] }
 walkdir = "2.4"
 regex = "1.12"
 uuid = { version = "1.11", features = ["v4"] }

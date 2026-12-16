@@ -118,6 +118,8 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // Collection counter (singular)
         "article_counter_singular" => ["article", "Artikel", "篇", "篇"],
 
+        // The last line of a page's markdown copy, linking the file the author wrote.
+        "source_file" => ["Source file", "Quelldatei", "源文件", "原始檔"],
         // Navigation
         "toggle_dark_mode" => ["Toggle dark mode", "Dunkelmodus umschalten", "切换深色模式", "切換深色模式"],
         "nav_menu" => ["Menu", "Menü", "菜单", "選單"],
@@ -126,6 +128,9 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // `[site] header = "nav"` masthead: the link list's leading item,
         // replacing the brand link that mode drops.
         "nav_home" => ["Home", "Startseite", "首页", "首頁"],
+        // The forwarding page a moved address serves: its title and its sentence.
+        "redirect_title" => ["Redirecting…", "Weiterleitung…", "正在跳转…", "正在跳轉…"],
+        "redirect_moved_to" => ["This page has moved to", "Diese Seite ist umgezogen nach", "此页面已移至", "此頁面已移至"],
         // Skip link (WCAG 2.4.1): the first focusable element on
         // every page, visually hidden until it receives keyboard focus, and
         // jumping straight to <main id="main-content"> — see shell.html and
@@ -202,6 +207,7 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         "subscribe" => ["Subscribe", "Abonnieren", "订阅", "訂閱"],
         "members_subscribers" => ["Subscribers only.", "Nur für Abonnenten.", "仅供订阅者阅读。", "僅供訂閱者閱讀。"],
         "members_list" => ["Only people on the list can read this. Sign in with your email.", "Nur für Personen auf der Liste. Melden Sie sich mit Ihrer E-Mail an.", "仅供名单上的人阅读。请用邮箱登录。", "僅供名單上的人閱讀。請用信箱登入。"],
+        "members_list_other" => ["The email you signed in with isn’t on the list. Sign in with another.", "Die E-Mail, mit der Sie angemeldet sind, steht nicht auf der Liste. Melden Sie sich mit einer anderen an.", "你登录用的邮箱不在名单上。请换一个邮箱登录。", "你登入用的信箱不在名單上。請換一個信箱登入。"],
         "sign_in" => ["Sign in", "Anmelden", "登录", "登入"],
         "sign_out" => ["Sign out", "Abmelden", "退出登录", "登出"],
         "members_paid" => ["Paid members only.", "Nur für zahlende Mitglieder.", "仅供付费会员阅读。", "僅供付費會員閱讀。"],
@@ -222,13 +228,10 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         "add_to_calendar" => ["Add to calendar", "Zum Kalender hinzufügen", "添加到日历", "加入行事曆"],
         "download_calendar" => ["Download calendar", "Kalender herunterladen", "下载日历", "下載行事曆"],
         "subscribe_to_calendar" => ["Subscribe to calendar", "Kalender abonnieren", "订阅日历", "訂閱行事曆"],
-        "edition" => ["Edition", "Ausgabe", "版本", "版本"],
         // Between a row's title and its description in a data file's list.
         "data_item_separator" => [", ", ", ", "，", "，"],
-        // Between the names of a page's authors in its citation.
+        // Between two names in a list.
         "name_separator" => [", ", ", ", "、", "、"],
-        "cite_this_page" => ["Cite this page", "Diese Seite zitieren", "引用本页", "引用本頁"],
-        "source_files" => ["Source files", "Quelldateien", "源文件", "原始檔案"],
         "rss" => ["RSS", "RSS", "RSS", "RSS"],
         "subscribe_via_rss" => ["Subscribe via RSS", "Per RSS abonnieren", "通过 RSS 订阅", "透過 RSS 訂閱"],
         "follow_via" => ["Subscribe via", "Abonnieren über", "通过以下方式订阅", "透過以下方式訂閱"],

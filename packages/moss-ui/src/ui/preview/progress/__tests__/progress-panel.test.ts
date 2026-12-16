@@ -3338,6 +3338,17 @@ describe("ProgressPanel", () => {
       await panel.init();
     });
 
+    it("a running build's hover says which work is under 'Updating…'", () => {
+      panel.setStage("ready");
+      fireMossEvent({
+        kind: "BackgroundProgress",
+        payload: { task: "html_pages", message: "", current: 3, total: 12, completed: false, advisories: [] },
+      });
+      const status = panel.buildViewModel().status;
+      expect(status.text).toBe("Updating…");
+      expect(status.tooltip).toBe("Generating pages… (3 / 12)");
+    });
+
     it("running build → header reads 'Updating…' with NO amount (invariant #4)", () => {
       panel.setStage("compiling");
       fireMossEvent({

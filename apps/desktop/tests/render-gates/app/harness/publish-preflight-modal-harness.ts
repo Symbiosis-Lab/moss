@@ -1,8 +1,8 @@
 /** Mounts the shipped preflight report with deliberately long occurrence text. */
 
 import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
-import { PublishPreflightModal, RemovedAddressModal } from '../../../../app/workflows/deploy/publish-preflight-modal';
-import type { PendingRemoval, PendingRemovals } from '../../../../app/platform/fs';
+import { PublishPreflightModal, RemovedAddressModal, UnlinkedFoldersModal } from '../../../../app/workflows/deploy/publish-preflight-modal';
+import type { PendingRemoval, PendingRemovals, UnlinkedFolder } from '../../../../app/platform/fs';
 
 const LONG_PATH = '文章/長篇資料夾名稱/需要在窄而短的桌面視窗中完整保留關閉按鈕/來源檔案名稱非常長而且沒有自然斷行的路徑.md';
 const LONG_REFERENCE = '素材/' + '未解析的參考名稱'.repeat(12) + '.png';
@@ -86,5 +86,21 @@ function openReport(pending: PendingRemovals, onRedirect = async (): Promise<Pen
   return modal;
 }
 
+/** Folders whose pages lost their previous/next links: one nested in a linked
+ *  folder, the others plain. */
+function openUnlinked(locale: 'zh-hans' | 'zh-hant' | 'de' | 'en', count: number): void {
+  current?.close();
+  setLocale(locale);
+  const folders: UnlinkedFolder[] = [
+    { folder: 'Essays/Letters from the north', home: 'Essays/Letters from the north/index.md', step_in: 'Essays' },
+    { folder: '文章', home: '文章/index.md', step_in: null },
+    { folder: 'Notes', home: 'Notes/index.md', step_in: null },
+    ...Array.from({ length: 6 }, (_, i) => ({ folder: `Shelf ${i + 1}`, home: `Shelf ${i + 1}/index.md`, step_in: null })),
+  ];
+  const modal = new UnlinkedFoldersModal({ folders: folders.slice(0, count), onAnswer: async (home) => folders.slice(0, count).filter((f) => f.home !== home), onPublish: () => { continued += 1; } });
+  modal.open();
+  current = modal;
+}
+
 (window as unknown as { publishPreflightHarness: Record<string, unknown> })
-  .publishPreflightHarness = { open, openRemoved, openOpened, openRedirect, answerRedirect, continued: () => continued };
+  .publishPreflightHarness = { open, openRemoved, openUnlinked, openOpened, openRedirect, answerRedirect, continued: () => continued };

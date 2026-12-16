@@ -31,7 +31,7 @@ export const BUNDLES = [
 
   { entry: "crates/moss-build/src/js-src/site/theme.ts", out: "crates/moss-build/src/assets/js/theme.js" },
   // Inlined into every page right after the masthead, not fetched (emit/scripts.rs, `Load::Inline`).
-  { entry: "crates/moss-build/src/js-src/site/nav/nav-owned.ts", out: "crates/moss-build/src/assets/js/nav-owned.js" },
+  { entry: "crates/moss-build/src/js-src/site/nav/nav-owned.ts", out: "crates/moss-build/src/assets/js/nav/nav-owned.js" },
   { entry: "crates/moss-build/src/js-src/site/fullscreen.ts", out: "crates/moss-build/src/assets/js/fullscreen.js" },
   { entry: "crates/moss-build/src/js-src/site/link-preview.ts", out: "crates/moss-build/src/assets/js/preview.js" },
   { entry: "crates/moss-build/src/js-src/site/selection.ts", out: "crates/moss-build/src/assets/js/selection.js" },
@@ -54,6 +54,9 @@ export const BUNDLES = [
   // esbuild inlines a dynamic import back into an iife parent, which is exactly
   // how 12.4 kb of canvas rendering ended up in theme.js on every page.
   { entry: "crates/moss-build/src/js-src/site/share-card/index.ts", out: "crates/moss-build/src/assets/js/share-card/share-card.js", format: "esm" },
+  // The row's turn back into the header, for the same reason: only a site
+  // that can show the row loads it.
+  { entry: "crates/moss-build/src/js-src/site/nav/header-morph.ts", out: "crates/moss-build/src/assets/js/nav/header-morph.js", format: "esm" },
   // Adaptive video. The boot half is iife and eager on any page with a
   // ladder; the player half is the second `esm` output, carrying hls.js, and
   // is fetched only where MSE exists and native HLS does not.

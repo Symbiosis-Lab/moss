@@ -19,6 +19,7 @@ import { host } from '@symbiosis-lab/moss-ui/ui/host';
 import * as currentWindow from '../../../../app/platform/window';
 import { listen } from '../../../../app/platform/listen';
 import { wireMainShellCaptionButtons, MAXIMIZE_HOVER_CLASS } from '@symbiosis-lab/moss-ui/ui/utils/fullscreen-class';
+import { reserveTitleChips } from '@symbiosis-lab/moss-ui/ui/components/title-chips';
 import { __fireTauriEvent } from './tauri-stub/event';
 import type { MossWindowStub } from './tauri-stub/window';
 
@@ -40,6 +41,7 @@ app.className = 'moss-app';
 app.insertAdjacentHTML('afterbegin', __TITLEBAR_HTML__);
 app.insertAdjacentHTML('beforeend', __RAIL_HTML__);
 document.body.appendChild(app);
+reserveTitleChips();
 
 /** `moss-event`: MOSS_EVENT_CHANNEL in ../../crates/moss-desktop/src/events.rs — the one
  *  channel every `onMossEvent` subscription listens on. */

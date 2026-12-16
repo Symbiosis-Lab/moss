@@ -88,8 +88,8 @@ pub fn extract_media_items(blocks: &[moss_core::ast::Block], article_url: &str, 
 /// [`extract_media_items`] for one block sequence, descending into a
 /// container where it stands so nested media keeps its place in the page.
 fn collect_media(sequence: &[moss_core::ast::Block], article_url: &str, lang: crate::i18n::Language, items: &mut Vec<MediaItem>) {
-    use moss_core::ast::{Block, MediaMarker};
-    // Consecutive raw HTML blocks, read together: a hand-written `<video>`
+    use moss_core::ast::{Block, Embedded, MediaMarker};
+    // Consecutive HTML blocks, read together: a film (embedded, or a hand-written `<video>`)
     // and the marker on the line after it can arrive as two blocks.
     let mut raw = String::new();
     let sequence = moss_core::ast::without_marks(sequence);
@@ -108,7 +108,7 @@ fn collect_media(sequence: &[moss_core::ast::Block], article_url: &str, lang: cr
                 // A marker this build does not collect for yet.
                 _ => continue,
             });
-        } else if let Block::Other(html) = block {
+        } else if let Block::Other(html) | Block::Embed(Embedded { html, .. }) = block {
             raw.push_str(html);
             raw.push('\n');
         } else {

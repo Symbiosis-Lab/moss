@@ -1,7 +1,7 @@
 /**
  * Login browser-panel failure overlay.
  *
- * When the login webview renders blank (GFW / network failure), moss:
+ * When no login page arrives (GFW / network failure), moss:
  *   1. The host hides the browser-panel webview before it emits the failure.
  *   2. Shows this shell-owned overlay div in the panel region (below the 48 px titlebar).
  *   3. Provides a single **Retry** button — the only action in v1.
@@ -22,27 +22,26 @@
 import { invoke } from './platform/invoke';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import type { LoginFailureReason } from './bindings';
+import { mountOverlay } from '@symbiosis-lab/moss-ui/ui/shared/overlay-layer';
 
 // ── Overlay singleton ────────────────────────────────────────────────────────
 
 const OVERLAY_ID = 'moss-login-failure-overlay';
 
 /** Resolve the human-readable failure message for the current locale. */
-function reasonMessage(reason: LoginFailureReason): string {
+function reasonMessage(reason: LoginFailureReason, host: string): string {
   switch (reason) {
     case 'offline':
       return t('login.failure.offline');
     case 'likely_restricted':
-      return t('login.failure.likely_restricted');
+      return t('login.failure.likely_restricted', { host });
     case 'unreachable':
-      return t('login.failure.unreachable');
-    case 'tls_error':
-      return t('login.failure.tls_error');
-    case 'loaded_blank':
-      return t('login.failure.loaded_blank');
+      return t('login.failure.unreachable', { host });
+    case 'not_loaded':
+      return t('login.failure.not_loaded');
     default:
       // Exhaustiveness guard — unknown future variant.
-      return t('login.failure.unreachable');
+      return t('login.failure.unreachable', { host });
   }
 }
 
@@ -55,7 +54,7 @@ function getOrCreateOverlay(): HTMLElement {
     el.className = 'moss-panel-cover moss-login-failure-overlay';
     el.setAttribute('role', 'alert');
     el.setAttribute('aria-live', 'assertive');
-    document.body.appendChild(el);
+    mountOverlay(el);
   }
   return el;
 }
@@ -70,10 +69,10 @@ function getOrCreateOverlay(): HTMLElement {
  *
  * The titlebar chrome (Matters) stays.
  */
-export async function showLoginFailureOverlay(reason: LoginFailureReason): Promise<void> {
+export async function showLoginFailureOverlay(reason: LoginFailureReason, host: string): Promise<void> {
   // Build the overlay content. The host has already hidden the webview.
   const overlay = getOrCreateOverlay();
-  const message = reasonMessage(reason);
+  const message = reasonMessage(reason, host);
 
   overlay.innerHTML =
     '<div class="moss-login-failure-overlay__inner">' +
@@ -128,29 +127,15 @@ export function isLoginFailureOverlayVisible(): boolean {
 
 // ── No-load navigation watchdog ──────────────────────────────────────────────
 //
-// The blank-DOM init-script can only run if a document loads. The PRIMARY GFW
-// failure is a transport-layer RST that delivers NO document — no
-// DOMContentLoaded, no page-load event — so the init-script never runs and the
-// dom-empty path never fires. This shell-side watchdog covers that case: armed
-// when the login panel opens (and re-armed on Retry), it runs the reachability
-// probe if the page hasn't reported `login-browser-loaded` within the window.
-// A normally-loading page emits `login-browser-loaded` on DOMContentLoaded,
-// which cancels the watchdog well before it fires (no false-positive).
+// The primary GFW failure is a transport-layer RST that delivers no document, so
+// no page event ever reports it. Armed when the login panel opens (and re-armed
+// on Retry), this runs the reachability probe if the host hasn't emitted
+// `LoginDocumentArrived` within the window. That event fires when the document
+// starts arriving, so a page whose scripts are slow (Ghost's admin) is never
+// called a failure. A page that arrives and stays blank is not detected.
 
 const LOGIN_NAV_TIMEOUT_MS = 12000;
 let _loginNavWatchdog: ReturnType<typeof setTimeout> | null = null;
-
-/**
- * The login page reached the transport (native on_page_load Finished). This is
- * the authoritative "we are NOT offline" signal — it respects the system proxy
- * the webview uses, whereas the raw-TCP reachability probe does not. Cancels the
- * no-load watchdog. A failure report for a rendered page is dropped by the host.
- *
- * Wired to `MossEvent::ActionPanelLoaded` in app.ts, gated on login chrome.
- */
-export function markLoginBrowserLoaded(): void {
-  cancelLoginNavWatchdog();
-}
 
 /** Arm (or re-arm) the no-load watchdog. Called on login-panel open + Retry. */
 export function armLoginNavWatchdog(): void {
@@ -166,7 +151,7 @@ export function armLoginNavWatchdog(): void {
   }, LOGIN_NAV_TIMEOUT_MS);
 }
 
-/** Cancel the no-load watchdog. Called on `login-browser-loaded` + panel close. */
+/** Cancel the no-load watchdog. Called on `LoginDocumentArrived` + panel close. */
 export function cancelLoginNavWatchdog(): void {
   if (_loginNavWatchdog !== null) {
     clearTimeout(_loginNavWatchdog);

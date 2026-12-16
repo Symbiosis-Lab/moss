@@ -14,10 +14,10 @@
 
 import { Idiomorph } from "idiomorph";
 import { pickThemeFromMessage, startPageColor } from "./iframe-bridge-theme";
-import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing } from "./morph-guard";
+import { activeAuthorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing, carryCacheBusts, swapStylesheet } from "./morph-guard";
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
-import { anchorsAround, FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "./scroll-interpolate";
+import { readScrollPosition, scrollToSourceLine, trackReaderInput } from "./scroll-interpolate";
 import { installBlueprintFallback, installStyleOffNotice } from "./blueprint-fallback";
 import { installSwipeNavigation } from "./swipe-gesture";
 import { startChromeAmbient } from "./chrome-ambient";
@@ -217,12 +217,36 @@ import { installCaptureResponder } from "./capture/responder";
   // Uses explicit method dispatch to prevent arbitrary code execution.
 
   const reach = installReach(window);
+  let heldFollow: (() => void) | null = null;
 
   const find = (selector: string, file: unknown): Element | null =>
     file === undefined ? document.querySelector(selector) : queryIn(document, selector, typeof file === "string" ? file : null);
 
   window.addEventListener("message", (e: MessageEvent) => {
     if (e.data?.type !== "moss-rpc-call") return;
+
+    // One held request at most: a newer follow replaces it.
+    if (e.data.method === "scrollToSourceLine") heldFollow?.();
+    // The restore after a reload (args[4]) is judged once the browser has put
+    // the page back where it was, which it does as the load finishes; judged
+    // earlier, the page is still at the top and the reader's place is scrolled
+    // away. The reader's own scroll or key, or a load that never ends, drops it.
+    if (e.data.method === "scrollToSourceLine" && e.data.args?.[4] === true && document.readyState !== "complete") {
+      const data = e.data;
+      const drop = () => {
+        heldFollow = null;
+        clearTimeout(giveUp);
+        for (const type of ["load", "wheel", "pointerdown", "keydown"]) window.removeEventListener(type, onEvent, true);
+      };
+      const onEvent = (ev: Event) => {
+        drop();
+        if (ev.type === "load") requestAnimationFrame(() => window.dispatchEvent(new MessageEvent("message", { data })));
+      };
+      const giveUp = setTimeout(drop, 8_000);
+      heldFollow = drop;
+      for (const type of ["load", "wheel", "pointerdown", "keydown"]) window.addEventListener(type, onEvent, { capture: true, passive: true });
+      return;
+    }
 
     const { id, method, args = [] } = e.data;
     let result: unknown;
@@ -349,87 +373,19 @@ import { installCaptureResponder } from "./capture/responder";
           break;
 
         case "scrollToSourceLine": {
-          const targetLine = args[0] as number;
-          // Strict === true (not truthy). Coercing 1/"true"/{} to "go to
-          // top" would silently honor buggy callers; ignoring them keeps
-          // the RPC honest to its typed wire contract.
-          const atTop = args[1] === true;
-          const atBottom = args[2] === true;
-          // Caret-driven request: the caret moved, rather than the editor
-          // being scrolled. Honour it only when the target is NOT already on
-          // screen — see the check further down, and QUIET_BAND.
-          const onlyIfOffscreen = args[3] === true;
-
-          // Named signal: caller said "go to literal top." This is now
-          // the ONLY path to scrollTop=0 — the previous PR's
-          // `targetLine <= 1` backstop is removed because every sender
-          // sets atTop explicitly in this binary. atTop is checked FIRST so a
-          // document too short to scroll (both flags true) resolves to top.
-          if (atTop) {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+          // Strict === true (not truthy): coercing 1/"true"/{} would honour
+          // buggy callers; ignoring them keeps the RPC to its typed contract.
+          const moved = scrollToSourceLine(window, args[0] as number, {
+            atTop: args[1] === true,
+            atBottom: args[2] === true,
+            onlyIfOffscreen: args[3] === true,
+          });
+          if (moved.scrolled) {
             _scrollSyncLock = true;
-            setTimeout(() => { _scrollSyncLock = false; }, 400);
-            result = 0;
-            break;
-          }
-
-          // Symmetric signal: caller said "editor is at its bottom." Park the
-          // preview at its own max scroll, so reaching the end of the file in
-          // the editor reaches the end of the page in the preview (a line-based
-          // sync would stop short — the top-visible line is before the last).
-          if (atBottom) {
-            const maxTop = document.documentElement.scrollHeight - window.innerHeight;
-            window.scrollTo({ top: Math.max(0, maxTop), behavior: 'smooth' });
-            _scrollSyncLock = true;
-            setTimeout(() => { _scrollSyncLock = false; }, 400);
-            result = -1; // sentinel: edge short-circuit, no line matched
-            break;
-          }
-
-          const { best, bestLine, next, nextLine } = anchorsAround(document, targetLine);
-          if (best) {
-            // ── "Do not move if you do not have to" ────────────────────────
-            //
-            // A caret-driven request is fired on every keystroke, so centring
-            // the line each time would twitch the page continuously while the
-            // author typed — worse than a preview that does not follow at all.
-            // The editor cannot make this call: it has no idea what is visible
-            // over here. So it asks, and this decides.
-            //
-            // The band itself, and why it is as wide as it is, live with the
-            // rest of this sync's geometry in scroll-interpolate.ts.
-            if (onlyIfOffscreen
-                && isAlreadyShowing(best.getBoundingClientRect().top, window.innerHeight)) {
-              result = bestLine;
-              break;
-            }
-
-            // Align the target line at the FOCUS line — FOCUS_FRACTION of the
-            // viewport down — so it lands at the same fraction the editor uses
-            // (block:'center' for 0.5). Both branches use the helper, never
-            // scrollIntoView({block:'center'}) — that centres inside the
-            // scrollport MINUS root scroll-padding (island clearance, site.css).
-            const focusOffset = window.innerHeight * FOCUS_FRACTION;
-            const scrollToFocusLine = (t: number): void => window.scrollTo({ top: Math.max(0, t - focusOffset), behavior: 'smooth' });
-            if (next && targetLine > bestLine && nextLine > bestLine) {
-              // Proportional interpolation between two annotated elements. The
-              // span is the distance to the NEXT anchor (nextRect.top -
-              // bestRect.top), which correctly includes any UNannotated tall
-              // block sitting in the gap (e.g. a folder-to-site.html iframe
-              // embed) — using best.offsetHeight instead would undershoot and
-              // never cross the embed, driving a top↔bottom scroll oscillation.
-              const fraction = (targetLine - bestLine) / (nextLine - bestLine);
-              const bestRect = best.getBoundingClientRect();
-              const nextRect = (next as HTMLElement).getBoundingClientRect();
-              scrollToFocusLine(interpolatedScrollTop(window.scrollY, bestRect.top, nextRect.top, fraction));
-            } else {
-              // Exact / no-next match: the element's own top.
-              scrollToFocusLine(best.getBoundingClientRect().top + window.scrollY);
-            }
-            _scrollSyncLock = true;
+            _lockedAt = Date.now();
             setTimeout(() => { _scrollSyncLock = false; }, 400);
           }
-          result = bestLine;
+          result = moved.line;
           break;
         }
 
@@ -785,6 +741,8 @@ import { installCaptureResponder } from "./capture/responder";
             matched++;
           }
         });
+    } else if (assetType === "stylesheet") {
+      matched += swapStylesheet(eventAbsPath, Date.now());
     } else if (assetType === "image") {
       // 2026-05-20: matching is by URL against <img src> and <source srcset>,
       // not the legacy data-placeholder-src attribute. Mutating a srcset
@@ -890,22 +848,27 @@ import { installCaptureResponder } from "./capture/responder";
 
   let _scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null;
 
+  const readerInput = trackReaderInput(window);
+  // The lock hides the echo of a scroll the editor asked for; the reader acting since it began is no echo.
+  let _lockedAt = 0;
+  const lockedOut = () => _scrollSyncLock && !readerInput.since(_lockedAt);
+
   function reportScrollPosition(): void {
-    if (_scrollSyncLock) return;
+    if (lockedOut()) return;
     const { line, atTop, atBottom } = readScrollPosition(window);
     // Send when there's a line to report OR an edge flag — atBottom must post
     // even when no annotated element sits near the focus line (line stays 0;
     // the receiver's atBottom branch ignores the line).
     if (line > 0 || atBottom) {
       window.parent.postMessage(
-        { type: 'moss-scroll-position', url: location.href, line, atTop, atBottom },
+        { type: 'moss-scroll-position', url: location.href, line, atTop, atBottom, hand: readerInput.isHand() },
         '*'
       );
     }
   }
 
   window.addEventListener('scroll', () => {
-    if (_scrollSyncLock || _scrollThrottleTimer) return;
+    if (lockedOut() || _scrollThrottleTimer) return;
     _scrollThrottleTimer = setTimeout(() => {
       _scrollThrottleTimer = null;
       reportScrollPosition();
@@ -984,6 +947,8 @@ import { installCaptureResponder } from "./capture/responder";
     if (e.data?.type !== "moss-iframe-scroll-to") return;
     const top = Number(e.data.scrollTop);
     if (!Number.isFinite(top)) return;
+    // The shell's scrollbar and the wheel over its chrome are the reader's hand.
+    readerInput.touch();
     window.scrollTo(0, top);
   });
 
@@ -1015,18 +980,21 @@ import { installCaptureResponder } from "./capture/responder";
     const { gen } = e.data as { gen?: number };
     const url = location.href; // same-origin; carries ?__moss_shell=1
     // What the author's own scripts built would not survive a morph: decline, and the shell reloads.
-    const scripts = authorScriptKeys(document);
-    if (scripts.length > 0) {
-      window.parent.postMessage({ type: "moss-morph-declined", gen, url, scripts }, "*");
-      return;
-    }
-    // `cache: "reload"` forces a fresh fetch of the just-rebuilt page.
-    fetch(url, { cache: "reload" })
+    activeAuthorScriptKeys(document).then((scripts) => {
+      if (scripts.length > 0) {
+        window.parent.postMessage({ type: "moss-morph-declined", gen, url, scripts }, "*");
+        return null;
+      }
+      // `cache: "reload"` forces a fresh fetch of the just-rebuilt page.
+      return fetch(url, { cache: "reload" });
+    })
       .then((r) => {
+        if (!r) return null;
         if (!r.ok) throw new Error(`morph fetch ${r.status}`);
         return r.text();
       })
       .then((html) => {
+        if (html === null) return;
         const doc = new DOMParser().parseFromString(html, "text/html");
         // A morph REUSES matched <script> nodes and never re-executes them (the
         // keystone above). So if the rebuild changed a site script — the author
@@ -1125,6 +1093,7 @@ import { installCaptureResponder } from "./capture/responder";
         };
         const tally = morphCounter();
         const callbacks = { beforeNodeMorphed, beforeNodeRemoved, beforeAttributeUpdated, ...tally.callbacks };
+        carryCacheBusts(document, doc);
         holdOutgoingSheets(doc.head);
         Idiomorph.morph(document.head, fragmentOf(doc.head), {
           morphStyle: "innerHTML",

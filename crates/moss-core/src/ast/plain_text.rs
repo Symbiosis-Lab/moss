@@ -93,6 +93,7 @@ fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose
             Inline::Image { alt, .. } if skip_urls => out.push_str(&without_visible_urls(alt)),
             Inline::Image { alt, .. } => out.push_str(alt),
             Inline::LineBreak => out.push_str(line_break),
+            Inline::Embed(_) => {}
             // A math fallback node is raw HTML, but it and a `<br>` are the
             // only `Inline::Other` that say anything in plain text. Math is
             // given in its delimited markdown source (see `super::math_text`).
@@ -165,7 +166,7 @@ fn push_passage(inlines: &[Inline], out: &mut String) {
             | Inline::Mark(children)
             | Inline::Link { children, .. } => push_passage(children, out),
             Inline::LineBreak => out.push(' '),
-            Inline::Code(_) | Inline::Image { .. } | Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Other(_) => {}
+            Inline::Code(_) | Inline::Image { .. } | Inline::Embed(_) | Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Other(_) => {}
         }
     }
 }
@@ -600,7 +601,7 @@ fn render_block(
             }
             render_blocks(children, index, hoisted, list_depth, out);
         }
-        Block::Other(_) => {
+        Block::Embed(_) | Block::Other(_) => {
             // Raw HTML (block-level) is not text-bearing in a plain-text
             // lowering — matches the pre-migration walker, which never
             // arm'd `Event::Html`.
@@ -703,6 +704,7 @@ fn render_inline_plain(inline: &Inline, index: &FootnoteIndex, out: &mut String)
             }
         }
         Inline::LineBreak => out.push('\n'),
+        Inline::Embed(_) => {}
         Inline::Other(html) => {
             if let Some(src) = math_source_from_other(html) {
                 out.push('`');

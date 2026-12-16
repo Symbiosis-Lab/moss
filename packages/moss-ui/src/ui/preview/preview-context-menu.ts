@@ -284,7 +284,7 @@ const CROPPING = new Set(['section.moss-hero', 'div.moss-grid-card']);
  * The picture rows, for a picture the shown page's own source names: a body
  * picture (its line) or a hero's (its fence). Another page's picture (a
  * listing card's cover), a frontmatter one (a folder cover, the logo) and one
- * the theme draws get none; their edit rows stay. "Set focus point" is offered
+ * the theme draws get none; their edit rows stay. "Frame picture" is offered
  * where a moss structure crops; "Edit description" not on a hero, whose
  * picture is an attribute with no description.
  */
@@ -300,7 +300,7 @@ function pictureEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): { rows: C
     at,
     rows: [
       row('preview.ctx_replace_picture', 'replace'),
-      ...(crops ? [row('preview.ctx_focus_point', 'focus')] : []),
+      ...(crops ? [row('preview.ctx_frame_picture', 'focus')] : []),
       ...(hero ? [] : [row('preview.ctx_edit_description', 'description')]),
       row('preview.ctx_show_in_files', 'reveal'),
     ],

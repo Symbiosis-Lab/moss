@@ -149,18 +149,21 @@ pub fn sent_latest_for_article(path: &Path, article_id: &str) -> Result<Option<S
 }
 
 pub fn sent_confirm(path: &Path, send_id: &str, recipient_count: u32) -> Result<()> {
-    let records = sent_read(path)?;
-    let updated: Vec<SentRecord> = records.into_iter().map(|mut r| {
-        if r.send_id == send_id && r.status == SentStatus::InFlight {
-            r.status = SentStatus::Confirmed;
-            r.recipient_count = Some(recipient_count);
-            r.sent_at = now_rfc3339();
-        }
-        r
-    }).collect();
-    let mut buf = String::new();
-    for r in &updated { buf.push_str(&serde_json::to_string(r)?); buf.push('\n'); }
-    atomic_write(path, &buf)
+    let mut records = sent_read(path)?;
+    for r in records.iter_mut().filter(|r| r.send_id == send_id && r.status == SentStatus::InFlight) {
+        r.status = SentStatus::Confirmed;
+        r.recipient_count = Some(recipient_count);
+        r.sent_at = now_rfc3339();
+    }
+    sent_replace_all(path, &records)
+}
+
+pub fn sent_take_id(path: &Path, from: &str, to: &str) -> Result<()> {
+    let mut records = sent_read(path)?;
+    for r in records.iter_mut().filter(|r| r.send_id == from) {
+        r.send_id = to.to_string();
+    }
+    sent_replace_all(path, &records)
 }
 
 pub fn sent_replace_all(path: &Path, records: &[SentRecord]) -> Result<()> {

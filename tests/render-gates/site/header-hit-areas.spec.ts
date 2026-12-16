@@ -28,10 +28,13 @@
  *      (44px box), probe the full 20px the spec asks for.
  *
  *      `.nav-lang-link` (present whenever the fixture ships a translation)
- *      sits between those two and is smaller still — its own reach stays
- *      inside `.nav-lang-toggle`'s box rather than splitting the `.nav-icons`
- *      gap, so it needs no ceiling math, only proof that it doesn't cross
- *      into either button's own territory. See its CSS comment for why.
+ *      sits between those two and is smaller still. Alone in its toggle it
+ *      takes the whole toggle; beside another link it reaches only into the
+ *      toggle's own gaps. See its CSS comment for why.
+ *
+ *      Every header control is also checked against every other: no two hit
+ *      areas overlap, at rest or in the returning row, with two languages or
+ *      three, at four widths.
  *
  *   2. Focus ring. `getComputedStyle` after `.focus()` resolves the
  *      `var(--moss-color-ui-accent)` the outline paints with, which
@@ -44,6 +47,7 @@
  *   npx playwright test -c playwright/header-hit-areas.config.ts
  */
 import { test, expect, type Page } from "../../support/browser-test";
+import { gatePort } from "../../../playwright/gate-ports";
 
 async function setTheme(page: Page, theme: "light" | "dark") {
   await page.evaluate((t) => localStorage.setItem("moss-theme", t), theme);
@@ -258,6 +262,123 @@ test("bilingual cluster: a click just outside each of the three controls' own vi
   ).toBe("nav-lang-link");
 });
 
+/**
+ * Each header control's hit rectangles — its own boxes plus an absolutely
+ * positioned `::before`/`::after`, placed against its containing block, all
+ * cut to the ancestors that clip them — and every pair of controls whose
+ * rectangles overlap by more than half a pixel. Geometry rather than
+ * `elementFromPoint`, which reports only the control painted on top and so
+ * cannot see an overlap.
+ */
+async function hitAreaOverlaps(page: Page) {
+  return page.evaluate(() => {
+    const header = document.querySelector("body > header")!;
+    const shown = (el: Element) => {
+      if (el.closest("[inert], [hidden]")) return false;
+      for (let p: Element | null = el; p; p = p.parentElement) {
+        const cs = getComputedStyle(p);
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return false;
+      }
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).pointerEvents !== "none";
+    };
+    const controls = [...header.querySelectorAll("a[href], button, summary, input")].filter(shown);
+    const name = (el: Element) => `${el.className || el.tagName} "${el.textContent!.trim().slice(0, 12)}"`;
+    type Rect = { l: number; t: number; r: number; b: number; of: string };
+    // A box is hit only where every ancestor that clips its overflow shows it.
+    const clip = (rect: Rect, from: Element | null): Rect => {
+      for (let p = from; p; p = p.parentElement) {
+        const cs = getComputedStyle(p);
+        if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+        const c = p.getBoundingClientRect();
+        if (cs.overflowX !== "visible") rect = { ...rect, l: Math.max(rect.l, c.left), r: Math.min(rect.r, c.right) };
+        if (cs.overflowY !== "visible") rect = { ...rect, t: Math.max(rect.t, c.top), b: Math.min(rect.b, c.bottom) };
+      }
+      return rect;
+    };
+    const rects = (el: Element) => {
+      const out = [...el.getClientRects()].map((r) => clip({ l: r.left, t: r.top, r: r.right, b: r.bottom, of: "" }, el.parentElement));
+      for (const ps of ["::before", "::after"]) {
+        const cs = getComputedStyle(el, ps);
+        if (cs.content === "none" || cs.display === "none" || cs.position !== "absolute" || cs.pointerEvents === "none") continue;
+        let cb: Element = el;
+        while (cb.parentElement && getComputedStyle(cb).position === "static") cb = cb.parentElement;
+        const box = cb.getBoundingClientRect();
+        const cbs = getComputedStyle(cb);
+        const left = box.left + parseFloat(cbs.borderLeftWidth);
+        const top = box.top + parseFloat(cbs.borderTopWidth);
+        const l = left + parseFloat(cs.left);
+        const t = top + parseFloat(cs.top);
+        // An absolute box escapes the clipping of everything between it and its containing block.
+        out.push(clip({ l, t, r: l + parseFloat(cs.width), b: t + parseFloat(cs.height), of: ps }, cb));
+      }
+      return out;
+    };
+    const all = controls.map((el) => ({ el, rs: rects(el) }));
+    const overlaps: string[] = [];
+    all.forEach((a, i) =>
+      all.slice(i + 1).forEach((b) => {
+        if (a.el.contains(b.el) || b.el.contains(a.el)) return;
+        for (const x of a.rs)
+          for (const y of b.rs) {
+            const w = Math.min(x.r, y.r) - Math.max(x.l, y.l);
+            const h = Math.min(x.b, y.b) - Math.max(x.t, y.t);
+            if (w > 0.5 && h > 0.5) overlaps.push(`${name(a.el)}${x.of} × ${name(b.el)}${y.of}: ${w.toFixed(1)}×${h.toFixed(1)}px`);
+          }
+      }),
+    );
+    return { count: controls.length, overlaps };
+  });
+}
+
+/** Each shown language link takes a click at its own centre. */
+async function langLinksAtCentre(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("body > header .nav-lang-link")]
+      .filter((a) => a.getBoundingClientRect().width > 0 && getComputedStyle(a).visibility !== "hidden")
+      .map((a) => {
+        const r = a.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return `${a.textContent} → ${hit === a ? "itself" : hit?.textContent?.trim() || hit?.className}`;
+      }),
+  );
+}
+
+const SITES = [
+  ["two languages", gatePort("header-hit-areas"), 1],
+  ["four languages", gatePort("header-hit-areas:multilingual"), 3],
+] as const;
+
+for (const touch of [false, true]) {
+  test.describe(touch ? "on a touch screen" : "with a mouse", () => {
+    test.use({ hasTouch: touch });
+    for (const [languages, port, links] of SITES) {
+      for (const width of [1440, 1100, 768, 375]) {
+        test(`with ${languages} at ${width}px, no two header controls' hit areas overlap, and each language link takes a click at its centre`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 900 });
+          await page.goto(`http://localhost:${port}/field-reports/long-form-dispatch/`, { waitUntil: "load" });
+
+          const atRest = await hitAreaOverlaps(page);
+          expect(atRest.count, "the header's controls were found").toBeGreaterThan(3);
+          expect(atRest.overlaps, "at rest").toEqual([]);
+          const centres = await langLinksAtCentre(page);
+          expect(centres).toHaveLength(links);
+          for (const c of centres) expect(c).toMatch(/→ itself$/);
+
+          await scrollAndSettle(page, 600);
+          await scrollAndSettle(page, 400);
+          await expect(page.locator("body > header")).toHaveAttribute("data-row", "shown");
+          await page.waitForFunction(
+            () => document.querySelector("body > header > .main-nav")!.getBoundingClientRect().top === 0,
+          );
+          expect((await hitAreaOverlaps(page)).overlaps, "in the row").toEqual([]);
+          for (const c of await langLinksAtCentre(page)) expect(c).toMatch(/→ itself$/);
+        });
+      }
+    }
+  });
+}
+
 test("the two toggles' hit areas paint nothing — no fill, no border, no outline of their own", async ({
   page,
 }) => {
@@ -448,4 +569,117 @@ test(".font-trigger and .font-pill button share the header's own focus-visible r
     pillButton,
     ".font-pill button's ring must match .nav-theme-btn's exactly",
   ).toEqual(reference);
+});
+
+/** Tab until `sel` holds focus, so it is the keyboard's (`:focus-visible`). */
+async function tabTo(page: Page, sel: string, tab: string): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press(tab);
+    if (await page.evaluate((s) => document.activeElement?.matches(s) ?? false, sel)) return;
+  }
+  throw new Error(`Tab never reached ${sel}`);
+}
+
+/** The focused element is drawn inside the window and is what a press there would hit. */
+const focusedInView = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || el === document.body) return "nothing";
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.bottom <= 0 || r.top >= innerHeight) return `${el.className || el.tagName} off-screen`;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit && (el.contains(hit) || hit.contains(el)) ? "visible" : `${el.className || el.tagName} covered`;
+  });
+
+/** The page has stopped scrolling: two reads a frame apart agree. */
+async function scrollSettled(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const a = window.scrollY;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return window.scrollY === a;
+      }),
+    )
+    .toBe(true);
+}
+
+/** Space on the focused language link, then Tab: focus lands on something visible. */
+async function spaceThenTab(page: Page, tab: string): Promise<void> {
+  const y = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press("Space");
+  await expect.poll(() => page.evaluate(() => window.scrollY), { message: "Space scrolls the page" }).toBeGreaterThan(y);
+  await scrollSettled(page);
+  await page.keyboard.press(tab);
+  await expect.poll(() => focusedInView(page)).toBe("visible");
+}
+
+/** The translated home page, lengthened so Space has somewhere to go. */
+async function openLong(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto("/", { waitUntil: "load" });
+  await page.locator("main").evaluate((main) => {
+    for (let i = 0; i < 40; i++) main.append(Object.assign(document.createElement("p"), { textContent: "Lorem ipsum dolor sit amet." }));
+    // Chromium scrolls by the page it last drew, and loses a Space pressed before the longer one is drawn.
+    return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+}
+
+/** Scroll down, then up, until the row shows. */
+async function showRow(page: Page): Promise<void> {
+  await scrollAndSettle(page, 400);
+  await scrollAndSettle(page, 300);
+  await expect(page.locator("body > header")).toHaveAttribute("data-row", "shown");
+}
+
+// WebKit's Tab skips links; Option+Tab doesn't.
+const tabKey = (browserName: string) => (browserName === "webkit" ? "Alt+Tab" : "Tab");
+
+for (const width of [1440, 390]) {
+  test(`from the top at ${width}px, Space on the language link and then Tab lands on something visible`, async ({ page, browserName }) => {
+    await openLong(page, width);
+    await tabTo(page, ".nav-lang-link", tabKey(browserName));
+    await spaceThenTab(page, tabKey(browserName));
+  });
+}
+
+test("in the row at 1440px, Space on the language link and then Tab lands on something visible", async ({ page, browserName }) => {
+  await openLong(page, 1440);
+  await showRow(page);
+  // Start inside the row: a Tab from the top of the document passes the skip link, which scrolls back to the top.
+  await page.locator("body > header .nav-search-btn").focus();
+  await page.keyboard.press(tabKey(browserName));
+  await expect(page.locator("body > header .nav-lang-link")).toBeFocused();
+  await spaceThenTab(page, tabKey(browserName));
+});
+
+test("at 1440 the row has room for its tools: nothing folds, and the language link and theme toggle show", async ({ page }) => {
+  await openLong(page, 1440);
+  await showRow(page);
+  const header = page.locator("body > header");
+  await expect(header).not.toHaveAttribute("data-fold", /\S/);
+  await expect(page.locator("body > header .nav-lang-link")).toBeVisible();
+  await expect(page.locator("body > header .nav-theme-btn")).toBeVisible();
+});
+
+test("at 1440 an open panel that reaches past the row's end does not fold its tools on a resize", async ({ page }) => {
+  await openLong(page, 1440);
+  await showRow(page);
+  // This fixture has no menu group, so stand in an open one: an absolute
+  // panel whose in-flow links run past the end of the row.
+  await page.locator("body > header .nav-content").evaluate((content) => {
+    const panel = Object.assign(document.createElement("ul"), { className: "moss-nav-sub" });
+    panel.style.cssText = "position:absolute;top:100%;left:auto;right:-400px;width:600px;display:block";
+    const link = Object.assign(document.createElement("a"), { href: "/", textContent: "Evening patrol rounds and incident reports" });
+    link.style.display = "block";
+    const item = document.createElement("li");
+    item.append(link);
+    panel.append(item);
+    content.append(panel);
+    // Synchronous, so the row has folded or not when the checks below run.
+    window.dispatchEvent(new Event("resize"));
+  });
+  const header = page.locator("body > header");
+  await expect(header).not.toHaveAttribute("data-fold", /\S/);
+  await expect(page.locator("body > header .nav-theme-btn")).toBeVisible();
 });

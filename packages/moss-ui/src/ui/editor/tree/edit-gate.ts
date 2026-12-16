@@ -12,7 +12,8 @@
 //   pressedAt      — when a pointer pressed in the tree and has not let go.
 //                    render() detaches every row and puts it back, and a
 //                    browser drops a click whose pressed element left the
-//                    document, so a render waits for the release.
+//                    document, so a render waits for the release, and so does
+//                    the crumbs' sharing out of the strip's width.
 //
 // They answer different questions and the gate keeps them apart:
 //   `admit(work)`      — may this render/refresh run? Closed by `open`, and a
@@ -225,6 +226,16 @@ export class EditGate {
     this.pressedAt = this.deps.now();
   }
 
+  /** A press holds work back: pressed, and not for longer than `PRESS_HOLD_MS`
+   *  (a release outside the editor's frame never arrives). An older press is
+   *  taken as released. */
+  pressHeld(): boolean {
+    if (this.pressedAt === null) return false;
+    if (this.deps.now() - this.pressedAt <= PRESS_HOLD_MS) return true;
+    this.pressedAt = null;
+    return false;
+  }
+
   /** The press ended. The caller flushes what parked once its click has run. */
   release(): void {
     this.pressedAt = null;
@@ -260,12 +271,9 @@ export class EditGate {
         return false;
       }
     }
-    if (work === 'render' && this.pressedAt !== null) {
-      if (this.deps.now() - this.pressedAt <= PRESS_HOLD_MS) {
-        this.defer(work);
-        return false;
-      }
-      this.pressedAt = null;
+    if (work === 'render' && this.pressHeld()) {
+      this.defer(work);
+      return false;
     }
     if (RANK[work] >= RANK[this.deferred]) this.deferred = 'none';
     return true;

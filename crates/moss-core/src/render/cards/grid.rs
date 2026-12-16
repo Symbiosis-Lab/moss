@@ -109,10 +109,7 @@ pub fn render_item_with_typesetting(
         if style_decls.is_empty() { String::new() } else { format!(r#" style="{}""#, style_decls.join("; ")) },
     );
 
-    let kicker_html = props.kicker.as_deref()
-        .filter(|s| !s.is_empty())
-        .map(|k| format!(r#"<span class="moss-card-kicker">{}</span>"#, html_escape(k)))
-        .unwrap_or_default();
+    let kicker_html = kicker_html("", props.kicker.as_deref());
 
     // Slot order: kicker, meta, title (horizontal-mode layout).
     //
@@ -180,18 +177,23 @@ pub fn render_item_with_typesetting(
         format!(r#"<span class="moss-card-meta">{}</span>"#, count_text)
     };
 
-    format!(
-        r#"{}{}<div class="moss-card-body moss-card-content">{}{}{}{}{}{}</div>{}"#,
-        open,
-        cover_html,
-        kicker_html,
-        meta_html,
-        title_html,
-        super::subtitle_html(props.subtitle.as_deref()),
-        description_html,
-        actions_html,
-        close,
-    )
+    let rest = format!("{}{}{}", super::subtitle_html(props.subtitle.as_deref()), description_html, actions_html);
+    shell(&open, &cover_html, &kicker_html, &meta_html, &title_html, &rest, &close)
+}
+
+/// The one `.moss-card` shell, for a page's card and an outside link's alike.
+fn shell(open: &str, cover: &str, kicker: &str, meta: &str, title: &str, rest: &str, close: &str) -> String {
+    format!(r#"{open}{cover}<div class="moss-card-body moss-card-content">{kicker}{meta}{title}{rest}</div>{close}"#)
+}
+
+/// The overline above a card's title, with the linked site's icon first when
+/// there is one; nothing when there is neither.
+fn kicker_html(icon_html: &str, text: Option<&str>) -> String {
+    let text = text.filter(|s| !s.is_empty()).map(html_escape).unwrap_or_default();
+    if icon_html.is_empty() && text.is_empty() {
+        return String::new();
+    }
+    format!(r#"<span class="moss-card-kicker">{icon_html}{text}</span>"#)
 }
 
 /// How many cards of a grid count as its first row on a desktop screen: a
@@ -272,28 +274,24 @@ pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     super::cards_container("grid", variant, ask.is_embed, ask.placement, facts, &items)
 }
 
-/// Renders a bare external grid-cell link through the SAME `.moss-card`
-/// shell [`render_item_with_typesetting`] builds for an internal page card
-/// — the owner's "one card kind" decision: a link out of the site is a
-/// card too, not a different-looking preview.
+/// A bare outside link in a grid cell, drawn as a card in the same shell as
+/// a page's (see [`shell`]); its overline is the host, as on any card that
+/// leads off the site ([`crate::page::card::kicker`]).
 ///
-/// `title`, `domain` and `favicon` are the caller's business
+/// `title` and `favicon` are the caller's business
 /// (`build::render::grid_cells::external_card_markup` works out author-text-
 /// vs-fetched precedence and reads the link-metadata cache); `cover_html`
 /// is fully-formed HTML — either the author's own image, rendered through
 /// the ordinary cover pipeline, or the plain no-cover placeholder when
-/// there's nothing to show yet. This function only assembles the shell.
+/// there's nothing to show yet.
 pub fn render_external_card(
     href: &str,
     title: &str,
-    domain: &str,
     favicon: Option<&str>,
     cover_html: &str,
 ) -> String {
-    // Mirrors `render_link_preview`'s favicon handling (deleted alongside
-    // the `.link-preview` shell this replaces): route through the
-    // synthesizer with `ImageContext::Favicon`, which short-circuits to a
-    // bare 16×16 `<img>` — no manifest, no `<picture>`, no LQIP.
+    // `ImageContext::Favicon` short-circuits to a bare 16×16 `<img>`: no
+    // manifest, no `<picture>`, no LQIP.
     let favicon_assets = crate::asset_snapshot::AssetSnapshot::new();
     let favicon_html = favicon
         .filter(|f| !f.is_empty())
@@ -310,17 +308,15 @@ pub fn render_external_card(
             )
         })
         .unwrap_or_default();
-    let kicker_html = format!(
-        r#"<span class="moss-card-kicker">{}{}</span>"#,
-        favicon_html,
-        html_escape(domain)
-    );
-    format!(
-        r#"<a href="{}" class="moss-card" data-shape="grid" data-external target="_blank" rel="noopener">{}<div class="moss-card-body moss-card-content">{}<span class="moss-card-meta"></span><span class="moss-card-title">{}</span></div></a>"#,
-        html_escape(href),
+    let host = crate::page::card::kicker(None, Some(href));
+    shell(
+        &format!(r#"<a href="{}" class="moss-card" data-shape="grid" data-external target="_blank" rel="noopener">"#, html_escape(href)),
         cover_html,
-        kicker_html,
-        html_escape(title),
+        &kicker_html(&favicon_html, host.as_deref()),
+        r#"<span class="moss-card-meta"></span>"#,
+        &format!(r#"<span class="moss-card-title">{}</span>"#, html_escape(title)),
+        "",
+        "</a>",
     )
 }
 

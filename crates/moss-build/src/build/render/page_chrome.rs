@@ -76,7 +76,7 @@ pub(crate) fn has_path_menu(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: O
 /// sections too short to navigate get no list unless `contents: pictures`
 /// asks for one. A bare page never takes `contents: pictures`.
 fn contents_lane(doc: Option<&ParsedDocument>) -> (bool, bool) {
-    let pictures = doc.is_some_and(|d| !d.bare && d.raw_frontmatter.get("contents").and_then(|v| v.as_str()) == Some("pictures"));
+    let pictures = doc.is_some_and(asks_for_pictures);
     (pictures, pictures || doc.is_some_and(|d| d.contents_list))
 }
 
@@ -233,7 +233,7 @@ impl PageChromeContext<'_, '_> {
             footer: (!bare).then(|| nav.generate_footer(self.show_rss_in_footer)),
             favicon: Some(paths.favicon_link()),
             apple_touch_icon: paths.apple_touch_icon_link(),
-            head_alternates: Some([self.assets.head_alternates.unwrap_or_default(), self.layout.profile_links.as_str(), doc.and_then(|d| self.layout.page_link(&d.url_path)).unwrap_or_default()]
+            head_alternates: Some([self.assets.head_alternates.unwrap_or_default(), doc.and_then(crate::build::markdown::copy::head_link).as_deref().unwrap_or_default(), self.layout.profile_links.as_str(), doc.and_then(|d| self.layout.page_link(&d.url_path)).unwrap_or_default()]
                 .iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join("\n    "))
                 .filter(|tags| !tags.is_empty()),
             analytics: analytics_home.and_then(|d| d.analytics.as_ref()).map(|a| a.to_script_tag()),
@@ -438,4 +438,9 @@ mod theme_import_tests {
             @IMPORT url( "/c.css" ); /* @import "/no.css"; */ p { background: url("/no.png") }"#;
         assert_eq!(css_import_urls(css), vec!["/a.css", "/b.css", "/c.css"]);
     }
+}
+
+/// The page asks for `contents: pictures`, which brings the row with it.
+pub(crate) fn asks_for_pictures(d: &ParsedDocument) -> bool {
+    !d.bare && d.raw_frontmatter.get("contents").and_then(|v| v.as_str()) == Some("pictures")
 }

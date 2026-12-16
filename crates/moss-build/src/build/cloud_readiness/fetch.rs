@@ -31,12 +31,16 @@ use crate::build::icloud;
 /// and drops the rest of what it is offered, so a long list goes in by turns.
 const PER_POLL: usize = 6;
 
+/// Given the moment the last poll ended, lets one poll pass and returns the moment it is then.
+type Pause = Box<dyn Fn(&Prefetcher, Instant, Duration) -> Instant + Send + Sync>;
+
 /// How long to wait, and on what.
 pub struct Wait {
     pool: Prefetcher,
     in_cloud: Box<dyn Fn(&Path) -> bool + Send + Sync>,
     window: Duration,
     poll: Duration,
+    pause: Pause,
 }
 
 impl Wait {
@@ -47,9 +51,16 @@ impl Wait {
             in_cloud: Box::new(icloud::is_still_in_the_cloud),
             window: MATERIALIZE_DEADLINE,
             poll: POLL_INTERVAL,
+            pause: Box::new(|_, _, poll| {
+                std::thread::sleep(poll);
+                Instant::now()
+            }),
         }
     }
 
+    /// Time is counted, not read off the clock: a poll is over once the pool has
+    /// answered every read it holds, so a machine that gives the pool's threads
+    /// no time cannot run the window out.
     #[cfg(test)]
     pub(crate) fn with(
         pool: Prefetcher,
@@ -57,7 +68,16 @@ impl Wait {
         window: Duration,
         poll: Duration,
     ) -> Self {
-        Self { pool, in_cloud: Box::new(in_cloud), window, poll }
+        let pause = Box::new(|pool: &Prefetcher, now, poll| {
+            loop {
+                let held = pool.snapshot();
+                if held.waiting + held.in_flight == 0 {
+                    return now + poll;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        Self { pool, in_cloud: Box::new(in_cloud), window, poll, pause }
     }
 }
 
@@ -150,20 +170,21 @@ pub fn await_local(
     // request lets the provider fetch them all at once, so it goes first and
     // the reads only chase what it has not delivered by the next poll.
     pending.iter().for_each(|p| super::ask_system_for(p));
-    let mut last_arrival = Instant::now();
+    let mut now = Instant::now();
+    let mut last_arrival = now;
     let mut cursor = 0;
     loop {
-        std::thread::sleep(wait.poll);
+        now = (wait.pause)(&wait.pool, now, wait.poll);
         let before = pending.len();
         pending.retain(|p| (wait.in_cloud)(p));
         if pending.is_empty() {
             return Outcome::Local { arrived: started };
         }
         if pending.len() < before {
-            last_arrival = Instant::now();
+            last_arrival = now;
             cursor = 0;
             on_progress(pending.len(), total);
-        } else if last_arrival.elapsed() >= wait.window {
+        } else if now.duration_since(last_arrival) >= wait.window {
             let set: std::collections::HashSet<PathBuf> = pending.iter().cloned().collect();
             let refused = wait.pool.failure_paths_for(folder, &set).len();
             return Outcome::Stalled(Stall {

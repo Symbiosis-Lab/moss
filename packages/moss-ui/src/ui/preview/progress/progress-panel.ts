@@ -1179,6 +1179,7 @@ export class ProgressPanel {
             state.fraction != null ? Math.round(state.fraction * 100) : null,
           source: "moss",
           ambient,
+          cancellable: wire.kind === "import",
           parentId,
         }, { quiet: wire.kind === "import" });
         break;
@@ -2271,7 +2272,7 @@ export class ProgressPanel {
     // "Updated" would say something false about it.
     const stageLabel = this.activePrimaryLabel();
     if (!this.buildUpdated && stageLabel.text !== "") {
-      return { kind: "running", verb: stageLabel.text };
+      return { kind: "running", verb: stageLabel.text, tooltip: stageLabel.detail };
     }
     const job = this.runningJob();
     if (job !== null) {

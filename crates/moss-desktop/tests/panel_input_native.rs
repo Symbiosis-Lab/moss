@@ -160,12 +160,19 @@ mod mac {
             },
             |_, _| std::future::ready(Ok(false)),
             |number, result| println!("{takes}: {number} {result}"),
+            |_, _, _, _| (),
         ));
+        // The fill may end before an editor swaps a picture's own address in: that is the editor's, so wait it out.
         let script = NSString::from_str("document.title = ed.innerHTML.replace(/<br>/g, '').replace(/<p><.p>/g, '').replace(/ style=\"[^\"]*\"/g, '')");
-        unsafe { panel.view.evaluateJavaScript_completionHandler(&script, None) };
-        spin(Duration::from_millis(300));
-        let held = unsafe { panel.view.title() }.map(|t| t.to_string()).unwrap_or_default();
-        (answer, held)
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            unsafe { panel.view.evaluateJavaScript_completionHandler(&script, None) };
+            spin(Duration::from_millis(300));
+            let held = unsafe { panel.view.title() }.map(|t| t.to_string()).unwrap_or_default();
+            if !held.contains("blob:") || Instant::now() > until {
+                return (answer, held);
+            }
+        }
     }
 
     fn spin(time: Duration) {

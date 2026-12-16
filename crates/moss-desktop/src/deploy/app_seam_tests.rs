@@ -11,7 +11,8 @@ use crate::build::manifest::change_set::PublishedSnapshot;
 use crate::build::manifest::{published_record, PendingManifest, SealedManifest};
 
 use crate::build::served_path::ServedPath;
-use crate::infra::state::AppState;
+use crate::infra::folder_state::DesktopFolderState;
+use crate::system::folder_session::FolderSession;
 use moss_build::moss_paths::MossPaths;
 use crate::build::types::SourceMetadata;
 use crate::types::content::SiteHashes;
@@ -34,11 +35,10 @@ fn sealed(pages: &[(&str, &str, &str, &[u8])]) -> SealedManifest {
 
 /// A state with `folder` open and `live` advertised as the current manifest —
 /// the two things `recompute_after_landing` reads besides the on-disk record.
-async fn state_with(folder: &std::path::Path, live: Option<SealedManifest>) -> AppState {
-    let state = AppState::new();
-    state.set_project(folder.to_path_buf());
-    *state.current_sealed_manifest.lock().await = live;
-    state
+async fn state_with(folder: &std::path::Path, live: Option<SealedManifest>) -> std::sync::Arc<FolderSession> {
+    let session = FolderSession::new(folder.to_path_buf());
+    *session.extension::<DesktopFolderState>().current_sealed_manifest.lock().await = live;
+    session
 }
 
 /// Write the record a landed publish of `manifest` would have left behind.
@@ -59,13 +59,13 @@ async fn a_landed_publish_recomputes_to_empty_rather_than_clearing() {
     record_publish_of(dir.path(), &manifest);
 
     let state = state_with(dir.path(), Some(manifest)).await;
-    let emitted = recompute_after_landing(dir.path(), TARGET, &state).await;
+    let emitted = recompute_after_landing(&state, dir.path(), TARGET).await;
 
     let cs = emitted.expect("a landed publish must emit a recomputed set, not nothing");
     assert!(cs.classified, "the record was just written, so the answer is classified");
     assert!(cs.is_empty(), "everything shipped, so nothing is left to publish: {cs:?}");
     assert_eq!(
-        state.change_set_for_active_folder().await,
+        state.extension::<DesktopFolderState>().change_set().await,
         cs,
         "the stash must hold the same answer the event carried — a webview booting \
          right after a publish pulls it and would otherwise get nothing",
@@ -87,7 +87,7 @@ async fn an_edit_made_during_the_publish_survives_as_the_remainder() {
         ("b.md", "b/index.html", "h-b", b"B"),
     ]);
     let state = state_with(dir.path(), Some(live)).await;
-    let cs = recompute_after_landing(dir.path(), TARGET, &state)
+    let cs = recompute_after_landing(&state, dir.path(), TARGET)
         .await
         .expect("a remainder is still an answer");
 
@@ -104,9 +104,9 @@ async fn no_advertised_manifest_says_nothing_rather_than_guessing() {
     let dir = tempfile::tempdir().unwrap();
     let state = state_with(dir.path(), None).await;
 
-    assert!(recompute_after_landing(dir.path(), TARGET, &state).await.is_none());
+    assert!(recompute_after_landing(&state, dir.path(), TARGET).await.is_none());
     // The blank answer, which is what an empty stash reads as.
-    assert_eq!(state.change_set_for_active_folder().await, Default::default());
+    assert_eq!(state.extension::<DesktopFolderState>().change_set().await, Default::default());
 }
 
 #[tokio::test]
@@ -128,7 +128,7 @@ async fn a_record_from_another_host_is_not_a_record_of_this_one() {
     .unwrap();
 
     let state = state_with(dir.path(), Some(manifest)).await;
-    let cs = recompute_after_landing(dir.path(), TARGET, &state)
+    let cs = recompute_after_landing(&state, dir.path(), TARGET)
         .await
         .expect("a degraded answer is still an answer, and still must be pushed");
 
@@ -145,10 +145,15 @@ async fn a_record_from_another_host_is_not_a_record_of_this_one() {
 
 use super::{
     build_moss_verdict, fetch_home_page, fetch_leads_to, fetch_status,
-    fold_control_probe as control_probe_fold, page_url, verify_burst_log_line, verify_page_rows_after,
+    fold_control_probe as control_probe_fold, page_url, verify_burst_log_line, verify_page_rows, ProbeClients,
 };
 
 const NO_WAIT: std::time::Duration = std::time::Duration::ZERO;
+
+fn clients() -> ProbeClients {
+    ProbeClients::new().unwrap()
+}
+
 use crate::system::stack_serving::verify::{ControlProbe, PublicFetch};
 use moss_build::deploy::change_record::{PageChangeKind, PageChangeRecord, PageChangeSummary};
 use moss_build::seta::client::SetaError;
@@ -370,14 +375,14 @@ document.getElementsByTagName('head')[0].appendChild(a);</script></body></html>"
     ])
     .await;
 
-    let (rewritten, code) = fetch_home_page(&format!("http://{addr}/")).await;
+    let (rewritten, code) = fetch_home_page(&clients(), &format!("http://{addr}/")).await;
     assert_eq!(rewritten, PublicFetch::Reachable, "a CDN's injected script is still our page");
     assert_eq!(code.as_deref(), Some("200"));
 
-    let (stranger, _) = fetch_home_page(&format!("http://{addr}/")).await;
+    let (stranger, _) = fetch_home_page(&clients(), &format!("http://{addr}/")).await;
     assert_eq!(stranger, PublicFetch::Unreachable, "a 200 from someone else is not this site");
 
-    let (errored, code) = fetch_home_page(&format!("http://{addr}/")).await;
+    let (errored, code) = fetch_home_page(&clients(), &format!("http://{addr}/")).await;
     assert_eq!(errored, PublicFetch::Unreachable, "a non-2xx answer reaches nothing");
     assert_eq!(code.as_deref(), Some("503"));
 }
@@ -390,7 +395,7 @@ async fn fetch_home_page_is_unreachable_on_connection_refused() {
     let addr = listener.local_addr().unwrap();
     drop(listener);
 
-    let (outcome, http_code) = fetch_home_page(&format!("http://{addr}/")).await;
+    let (outcome, http_code) = fetch_home_page(&clients(), &format!("http://{addr}/")).await;
 
     assert_eq!(outcome, PublicFetch::Unreachable);
     assert_eq!(http_code, None);
@@ -424,7 +429,7 @@ fn redirect_response(status_line: &str, location: &str) -> Vec<u8> {
 }
 
 /// Answers `responses.len()` sequential GET requests, one per connection, in
-/// order — `verify_page_rows_after`'s own loop awaits its probes one at a time, so
+/// order — `verify_page_rows`'s own loop awaits its probes one at a time, so
 /// a blind canned-response-per-connection listener is enough; there is no
 /// request body to drain, since a GET carries none. Owned `Vec<u8>`
 /// responses (not `mock_seta_sequence`'s `&'static [u8]`) because a Moved
@@ -462,7 +467,7 @@ fn removed_record(path: &str) -> PageChangeRecord {
     PageChangeRecord { kind: PageChangeKind::Removed, path: path.to_string(), title: "Gone".to_string(), old_path: None }
 }
 
-/// The row's own test: `verify_page_rows_after` probes exactly the three kinds
+/// The row's own test: `verify_page_rows` probes exactly the three kinds
 /// against a mock server sequence (extends `mock_seta_sequence`'s pattern —
 /// `serve_sequence` above), judging each by what its own kind promises
 /// (reachability, never bytes). The added row's body is deliberately not a moss page: an
@@ -500,7 +505,7 @@ async fn verify_page_rows_judges_each_kind_by_its_own_promise() {
         removed_addresses: vec![],
     };
 
-    let verdicts = verify_page_rows_after(&base, &summary, NO_WAIT).await;
+    let verdicts = verify_page_rows(&clients(), &base, &summary, NO_WAIT).await;
 
     assert_eq!(verdicts.len(), 3);
     let added = verdicts.iter().find(|v| v.kind == PublishReceiptPageKind::Added).unwrap();
@@ -540,7 +545,7 @@ async fn removed_addresses_are_probed_for_a_404_within_the_shared_cap() {
         ..PageChangeSummary::default()
     };
 
-    let verdicts = verify_page_rows_after(&base, &summary, NO_WAIT).await;
+    let verdicts = verify_page_rows(&clients(), &base, &summary, NO_WAIT).await;
 
     assert_eq!(verdicts.len(), 3, "two page rows leave room for one address");
     assert_eq!(verdicts[2].kind, PublishReceiptPageKind::Removed);
@@ -581,7 +586,7 @@ fn one_removed(path: &str) -> PageChangeSummary {
 /// A removed row that still answers right after the publish is probed once
 /// more before it settles: the host purges its cache a moment late.
 ///
-/// Ablation: delete the retry block in `verify_page_rows_after` and the first
+/// Ablation: delete the retry block in `verify_page_rows` and the first
 /// test goes red (the row ends not ok after a 200 then 404).
 #[tokio::test]
 async fn a_removed_row_still_served_once_is_rechecked_and_ends_confirmed() {
@@ -590,7 +595,7 @@ async fn a_removed_row_still_served_once_is_rechecked_and_ends_confirmed() {
         http_response("HTTP/1.1 404 Not Found", b"gone"),
     ])
     .await;
-    let verdicts = verify_page_rows_after(&format!("http://{addr}"), &one_removed("old"), NO_WAIT).await;
+    let verdicts = verify_page_rows(&clients(), &format!("http://{addr}"), &one_removed("old"), NO_WAIT).await;
     assert!(verdicts[0].ok);
     assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
@@ -598,7 +603,7 @@ async fn a_removed_row_still_served_once_is_rechecked_and_ends_confirmed() {
 #[tokio::test]
 async fn a_removed_row_still_served_twice_ends_attention() {
     let (addr, count) = serve_counting(vec![http_response("HTTP/1.1 200 OK", b"still here")]).await;
-    let verdicts = verify_page_rows_after(&format!("http://{addr}"), &one_removed("old"), NO_WAIT).await;
+    let verdicts = verify_page_rows(&clients(), &format!("http://{addr}"), &one_removed("old"), NO_WAIT).await;
     assert!(!verdicts[0].ok);
     assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
@@ -606,7 +611,7 @@ async fn a_removed_row_still_served_twice_ends_attention() {
 #[tokio::test]
 async fn a_removed_row_that_is_gone_at_once_is_not_probed_again() {
     let (addr, count) = serve_counting(vec![http_response("HTTP/1.1 404 Not Found", b"gone")]).await;
-    let verdicts = verify_page_rows_after(&format!("http://{addr}"), &one_removed("old"), NO_WAIT).await;
+    let verdicts = verify_page_rows(&clients(), &format!("http://{addr}"), &one_removed("old"), NO_WAIT).await;
     assert!(verdicts[0].ok);
     assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
@@ -627,7 +632,7 @@ async fn a_removed_address_is_rechecked_like_a_removed_page() {
         }],
         ..PageChangeSummary::default()
     };
-    let verdicts = verify_page_rows_after(&format!("http://{addr}"), &summary, NO_WAIT).await;
+    let verdicts = verify_page_rows(&clients(), &format!("http://{addr}"), &summary, NO_WAIT).await;
     assert!(verdicts[0].ok);
     assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
@@ -647,10 +652,10 @@ async fn a_moved_row_accepts_stub_or_redirect_and_a_removed_row_needs_a_404() {
     .await;
     let url = format!("http://{addr}/team");
 
-    assert!(fetch_leads_to(&url, "about/team").await, "moss's own stub, served at 200");
-    assert!(!fetch_leads_to(&url, "about/team").await, "a redirect to some other page is not this move");
+    assert!(fetch_leads_to(&clients(), &url, "about/team").await, "moss's own stub, served at 200");
+    assert!(!fetch_leads_to(&clients(), &url, "about/team").await, "a redirect to some other page is not this move");
     assert_eq!(
-        fetch_status(&url).await,
+        fetch_status(&clients(), &url).await,
         Some(reqwest::StatusCode::NOT_FOUND),
         "a removed row's own promise: the old url is gone",
     );
@@ -771,5 +776,92 @@ fn a_publish_streams_each_stage_once() {
     assert_eq!(
         STAGES.with(|s| s.take()),
         ["publish.stage stage=preparing total=0", "publish.stage stage=uploading total=3", "publish.stage stage=complete total=0"]
+    );
+}
+
+#[tokio::test]
+async fn an_edit_after_a_publish_marks_the_empty_set_stale_without_new_counts() {
+    let folder = tempfile::tempdir().unwrap();
+    let live = sealed(&[("a.md", "a.html", "h1", b"one")]);
+    let edited = sealed(&[("a.md", "a.html", "h2", b"two")]);
+    let state = state_with(folder.path(), Some(live)).await;
+    let empty = crate::build::manifest::change_set::ChangeSet { classified: true, ..Default::default() };
+    state.extension::<DesktopFolderState>().apply_change_set(Some(empty)).await;
+    assert!(state.extension::<DesktopFolderState>().change_set().await.is_empty(), "premise: nothing to publish");
+
+    let pushed = state.extension::<DesktopFolderState>().mark_change_set_pending(edited.generation_id()).await.expect("a differing seal is pushed");
+
+    assert!(pushed.pending);
+    assert!(!state.extension::<DesktopFolderState>().change_set().await.is_empty());
+    assert_eq!(state.extension::<DesktopFolderState>().change_set().await.edited, 0, "no counts are written at seal");
+    let landed = crate::build::manifest::change_set::ChangeSet { classified: true, edited: 1, ..Default::default() };
+    state.extension::<DesktopFolderState>().apply_change_set(Some(landed)).await;
+    assert!(!state.extension::<DesktopFolderState>().change_set().await.pending, "the tail's set replaces the mark");
+}
+
+#[tokio::test]
+async fn a_seal_of_the_adopted_generation_leaves_the_empty_set_standing() {
+    let folder = tempfile::tempdir().unwrap();
+    let live = sealed(&[("a.md", "a.html", "h1", b"one")]);
+    let same = live.generation_id().to_string();
+    let state = state_with(folder.path(), Some(live)).await;
+    let empty = crate::build::manifest::change_set::ChangeSet { classified: true, ..Default::default() };
+    state.extension::<DesktopFolderState>().apply_change_set(Some(empty)).await;
+
+    assert!(state.extension::<DesktopFolderState>().mark_change_set_pending(&same).await.is_none());
+    assert!(state.extension::<DesktopFolderState>().change_set().await.is_empty());
+}
+
+// ── Changed pages are current on the public address ─────────────────────
+
+/// A folder whose last publish to `moss:site-1` served `about` at `/about/`.
+fn folder_that_published(about: &[u8]) -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let output = "about/index.html".to_string();
+    let hash = moss_build::build::assets::paths::compute_binary_hash(about);
+    let record = PublishedSnapshot {
+        target: "moss:site-1".into(),
+        files: [(output.clone(), format!("100644:{hash}"))].into(),
+        unconfirmed_pages: [output].into(),
+        ..Default::default()
+    };
+    published_record::save(&MossPaths::new(tmp.path()), &record).unwrap();
+    tmp
+}
+
+/// The verdict when the home page is current and `/about/` gets `answers`.
+async fn verdict_when_the_edge_answers(published: &[u8], mut answers: Vec<Vec<u8>>) -> PublishVerdictState {
+    let folder = folder_that_published(published);
+    let owed = moss_build::deploy::public_pages::unconfirmed_pages(folder.path(), "site-1");
+    assert_eq!(owed.iter().map(|p| p.address.as_str()).collect::<Vec<_>>(), ["/about/"]);
+    answers.insert(0, http_response("HTTP/1.1 200 OK", b"<html data-moss-html-version=\"1\">Home</html>"));
+    let home = format!("http://{}/", serve_sequence(answers).await);
+    super::look_at_public_site(&home, ControlProbe::ServingNewGeneration, &PageChangeSummary::default(), &owed, NO_WAIT).await.state
+}
+
+/// The reported case: `/about/` was edited and published, the server holds
+/// the new version and the home page answers, and the edge still hands out
+/// the old `/about/`.
+#[tokio::test]
+async fn an_edited_page_the_edge_still_serves_old_is_not_live() {
+    let (old, new) = (b"<html>About, before</html>".as_slice(), b"<html>About, edited</html>".as_slice());
+    let ok = |body| http_response("HTTP/1.1 200 OK", body);
+
+    assert_eq!(verdict_when_the_edge_answers(new, vec![ok(old), ok(old)]).await, PublishVerdictState::Outdated);
+    assert_eq!(verdict_when_the_edge_answers(new, vec![ok(new)]).await, PublishVerdictState::Live);
+    assert_eq!(
+        verdict_when_the_edge_answers(new, vec![ok(old), ok(new)]).await,
+        PublishVerdictState::Live,
+        "a copy replaced by the second look is current"
+    );
+    assert_eq!(
+        verdict_when_the_edge_answers(new, vec![http_response("HTTP/1.1 404 Not Found", old); 2]).await,
+        PublishVerdictState::Outdated,
+        "a cached 404 is not the new version either"
+    );
+    assert_eq!(
+        verdict_when_the_edge_answers(new, vec![http_response("HTTP/1.1 503 Service Unavailable", old); 2]).await,
+        PublishVerdictState::UnreachableHere,
+        "a server error says nothing about the version"
     );
 }

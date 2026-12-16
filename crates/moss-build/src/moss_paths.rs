@@ -592,6 +592,13 @@ impl MossPaths {
         self.generations_dir().join(gen_id)
     }
 
+    /// `build_dir()/output/` — the folder `moss build` names when the generation
+    /// holds files no other host may serve: a copy without them
+    /// ([`crate::build::manifest::public_output`]).
+    pub fn public_output_dir(&self) -> PathBuf {
+        self.build_dir().join("output")
+    }
+
     /// The canonical directory of generation `gen_id`, or `None` unless the id
     /// has the form the build mints (16 hex digits) and the directory exists
     /// directly under [`generations_dir`](Self::generations_dir) once links
@@ -1044,6 +1051,10 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // materialized (a cloud-evicted gazetteer must never silently read as
     // absent). Modeled directly on `config.toml`'s own identical row above.
     r(".moss/places.toml", Writer::Author, false, CloudPolicy::Synced, true, true),
+    // Who a page is for, by address: watched so an edit publishes like a page
+    // does, and kept out of git like the subscriber list, since a site's
+    // repository may be public.
+    r(".moss/lists/", Writer::Author, true, CloudPolicy::Synced, true, true),
 ];
 
 const fn r(
@@ -1534,7 +1545,7 @@ mod tests {
     fn gitignore_matches_the_shipped_contents() {
         assert_eq!(
             moss_gitignore(),
-            "identity/\nkeys/\ndata/*\nagents/\nhistory/\ncache/\nmaps/\nlogs/\n",
+            "identity/\nkeys/\ndata/*\nagents/\nhistory/\ncache/\nmaps/\nlogs/\nlists/\n",
             "the generated .moss/.gitignore changed — if that is intended, note \
              that it lands in every existing project on its next build"
         );
@@ -1607,6 +1618,7 @@ mod tests {
             (".moss/templates/", "the user's starting pages: a second machine needs the same templates to create content"),
             (".moss/data/social/", "background comment/social sync results, re-fetchable from the server that produced them"),
             (".moss/places.toml", "the user's own gazetteer — content, same reasoning as config.toml"),
+            (".moss/lists/", "the author's own lists of readers: a second machine publishes the same gated pages only with them"),
             (".moss/deploy/", "what is live at each target, which is a fact about the SITE: a second machine needs it to leave a forwarding link for a page this one renamed. Read through `manifest::live_baseline`, whose tri-state keeps unreadable apart from absent"),
         ];
 
@@ -2185,7 +2197,7 @@ mod gitignore_writer_tests {
     /// list of old URLs it still answers — in git. `data/*` plus the negation is
     /// the ONLY spelling that works: git will not re-include a file whose parent
     /// The newer rules the writer appends to each fixture below, in order.
-    const APPENDED: &str = "cache/\nmaps/\nlogs/\n";
+    const APPENDED: &str = "cache/\nmaps/\nlogs/\nlists/\n";
 
     /// directory is excluded, so a bare `data/` makes the `!` line inert.
     ///

@@ -328,12 +328,18 @@ async fn fill_panel(host: &EngineHost<'_>, args: &serde_json::Value) -> std::res
     if let (Some(me), Some(before), true) = (&me, before, nothing_in) {
         copies.undo_fill(me, before);
     }
-    if let (Some(me), Some(filled)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled")) {
+    // A refused fill leaves its editor with the person too, who may publish what is there.
+    if let (Some(me), Some(filled)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled" || a["result"] == "refused")) {
         let missing = filled["missing"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
         copies.filled_at(me, filled["url"].as_str(), missing);
     }
     if let (Some(me), Err(FillError::Found(found))) = (&me, &answer) {
         copies.found_standing(me, found.clone());
+        if *found == crate::syndication::signals::Standing::Gone {
+            // Told to the plugin as an editor that is not there, which a draft's own plugin reads as gone.
+            let url = copies.waiting_draft(me).map(|d| d.url.clone());
+            return reply_json(&serde_json::json!({ "result": "no-editor", "placed": 0, "missing": [], "url": url }));
+        }
         if !found.is_out() {
             // The draft is open as it was: the plugin waits for the author, as after a fill.
             let url = copies.waiting_draft(me).map(|d| d.url.clone());
@@ -427,6 +433,7 @@ fn allowed_hosts(host: &EngineHost<'_>) -> crate::plugins::runtime::hosts::Allow
         |key| settings.get(key).and_then(|v| v.as_str()).map(str::to_string),
         || own_site_hosts(host.project_path),
     )
+    .with_stand_in("plc.directory", crate::plugins::runtime::portable::atproto_plc())
 }
 
 /// The hosts the site itself answers at: the address the person typed in

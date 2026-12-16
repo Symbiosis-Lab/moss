@@ -95,7 +95,7 @@ Only script a gesture the framed interface really performs. A section whose gest
 
 ## The static check
 
-`node scripts/check-demo-scenes.mjs` (also `npm run test:demo-player`, alongside `player.js`'s own unit tests) — no browser, done in seconds. It fails when: a page links a scene with no matching file; a scene file no page links; a step names a target its scene's surface adapter doesn't have; a scene's `after` names a scene that doesn't exist, or the `after` graph cycles; a scene exceeds the spec's bound (steps, and a pace-estimated duration built from `driver.js`'s two exported pure functions, `travelDurationMs`/`holdAfterResultMs`); or a page mixes surfaces across its own markers. It is the first line of defense — `scripts/check-docs-demo.mjs` (below) is what actually proves a scene plays correctly in a browser, but this catches the far more common mistakes (a typo'd scene name, an orphaned scene file, a target that doesn't exist) before a browser is ever opened.
+`node scripts/check-demo-scenes.mjs` (also `npm run test:demo-player`, alongside `player.js`'s own unit tests) — no browser, done in seconds. It fails when: a page links a scene with no matching file; a scene file no page links; a step names a target its scene's surface adapter doesn't have; a scene's `after` names a scene that doesn't exist, or the `after` graph cycles; a scene exceeds the spec's bound (steps, and a pace-estimated duration built from `driver.js`'s two exported pure functions, `travelDurationMs`/`holdAfterResultMs`); a page mixes surfaces across its own markers; or a page links one scene more than once. It is the first line of defense — `scripts/check-docs-demo.mjs` (below) is what actually proves a scene plays correctly in a browser, but this catches the far more common mistakes (a typo'd scene name, an orphaned scene file, a target that doesn't exist) before a browser is ever opened.
 
 ## The recorder
 
@@ -142,7 +142,7 @@ A two-gesture scene therefore runs about five seconds, not one. No scene may run
 
 ## Pressing Play moves nothing
 
-Starting a scene must not shift the page: not the scroll position, not the prose, not the demo frame. On the wide layout the frame is already in view, so nothing scrolls; focus goes into the editor with `preventScroll`; a marker's button is a fixed-size box so that swapping ▶ for ■ cannot re-wrap its line; the failure line takes no space until it is shown. Only on the narrow layout, and only when the frame is mostly out of view, does Play scroll it into view, smoothly.
+Starting a scene must not shift the page: not the scroll position, not the prose, not the demo frame. On the wide layout the frame is already in view, so nothing scrolls; focus goes into the editor with `preventScroll`; a marker's button is a fixed-size box so that swapping ▶ for ■ cannot re-wrap its line; the failure line takes no space until it is shown. Only on the narrow layout, and only when part of the frame is out of view, does Play scroll it into view, smoothly.
 
 ## Fitting the page
 
@@ -152,7 +152,7 @@ The editor follows the page's theme: when the page's `data-theme` changes, the f
 
 The demo frame's box must show the whole interface the prose describes. The app's bottom toolbar appears only once the editor has focus; when it does it must fit inside the frame.
 
-In a window under 1100 px the demo frame is inserted after the opening paragraph and takes the text's width, so a phone reader meets a sentence of text before the editor. From 1100 px it is inserted right after the title and floats in the right half of the page's frame, sticky under the returning bar, while everything in the article keeps to the left half. The stylesheet knows such a page by its scene links, so the text stands in its place before the frame arrives. With scripts off a page with scene links is laid out like any other.
+In a window under 1100 px the demo frame is inserted after the opening paragraph and takes the text's width, so a phone reader meets a sentence of text before the editor. Under 600 px it runs edge to edge, about 60% of the screen tall (360–600 px). From 1100 px it is inserted right after the title and floats in the right half of the page's frame, sticky under the returning bar, while everything in the article keeps to the left half. The stylesheet knows such a page by its scene links, so the text stands in its place before the frame arrives. With scripts off a page with scene links is laid out like any other.
 
 ## The framed document
 

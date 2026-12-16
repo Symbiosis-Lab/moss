@@ -131,7 +131,8 @@ pub(crate) async fn import_local_file(path: &Path, output_dir: &Path, client: &C
         failed_pages: 0,
         broken_pages: 0,
         failures: Vec::new(),
-        edited_stubs: Vec::new(),
+        kept_stubs: Vec::new(),
+        kept_edited: Vec::new(),
         skipped_pages: 0,
         duplicate_pages: 0,
         unreachable_variants: 0,
@@ -139,21 +140,11 @@ pub(crate) async fn import_local_file(path: &Path, output_dir: &Path, client: &C
         left_by_redirect: 0,
         linked_files_downloaded: 0,
         oversized_files: 0,
-        widgets_carried: article.widgets.carried,
-        widget_gaps: if article.widgets.dropped_kinds.is_empty() {
-            Vec::new()
-        } else {
-            // A local file has no address, so it is named as the author gave it.
-            let page = path.file_name().map_or_else(|| "imported".into(), |n| n.to_string_lossy().into_owned());
-            vec![PageGap { page, kinds: article.widgets.dropped_kinds.clone() }]
-        },
-        sized_headings: if article.sized_headings.is_empty() {
-            Vec::new()
-        } else {
-            let page = path.file_name().map_or_else(|| "imported".into(), |n| n.to_string_lossy().into_owned());
-            vec![PageGap { page, kinds: article.sized_headings.iter().map(ToString::to_string).collect() }]
-        },
+        widget_carries: page_gap(path, &article.widgets.carried_kinds),
+        widget_gaps: page_gap(path, &article.widgets.dropped_kinds),
+        sized_headings: page_gap(path, &article.sized_headings.iter().map(ToString::to_string).collect::<Vec<_>>()),
         capped: false,
+        stopped: false,
         remaining_urls: 0,
         sitemap_urls: 0,
         sitemap_truncated: false,
@@ -161,6 +152,16 @@ pub(crate) async fn import_local_file(path: &Path, output_dir: &Path, client: &C
         chrome: Default::default(),
         error: None,
     })
+}
+
+/// The file's one report line, when it has anything to list. A local file
+/// has no address, so it is named as the author gave it.
+fn page_gap(path: &Path, kinds: &[String]) -> Vec<PageGap> {
+    if kinds.is_empty() {
+        return Vec::new();
+    }
+    let page = path.file_name().map_or_else(|| "imported".into(), |n| n.to_string_lossy().into_owned());
+    vec![PageGap { page, kinds: kinds.to_vec() }]
 }
 
 #[cfg(test)]

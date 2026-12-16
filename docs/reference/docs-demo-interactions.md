@@ -29,8 +29,9 @@ The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/dem
 | `window-app-controls` | Presses Settings, the website channel, the + below the channels, the pencil and the device toggle in turn | Each asks for what the app does on that press and the window refuses it: the same "Only in the moss app" note shows beside the control just pressed; at 390 px the stacked window shows none of them |
 | `editor-insert-menu` | On Page blocks, in English and 简体, presses **+** on an empty line of the editor demo, at 1280 and 390 px, light and dark | The menu is the app's: at most seven rows, among them Grid (网格 in 简体) and none named Columns, whole inside the demo frame, and the page does not scroll sideways |
 | `window-plugins-gate` | On Plugins, in English or 简体, at 1280 or 390 px, light or dark: presses ▶ after the Add one steps, then presses Mastodon in the catalog and Trust in the question that follows | Settings (the app's own modal, on its Install plugin page) opens from the gear; App Settings opens the App Settings form in a window over it, Preview features turns on, the window closes and the catalog's Channels list shows the preview plugins. The frame follows the page's theme and language and stays inside the column with nothing overflowing. Mastodon asks "Trust …?" for the folder, which came with a plugin and was opened without it, and Trust is refused: "Only in the moss app" (the `onlyInApp` string) shows beside it |
+| `window-scroll-sync` | At 1280 px, adds sixty paragraphs to the page in the editor, then turns the mouse wheel over the editor: once partway down, once past its end | The preview pane scrolls with it: the paragraph at the editor's top shows in the upper part of the pane, and at the editor's end the pane is at its own end |
 
-Scroll sync, the preview following the editor's scroll, is not in the window yet. In the app the editor sends its top visible line to the preview webview, which scrolls to the element marked with that line; the window's preview is the docs' own renderer, which nothing sends that line to. It waits for the app's own preview to run in a browser, so the window does not grow a second scroll sync of its own.
+The preview follows the editor's scroll, one way, as in the app. The editor sends its top visible line, and whether it is at its top or its end, to the window, which scrolls the page in the preview pane with the same function the app's preview runs. Scrolling the preview does not move the editor in the window.
 
 ## Comments and Analytics
 
@@ -40,6 +41,9 @@ Comments carries the editor with the sample site's home page and three invented 
 | --- | --- | --- |
 | `live-comments-moderation` | Presses ▶ on Comments, then presses Show on the hidden comment and Hide on the first | The scene opens the home page, its comment count and marks the last comment as spam, which turns grey with Show; the reader's Show brings it back and Hide greys the first |
 | `live-analytics-map` | Presses ▶ on Analytics, then presses 7d and the Publishing tab | The scene picks 90d and the second country, and the counts show only that country's visits; 7d redraws the tab for seven days, and Publishing shows "Only in the moss app" beside it |
+| `live-new-page` | Presses ▶ on the new-page line of How moss works | The scene plays to done and the live window's editor holds a page it did not hold before, in every language, width and theme |
+| `live-create-page` | Presses ▶ on the new-page line of Start from scratch | The scene plays to done and the editor holds a page it did not hold before, in every language, width and theme |
+| `live-aim` | Plays every scene the docs link, in every language and at both widths | Each press lands inside the control it names, and after a step that opens a page the preview shows the editor's page |
 
 ## Weight
 
@@ -60,7 +64,7 @@ The window replaced two films on this page: `Intro to moss.mp4`, and the earlier
 | A photo dragged in from Finder, shown on the page | Dropped: the drag starts in Finder, which a web page cannot show live, and the sample folder has no pictures. The `new folder` film keeps Finder in the shot |
 | Page settings on a page, such as its date | The `change-date` and `properties` demos on Page settings and The editor |
 | The formatting bar at the bottom of the editor | The `format-text` demo on The editor and Markdown |
-| Choosing a starter site and starting from it | The `from-template` demo on The editor shows starting a page from a template. Picking a whole starter site is dropped: it needs the app's start screen |
+| Choosing a starter site and starting from it | On Templates, the `save-as-template` demo saves a page as a template and the `from-template` demo starts a page from one. Picking a whole starter site is dropped: it needs the app's start screen |
 | Editing a starter's title and text and seeing the site change | The live window, with the reader's own typing |
 | Publishing the site | The `first time publish` film on Hosting, kept because the email and name steps are system UI
 

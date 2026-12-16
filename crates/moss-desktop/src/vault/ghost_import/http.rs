@@ -1,4 +1,4 @@
-//! Every Ghost request. One unauthenticated look finds the admin's origin; the
+//! Every Ghost request. A few unauthenticated looks find the admin's origin; the
 //! credential-bearing requests then stay on it, never following a redirect.
 use reqwest::{header::{HeaderValue, COOKIE, LOCATION, ORIGIN}, Method, StatusCode};
 use serde_json::Value;
@@ -6,6 +6,8 @@ use super::bundle::Bundle;
 
 pub const SESSION_COOKIE: &str = "ghost-admin-api-session";
 const MAX_RESPONSE: usize = 128 * 1024 * 1024;
+/// A bare domain typed as http takes three: to https, to `www`, to `*.ghost.io`.
+const MAX_REDIRECTS: usize = 3;
 
 pub struct Admin {
     base: url::Url,
@@ -22,8 +24,8 @@ fn admin_url(source: &str) -> Result<url::Url, String> {
     Ok(url)
 }
 
-/// Where the site's admin answers: `<site>/ghost/`, or the one https `/ghost/`
-/// it redirects to (Ghost(Pro) serves a custom domain's admin from `*.ghost.io`).
+/// Where the site's admin answers: `<site>/ghost/`, or the https `/ghost/` its
+/// redirects end at (Ghost(Pro) serves a custom domain's admin from `*.ghost.io`).
 /// Asked once, before any cookie exists; the answer is the cookie host, every
 /// credentialed request's base and the sign-in panel's only origin.
 pub async fn resolve_admin(source: &str) -> Result<url::Url, String> {
@@ -41,30 +43,34 @@ pub async fn resolve_admin(source: &str) -> Result<url::Url, String> {
     }).await
 }
 
-/// The rule, apart from the network: at most one redirect, to an https URL
-/// whose path ends in `/ghost/` and which the importer would admit as a source.
-/// Plain http stays only for a loopback test site in a debug build.
+/// The rule, apart from the network: every redirect must lead to another https
+/// `/ghost/` moss may ask, and at most `MAX_REDIRECTS` are followed. Plain http
+/// stays only for a loopback test site in a debug build.
 pub(super) async fn resolve_admin_with<F, Fut>(start: url::Url, fetch: F) -> Result<url::Url, String>
 where F: Fn(url::Url) -> Fut,
       Fut: std::future::Future<Output = Result<(StatusCode, Option<String>), String>> {
-    let (status, location) = fetch(start.clone()).await?;
-    if !status.is_redirection() {
-        return Ok(start);
+    let mut at = start;
+    for _ in 0..=MAX_REDIRECTS {
+        let (status, location) = fetch(at.clone()).await?;
+        if !status.is_redirection() {
+            return Ok(at);
+        }
+        at = redirect_target(&at, location)?;
     }
+    Err("Ghost's admin redirected too many times.".into())
+}
+
+fn redirect_target(from: &url::Url, location: Option<String>) -> Result<url::Url, String> {
     let location = location.ok_or("Ghost's admin redirected without saying where.")?;
-    let mut target = start.join(&location).map_err(|_| "Ghost's admin redirected to an invalid address.")?;
+    let mut target = from.join(&location).map_err(|_| "Ghost's admin redirected to an invalid address.")?;
     target.set_query(None);
     target.set_fragment(None);
     let secure = target.scheme() == "https" || (cfg!(debug_assertions) && is_loopback(&target));
     if !secure || !target.path().ends_with("/ghost/") || !target.username().is_empty() || target.password().is_some() {
         return Err("Ghost's admin redirected somewhere moss will not sign in.".into());
     }
-    if target.origin() != start.origin() {
+    if target.origin() != from.origin() {
         crate::scrape::admit_source(target.as_str())?;
-    }
-    let (status, _) = fetch(target.clone()).await?;
-    if status.is_redirection() {
-        return Err("Ghost's admin redirected more than once.".into());
     }
     Ok(target)
 }

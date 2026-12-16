@@ -9,6 +9,7 @@ use specta::Type;
 
 // SeriesField moved to moss-core. Re-exported for backward compat.
 pub use moss_core::frontmatter_typed::SeriesField;
+pub use crate::build::scan::sort_inference::UnlinkedFolder;
 pub use crate::build::render::{DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection, SourceRevision, SourceSpan};
 
 /// Validated event facts shared by page metadata, listings and calendar files.
@@ -60,6 +61,19 @@ impl EventFields {
 pub use moss_core::page::card::SectionAccent;
 
 pub use moss_core::page::card::TermCardFacts;
+
+/// What a parsed page's markup places in frames: paths as written, resolved
+/// from the site root. The frames the cover chain picks come later, from the
+/// whole build.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PicturePlaces {
+    /// The opening hero's pictures, one per slide.
+    pub hero: Vec<String>,
+    /// The width over height of the hero's desktop frame: its box, or the cap an author set.
+    pub hero_ratio: f64,
+    /// Every picture in a grid's cells.
+    pub cells: Vec<String>,
+}
 
 /// Parsed markdown document with frontmatter and content.
 ///
@@ -143,7 +157,7 @@ pub struct ParsedDocument {
     /// [`crate::build::components::child_list::card_text`].
     #[serde(skip)]
     #[specta(skip)]
-    pub opening: Option<String>,
+    pub opening: Option<moss_core::page::excerpt::Opening>,
     /// The page wrote `cover: false`: no picture on the page or its card, not
     /// even one a claimed term's card would borrow from a member.
     #[serde(skip)]
@@ -637,6 +651,11 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub hero_overlay_text: Option<String>,
+    /// The pictures the page's own markup places in frames the cover chain does
+    /// not name: its opening hero and its grid cells.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub picture_places: PicturePlaces,
     /// The sources of the page's cited quotations, one per distinct address,
     /// in page order. Feeds the JSON-LD `citation` list.
     #[serde(skip)]
@@ -748,6 +767,11 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub title_block: Option<String>,
+    /// The text of the page's markdown copy. After `markdown::copy::settle` it
+    /// is set on exactly the pages that have one.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub markdown_copy: Option<crate::build::markdown::copy::PageMarkdown>,
     /// A members page parsed from its whole source. Every other field holds
     /// the public part only; this is read by the members-only render alone
     /// and is never serialized.
@@ -893,6 +917,7 @@ impl ParsedDocument {
         ParsedDocument {
             members_full: None,
             members_gate: None,
+            markdown_copy: None,
             content: full.content.clone(),
             html_content: full.html_content.clone(),
             body_plan: full.body_plan.clone(),
@@ -903,6 +928,7 @@ impl ParsedDocument {
             opening_heading: full.opening_heading.clone(),
             body_cover_path: full.body_cover_path.clone(),
             body_cover_candidates: full.body_cover_candidates.clone(),
+            picture_places: full.picture_places.clone(),
             body_claims_eager: full.body_claims_eager,
             lists_folders: full.lists_folders,
             has_own_map_embed: full.has_own_map_embed,
@@ -967,6 +993,19 @@ impl ParsedDocument {
     /// `noindex`/share-card gating (use `is_indexable` / `is_public_page`).
     pub fn is_listable(&self) -> bool {
         self.is_listable_in("")
+    }
+
+    /// Named outside the site ([`Self::is_named_outside`]), and not a link out
+    /// to another site (`external_url`): its home is here.
+    pub fn is_home_here(&self) -> bool {
+        self.is_named_outside() && crate::build::scan::page_map::external_url(&self.raw_frontmatter).is_none()
+    }
+
+    /// Whether moss draws this page itself, at its own address: home here,
+    /// and not shadowed by a file of the folder that owns that address
+    /// (`owned_by_files`).
+    pub fn is_drawn_by_moss(&self, owned_by_files: &std::collections::HashSet<String>) -> bool {
+        self.is_home_here() && !owned_by_files.contains(&self.url_path)
     }
 
     /// The source path with `/` separators, which every comparison and split
@@ -1206,6 +1245,9 @@ pub struct SiteAssets {
     /// Click-to-copy section permalinks. Absent `[site].heading_anchors` means
     /// ON; `false` turns them off.
     pub heading_anchors: bool,
+    /// The header can return as a row: the site's resolved row, or a page
+    /// with `contents: pictures`. Gates the `header-morph` chunk.
+    pub header_row: bool,
     /// `[site].selection_tools` — Share and Copy on selected text, the
     /// share-card chunk and every page's QR code. Defaults OFF.
     pub selection_tools: bool,
@@ -1330,6 +1372,7 @@ impl SiteAssets {
             out.code |= page.features.code;
             out.stream |= page.features.stream || page.declared.contains_key(moss_core::fields::IN_REPLY_TO);
             out.country_map |= page.country_map.is_some();
+            out.header_row |= crate::build::render::asks_for_pictures(page);
             out.bars |= page.html_content.contains("<ul class=\"moss-bars\">");
             out.field_places |= page.features.field_places || crate::build::components::field_places::title_block_beside_picture(page);
         }

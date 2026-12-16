@@ -2808,13 +2808,12 @@ fn a_caption_with_marker_breaking_characters_reaches_the_page_intact() {
 /// resulting docs through the exact chain a body embed takes.
 #[test]
 fn pseudo_folder_place_embed_lists_its_derived_members() {
-    let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
-        cards: false,
+    let kind = crate::build::terms::TermKind {
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
-        parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        is_place: true,
+        ..Default::default()
     };
     let mut docs = vec![
         make_doc("travel/kyoto-temple.html", "Kyoto Temple", Some("2025-01-01")),
@@ -2839,13 +2838,12 @@ fn pseudo_folder_place_embed_lists_its_derived_members() {
 
 #[test]
 fn place_map_embed_emits_svg_with_placement_and_caption() {
-    let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
-        cards: false,
+    let kind = crate::build::terms::TermKind {
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
-        parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        is_place: true,
+        ..Default::default()
     };
     let mut docs = vec![make_doc("travel/kyoto.html", "Kyoto", Some("2025-01-01"))];
     docs[0].location = vec!["Kyoto".to_string()];
@@ -2878,14 +2876,13 @@ fn place_map_embed_emits_svg_with_placement_and_caption() {
 /// still needs a listing of every doc that names it, transitively.
 #[test]
 fn pseudo_folder_rollup_ancestor_embed_lists_its_descendants() {
-    let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
-        cards: false,
+    let kind = crate::build::terms::TermKind {
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
+        is_place: true,
         parents: [("places/kyoto".to_string(), "Japan".to_string())].into_iter().collect(),
-        explorer: None, line: None, slugs: Default::default(),
+        ..Default::default()
     };
     let mut docs = vec![make_doc("travel/kyoto-temple.html", "Kyoto Temple", Some("2025-01-01"))];
     docs[0].location = vec!["Kyoto".to_string()];
@@ -3315,6 +3312,19 @@ fn children_listing_is_lazy_only_when_the_body_already_claimed_eager() {
     let (open_marker, open_out) = render_listing(false);
     assert!(!open_marker.contains("lazy_cards"), "{open_marker}");
     assert!(open_out.contains(r#"loading="eager""#), "{open_out}");
+}
+
+/// A page whose body claimed the eager slot marks every marker `lazy_cards`;
+/// that mark alone does not stop `![[./]]` being the spot its own listing lands.
+#[test]
+fn a_lazy_marked_own_listing_marker_is_still_the_own_listing_spot() {
+    let mut host = make_folder_doc("journal/index.html", "Journal");
+    host.source_path = Some("journal/index.md".to_string());
+    let docs = vec![host.clone()];
+    let spot = |body: &str| is_own_listing_spot(&parse_marker_body(body).unwrap(), Some(&host), "journal/index.md", &docs, None);
+    assert!(spot("path=./|from=journal/index.md"));
+    assert!(spot("path=./|from=journal/index.md|lazy_cards"));
+    assert!(!spot("path=./|from=journal/index.md|limit=1|lazy_cards"));
 }
 
 /// A `stage/` listing with two folder cards: `productions` holds two pages,

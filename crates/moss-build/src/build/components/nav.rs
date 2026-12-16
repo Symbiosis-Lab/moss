@@ -4,6 +4,7 @@
 
 use crate::build::types::ParsedDocument;
 use moss_core::page::nav::{nav_bar_pages, nav_items, sort_root_nav_items, BreadcrumbSegment, NavItem};
+use moss_core::page::site_page::SitePage;
 
 use crate::i18n::Language;
 use crate::i18n::link::TranslationLink;
@@ -302,7 +303,13 @@ impl<'a> NavigationBuilder<'a> {
         // - Organized mode (has content folders): root-level non-index files auto-appear in nav
         // - Flat mode (no content folders): only keyword filenames (about, etc.) auto-appear
         // - nav: true/false always wins (explicit opt-in/out)
-        let nav_documents = nav_bar_pages(self.documents, self.effective_lang(), self.page_edition, self.has_content_folders);
+        let lang = self.effective_lang();
+        let nav_documents: Vec<&ParsedDocument> = nav_bar_pages(self.documents, lang, self.page_edition, self.has_content_folders)
+            .into_iter()
+            // In nav mode the Home link below stands for the root index, so the
+            // index is not listed a second time.
+            .filter(|p| !(nav_mode && moss_core::home::is_language_root(&p.url_path)))
+            .collect();
         let mut entries = nav_items(&nav_documents, self.current_page_url, self.current_lang);
 
         // Term kinds that asked for a place in the nav, the page's own
@@ -335,7 +342,14 @@ impl<'a> NavigationBuilder<'a> {
         // from the masthead, so it leads even on a site with no nav items of
         // its own.
         if nav_mode {
-            let home_label = crate::i18n::t(self.current_lang, "nav_home");
+            // The root index's explicit nav_label names the Home link; its title is not used.
+            let root_index_label = self.documents.iter()
+                .find(|p| p.lang() == lang && p.edition() == self.page_edition && moss_core::home::is_language_root(&p.url_path))
+                .and_then(|p| p.nav_label());
+            let home_label = match root_index_label {
+                Some(label) => crate::build::features::html_escape(label),
+                None => crate::i18n::t(self.current_lang, "nav_home").to_string(),
+            };
             let current_attrs = if self.is_home_page(&home_path) { r#" class="active" aria-current="page""# } else { "" };
             page_items.insert(0, format!(r#"<a href="{}"{}>{}</a>"#, home_path, current_attrs, home_label));
         }

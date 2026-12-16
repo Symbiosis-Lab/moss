@@ -609,7 +609,6 @@ async fn cards_wait_from_a_builds_locks_until_it_is_shown() {
         crate::build::render::IncrementalGates::default(),
         crate::build::feeds::search_lane::Freshness::Now, &test_cache_keys())).unwrap();
     session.cancel.cancel();
-    crate::system::folder_session::registry().remove(root.as_str());
     let events = reporter.1.into_inner().unwrap();
     let [(_, before_the_locks), rendering @ .., (last, when_shown)] = events.as_slice() else { panic!("{events:?}") };
     assert!(!before_the_locks, "a build waiting for the folder holds no card: the one it waits for may be drawing them");
@@ -2514,9 +2513,7 @@ async fn a_rebuild_sweeps_staging_only_when_the_render_on_screen_is_promoted() {
     // the build's resolved `VaultRoot` does.
     let folder = tmp.path().canonicalize().unwrap();
     fs::write(folder.join("index.md"), "# Home\n\nbody\n").unwrap();
-    let folder_key = folder.to_string_lossy().to_string();
     let session = crate::system::folder_session::FolderSession::new(folder.clone());
-    crate::system::folder_session::registry().insert(folder_key.clone(), session.clone());
     let mp = crate::moss_paths::MossPaths::new(&folder);
     let _record = crate::build::lifecycle::lock_for(&mp);
     let cell = crate::moss_paths::Served::test_cell(std::path::PathBuf::new());
@@ -2586,7 +2583,6 @@ async fn a_rebuild_sweeps_staging_only_when_the_render_on_screen_is_promoted() {
     build().await.expect("build 3");
     assert_eq!(cell.read().unwrap().dir, mp.staging_dir(), "a ready render returns to staging");
     drained().await;
-    crate::system::folder_session::registry().remove(&folder_key);
 }
 
 /// A detached encode stores each finished video's blobs and transform record
@@ -2638,6 +2634,8 @@ async fn a_cache_sweep_during_a_detached_encode_keeps_what_it_already_stored() {
     let _record = crate::build::lifecycle::lock_for(&mp);
     let mut services = BuildServices::headless();
     services.spawner = Some(std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner));
+    // Its subject is the sweep during an encode, not the budget it shares with sibling tests.
+    services.encode_pool = Some(crate::system::folder_session::CorePool::own());
     let folder = ctx.source_path.clone();
     let handle = worker::register(&folder);
     let (tx, rx) = test_utils::build_test_coordinator();
@@ -6858,6 +6856,7 @@ fn moss_root_reads_a_page_as_published_by_the_folders_own_target() {
     assert_eq!(records.len(), 2, "{records:?}");
     let live = crate::config::deployment::DomainDeploymentConfig { site_id: Some("site-1".into()), ..Default::default() };
     crate::vault::deployment_state::save_domain_config(dir.to_str().unwrap(), &live).unwrap();
+    crate::vault::deployment_state::record_site_id(dir.to_str().unwrap(), "site-1").unwrap();
 
     let (out, unknown) = crate::cli::root::answer(&dir.join("a.md"));
     assert_eq!(out["page"]["published"], serde_json::json!(true), "{out} {unknown:?}");
@@ -6884,6 +6883,7 @@ fn every_page_a_publish_built_reads_back_as_served_or_held_back() {
     publish(&dir, &sealed);
     let live = crate::config::deployment::DomainDeploymentConfig { site_id: Some("site-1".into()), last_deployed_generation_id: Some(sealed.generation_id().to_string()), ..Default::default() };
     crate::vault::deployment_state::save_domain_config(dir.to_str().unwrap(), &live).unwrap();
+    crate::vault::deployment_state::record_site_id(dir.to_str().unwrap(), "site-1").unwrap();
     fs::write(dir.join("new.md"), "---\ntitle: New\n---\nLater").unwrap();
 
     // A members page is served, with a public part or without one.
@@ -7916,7 +7916,7 @@ fn a_presence_pass_that_cannot_read_its_tree_drops_nothing_and_ships_nothing() {
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read_dir(&locked_dir).is_ok() {
         fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).unwrap();
-        eprintln!("skipped: this process can read a 0o000 directory (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 directory (running as root?)");
         return;
     }
 
@@ -9031,21 +9031,17 @@ fn an_author_supplied_web_manifest_wins_over_the_generated_one() {
 fn close_folder_during_its_scan(dir: &std::path::Path, fault: &crate::build::cloud_readiness::storage::TestFault) -> (crate::types::services::BuildServices, std::thread::JoinHandle<std::time::Instant>) {
     let watch = fault.watch();
     let (services, session) = open_folder(dir);
-    let folder = dir.to_string_lossy().into_owned();
     (services, std::thread::spawn(move || {
         assert!(watch.wait_for_first_refusal(), "the build never reached its scan");
         session.cancel.cancel();
-        crate::system::folder_session::registry().remove(&folder);
         std::time::Instant::now()
     }))
 }
 
-/// Register a session for `dir` and the services a build of it enters with.
+/// Open a session for `dir` and the services a build of it enters with.
 fn open_folder(dir: &std::path::Path) -> (crate::types::services::BuildServices, std::sync::Arc<crate::system::folder_session::FolderSession>) {
-    let folder = dir.to_string_lossy().into_owned();
     let session = crate::system::folder_session::FolderSession::new(dir.to_path_buf());
-    crate::system::folder_session::registry().insert(folder.clone(), session.clone());
-    (crate::types::services::BuildServices::headless_for(&folder), session)
+    (crate::types::services::BuildServices::headless_for(Some(session.clone())), session)
 }
 
 #[test]
@@ -9110,7 +9106,6 @@ fn a_folder_closed_before_its_scan_still_cancels_the_scan() {
                 live_port: None, rename_pairs: Vec::new(),
             };
             session.cancel.cancel();
-            crate::system::folder_session::registry().remove(folder);
             let _fault = TestFault::install(&dir, &dir, StorageOperation::RootMetadata, 20, std::time::Duration::from_millis(20));
             let started = std::time::Instant::now();
             assert!(run_pipeline(config).await.is_err());
@@ -9665,4 +9660,34 @@ fn every_subscribe_form_ships_the_form_script() {
         let html = fs::read_to_string(MossPaths::new(&test_dir).staging_dir().join("index.html")).unwrap();
         assert_eq!(html.contains("/_moss/js/forms."), ships, "channel {channel:?}, page {page:?}");
     }
+}
+
+/// A list file no page can use, and a row left out of a list, reach the
+/// person as notices from the build itself.
+#[test]
+fn a_build_tells_of_an_unusable_list_file_and_a_typo_row() {
+    #[derive(Default)]
+    struct Notices(std::sync::Mutex<Vec<(Option<String>, String)>>);
+    impl crate::build::ports::reporter::BuildReporter for Notices {
+        fn report(&self, event: &crate::build::progress::PipelineEvent) {
+            if let crate::build::progress::PipelineEvent::BackgroundProgress { advisories, .. } = event {
+                self.0.lock().unwrap().extend(advisories.iter().map(|a| (a.item.clone(), a.what.clone())));
+            }
+        }
+    }
+
+    let (dir, _cleanup) = create_test_dir();
+    fs::create_dir_all(dir.join(".moss/lists")).unwrap();
+    fs::write(dir.join("index.md"), "# Home\n").unwrap();
+    fs::write(dir.join(".moss/lists/applicants.csv"), "email\na@example.org\nnot an address\n").unwrap();
+    fs::write(dir.join(".moss/lists/old.csv"), "name\nAda\n").unwrap();
+    fs::write(dir.join("apply.md"), "---\ntitle: Apply\naccess: applicants\n---\nPublic words.\n<!--members-only-->\nFor the list.\n").unwrap();
+    let notices = std::sync::Arc::new(Notices::default());
+    let mut services = BuildServices::headless();
+    services.reporter = notices.clone();
+    build_test(&dir.to_string_lossy(), None, None, None, Some(&services), &ResolvedSlots::empty()).unwrap();
+    let seen = notices.0.lock().unwrap();
+    let about = |file: &str| seen.iter().find(|(item, _)| item.as_deref() == Some(file)).map(|(_, what)| what.clone());
+    assert!(about(".moss/lists/applicants.csv").is_some_and(|what| what.contains("row 3")), "{seen:?}");
+    assert!(about(".moss/lists/old.csv").is_some(), "{seen:?}");
 }

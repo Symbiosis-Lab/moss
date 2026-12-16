@@ -89,7 +89,7 @@ pub(super) async fn attempt_admitted_rebuild(
     // evicted cloud files) — running the gate first would re-hash the whole
     // set on every 500ms lock-busy tick for nothing. The gate's answer is
     // only consumed when admission proceeds, so nothing goes stale here.
-    if let Some(session) = crate::system::folder_session::registry().get(folder_path) {
+    if let Some(session) = crate::infra::folder_state::session_for(std::path::Path::new(folder_path)) {
         if session.try_lock_stage_write().is_none() {
             // The worker loop logs the wait once, at its start and its end.
             // restore_VISIBLY: dequeue cleared `rebuild_pending`, and the

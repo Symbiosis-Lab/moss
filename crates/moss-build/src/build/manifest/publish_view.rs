@@ -77,7 +77,7 @@ pub fn gates(generations: &Path, generation: &str) -> Result<crate::build::emit:
 
 impl SiteHashes {
     /// The output-path → mode-tagged-hash entries that are published: every
-    /// built file except the HTML of a `draft: true` or empty page. Every publish path (the
+    /// built file except what is [withheld][Self::withheld]. Every publish path (the
     /// upload, the change set, the sitemap-adjacent counts) reads this view.
     /// Borrowed when nothing is withheld, which is the common case.
     pub fn files(&self) -> std::borrow::Cow<'_, HashMap<String, String>> {
@@ -124,9 +124,17 @@ impl SiteHashes {
     }
 
     /// Output paths built for preview only: the pages whose source says
-    /// `draft: true` or is empty. Derived from the persisted page metadata, so
-    /// a page carried forward unrendered stays withheld.
+    /// `draft: true` or is empty, and the pictures only they show. The pages
+    /// come from the persisted page metadata, so a page carried forward
+    /// unrendered stays withheld.
     pub fn withheld(&self) -> HashSet<&str> {
+        let mut withheld = self.preview_pages();
+        withheld.extend(self.preview_media.iter().map(String::as_str));
+        withheld
+    }
+
+    /// The pages of [`withheld`][Self::withheld], without their pictures.
+    pub(crate) fn preview_pages(&self) -> HashSet<&str> {
         self.outputs_where(|meta| meta.draft)
     }
 
@@ -291,6 +299,17 @@ pub fn hold_back_for_tests(folder: &Path, generation: &str, outputs: &[&str]) ->
     std::fs::write(receipt_path(&generations, generation), serde_json::to_vec(outputs).map_err(std::io::Error::other)?)
 }
 
+/// The files of the generation at `dir` built for preview only. Read strictly:
+/// an unreadable list taken for an empty one would let every draft through.
+pub(crate) fn preview_only(dir: &Path) -> std::io::Result<BTreeSet<String>> {
+    let (Some(generations), Some(generation)) = (dir.parent(), dir.file_name()) else {
+        return Err(std::io::ErrorKind::NotFound.into());
+    };
+    // allow:raw_read regenerable build output
+    let receipt = std::fs::read(receipt_path(generations, &generation.to_string_lossy()))?;
+    Ok(serde_json::from_slice(&receipt)?)
+}
+
 /// The paths of `generation` that must not leave the machine; empty when the
 /// generation has no receipt (it holds no drafts).
 pub(crate) fn read_withheld(generations: &Path, generation: &str) -> BTreeSet<String> {
@@ -337,6 +356,7 @@ mod tests {
         hold_back_for_tests(dir.path(), "g1", &["notes/draft/index.html", "wip/index.html"]).unwrap();
         let config = crate::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
         crate::vault::deployment_state::save_domain_config(&folder, &config).unwrap();
+        crate::vault::deployment_state::record_site_id(&folder, "example").unwrap();
 
         let decomposed = "notes/cafe\u{301}.md";
         assert_eq!(published_article(dir.path(), decomposed).unwrap().map(|a| a.content).as_deref(), Some("As published."));

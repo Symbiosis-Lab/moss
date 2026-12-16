@@ -8,6 +8,49 @@ use moss_build::vault::import::{self as engine, ImportOptions, SourceKind};
 pub use moss_build::vault::import::scrape::run::{ScrapeProgress, ScrapeResult};
 use tauri::AppHandle;
 
+/// Imports running now, each stopped by its task's id: the progress row's
+/// stop button and a quit use the same token, so the pages already fetched are
+/// still written.
+pub(crate) mod running {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    use std::time::Duration;
+
+    use moss_build::vault::import::CancellationToken;
+
+    use crate::tasks::TaskId;
+
+    static RUNNING: LazyLock<Mutex<HashMap<TaskId, CancellationToken>>> = LazyLock::new(Default::default);
+
+    /// Keeps an import stoppable until it is dropped.
+    pub(super) struct Running(TaskId);
+
+    impl Running {
+        pub(super) fn new(task: TaskId, token: CancellationToken) -> Self {
+            RUNNING.lock().unwrap().insert(task, token);
+            Self(task)
+        }
+    }
+
+    impl Drop for Running {
+        fn drop(&mut self) { RUNNING.lock().unwrap().remove(&self.0); }
+    }
+
+    /// Stops the import `task` runs, which then writes what it fetched. False when
+    /// `task` is not a running import.
+    pub(crate) fn stop(task: TaskId) -> bool {
+        RUNNING.lock().unwrap().get(&task).map(CancellationToken::cancel).is_some()
+    }
+
+    /// Stops every running import and waits, at most `limit`, for each to write.
+    pub(crate) async fn stop_all(limit: Duration) {
+        RUNNING.lock().unwrap().values().for_each(CancellationToken::cancel);
+        let _ = tokio::time::timeout(limit, async {
+            while !RUNNING.lock().unwrap().is_empty() { tokio::time::sleep(Duration::from_millis(50)).await; }
+        }).await;
+    }
+}
+
 /// Why the recogniser refused a source.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -154,8 +197,8 @@ fn prepare_new_import_folder(
 }
 
 /// Imports `source` into a folder of the open site, its progress drawn as a
-/// row in the preview's progress panel. The onboarding URL card always passes
-/// `recursive: false`.
+/// row in the preview's progress panel. `recursive` is the whole site, which
+/// only a new site folder asks for; an open folder takes the one page.
 #[tauri::command]
 #[specta::specta]
 pub async fn start_native_import_task(
@@ -223,15 +266,27 @@ pub(crate) async fn import_keeping_readers(
     (result, kept)
 }
 
-/// What the import's row says while it runs: where from, and how many pages so far.
-fn import_progress_message(name: &str, pages: usize) -> String {
+/// What the import's row says while it runs: where from, and how many pages so
+/// far, out of how many when the site's sitemap says.
+fn import_progress_message(name: &str, pages: usize, total: Option<usize>) -> String {
     use crate::infra::app_advisory::fmt;
     let count = pages.to_string();
-    match pages {
-        0 => fmt("import_from_host", &[("host", name)]),
-        1 => fmt("import_from_host_pages_one", &[("host", name)]),
+    match (pages, total) {
+        (0, _) => fmt("import_from_host", &[("host", name)]),
+        (_, Some(total)) if total >= pages => fmt("import_from_host_pages_of", &[("host", name), ("count", &count), ("total", &total.to_string())]),
+        (1, _) => fmt("import_from_host_pages_one", &[("host", name)]),
         _ => fmt("import_from_host_pages_many", &[("host", name), ("count", &count)]),
     }
+}
+
+/// What the finished row says when the import did not bring the whole site:
+/// it was stopped, or the page cap cut it short.
+fn import_receipt(scrape: &ScrapeResult) -> Option<String> {
+    use crate::infra::app_advisory::fmt;
+    let count = scrape.total_pages.to_string();
+    if scrape.stopped { Some(fmt("import_stopped", &[("count", &count)])) }
+    else if scrape.capped { Some(fmt("import_capped", &[("count", &count)])) }
+    else { None }
 }
 
 /// Ends the import's row as cancelled when the import is dropped unfinished
@@ -261,12 +316,13 @@ pub(crate) async fn run_import_with_registry(
     use crate::tasks::{TaskKind, TaskScope, TaskTone};
 
     let handle = std::sync::Arc::new(registry.spawn(window_id, TaskScope::Preview, TaskKind::Import, TaskTone::Ambient));
-    handle.progress(None, Some(import_progress_message(name, 0)));
+    handle.progress(None, Some(import_progress_message(name, 0, None)));
     let mut unfinished = CancelUnlessDone(handle.clone(), false);
+    let _stoppable = running::Running::new(handle.id, options.cancel.clone());
     let ticks = (handle.clone(), name.to_owned());
     let output_dir = std::path::PathBuf::from(output_dir);
     let result = engine::import_source(&source, &output_dir, options, move |tick| {
-        ticks.0.progress(None, Some(import_progress_message(&ticks.1, tick.pages_scraped)));
+        ticks.0.progress(None, Some(import_progress_message(&ticks.1, tick.pages_scraped, tick.pages_total)));
     })
     .await
     .map(|imported| imported.scrape);
@@ -275,7 +331,7 @@ pub(crate) async fn run_import_with_registry(
     match result {
         // The door words the result from the counts the command returns.
         Ok(scrape) => {
-            handle.succeeded(None);
+            handle.succeeded(import_receipt(&scrape));
             Ok(scrape)
         }
         Err(message) => {

@@ -62,7 +62,7 @@ it("imports main and loads on mobile with Electron and every Node module forbidd
   };
   await plugin.onload();
   expect(registeredTypes).toEqual([]);
-  expect(plugin.commands.map((command) => command.id)).toEqual(["show-fields", "preview-page"]);
+  expect(plugin.commands.map((command) => command.id)).toEqual(["preview-page"]);
   expect(sandbox.desktopLoaded).toBe(false);
   // Not a moss folder: no editor aid and no field to suggest.
   const [aids] = plugin.registeredExtensions;

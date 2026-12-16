@@ -84,7 +84,7 @@ pub fn sync(args: &[String]) -> i32 {
         }
     };
     let context = ProcessContext::new(folder.clone(), ProjectInfo::from_structure(&structure, &root), crate::plugins::TriggerContext::SettingsManual);
-    let host = crate::cli::host::cli_host_ports(&folder);
+    let host = crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder)));
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(e) => {

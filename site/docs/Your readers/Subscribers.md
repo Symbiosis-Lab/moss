@@ -24,7 +24,7 @@ Press **+** at the foot of the channel bar, on the right of the window, then **E
 <video class="app-clip on-dark" src="/assets/app/add-newsletter.en.dark.mp4" poster="/assets/app/add-newsletter.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses + in the channel bar, then Email Newsletter, and an envelope joins the bar."></video>
 </figure>
 
-Once you publish, every page has a subscribe box at its foot, and everyone who signs up gets an email with a link to confirm. This works on sites published with moss ([[Hosting]]).
+Once you publish, every page has a subscribe box at its foot, and everyone who signs up gets an email with a link to confirm. You can use seta for subscriptions even if you choose another [[Hosting|host]] (see [[Command line]]).
 
 ## Add readers you already have
 
@@ -37,7 +37,7 @@ Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light
 
 ## Write a welcome email
 
-In the editor, open the site’s home page. Use **New Page** to make a page called `welcome-email`. Press **+** at the end of its properties, type `subject`, and choose **New setting “subject”**. Add it as text, fill in the subject, and write the letter on the page.
+In the editor, open the site’s home page. Click the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26">, at the top right, and title the new page `welcome-email`. Press **+** at the end of its properties, type `subject`, and choose **New setting “subject”**. Add it as text, fill in the subject, and write the letter on the page.
 
 After your next publish, everyone who confirms gets it, once. Without it, they get one line that says they're subscribed. Readers you add yourself don't get it, and it's never a page on your site.
 
@@ -47,7 +47,7 @@ On a site in [[Sites in several languages|several languages]], write one in each
 
 Open the post in the preview, press the envelope <img class="app-ico on-light" src="/assets/app/ico-email.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-email.dark.png" alt="" width="26" height="26"> in the channel bar, then **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">.
 
-When the post is online, press **Review email** and write a **Subject**. **Send test** sends the letter to you. **Send →** shows who will get it, and **Send now →** sends it. [▶](#scene=composer-send) [▶](#scene=composer-send)
+When the post is online, press **Review email** and write a **Subject**. **Send test** sends the letter to you. **Send →** shows who will get it, and **Send now →** sends it. [▶](#scene=composer-send)
 
 Replies come to the email you sign in with. To change that, set **Reply-to**: press the gear, then **Subscribers**.
 
@@ -57,7 +57,7 @@ Your list is kept in your folder. The service only sends the mail, so you can ch
 
 <!-- providers:newsletter -->
 <ul class="providers">
-<li data-state="ready"><img class="on-light" src="/assets/providers/moss.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/moss-dark.svg" alt="" width="20" height="20"><a href="/pricing/">moss</a><span class="state">Ready</span></li>
+<li data-state="ready"><span class="mark" aria-hidden="true">s</span><a href="https://symbiosis-lab.org/#hosting">seta</a><span class="state">Ready</span></li>
 <li data-state="preview"><img src="/assets/providers/sendgrid.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/sendgrid">SendGrid</a><span class="state">In preview</span></li>
 </ul>
 

@@ -1,4 +1,5 @@
 import { test, expect } from "../../support/browser-test";
+import { pngRows } from "./harness/png";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createRequire } from "node:module";
@@ -225,11 +226,10 @@ test("the inline title is the document's H1: same face, same size, one voice", a
  * bar across the entire window. Which is why this test is wide-only and lives in an engine:
  * jsdom resolves neither the `max()` inset nor a pseudo-element's used box.
  */
-// #sc-close (the hung close fence, `cm-sc-line-fence`) is deliberately left
-// out: the open and close fence to the same hung-only
-// treatment (no border-bottom rule), so it paints no ::before at all and is
-// checked separately below instead of through this blanket inset loop.
-const COLUMN_BACKED = ["#sc-body", "#sc-legacy-divider", "#callout"];
+// No block line but the legacy divider paints a ::before of its own.
+const COLUMN_BACKED = ["#sc-legacy-divider", "#callout"];
+// The block's own lines paint the shade, the rails and the divider rule as layers of their own background.
+const LINE_PAINTED = ["#sc-body", "#sc-fence", "#sc-divider"];
 
 /** One decorated `.cm-line` per shape, appended rather than baked into FIXTURE:
  *  the extra rows overflow the scroller and WebKit's 6px scrollbar would shift
@@ -238,10 +238,11 @@ const addDecoratedLines = (page: import("@playwright/test").Page) =>
   page.evaluate(() => {
     document.querySelector(".cm-content")!.insertAdjacentHTML(
       "beforeend",
-      `<div class="cm-line cm-sc-line cm-sc-line-body" id="sc-body">grid cell text</div>
-       <div class="cm-line cm-sc-line cm-sc-line-divider" id="sc-divider">+++</div>
-       <div class="cm-line cm-sc-line cm-sc-line-fence" id="sc-close">:::</div>
-       <div class="cm-line cm-sc-line cm-sc-line-legacy-divider" id="sc-legacy-divider">---</div>
+      `<div class="cm-line cm-sc-line cm-sc-line-body cm-sc-rail cm-sc-shaded" style="--sc-depth:1;--sc-shade:1;--sc-from:1" id="sc-body">grid cell text</div>
+       <div class="cm-line cm-sc-line cm-sc-line-divider cm-sc-rail cm-sc-shaded" style="--sc-depth:1;--sc-shade:1;--sc-from:1" id="sc-divider">+++</div>
+       <div class="cm-line cm-sc-line cm-sc-line-fence cm-sc-rail cm-sc-shaded" style="--sc-depth:1;--sc-shade:1;--sc-from:1" id="sc-fence">:::</div>
+       <div class="cm-line cm-sc-line cm-sc-line-fence cm-sc-rail" style="--sc-depth:1;--sc-shade:0;--sc-from:0" id="sc-bare-fence">:::</div>
+       <div class="cm-line cm-sc-line cm-sc-line-legacy-divider cm-sc-rail cm-sc-shaded" style="--sc-depth:1;--sc-shade:1;--sc-from:1" id="sc-legacy-divider">---</div>
        <div class="cm-line cm-callout-block cm-callout-info" id="callout">a callout line</div>`,
     );
   });
@@ -265,7 +266,7 @@ test("block tints and rules stop at the reading column, on BOTH sides", async ({
         lineBorderLeft: px(getComputedStyle(line).borderLeftWidth),
       };
     });
-  }, COLUMN_BACKED);
+  }, [...LINE_PAINTED, ...COLUMN_BACKED]);
 
   // The column inset, read off a plain shortcode line (the CSS var itself
   // computes to an unresolved max() expression).
@@ -273,31 +274,45 @@ test("block tints and rules stop at the reading column, on BOTH sides", async ({
   expect(inset, "measure cap must be engaged for this to mean anything")
     .toBeGreaterThan(SPINE * 4);
   for (const r of rows) {
-    expect(r.left, `${r.sel}: ::before left edge`).toBe(inset);
-    expect(r.right, `${r.sel}: ::before right edge — was 0 (full-bleed)`).toBe(inset);
-    // Text sits at the column edge — except a callout, whose text clears the
-    // 3px bar by 12px (same clearance as .cm-lp-blockquote) while the bar and
-    // tint stay pinned to the column.
     expect(r.pad, `${r.sel}: text inset`).toBe(inset + (r.sel === "#callout" ? 12 : 0));
-    expect(r.lineBg, `${r.sel}: tint belongs on the ::before, not the line`)
+    expect(r.lineBg, `${r.sel}: the line's own background colour is clear; fills are layers`)
       .toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
     expect(r.lineBorderBottom, `${r.sel}: no rule on the full-width line box`).toBe(0);
     expect(r.lineBorderLeft, `${r.sel}: no bar on the full-width line box`).toBe(0);
+    if (!COLUMN_BACKED.includes(r.sel)) continue;
+    if (r.sel === "#callout") expect(r.left, `${r.sel}: ::before left edge`).toBe(inset);
+    else expect([r.left < inset - 20, r.left >= inset - 70], `${r.sel}: ::before starts at its block's rail, left of the text and near it`).toEqual([true, true]);
+    expect(r.right, `${r.sel}: ::before right edge — was 0 (full-bleed)`).toBe(inset);
+    // A callout's text clears its 3px bar by 12px while the bar and tint stay pinned to the column.
   }
 });
 
-test("the legacy-divider bar and the callout bar are drawn on the inset pseudo; a fence paints nothing of its own", async ({ page }) => {
+test("the shade and the divider rule of a block line end 8px past the reading column and start at their own rail on the left", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await addDecoratedLines(page);
+  for (const sel of LINE_PAINTED) {
+    const line = page.locator(sel);
+    const box = (await line.boundingBox())!;
+    const inset = await line.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
+    const bg = pngRows(await page.screenshot({ scale: 'css', clip: { x: 0, y: box.y + 0.5, width: 1600, height: 1 } }));
+    const painted = Array.from({ length: bg.w }, (_, x) => x).filter((x) => bg.px(x, 0).join() !== bg.px(1599, 0).join());
+    expect(painted.length, `${sel}: paints something`).toBeGreaterThan(0);
+    expect(Math.abs(painted.at(-1)! + 1 - (box.x + box.width - inset + 8)), `${sel}: the right edge is 8px past the column's (line ${box.x}..${box.x + box.width}, inset ${inset}, painted ${painted[0]}..${painted.at(-1)})`).toBeLessThanOrEqual(1);
+    expect(painted[0], `${sel}: starts left of the text, at its rail`).toBeLessThan(inset - 20);
+  }
+});
+
+test("the legacy-divider bar and the callout bar are drawn on the inset pseudo; a nameless block's fence paints nothing of its own", async ({ page }) => {
   // The shapes the previous test only proves ABSENT from the line box: they
-  // must still be painted, and painted inside the column. The close fence is
-  // the opposite claim — it is ordinary text with no decoration of its own,
-  // open or close alike, so its ::before must not exist.
+  // must still be painted, and painted inside the column. A nameless block's
+  // fence is the opposite claim: no shade of its own, so no ::before.
   await page.setViewportSize({ width: 1600, height: 900 });
   await addDecoratedLines(page);
   const g = await page.evaluate(() => {
     const before = (sel: string) =>
       getComputedStyle(document.querySelector(sel)!, "::before");
     return {
-      fenceContent: before("#sc-close").content,
+      fenceContent: before("#sc-bare-fence").content,
       dividerRule: getComputedStyle(document.querySelector("#sc-divider")!).backgroundImage.includes("repeating-linear-gradient(90deg"),
       dividerPseudo: before("#sc-divider").content,
       legacyBar: Math.round(parseFloat(before("#sc-legacy-divider").borderLeftWidth)),
@@ -307,11 +322,10 @@ test("the legacy-divider bar and the callout bar are drawn on the inset pseudo; 
       calloutTint: before("#callout").backgroundColor,
     };
   });
-  expect(g.fenceContent, "a hung fence line (open or close) paints no ::before at all").toBe("none");
+  expect(g.fenceContent, "the fence of a nameless block paints no ::before at all").toBe("none");
   expect(g.dividerRule, "the dashed cell rule is the line's own background, inset to the column").toBe(true);
   expect(g.dividerPseudo, "no ::before without a cell label").toBe("none");
   expect(g.legacyBar).toBe(2); // the deprecated `---` divider's warm nudge marker
-  expect(g.legacyTint).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
   expect(g.calloutBar).toBe(3);
   expect(g.calloutBarColor).toBe("rgb(59, 130, 246)"); // .cm-callout-info's blue
   expect(g.calloutTint).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);

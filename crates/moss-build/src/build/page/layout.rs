@@ -225,6 +225,7 @@ impl LayoutConfig {
     /// Set the site-wide floating-nav preference (`[site].floating_nav`, default false)
     pub fn with_floating_nav(mut self, floating_nav: bool) -> Self {
         self.floating_nav = floating_nav;
+        self.assets.header_row = floating_nav;
         self
     }
 

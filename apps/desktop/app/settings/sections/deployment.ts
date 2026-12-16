@@ -29,7 +29,7 @@
 import { commands } from '../../bindings';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { isHttpUrl } from '@symbiosis-lab/moss-ui/ui/shared/url-scheme';
-import { createAddressRows, createLinkField } from '../../workflows/deploy/deploy-addresses';
+import { createAddressRows, createLinkField, placeProviderRow } from '../../workflows/deploy/deploy-addresses';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { errorMessage } from '@symbiosis-lab/moss-ui/ui/shared/ui/guarded-async';
@@ -67,7 +67,7 @@ import { SetupPanel } from './deployment/setup-panel';
 import { DomainPanelController, DomainProbeSession, cdnReader, providerReader, seedFromConfig, setupLinkReader } from './deployment/domain-panel';
 import { domainMenuEntries, confirmEntries, type DomainConfirm, type DomainMenuModel } from './deployment/domain-menu';
 import { openCtxMenu, type CtxMenuHandle } from '@symbiosis-lab/moss-ui/ui/shared/ui/ctx-menu';
-import { readingFromProbe, recordsFromTarget } from '../../workflows/domain/state-machine';
+import { readingFromProbe } from '../../workflows/domain/state-machine';
 import { ComboSearchController } from './deployment/combo-search-controller';
 import { createEmailVerifyInline, type EmailVerifyInline } from '../../shared/ui/email-verify';
 import { armOutsideDismiss } from '@symbiosis-lab/moss-ui/ui/shared/ui/dismiss-outside';
@@ -677,6 +677,7 @@ export class DeploymentSection implements SettingsSection {
     this.hostRow = hostField.row;
     this.hostCaptionSlot = hostField.captionSlot;
     grid.appendChild(hostField.el);
+    placeProviderRow(this.grid, this.deployTargetId, this.deploymentStatus?.metadata?.provider_url);
 
     if (isOnion) {
       container.appendChild(grid);
@@ -760,6 +761,7 @@ export class DeploymentSection implements SettingsSection {
     if (!this.container) return;
     if (res?.status === 'ok') {
       this.deploymentStatus = res.data;
+      placeProviderRow(this.grid, this.deployTargetId, this.deploymentStatus?.metadata?.provider_url);
       this.renderHostCaptions();
       this.renderDomain();
     }
@@ -897,7 +899,6 @@ export class DeploymentSection implements SettingsSection {
       panel: this.probeSession?.panel({
         subdomain: this.deployedSubdomain(),
         deployMethod: this.domainConfig?.deploy_method ?? null,
-        records: recordsFromTarget(this.domainConfig?.dns_target ?? null),
         linkedAt: this.domainConfig?.dns_configured_at ?? null,
       }) ?? null,
       pillValue: currentHost ?? '',
@@ -1015,8 +1016,9 @@ export class DeploymentSection implements SettingsSection {
     if (!this.comboSearch) {
       this.comboSearch = new ComboSearchController({
         fetchOwned: () => fetchAssignableDomains(),
+        deployMethod: () => this.domainConfig?.deploy_method ?? null,
         // Decision: the dropdown uses NAME_SUGGEST (suggest_domains_fast/extended),
-        // not the LOOKUP-only search_domains command. NAME_SUGGEST returns creative
+        // not the LOOKUP-only domain search. NAME_SUGGEST returns creative
         // available alternatives so the dropdown always has something for the user
         // to pick even when popular TLDs are all taken.
         searchRemote: async (query, phase) => {

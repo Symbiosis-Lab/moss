@@ -525,10 +525,10 @@ pub enum WithholdReason {
     /// The prior complete generation remains the durable baseline while the
     /// focused preview can still show any usable route.
     SourcesDownloading,
-    /// A page this attempt walked was gone when it read it, and the watcher
-    /// already holds a newer change: the page was most likely renamed mid-build.
-    /// Not shown and not announced, so the build queued behind it, which sees
-    /// the page where it went, announces a move rather than a deletion.
+    /// A page this attempt walked was gone when it read it: most likely
+    /// renamed mid-build. Not shown and not announced, so the build queued
+    /// behind it walks afresh, finds the page where it went and announces a
+    /// move rather than a deletion.
     GaveWay,
     /// The presence pass or a producer met an I/O error that was not a positive
     /// `NotFound` on `entries` outputs. An unreadable output is not a missing
@@ -650,7 +650,7 @@ pub(crate) fn materialize_and_promote(
                 sealed.generation_id()
             ),
             WithholdReason::GaveWay => log::info!(
-                "generation {} withheld: a page went missing mid-build and a newer change is queued",
+                "generation {} withheld: a page went missing mid-build; walking the folder again",
                 sealed.generation_id()
             ),
             WithholdReason::Unverified { entries, sample } => log::info!(
@@ -2123,6 +2123,7 @@ mod tests {
             unreadable: vec![],
             ship_stats: Default::default(),
             page_links: Default::default(),
+            preview_only: Default::default(),
         };
 
         let strip = unregistered_referenced_variants(&scan, &sealed, stage);

@@ -102,7 +102,8 @@ the `.css` files under its `_moss/` are minified build output — use
   that opens with a `# Heading` whose text is the title is the page's one
   title, and moss adds none above it; so is the first `# Heading` of a
   `:::grid` at the top of the body, when its text is the title. A `:::hero`
-  at the top that holds words takes the title's place: a `# Heading` in it
+  at the top (its picture an embed on its own line, first in the block)
+  that holds words takes the title's place: a `# Heading` in it
   is the page's title, and without one the title is kept for screen readers
   only. A wide picture (wider than tall, at least 1200 pixels) alone above
   the page's only `# Heading` is that page's banner with no fence: write the

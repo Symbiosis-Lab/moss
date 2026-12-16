@@ -243,6 +243,34 @@ async fn skipping_a_place_goes_on_to_the_next() {
     assert_eq!(posted(&sent), [("zeta", "https://zeta.example.net/1")]);
 }
 
+/// The article channels in one run: a closed editor stops the run, the next
+/// Publish opens the first place not done, a skip goes on, and a posted copy stays shut.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_article_editors_stop_resume_and_skip_in_the_rails_order() {
+    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+    let root = dir.path();
+    channel(root, "linkedin", true, &format!("{} {CLOSES}", page("linkedin")));
+    channel(root, "substack", true, &format!("{} {WAITS}", page("substack")));
+    channel(root, "xcom", true, &format!("{} {CLOSES}", page("xcom")));
+    let (manager, send) = publish(root, &desk, &["xcom", "substack", "linkedin"], nobody());
+    until(&desk, &["page linkedin", "close linkedin", "page substack"]).await;
+    manager.cancel_copy("substack", true);
+    let sent = ended(send).await;
+    assert!(held(&sent, "substack") && held(&sent, "xcom"), "{sent:?}");
+    assert_eq!((state(root, "linkedin"), state(root, "substack"), state(root, "xcom")), (State::Posted, State::Due, State::Due));
+
+    let next = again(root, &manager, nobody());
+    until(&desk, &["page linkedin", "close linkedin", "page substack", "page substack"]).await;
+    manager.skip_copy("substack", true);
+    let sent = ended(next).await;
+    assert_eq!(posted(&sent), [("xcom", "https://xcom.example.net/1")]);
+    assert_eq!(*desk.log.lock().unwrap(), [
+        "page linkedin", "close linkedin", "page substack",
+        "page substack", "page xcom", "close xcom",
+    ]);
+    assert_eq!(state(root, "linkedin"), State::Posted, "a done channel is not opened again");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_reaches_no_other_folder() {
     let (one, two, desk) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), Desk::default());
@@ -532,11 +560,11 @@ async fn waits_for_the_skip(later: Later) {
     let records = a_refused_refill(root, "", later);
     let manager = manager_at(root, &desk);
     let (send, settled) = settling(root, &manager);
-    let wait = async { while settled.lock().unwrap().is_empty() { tokio::time::sleep(std::time::Duration::from_millis(20)).await } };
-    tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.expect("LinkedIn's copy settles");
+    let wait = async { while !desk.log.lock().unwrap().iter().any(|l| l == "fill linkedin") { tokio::time::sleep(std::time::Duration::from_millis(20)).await } };
+    tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.expect("LinkedIn's draft is filled");
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    let expected: &[&str] = if later == Later::Settles { &["linkedin", "linkedin"] } else { &["linkedin"] };
-    assert_eq!(*settled.lock().unwrap(), expected, "nothing else is sent while LinkedIn's editor is in the author's hands");
+    // The refused copy keeps its turn: it settles only once its page leaves the panel.
+    assert!(settled.lock().unwrap().is_empty(), "nothing settles or is sent while LinkedIn's editor is in the author's hands: {:?}", settled.lock().unwrap());
     assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "fill linkedin"]);
     manager.skip_copy("linkedin", true);
     let sent = ended(send).await;

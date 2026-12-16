@@ -59,7 +59,6 @@ export const events = new Proxy(
 // runtime, so they don't need real implementations — the type names
 // just need to resolve.
 export type {
-  ContentSchema,
   JsonValue,
 } from "../../bindings";
 export type { ParsedFrontmatter } from "@symbiosis-lab/moss-ui";

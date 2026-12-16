@@ -9,7 +9,7 @@
  * scroll up in header-scroll.spec.ts.
  */
 
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { SECTION_SYNC_EVENT } from "../nav/section-event";
 import { initHeaderRow } from "../nav/header-row";
@@ -232,6 +232,9 @@ test("a morph to a header that stays leaves no progress written on the fill", ()
   const fill = header().querySelector<HTMLElement>(".moss-nav-island-progress-fill")!;
   document.body.style.writingMode = "horizontal-tb";
   document.body.dataset.headerScroll = "hide";
+  // jsdom has no matchMedia; the hide row asks it for reduced motion.
+  vi.stubGlobal("matchMedia", (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {} }));
+  onTestFinished(() => vi.unstubAllGlobals());
   initHeaderRow();
   expect(fill.style.inlineSize).not.toBe("");
 

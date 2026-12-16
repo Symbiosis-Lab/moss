@@ -174,6 +174,7 @@ function makeHarness(anchor: { path: string; isDir: boolean } = { path: 'posts',
   });
   const selectedEvents: Harness['selectedEvents'] = [];
   const deps = {
+    loadSettled: () => Promise.resolve(),
     projectRoot: () => ROOT,
     fileTree: () => tree,
     openNewEntry: vi.fn(async (filePath: string) => { selectedEvents.push({ filePath, isNewFile: true }); }),

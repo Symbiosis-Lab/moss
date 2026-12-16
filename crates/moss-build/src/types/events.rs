@@ -297,6 +297,9 @@ pub enum MossEvent {
     /// A build failed; the shells say so until the next build starts.
     BuildFailed { message: String },
     ActionPanelLoaded,
+
+    /// A sign-in page's document started arriving in the browser panel.
+    LoginDocumentArrived,
     ActionPanelOpened(ActionPanelOpened),
     ActionPanelClosed,
     DividerPositionChanged { position: f64 },
@@ -394,15 +397,15 @@ pub enum MossEvent {
     /// the onboarding latch and re-mounts the editor (empty-folder onboarding
     /// cards). Routed via `emit_to("main", …)` — NOT broadcast.
     ReturnToEditor,
-    /// The login browser-panel (matters.town) failed to load meaningful content:
-    /// either the navigation timed out or the page body was empty after load.
-    /// Carries the probe-based classification so the shell can show a calm,
-    /// reason-specific failure overlay with a single **Retry** button.
+    /// No page arrived in the login browser-panel in time. Carries the
+    /// probe-based classification and the host the panel was opened at, so the
+    /// shell can show a calm, reason-specific failure overlay with a single
+    /// **Retry** button.
     ///
     /// On receipt the shell HIDES the browser-panel webview (exposing the shell
     /// region) and renders the failure overlay.  Retry re-shows the webview and
     /// triggers a reload.  Routed via `emit_to("main", …)` — NOT broadcast.
-    LoginBrowserFailed { reason: LoginFailureReason },
+    LoginBrowserFailed { reason: LoginFailureReason, host: String },
 
     /// A sign-in worked; `panel` names the panel showing it. The page stays in
     /// view while the shell dries the drop over it, then closes that panel.

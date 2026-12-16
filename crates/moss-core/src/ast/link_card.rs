@@ -104,7 +104,7 @@ pub fn push_inlines_text(out: &mut String, inlines: &[Inline]) {
             Inline::Link { children, .. } => push_inlines_text(out, children),
             Inline::LineBreak => out.push(' '),
             Inline::Other(html) if super::plain_text::is_br_tag(html) => out.push(' '),
-            Inline::Image { .. } | Inline::Other(_) | Inline::FootnoteRef(_) | Inline::TaskMarker(_) => {}
+            Inline::Image { .. } | Inline::Embed(_) | Inline::Other(_) | Inline::FootnoteRef(_) | Inline::TaskMarker(_) => {}
         }
     }
 }
@@ -155,8 +155,7 @@ pub fn render_external_link_card(resolved: &ResolvedUrl, children: &[Block]) -> 
     } else {
         title_text
     };
-    let domain = extract_domain(&resolved.href);
-    crate::render::cards::grid::render_external_card(&resolved.href, &title, &domain, None, &cover_html)
+    crate::render::cards::grid::render_external_card(&resolved.href, &title, None, &cover_html)
 }
 
 #[cfg(test)]

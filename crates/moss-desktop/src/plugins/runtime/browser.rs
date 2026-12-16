@@ -17,7 +17,7 @@ use moss_build::engine::app_host::{FillError, PanelReveal};
 use tauri::Manager;
 
 use super::super::commands::{
-    BLANK_DOM_CHECK_SCRIPT, BrowserCloseReason, BrowserClosedPayload, BROWSER_PANEL_LABEL,
+    BrowserCloseReason, BrowserClosedPayload, BROWSER_PANEL_LABEL,
     DIVIDER_BUMP_SCRIPT, RELOAD_KEYS_SCRIPT, URL_OBSERVER_SCRIPT,
 };
 use crate::system::utils::{
@@ -540,6 +540,11 @@ fn add_panel_webview(
                 }
                 transition::redraw_on_commit(&webview, instance);
                 crate::events::emit_panel_chrome_changed(webview.app_handle());
+                // A document is arriving: however long its scripts take, the
+                // connection works, so the shell's no-load watchdog stands down.
+                if is_login {
+                    crate::events::emit_moss_event(&webview, crate::events::MossEvent::LoginDocumentArrived);
+                }
                 // The commit point on every desktop backend wry supports —
                 // WKWebView's didCommitNavigation, WebView2's ContentLoading,
                 // WebKitGTK's LoadEvent::Committed — so the previous
@@ -591,14 +596,6 @@ fn add_panel_webview(
             }
         }
     });
-    // Blank-DOM detection: inject only for the login webview (external Matters
-    // page).  Non-login browser-panels (draft rooms, OAuth flows) do not need
-    // it — they have moss-owned UI and no GFW-blank failure mode.
-    if is_login {
-        builder = builder.initialization_script(BLANK_DOM_CHECK_SCRIPT);
-        log::debug!("[login-browser] blank-DOM check script injected");
-    }
-
     let browser_panel = main_window
         .add_child(builder, LogicalPosition::new(slot_x, slot_y), LogicalSize::new(slot_w, slot_h))
         .map_err(|e| format!("Failed to add browser-panel webview: {}", e))?;
@@ -644,11 +641,11 @@ pub(crate) async fn open_loading_browser_panel(
 
 /// The browser panel failed to load. Returns whether to report it as
 /// `LoginBrowserFailed`. A failed load hides the webview so the shell's failure
-/// view shows. A shown page is left alone unless it rendered blank; a held page always.
-pub(crate) fn fail_browser_panel(app: &tauri::AppHandle, blank: bool) -> bool {
+/// view shows. A loaded page and a held page are left alone.
+pub(crate) fn fail_browser_panel(app: &tauri::AppHandle) -> bool {
     let (hide, kept) = with_panel_load(|s| {
         let kept = s.is_shown() || *s == PanelLoad::Held;
-        (s.fail(blank), kept)
+        (s.fail(), kept)
     });
     if kept && !hide {
         log::info!(target: "plugin", "[browser-panel] failure report ignored: page already shown or held");
@@ -840,21 +837,6 @@ pub(crate) async fn fill_panel_for_plugin(
     let answer = fill::fill(&app, &fill, timeout).await?;
     watch::filled(&fill, &answer);
     Ok(answer)
-}
-
-/// moss's own UI may fill for any plugin; a plugin's page in the panel only for itself.
-#[tauri::command]
-#[specta::specta]
-pub async fn fill_browser_panel(
-    app: tauri::AppHandle,
-    webview: tauri::Webview,
-    state: tauri::State<'_, crate::state::AppState>,
-    plugin_name: String,
-    fill: EditorFill,
-) -> Result<serde_json::Value, String> {
-    crate::plugins::plugin_config::require_plugin_caller(&webview, &plugin_name)?;
-    let project_path = state.require_project_path()?.to_string_lossy().to_string();
-    fill_panel_for_plugin(app, &project_path, &plugin_name, fill).await.map_err(FillError::why)
 }
 
 #[cfg(test)]

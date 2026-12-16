@@ -11,7 +11,7 @@
 //! instead. Each `find_*` helper is the typed equivalent of one such regex.
 
 use super::document::Document;
-use super::node::{Block, Inline};
+use super::node::{Block, Embedded, Inline};
 use super::url::{Url, UrlKind};
 use super::shortcode::Shortcode;
 use super::visit::visit_blocks;
@@ -340,7 +340,7 @@ fn collect_images_in_block<'a>(
             _ => collect_images_in_blocks(children, notes, hoisted, out),
         },
 
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) => {}
     }
 }
 
@@ -407,10 +407,10 @@ pub fn has_viewable_picture_recursive(doc: &Document) -> bool {
             Block::Figure { .. } | Block::Shortcode(Shortcode::Gallery(_)) => true,
             Block::Paragraph(inlines) => inlines.iter().any(|i| match i {
                 Inline::Image { .. } => true,
-                Inline::Other(html) => has_img_tag(html),
+                Inline::Other(html) | Inline::Embed(Embedded { html, .. }) => has_img_tag(html),
                 _ => false,
             }),
-            Block::Other(html) => has_img_tag(html),
+            Block::Other(html) | Block::Embed(Embedded { html, .. }) => has_img_tag(html),
             _ => false,
         };
         !found
@@ -447,7 +447,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         }

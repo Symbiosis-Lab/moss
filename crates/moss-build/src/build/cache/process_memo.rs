@@ -116,6 +116,11 @@ impl<K: Eq + Hash, V: Clone> KeyedMemo<K, V> {
     }
 
     #[cfg(test)]
+    fn len(&self) -> usize {
+        self.answers().len()
+    }
+
+    #[cfg(test)]
     pub(crate) fn retain(&self, mut keep: impl FnMut(&K) -> bool) {
         self.answers().retain(|key, _| keep(key));
     }
@@ -124,6 +129,18 @@ impl<K: Eq + Hash, V: Clone> KeyedMemo<K, V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyed_memo_never_holds_more_than_its_bound() {
+        // A watch session keys these by content hash or mtime, so every save
+        // brings new keys and an unbounded map grows for the whole session.
+        let memo = KeyedMemo::<usize, ()>::new();
+        for key in 0..=KeyedMemo::<usize, ()>::BOUND {
+            memo.put(key, ());
+        }
+        assert!(memo.len() <= KeyedMemo::<usize, ()>::BOUND, "held {}", memo.len());
+        assert_eq!(memo.get(&KeyedMemo::<usize, ()>::BOUND), Some(()), "the newest answer survives the clear");
+    }
 
     #[test]
     fn the_least_recently_built_root_is_dropped_first() {

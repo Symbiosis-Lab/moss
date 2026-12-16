@@ -343,7 +343,7 @@ async fn a_challenge_response_reaches_the_caller_as_challenge() {
     let server = challenge().await;
     let client = MossSetaClient::with_url(&server.url());
     let err = client
-        .search_domains("example", &crate::seta::domains::SearchPhase::Popular)
+        .suggest_domains_fast("example")
         .await
         .expect_err("a 403 challenge must fail");
 
@@ -461,7 +461,7 @@ async fn test_seta_url_is_reachable() {
     let url = match url {
         Some(u) if !u.contains("example.com") && !u.contains("custom.") => u,
         _ => {
-            eprintln!("Skipping test_seta_url_is_reachable: MOSS_SETA_URL not set (or set to a test value)");
+            crate::skipped::skipped("MOSS_SETA_URL not set (or set to a test value)");
             return;
         }
     };
@@ -549,8 +549,8 @@ fn only_a_client_with_a_loaded_key_can_sign() {
 #[test]
 fn test_unauthenticated_client_secure_url() {
     let client = MossSetaClient::with_url("https://test.example.com");
-    let url = client.secure_url("/api/domains/search");
-    assert_eq!(url, "https://test.example.com/api/domains/search");
+    let url = client.secure_url("/api/domains/suggest/fast");
+    assert_eq!(url, "https://test.example.com/api/domains/suggest/fast");
 }
 
 #[test]
@@ -1481,9 +1481,6 @@ signed_call! {
     get_domain_connect_is_signed: "GET" "/api/domains/example.com/connect" => |c| c.get_domain_connect("example.com");
     start_domain_cdn_is_signed: "POST" "/api/domains/example.com/cdn" => |c| c.start_domain_cdn("example.com");
     link_custom_domain_is_signed: "POST" "/api/sites/s1/domains" => |c| c.link_custom_domain("s1", "example.com");
-    configure_dns_is_signed: "POST" "/api/domains/example.com/dns" => |c| c.configure_dns("example.com", &[
-        serde_json::from_value(serde_json::json!({ "record_type": "A", "name": "@", "value": "192.0.2.1" })).unwrap(),
-    ]);
     get_dns_zone_is_signed: "GET" "/api/domains/example.com/dns" => |c| c.get_dns_zone("example.com");
     a_non_ascii_domain_is_signed_as_sent: "GET" "/api/domains/b%C3%BCcher.de/dns" => |c| c.get_dns_zone("bücher.de");
     a_space_is_signed_as_sent: "GET" "/api/domains/a%20b/dns" => |c| c.get_dns_zone("a b");
@@ -1493,7 +1490,6 @@ signed_call! {
     charge_saved_for_domain_is_signed: "POST" "/api/payment/domains/charge-saved" => |c| c.charge_saved_for_domain("pm_1", "example.com", 1);
     get_payment_method_billing_is_signed: "GET" "/api/payment/methods/pm_1/billing" => |c| c.get_payment_method_billing("pm_1");
     list_payment_methods_is_signed: "GET" "/api/payment/methods" => |c| c.list_payment_methods();
-    get_domains_is_signed: "GET" "/api/domains" => |c| c.get_domains();
     register_domain_is_signed: "POST" "/api/domains/register" => |c| c.register_domain("example.com", "pi_1", &crate::seta::domains::RegistrantContact {
         name: "A B".into(), phone: "+1.5555550100".into(), address1: "1 Main St".into(), country: "US".into(), city: None,
     }, Some("s1"));
@@ -1598,4 +1594,19 @@ async fn delete_json_sends_a_signed_delete_and_reads_the_answer() {
     let seen = server.requests();
     assert_eq!((seen[0].method.as_str(), seen[0].path_and_query.as_str()), ("DELETE", "/api/sites/s1/newsletter/connection"));
     assert_eq!(seen[0].signer(), identity.pubkey);
+}
+
+/// A sent link's answer says when new accounts are limited, as seta's reply
+/// does while its new-account mail is held; without the word it says nothing.
+#[tokio::test]
+async fn a_sent_sign_in_says_when_new_accounts_are_limited() {
+    let sent = |body: &'static str| async move {
+        let server = StandIn::json(200, body).await;
+        MossSetaClient::with_url(&server.url()).request_auth("new@example.com", "pk", "sid", None, &SignInFolder::default()).await.expect("sent")
+    };
+    let limited = r#"{"success":true,"new_accounts":"limited","session_id":"sid","mode":"verify","message":"Magic link sent to email"}"#;
+    assert!(sent(limited).await.new_accounts_limited);
+    let open = r#"{"success":true,"session_id":"sid","mode":"verify","message":"Magic link sent to email"}"#;
+    assert!(!sent(open).await.new_accounts_limited);
+    assert!(!sent("{}").await.new_accounts_limited);
 }

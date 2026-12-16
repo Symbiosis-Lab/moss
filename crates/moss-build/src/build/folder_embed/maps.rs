@@ -240,10 +240,10 @@ mod tests {
     #[test]
     fn article_and_place_maps_share_a_unique_svg_sequence() {
         let (mut docs, maps) = fixture("![[story|style:map]]\n\n![[/places/kyoto/|style:map]]\n\n![[/places/kyoto/|style:map]]", "other.md");
-        let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
-            cards: false,
+        let kind = crate::build::terms::TermKind {
             key: "places".into(), fields: vec!["location".into()], title: "Places".into(),
-            titles: Vec::new(), counts: Vec::new(), is_place: true, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            is_place: true,
+            ..Default::default()
         };
         crate::build::terms::derive_terms(&mut docs, vec![kind]);
         expand(&mut docs, &maps);

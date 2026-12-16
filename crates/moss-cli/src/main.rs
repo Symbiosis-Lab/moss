@@ -111,16 +111,17 @@ fn main() {
             run_headless_build(HeadlessBuildRun {
                 folder_path: parsed.folder.clone(),
                 flags: parsed.flags,
-                host_ports: Arc::new(|folder| moss_build::cli::host::cli_host_ports(folder)),
+                host_ports: Arc::new(|session| moss_build::cli::host::cli_host_ports(session)),
                 serve: Default::default(),
-                start_watch: Box::new(|folder, plugins| {
+                start_watch: Box::new(|session, plugins| {
                     Box::pin(async move {
                         // `headless::start` runs the sweep beside the
                         // watcher — see `ops/watch/headless.rs`.
                         moss_build::ops::watch::headless::start(
                             moss_build::ops::watch::headless::HeadlessWatchConfig {
-                                folder_path: folder,
-                                host_ports: Arc::new(|f| moss_build::cli::host::cli_host_ports(f)),
+                                folder_path: session.folder.to_string_lossy().into_owned(),
+                                session,
+                                host_ports: Arc::new(|s| moss_build::cli::host::cli_host_ports(s)),
                                 plugins,
                             },
                         )

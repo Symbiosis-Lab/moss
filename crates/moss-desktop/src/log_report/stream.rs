@@ -40,6 +40,9 @@ enum StreamState {
     Off,
     /// `stream_logs` is not a boolean; nothing is sent.
     Inactive(String),
+    /// The config cannot be read right now, for instance because the file is
+    /// still in the cloud. Whatever was streaming keeps its state and its buffer.
+    Unknown,
     Active,
 }
 
@@ -53,7 +56,7 @@ fn folder_state(config: &moss_build::config::ConfigFile) -> StreamState {
 }
 
 /// The stream state for `folder`, given the person's answer; none open is
-/// `Off`, and so is a config that cannot be read right now. Never waits for a
+/// `Off`; a config that cannot be read right now is `Unknown`. Never waits for a
 /// file still in the cloud: the loop runs on the async runtime every minute.
 fn state_for(yes: bool, folder: Option<&Path>) -> StreamState {
     let Some(folder) = folder.filter(|_| yes) else { return StreamState::Off };
@@ -61,7 +64,7 @@ fn state_for(yes: bool, folder: Option<&Path>) -> StreamState {
     match moss_build::build::site_config::read_managed_toml_no_wait(&path) {
         Ok(Some(text)) => moss_build::config::ConfigFile::parse(&text).map_or(StreamState::Off, |c| folder_state(&c)),
         Ok(None) => StreamState::Active,
-        Err(_) => StreamState::Off,
+        Err(_) => StreamState::Unknown,
     }
 }
 
@@ -479,6 +482,9 @@ impl<'a> Streamer<'a> {
         F: FnOnce(Batch) -> Fut,
         Fut: std::future::Future<Output = Result<(), SendFailure>>,
     {
+        if *state == StreamState::Unknown {
+            return BATCH_INTERVAL;
+        }
         if *state != StreamState::Active || self.refused {
             self.shared.stop_capture();
             self.retry = None;
@@ -547,7 +553,7 @@ fn log_state(state: &StreamState, refused: bool) {
         ),
         StreamState::Active => log::info!("[support-stream] streaming logs to moss support"),
         StreamState::Inactive(why) => log::warn!("[support-stream] not streaming: {why}"),
-        StreamState::Off => {}
+        StreamState::Off | StreamState::Unknown => {}
     }
 }
 

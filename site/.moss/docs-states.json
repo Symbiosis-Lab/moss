@@ -78,34 +78,23 @@
       "letter": "O"
     },
     {
-      "id": "visual-editing",
-      "kind": "feature",
-      "page": "write",
-      "name": {
-        "en": "Visual editing",
-        "zh-hans": "可视化编辑",
-        "zh-hant": "視覺化編輯"
-      },
-      "use": {
-        "en": "Move and crop pictures by hand",
-        "zh-hans": "动手移动、裁剪图片",
-        "zh-hant": "動手移動、裁切圖片"
-      },
-      "state": "building"
-    },
-    {
       "id": "moss-hosting",
       "kind": "service",
       "page": "hosting",
-      "name": {
-        "en": "moss",
-        "zh-hans": "青苔",
-        "zh-hant": "青苔"
-      },
+      "name": "seta",
       "state": "ready",
-      "link": "/pricing/",
-      "logo": "moss",
-      "dark": true
+      "link": "https://symbiosis-lab.org/#hosting"
+    },
+    {
+      "id": "own-server",
+      "kind": "service",
+      "page": "hosting",
+      "name": {
+        "en": "Your own server",
+        "zh-hans": "自己的服务器",
+        "zh-hant": "自己的伺服器"
+      },
+      "state": "ready"
     },
     {
       "id": "github",
@@ -170,15 +159,9 @@
       "id": "moss-newsletter",
       "kind": "service",
       "page": "newsletter",
-      "name": {
-        "en": "moss",
-        "zh-hans": "青苔",
-        "zh-hant": "青苔"
-      },
+      "name": "seta",
       "state": "ready",
-      "link": "/pricing/",
-      "logo": "moss",
-      "dark": true
+      "link": "https://symbiosis-lab.org/#hosting"
     },
     {
       "id": "sendgrid",
@@ -309,22 +292,6 @@
         "zh-hant": "小紅書"
       },
       "state": "building"
-    },
-    {
-      "id": "guest-folders",
-      "page": "drives",
-      "state": "building",
-      "name": {
-        "en": "Guest folders",
-        "zh-hans": "访客文件夹",
-        "zh-hant": "訪客資料夾"
-      },
-      "use": {
-        "en": "Pages from people without an account",
-        "zh-hans": "没有账号的人也能投稿",
-        "zh-hant": "不用帳號也能投稿"
-      },
-      "roadmap": "https://github.com/Symbiosis-Lab/moss/blob/develop/crates/moss-core/src/frontmatter/plain_folders.rs"
     },
     {
       "id": "icloud",

@@ -25,7 +25,7 @@ use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 10);
+const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 13);
 
 /// Which bytes of which data file hold each page's entry.
 #[derive(Serialize, Deserialize)]
@@ -68,7 +68,7 @@ struct SavedDoc {
 struct Rest {
     logo: Option<String>,
     card_cover: Option<String>,
-    opening: Option<String>,
+    opening: Option<moss_core::page::excerpt::Opening>,
     cover_opted_out: bool,
     byline: Vec<String>,
     colophon: Vec<String>,
@@ -107,6 +107,7 @@ struct Rest {
     body_cover_candidates: Vec<crate::build::page::cover::BodyPicture>,
     opening_heading: Option<String>,
     hero_overlay_text: Option<String>,
+    picture_places: crate::build::types::PicturePlaces,
     citations: Vec<moss_core::ast::quote_source::QuoteSource>,
     features: crate::build::types::PageFeatures,
     kind: moss_core::PageKind,
@@ -123,8 +124,8 @@ struct Rest {
     declared_written: std::collections::BTreeSet<String>,
     field_errors: std::collections::BTreeMap<String, String>,
     title_block: Option<String>,
-    members_full: Option<Box<SavedDoc>>,
     members_gate: Option<moss_core::frontmatter::members::Gate>,
+    markdown_copy: Option<crate::build::markdown::copy::PageMarkdown>,
     bare: bool,
     uid_derived: bool,
     contents_list: bool,
@@ -202,7 +203,8 @@ impl SavedDoc {
     /// field values, whose serde shape cannot be read back, a hero drawn from
     /// another page or a grid, which hold typed AST blocks.
     /// Term cards, term lines and section accents belong to later passes and
-    /// are also refused if present. The page is parsed again instead.
+    /// are also refused if present, as is a members page's second parse. The
+    /// page is parsed again instead.
     fn split(doc: &ParsedDocument) -> Option<Self> {
         let ParsedDocument {
             title: _,
@@ -314,6 +316,7 @@ impl SavedDoc {
             body_cover_candidates,
             opening_heading,
             hero_overlay_text,
+            picture_places,
             citations,
             features,
             kind,
@@ -337,6 +340,7 @@ impl SavedDoc {
             title_block,
             members_full,
             members_gate,
+            markdown_copy,
             bare,
             contents_list,
             reader_controls,
@@ -355,10 +359,9 @@ impl SavedDoc {
         if term_card.is_some() || !term_lines.is_empty() || section.is_some() {
             return None;
         }
-        let members_full = match members_full {
-            Some(full) => Some(Box::new(Self::split(full)?)),
-            None => None,
-        };
+        if members_full.is_some() {
+            return None;
+        }
         let body_plan = match body_plan {
             Some(plan) => Some(SavedPlan::of(plan)?),
             None => None,
@@ -407,6 +410,7 @@ impl SavedDoc {
                 body_cover_candidates: body_cover_candidates.clone(),
                 opening_heading: opening_heading.clone(),
                 hero_overlay_text: hero_overlay_text.clone(),
+                picture_places: picture_places.clone(),
                 citations: citations.clone(),
                 features: features.clone(),
                 kind: kind.clone(),
@@ -423,8 +427,8 @@ impl SavedDoc {
                 declared_written: declared_written.clone(),
                 field_errors: field_errors.clone(),
                 title_block: title_block.clone(),
-                members_full,
                 members_gate: *members_gate,
+                markdown_copy: markdown_copy.clone(),
                 bare: bare.clone(),
                 uid_derived: *uid_derived,
                 contents_list: contents_list.clone(),
@@ -483,6 +487,7 @@ impl SavedDoc {
             body_cover_candidates,
             opening_heading,
             hero_overlay_text,
+            picture_places,
             citations,
             features,
             kind,
@@ -499,8 +504,8 @@ impl SavedDoc {
             declared_written,
             field_errors,
             title_block,
-            members_full,
             members_gate,
+            markdown_copy,
             bare,
             uid_derived,
             contents_list,
@@ -553,6 +558,7 @@ impl SavedDoc {
         doc.body_cover_candidates = body_cover_candidates;
         doc.opening_heading = opening_heading;
         doc.hero_overlay_text = hero_overlay_text;
+        doc.picture_places = picture_places;
         doc.citations = citations;
         doc.features = features;
         doc.kind = kind;
@@ -569,8 +575,8 @@ impl SavedDoc {
         doc.declared_written = declared_written;
         doc.field_errors = field_errors;
         doc.title_block = title_block;
-        doc.members_full = members_full.map(|m| Box::new(m.join()));
         doc.members_gate = members_gate;
+        doc.markdown_copy = markdown_copy;
         doc.bare = bare;
         doc.uid_derived = uid_derived;
         doc.contents_list = contents_list;
@@ -764,7 +770,7 @@ mod tests {
     #[test]
     fn a_cache_from_before_article_counts_is_not_read() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = ParsedDocument { article_text_count: 1234, opening: Some("The opening.".into()), ..Default::default() };
+        let doc = ParsedDocument { article_text_count: 1234, opening: Some(moss_core::page::excerpt::Opening { text: "The opening.".into(), cut: false }), ..Default::default() };
         let kept = ParseCache { inputs_fingerprint: String::new(), entries: [("a.md".to_owned(), entry("h", doc))].into() };
         write_locked(dir.path(), "g", &kept).unwrap();
         let index = std::fs::read(dir.path().join("parse-cache.json")).unwrap();
@@ -775,7 +781,7 @@ mod tests {
         write_locked(dir.path(), "g", &kept).unwrap();
         let kept = read(dir.path(), "g").expect("the current format is read");
         assert_eq!(kept.entries["a.md"].doc.article_text_count, 1234);
-        assert_eq!(kept.entries["a.md"].doc.opening.as_deref(), Some("The opening."));
+        assert_eq!(kept.entries["a.md"].doc.opening.as_ref().map(|o| o.text.as_str()), Some("The opening."));
     }
 
     /// The app never reloads its cache, so a second save in one process must
@@ -867,8 +873,9 @@ mod tests {
         let theirs = data_files(dir.path());
         let index = dir.path().join("parse-cache.json");
         let text = std::fs::read(&index).unwrap();
-        let body = text.splitn(2, |b| *b == b'\n').nth(1).unwrap().to_vec();
-        std::fs::write(&index, [b"moss-memo parse-cache 10 another-builder\n".to_vec(), body].concat()).unwrap();
+        let (header, body) = text.split_at(text.iter().position(|b| *b == b'\n').unwrap() + 1);
+        let ours = std::str::from_utf8(header).unwrap().trim_end().rsplit_once(' ').unwrap().0;
+        std::fs::write(&index, [format!("{ours} another-builder\n").into_bytes(), body.to_vec()].concat()).unwrap();
         assert!(read(dir.path(), "g").is_none());
         let written = write_locked(dir.path(), "g", &first).unwrap();
         assert!(written.fresh, "entries on another builder's file are not on ours");

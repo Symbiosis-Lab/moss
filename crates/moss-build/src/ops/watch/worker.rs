@@ -767,15 +767,18 @@ pub(crate) fn note_cloud_wait(folder: &str) {
 pub(crate) const GIVE_WAY_LIMIT: u32 = 3;
 
 /// Whether `folder`'s build, which `lost_a_page` between its walk and its read,
-/// gives way to the change queued behind it instead of being shown. The queued
-/// build walks afresh and sees the page where it went, so a rename reaches the
-/// preview as a move rather than a deletion. With nothing queued, or no
-/// watcher, a page gone at read is a deletion and ships as one.
+/// gives way to a build that walks afresh instead of being shown. That build
+/// sees the page where it went, so a rename reaches the preview as a move
+/// rather than a deletion; a page really deleted is not in its walk, so it
+/// ships as a deletion. The fresh walk is queued here, not left to the
+/// watcher, whose report of the change can come after this build has ended.
+/// With no watcher, a page gone at read is a deletion and ships as one.
 pub(crate) fn gives_way(folder: &str, lost_a_page: bool) -> bool {
     let Some(handle) = get(folder) else { return false };
-    let yields = lost_a_page && handle.slot_occupied() && handle.gave_way.load(Ordering::SeqCst) < GIVE_WAY_LIMIT;
+    let yields = lost_a_page && handle.gave_way.load(Ordering::SeqCst) < GIVE_WAY_LIMIT;
     if yields {
         handle.gave_way.fetch_add(1, Ordering::SeqCst);
+        handle.enqueue(RebuildRequest::full());
     } else {
         handle.gave_way.store(0, Ordering::SeqCst);
     }

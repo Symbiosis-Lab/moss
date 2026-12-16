@@ -190,6 +190,13 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-hero-max-height` | `moss-hero` | `70vb` | Cap on hero media block size on desktop (height horizontally, width under vertical typesetting). `none` removes the crop entirely rather than raising it — the image renders at its own intrinsic size instead of a taller band; to make the band taller, give this a longer length (e.g. `120vb`) instead. Note the wrapper has its own cap — `.moss-hero { max-block-size: min(80vb, 800px) }` reads the same property, so setting it once lifts both. It is also the minimum height of a `mobile=overlay` hero on a phone, so `100svh` makes that hero fill the first screen. A hero's `max-height=` option sets it on that hero. On a closing picture it is the whole height of the picture's box from 48rem, in place of the picture's own shape, and the build measures the words' ink over the part of the picture that capped box shows; a value a theme sets itself is honoured by the stylesheet but not measured. On a phone it is a closing picture's minimum height instead (with `fade=top` and no cap, 38rem); the box still grows to hold the words. |
 | `--moss-hero-content-width` | `moss-hero-content` | `auto` | Width of the words block over a hero's picture, measured as its border box (the block's padding is inside it), from tablet width up (a phone stacks or full-widths it). Unset, the block is as wide as its text, so a title over a wide poster can shrink to its longest word; give it a length or a percentage of the hero (e.g. `29%`, `24rem`) to use the poster's clear area. It also replaces the block's default cap of `max(600px, 35%)`, so a wider value is not clamped. On a closing picture this sets the block's width; a title's own measure belongs on the heading, as `max-inline-size` in `ch` on the closing heading, which moss reads. The build measures the words' ink over this width when it is set in `:root`, `.moss-hero` or `.moss-hero-content` as a length or a percentage. |
 | `--moss-hero-progress` | `moss-hero-indicator-segment` | `0` | How far the playing clip of a sequence hero has played, 0 to 1. Set by the script on each indicator segment from the video's time; the segment's bar fills by that fraction. Read-only for a theme: restyle the bar, do not set this. |
+| `--moss-at` | `img, video` | `50% 50%` | The centre of a picture's marked area, as an `object-position`, for any frame that has no `--moss-at-*` of its own. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme. A theme that gives a frame its own shape sets `object-position: var(--moss-at)` on that picture. |
+| `--moss-at-hero` | `moss-hero` | `var(--moss-at)` | Where a hero picture sits in the hero's wide frame, so the marked area stays in view at that shape. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme. |
+| `--moss-at-hero-phone` | `moss-hero` | `var(--moss-at)` | Where a hero picture sits in the hero's frame on a phone. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme. |
+| `--moss-at-card` | `moss-card-cover` | `var(--moss-at, 50% 50%)` | Where a listing card's cover sits in the card's frame. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme. |
+| `--moss-at-card-narrow` | `moss-card-cover` | `var(--moss-at, 50% 50%)` | Where a listing card's cover sits in a grid listing's narrower frame. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme. |
+| `--moss-at-card-lead` | `moss-card-cover` | `var(--moss-at, 50% 50%)` | Where the lead card's cover sits in its wider frame, in a listing with a lead. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme. |
+| `--moss-at-cell` | `moss-grid-card` | `var(--moss-at, 50% 50%)` | Where a picture sits in a grid cell's frame. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme. |
 | `--moss-hero-object-position` | `moss-hero` | `top` | Crop anchor for hero media, which is `object-fit: cover`. The default anchors the top, which suits landscapes; use `center` for portraits and faces. A hero image's own display words (`focus:X%,Y%`, `top`, `bottom left`, ...) after its pipe set the crop for that image instead. |
 | `--moss-hero-tone-color` | `moss-hero` | `#2c2825` | Text colour over a pale ('light'-toned) hero image, in both overlaid layouts (desktop, and mobile in `data-mobile="overlay"`). Deliberately not `var(--moss-color-text)`: that token is `#2c2825` in light mode but `#d4cbba` in dark, while the photograph underneath does not repaint with the colour scheme, so the token's dark-mode value would put pale text back on the same pale image. Set this to tune the exact shade; it stays fixed across both colour schemes. |
 | `--moss-hero-title-size` | `moss-hero-content` | `2.5rem (1.75rem under 64rem, 1.4rem on a phone overlay)` | Font size of a hero's lead heading, at every width: set it once (a length, or `clamp()` of px, rem and vw) and the stepped defaults no longer apply. A closing picture's ink measurement reads it when it is declared in `:root`, so the words can stay in ink with no panel. |
@@ -242,9 +249,9 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-grid-image-ratio` | `moss-grid-card` | `1 / 1` | Aspect ratio of images inside a `:::grid`. Set to the source art's own ratio when the image is a designed artifact whose edges carry meaning (a poster, a titled tile) rather than a photograph. |
 | `--moss-grid-image-radius` | `moss-grid-card` | `8px` | Corner radius of grid images. `50%` makes circular portraits; `0` suits art that has its own designed corners. |
 | `--moss-grid-image-fit` | `moss-grid-card` | `cover` | `object-fit` for grid images. `contain` letterboxes onto the surface colour instead of cropping — the right choice for typographic work, where a crop costs words rather than scenery. |
-| `--moss-share-card-bg` | `:root` | `#faf8f5` | Ground of the card moss draws for a link preview when a page has no picture of its own. Read by the build, not by a stylesheet, from the theme's `:root`; any opaque colour. Set it when the card should not be moss's paper, for example a dark site's night. |
-| `--moss-share-card-ink` | `:root` | `#1a1816` | Title colour of the link-preview card. Read by the build from the theme's `:root`. |
-| `--moss-share-card-muted` | `:root` | `the ink at 65%` | Site-name colour of the link-preview card. Read by the build from the theme's `:root`. The card's face is the lead family of `--moss-font-heading` when the theme hosts it as a `.ttf` or `.otf` (a `.ttf` of the same name beside a `.woff2` counts); otherwise Inter, and the build says which file to add. |
+| `--moss-share-card-bg` | `:root` | `the theme's --moss-color-bg, else #faf8f5` | Ground of the card moss draws for a link preview when a page has no picture of its own. Read by the build, not by a stylesheet, from the theme's `:root`; any opaque colour. Set it when the card should not be moss's paper, for example a dark site's night. |
+| `--moss-share-card-ink` | `:root` | `the theme's --moss-color-text, else #1a1816` | Title colour of the link-preview card. Read by the build from the theme's `:root`. |
+| `--moss-share-card-muted` | `:root` | `the theme's --moss-color-muted, else the ink at 65%` | Site-name colour of the link-preview card. Read by the build from the theme's `:root`. The card's face is the lead family of `--moss-font-heading` when the theme hosts it as a `.ttf` or `.otf` (a `.ttf` of the same name beside a `.woff2` counts); otherwise Inter, and the build says which file to add. |
 | `--moss-share-card-picture` | `:root` | `none` | A picture in `.moss/theme/` (`url("card.jpg")`) filling the link-preview card's full height at its inline end, as wide as its shape at 630px, at most 540px (cropped about its middle beyond that). A horizontal title card only; a page's own picture still makes its own card. |
 | `--moss-share-card-logo` | `:root` | `none` | A logo in `.moss/theme/` (`url("logo.svg")`, SVG or a picture) that signs the link-preview card in place of the site name: at the card's foot, at most 112px high and 480px wide (48px high on a card that frames the page's picture). A vertical card keeps the site name. |
 | `--moss-card-cover-ratio` | `moss-card-cover` | `4 / 3` | Aspect ratio of the cover pictures in a folder listing, as `--moss-grid-image-ratio` is for a `:::grid`. Set it to the pictures' own ratio when their edges carry meaning. `auto` gives each picture cover its own shape, uncropped; a video or iframe cover needs a ratio. On a page set in vertical type the default is `3 / 4`. |
@@ -270,7 +277,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-menu-ink` | `.nav-links` | `var(--moss-header-ink, var(--moss-color-text))` | Colour of the links in the opened phone menu. The current page keeps the interface accent colour. Set it with `--moss-menu-bg` so the links stay readable on the sheet. |
 | `--moss-menu-link-size` | `.nav-links` | `1.875rem` | Font size of the links in the opened phone menu, set in the heading font. The links stay in one column, flush left on the page gutter, and a label too long for the width wraps. |
 | `--moss-footer-bg` | `footer.container` | `transparent` | Background colour of the site footer's band, which runs the full page width although the footer's content stays in its column. It takes a colour, not a gradient or image. Unset, the footer has none. Set it on `:root`, with its dark-mode pair under `:root[data-theme="dark"]`. |
-| `--moss-footer-ink` | `footer.container` | `var(--moss-color-muted)` | Colour of the text, links and headings in the footer. Hover and focus keep the accent colour; the colophon keeps its own at rest, and its mark takes this colour when reached for (and at rest on an archival copy, where the mark shows in colour). The footer's own text defaults to `var(--moss-color-muted)`, its authored links to `var(--moss-color-accent)` and its headings and generated link list to `var(--moss-color-text)`; setting this replaces all of them with one colour. Use it with `--moss-footer-bg` so the text stays readable on the band. |
+| `--moss-footer-ink` | `footer.container` | `var(--moss-color-muted)` | Colour of the text, links and headings in the footer. Hover and focus keep the accent colour; the colophon keeps its own at rest, and its mark takes this colour when reached for. The footer's own text defaults to `var(--moss-color-muted)`, its authored links to `var(--moss-color-accent)` and its headings and generated link list to `var(--moss-color-text)`; setting this replaces all of them with one colour. Use it with `--moss-footer-bg` so the text stays readable on the band. |
 | `--moss-footer-rule` | `footer.container` | `var(--moss-border-light)` | Colour of the hairline at the top of the footer and of any horizontal rule (`---`) inside it, which is a plain line in the footer rather than the three-dot ornament. Set it to `transparent` when `--moss-footer-bg` gives the footer a band, since the band's own edge already divides it from the page. |
 | `--moss-footer-end` | `footer.container` | `var(--moss-space-2xl)` | The space at the very end of the page, below the footer's last content. moss's colophon (the "Published with moss" line) puts the same space above itself, and the footer keeps it when a theme hides the colophon. Set it to `0` when the footer ends on a picture that should touch the page end; the value is smaller on a phone. |
 | `--moss-bg` | `moss-card` | `var(--moss-color-bg, #fff)` | Fallback background in the `--moss-cover-color` chain, for a scope that wants a different neutral than the site background without redefining the `--moss-color-bg` token. |
@@ -287,7 +294,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-mark-paint` | `moss-mark` | `var(--moss-mark-ink)` | What the mark's black half is painted with. Unset, it takes the ink for the ground it is on — black on paper, a held-back near-white on dark, where a solid mass at full white out-weighs the name beside it — so a surface that wants the mark inked sets nothing. Set it to quiet the mark or give it a colour of its own; the colophon sets `currentColor`, which rests the mark in the credit's own grey and takes the ink back on hover. Set `--moss-mark-drop-paint` with it: a grey mark beside a green drop is a broken mark, not a quiet one. |
 | `--moss-mark-drop-paint` | `moss-mark` | `var(--moss-mark-drop)` | The same for the mark's green, the far-end ink the eye weighs. Unset, it takes the ground's drop colour (`#4f7031` on paper, lifted to `#a3d483` on dark). Reach for this pair rather than `opacity` whenever a surface wants the mark quieter: opacity bleaches the green to a sage grey while the black half merely fades, and the two-tone reading is the design. |
 | `--moss-mark-fade` | `moss-mark` | `0s` | How long the mark takes to change colour. The default snaps, which is what a surface that never recolours it wants. Give it a duration where the paint changes on hover or focus, so the mark fades rather than snaps — the colophon sets 240ms, the duration its wording fades out on. |
-| `--moss-colophon-mark-ink` | `moss-colophon-icon` | `var(--moss-footer-ink, var(--moss-mark-ink))` | The colour the colophon's mark takes for its black half when it shows in colour: reached for, and at rest on an archival copy. It is the footer's ink when the theme sets one, so the mark reads on a dark footer band, and moss's own ink otherwise. A theme sets `--moss-footer-ink`, not this. |
+| `--moss-colophon-mark-ink` | `moss-colophon-icon` | `var(--moss-footer-ink, var(--moss-mark-ink))` | The colour the colophon's mark takes for its black half when it shows in colour, as when the credit is reached for. It is the footer's ink when the theme sets one, so the mark reads on a dark footer band, and moss's own ink otherwise. A theme sets `--moss-footer-ink`, not this. |
 | `--moss-colophon-mark-drop` | `moss-colophon-icon` | `var(--moss-footer-ink, var(--moss-mark-drop))` | The same for the mark's green: the footer's ink when the theme sets one, the ground's drop colour otherwise. A theme sets `--moss-footer-ink`, not this. |
 | `--moss-place-marker` | `moss-places-marker` | `#2d5a2d` | Colour of the places explorer's markers: the dots, the counts on clusters, and the ring a cluster opens into. A static place map's dots take it too, so one value recolours both. |
 | `--moss-place-map-ar` | `moss-place-map` | `3 / 2` | Aspect ratio of a static place map. moss sets it on a figure drawn over a historical layer (`data-map-cut`), so the figure is cut to the part of the frame the layer covers; read-only for a theme, which sizes the map through its container instead. |
@@ -356,7 +363,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 
 Every `moss-*` class moss emits, with its kind, accepted attributes, and example usage.
 
-Total entries: **433**.
+Total entries: **432**.
 
 ### `.moss-cards`
 
@@ -1458,7 +1465,7 @@ What stands where a page names something that is not in the folder: a folder lis
 
 **Kind:** standalone | **Status:** Confirmed | **Since:** 0
 
-The hero: a picture or video with words, usually at the top of a page. `alt="…"` on the fence describes the picture; without it (and without an alt on a `![…](…)` or `![[…]]` embed) the picture is decorative. `data-width` is its width. `from="<folder>/|<embed options>"` draws the hero from the first page of that listing (its picture, title, event line, description and a link); the hero's own `image=` and words show only when the listing is empty.
+The hero: a picture or video with words, usually at the top of a page. `alt="…"` on the fence describes the picture; without it (and without an alt on a `![…](…)` or `![[…]]` embed) the picture is decorative. `data-width` is its width. `from="<folder>/|<embed options>"` draws the hero from the first page of that listing (its picture, title, event line, description and a link); the hero's own picture and words show only when the listing is empty. Its picture is the embed on its own line first in the block; `image=cover.jpg` on the fence is also read.
 
 **Attributes:**
 
@@ -1471,7 +1478,7 @@ The hero: a picture or video with words, usually at the top of a page. `alt="…
 | `data-align` | `top`, `end`, `center` | `` | `top` lifts the overlay panel to the TOP of the picture (at the inline-start), for a picture whose quiet area is its sky. `end` moves the overlay panel to the INLINE-END edge (right in LTR, left in RTL) instead of the default start. Emitted **only** for `:::hero {align=…}`. For a portrait subject in a wide frame the crop cannot move the subject sideways — the image already spans the full width — so when the subject sits at the start edge, this moves the words to the other end instead. At >= 48rem only: below the mobile breakpoint under `mobile=overlay` the panel is already full width, so this has no visible effect there, and it does nothing to a hero with no overlay text. |
 | `data-header` | `over` | `` | Emitted **only** for `:::hero {header=over}` on the hero that opens the page. The site header is laid over this hero instead of sitting in a band above it: the header is absolutely positioned with a transparent background and light text, and a soft top wash sits on the photo. Heroes further down the page ignore the option. The same attribute and its ink attributes are written on a `screen` band (`::: {screen header=over}`) that opens the page when no hero does. Either way `<header>` itself carries `data-header="over"`, the hook the stylesheet selects. |
 | `data-overlay` | (free-form) | `` | Present when the hero has words laid over its picture (`.moss-hero-content`) and is not a plate. The grow-to-fit overlay layout keys on it: media fills the frame behind the words, every slide fills the slides box, and slide captions join the bottom stack above the words. |
-| `data-captioned` | (free-form) | `` | Present on a hero with a `caption="…"`. Its picture is shown whole instead of cropped to fill: the box takes the picture's own shape, centred, no taller than `--moss-hero-max-height`. To crop it all the same, say so on the image: `image="cover.jpg|cover top"`, in quotes, since an unquoted value ends at `|`. |
+| `data-captioned` | (free-form) | `` | Present on a hero with a `caption="…"`. Its picture is shown whole instead of cropped to fill: the box takes the picture's own shape, centred, no taller than `--moss-hero-max-height`. To crop it all the same, say so inside the brackets: `![|cover top](cover.jpg)`. |
 | `data-words` | (free-form) | `` | The layouts where the build measured the picture under the words and found it quiet enough that an ink clears 4.5:1 (3:1 for large type) against its worst stroke-wide window, so the words sit on the picture itself with no panel: a space-separated list of `narrow:dark`, `mid:light`, `wide:dark` (a phone, 48 to 80rem, and 80rem and up). A closing picture lists a token for each page it can be on, by the page's text column and contents lane: `mid-default:dark`, `wide-full:light`, `wide-wide-lane:dark` (the layout, `default`, `wide` or `full` for `content_width:`, and `-lane` on a page with `contents: pictures`); a phone has one, `narrow`. A layout not listed keeps the panel. Dark ink is `--moss-hero-tone-color`, light is white. Emitted for a closing picture unless `panel=always`, and for any overlay hero that sets `panel=auto` (measured) or `panel=none` (the better ink at every layout, as the author's call; the build notes where it cannot be shown to read). It is the light theme's reading; `data-words-night` is the dark theme's. On a closing picture with `fade=top` each theme is measured over its own page colour where the top fades (`--moss-color-bg`, as the theme's stylesheet sets it on `:root` or `:root[data-theme="dark"]`); where the build cannot read that colour it measures nothing for that theme and the words keep the panel. |
 | `data-words-night` | (free-form) | `` | `data-words` for the dark theme: the `dark=` picture, or the one picture, measured over the dark page colour where it fades. |
 | `data-foot` | `dark`, `light` | `` | Closing picture only: the words' ink measured along the picture's foot, used for the colophon so it reads on the picture. Absent: the colophon stays white with a shadow. The credit has its own ink (`data-credit`). |
@@ -1485,14 +1492,17 @@ The hero: a picture or video with words, usually at the top of a page. `alt="…
 **Markdown:**
 
 ```markdown
-:::hero {image=cover.jpg}
+:::hero
+![](cover.jpg)
 :::
 
-:::hero {image=cover.jpg full mobile=overlay}
+:::hero {full mobile=overlay}
+![](cover.jpg)
 # Title over the image
 :::
 
-:::hero {from="work/|when:upcoming" image=cover.jpg}
+:::hero {from="work/|when:upcoming"}
+![](cover.jpg)
 # Between seasons
 :::
 
@@ -1645,7 +1655,8 @@ Caption or credit for a hero image, from `:::hero {caption="…"}`. A SIBLING of
 **Markdown:**
 
 ```markdown
-:::hero {image=cover.jpg caption="Cover: the memorial wall (photo: A. Photographer)"}
+:::hero {caption="Cover: the memorial wall (photo: A. Photographer)"}
+![](cover.jpg)
 :::
 
 ```
@@ -1662,12 +1673,13 @@ Caption or credit for a hero image, from `:::hero {caption="…"}`. A SIBLING of
 
 **Parent:** `.moss-hero`
 
-The hero that is the last block of `footer.md`: the page's closing picture. The footer drops its column, padding, divider and fill, and the picture runs the viewport's full width as the last painted thing on the page, with its words on it at every width (the build adds `data-mobile="overlay"`), starting where the article's text starts, and the colophon on its bottom edge. From 48rem its box takes the picture's own shape at the window's width, so the whole picture shows, even when taller than the window; the hero's `max-height=` caps it (emitted as `--moss-hero-max-height`), and the crop keeps the side away from the words (`align=top` keeps the foot) unless `image=` names a position, both of which the ink measurement follows. On a phone a kept panel ends in a fade into the picture instead of a hard edge. It is never darkened, and where its picture is quiet under the words the words sit in ink with no panel (`data-words`); its `caption=` is the picture's credit (`.moss-hero-credit`). With `align=top` the words start `clamp(8px, 2vw, 24px)` below its top edge and its display heading sets at a line height of 1.08, and a link in the words' row of links (`.moss-hero-actions`) is a button of weight 500 in the text colour, with its border, on the page colour at 80% (inverted on hover), so it reads on any picture whatever ink the words take. With no words it keeps its `data-align`, `data-fade` and credit. A `dark=` picture replaces the light one in dark mode through `data-hero-variant="light"|"dark"` on each picture. `fade=top` fades its top into the page (`data-fade`); the words that sit in ink on that faded top take the theme's own page text colour and page colour (the darker of the two as the dark ink), not fixed inks.
+The hero that is the last block of `footer.md`: the page's closing picture. The footer drops its column, padding, divider and fill, and the picture runs the viewport's full width as the last painted thing on the page, with its words on it at every width (the build adds `data-mobile="overlay"`), starting where the article's text starts, and the colophon on its bottom edge. From 48rem its box takes the picture's own shape at the window's width, so the whole picture shows, even when taller than the window; the hero's `max-height=` caps it (emitted as `--moss-hero-max-height`), and the crop keeps the side away from the words (`align=top` keeps the foot) unless the picture names a position, both of which the ink measurement follows. On a phone a kept panel ends in a fade into the picture instead of a hard edge. It is never darkened, and where its picture is quiet under the words the words sit in ink with no panel (`data-words`); its `caption=` is the picture's credit (`.moss-hero-credit`). With `align=top` the words start `clamp(8px, 2vw, 24px)` below its top edge and its display heading sets at a line height of 1.08, and a link in the words' row of links (`.moss-hero-actions`) is a button of weight 500 in the text colour, with its border, on the page colour at 80% (inverted on hover), so it reads on any picture whatever ink the words take. With no words it keeps its `data-align`, `data-fade` and credit. A `dark=` picture replaces the light one in dark mode through `data-hero-variant="light"|"dark"` on each picture. `fade=top` fades its top into the page (`data-fade`); the words that sit in ink on that faded top take the theme's own page text colour and page colour (the darker of the two as the dark ink), not fixed inks.
 
 **Markdown:**
 
 ```markdown
-:::hero {image=closing.jpg dark=closing-night.jpg align=top}
+:::hero {dark=closing-night.jpg align=top}
+![](closing.jpg)
 ## The shelf is open.
 :::
 
@@ -1690,7 +1702,8 @@ The closing picture's `caption=`, set small inside the picture at its foot, righ
 **Markdown:**
 
 ```markdown
-:::hero {image=closing.jpg align=top caption="Etching of the harbour, 1643."}
+:::hero {align=top caption="Etching of the harbour, 1643."}
+![](closing.jpg)
 ## The shelf is open.
 :::
 
@@ -2355,88 +2368,6 @@ Loading spinner slot inside `.moss-btn`.
 <span class="moss-btn__spinner"></span>
 ```
 
-### `.moss-edition`
-
-**Kind:** standalone | **Status:** Emerging | **Since:** 0
-
-Footer block on every page of a site with `[site] archival = true`: the build date and id, a link to the published source, the citation block and the licence.
-
-**HTML:**
-
-```html
-<div class="moss-edition">...</div>
-```
-
-### `.moss-edition-line`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-edition`
-
-The edition date and short build id, with a link to the source copy under `_moss/source/`.
-
-**HTML:**
-
-```html
-<p class="moss-edition-line">Edition 2026-10-21 · a1b2c3d</p>
-```
-
-### `.moss-cite`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-edition`
-
-The citation block: a label and one line naming the author, page, site, edition and address.
-
-**HTML:**
-
-```html
-<div class="moss-cite">...</div>
-```
-
-### `.moss-cite-label`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-cite`
-
-The citation block's label, in the page's interface language.
-
-**HTML:**
-
-```html
-<p class="moss-cite-label">Cite this page</p>
-```
-
-### `.moss-cite-text`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-cite`
-
-The citation itself, plain text a reader can copy.
-
-**HTML:**
-
-```html
-<p class="moss-cite-text">Ada Example. “Title.” Site. Edition 2026-10-21 (a1b2c3d). /page/</p>
-```
-
-### `.moss-edition-rights`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-edition`
-
-The site's `[site] license`, stated after the citation on every page. Absent when the site declares no licence.
-
-**HTML:**
-
-```html
-<p class="moss-edition-rights">CC BY 4.0</p>
-```
-
 ### `.moss-members`
 
 **Kind:** standalone | **Status:** Confirmed | **Since:** 0
@@ -2562,6 +2493,25 @@ Shown in place of the field and button while the page's root carries `data-moss-
 
 ```html
 <span class="moss-subscribe-subscribed">Subscribed</span>
+```
+
+### `.moss-list-door`
+
+**Kind:** instance | **Status:** Emerging | **Since:** 0
+
+The line above a list page's sign-in box. A signed-in reader the host still shows the public version to is not on the list, so that reader reads the signed-in line and keeps the field to sign in with another email.
+
+**Attributes:**
+
+| Attribute | Values | Default | Description |
+|---|---|---|---|
+| `data-signed-in` | (free-form) | `` | The line for a signed-in reader, shown only while the root carries `data-moss-subscribed`; the line without it is shown only otherwise. |
+
+**HTML:**
+
+```html
+<p class="moss-list-door">Only people on the list can read this. Sign in with your email.</p>
+<p class="moss-list-door" data-signed-in>The email you signed in with isn’t on the list. Sign in with another.</p>
 ```
 
 ### `.moss-subscribe-status__icon`
@@ -3207,7 +3157,7 @@ Footer colophon credit appended by moss, the last child of the page's `<footer>`
 
 **Parent:** `.moss-colophon`
 
-The moss mark in the line `.moss-colophon`, 1.25rem wide. It rests in the line's muted colour and takes its own colours when the credit is hovered or focused. On a site with `[site] archival = true` it is 1rem, in its own colours at rest, and closes the edition line. Decorative: the link's `aria-label` carries the name.
+The moss mark in the line `.moss-colophon`, 1.25rem wide. It rests in the line's muted colour and takes its own colours when the credit is hovered or focused. Decorative: the link's `aria-label` carries the name.
 
 **HTML:**
 
@@ -3319,16 +3269,28 @@ The site's navigation bar, in the header.
 <nav class="main-nav container">...</nav>
 ```
 
-### `.date-line`
+### `.moss-date-line`
 
-**Kind:** chrome | **Status:** Confirmed | **Since:** 0
+**Kind:** chrome | **Status:** Confirmed | **Since:** 0.15.35
 
-Byline row under an article title: the publication date on the left, the reading-size control on the right. Emitted only when the page has a `date`.
+Byline row under an article title: the publication date on the left, the reading-size control on the right. Emitted only when the page has a `date`. It also carries the class `date-line`.
 
 **HTML:**
 
 ```html
-<div class="date-line"><span class="date">Mar 3, 2026</span><div class="font-anchor">...</div></div>
+<div class="moss-date-line date-line"><span class="date">Mar 3, 2026</span><div class="font-anchor">...</div></div>
+```
+
+### `.date-line`
+
+**Kind:** chrome | **Status:** Confirmed | **Since:** 0
+
+The date row's older class, on every date row beside `moss-date-line`, so a theme written against it still reaches it.
+
+**HTML:**
+
+```html
+<div class="moss-date-line date-line">...</div>
 ```
 
 ### `.date`
@@ -4077,11 +4039,49 @@ The filled portion of the progress track. Its `width` is written inline by the s
 <span class="moss-nav-island-progress-fill" style="width: 42%"></span>
 ```
 
+### `.moss-row-stand-in`
+
+**Kind:** chrome | **Status:** Emerging | **Since:** 0
+
+An inert copy of the header's row, written by the site runtime while the row turns back into the header on an upward scroll, and removed when the turn ends.
+
+**HTML:**
+
+```html
+<div class="moss-row-stand-in" aria-hidden="true" inert><header>...</header></div>
+```
+
+### `.moss-row-stand-in-ground`
+
+**Kind:** instance | **Status:** Emerging | **Since:** 0
+
+**Parent:** `.moss-row-stand-in`
+
+The row's background under the stand-in, in `--moss-row-ground` or the page background.
+
+**HTML:**
+
+```html
+<div class="moss-row-stand-in-ground"></div>
+```
+
+### `.moss-row-morph-rule`
+
+**Kind:** chrome | **Status:** Emerging | **Since:** 0
+
+The page title's rule, carried by the site runtime while the title travels between the page and the header.
+
+**HTML:**
+
+```html
+<div class="moss-row-morph-rule"></div>
+```
+
 ### `.moss-contents-ruler`
 
 **Kind:** chrome | **Status:** Emerging | **Since:** 0
 
-Contents ruler: one short dash per section in the left margin, pinned to the window and vertically centred, with the section titles opening to its right on hover or focus. Added by the site runtime (never in emitted HTML) beside `<main>` on a page where the nav island is live, and only where the margin leaves a title at least 96px (a ruler on a page with `contents: pictures` needs only room for its dashes); hidden under vertical typesetting, in print, when the dashes do not fit the window's height, and while the article's body is off screen.
+Contents ruler: one short dash per section in the left margin, pinned to the window and vertically centred, with the section titles opening to its right on hover or focus. Added by the site runtime (never in emitted HTML) beside `<main>` on a page where the nav island is live, and only where the margin leaves a title at least 96px or, with titles opening over the text (`data-over`), the dashes stand two gutters clear of it (a ruler on a page with `contents: pictures` needs only room for its dashes); hidden under vertical typesetting, in print, when the dashes do not fit the window's height, and while the article's body is off screen.
 
 **Attributes:**
 
@@ -4091,6 +4091,7 @@ Contents ruler: one short dash per section in the left margin, pinned to the win
 | `data-open` | (free-form) | `` | Present after a first tap on a device without hover, which opens the labels; the next tap follows the link. |
 | `data-contents` | `pictures` | `` | Present as `pictures` on a page with `contents: pictures` in its frontmatter: hovering or focusing the ruler magnifies its rows in place around the pointer, each name on one line, and the focused row shows its section's picture after its name. At rest it is the plain ruler. |
 | `data-lens` | (free-form) | `` | Present while a ruler with pictures is open under the pointer or keyboard focus; Escape closes it. Written by the site runtime, which also marks the focused row's link `data-focus`, the row a click on the open list goes to. |
+| `data-over` | (free-form) | `` | Present where the margin is too narrow for a title beside the text: the titles open over the text, on the page's colour, cut at the measure. |
 
 **HTML:**
 
@@ -7356,6 +7357,7 @@ All builtin frontmatter fields recognized by moss, derived from the SSOT in
 | `nav_label` | `string` | `—` | — | A shorter name for this page in the site's nav bar, footer links and breadcrumbs, when its title is too long for them (e.g. `nav_label: Reading` on a page titled "Course of Reading"). The page's own heading, <title>, listing cards and feeds keep the title. |
 | `nav_cta` | `boolean` | `—` | — | Draw this page's link in the nav bar as a button, for a call to action such as Donate or Get involved. A theme restyles it with `[data-nav-cta]`. |
 | `members` | `string` | `—` | `public`, `subscribers`, `paid` | Page access: public overrides inherited restrictions; subscribers and paid restrict the body. cascade.members applies to descendants, excluding its declaring page. Only text before <!--members-only--> is public; without the marker no body is published. Paid pages remain restricted. Invalid values fail closed. |
+| `access` | `string` | `—` | `everyone`, `subscribers` | Who can read the page: everyone, subscribers, or the name of a list kept in `.moss/lists/<name>.csv`. Without it the page takes what its folder's `cascade` gives, else everyone. A page that also has `members:` must agree with it or the build refuses the page. |
 | `draft` | `boolean` | `—` | — | Shown in the preview only: never published, and hidden from all listings, feeds, and navigation |
 | `listed` | `boolean` | `—` | — | When off, hidden from listings, feeds, and sitemap — but still indexed and reachable at its URL |
 | `search_engines` | `boolean` | `—` | — | When off, the page asks search engines not to index it (noindex) and leaves every listing, feed, the sitemap, tag pages and the site's search, posting no copies; on a folder's home it does the same for everything in the folder, which then only the folder's own listings show. It stays published at its address, for a page reached only by its link |

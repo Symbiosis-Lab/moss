@@ -310,7 +310,7 @@ impl Restore<'_> {
                 width: _,
                 align: _,
                 class_names: _,
-                img_style: _,
+                display: _,
                 italic_caption: _,
                 link,
             } => {
@@ -397,6 +397,8 @@ impl Restore<'_> {
             Block::Other(html) => {
                 self.literal(html);
             }
+            // Made by the dispatch, which runs after this pass.
+            Block::Embed(_) => {}
             // A shortcode's cells were parsed by their own `parse_document`
             // call and restored there.
             Block::Shortcode(_) | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) => {}
@@ -477,7 +479,7 @@ impl Restore<'_> {
             // A footnote reference's label is restored so it keeps matching
             // the `Block::FootnoteDefinition` label restored above.
             Inline::FootnoteRef(label) => self.literal(label),
-            Inline::Text(_) | Inline::LineBreak | Inline::TaskMarker(_) => false,
+            Inline::Text(_) | Inline::LineBreak | Inline::TaskMarker(_) | Inline::Embed(_) => false,
         }
     }
 

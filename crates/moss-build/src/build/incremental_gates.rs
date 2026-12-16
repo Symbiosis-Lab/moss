@@ -275,8 +275,10 @@ impl ChangeProof {
     /// never be — `event_level_image_lookup` bakes dimensions, LQIP and the
     /// `<picture><source>` wrap into parsed HTML, so an image edit replaying a
     /// cached parse would leave the `<picture>` markup stale.
-    /// `.moss/config.toml` is likewise excluded: it moves site scalars that
-    /// `process_markdown_file` reads.
+    /// `.moss/config.toml` is admitted by name: every `[site]` value a parse
+    /// reads is in the parse cache's inputs fingerprint, and a plugin-derived
+    /// fragment is re-asked per page (`Read::Derived`), so a settings switch
+    /// that changes only the page shell keeps every cached parse.
     ///
     /// Unrecognised extensions — and extensionless paths — disable the cache.
     /// The allowlist is the whole safety argument, so it over-approximates by
@@ -285,7 +287,7 @@ impl ChangeProof {
     pub fn allows_parse_cache_reuse(&self) -> bool {
         match self {
             Self::Events { paths } => !paths.is_empty()
-                && paths.iter().all(|p| is_markdown_ext(p) || is_parse_irrelevant_ext(p)),
+                && paths.iter().all(|p| is_markdown_ext(p) || is_parse_irrelevant_ext(p) || p.ends_with(".moss/config.toml")),
             Self::Manifest => true,
             Self::ImagesSettled | Self::None => false,
         }
@@ -456,6 +458,9 @@ async fn hand_over(config: &PipelineConfig, pass: Pass, seal: &LastSeal, port: O
             crate::build::features::sync::start_background_sync(folder.to_string(), domain, config.host.events.clone(), &*config.host.spawner);
         }
         super::emit_build_complete(&config.progress, port, false, None);
+    }
+    if let Some(note) = crate::build::scan::sort_inference::unlinked_note(sealed.unlinked_folders()) {
+        crate::build::cli_output::log_note!("{note}");
     }
     Some(unchanged_at_entry(config, port, &inputs.problems))
 }

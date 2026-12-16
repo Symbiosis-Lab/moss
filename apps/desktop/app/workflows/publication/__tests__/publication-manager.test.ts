@@ -9,6 +9,7 @@
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { PublicationManager } from "../publication-manager";
+import { DeployHandler } from "../../deploy/deploy-handler";
 import { askAtOpen, initFolderTrust, resetFolderTrust, setTrust } from "../../folder-trust/folder-trust";
 import type { CarriedPlugin } from "../../../bindings";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
@@ -19,6 +20,7 @@ const trustCommands = vi.hoisted(() => ({ setFolderTrust: vi.fn(), getFolderTrus
 vi.mock("../../../platform/plugin-trust", () => trustCommands);
 const mossEventHandlers = vi.hoisted(() => new Map<string, Set<(msg: { kind: string; payload: unknown }) => void>>());
 vi.mock("@symbiosis-lab/moss-ui/ui/utils/moss-events", () => ({
+  subscribePublishVerdict: () => () => {},
   onMossEvent: (kind: string, handler: (msg: { kind: string; payload: unknown }) => void) => {
     const set = mossEventHandlers.get(kind) ?? new Set();
     set.add(handler);
@@ -42,6 +44,7 @@ const choices = () => [...chosen].map(([channel, origin]) => ({
 }));
 
 vi.mock("../../../platform/invoke", () => ({
+  Channel: class {},
   invoke: vi.fn().mockImplementation((cmd: string, args?: Record<string, unknown>) => {
     if (cmd === 'read_post_channels') return Promise.resolve(choices());
     if (cmd === 'set_post_channel') {
@@ -284,6 +287,7 @@ describe("PublicationManager", () => {
       website().click();
       await answer(1);
       await vi.waitFor(() => expect(now.publish).toHaveBeenCalledTimes(1));
+      publicationManager.setChannelError("website", "failed");
       website().click();
       await answer(0);
       await vi.waitFor(() => expect(badgeIn(website())).toBeNull());
@@ -519,7 +523,7 @@ describe("PublicationManager", () => {
       let account: unknown;
       let closed: boolean;
       let state: { on: boolean; rest: Record<string, unknown>; edit_goes: boolean };
-      let sent: Array<{ enabledPlatforms: string[]; copiesDue?: string[]; byName?: boolean }>;
+      let sent: Array<{ enabledPlatforms: string[]; copiesDue?: string[]; byName?: boolean; resumeDraft?: unknown }>;
       let off: () => void;
       const FAILED = { at: 'needs', failed: true, url: null, reason: 'x', cause: 'network' };
 
@@ -534,7 +538,7 @@ describe("PublicationManager", () => {
           if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'matters', login_capable: true }]);
           if (cmd === 'read_post_channels') return answer();
           if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return answer(); }
-          if (cmd === 'post_again') { state.rest = args!.again ? { at: 'goes', second: true } : OUT; return answer(); }
+          if (cmd === 'post_again') { if (args!.again) state.on = true; state.rest = args!.again ? { at: 'goes', second: true } : OUT; return answer(); }
           if (cmd === 'channel_account') return account ? Promise.resolve(account) : Promise.reject(new Error('offline'));
           if (cmd === 'connect_account') { if (!closed) account = { state: 'signed-in', name: null, verified_id: 'synthetic' }; return Promise.resolve(null); }
           return base(cmd, args);
@@ -553,6 +557,31 @@ describe("PublicationManager", () => {
         await vi.waitFor(() => expect(find()).toBeDefined());
         find()!.click();
       };
+
+      test("a new page cannot send the previous page's channels while it loads", async () => {
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+        eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/other', sourcePath: '/site/posts/other.md', isArticle: true, syndicated: [], takeover: null });
+        expect(sent.at(-1)?.copiesDue).toEqual([]);
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+      });
+
+      test("an unreadable page drops its targets and a click cannot write a guess", async () => {
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+        const base = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+          cmd === 'read_post_channels' ? Promise.reject('unreadable') : base(cmd, args));
+        manager.refreshChannels();
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual([]));
+        const before = callsOf('read_post_channels').length;
+        button().click();
+        await vi.waitFor(() => expect(callsOf('read_post_channels').length).toBeGreaterThan(before));
+        expect(callsOf('set_post_channel')).toEqual([]);
+        expect(now.sendOnly).not.toHaveBeenCalled();
+      });
 
       describe("a copy's menu", () => {
         let online: boolean;
@@ -586,6 +615,24 @@ describe("PublicationManager", () => {
           await vi.waitFor(() => expect(items()).toEqual(['open-copy', 'remove-copy', 'settings']));
         });
 
+        test("a failed removal never starts a send", async () => {
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'remove_copy') return Promise.reject('its copies are being sent');
+            return base(cmd, args);
+          });
+          onPost();
+          await shows('check');
+          rightClick();
+          await vi.waitFor(() => expect(item('remove-copy')).not.toBeNull());
+          item('remove-copy')!.click();
+          const reads = callsOf('read_post_channels').length;
+          await pick(t('pubmgr.copy.delete'));
+          await vi.waitFor(() => expect(callsOf('remove_copy')).toHaveLength(1));
+          await vi.waitFor(() => expect(callsOf('read_post_channels').length).toBeGreaterThan(reads));
+          expect(now.sendOnly).not.toHaveBeenCalled();
+        });
+
         test("Remove copy deletes it after one confirm, at once when online", async () => {
           onPost();
           await shows('check');
@@ -595,7 +642,7 @@ describe("PublicationManager", () => {
           await vi.waitFor(() => expect(document.querySelector('.moss-modal--confirm')?.textContent).toContain('Its replies and likes go with it.'));
           await pick(t('pubmgr.copy.delete'));
           await vi.waitFor(() => expect(callsOf('remove_copy')).toEqual([{ folderPath: '/site', source: 'posts/hello.md', channel: 'matters', remove: true }]));
-          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([[{ channel: 'matters', kind: 'retry' }]]));
         });
 
         test("offline, a removal waits amber and can be kept; back online it runs", async () => {
@@ -614,7 +661,7 @@ describe("PublicationManager", () => {
           await vi.waitFor(() => expect(items()).toEqual(['open-copy', 'keep-copy', 'settings']));
           online = true;
           window.dispatchEvent(new Event('online'));
-          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([[{ channel: 'matters', kind: 'retry' }]]));
           expect(callsOf('check_copies')).toEqual([{ folderPath: '/site', source: 'posts/hello.md' }]);
         });
 
@@ -633,7 +680,7 @@ describe("PublicationManager", () => {
           await shows('circle');
           online = true;
           window.dispatchEvent(new Event('online'));
-          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters', 'bluesky']]));
+          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([[{ channel: 'matters', kind: 'retry' }, { channel: 'bluesky', kind: 'retry' }]]));
         });
 
         test("Keep the copy takes the removal back", async () => {
@@ -686,6 +733,7 @@ describe("PublicationManager", () => {
           invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
             if (cmd !== 'post_again') return base(cmd, args);
             await gate;
+            state.on = true;
             state.rest = { at: 'goes', second: true };
             return [{ channel: 'matters', origin: 'post', ...state }];
           });
@@ -695,6 +743,41 @@ describe("PublicationManager", () => {
           return finish;
         };
 
+        test("second press before post_again returns leaves channel off", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+          button().click();
+          finish();
+          await vi.waitFor(() => expect(callsOf('set_post_channel')).toEqual([expect.objectContaining({ on: false })]));
+          expect(button().getAttribute('aria-pressed')).toBe('false');
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+        });
+
+        test("leaving and returning does not re-arm the old press", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+          eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/other', sourcePath: '/site/posts/other.md', isArticle: true, syndicated: [], takeover: null });
+          onPost();
+          finish();
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+          expect(callsOf('set_post_channel')).toEqual([]);
+        });
+
+        test("failed post_again does not trigger a follow-up enable", async () => {
+          await unread();
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'post_again') return Promise.reject('its copies are being sent');
+            return base(cmd, args);
+          });
+          button().click();
+          await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+          expect(callsOf('set_post_channel')).toEqual([]);
+        });
+
         test("the press answers at once, and Send waits for the write", async () => {
           const finish = await unread();
           button().click();
@@ -703,6 +786,7 @@ describe("PublicationManager", () => {
           expect(sent.at(-1)?.copiesDue).toEqual([]);
           finish();
           await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+          expect(callsOf('set_post_channel')).toEqual([]);
         });
 
         test("a page left during the write is never written to", async () => {
@@ -735,7 +819,7 @@ describe("PublicationManager", () => {
         const shown = async (named: boolean, kind: 'known' | 'blocked' | 'new' = 'known') => {
           state.on = named;
           state.rest = kind === 'new' ? { at: 'goes', second: false } : { at: 'needs', failed: false, url: 'https://www.linkedin.com/article/edit/12345/', reason: null, cause: null };
-          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: kind === 'known' ? target : null }];
+          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, opens_editor: true, resume_draft: kind === 'known' ? target : null }];
           const previous = invokeMock.getMockImplementation()!;
           invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
             if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'linkedin', login_capable: true }]);
@@ -763,6 +847,34 @@ describe("PublicationManager", () => {
           expect(callsOf('connect_account')).toEqual([]);
           expect(now.sendOnly).not.toHaveBeenCalled();
           expect(callsOf('post_again')).toEqual([]);
+        });
+
+        test("the lamp stays on while the draft the send took waits in its editor", async () => {
+          await shown(false);
+          linkedin().click();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          const badge = () => linkedin().querySelector<HTMLElement>('.channel-icon-badge')?.dataset.shape;
+          const lit = badge();
+          const selected = sent.at(-1)!.resumeDraft as typeof target;
+          manager.consumeDraft('/site/posts/hello.md', selected);
+          expect(badge()).toBe(lit);
+          expect(linkedin().classList.contains('already-out')).toBe(false);
+          expect(manager.isEnabled('linkedin')).toBe(false);
+        });
+
+        test("a press on the lamp the waiting draft keeps on turns it off", async () => {
+          await shown(false);
+          linkedin().click();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          const badge = () => linkedin().querySelector<HTMLElement>('.channel-icon-badge')?.dataset.shape;
+          const lit = badge();
+          const selected = sent.at(-1)!.resumeDraft as typeof target;
+          manager.consumeDraft('/site/posts/hello.md', selected);
+          const asked = callsOf('connect_account').length;
+          linkedin().click();
+          await vi.waitFor(() => expect(badge()).not.toBe(lit));
+          expect(callsOf('connect_account')).toHaveLength(asked);
+          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
         });
 
         test("sign-in happens on enable once and disabling never asks or sends", async () => {
@@ -883,6 +995,53 @@ describe("PublicationManager", () => {
           expect(now.sendOnly).not.toHaveBeenCalled();
         });
 
+        test.each([
+          ['the account read', 'channel_account', 1],
+          ['the sign-in', 'connect_account', 1],
+          ['the account read after it', 'channel_account', 2],
+          ['the write', 'set_post_channel', 1],
+        ] as const)("turned off during %s, the draft is never selected", async (_, cmd, nth) => {
+          account = { state: 'signed-out', name: null };
+          await shown(false);
+          let calls = 0;
+          let release!: () => void;
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((c: string, args?: Record<string, unknown>) =>
+            c === cmd && (c !== 'set_post_channel' || args?.on) && ++calls === nth
+              ? new Promise((resolve) => { release = () => resolve(base(c, args)); })
+              : base(c, args));
+          linkedin().click();
+          await vi.waitFor(() => expect(release).toBeDefined());
+          linkedin().click();
+          const signIns = () => invokeMock.mock.calls.filter(([c]) => c === 'connect_account').length;
+          const signInsAtOff = signIns();
+          release();
+          await new Promise((done) => setTimeout(done, 20));
+          await vi.waitFor(() => expect(state.on).toBe(false));
+          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          expect(sent.some((e) => e.resumeDraft)).toBe(false);
+          expect(now.sendOnly).not.toHaveBeenCalled();
+          expect(signIns()).toBe(signInsAtOff);
+        });
+
+        test("a selection that ends after the page was left and opened again stays off", async () => {
+          await shown(false);
+          let release!: () => void;
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((c: string, args?: Record<string, unknown>) =>
+            c === 'channel_account' ? new Promise((resolve) => { release = () => resolve(base(c, args)); }) : base(c, args));
+          linkedin().click();
+          await vi.waitFor(() => expect(release).toBeDefined());
+          eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/other', sourcePath: '/site/posts/other.md', isArticle: true, syndicated: [], takeover: null });
+          onPost();
+          release();
+          await new Promise((done) => setTimeout(done, 20));
+          expect(sent.some((e) => e.resumeDraft)).toBe(false);
+          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
+          expect(callsOf('set_post_channel')).toEqual([]);
+        });
+
         test.each(['disable', 'navigate'])("a late signed-out answer after %s cannot prompt or re-arm", async (cancel) => {
           await shown(false);
           let finish!: (answer: unknown) => void;
@@ -934,22 +1093,153 @@ describe("PublicationManager", () => {
         expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'] });
         button().click();
         await pick('Try again');
-        await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+        await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([[{ channel: 'matters', kind: 'retry' }]]));
         button().click();
         await pick('Leave out');
         await shows(undefined);
       });
 
-      test("signed out, a copy that is due turns amber, and green after the sign-in, sending nothing", async () => {
+      test("signed out, a copy that is due turns amber; turning it off never asks, turning it on asks to sign in, sending nothing", async () => {
         account = { state: 'signed-out', name: null };
         state.rest = { at: 'goes', second: false };
         onPost();
         await shows('bang');
         expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: true });
         button().click();
+        await vi.waitFor(() => expect(state.on).toBe(false));
+        await shows(undefined);
+        expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+        button().click();
         await pick('Sign in');
         await shows('dot');
+        expect(state.on).toBe(true);
         expect(now.sendOnly).not.toHaveBeenCalled();
+      });
+
+      test("a publish the sign-in held asks to sign in, and signing in leaves the copy due", async () => {
+        account = { state: 'signed-out', name: null };
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await shows('bang');
+        manager.askFirst(['website', 'matters']);
+        await pick('Sign in');
+        await shows('dot');
+        expect(state.on).toBe(true);
+      });
+
+      test("a publish held for no sign-in asks nothing", async () => {
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await shows('dot');
+        manager.askFirst(['matters']);
+        await new Promise((r) => setTimeout(r, 0));
+        expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+      });
+
+      describe("Publish on a site already up to date", () => {
+        let handler: DeployHandler;
+        const publish = () => document.querySelector<HTMLButtonElement>('.moss-deploy-button')!;
+
+        const open = async (on: boolean, rest: Record<string, unknown> = { at: 'goes', second: false }, edited = 0) => {
+          account = { state: rest.at === 'goes' ? 'signed-out' : 'signed-in', name: null };
+          state = { on, rest, edit_goes: true };
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'substack', login_capable: true }]);
+            if (cmd === 'read_post_channels') return Promise.resolve([{ channel: 'substack', origin: 'post', ...state }]);
+            if (cmd === 'get_deployment_status') return Promise.resolve({ has_deployment: true, url: 'https://x.example', deployed_at: null, dns_target: null, metadata: null });
+            if (cmd === 'list_stale_sources') return Promise.resolve([]);
+            if (cmd === 'get_pending_removals') return Promise.resolve({ removals: [] });
+            if (cmd === 'send_copies') return Promise.resolve({ answer: 'sent', copies: [] });
+            if (cmd === 'get_deploy_config') return Promise.resolve({ site_id: 'my-site', deploy_method: 'github-pages' });
+            if (cmd === 'get_publish_change_set') return Promise.resolve({ classified: true, added: 0, edited, deleted: 0, restyled: 0, assets: 0, flat_upload: 0, flat_remove: 0, removed_assets: 0, pages: [], removed: [] });
+            return base(cmd, args);
+          });
+          await manager.reloadPlugins();
+          window.mossPublicationManager = manager;
+          document.body.insertAdjacentHTML('beforeend', '<button class="moss-deploy-button"></button>');
+          handler = new DeployHandler('.moss-deploy-button', '/site');
+          manager.setPublishNow({ publish: () => handler.publish(), sendOnly: (...targets) => handler.sendOnly(...targets) });
+          onPost();
+          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ isOnArticle: true, enabledPlatforms: edited ? ['website'] : [] }));
+        };
+        afterEach(() => { handler.destroy(); Reflect.deleteProperty(window, 'mossPublicationManager'); });
+
+        test("with only a signed-out network on, a press asks to sign in", async () => {
+          await open(true);
+          await vi.waitFor(() => expect(publish().getAttribute('data-tooltip')).toBe('Signed out of Substack'));
+          expect(publish().disabled).toBe(false);
+          publish().click();
+          await pick('Sign in');
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['substack']));
+          expect(callsOf('connect_account')).toHaveLength(1);
+        });
+
+        test("with only a failed network on, a press asks, and Try again sends it once", async () => {
+          await open(true, FAILED);
+          await vi.waitFor(() => expect(publish().getAttribute('data-tooltip')).toContain('needs your answer'));
+          expect(publish().disabled).toBe(false);
+          publish().click();
+          await pick('Try again');
+          await vi.waitFor(() => expect(callsOf('send_copies')).toHaveLength(1));
+          expect(callsOf('send_copies')[0]).toMatchObject({ request: { retry: ['substack'] } });
+        });
+
+        test.each([['up to date', 0], ['changed', 1]])("with a failed website that is %s, a press asks, and Try again publishes it once", async (_, edited) => {
+          await open(false, undefined, edited);
+          manager.setChannelError('website', 'failed');
+          expect(publish().disabled).toBe(false);
+          expect(publish().getAttribute('data-tooltip')).toContain('needs your answer');
+          publish().click();
+          await pick('Try again');
+          await vi.waitFor(() => expect(callsOf('deploy_site')).toHaveLength(1));
+          expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+        });
+
+        test("with every network on already posted, it is disabled and says nothing is waiting", async () => {
+          await open(true, { at: 'out', url: 'https://substack.example/p/1', since: null, scheduled: false });
+          await vi.waitFor(() => expect(manager.getEnabledPlatforms()).toEqual(['website', 'substack']));
+          expect(publish().disabled).toBe(true);
+          expect(publish().getAttribute('data-tooltip')).toBe('Nothing to publish');
+        });
+
+        test("with only the website on, it is disabled and says nothing is waiting", async () => {
+          await open(false);
+          expect(publish().disabled).toBe(true);
+          expect(publish().getAttribute('data-tooltip')).toBe('Nothing to publish');
+        });
+
+        test("with the website off too, it says no channel is selected", async () => {
+          await open(false, undefined, 1);
+          manager.togglePlatform('website');
+          expect(manager.getEnabledPlatforms()).toEqual([]);
+          expect(publish().disabled).toBe(true);
+          expect(publish().getAttribute('data-tooltip')).toBe('No publish channel selected');
+        });
+      });
+
+      test.each(['matters', 'substack', 'xcom', 'bluesky', 'threads', 'mastodon'])("%s, signed out: turning it off never asks, turning it on asks to sign in", async (channel) => {
+        account = { state: 'signed-out', name: null };
+        state.rest = { at: 'goes', second: false };
+        const base = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+          if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: channel, login_capable: true }]);
+          if (cmd === 'read_post_channels') return Promise.resolve([{ channel, origin: 'post', ...state }]);
+          if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return Promise.resolve([{ channel, origin: 'post', ...state }]); }
+          return base(cmd, args);
+        });
+        await manager.reloadPlugins();
+        onPost();
+        const own = () => document.querySelector<HTMLButtonElement>(`.moss-syndication-button[data-platform="${channel}"]`)!;
+        await vi.waitFor(() => expect(own().querySelector<HTMLElement>('.channel-icon-badge')?.dataset.shape).toBe('bang'));
+        own().click();
+        await vi.waitFor(() => expect(state.on).toBe(false));
+        await new Promise((done) => setTimeout(done));
+        expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+        own().click();
+        await pick('Sign in');
+        await vi.waitFor(() => expect(callsOf('connect_account')).toHaveLength(1));
+        expect(state.on).toBe(true);
       });
 
       test("a copy refused for want of the sign-in goes out after it", async () => {
@@ -959,7 +1249,7 @@ describe("PublicationManager", () => {
         await shows('bang');
         button().click();
         await pick('Sign in');
-        await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+        await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([[{ channel: 'matters', kind: 'retry' }]]));
       });
 
       test.each([['signed-out'], ['no-account']])("a sign-in window closed without signing in sends nothing and leaves the mark amber: %s", async (left) => {
@@ -989,7 +1279,108 @@ describe("PublicationManager", () => {
         closed = true;
         button().click();
         await pick('Sign in');
-        await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+        await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([[{ channel: 'matters', kind: 'retry' }]]));
+      });
+
+      describe("an answer that arrives after the person moved on", () => {
+        /** Hold each call of `cmd` that `when` picks until released; `release` answers with `answer`, or as the fake would have. */
+        const hold = (cmd: string, when: (args?: Record<string, unknown>) => boolean = () => true) => {
+          const held: Array<(answer?: unknown) => void> = [];
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((c: string, args?: Record<string, unknown>) =>
+            c === cmd && when(args)
+              ? new Promise((resolve) => held.push((answer) => resolve(answer === undefined ? base(c, args) : answer)))
+              : base(c, args));
+          return {
+            waiting: () => vi.waitFor(() => expect(held.length).toBeGreaterThan(0)),
+            release: (answer?: unknown) => held.splice(0).forEach((go) => go(answer)),
+          };
+        };
+        const tick = () => new Promise((done) => setTimeout(done, 20));
+        const otherPost = () => eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/other', sourcePath: '/site/posts/other.md', isArticle: true, syndicated: [], takeover: null });
+
+        test("turning a channel off while its account is read asks nothing", async () => {
+          state.on = false;
+          state.rest = { at: 'goes', second: false };
+          onPost();
+          await shows(undefined);
+          const reading = hold('channel_account');
+          button().click();
+          await reading.waiting();
+          const leaving = hold('set_post_channel', (args) => !args?.on);
+          button().click();
+          await leaving.waiting();
+          reading.release({ state: 'signed-out', name: null });
+          await tick();
+          expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+          leaving.release();
+          await vi.waitFor(() => expect(state.on).toBe(false));
+        });
+
+        test("leaving a copy out while its sign-in is open sends nothing", async () => {
+          account = { state: 'signed-out', name: null };
+          state.rest = { ...FAILED, cause: 'auth' };
+          onPost();
+          await shows('bang');
+          const signing = hold('connect_account');
+          button().click();
+          await pick('Sign in');
+          await signing.waiting();
+          const leaving = hold('set_post_channel', (args) => !args?.on);
+          button().click();
+          await pick('Leave out');
+          await leaving.waiting();
+          account = { state: 'signed-in', name: null, verified_id: 'synthetic' };
+          signing.release(null);
+          await tick();
+          expect(now.sendOnly).not.toHaveBeenCalled();
+          leaving.release();
+        });
+
+        test("a sign-in that ends after the page was left and opened again sends nothing", async () => {
+          account = { state: 'signed-out', name: null };
+          state.rest = { ...FAILED, cause: 'auth' };
+          onPost();
+          await shows('bang');
+          const signing = hold('connect_account');
+          button().click();
+          await pick('Sign in');
+          await signing.waiting();
+          otherPost();
+          onPost();
+          await shows('bang');
+          account = { state: 'signed-in', name: null, verified_id: 'synthetic' };
+          signing.release(null);
+          await tick();
+          expect(now.sendOnly).not.toHaveBeenCalled();
+          expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+        });
+
+        test("a question answered after the page was left and opened again does nothing", async () => {
+          state.rest = FAILED;
+          onPost();
+          await shows('bang');
+          button().click();
+          await vi.waitFor(() => expect(document.querySelector('.moss-modal--confirm')).not.toBeNull());
+          otherPost();
+          onPost();
+          await shows('bang');
+          await pick('Try again');
+          await tick();
+          expect(now.sendOnly).not.toHaveBeenCalled();
+          expect(callsOf('set_post_channel')).toEqual([]);
+          expect(callsOf('post_again')).toEqual([]);
+        });
+
+        test("a sign-in finished elsewhere turns an amber copy green without opening the page again", async () => {
+          account = { state: 'signed-out', name: null };
+          state.rest = { at: 'goes', second: false };
+          onPost();
+          await shows('bang');
+          account = { state: 'signed-in', name: null, verified_id: 'synthetic' };
+          fireMossEvent('SignInClosing', { panel: 'sign-in' });
+          await shows('dot');
+        });
       });
 
       test.each([[null], [{ state: 'unread', name: null, bound: true, why: null }]])("an account that could not be read is not amber: %j", async (answer) => {

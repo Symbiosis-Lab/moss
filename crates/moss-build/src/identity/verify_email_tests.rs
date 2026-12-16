@@ -391,8 +391,7 @@ fn a_deployed_folder_names_its_site_and_never_its_path() {
     let parent = tempfile::tempdir().unwrap();
     let dir = parent.path().join("Blog");
     std::fs::create_dir(&dir).unwrap();
-    let config = crate::config::deployment::DomainDeploymentConfig { site_id: Some("her-blog".into()), ..Default::default() };
-    crate::vault::deployment_state::save_domain_config(dir.to_str().unwrap(), &config).unwrap();
+    crate::vault::deployment_state::record_site_id(dir.to_str().unwrap(), "her-blog").unwrap();
 
     let named = sign_in_folder(&dir, None);
     assert_eq!(named.site_id.as_deref(), Some("her-blog"));

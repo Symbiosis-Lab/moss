@@ -54,8 +54,9 @@ pub fn of_kind(failures: &[PageFailure], kind: FailureKind) -> impl Iterator<Ite
 }
 
 /// The report's sections for a crawl: what is broken on the source site, what
-/// to try again, and the earlier placeholder pages kept because they were edited.
-pub(crate) fn report_sections(failures: &[PageFailure], edited_stubs: &[String]) -> String {
+/// to try again, the earlier placeholder pages kept because they were edited,
+/// and the pages edited while the import ran.
+pub(crate) fn report_sections(failures: &[PageFailure], kept_stubs: &[String], kept_edited: &[String]) -> String {
     let mut out = String::new();
     let mut section = |title: &str, note: &str, lines: Vec<String>| {
         if !lines.is_empty() {
@@ -64,7 +65,7 @@ pub(crate) fn report_sections(failures: &[PageFailure], edited_stubs: &[String])
     };
     section(
         "Broken on the source site",
-        "These addresses fail the same way in a browser. No page was written for them, and links to them are left as written.",
+        "These addresses fail the same way in a browser. No page was written for them. Links to them keep the same address on this site, and the build lists them as dead links.",
         of_kind(failures, FailureKind::SourceBroken).map(PageFailure::line).collect(),
     );
     section(
@@ -74,8 +75,13 @@ pub(crate) fn report_sections(failures: &[PageFailure], edited_stubs: &[String])
     );
     section(
         "Earlier placeholder pages kept",
-        "An earlier import wrote these for addresses that failed. You edited them, so they were left alone.",
-        edited_stubs.iter().map(|path| format!("- {path}")).collect(),
+        "An earlier import wrote these for addresses that failed. Kept until their pages load. The ones you edited stay as you left them.",
+        kept_stubs.iter().map(|path| format!("- {path}")).collect(),
+    );
+    section(
+        "Edited during the import",
+        "These pages changed while the import ran. They stay as you left them.",
+        kept_edited.iter().map(|path| format!("- {path}")).collect(),
     );
     out
 }
@@ -92,11 +98,11 @@ mod tests {
     fn each_kind_gets_its_own_section_and_an_empty_one_is_left_out() {
         let mut busy = failure("https://a.test/busy/", FailureKind::Incomplete);
         busy.no_content = true;
-        let text = report_sections(&[failure("https://a.test/gone/", FailureKind::SourceBroken), busy], &[]);
+        let text = report_sections(&[failure("https://a.test/gone/", FailureKind::SourceBroken), busy], &[], &[]);
         let (broken, retry) = text.split_once("## Not imported, try again").unwrap();
         assert!(broken.contains("## Broken on the source site") && broken.contains("/gone/ — 404 Not Found; linked from https://a.test/"), "{text}");
         assert!(retry.contains("/busy/ — loaded, no content found"), "{text}");
         assert!(!text.contains("Earlier placeholder pages"), "{text}");
-        assert_eq!(report_sections(&[], &[]), "");
+        assert_eq!(report_sections(&[], &[], &[]), "");
     }
 }

@@ -48,6 +48,7 @@ pub mod site_settings;
 
 use moss_core::page::site_config::{ConfigTable, ConfigValue, CoreConfig};
 use toml::Value;
+use crate::config::site_settings::{site_faults, SiteFault};
 
 /// The parsed contents of one `.moss/config.toml`.
 ///
@@ -105,7 +106,8 @@ impl ConfigFile {
         }
         let doc = text.parse::<toml_edit::Document>().ok();
         let written = ConfigValue::Table(core_table(&table, doc.as_ref().map(|doc| doc.as_table() as &dyn toml_edit::TableLike)));
-        let (core, warnings) = CoreConfig::from_value(&written);
+        let (core, mut warnings) = CoreConfig::from_value(&written);
+        warnings.extend(Self::site_faults_in(&table).into_iter().filter(SiteFault::is_problem).map(|fault| fault.to_string()));
         Ok(Self { root: table, core, warnings, written })
     }
 
@@ -214,34 +216,12 @@ impl ConfigFile {
     /// What the build says about this config without calling it a problem.
     pub fn notes(&self) -> Vec<String> {
         let analytics = crate::build::site_config::parse_services(self).ok().and_then(|s| s.analytics_note());
-        self.unknown_site_keys().into_iter().chain(forms::notes(self.root.get("forms"))).chain(analytics.map(String::from)).collect()
+        let site_notes = Self::site_faults_in(&self.root).into_iter().filter(|fault| !fault.is_problem()).map(|fault| fault.to_string());
+        site_notes.chain(forms::notes(self.root.get("forms"))).chain(analytics.map(String::from)).collect()
     }
 
-    /// One note per `[site]` key the build does not read: it names the key and
-    /// the file, and the nearest known key when one is near. A note, not a
-    /// problem, because older moss versions left keys that no code reads now.
-    pub fn unknown_site_keys(&self) -> Vec<String> {
-        use crate::config::site_settings::{nearest_known_key, SITE_SETTINGS};
-        use moss_core::contract::retired::{find, RetiredKind};
-        let Some(site) = self.root.get("site").and_then(|v| v.as_table()) else {
-            return Vec::new();
-        };
-        let known: Vec<&str> = SITE_SETTINGS.iter().map(|s| s.name).collect();
-        site.keys()
-            .filter(|key| !known.contains(&key.as_str()))
-            .map(|key| {
-                if let Some(r) = find(RetiredKind::ConfigKey, &format!("site.{key}")) {
-                    return format!("[site] {key} in .moss/config.toml was retired {}; {}", r.when(), r.note);
-                }
-                if key == "title" {
-                    return "[site] title is not a setting in .moss/config.toml; the site's name is the `title:` of its home page".to_string();
-                }
-                match nearest_known_key(key, &known) {
-                    Some(k) => format!("[site] has an unknown key \"{key}\" in .moss/config.toml; did you mean \"{k}\"?"),
-                    None => format!("[site] has an unknown key \"{key}\" in .moss/config.toml; the build does not read it"),
-                }
-            })
-            .collect()
+    fn site_faults_in(root: &toml::Table) -> Vec<SiteFault> {
+        root.get("site").and_then(Value::as_table).map(site_faults).unwrap_or_default()
     }
 
     /// Per-channel link-back choice, falling back to the global default (on).
@@ -347,7 +327,7 @@ impl ConfigFile {
     }
 
     /// The `[fields.<name>] label`s core reads, and their problems.
-    pub fn field_labels(&self, raw_kinds: &[moss_core::terms::config::RawKind]) -> (moss_core::fields::FieldLabels, Vec<String>) {
+    pub fn field_labels(&self, raw_kinds: &[moss_core::terms::config::RawKind]) -> (moss_core::fields::FieldLabels, moss_core::fields::FieldValues, Vec<String>) {
         self.core.field_labels(raw_kinds)
     }
 
@@ -404,7 +384,7 @@ impl ConfigFile {
     /// declarations are kept.
     pub fn field_decls(&self) -> (Vec<moss_core::fields::FieldDecl>, Vec<String>) {
         let kinds = self.core.terms_kinds();
-        let (labels, mut problems) = self.core.field_labels(&kinds);
+        let (labels, _, mut problems) = self.core.field_labels(&kinds);
         let (decls, more) = self.core.field_decls(&kinds, &labels);
         problems.extend(more);
         (decls, problems)

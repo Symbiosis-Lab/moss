@@ -46,7 +46,7 @@ vi.mock("../../../bindings", () => ({
     }),
     getHostingEnvironment: vi.fn().mockResolvedValue({
       site_suffix: ".mosspub.com",
-      host: "seta",
+      host: "moss hosting",
       is_production: true,
       environment: "production",
       site_name: null,
@@ -203,7 +203,7 @@ describe("FirstPublishModal", () => {
     });
     (commands.getHostingEnvironment as Mock).mockResolvedValue({
       site_suffix: ".mosspub.com",
-      host: "seta",
+      host: "moss hosting",
       is_production: true,
       environment: "production",
       site_name: null,
@@ -480,7 +480,7 @@ describe("FirstPublishModal", () => {
   it("settles into email: CTA appears and the email input takes focus", async () => {
     await openSettled();
     expect(primary().hidden).toBe(false);
-    expect(primary().textContent).toBe("Sign in my-blog to seta");
+    expect(primary().textContent).toBe("Sign in my-blog to moss hosting");
     expect(document.activeElement).toBe(emailInput());
   });
 
@@ -500,8 +500,8 @@ describe("FirstPublishModal", () => {
     setLocale("zh-hans");
     await openSettled();
     // 设置你的站点 (Simplified setup title)
-    expect(form().textContent).toContain("将 my-blog 发布到 seta");
-    expect(form().textContent).toContain("将 my-blog 登录到 seta");
+    expect(form().textContent).toContain("将 my-blog 发布到moss hosting");
+    expect(form().textContent).toContain("将 my-blog 登录到moss hosting");
     await sendLink();
     expect(form().textContent).toContain("请打开邮件中的链接。");
   });
@@ -511,8 +511,8 @@ describe("FirstPublishModal", () => {
     await openSettled();
     // 設定你的網站 — regression guard: zh-hant must not get the Simplified
     // branch via a startsWith("zh") bucket. (Site=網站 per glossary; was 站點.)
-    expect(form().textContent).toContain("將 my-blog 發佈到 seta");
-    expect(form().textContent).toContain("將 my-blog 登入 seta");
+    expect(form().textContent).toContain("將 my-blog 發佈到moss hosting");
+    expect(form().textContent).toContain("將 my-blog 登入moss hosting");
     await sendLink();
     expect(form().textContent).toContain("請開啟電子郵件中的連結。");
   });
@@ -520,7 +520,7 @@ describe("FirstPublishModal", () => {
   it("en locale renders English copy", async () => {
     setLocale("en");
     await openSettled();
-    expect(form().textContent).toContain("Publish my-blog to seta");
+    expect(form().textContent).toContain("Publish my-blog to moss hosting");
     expect(form().textContent).toContain("We'll email you a sign-in link.");
     await sendLink();
     expect(form().textContent).toContain("Open the link in your email.");
@@ -687,13 +687,13 @@ describe("FirstPublishModal", () => {
     });
     const label = document.querySelector(".first-publish-form .moss-label");
     expect(label?.textContent).toContain("forwarding to mira-vale.example");
-    expect(label?.textContent).toContain("Your seta address");
+    expect(label?.textContent).toContain("Your moss hosting address");
   });
 
-  it("no domain: title shows 'Publish {folder} to seta' immediately and no field label", () => {
+  it("no domain: title shows 'Publish {folder} to moss hosting' immediately and no field label", () => {
     modal = new FirstPublishModal("/path/to/folder");
     modal.open();
-    expect(document.querySelector(".fp-title")?.textContent).toBe("Publish folder to seta");
+    expect(document.querySelector(".fp-title")?.textContent).toBe("Publish folder to moss hosting");
     expect(document.querySelector(".fp-subdomain-field .moss-label")).toBeNull();
   });
 
@@ -770,6 +770,22 @@ describe("FirstPublishModal", () => {
     // mark beside the address — the address has nothing to report yet.
     expect(seal().dataset.state).toBe("none");
     expect(loaderSlot()).toContain("fp-status");
+  });
+
+  it("send link while new accounts are limited: the awaiting step says so, and not otherwise", async () => {
+    (commands.requestEmailVerification as Mock).mockResolvedValue({ status: "ok", data: { new_accounts_limited: true } });
+    await openSettled("/path/to/test-site");
+    await sendLink();
+    expect(phase()).toBe("awaiting");
+    expect(notice().textContent).toBe("New accounts are limited today.");
+  });
+
+  it("send link with new accounts open: the awaiting step has no limit line", async () => {
+    (commands.requestEmailVerification as Mock).mockResolvedValue({ status: "ok", data: { new_accounts_limited: false } });
+    await openSettled("/path/to/test-site");
+    await sendLink();
+    expect(phase()).toBe("awaiting");
+    expect(notice().textContent).not.toContain("limited");
   });
 
   it("an invalid address never reaches the network", async () => {
@@ -1155,7 +1171,7 @@ describe("FirstPublishModal", () => {
 
       await vi.waitFor(() => expect(primary().getAttribute("aria-disabled")).toBeNull());
       expect(primary().getAttribute("aria-busy")).toBeNull();
-      expect(primary().textContent).toBe("Sign in folder to seta");
+      expect(primary().textContent).toBe("Sign in folder to moss hosting");
     });
 
     it("ignores clicks while busy (no duplicate magic links)", async () => {

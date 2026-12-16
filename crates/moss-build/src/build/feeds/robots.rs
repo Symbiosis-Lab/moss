@@ -217,6 +217,13 @@ impl AiSettings {
         self.uses().answers
     }
 
+    /// `[site].markdown`. Unset, a site has markdown copies when it allows both
+    /// search engines and AI answers: a `.md` file cannot carry `noindex`.
+    pub fn publishes_markdown(cfg: Option<&crate::config::ConfigFile>) -> bool {
+        let uses = Self::from_config(cfg).uses();
+        cfg.and_then(|c| c.site_bool("markdown")).unwrap_or(uses.search && uses.answers)
+    }
+
     /// `/.well-known/tdmrep.json`, the W3C TDM Reservation Protocol's form of
     /// the EU text-and-data-mining reservation. Written whichever way the
     /// switch is set (`tdm-reservation` 1 or 0), so turning training back on

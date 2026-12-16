@@ -12,7 +12,6 @@ const { commands, openExternal, showToast } = vi.hoisted(() => ({
     getChannelIcon: vi.fn().mockResolvedValue({ status: "error", error: "missing" }),
     getAvailableChannels: vi.fn().mockResolvedValue({ status: "ok", data: [] }),
     getPluginState: vi.fn().mockResolvedValue({ status: "ok", data: { config: "{}" } }),
-    readPluginFile: vi.fn().mockResolvedValue({ status: "error", error: "not found" }),
     readPluginSiteSettings: vi.fn(),
     savePluginSiteSettings: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     callPluginAction: vi.fn(),

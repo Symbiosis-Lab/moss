@@ -678,32 +678,16 @@ pub fn run(mode: RunMode, mut startup_timeline: startup::StartupTimeline, contex
             }
         })
         .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
-            // Deny-by-default for the plugin-hosting webview (browser-panel):
-            // checked BEFORE either handler below, so a command refused here
-            // never reaches its own body regardless of which table would have
-            // routed it. See
-            // `system::window_controller::guard_plugin_hosting_caller`'s doc
-            // for why this lives at the dispatch chokepoint rather than
-            // scattered per command.
-            if let Err(err) = system::window_controller::guard_plugin_hosting_caller(
-                invoke.message.webview_ref().label(),
-                invoke.message.command(),
-            ) {
-                invoke.resolver.reject(err);
-                return true;
-            }
-
-            // Single command table: the specta Builder routes the
-            // bound commands; the two invoke-only commands fall through to
-            // `fallback_handler`. Matched on the command name because `Invoke`
-            // is not `Clone` (cannot try one handler then the other). The
-            // explicit `Invoke<Wry>` annotation pins the runtime type for both
-            // captured handlers (the fallback's `generate_handler!` closure has
-            // no other constraint once it is bound to a `let`).
-            if matches!(invoke.message.command(), "e2e_window" | "e2e_panel" | "starter_snapshot_rect") {
-                fallback_handler(invoke)
-            } else {
-                specta_handler(invoke)
+            // `Invoke` is not `Clone`, so the handler is chosen by name before
+            // either sees it; the `Invoke<Wry>` annotation pins both handlers'
+            // runtime type.
+            match route(invoke.message.webview_ref().label(), invoke.message.command()) {
+                Route::Refused(err) => {
+                    invoke.resolver.reject(err);
+                    true
+                }
+                Route::Fallback => fallback_handler(invoke),
+                Route::Bound => specta_handler(invoke),
             }
         })
         .build(context)
@@ -760,8 +744,45 @@ pub fn run(mode: RunMode, mut startup_timeline: startup::StartupTimeline, contex
         });
 }
 
+/// Where `invoke_handler` sends a command. The plugin-panel refusal is part
+/// of the routing decision, so no command reaches a handler without it.
+#[derive(Debug, PartialEq)]
+enum Route {
+    Refused(String),
+    /// The invoke-only commands, outside the specta-bound table.
+    Fallback,
+    Bound,
+}
+
+fn route(label: &str, command: &str) -> Route {
+    if let Err(err) = system::window_controller::guard_plugin_hosting_caller(label, command) {
+        return Route::Refused(err);
+    }
+    if matches!(command, "e2e_window" | "e2e_panel" | "starter_snapshot_rect") {
+        Route::Fallback
+    } else {
+        Route::Bound
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::{route, Route};
+    use crate::plugins::commands::BROWSER_PANEL_LABEL;
+    use crate::system::window_controller::PREVIEW_LABEL;
+
+    #[test]
+    fn a_plugin_page_is_refused_before_any_handler_and_app_ui_is_routed() {
+        for command in ["get_hosting_environment", "plugin_message", "fetch_url", "e2e_window"] {
+            assert!(
+                matches!(route(BROWSER_PANEL_LABEL, command), Route::Refused(_)),
+                "{command} reached a handler from a plugin page"
+            );
+        }
+        assert_eq!(route(PREVIEW_LABEL, "e2e_window"), Route::Fallback);
+        assert_eq!(route(PREVIEW_LABEL, "get_hosting_environment"), Route::Bound);
+    }
+
     #[test]
     fn test_content_analysis_homepage_detection() {
         use crate::types::content::FileInfo;

@@ -15,6 +15,9 @@
 import { barPanels } from "./trail/bar-panels";
 import { naturalWidth, outerWidth } from "./trail/breadcrumb-fold";
 import { mountContents } from "./contents";
+import type { Morph } from "./header-morph";
+import { firstLine, pageTitle } from "./page-title";
+import { siteSheetApplies } from "./sheet";
 import { teardownStack } from "./teardown";
 
 /** Scroll movement of this many pixels or fewer does nothing. */
@@ -28,6 +31,21 @@ const HEADER_REST = "moss-header-rest";
 const HEADER_ROW = "moss-header-row";
 
 const stack = teardownStack();
+
+type MorphChunk = typeof import("./header-morph");
+/** The morph is its own chunk, at the URL the build writes on the theme
+ *  script only for a site that can show the row; until it arrives the row
+ *  snaps between its states. */
+let morphChunk: MorphChunk | null = null;
+let morphLoading: Promise<void> | null = null;
+function loadMorph(): void {
+  const src = document.querySelector<HTMLScriptElement>("script[data-header-morph]")?.dataset.headerMorph;
+  if (morphLoading || !src) return;
+  morphLoading = (import(/* @vite-ignore */ new URL(src, location.href).href) as Promise<MorphChunk>).then(
+    (chunk) => void (morphChunk = chunk),
+    () => void (morphLoading = null),
+  );
+}
 
 export function initHeaderRow(): void {
   stack.release();
@@ -50,19 +68,26 @@ export function initHeaderRow(): void {
     return;
   }
   if (mode !== "hide" || getComputedStyle(document.body).writingMode !== "horizontal-tb") return;
+  loadMorph();
   const left = content.querySelector<HTMLElement>(".nav-left");
   const fill = header.querySelector<HTMLElement>(".moss-nav-island-progress-fill");
   const icons = header.dataset.header === "none" ? content.querySelector<HTMLElement>(".nav-icons") : null;
+  /** What must not jump when the row gives way to the header at rest. */
+  const anchor = icons ?? content.querySelector<HTMLElement>(".site-name, .site-logo") ?? content;
 
   /** `held`: a theme holds the header where it is, so it never becomes the row. */
   type State = "rest" | "shown" | "hidden" | "held";
   let state: State = "rest";
-  /** The row's height once it stands, half of which is where it gives way to the header. */
-  let row = 0;
-  // Where the header's own line of words stands at rest, in page coordinates,
-  // and where the top ends: the header's foot, or the headerless controls'.
+  // The anchor's centre in the row and, at rest, in the page: the row gives
+  // way where the two meet. And where the top ends: the header's foot, or
+  // the headerless controls'.
+  let rowCentre = 0;
   let wordsCentre = 0;
   let iconsFoot = 0;
+  // Where the header's foot and the title's last line's foot are in the page.
+  let headerFoot = 0;
+  let titleFoot = 0;
+  let rowHeight = 48;
   const restFoot = (): number => (icons ? iconsFoot - window.scrollY : header!.getBoundingClientRect().bottom);
 
   /** The headerless controls at the top: the title keeps their width free on
@@ -70,18 +95,13 @@ export function initHeaderRow(): void {
    *  containing block. A page without a title keeps them at the top. */
   function placeAtTitle(box: HTMLElement): void {
     document.body.style.setProperty("--moss-nav-controls", `${box.getBoundingClientRect().width}px`);
-    // The title is the first or second top-level block (after a kicker), on a
-    // sectioned page inside the lead `section.moss-section`.
-    const article = document.querySelector("main > article");
-    const lead = article?.querySelector(":scope > section.moss-section") ?? article;
-    const title = lead && getComputedStyle(article!).writingMode === "horizontal-tb"
-      ? [...lead.children].slice(0, 2).find((c) => c.matches("h1:not(.visually-hidden)"))
-      : undefined;
-    const range = document.createRange();
-    if (title) range.selectNodeContents(title);
-    const line = title && range.getClientRects()[0];
+    const title = pageTitle();
+    const line = title && firstLine(title);
     const parent = box.offsetParent as HTMLElement | null;
-    if (!line || !parent) return header!.style.removeProperty("--moss-nav-title-line");
+    if (!line || !parent) {
+      header!.style.removeProperty("--moss-nav-title-line");
+      return;
+    }
     const top = parent.getBoundingClientRect().top + parent.clientTop;
     header!.style.setProperty("--moss-nav-title-line", `${line.top + line.height / 2 - top}px`);
   }
@@ -95,15 +115,37 @@ export function initHeaderRow(): void {
     header!.style.setProperty("--moss-row-flow", `${box.height}px`);
     header!.style.setProperty("--moss-row-start", `${words.left}px`);
     header!.style.setProperty("--moss-row-end", `${root.clientWidth - words.right}px`);
-    const top = icons ? icons.getBoundingClientRect() : words;
+    const top = anchor.getBoundingClientRect();
     wordsCentre = top.top + window.scrollY + top.height / 2;
     iconsFoot = top.bottom + window.scrollY;
+    headerFoot = box.bottom + window.scrollY;
+    const title = pageTitle();
+    const line = title && firstLine(title, true);
+    titleFoot = line ? line.bottom + window.scrollY : 0;
     const ground = getComputedStyle(header!).backgroundColor;
     const opaque = !/rgba|transparent/.test(ground) || /,\s*1\)$/.test(ground);
     header!.style.setProperty("--moss-row-ground", opaque ? ground : "var(--moss-color-bg)");
   }
 
-  const overflows = (el: HTMLElement | null): boolean => !!el && el.scrollWidth > el.clientWidth + 1;
+  /** An in-flow element reaches past the content box. Not `scrollWidth`: a
+   *  control's invisible 44 px hit area hangs past the end and would count.
+   *  An absolute or fixed box (an open panel or sheet) is skipped whole. */
+  const overflows = (el: HTMLElement): boolean => {
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const start = box.left + el.clientLeft + parseFloat(style.paddingLeft);
+    const end = box.left + el.clientLeft + el.clientWidth - parseFloat(style.paddingRight);
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT, (node) =>
+      /absolute|fixed/.test(getComputedStyle(node as Element).position)
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+    );
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const r = (node as Element).getBoundingClientRect();
+      if (r.width > 0 && (r.right > end + 1 || r.left < start - 1)) return true;
+    }
+    return false;
+  };
   /** The path's words shrink rather than overflow, so the room the path
    *  needs is read from their natural widths. */
   const pathNeed = (): number =>
@@ -122,12 +164,15 @@ export function initHeaderRow(): void {
     };
     header!.removeAttribute("data-fold");
     header!.removeAttribute("data-menu-sheet");
-    const tight = (): boolean => overflows(content!) || (!!left && pathNeed() > left.clientWidth + 1);
+    const links = content!.querySelector(".nav-links");
+    const words = !!links?.querySelector("a");
+    const sheet = words && siteSheetApplies(links!);
+    const tight = (): boolean => sheet || overflows(content!) || (!!left && pathNeed() > left.clientWidth + 1);
     if (tight()) {
       steps.push("tools");
       write();
     }
-    if (tight() && content!.querySelector(".nav-links a")) {
+    if (words && tight()) {
       steps.push("menu");
       write();
     }
@@ -170,8 +215,10 @@ export function initHeaderRow(): void {
         header!.removeAttribute("data-row");
         return;
       }
-      row = height;
+      rowHeight = height;
       fold();
+      const at = anchor.getBoundingClientRect();
+      rowCentre = at.height ? at.top + at.height / 2 - nav!.getBoundingClientRect().top : height / 2;
       document.dispatchEvent(new Event(HEADER_ROW));
       // A control that left the row cannot keep focus.
       const focused = document.activeElement as HTMLElement | null;
@@ -182,15 +229,63 @@ export function initHeaderRow(): void {
   }
 
   /** The row stays while something in it is open or focused by keyboard. */
-  const mustStay = (): boolean => header!.querySelector('[aria-expanded="true"], :focus-visible') !== null;
+  // Focus a key hands back after a press (Escape out of search) is still the
+  // mouse's: only Tab makes it the keyboard's again.
+  let pressed = false;
+  const mustStay = (): boolean =>
+    header!.querySelector('[aria-expanded="true"]') !== null || (!pressed && header!.querySelector(":focus-visible") !== null);
 
   const scrollY = (): number => Math.max(0, Math.min(window.scrollY, root.scrollHeight - root.clientHeight));
   let lastY = scrollY();
 
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  /** The row turns back into the header over the scroll from `zone` to the
+   *  top; a header without its own height, one laid over a cover, or one with
+   *  a panel open gives way at the flip instead. */
+  const morphs = (): boolean =>
+    morphChunk !== null && !reduced.matches && !icons && header!.dataset.header !== "over" && !header!.querySelector('[aria-expanded="true"]');
+  // From where the title's last line comes out from under the row, or where
+  // the header's last part meets the row's line, whichever is lower.
+  const zone = (): number => Math.max(wordsCentre - rowCentre, titleFoot - rowHeight, headerFoot - rowHeight / 2);
+  let morph: Morph | null = null;
+  const endMorph = (): void => {
+    morph?.end();
+    morph = null;
+  };
+  /** Under reduced motion the row fades over the header at rest. */
+  let fading: HTMLElement | null = null;
+  function fadeRow(): void {
+    if (!morphChunk) return;
+    fading?.remove();
+    const standIn = (fading = morphChunk.rowStandIn(header!));
+    standIn.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150 }).finished.then(() => standIn.remove(), () => standIn.remove());
+  }
+
   function onScroll(): void {
     const y = scrollY();
     if (fill) fill.style.inlineSize = `${(y / Math.max(1, root.scrollHeight - root.clientHeight)) * 100}%`;
-    if (state !== "rest" && y <= wordsCentre - row / 2) {
+    // A move of the whole zone in one event is a jump (an anchor, Home, a
+    // script): it lands in the end state with no motion.
+    const jump = Math.abs(y - lastY) >= zone();
+    if (morph) {
+      if (!jump && y > 0 && y <= zone()) {
+        morph.seek(y);
+        lastY = y;
+        return;
+      }
+      endMorph();
+      if (!jump && y > 0) {
+        set("shown");
+        lastY = y;
+        return;
+      }
+    }
+    const flip = morphs() ? zone() : wordsCentre - rowCentre;
+    if (state === "shown" && !jump && y <= flip && lastY > flip && morphs()) {
+      morph = morphChunk!.beginMorph(header!, zone(), rowHeight, () => set("rest"));
+      morph.seek(y);
+    } else if (state !== "rest" && y <= flip) {
+      if (state === "shown" && reduced.matches) fadeRow();
       set("rest");
     } else if (state === "rest") {
       if (restFoot() <= 0) set("hidden");
@@ -205,6 +300,7 @@ export function initHeaderRow(): void {
   }
 
   function relayout(): void {
+    endMorph();
     if (state === "rest" || state === "held") return measure();
     const was = state;
     set("rest");
@@ -214,6 +310,10 @@ export function initHeaderRow(): void {
   measure();
   onScroll();
   stack.on(window, "scroll", onScroll, { passive: true });
+  stack.on(header, "pointerdown", () => (pressed = true));
+  stack.on(document, "keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Tab") pressed = false;
+  });
   stack.on(window, "resize", relayout, { passive: true });
   stack.on(header, "focusin", () => {
     if (state === "hidden") set("shown");
@@ -223,6 +323,8 @@ export function initHeaderRow(): void {
   document.fonts?.ready.then(() => live && relayout());
   stack.add(() => {
     live = false;
+    endMorph();
+    fading?.remove();
     for (const name of ["data-row", "data-fold", "data-menu-sheet"]) header.removeAttribute(name);
     for (const name of ["--moss-row-flow", "--moss-row-start", "--moss-row-end", "--moss-row-ground", "--moss-nav-title-line"]) {
       header.style.removeProperty(name);

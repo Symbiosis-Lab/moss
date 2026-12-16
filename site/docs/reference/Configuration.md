@@ -38,11 +38,10 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `ai_answers` | bool | unset | Whether AI assistants may read pages to answer a person's question. false asks them not to in robots.txt and stops publishing llms.txt. Unset follows `ai_policy`. |
+| `publish_source` | bool | `false` | Publish the site's Markdown pages and data files, in their original folders, under `_moss/source/` with a README that says what they are. Drafts, members-only text, private comments, pages out of search and front matter fields no page shows are left out. Replaces `archival`. |
 | `ai_policy` | string | `standard` | A name for a state of the three switches: "standard" (search engines and AI answers allowed, AI training asked not to), "unrestricted" (all allowed) or "restricted" (all asked not to). A site that sets none of `search_engines`, `ai_answers` and `ai_training` keeps the robots.txt this name has always written; "restricted" also stops llms.txt. |
 | `ai_training` | bool | unset | Whether AI companies may train models on the site. false asks the known training crawlers not to in robots.txt, adds `noai, noimageai` to every page and reserves text-and-data mining in /.well-known/tdmrep.json. Unset follows `ai_policy`. |
-| `archival` | bool | `false` | Publish a dated, citable copy: every page shows its edition line and a citation, and the source files travel with the site. |
 | `atproto_did` | string | unset | The account identifier (`did:plc:…` or `did:web:…`) that lets the site's domain serve as a Bluesky handle. The build writes it to `.well-known/atproto-did`. |
-| `author` | string | unset | The edition's maker, named in a page's citation when the page has no author of its own. |
 | `children_count` | string | unset | What every listing's folder cards, and term cards whose kind sets no `count`, say they count, as a listing page's own `children_count:` takes it: text with {n} for the number and an optional singular form first, split by \|, a table of text per language, or false to hide the count. A page's own `children_count:` overrides it. |
 | `block_width` | string | unset | The width every top-level grid and fenced-div band takes when it has no width word of its own: "body", "wide", "page" or "screen". The text column and its margin notes stay as they are. A page's own `block_width:` overrides it. |
 | `colophon` | bool | `true` | Show moss's one-line colophon as the footer's last line; false leaves it out of every page. |
@@ -59,10 +58,11 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `header_scroll` | string | `static` | Whether the whole header stays at the top while the reader scrolls: "static" scrolls away with the page; "sticky" stays. For a header that returns as a row on scroll up, set `floating_nav = true`. Ignored when `header` is "none". |
 | `implicit_figure` | bool | `true` | A paragraph holding only an image becomes a figure, as in Pandoc. false keeps it a plain paragraph. |
 | `lang` | string | unset | Language of the default edition, published at `/`. Unset, it is detected from the pages. |
-| `license` | string | unset | The licence of the edition, stated on every page of an archival copy and in its source README. |
+| `license` | string | unset | The licence of the site, stated in the README of the published source files (see `publish_source`). |
 | `selection_tools` | bool | `false` | When a reader selects text, offer Share (a picture of the passage with the page's QR code) and Copy (the passage with its source). false ships neither, and no QR codes. |
 | `link_preview` | bool | `true` | Show a preview popup when a reader hovers a link. false ships no preview script. |
 | `locator` | string | `none` | Small locator map after each place line: "align-right", or "none" to leave it off. |
+| `markdown` | bool | unset | Whether each listed page is also published as plain markdown, `index.md` beside its `index.html`, named in the page's head. Unset, it is on when the site allows both search engines and AI answers. A page that is unlisted, a draft or out of search by itself never has one. |
 | `math` | bool | `true` | Typeset math in pages. false turns math rendering off. |
 | `me` | string[] | unset | Profile addresses on other sites, e.g. `["https://social.example/@ana"]`. Each is written as `<link rel="me">` in the head of every page but media and notebook viewer pages, which is how Mastodon marks the site as verified on that profile. http and https only. |
 | `rss_footer` | bool | `false` | Show a link to the RSS feed in the footer, when the site has a feed. Unset is off. |
@@ -151,7 +151,7 @@ fields = ["author", "editor"]
 - `order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).
 - `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
 - `shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.
-- `sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title.
+- `sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title. Without it, the order of its fields' `of`.
 
 ### `[services.forms]`
 
@@ -197,15 +197,15 @@ timezone = "America/Los_Angeles"
 
 ### `[channels.email]`
 
-The newsletter. `provider` names a mailing-list service the site's subscribers and their answers to the subscribe form also go to, published as `subscribe.newsletter` of /_moss/commerce.json for the moss host to deliver; unset or empty, subscribers go to no other service.
+The newsletter. `provider` names a mailing-list service the site's subscribers and their answers to the subscribe form also go to, published as `subscribe.newsletter` of /_moss/commerce.json for seta to deliver; unset or empty, subscribers go to no other service.
 
 ```toml
 [channels.email]
 provider = "sendgrid"
 ```
 
-- A name with no plugin in the folder warns with `moss plugin install <name>`. A value that is not a name, a plugin that is not a newsletter provider, or the line on a site the moss host does not serve, is a build problem. Each is left out of commerce.json until it is fixed, and the build goes on; only --strict fails it.
-- The service's API key never goes in the folder: it is given to the moss host.
+- A name with no plugin in the folder warns with `moss plugin install <name>`. A value that is not a name, a plugin that is not a newsletter provider, or the line on a site seta does not serve, is a build problem. Each is left out of commerce.json until it is fixed, and the build goes on; only --strict fails it.
+- The service's API key never goes in the folder: it is given to seta.
 <!-- auto:end:config-tables -->
 
 ## Services
@@ -344,7 +344,7 @@ Declares a page setting of your own, such as a year, a role or a place, so moss 
 | Key | Meaning |
 |---|---|
 | `type` | Required. `text`, `number`, `date`, `url`, `choice`, `period`, `count`, `page`, `pages` or `group`. |
-| `of` | For a `choice`, the allowed values (a list, or a table of value = label). For a `group`, its parts in order: declared fields, `title` or `date`. |
+| `of` | For a `choice`, or a name-list field a `[terms]` kind reads, the allowed values (a list, or a table of value = label); a name list's values set its kind's root order and name its term pages. For a `group`, its parts in order: declared fields, `title` or `date`. |
 | `place` | Where moss draws it: `eyebrow`, `subtitle`, `facts`, `key-figure`, `end` (for `page` and `pages` only) or `none`. A `group` needs one. |
 | `label` | The name shown beside the value; a string, or a table with one per language. |
 | `text` | For a `url`, the link's text. |

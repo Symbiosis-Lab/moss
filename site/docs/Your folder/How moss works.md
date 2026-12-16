@@ -15,10 +15,9 @@ Visits, subscribers and form responses come back into the folder, so your writin
 
 ## Open a folder
 
-On a Mac, right-click a folder in Finder and choose **Preview Website**. Or open moss, press **Open folder** and choose the folder.
+Right-click the folder in Finder and choose **Preview Website**. On Windows and Linux, open moss, press **Open folder** and choose the folder.
 
-<!-- capture (a): film, Finder, right-click a folder › Preview Website (system UI). -->
-<!-- capture (b): live launcher, Open folder. If (a) can't be filmed well, these two sentences stand alone. -->
+<!-- capture (b): live launcher, Open folder. -->
 
 [[Start from scratch|Start with an empty folder]], [[Starter folders|use a starter folder]], or [[Bringing a site in|import a site you already have]]. To write in Obsidian, [[Other editors#Write in Obsidian|open your vault or a folder in it]].
 
@@ -28,7 +27,7 @@ moss opens your site as readers will see it. The phone button at the top shows i
 
 <!-- figure:preview-window -->
 <figure class="fan-out is-window" data-width>
-<div class="fan-out__stage"><img class="on-light" src="/assets/app/channel-bar.light.webp" alt="The moss window. Edit page is at its top left and the desktop / mobile preview button at its top right." width="460" height="400" loading="lazy"><img class="on-dark" src="/assets/app/channel-bar.dark.webp" alt="The moss window. Edit page is at its top left and the desktop / mobile preview button at its top right." width="460" height="400" loading="lazy">
+<div class="fan-out__stage"><img class="on-light" src="/assets/app/preview-window.en.light.webp" alt="The moss window. Edit page is at its top left and the desktop / mobile preview button at its top right." width="460" height="400" loading="lazy"><img class="on-dark" src="/assets/app/preview-window.en.dark.webp" alt="The moss window. Edit page is at its top left and the desktop / mobile preview button at its top right." width="460" height="400" loading="lazy">
 <svg class="fan-out__wide" viewBox="0 0 750 400"><path class="wire" d="M98 24C114 24 114 24 136 24"/><text class="part" x="90" y="29" text-anchor="end"><tspan>Edit page ⌘E</tspan></text><text class="part" x="90" y="47" text-anchor="end">opens the</text><text class="part" x="90" y="65" text-anchor="end">editor</text><path class="wire" d="M586 24C600 24 600 24 612 24"/><text class="part" x="620" y="29"><tspan>Desktop / mobile</tspan></text><text class="part" x="620" y="47"><tspan>preview</tspan></text><text class="part" x="620" y="65">shows the page at</text><text class="part" x="620" y="83">a phone’s width</text><text class="part" x="620" y="101">and back</text></svg>
 <svg class="fan-out__narrow" viewBox="0 0 342 380"><path class="wire" d="M19 40C19 60 19 60 19 83"/><text class="part" x="2" y="14"><tspan>Edit page ⌘E</tspan></text><text class="part" x="2" y="32">opens the editor</text><path class="wire" d="M323 58C323 70 323 70 323 83"/><text class="part" x="340" y="14" text-anchor="end"><tspan>Desktop / mobile preview</tspan></text><text class="part" x="340" y="32" text-anchor="end">shows the page at a</text><text class="part" x="340" y="50" text-anchor="end">phone’s width and back</text></svg>
 </div>
@@ -40,6 +39,8 @@ moss opens your site as readers will see it. The phone button at the top shows i
 The editor opens on the left and the preview stays on the right. What you type shows in the preview as you type it. [▶](#scene=write-and-preview)
 
 ![[write-and-preview.png|The moss window. The editor on the left holds a poem, and the page preview on the right shows the same page.||wide]]
+
+Press the page with a plus at the top right of the editor to add a page beside the one you're on. [▶](#scene=new-page)
 
 ## The channel bar
 

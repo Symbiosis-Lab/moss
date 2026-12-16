@@ -8,7 +8,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DeleteConfirmModal } from '../delete-confirm-modal';
 import type { FileReferenceHit, ReferenceScan } from '@symbiosis-lab/moss-ui';
-import { setLocale } from "../../i18n/index";
+import { setLocale, t } from "../../i18n/index";
+import { UI_STRINGS, type AppLocale } from "../../i18n/ui-strings";
 
 function hit(file: string, text: string, line = 1): FileReferenceHit {
   return { referencing_file: file, ref_text: text, line };
@@ -33,6 +34,11 @@ function button(action: string): HTMLButtonElement {
   const btn = modal().querySelector<HTMLButtonElement>(`button[data-action="${action}"]`);
   if (!btn) throw new Error(`no button[data-action="${action}"]`);
   return btn;
+}
+
+/** What the scan found: the line under the question once there is something to disclose. */
+function finding(): string | null {
+  return modal().querySelector('.moss-modal-body')!.textContent;
 }
 
 function status(): HTMLElement {
@@ -113,7 +119,9 @@ describe('DeleteConfirmModal', () => {
     await drain();
 
     const title = modal().querySelector('.moss-modal-title')!;
-    expect(title.textContent).toBe('Deleting this breaks 2 links');
+    expect(title.textContent).toBe('Move "a.md" to Trash?');
+    expect(finding()).toBe('Deleting this breaks 2 links');
+    expect(document.getElementById(modal().getAttribute('aria-describedby')!)?.textContent).toBe(finding());
     expect(modal().getAttribute('aria-labelledby')).toBe(title.id);
     expect(modal().querySelectorAll('.moss-modal-ref-item').length).toBe(2);
     expect(document.activeElement).toBe(button('cancel'));
@@ -157,7 +165,7 @@ describe('DeleteConfirmModal', () => {
     const first = open();
     first.scan.resolve([hit('/proj/b.md', '[[a]]')]);
     await drain();
-    expect(modal().querySelector('.moss-modal-title')?.textContent).toBe('Deleting this breaks 1 link');
+    expect(finding()).toBe('Deleting this breaks 1 link');
     button('trash-anyway').click();
     await drain();
     expect(first.onTrash).toHaveBeenCalledTimes(1);
@@ -225,7 +233,7 @@ describe('DeleteConfirmModal', () => {
     scan.resolve([], ['/proj/away.md']);
     await drain();
 
-    expect(modal().querySelector('.moss-modal-title')!.textContent).toBe('Some pages could not be checked');
+    expect(finding()).toBe('Some pages could not be checked');
     const item = modal().querySelector('.moss-modal-ref-item')!;
     expect(item.querySelector('.moss-modal-ref-file')!.textContent).toBe('away.md');
     expect(item.querySelector('.moss-modal-ref-text')!.textContent).toBe('in the cloud, not checked');
@@ -236,7 +244,7 @@ describe('DeleteConfirmModal', () => {
     scan.resolve([hit('/proj/here.md', 'a')], ['/proj/away.md']);
     await drain();
 
-    expect(modal().querySelector('.moss-modal-title')!.textContent).toBe('Deleting this breaks 1 link');
+    expect(finding()).toBe('Deleting this breaks 1 link');
     const files = [...modal().querySelectorAll('.moss-modal-ref-file')].map((f) => f.textContent);
     expect(files).toEqual(['here.md', 'away.md']);
   });
@@ -248,5 +256,20 @@ describe('DeleteConfirmModal', () => {
 
     expect(modal().querySelectorAll('.moss-modal-ref-item').length).toBe(6);
     expect(modal().querySelector('.moss-modal-ref-more')?.textContent).toContain('3');
+  });
+
+  it.each(Object.keys(UI_STRINGS) as AppLocale[])('keeps the page\'s name in the title whatever the scan finds (%s)', async (locale) => {
+    setLocale(locale);
+    const title = t('tree.trash_one', { name: 'a.md' });
+    expect(title).toContain('a.md');
+    const link = hit('/proj/b.md', '[[a]]');
+    for (const [hits, inCloud] of [[[], []], [[link], []], [[link, link], []], [[], ['/proj/away.md']]] as const) {
+      const { scan, done } = open({ question: { title } });
+      scan.resolve([...hits], [...inCloud]);
+      await drain();
+      expect(modal().querySelector('.moss-modal-title')!.textContent).toBe(title);
+      button('cancel').click();
+      await done;
+    }
   });
 });

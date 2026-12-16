@@ -43,32 +43,63 @@ pub fn deserialize_members<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Opt
     Ok(Some(Members::from_value(&Value::deserialize(d)?)))
 }
 
-/// The name of a hand-written list: 1 to 40 of `a-z`, `0-9` and `-`, kept
-/// inline so [`Access`] stays `Copy`.
+/// The key of a hand-written list: its file name in NFC and lower case, 1 to
+/// 40 characters, kept inline so [`Access`] stays `Copy`. Two spellings of one
+/// name are the same list, and the key is what a host is told.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ListName {
     len: u8,
-    bytes: [u8; Self::MAX],
+    bytes: [u8; Self::BYTES],
 }
 
 impl ListName {
     pub const MAX: usize = 40;
+    const BYTES: usize = Self::MAX * 4;
     /// Names a later built-in audience may take, so a list can never be mistaken for one.
     /// The last three are what a simplified header reads from an empty or boolean value.
     const RESERVED: [&'static str; 13] = ["everyone", "public", "subscribers", "paid", "members", "staff", "team", "admin", "owner", "all", "null", "true", "false"];
 
-    /// `None` for a name outside the grammar or a reserved one.
+    /// The name in NFC, then lower case: what matching, uniqueness and a host use.
+    pub fn fold(name: &str) -> String {
+        use unicode_normalization::UnicodeNormalization;
+        name.nfc().collect::<String>().to_lowercase()
+    }
+
+    /// The key of `name`, or `None` where the name cannot be a file name on
+    /// every system, is a reserved word or a built-in label.
     pub fn parse(name: &str) -> Option<Self> {
-        let valid = (1..=Self::MAX).contains(&name.len())
-            && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        if !valid || Self::RESERVED.contains(&name) { return None; }
-        let mut bytes = [0; Self::MAX];
-        bytes[..name.len()].copy_from_slice(name.as_bytes());
-        Some(Self { len: name.len() as u8, bytes })
+        use unicode_normalization::is_nfc;
+        let key = Self::fold(name);
+        // A key a host re-derives by the same two steps must come back unchanged.
+        let stable = is_nfc(&key) && key.to_lowercase() == key;
+        let illegal = |c: char| "/\\:*?\"<>|".contains(c) || c.is_control() || ('\u{202a}'..='\u{202e}').contains(&c) || ('\u{2066}'..='\u{2069}').contains(&c);
+        let device = Self::is_device(key.split('.').next().unwrap_or("").trim_end());
+        let valid = stable
+            && (1..=Self::MAX).contains(&key.chars().count())
+            && key.trim() == key
+            && !key.starts_with('.')
+            && !key.ends_with('.')
+            && !key.contains(illegal)
+            && !device
+            && !Self::RESERVED.contains(&key.as_str())
+            && !crate::schema::is_access_label(&key);
+        if !valid { return None; }
+        let mut bytes = [0; Self::BYTES];
+        bytes[..key.len()].copy_from_slice(key.as_bytes());
+        Some(Self { len: key.len() as u8, bytes })
+    }
+
+    /// Windows reserves these as file names, with or without an extension.
+    fn is_device(stem: &str) -> bool {
+        let numbered = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|n| {
+            let mut digits = n.chars();
+            matches!((digits.next(), digits.next()), (Some(d), None) if d.is_ascii_digit() || matches!(d, '\u{b9}' | '\u{b2}' | '\u{b3}'))
+        });
+        matches!(stem, "con" | "prn" | "aux" | "nul" | "conin$" | "conout$") || numbered("com") || numbered("lpt")
     }
 
     pub fn as_str(&self) -> &str {
-        // The bytes were checked ASCII at construction.
+        // The bytes were copied from a `str` at construction.
         std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or("")
     }
 }
@@ -88,7 +119,7 @@ impl Serialize for ListName {
 impl<'de> Deserialize<'de> for ListName {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let name = String::deserialize(d)?;
-        Self::parse(&name).ok_or_else(|| serde::de::Error::custom("not a list name"))
+        Self::parse(&name).filter(|key| key.as_str() == name).ok_or_else(|| serde::de::Error::custom("not a list key"))
     }
 }
 
@@ -205,7 +236,7 @@ fn read_access(value: &Value) -> Access {
         "everyone" | "public" => Access::Declared(Members::Public),
         "subscribers" => Access::Declared(Members::Subscribers),
         "paid" => Access::Declared(Members::Paid),
-        name => ListName::parse(name).map_or(Access::Denied, Access::List),
+        _ => ListName::parse(text.trim()).map_or(Access::Denied, Access::List),
     }
 }
 
@@ -410,7 +441,8 @@ mod tests {
             ("access: subscribers\nmembers: paid", Access::Denied),
             ("access: null\nmembers: public", Access::Denied),
             ("access: null", Access::Denied),
-            ("access: Bad Name!", Access::Denied),
+            ("access: Bad/Name", Access::Denied),
+            ("access: Applicants 2", list("applicants 2")),
             ("access: staff", Access::Denied),
             ("access: members", Access::Denied),
             ("access:  Everyone ", Access::Declared(Members::Public)),
@@ -444,11 +476,27 @@ mod tests {
     }
 
     #[test]
-    fn list_names_follow_the_grammar_and_keep_access_copy() {
-        for bad in ["", "Applicants", "a b", "a_b", "é", &"a".repeat(41), "all", "owner", "paid", "everyone", "null", "true", "false"] {
-            assert!(ListName::parse(bad).is_none(), "{bad}");
+    fn list_names_take_any_language_the_file_system_allows_and_keep_access_copy() {
+        let refused = [
+            "", " a", "a ", "a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a\u{0}b", "a\u{7f}b", "a\u{85}b",
+            "a\u{202e}b", "a\u{2067}b", ".hidden", "dot.", "con", "CON.backup", "Aux", "nul", "com1", "LPT9", "com\u{b9}", "lpt\u{b2}", "conin$", "CONOUT$",
+            &"a".repeat(41), "all", "owner", "paid", "everyone", "null", "true", "false", "Everyone", "所有人", "订阅者", "訂閱者", "Subscribers", "Abonnenten", "Alle", "ALLE", "CON ", "con.backup",
+        ];
+        for bad in refused {
+            assert!(ListName::parse(bad).is_none(), "{bad:?}");
         }
-        assert_eq!(ListName::parse(&"a".repeat(40)).unwrap().as_str(), "a".repeat(40));
+        for fine in ["a-1", "申请人", "Applicants 2", "com10", "console", "a.b", "é"] {
+            assert!(ListName::parse(fine).is_some(), "{fine:?}");
+        }
+        assert_eq!(ListName::parse(&"申".repeat(40)).unwrap().as_str(), "申".repeat(40));
+        assert!(ListName::parse(&"申".repeat(41)).is_none());
+        // The key is NFC, then lower case, however the name was typed.
+        assert_eq!(ListName::parse("Applicants"), ListName::parse("applicants"));
+        assert_eq!(ListName::parse("Cafe\u{301}").unwrap().as_str(), "caf\u{e9}");
+        assert_eq!(ListName::parse("CAF\u{c9}"), ListName::parse("Cafe\u{301}"));
+        // Lower-casing follows the language's own rules, and a host re-deriving the key agrees.
+        assert_eq!(ListName::parse("ΣΑΣ").unwrap().as_str(), "σας");
+        assert_eq!(ListName::parse("\u{130}").unwrap().as_str(), "i\u{307}");
         let access = list("a-1");
         let copy = access;
         assert_eq!(serde_json::to_string(&copy).unwrap(), r#"{"List":"a-1"}"#);

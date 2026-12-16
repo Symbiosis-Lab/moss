@@ -243,24 +243,31 @@ describe('derivePanel — after Connected, only what seta says', () => {
 });
 
 describe('recordsToAdd', () => {
+  const LOOKED_FOR: ProbeReading = {
+    ...probe({ found: 0, of: 1 }),
+    records: PENDING_ROWS.rows.map((r) => ({
+      status: 'missing' as const,
+      expected: { record_type: r.type, name: r.name, value: r.value },
+    })),
+  };
   const edge = PENDING_ROWS.rows.concat({ type: 'CNAME', name: 'www', value: 'sites.mosspub.com' });
   const hosted = (cdnStatus: CdnStatus, over: Partial<HostedReading> = {}): HostedReading => ({ cdnStatus, managed: false, rows: edge, ...over });
 
   it('lists nothing for a domain bought through moss, in any state', () => {
     for (const s of ['disabled', 'pending_dcv', 'validating', 'active', 'failed'] as const) {
-      expect(recordsToAdd(PENDING_ROWS, 'moss', hosted(s, { managed: true }))).toBeUndefined();
+      expect(recordsToAdd(LOOKED_FOR, 'moss', hosted(s, { managed: true }))).toBeUndefined();
     }
-    expect(recordsToAdd(PENDING_ROWS, 'moss', null)).toBeUndefined();
+    expect(recordsToAdd(LOOKED_FOR, 'moss', null)).toBeUndefined();
   });
 
-  it("is seta's list once there is a hostname, and the deploy target's without one", () => {
-    expect(recordsToAdd(PENDING_ROWS, 'moss', hosted('pending_dcv'))).toEqual({ rows: edge });
-    expect(recordsToAdd(PENDING_ROWS, 'moss', hosted('failed'))).toBe(PENDING_ROWS);
-    expect(recordsToAdd(PENDING_ROWS, 'moss', hosted('active', { rows: [] }))).toBeUndefined();
+  it("is seta's list once there is a hostname, and the ones the probe looked for without one", () => {
+    expect(recordsToAdd(LOOKED_FOR, 'moss', hosted('pending_dcv'))).toEqual({ rows: edge });
+    expect(recordsToAdd(LOOKED_FOR, 'moss', hosted('failed'))).toEqual({ rows: PENDING_ROWS.rows });
+    expect(recordsToAdd(LOOKED_FOR, 'moss', hosted('active', { rows: [] }))).toBeUndefined();
   });
 
-  it("is always the deploy target's for another host", () => {
-    expect(recordsToAdd(PENDING_ROWS, 'github', null)).toBe(PENDING_ROWS);
+  it("is always the ones the probe looked for, for another host", () => {
+    expect(recordsToAdd(LOOKED_FOR, 'github', null)).toEqual({ rows: PENDING_ROWS.rows });
   });
 });
 

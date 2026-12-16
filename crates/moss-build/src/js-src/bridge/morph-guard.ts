@@ -7,6 +7,7 @@
  * the bridge bundle, and the tests import it directly.
  */
 import { importsLoaded, styleImport } from "./source-target";
+import { normPath, stripBust, withBust } from "./asset-urls";
 
 // A `<script>` only needs a RELOAD to take effect if the browser executes it as
 // JavaScript. `type="application/ld+json"` (moss emits it per page, carrying the
@@ -128,9 +129,44 @@ function isAuthorScript(key: string): boolean {
   return src.startsWith("/_moss/theme/") || !src.startsWith("/_moss/");
 }
 
-/** The live page's author scripts, by key; any one means it reloads rather than morphs. */
+/** The live page's author scripts, by key; any one that does something means it reloads rather than morphs. */
 export function authorScriptKeys(root: ParentNode): string[] {
   return siteScriptKeys(root).filter(isAuthorScript);
+}
+
+/** True when `source` is only whitespace and comments: it draws nothing, so a morph cannot erase anything of it. */
+export function isInertScript(source: string): boolean {
+  const code = /\S/g;
+  const lineEnd = /[\n\r\u2028\u2029]/g;
+  for (let at = 0; ; ) {
+    code.lastIndex = at;
+    const hit = code.exec(source);
+    if (!hit) return true;
+    const line = source.startsWith("//", hit.index);
+    if (!line && !source.startsWith("/*", hit.index)) return false;
+    let end: number;
+    if (line) { lineEnd.lastIndex = hit.index + 2; end = lineEnd.exec(source)?.index ?? -1; } else end = source.indexOf("*/", hit.index + 2);
+    if (end === -1) return true;
+    at = end + (line ? 1 : 2);
+  }
+}
+
+/**
+ * The live page's author scripts that run code, by key. A script that is only comments (a theme
+ * keeps its `script.js` empty on purpose) is left out; one that cannot be read counts, so the page reloads.
+ */
+export async function activeAuthorScriptKeys(root: ParentNode, read: (src: string) => Promise<string> = readScript): Promise<string[]> {
+  const keys = authorScriptKeys(root);
+  const verdicts = await Promise.all(keys.map(async (key) => {
+    try { return !isInertScript(await read(key.slice("src:".length))); } catch { return true; }
+  }));
+  return keys.filter((_, i) => verdicts[i]);
+}
+
+async function readScript(src: string): Promise<string> {
+  const r = await fetch(src, { cache: "no-cache" });
+  if (!r.ok) throw new Error(`script fetch ${r.status}`);
+  return r.text();
 }
 
 /**
@@ -302,4 +338,51 @@ export function releaseOutgoing(live: ParentNode = document.head): void {
     incoming.addEventListener("load", go, { once: true });
     incoming.addEventListener("error", go, { once: true });
   }
+}
+
+const FETCHED = "img[src], img[srcset], source[srcset], link[rel~='stylesheet'][href]";
+const FETCHED_ATTRS = ["src", "srcset", "href"];
+
+/**
+ * Before a body morph: an element the page re-fetched on purpose (its address carries a `_t=` stamp) keeps that
+ * address in `next`, where the build wrote it without. Otherwise the morph rewrites the attribute, and the browser
+ * fetches a picture or sheet that has not changed since the stamp.
+ */
+export function carryCacheBusts(live: ParentNode, next: ParentNode): void {
+  const stamped = new Map<string, string>();
+  for (const el of live.querySelectorAll(FETCHED)) {
+    for (const name of FETCHED_ATTRS) {
+      const value = el.getAttribute(name);
+      if (value && stripBust(value) !== value) stamped.set(`${name}\0${stripBust(value)}`, value);
+    }
+  }
+  if (stamped.size === 0) return;
+  for (const el of next.querySelectorAll(FETCHED)) {
+    for (const name of FETCHED_ATTRS) {
+      const value = el.getAttribute(name);
+      const kept = value === null ? undefined : stamped.get(`${name}\0${value}`);
+      if (kept !== undefined) el.setAttribute(name, kept);
+    }
+  }
+}
+
+/**
+ * A stylesheet at `absPath` changed under its own address: load it again beside the one in use and drop that one
+ * once the new sheet has loaded, so no frame is drawn without it. Returns how many owners it replaced.
+ */
+export function swapStylesheet(absPath: string, stamp: number, root: ParentNode = document): number {
+  let swapped = 0;
+  for (const old of sheetOwners(root)) {
+    if (old.hasAttribute(OUTGOING)) continue;
+    const key = ownerKey(old);
+    if (key === null || normPath(stripBust(key)) !== absPath) continue;
+    const fresh = old.cloneNode(true) as SheetOwner;
+    if (fresh instanceof HTMLLinkElement) fresh.setAttribute("href", withBust(stripBust(key), stamp));
+    else fresh.textContent = (fresh.textContent ?? "").replace(key, withBust(stripBust(key), stamp));
+    old.setAttribute(OUTGOING, "");
+    old.after(fresh);
+    swapped++;
+    releaseOutgoing(root);
+  }
+  return swapped;
 }

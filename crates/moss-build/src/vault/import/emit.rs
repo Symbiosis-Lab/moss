@@ -28,9 +28,10 @@ fn emit_block(b: &Block) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join("\n")
         }),
-        Block::Image { src, alt } => Some(image_line(src, alt)),
+        Block::Image { src, alt, caption } if caption.trim().is_empty() => Some(image_line(src, alt)),
+        Block::Image { src, caption, .. } => Some(picture_line(src, caption, true)),
         Block::Gallery { images } => (!images.is_empty()).then(|| {
-            let lines: Vec<_> = images.iter().map(|(src, alt)| image_line(src, alt)).collect();
+            let lines: Vec<_> = images.iter().map(|(src, caption)| picture_line(src, caption, true)).collect();
             format!(":::gallery\n{}\n:::", lines.join("\n"))
         }),
         Block::Video { url } => Some(format!("![[{url}]]")),
@@ -40,13 +41,22 @@ fn emit_block(b: &Block) -> Option<String> {
     }
 }
 
+/// A picture whose alt text the source page never showed: moss keeps it as
+/// alt text, not a caption.
 pub(crate) fn image_line(src: &str, alt: &str) -> String {
-    // Brackets and newlines break the markdown image grammar.
-    let alt = describing_alt(alt, src).replace(['[', ']', '\n'], " ").trim().to_string();
+    picture_line(src, alt, false)
+}
+
+/// `shown` text is a caption under the picture; other text ends in a bare
+/// `|`, moss's mark for alt text only.
+fn picture_line(src: &str, text: &str, shown: bool) -> String {
+    // Brackets and newlines break the image grammar; a pipe would start display words.
+    let text = describing_alt(text, src).replace(['[', ']', '\n', '|'], " ").trim().to_string();
     // Parentheses and spaces break the link destination.
     let src = src.replace('(', "\\(").replace(')', "\\)");
     let src = if src.contains(' ') { format!("<{src}>") } else { src };
-    format!("![{alt}]({src})")
+    let alt_only = if shown || text.is_empty() { "" } else { "|" };
+    format!("![{text}{alt_only}]({src})")
 }
 
 /// The alt text if it describes the image, else empty. moss renders bracket
@@ -56,7 +66,7 @@ pub(crate) fn image_line(src: &str, alt: &str) -> String {
 /// library's default), is not a description, so it would show as text under
 /// the photo. A plain word that happens to be the file's name ("Poster" for
 /// `poster.png`) stays. Every path that writes image markdown goes through here.
-pub(crate) fn describing_alt<'a>(alt: &'a str, src: &str) -> &'a str {
+fn describing_alt<'a>(alt: &'a str, src: &str) -> &'a str {
     const EXTENSIONS: &[&str] = &[
         ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".tif", ".tiff",
     ];
@@ -193,11 +203,19 @@ mod tests {
         let blocks = [Block::Image {
             src: "https://cdn.example.com/a.jpg".into(),
             alt: "a [bracketed]\ncaption ".into(),
+            caption: String::new(),
         }];
         assert_eq!(
             emit_markdown(&blocks),
-            "![a  bracketed  caption](https://cdn.example.com/a.jpg)"
+            "![a  bracketed  caption|](https://cdn.example.com/a.jpg)"
         );
+    }
+
+    /// Text the source showed under the picture stays its caption.
+    #[test]
+    fn a_shown_caption_is_written_as_the_caption() {
+        let blocks = [Block::Image { src: "a.jpg".into(), alt: String::new(), caption: "Dusk, 14 May".into() }];
+        assert_eq!(emit_markdown(&blocks), "![Dusk, 14 May](a.jpg)");
     }
 
     #[test]
@@ -205,12 +223,13 @@ mod tests {
         let image = |alt: &str| Block::Image {
             src: "a.jpg".into(),
             alt: alt.into(),
+            caption: String::new(),
         };
         assert_eq!(emit_markdown(&[image("My+Photo+2015.JPG")]), "![](a.jpg)");
         assert_eq!(emit_markdown(&[image(" scan 3.tiff ")]), "![](a.jpg)");
         assert_eq!(
             emit_markdown(&[image("A harbour at dusk")]),
-            "![A harbour at dusk](a.jpg)"
+            "![A harbour at dusk|](a.jpg)"
         );
     }
 
@@ -219,9 +238,9 @@ mod tests {
         let line = |src: &str, alt: &str| image_line(src, alt);
         assert_eq!(line("https://x.example/wp-content/uploads/2024/03/harbour-lantern-1024x683.jpg", "harbour-lantern"), "![](https://x.example/wp-content/uploads/2024/03/harbour-lantern-1024x683.jpg)");
         assert_eq!(line("/uploads/DSC_0042-scaled.jpeg?w=800", "DSC_0042"), "![](/uploads/DSC_0042-scaled.jpeg?w=800)");
-        assert_eq!(line("/uploads/harbour.jpg", "The harbour at dusk"), "![The harbour at dusk](/uploads/harbour.jpg)");
-        assert_eq!(line("/uploads/harbour.jpg", "Harbour"), "![Harbour](/uploads/harbour.jpg)");
-        assert_eq!(line("/uploads/harbour-lantern.jpg", "Harbour lantern"), "![Harbour lantern](/uploads/harbour-lantern.jpg)");
+        assert_eq!(line("/uploads/harbour.jpg", "The harbour at dusk"), "![The harbour at dusk|](/uploads/harbour.jpg)");
+        assert_eq!(line("/uploads/harbour.jpg", "Harbour"), "![Harbour|](/uploads/harbour.jpg)");
+        assert_eq!(line("/uploads/harbour-lantern.jpg", "Harbour lantern"), "![Harbour lantern|](/uploads/harbour-lantern.jpg)");
     }
 
     #[test]

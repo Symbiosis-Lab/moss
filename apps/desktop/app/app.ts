@@ -59,6 +59,7 @@ import { isMacPlatform, matchesKeySpec } from '@symbiosis-lab/moss-ui/ui/utils/k
 import { APP_KEYS } from './shared/app-keys';
 import { EmailComposerPanelView, registerEmailComposerPanel, shutEmailComposer } from "./editor/email-composer-panel-view";
 import { initEnvChip, refreshEnvChip } from '@symbiosis-lab/moss-ui/ui/components/env-chip';
+import { reserveTitleChips } from '@symbiosis-lab/moss-ui/ui/components/title-chips';
 import { initFolderTrust } from './workflows/folder-trust/folder-trust';
 import { mountTaskToastSubscriber } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/task-toast-subscriber';
 import * as toastManager from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
@@ -70,10 +71,8 @@ import {
   hideLoginFailureOverlay,
   armLoginNavWatchdog,
   cancelLoginNavWatchdog,
-  markLoginBrowserLoaded,
 } from './login-failure-overlay';
 import { countDownSignIn } from './shared/signin-countdown';
-import type { LoginFailureReason } from './bindings';
 import { mountAppFeedback } from './feedback/app-feedback';
 import { host as uiHost } from '@symbiosis-lab/moss-ui/ui/host';
 import { isReloadKey } from './platform/reload-keys';
@@ -290,7 +289,8 @@ export class MossApp {
         urlRoutes: [{ name: "onion", matches: isOnionUrl, open: (url) => commands.openOnionUrl(url) }],
       });
 
-      // Initialize non-production environment chip in the titlebar.
+      // The titlebar's chips: the environment badge and "Plugins off", with the room they take.
+      reserveTitleChips();
       initEnvChip(() => this.currentFolderPath());
       initFolderTrust(() => this.currentFolderPath());
 
@@ -464,11 +464,9 @@ export class MossApp {
           showActionPanelTitlebar(pluginTitle, msg.payload.login);
           if (msg.payload.login != null) {
             // Arm the no-load watchdog: catches the GFW transport-RST case where
-            // the page never loads (so the blank-DOM init-script never runs).
-            // Cancelled by the NATIVE `ActionPanelLoaded` (page-load Finished) via
-            // markLoginBrowserLoaded — see the ActionPanelLoaded handler. (The JS
-            // `login-browser-loaded` event is now only a same-origin fallback; it
-            // cannot fire from the remote matters.town origin.)
+            // no document ever arrives.
+            // Cancelled by the host's `LoginDocumentArrived` when the document starts
+            // arriving, or by `ActionPanelLoaded` when that came first.
             armLoginNavWatchdog();
           }
         } else {
@@ -559,15 +557,9 @@ export class MossApp {
         // Panel's init script has registered window.__moss_edge by now;
         // re-fire the current hover/drag state so the edge line isn't stuck off.
         resyncActionPanelEdge();
-        // (2A) For the login browser-panel this is the RELIABLE, proxy-respecting
-        // "the page loaded" signal (native on_page_load Finished). Cancel the
-        // no-load watchdog here — the JS `login-browser-loaded` event that used
-        // to be the only canceller cannot fire from the remote matters.town
-        // origin, so without this the 12s watchdog fires a raw-TCP probe that
-        // misreads a proxied/GFW network as Offline and covers a successful login
-        // with a false "No internet" overlay. Also records the load so a probe
-        // that still races through cannot raise that overlay (2B).
-        if (isLoginChromeActive()) markLoginBrowserLoaded();
+        // Covers a document that arrived before the watchdog was armed. Its raw TCP
+        // probe ignores the system proxy, so it must never judge a loaded page.
+        if (isLoginChromeActive()) cancelLoginNavWatchdog();
       });
 
       // Events carry no identity: the shell reads the authoritative native record.
@@ -575,41 +567,17 @@ export class MossApp {
 
       // ── Login failure detection ─────────────────────────────────────────────
       //
-      // `login-browser-dom-empty` is fired by the BLANK_DOM_CHECK_SCRIPT init-
-      // script injected into the login browser-panel webview.  The script waits
-      // 3 s after DOMContentLoaded, then checks body.children.length.  An empty
-      // body ⇒ fires the event ⇒ we invoke the Rust probe (TCP reachability) ⇒
-      // the probe emits `LoginBrowserFailed` back to us with the classification.
-      //
-      // Conservative: only triggers when the login chrome is active (we're on
-      // the login panel) and the overlay is not already visible (no double-fire).
-      // `login-browser-loaded` is fired by the init-script on DOMContentLoaded —
-      // a document loaded (transport OK), so cancel the no-load watchdog. The
-      // dom-empty path below still runs separately for the loaded-but-blank case.
-      // NOTE: this is now only a SAME-ORIGIN fallback. It is emitted via
-      // window.__TAURI__ from inside the login page's origin, which for the real
-      // remote matters.town login DOES NOT bridge IPC — so it silently no-ops
-      // there. The authoritative canceller is the native ActionPanelLoaded →
-      // markLoginBrowserLoaded (2A). Kept as a cheap safety net.
-      await listen('login-browser-loaded', () => {
+      // The host emits `LoginDocumentArrived` when a login document starts
+      // arriving: the connection works, so the no-load watchdog stands down.
+      await onMossEvent('LoginDocumentArrived', () => {
         cancelLoginNavWatchdog();
-      });
-
-      await listen<{ count: number }>('login-browser-dom-empty', (_event) => {
-        if (!isLoginChromeActive()) return; // guard: not on a login panel
-        // Invoke the Rust probe.  It will emit LoginBrowserFailed which the
-        // onMossEvent('LoginBrowserFailed') handler below will receive.
-        invoke('probe_login_reachability').catch((e: unknown) => {
-          console.warn('[login-failure] probe_login_reachability error:', e);
-        });
       });
 
       // `LoginBrowserFailed` carries the probe-based classification.
       // Show the failure overlay and hide the login webview.
       await onMossEvent('LoginBrowserFailed', (msg) => {
-        const reason = (msg.payload as { reason: LoginFailureReason }).reason;
         clearPanelLoading();
-        void showLoginFailureOverlay(reason);
+        void showLoginFailureOverlay(msg.payload.reason, msg.payload.host);
       });
 
       await onMossEvent('SignInClosing', (msg) => {
@@ -668,11 +636,12 @@ export class MossApp {
 
       this.initializeEditButton();
 
-      // Initialize publication system BEFORE preview build so plugin
-      // buttons and settings handlers are wired immediately. On first run,
-      // loadPluginButtons() returns empty (project path not set yet); the
-      // config-ready listener below reloads them once the project is ready.
-      await this.initializePublicationSystem();
+      // Construct the publication manager before the preview build so plugin
+      // buttons and settings handlers are wired at once, but do not wait for
+      // its plugin listing: that read can sit on files still in the cloud, and
+      // the preview owns the waiting screen. The config-ready listener below
+      // reloads the buttons once the project is ready.
+      void this.initializePublicationSystem();
 
       // Wire "+" button and plugin install/uninstall event handlers immediately
       this.initializePluginInstaller();
@@ -726,7 +695,7 @@ export class MossApp {
           //    Set folder path first so the email tooltip refresh that
           //    runs at the end of reloadPlugins targets the new folder.
           this.publicationManager?.setFolderPath(folder_path);
-          await this.publicationManager?.reloadPlugins();
+          void this.publicationManager?.reloadPlugins();
 
           // 4. Reset iframe to preview server root. Without this, the iframe
           //    keeps its old path (e.g. /path/to/site/input/)
@@ -1325,8 +1294,9 @@ export class MossApp {
     // Re-subscribe the deployment-tab dot for the new folder.
     this.startDeploymentTabDot().catch(logDeploymentTabDotFailure);
 
-    // Reload plugin sections for new folder
-    await this.loadPluginSections().catch((err) => {
+    // Reload plugin sections for new folder; not awaited, so the build that
+    // follows does not wait on the plugin listing.
+    void this.loadPluginSections().catch((err) => {
       warn(`[Settings] Failed to reload plugin sections on folder switch: ${err instanceof Error ? err.message : String(err)}`);
     });
   }
@@ -1798,13 +1768,12 @@ export class MossApp {
 
       this.publicationManager.setPublishNow({
         publish: () => this.deployHandler?.publish(),
-        sendOnly: (...channels) => this.deployHandler?.sendOnly(...channels),
+        sendOnly: (...targets) => this.deployHandler?.sendOnly(...targets),
       });
 
       await this.publicationManager.initialize();
     } catch (err) {
       error(`❌ [App] Publication system initialization failed: ${err instanceof Error ? err.message : String(err)}`);
-      throw err;
     }
   }
 

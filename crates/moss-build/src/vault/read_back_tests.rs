@@ -246,6 +246,22 @@ fn request_forms_reads_each_forms_answers_from_disk_under_the_readable_field_nam
     assert_eq!(forms[1].entries[0].answers["topics"], ["Culture", "Youth"]);
 }
 
+#[test]
+fn a_field_stored_with_its_label_is_a_column_beside_old_bare_names_and_a_new_label_is_not_a_new_column() {
+    let dir = TempDir::new().unwrap();
+    let old = json!({"seq": 1, "form": "add", "page": "/a/", "receivedAt": 1, "fields": ["program"], "answers": {"program": "Old"}});
+    let new = json!({"seq": 2, "form": "add", "page": "/a/", "receivedAt": 2, "fields": [{"name": "program", "label": "Programme"}, {"name": "topics"}], "answers": {"program": "New", "topics": "T"}});
+    let reworded = json!({"seq": 3, "form": "add", "page": "/a/", "receivedAt": 3, "fields": [{"name": "program", "label": "Which programme?"}], "answers": {"program": "Newer"}});
+    hold(dir.path(), &FORM_ENTRIES, &[old, new, reworded]);
+
+    let add = &request_forms(dir.path()).unwrap()[0];
+    assert_eq!(add.fields, ["program", "topics"]);
+    assert_eq!(add.labels["program"], "Which programme?");
+    assert_eq!(add.labels["topics"], "topics");
+    let programs: Vec<&str> = add.entries.iter().map(|e| e.answers["program"][0].as_str()).collect();
+    assert_eq!(programs, ["Old", "New", "Newer"]);
+}
+
 #[tokio::test]
 async fn a_subscribe_answer_under_an_ascii_only_name_shares_the_column_of_its_readable_name() {
     let mut server = Server::new_async().await;

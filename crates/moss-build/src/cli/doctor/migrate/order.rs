@@ -137,6 +137,17 @@ pub fn plan_header_scroll(config_text: &str) -> Result<Option<String>, String> {
     crate::infra::toml_rewrite::apply_changes(config_text, &table).map(Some)
 }
 
+/// The config text with `[site] archival` written as `publish_source`, the
+/// setting that replaced it (dropped when `publish_source` is already set), or
+/// `None` when it has no `archival`.
+pub fn plan_publish_source(config_text: &str) -> Result<Option<String>, String> {
+    let mut table: toml::Table = toml::from_str(config_text).map_err(|e| format!("could not read .moss/config.toml: {e}"))?;
+    let Some(site) = table.get_mut("site").and_then(toml::Value::as_table_mut) else { return Ok(None) };
+    let Some(archival) = site.remove("archival") else { return Ok(None) };
+    site.entry("publish_source").or_insert(archival);
+    crate::infra::toml_rewrite::apply_changes(config_text, &table).map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,6 +160,16 @@ mod tests {
         assert!(!after.contains("header_scroll") && after.contains("floating_nav = true"), "{after}");
         assert_eq!(plan_header_scroll(&after).unwrap(), None, "a second run changes nothing");
         assert_eq!(plan_header_scroll("[site]\nheader_scroll = \"sticky\"\n").unwrap(), None);
+    }
+
+    #[test]
+    fn archival_becomes_publish_source_once_and_yields_to_one_already_set() {
+        let after = plan_publish_source("# my site\n[site]\narchival = true\nlang = \"en\" # keep\n").unwrap().expect("a change");
+        assert!(after.contains("# my site") && after.contains("# keep"), "{after}");
+        assert!(!after.contains("archival") && after.contains("publish_source = true"), "{after}");
+        assert_eq!(plan_publish_source(&after).unwrap(), None, "a second run changes nothing");
+        let both = plan_publish_source("[site]\narchival = true\npublish_source = false\n").unwrap().expect("a change");
+        assert!(!both.contains("archival") && both.contains("publish_source = false"), "{both}");
     }
 
     fn page(text: &str) -> String {

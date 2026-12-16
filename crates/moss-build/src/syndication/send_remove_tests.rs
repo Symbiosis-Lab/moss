@@ -148,7 +148,9 @@ async fn a_removal_that_cannot_reach_its_network_waits_and_can_be_kept() {
     remove_copy(root, SOURCE, "social", false).unwrap();
     let r = records.get(UID, "social").unwrap();
     assert_eq!((r.state, r.remote.map(|c| c.url)), (State::Posted, Some(URL.into())));
-    assert!(named(root));
+    // Keeping cancels the deletion only; the page's choice stays as the author left it.
+    assert!(!named(root));
+    assert_eq!(front(root, "syndicated"), [URL]);
 }
 
 /// A removal and then a publish, both made offline: the old copy goes first,
