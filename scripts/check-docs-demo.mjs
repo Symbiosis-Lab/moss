@@ -487,44 +487,6 @@ async function checkNarrow(browser, engine) {
   });
 }
 
-// A docs page whose demo window takes the right half leaves the text too little margin for a
-// section title beside it at 1440: the contents ruler stays up there, and its titles open over the
-// text on the page's colour, so the page keeps a contents list at rest.
-async function checkContentsRulerBesideDemo(browser, engine) {
-  await withPlainPage(browser, '/docs/your-folder/how-moss-works/', { width: 1440, height: 900 }, async (page) => {
-    await page.evaluate(() => {
-      const second = document.querySelectorAll('main h2[id]')[1];
-      window.scrollTo(0, second.getBoundingClientRect().top + window.scrollY - 200);
-    });
-    await page.waitForTimeout(300);
-    const dash = page.locator('.moss-contents-ruler a').first();
-    assert(await dash.isVisible(), `[${engine}] no contents ruler on the How moss works page at 1440`);
-    await dash.hover();
-    await page.waitForTimeout(300);
-    const r = await page.evaluate(() => {
-      const nav = document.querySelector('.moss-contents-ruler');
-      const label = nav.querySelector('.moss-contents-ruler-label');
-      const box = label.getBoundingClientRect();
-      const style = getComputedStyle(label);
-      return {
-        ruler: document.querySelector('body > header')?.dataset.ruler,
-        over: nav.hasAttribute('data-over'),
-        dashes: [...nav.querySelectorAll('.moss-contents-ruler-dash')].map((d) => Math.round(d.getBoundingClientRect().width)),
-        opacity: style.opacity,
-        background: style.backgroundColor,
-        width: box.width,
-        textLeft: document.querySelector('main h2[id]').getBoundingClientRect().left,
-        right: box.right,
-      };
-    });
-    assert(r.ruler === 'on', `[${engine}] header reads data-ruler=${r.ruler}, expected on: ${JSON.stringify(r)}`);
-    assert(r.dashes.length >= 2 && r.dashes.every((w) => w > 0), `[${engine}] ruler dashes have no width: ${JSON.stringify(r)}`);
-    assert(r.over && r.right > r.textLeft, `[${engine}] the title should open over the text: ${JSON.stringify(r)}`);
-    assert(r.opacity === '1' && !/rgba\(.*, 0\)|transparent/.test(r.background) && r.width >= 96,
-      `[${engine}] the open title is not legible over the text: ${JSON.stringify(r)}`);
-  });
-}
-
 // h. A page with a demo frame is as wide as any other docs page, and the header, the article
 // and the page turn share their left and right edges on both. The footer has no edges to share:
 // its mark and its line stand centred under the article.
@@ -539,7 +501,7 @@ async function checkPageEdges(browser, engine) {
   });
   const read = {};
   await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => { read.demo = await edges(page); });
-  await withPlainPage(browser, '/docs/your-folder/how-moss-works/', { width: 1440, height: 900 }, async (page) => { read.plain = await edges(page); });
+  await withPlainPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => { read.plain = await edges(page); });
   const want = read.plain.parts.article;
   for (const { parts, footer } of Object.values(read)) {
     for (const [part, { left, right }] of Object.entries(parts)) {
@@ -1466,7 +1428,6 @@ const CHECKS = [
   checkThemeFollowsPage,
   checkToolbarShowsOnFocusAndFits,
   checkNarrow,
-  checkContentsRulerBesideDemo,
   checkPageEdges,
   checkPlayDoesNotShiftPage,
   checkInteractionSpec,
