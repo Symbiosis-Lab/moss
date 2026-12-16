@@ -15,16 +15,20 @@ async function followPlay(page, poster, lang) {
   const pointer = poster.locator('.moss-demo__pointer');
   if (!await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)) {
     await pointer.locator('.moss-demo__pointer-ring').waitFor({ state: 'visible', timeout: 60000 });
-    await page.waitForFunction(() => {
-      const el = document.querySelector('.moss-demo__pointer[data-button="left"]:not([hidden])');
-      return el && el.querySelector('.moss-demo__pointer-ring').getAnimations().length;
-    }, null, { timeout: 20000 });
-    if (process.env.DOCS_SHOTS) {
-      const engine = page.context().browser().browserType().name();
-      await page.screenshot({ path: process.env.DOCS_SHOTS + '/press-' + engine + '-' + lang + '.png' });
+    for (const selector of ['.cm-plus--open', '.cm-plus--pressed', '[data-name="callout"].is-active', '.cm-tooltip-autocomplete li.is-active']) {
+      await page.waitForFunction(selector => {
+        const win = document.querySelector('figure[data-phase] iframe').contentWindow;
+        const doc = win.__docsWindow.editorFrame.contentDocument;
+        const el = doc.querySelector(selector);
+        return el && doc.defaultView.getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)';
+      }, selector, { timeout: 20000 });
+      if (process.env.DOCS_SHOTS && selector.includes('callout')) {
+        const engine = page.context().browser().browserType().name();
+        await page.screenshot({ path: process.env.DOCS_SHOTS + '/hover-' + engine + '-' + lang + '.png' });
+      }
     }
   }
-  // The poster replaces the frame on failure. Keep the last build available for diagnosis.
+  // Keep the last build available for diagnosis.
   const outcome = await page.waitForFunction(() => {
     const figure = document.querySelector('figure[data-phase]');
     const win = figure?.querySelector('iframe')?.contentWindow;
@@ -89,14 +93,32 @@ async function check(browser, engine, lang, phone, colorScheme) {
     const poster = page.locator('figure:has(img[src*="/write-and-preview."])');
     const caption = poster.locator('figcaption');
     await caption.waitFor({ state: 'attached', timeout: 10000 });
+    if (!phone) await page.waitForSelector('figure[data-phase="ready"] iframe', { timeout: 60000 });
     await page.evaluate(() => document.fonts.ready);
     await poster.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await poster.locator('img').evaluate(img => img.decode());
     const before = await page.evaluate(() => scrollY);
+    if (phone) await poster.locator('img').evaluate(img => img.decode());
+    else {
+      assert(!await poster.locator('img').isVisible(), 'Desktop must open directly into the editor');
+      assert(await poster.evaluate(el => {
+        const win = el.querySelector('iframe').contentWindow;
+        const style = getComputedStyle(el);
+        return style.borderTopWidth === '1px' && style.borderRadius === '12px' &&
+          win.__playground.builds.at(-1).pages && win.__docsWindow.editorFrame.contentWindow.__editor.path;
+      }));
+      const editor = poster.frameLocator('iframe').frameLocator('#moss-docs-editor').locator('.cm-content');
+      // Clicking the entire virtual document makes WebKit scroll the host to its centre.
+      const line = await editor.locator('.cm-line').first().boundingBox();
+      await page.mouse.click(line.x + 6, line.y + line.height / 2);
+      await page.keyboard.type('hello');
+      await page.waitForFunction(() => {
+        const win = document.querySelector('figure[data-phase] iframe').contentWindow;
+        return win.__docsWindow.editorFrame.contentWindow.__editor.text.includes('hello');
+      });
+    }
     await page.waitForTimeout(1000);
     assert(Math.abs(await page.evaluate(() => scrollY) - before) < 2, label + ' scroll jump');
-    assert.equal(await poster.locator('iframe').count(), 0);
-    assert.deepEqual(requests, []);
+    assert.equal(await poster.locator('iframe').count(), phone ? 0 : 1);
     assert.deepEqual(errors, []);
     if (phone) {
       assert.equal(await caption.locator('a').count(), 0);
@@ -111,7 +133,8 @@ async function check(browser, engine, lang, phone, colorScheme) {
     } else {
       assert(await page.locator('p > moss-demo-marker button').isVisible());
       if (colorScheme === 'light') await followPlay(page, poster, lang);
-      assert(Math.abs(await page.evaluate(() => scrollY) - before) < 2, label + ' moved on play');
+      const after = await page.evaluate(() => scrollY);
+      assert(Math.abs(after - before) < 2, label + ' moved on play ' + before + ' → ' + after);
     }
     if (process.env.DOCS_SHOTS) await poster.screenshot({ path: process.env.DOCS_SHOTS + '/' + label + '.png' });
     console.log(label, await poster.getAttribute('data-phase'));

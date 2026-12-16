@@ -107,8 +107,8 @@ Only script a gesture the framed interface really performs. A section whose gest
 
 The reader outranks the script, and scrolling is reading: scrolling never changes the demo frame.
 
-- **The frame is never empty.** When it connects it loads the interface, so a reader who never clicks still sees a working editor. No marker is involved.
-- **Play.** A marker's button asks the frame to play its scene. The frame reloads the interface to the scene's opening state, then plays. Every play starts from a fresh load because a scene may leave the app anywhere — versions mode, an open menu, a different file — and a reload is the only reset that is true for all of them; it costs about a fifth of a second. While that scene plays, that marker's button reads Stop; every other marker reads Play.
+- **Before Play.** The writing demo opens an editable sample and its live preview on desktop. The browser runtime shows the Blueprint grid while it loads. Where isolation headers are absent, the article registers its scoped worker and reloads once at the same position. Phones keep the faded window and share link without starting the engine.
+- **Play.** Each Play opens a fresh sample so typing, open menus and file changes from the previous session cannot affect the scene. The active marker reads Stop. The standalone playground keeps its own files and never runs a scene.
 - **Stop.** Pressing Stop, or any pointer or key press inside the interface, stops playback at once and keeps what is there. Play always starts again from the opening state — a scene is a few seconds, and resuming mid-scene would need every verb to know how to resume (clicking a toggle twice undoes it).
 - **One load at a time.** Every play request starts a new load and aborts the one before it; a single `AbortController` per load both stops its playback and makes any of its still-pending steps a no-op, including a pending iframe navigation. There is no second mechanism for "this was superseded".
 - **Failure.** If a scene cannot be loaded, its marker goes back to Play and shows one short line saying so; pressing Play tries again.
@@ -118,7 +118,7 @@ The two elements talk only through events on `document`: a marker dispatches `mo
 
 ## The pointer
 
-The script's pointer is a small dot, not an arrow: the reader's own arrow is over the same editor, and two arrows leave it unclear which is theirs. A press dips the dot and sends ONE ring outward, which fades; the dot itself never grows, so it never covers the control it is pressing.
+The scripted pointer is a small dot so readers can distinguish it from their own arrow. A press dips the dot and sends a fading ring outward. In the writing window, the driver checks which control is beneath the dot as it moves. The player applies the editor’s open or selected styling, sends pointer events for the press and releases its temporary styles on exit or takeover. The press lands before the menu action removes the row.
 
 A right-click must teach the reader to right-click, and colour cannot: a colour code needs a legend, fails colour-blind readers, and the site's accent green already means Stop. A right-click means "a menu opens here", and the sign people already know for a menu is three stacked dots. The driver only records which button was pressed (`data-button="left|right"` on the pointer at press time); how that looks is CSS alone. A right-click is therefore marked by shape: for the press and the hold after it, the solid dot becomes a hollow dotted circle, a little larger so its dots read as dots, while the same solid ring goes out. Treatments built on colour, a half ring, a mouse glyph, splitting the dot into the three-dot menu sign, and a second dotted ring were tried and rejected as unclear.
 

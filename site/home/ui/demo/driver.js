@@ -179,7 +179,7 @@ function rectOnPage(el) {
   return { left, top };
 }
 
-export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
+export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback }) {
   // `pointerEl` must already be shown: hidden, its `offsetWidth` is 0 and the pointer lands half
   // its size below and right of the target.
   function pointerTargetXY(el) {
@@ -190,8 +190,8 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
     // that does, instead of a second constant here that CSS could silently drift from.
     const size = pointerEl.offsetWidth;
     return {
-      x: frameRect.left - hostRect.left + targetRect.left + targetRect.width / 2 - size / 2,
-      y: frameRect.top - hostRect.top + targetRect.top + targetRect.height / 2 - size / 2,
+      x: frameRect.left - hostRect.left - frameWrap.clientLeft + targetRect.left + targetRect.width / 2 - size / 2,
+      y: frameRect.top - hostRect.top - frameWrap.clientTop + targetRect.top + targetRect.height / 2 - size / 2,
     };
   }
 
@@ -203,7 +203,17 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }
 
+  function hover() {
+    const dot = pointerEl.getBoundingClientRect();
+    const pane = rectOnPage(frame);
+    feedback.hover(frame.contentDocument.elementFromPoint(
+      dot.left + dot.width / 2 - pane.left - frame.clientLeft,
+      dot.top + dot.height / 2 - pane.top - frame.clientTop,
+    ));
+  }
+
   function hidePointer() {
+    feedback?.clear();
     pointerEl.hidden = true;
   }
 
@@ -232,6 +242,12 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
       [{ transform: `translate(${from.x}px, ${from.y}px)` }, { transform: `translate(${x}px, ${y}px)` }],
       { duration: travelDurationMs(distance), easing: 'ease-in-out', fill: 'forwards' },
     );
+    let tick;
+    function track() {
+      hover();
+      tick = requestAnimationFrame(track);
+    }
+    if (feedback) track();
     const onAbort = () => animation.cancel();
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
@@ -240,6 +256,7 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
       return false; // cancelled mid-glide
     } finally {
       signal?.removeEventListener('abort', onAbort);
+      if (feedback) cancelAnimationFrame(tick);
     }
     animation.commitStyles();
     animation.cancel(); // release the effect now that the inline style carries the final position
@@ -426,14 +443,18 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
     if (signal?.aborted) { hidePointer(); return false; }
     const arrived = await glideTo(el, signal);
     if (!arrived) { hidePointer(); return false; }
+    if (feedback) hover();
     if (!(await dwell(button, signal))) { hidePointer(); return false; }
-    if (presses === 1) dispatch?.(el);
+    // Menu actions fire on mousedown and can remove the row immediately.
+    const previewPress = dispatch && feedback?.down(PACE.pressDipMs);
+    if (presses === 1 && !previewPress) dispatch?.(el);
     for (let i = 0; i < presses; i++) {
       const pressed = await press(button, signal);
       if (!pressed) { hidePointer(); return false; }
       if (i < presses - 1 && !(await sleep(PACE.dblclickGapMs, signal))) { hidePointer(); return false; }
     }
-    if (presses > 1) dispatch?.(el);
+    if (previewPress) feedback.up();
+    if (presses > 1 || previewPress) dispatch?.(el);
     const held = await hold(reveals, signal);
     hidePointer();
     return held;

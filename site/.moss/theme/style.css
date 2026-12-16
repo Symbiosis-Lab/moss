@@ -209,7 +209,16 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
       padding-block-end: 0;
       & picture { display: block; position: relative; aspect-ratio: 1100 / 510; overflow: hidden; border-radius: .6rem; }
       & img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: bottom; }
-      & iframe { position: absolute; inset: 0; border: 0; width: 100%; height: 100%; border-radius: .6rem; }
+      @media (min-width: 700px) {
+        &:not([data-phone]) {
+          border: 1px solid var(--moss-border-medium);
+          border-radius: 12px;
+          overflow: hidden;
+          background: var(--moss-color-surface);
+          & img { display: none; }
+        }
+      }
+      & iframe { position: absolute; inset: 0; border: 0; width: 100%; height: 100%; }
       & figcaption:not([hidden]) {
         position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: center;
         gap: .75rem; min-height: 3rem; font: .94rem/1.4 var(--moss-font-body); color: var(--moss-color-muted);

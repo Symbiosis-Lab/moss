@@ -1,7 +1,7 @@
 import { string } from './strings.js';
 import './moss-demo-marker.js';
 import { pointerMarkup } from './demo-frame.js';
-import { runScene } from './window-player.js';
+import { waitForWindow, runScene } from './window-player.js';
 
 const labels = {
   en: {
@@ -70,30 +70,37 @@ export function mountWindow(marker) {
     state('stopped');
   }
 
-  function poster() {
-    stop();
-    frame?.remove();
+  function layout(saved) {
     trigger.hidden = phone.matches || narrow.matches;
     figure.toggleAttribute('data-phone', phone.matches);
     figure.toggleAttribute('data-narrow', narrow.matches);
     caption.hidden = !trigger.hidden;
     if (phone.matches) caption.replaceChildren(text.phone, button(text.share, share));
     else caption.replaceChildren(narrow.matches ? text.wider : '');
+    if (trigger.hidden) {
+      stop();
+      frame?.remove();
+    } else if (saved) {
+      const { y, play } = JSON.parse(saved);
+      if (Number.isFinite(y)) scrollTo({ top: y, behavior: 'instant' });
+      start(play, true);
+    } else start(false);
   }
 
-  async function start(resuming = false) {
+  async function start(play, resuming = false) {
     stop();
     frame?.remove();
+    frame = null;
     controller = new AbortController();
     const { signal } = controller;
-    state('playing');
+    state(play ? 'playing' : 'loading');
     try {
       if (!crossOriginIsolated) {
         if (resuming) throw new Error('Isolation unavailable');
         await navigator.serviceWorker.register('/demo-isolation.js', { scope: location.pathname });
         await navigator.serviceWorker.ready;
         signal.throwIfAborted();
-        sessionStorage.setItem(resume, String(scrollY));
+        sessionStorage.setItem(resume, JSON.stringify({ y: scrollY, play }));
         location.reload();
         return;
       }
@@ -105,15 +112,18 @@ export function mountWindow(marker) {
           if (installing.state === 'redundant') reject(new Error('Window worker failed'));
         }, { signal });
       });
-      const response = await fetch(new URL('scenes/' + name + '.json', import.meta.url), { signal });
-      const scene = await response.json();
       signal.throwIfAborted();
       frame = document.createElement('iframe');
       frame.title = string(lang, 'window');
       frame.allow = 'cross-origin-isolated';
       frame.src = url.href;
       picture.after(frame);
-      await runScene(frame, pointer, scene, lang, signal, stop);
+      const ready = await waitForWindow(frame, signal);
+      if (!play) return state('ready');
+      const response = await fetch(new URL('scenes/' + name + '.json', import.meta.url), { signal });
+      const scene = await response.json();
+      signal.throwIfAborted();
+      await runScene(ready, pointer, scene, lang, signal, stop);
       if (!signal.aborted) {
         stop();
         state('ended');
@@ -121,19 +131,18 @@ export function mountWindow(marker) {
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
-      poster();
+      stop();
       state('error');
     }
   }
 
-  trigger.addEventListener('moss-demo-play', () => start());
-  trigger.addEventListener('moss-demo-stop', stop);
-  for (const query of [phone, narrow]) query.addEventListener('change', poster);
-  poster();
-  const y = sessionStorage.getItem(resume);
+  trigger.addEventListener('moss-demo-play', () => start(true));
+  trigger.addEventListener('moss-demo-stop', () => {
+    if (frame) stop();
+    else start(false);
+  });
+  for (const query of [phone, narrow]) query.addEventListener('change', () => layout());
+  const saved = sessionStorage.getItem(resume);
   sessionStorage.removeItem(resume);
-  if (y !== null && !trigger.hidden) {
-    scrollTo({ top: Number(y), behavior: 'instant' });
-    start(true);
-  }
+  layout(saved);
 }
