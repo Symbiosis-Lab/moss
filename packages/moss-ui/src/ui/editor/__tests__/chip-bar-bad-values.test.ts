@@ -130,31 +130,49 @@ describe('a link is saved when its edit ends, never while it is typed', () => {
     expect(field.link()).toBe(LINK);
   });
 
+  const loseFocus = async () => {
+    await new Promise((armed) => setTimeout(armed));
+    window.dispatchEvent(new Event('blur'));
+  };
+
   it.each([
     ['a click elsewhere', clickAway],
-    ['the window losing focus', async () => {
-      await new Promise((armed) => setTimeout(armed));
-      window.dispatchEvent(new Event('blur'));
-    }],
-  ])('%s saves a good address, and names a bad one it drops', async (_how, leave) => {
+    ['the window losing focus', loseFocus],
+  ])('%s saves a good address', async (_how, leave) => {
     const good = open('報名連結');
     typeOut(good, 'https://example.org/new');
     await leave();
     expect(good.isOpen()).toBe(false);
     expect(good.link()).toBe('https://example.org/new');
     expect(good.toast()).toBe('');
+  });
 
+  it('a click elsewhere names a bad address it drops, until a good one is saved', async () => {
     const bad = open('報名連結');
     typeOut(bad, TYPED);
-    await leave();
+    await clickAway();
     expect(bad.isOpen()).toBe(false);
     expect(bad.link()).toBe(LINK);
     expect(bad.toast()).toContain(TYPED);
 
     const corrected = open('報名連結');
     typeOut(corrected, 'https://example.org/my-form');
-    await leave();
+    await clickAway();
     expect(document.querySelector('.moss-toast:not(.fade-out)')).toBeNull();
+  });
+
+  it('the window losing focus keeps a bad address in its field, to be corrected on return', async () => {
+    const field = open('報名連結');
+    typeOut(field, TYPED);
+    await loseFocus();
+    expect(field.isOpen()).toBe(true);
+    expect(field.input.value).toBe(TYPED);
+    expect(field.message()).toContain('spaces');
+    expect(field.link()).toBe(LINK);
+    field.type('https://example.org/my-form');
+    await loseFocus();
+    expect(field.isOpen()).toBe(false);
+    expect(field.link()).toBe('https://example.org/my-form');
   });
 
   it('tells whoever closes it whether the typed address was kept', () => {

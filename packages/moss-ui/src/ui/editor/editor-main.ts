@@ -1706,7 +1706,7 @@ async function init(): Promise<void> {
   // clean; now that saves are silent, an early autosave is invisible.
   const flushOnHidden = () => {
     if (document.visibilityState !== 'hidden') return;
-    chipBar?.closeEditOverlay(); // a link is held in its field until the edit ends
+    chipBar?.closeEditOverlay({ keepRefused: true }); // a link is held in its field until the edit ends
     void flushPendingSave();
   };
   const flushOnBlur = () => { void flushPendingSave(); };

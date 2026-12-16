@@ -313,6 +313,43 @@ describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
     expect(await invokeFlush()).toBe(true);
   });
 
+  describe.each([
+    ['hidden', ['hide']],
+    ['hidden after losing focus', ['blur', 'hide']],
+  ])('a window %s with a link in it that cannot be saved', (_how, events) => {
+    test('refuses the close, says what was not saved, and leaves the file its address', async () => {
+      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+      const { ChipBar } = await vi.importActual<typeof import('../chip-bar')>('../chip-bar');
+      const schema = { frontmatter: { fields: { form: { widget: 'text-input', type: 'string', format: 'url' } } } };
+      type Args = ConstructorParameters<typeof ChipBar>;
+      MockChipBar.mockImplementation(((_schema: Args[0], ...rest: unknown[]) =>
+        new ChipBar(schema as unknown as Args[0], ...(rest as [Args[1]]))) as never);
+      mockCommands.pageFacts.mockResolvedValue({ status: 'ok', data: { position: null, auto: {}, unread: [] } } as never);
+      document.body.insertAdjacentHTML('beforeend', '<div id="moss-toast-container"></div>');
+      await boot();
+      const store = MockChipBar.mock.calls.at(-1)![1];
+      store.setField('form', 'https://example.org/apply', { immediate: true });
+      document.querySelector<HTMLElement>('.chip[data-key="form"]')!.click();
+      const input = document.querySelector<HTMLInputElement>('.pop .pop-input')!;
+      input.value = 'https://example.org/my form';
+      input.dispatchEvent(new Event('input'));
+      await new Promise((armed) => setTimeout(armed));
+
+      for (const event of events) {
+        if (event === 'blur') window.dispatchEvent(new Event('blur'));
+        else {
+          vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+      }
+
+      expect(await invokeFlush()).toBe(false);
+      expect(document.querySelector('.moss-toast')?.textContent).toContain('https://example.org/my form');
+      expect(store.getValues().form).toBe('https://example.org/apply');
+      expect(await invokeFlush()).toBe(true);
+    });
+  });
+
   test('a window blur saves and leaves a pending insert pending', async () => {
     const { onChange } = await boot();
     const cm = MockCmEditor.mock.results.at(-1)!.value;
