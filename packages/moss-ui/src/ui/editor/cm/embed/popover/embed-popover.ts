@@ -5,7 +5,7 @@
 import { EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { refsResolvedEffect } from '../../../cm-reference-resolver';
 import { Facet, Prec, type Extension } from '@codemirror/state';
-import { extractImageTargets } from '@symbiosis-lab/moss-syntax/cm6';
+import { extractImageTargets, inShortcodeBody, shortcodeBlockField, shortcodeBodyRanges } from '@symbiosis-lab/moss-syntax/cm6';
 import { embedAt } from '../embed-lines';
 import { buildHoverDom, type AssetReferenceEnvelope } from '../../../asset-preview';
 import { assetBustQuery } from '../../../asset-bust';
@@ -141,7 +141,9 @@ const frameOf = (view: EditorView, target: PopoverTarget): WidthFrame | null =>
 
 /** The target as a file, in a box as wide as the embed is on the page, with the handle that sets that width. */
 function widthBody(view: EditorView, target: PopoverTarget): PopoverBody {
-  const frame = frameOf(view, target);
+  // A player or file in a fence body is sized by its cell, not by a width of its own.
+  const inFence = !!view.state.field(shortcodeBlockField, false) && inShortcodeBody(shortcodeBodyRanges(view.state), target.from());
+  const frame = inFence ? null : frameOf(view, target);
   if (!frame) return fileBody(view, target);
   const draw = fileDrawer(frame.content, () => envelopeAt(view, target));
   const fill = () => { frame.sync(); draw(); };

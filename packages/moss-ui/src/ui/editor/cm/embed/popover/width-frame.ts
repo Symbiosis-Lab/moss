@@ -2,7 +2,6 @@
 // that drags it (a double press on the handle resets it). Pictures, players and files share it.
 
 import type { EditorView } from '@codemirror/view';
-import { inShortcodeBody, shortcodeBlockField, shortcodeBodyRanges } from '@symbiosis-lab/moss-syntax/cm6';
 import { createResizeController } from '../../../cm-resize-controller';
 import { t } from '../../../../i18n/index';
 import { embedAt } from '../embed-lines';
@@ -18,11 +17,10 @@ export interface WidthFrame {
   destroy(): void;
 }
 
-/** The frame of the embed at `target`, or null where the embed has no width of its own: a fence's picture attribute, or a cell of a fence body, whose cell sizes it. */
+/** The frame of the embed at `target`, or null where it is not an embed. */
 export function widthFrame(view: EditorView, target: PopoverTarget, setWidth: (width: string | null) => void): WidthFrame | null {
   const embed = embedAt(view.state, target.from());
-  const inFence = !!view.state.field(shortcodeBlockField, false) && inShortcodeBody(shortcodeBodyRanges(view.state), embed?.from ?? 0);
-  if (!embed || inFence) return null;
+  if (!embed) return null;
   const dom = document.createElement('div');
   dom.className = 'moss-popover-width';
   const box = dom.appendChild(document.createElement('div'));

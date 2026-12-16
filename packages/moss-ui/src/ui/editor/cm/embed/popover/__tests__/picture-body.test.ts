@@ -387,6 +387,11 @@ describe('the width of a picture, set in its popover', () => {
     expect(setWidth).toHaveBeenCalledWith(view, view.state.doc.line(3).from, null);
   });
 
+  test('a picture in a grid cell has the width box, as the build lays it out at the width', async () => {
+    await open(':::grid 2\n![[a.jpg]]\n+++\nCell.\n:::', [PICTURE], '![[');
+    expect(box()).not.toBeNull();
+  });
+
   test('a markdown picture in a callout has no width box, because the build ignores its width there', async () => {
     await open('> [!note]\n> ![alt](a.jpg)', [PICTURE], '![alt');
     expect(box()).toBeNull();
