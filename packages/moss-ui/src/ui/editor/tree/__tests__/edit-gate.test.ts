@@ -141,6 +141,18 @@ describe('EditGate — a press', () => {
     expect(gate.admit('render')).toBe(true);
     expect(gate.admit('render')).toBe(true);
   });
+
+  test('is held from the press until the release or the hold runs out', () => {
+    const { gate, starve } = makeGate();
+    expect(gate.pressHeld()).toBe(false);
+    gate.press();
+    expect(gate.pressHeld()).toBe(true);
+    gate.release();
+    expect(gate.pressHeld()).toBe(false);
+    gate.press();
+    starve(PRESS_HOLD_MS + 1);
+    expect(gate.pressHeld()).toBe(false);
+  });
 });
 
 describe('EditGate — the phantom self-heal', () => {

@@ -1544,6 +1544,31 @@ test('a click on a file-tree row still opens the file when a build lands between
   await expect.poll(() => editor.evaluate(() => (window as unknown as { treeRenders: number }).treeRenders), { message: "the build's results re-rendered the tree" }).toBeGreaterThan(0);
 });
 
+// The crumbs share the strip's width again when the panel resizes. A crumb that shrinks while the button is down leaves the press point, and the browser gives the click to the strip behind it.
+test('a click on the root crumb still opens the tree when the panel narrows between the press and the release', async ({ page }) => {
+  const { editor } = await openCasePage(page);
+  const root = editor.locator('.seg.bc[data-path=""][aria-expanded]');
+  await expect(root).toBeVisible({ timeout: 30_000 });
+  await expect(root).toHaveAttribute('aria-expanded', 'false');
+  const box = (await root.boundingBox())!;
+  const grid = () => editor.evaluate(() => document.querySelector('.nav-grid')!.getBoundingClientRect().width);
+  const wide = await grid();
+  await editor.evaluate(() => {
+    document.addEventListener('click', (e) => ((window as unknown as { clickedOn: string }).clickedOn = (e.target as Element).closest('.seg[data-path]')?.getAttribute('data-path') ?? 'no crumb'), true);
+  });
+
+  // The right end of the crumb, which the narrower panel no longer reaches.
+  await page.mouse.move(box.x + box.width - 6, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.setViewportSize({ width: 900, height: 844 });
+  await expect.poll(grid, { message: 'the panel narrowed' }).toBeLessThan(wide);
+  await editor.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await page.mouse.up();
+
+  expect(await editor.evaluate(() => (window as unknown as { clickedOn: string }).clickedOn), 'the click landed on the root crumb').toBe('');
+  await expect(root).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('a folder embed is one line with its `!` in the margin, and dragging the `!` moves the line, one undo putting it back', async ({ page }) => {
   // Sized before it opens: a resize moves the lines for a frame or two, under a drag measured at once.
   await page.setViewportSize({ width: 1280, height: 1600 });

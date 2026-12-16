@@ -263,7 +263,7 @@ export interface RenderHost {
   /** The selection the rows paint; `focus` carries the roving tabindex. */
   readonly selection: Pick<FileSelection, 'has' | 'focus'>;
   /** The admission gate: no rebuild while an inline input is mounted. */
-  readonly gate: Pick<EditGate, 'admit' | 'isEditing'>;
+  readonly gate: Pick<EditGate, 'admit' | 'isEditing' | 'pressHeld' | 'defer'>;
   preflightEvidence: Pick<PreflightEvidence, 'count'>;
   /** The sash's ceiling — the controller reads the chrome, the renderer clamps to it. */
   floor(): number;
@@ -585,6 +585,13 @@ export class TreeRender {
     // caller (ResizeObserver → Spine.schedule), so it needs the same gate.
     // The edit teardown triggers a fresh render that re-allocates correctly.
     if (this.host.gate.isEditing) return;
+    // A crumb that changes width between press and release leaves the press
+    // point, and the browser then gives the click to the strip behind it. The
+    // render parked here runs after the release and shares the widths again.
+    if (this.host.gate.pressHeld()) {
+      this.host.gate.defer('render');
+      return;
+    }
     const strip = this.navBcStrip;
     if (!strip) return;
     const segEls = [...strip.querySelectorAll<HTMLElement>('.seg.bc')];
