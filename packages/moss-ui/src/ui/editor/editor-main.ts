@@ -1705,7 +1705,9 @@ async function init(): Promise<void> {
   // the common close path. flushPendingSave is idempotent and a no-op when
   // clean; now that saves are silent, an early autosave is invisible.
   const flushOnHidden = () => {
-    if (document.visibilityState === 'hidden') void flushPendingSave();
+    if (document.visibilityState !== 'hidden') return;
+    chipBar?.closeEditOverlay(); // a link is held in its field until the edit ends
+    void flushPendingSave();
   };
   const flushOnBlur = () => { void flushPendingSave(); };
   document.addEventListener('visibilitychange', flushOnHidden);
@@ -2304,15 +2306,20 @@ async function flushPage(): Promise<boolean> {
   return lastWriteOk ?? true;
 }
 
-/** The flush for leaving the open file: a pending insert's words join the text first, so this save writes them. A window blur is not leaving. */
+/**
+ * The flush for leaving the open file: an open field's text and a pending insert's words join the document first, so this save writes them.
+ * False when either could not be saved. A window blur is not leaving.
+ */
 function flushLeavingFile(): Promise<boolean> {
   if (listPane) return leaveList().then(async (left) => await flushLeavingPage() && left);
   return flushLeavingPage();
 }
 
 function flushLeavingPage(): Promise<boolean> {
+  const kept = chipBar?.closeEditOverlay() ?? true;
   const answered = cmEditor?.cancelPendingInsert();
-  return answered ? answered.then(() => flushPendingSave()) : flushPendingSave();
+  const saved = answered ? answered.then(() => flushPendingSave()) : flushPendingSave();
+  return kept ? saved : saved.then(() => false);
 }
 
 const siteLists: AccessLists = {
@@ -2388,6 +2395,7 @@ async function applyResolvedNode(wire: EditorNodeWire, previewsPage = false): Pr
     await (previewsPage && previewFollower ? previewFollower.opening(surface.sourcePath, load) : load());
     return;
   }
+  chipBar?.closeEditOverlay(); // while the store it saves to is alive
   applyEditorSurface(surface);
 }
 

@@ -181,6 +181,7 @@ const { mockListen, mockEmit, mockCommands, listenCallbacks, listenCallbacksArra
     emailListSubscribers: vi.fn(),
   };
   const MockChipBar = vi.fn().mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     render: vi.fn(),
     setPageFacts: vi.fn(),
     destroy: vi.fn(),
@@ -391,6 +392,7 @@ function resetMocks(): void {
   mockCommands.pageFacts.mockReset().mockResolvedValue({ status: 'ok', data: { position: null, auto: {} } });
   // Re-apply mock implementations (vi.restoreAllMocks() in prior afterEach strips them)
   MockChipBar.mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     render: vi.fn(),
     setPageFacts: vi.fn(),
     destroy: vi.fn(),
@@ -1596,6 +1598,7 @@ describe('editor-main Editor → Preview sync', () => {
     const OLD_ABS = '/Users/test/blog/content/posts/old.md';
 
     MockChipBar.mockImplementation(() => ({
+      closeEditOverlay: vi.fn().mockReturnValue(true),
       setPageFacts: vi.fn(),
       render: vi.fn(),
       destroy: vi.fn(),
@@ -2354,7 +2357,7 @@ describe('editor-main file-changed listener', () => {
       data: { frontmatter: { title: 'Hello' }, body: '# Hello\n\nbody' },
     });
     MockCmEditor.mockImplementation(cmEditorMock);
-    MockChipBar.mockImplementation(() => ({ setPageFacts: vi.fn(), ...chipBarMock() }));
+    MockChipBar.mockImplementation(() => ({ closeEditOverlay: vi.fn().mockReturnValue(true), setPageFacts: vi.fn(), ...chipBarMock() }));
 
     await bootEditorMain();
 
@@ -2717,6 +2720,7 @@ describe('editor-main FileChangeEvent registry routing', () => {
 
     // Set up mocks with necessary ChipBar.setValues
     MockChipBar.mockImplementation(() => ({
+      closeEditOverlay: vi.fn().mockReturnValue(true),
       setPageFacts: vi.fn(),
       render: vi.fn(),
       destroy: vi.fn(),
@@ -2873,6 +2877,7 @@ describe('editor-main tree rename listeners', () => {
     // Provide a ChipBar mock with setValues so file-changed callbacks
     // can apply frontmatter without throwing.
     MockChipBar.mockImplementation(() => ({
+      closeEditOverlay: vi.fn().mockReturnValue(true),
       setPageFacts: vi.fn(),
       render: vi.fn(),
       destroy: vi.fn(),
@@ -5570,6 +5575,37 @@ describe('a page with no answer yet keeps the active document', () => {
     expect(cm.textContent).toContain('Loading page');
     expect(cm.textContent).not.toContain('Still downloading');
     expect(mockEmit).toHaveBeenCalledWith('editor:source-pending', { pending: false, sourcePath: null });
+  });
+
+  describe('a link still being typed is saved, into the file it was typed in', () => {
+    beforeEach(() => {
+      const [, store] = MockChipBar.mock.calls.at(-1)! as unknown as [unknown, { setField: (k: string, v: unknown, o: object) => void }];
+      MockChipBar.mock.results.at(-1)!.value.closeEditOverlay = vi.fn(() => {
+        store.setField('link', 'https://example.org/new', { immediate: true });
+        return true;
+      });
+      mockCommands.saveEditorContent.mockClear();
+    });
+
+    const expectLinkSaved = () => {
+      const [path, frontmatter] = mockCommands.saveEditorContent.mock.calls[0];
+      expect(path).toBe(home);
+      expect(frontmatter).toMatchObject({ link: 'https://example.org/new' });
+    };
+
+    test.each([
+      ['another file', '/Users/test/blog/other.md'],
+      ['a page with no source file', null],
+    ])('when %s opens', async (_, sourcePath) => {
+      await listenCallbacks.get('editor:load-source')!({ sourcePath, isRoot: false, takeover: null, pending: null });
+      expectLinkSaved();
+    });
+
+    test('when the window is hidden without a blur', () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expectLinkSaved();
+    });
   });
 
   test.each(['other.md', 'other.png'])('a load superseded while it waits on the outgoing save stops before reading %s', async (target) => {

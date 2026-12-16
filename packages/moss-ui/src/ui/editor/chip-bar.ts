@@ -12,6 +12,7 @@ import { attachTermSuggestions, followTermChip, refreshVaultTerms } from './chip
 import { fromNameList, toNameList } from "../utils/name-list";
 import { joinCtxGroups, openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { armOutsideDismiss } from "../shared/ui/dismiss-outside";
+import { removeToastById, showToast } from "../shared/ui/toast/toast-manager";
 import { stripWikilinkBrackets, wikilinkTarget, wrapWikilink } from '@symbiosis-lab/moss-syntax';
 import type { FrontmatterStore, FrontmatterValues } from './frontmatter-store';
 import { suggestionFor, paintSuggestion, sameSuggestions, type Suggestions } from './expand-derived/chip-suggestions';
@@ -181,6 +182,7 @@ const HOVER_INTENT_MS = 150;
 
 /** How long the typing in a date field rests before a bad date is named. */
 const DATE_PAUSE_MS = 700;
+const LINK_NOT_SAVED = 'link-not-saved';
 
 /** Sort group names by GROUP_SORT_ORDER, unknowns at end alphabetically. */
 function sortGroups(groups: string[]): string[] {
@@ -278,6 +280,8 @@ export class ChipBar {
    * history entry for the whole visit.
    */
   private editSnapshot: { key: string; before: unknown } | null = null;
+  /** The open popover's unsaved text, for a field that saves once per edit. */
+  private saveOnClose: (() => boolean) | null = null;
   /**
    * Set for the duration of destroy(). A teardown closes the popover, and that
    * close must not emit a history entry: it runs after the store is gone and
@@ -651,9 +655,12 @@ export class ChipBar {
     return this.activeOverlay?.kind === 'edit';
   }
 
-  /** Close an open edit popover, flushing its history entry. */
-  closeEditOverlay(): void {
-    if (this.activeOverlay?.kind === 'edit') this.closePop();
+  /** Close an open edit popover, flushing its history entry. False when what was typed in it could not be saved. */
+  closeEditOverlay(): boolean {
+    if (this.activeOverlay?.kind !== 'edit') return true;
+    const kept = this.finishEdit();
+    this.closePop();
+    return kept;
   }
 
   /** Close whatever overlay is open, any kind. The chip bar scrolls with the
@@ -1364,8 +1371,19 @@ export class ChipBar {
     this.activeOverlay?.handle.close();
   }
 
+  /** Save what the open popover holds back until its edit ends. False when it could not be saved. */
+  private finishEdit(): boolean {
+    const save = this.saveOnClose;
+    this.saveOnClose = null;
+    return save?.() ?? true;
+  }
+
   /** Shared post-close cleanup wired into every openOverlay({ onClose }). */
   private onOverlayClosed(): void {
+    // While `activeOverlay` still names the field, so the visit stays one history
+    // entry. A teardown's store is already gone, and its leaver closed this first.
+    if (this.tearingDown) this.saveOnClose = null;
+    else this.finishEdit();
     const closed = this.activeOverlay;
     this.activeOverlay = null;
     // Close the history boundary before anything below can write to the store.
@@ -1528,8 +1546,28 @@ export class ChipBar {
         });
       }
     }
-    const read = () => spec.parse(def?.format === 'url' ? el.value.trim() : el.value);
-    el.addEventListener(spec.event, () => {
+    const isLink = def?.format === 'url';
+    const read = () => spec.parse(isLink ? el.value.trim() : el.value);
+    if (isLink) {
+      // Any start of an address can be a valid address, so a link saved while it
+      // is typed puts a wrong one in the file.
+      const opened = el.value;
+      this.saveOnClose = () => {
+        if (el.value === opened) return true;
+        const problem = valueProblem(el, def);
+        if (problem !== null) {
+          // Stays until dismissed: leaving for another app is one way to end the edit.
+          showToast(
+            { what: t('chip.ui.link_not_saved', { problem, text: el.value.trim() }), severity: 'NeedsAction' },
+            { id: LINK_NOT_SAVED, persistent: true },
+          );
+          return false;
+        }
+        removeToastById(LINK_NOT_SAVED);
+        this.commitField(key, read(), { immediate: true });
+        return true;
+      };
+    } else el.addEventListener(spec.event, () => {
       if (valueProblem(el, def) !== null) return;
       const parsed = read();
       // select and date-picker fire 'change' (discrete gesture) → immediate write.

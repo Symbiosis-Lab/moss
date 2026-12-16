@@ -49,7 +49,7 @@ const mockOnWebviewDragDrop = vi.fn().mockResolvedValue(vi.fn());
 vi.mock('../../engine', () => ({ engine: mockCommands }));
 vi.mock('../chip-bar', () => ({
   ChipBar: vi.fn().mockImplementation(() => ({
-    setPageFacts: vi.fn(), render: vi.fn(), focusField: vi.fn(), destroy: vi.fn(), getValues: vi.fn().mockReturnValue({}),
+    closeEditOverlay: vi.fn().mockReturnValue(true), setPageFacts: vi.fn(), render: vi.fn(), focusField: vi.fn(), destroy: vi.fn(), getValues: vi.fn().mockReturnValue({}),
   })),
 }));
 vi.mock('../cm-editor', () => ({

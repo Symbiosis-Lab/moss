@@ -18,7 +18,10 @@ const SCHEMA = {
 const LINK = 'https://example.org/apply';
 const DAY = '2027-02-01';
 const bars: ChipBar[] = [];
-beforeEach(() => setLocale('en'));
+beforeEach(() => {
+  setLocale('en');
+  document.body.innerHTML = '<div id="moss-toast-container"></div>';
+});
 afterEach(() => {
   bars.splice(0).forEach((b) => b.destroy());
   document.body.innerHTML = '';
@@ -40,6 +43,9 @@ function open(key: string, values: Record<string, unknown> = { 報名連結: LIN
     enter() { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); },
     message: () => document.querySelector('.pop [role="alert"]')?.textContent ?? '',
     isOpen: () => document.querySelector('.pop') !== null,
+    bar,
+    link: () => store.getValues()['報名連結'],
+    toast: () => document.querySelector('.moss-toast')?.textContent ?? '',
   };
 }
 
@@ -86,9 +92,83 @@ describe('a link that will not work', () => {
     field.type(' https://example.org/new ');
     expect(field.message()).toBe('');
     expect(field.input.hasAttribute('aria-invalid')).toBe(false);
-    expect(field.store.getValues()['報名連結']).toBe('https://example.org/new');
     field.enter();
     expect(field.isOpen()).toBe(false);
+    expect(field.link()).toBe('https://example.org/new');
+  });
+});
+
+describe('a link is saved when its edit ends, never while it is typed', () => {
+  const TYPED = 'https://example.org/my form';
+  const typeOut = (field: ReturnType<typeof open>, text: string) => {
+    for (let n = 1; n <= text.length; n++) field.type(text.slice(0, n));
+  };
+  const clickAway = async () => {
+    await new Promise((armed) => setTimeout(armed));
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  };
+
+  it('keeps the earlier address under a typed space, and saves the corrected one', () => {
+    const field = open('報名連結');
+    const saved: unknown[] = [];
+    field.store.subscribe((values) => saved.push(values['報名連結']));
+    typeOut(field, TYPED);
+    expect(field.message()).toContain('spaces');
+    field.enter();
+    expect(field.isOpen()).toBe(true);
+    expect(field.link()).toBe(LINK);
+    field.type('https://example.org/my-form');
+    expect(field.message()).toBe('');
+    field.enter();
+    expect(saved).toEqual(['https://example.org/my-form']);
+  });
+
+  it('keeps the earlier address under a pasted one with a space', () => {
+    const field = open('報名連結');
+    field.type(TYPED);
+    field.bar.closeEditOverlay();
+    expect(field.link()).toBe(LINK);
+  });
+
+  it.each([
+    ['a click elsewhere', clickAway],
+    ['the window losing focus', async () => {
+      await new Promise((armed) => setTimeout(armed));
+      window.dispatchEvent(new Event('blur'));
+    }],
+  ])('%s saves a good address, and names a bad one it drops', async (_how, leave) => {
+    const good = open('報名連結');
+    typeOut(good, 'https://example.org/new');
+    await leave();
+    expect(good.isOpen()).toBe(false);
+    expect(good.link()).toBe('https://example.org/new');
+    expect(good.toast()).toBe('');
+
+    const bad = open('報名連結');
+    typeOut(bad, TYPED);
+    await leave();
+    expect(bad.isOpen()).toBe(false);
+    expect(bad.link()).toBe(LINK);
+    expect(bad.toast()).toContain(TYPED);
+
+    const corrected = open('報名連結');
+    typeOut(corrected, 'https://example.org/my-form');
+    await leave();
+    expect(document.querySelector('.moss-toast:not(.fade-out)')).toBeNull();
+  });
+
+  it('tells whoever closes it whether the typed address was kept', () => {
+    const field = open('報名連結');
+    typeOut(field, TYPED);
+    expect(field.bar.closeEditOverlay()).toBe(false);
+    expect(field.bar.closeEditOverlay()).toBe(true);
+  });
+
+  it('says nothing of a bad address the page already held and nobody touched', () => {
+    const field = open('報名連結', { 報名連結: 'not a url' });
+    expect(field.bar.closeEditOverlay()).toBe(true);
+    expect(field.toast()).toBe('');
+    expect(field.link()).toBe('not a url');
   });
 });
 

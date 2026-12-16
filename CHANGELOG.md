@@ -51,12 +51,12 @@ All notable changes to moss will be documented here.
 - With `block_width` set, the date row keeps the reading column and its Aa button sits beside the date, instead of both being centred across the wide band; an open callout keeps the column too, as a folded one already did. The date row now also carries the class `moss-date-line`, and every callout `moss-callout`; `date-line` and `callout` stay.
 - Publish is no longer grayed out when the only channel you turned on is signed out or failed last time. It asks you to sign in or try again.
 - Try again on a website that failed to publish now publishes it. It did nothing.
-- A link or date typed into a field in the editor that will not work now says so under the field, and the last good value stays. Before, the link was saved and its button disappeared from the page. A choice that is not in the list shows as itself in the menu, instead of as the empty row.
 - New page and From template create the page in the folder of the page you have open, so it gets that folder's fields. They used to offer the top folder.
 - A field you clear in the editor and then set again goes back to its own line in the file, instead of to the end.
 - Changing a field in the editor keeps the quotes its value was written in.
 - One press of Undo, Redo, Insert, Show Embed, Zoom In, Zoom Out or Actual Size in the menu acts once. One Undo could take back several steps at once, and one Zoom In could jump to the largest size.
 - In the app, menus, a field's popover, a block's options and the small box that asks for one line stay inside the window, also when their content grows while they are open. A menu with no room below its button opens above it instead of covering it.
+- A link or date typed into a field in the editor that will not work now says so under the field, and the last good value stays. A link is saved when you finish with the field, not while you type it, and leaving the field with one that will not work shows what you typed in a message that stays until you close it. Before, the link was saved and its button disappeared from the page. A choice that is not in the list shows as itself in the menu, instead of as the empty row.
 
 ## [0.15.34] - 2026-12-13
 

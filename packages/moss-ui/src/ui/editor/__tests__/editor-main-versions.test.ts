@@ -90,6 +90,7 @@ const {
   };
   const mockOnWebviewDragDrop = vi.fn().mockResolvedValue(vi.fn());
   const MockChipBar = vi.fn().mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(),
     render: vi.fn(),
     destroy: vi.fn(),

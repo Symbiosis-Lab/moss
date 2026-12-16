@@ -69,6 +69,7 @@ const { mockEmit, mockCommands, listenCallbacks, emittedEvents, MockChipBar, Moc
     copyFilesToProject: vi.fn(),
   };
   const MockChipBar = vi.fn().mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(),
     closeAnyOverlay: vi.fn(),
     render: vi.fn(),
@@ -161,6 +162,7 @@ function resetMocks(): void {
   mockCommands.copyFilesToProject.mockReset();
   mockCommands.pageFacts.mockResolvedValue({ status: 'ok', data: { position: null, auto: {} } });
   MockChipBar.mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(),
     closeAnyOverlay: vi.fn(),
     render: vi.fn(),
@@ -287,6 +289,25 @@ describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
     expect(await invokeFlush()).toBe(true);
 
     expect(JSON.stringify(mockCommands.saveEditorContent.mock.calls)).toContain('/ide');
+  });
+
+  test('a link typed in an open field is saved by the flush', async () => {
+    await boot();
+    MockChipBar.mock.results.at(-1)!.value.closeEditOverlay.mockImplementation(() => {
+      MockChipBar.mock.calls.at(-1)![1].setField('link', 'https://example.org/new', { immediate: true });
+      return true;
+    });
+
+    expect(await invokeFlush()).toBe(true);
+    expect(mockCommands.saveEditorContent.mock.calls.at(-1)![1]).toMatchObject({ link: 'https://example.org/new' });
+  });
+
+  test('a typed link that cannot be saved stops the first close, and only that one', async () => {
+    await boot();
+    MockChipBar.mock.results.at(-1)!.value.closeEditOverlay.mockReturnValueOnce(false);
+
+    expect(await invokeFlush()).toBe(false);
+    expect(await invokeFlush()).toBe(true);
   });
 
   test('a window blur saves and leaves a pending insert pending', async () => {
