@@ -169,7 +169,7 @@ async function checkRestState(browser, engine) {
     assert(counts.frameButtons === 0, `[${engine}] the demo frame itself carries a button; it must have no controls of its own: ${counts.frameButtons}`);
 
     const tree = await markerState(page, 'tree');
-    const properties = await markerState(page, 'properties');
+    const properties = await markerState(page, 'versions');
     assert(tree.button === 'Play' && properties.button === 'Play', `[${engine}] a marker reads something other than Play at rest: ${JSON.stringify({ tree, properties })}`);
   });
 }
@@ -325,10 +325,10 @@ async function checkSecondLoadDoesNotNavigate(browser, engine) {
       });
     });
 
-    await clickMarker(page, 'properties');
+    await clickMarker(page, 'versions');
     await page.waitForFunction(() => {
       const demo = document.querySelector('moss-editor-demo');
-      return demo.phase === 'loading' && demo.load?.name === 'properties';
+      return demo.phase === 'loading' && demo.load?.name === 'versions';
     }, null, { timeout: 5000 });
 
     // "tree" is a second, explicit request while "properties"'s own fetch is still held — it
@@ -374,18 +374,18 @@ async function checkLoadFailureRetries(browser, engine) {
       else route.continue();
     });
 
-    await clickMarker(page, 'properties');
-    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="properties"] .moss-demo-marker__status')?.textContent?.length > 0, null, { timeout: 15000 });
-    const failed = await markerState(page, 'properties');
+    await clickMarker(page, 'versions');
+    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="versions"] .moss-demo-marker__status')?.textContent?.length > 0, null, { timeout: 15000 });
+    const failed = await markerState(page, 'versions');
     assert(failed.status === 'The interactive editor could not load', `[${engine}] failed load did not show the failure line: ${JSON.stringify(failed)}`);
     assert(failed.button === 'Play', `[${engine}] error state does not read Play: ${JSON.stringify(failed)}`);
 
-    await page.evaluate(() => document.querySelector('moss-demo-marker[name="properties"] button').click());
-    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="properties"] .moss-demo-marker__status')?.textContent === '', null, { timeout: 15000 });
+    await page.evaluate(() => document.querySelector('moss-demo-marker[name="versions"] button').click());
+    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="versions"] .moss-demo-marker__status')?.textContent === '', null, { timeout: 15000 });
     // A full iframe reload (the retry's fixture wasn't applied on the failed attempt) plus the
     // animated steps' own pace — a real machine running other sessions' browsers alongside this
     // one needs real margin over a tight ceiling.
-    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="properties"] .moss-demo-marker__verb-text').textContent === 'Play', null, { timeout: await paceBoundMs('properties') });
+    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="versions"] .moss-demo-marker__verb-text').textContent === 'Play', null, { timeout: await paceBoundMs('versions') });
     assert(requestCount === 2, `[${engine}] retry did not issue a fresh request (evicted-cache fix): saw ${requestCount} request(s)`);
   });
 }
@@ -1363,171 +1363,6 @@ const WINDOW_TESTS = {
     });
   },
 
-  // Page blocks tells the reader to choose Grid from the + menu, so the demo's menu must be the app's.
-  async 'editor-insert-menu'(browser, engine) {
-    const catalog = readFileSync(new URL('../packages/moss-ui/src/ui/editor/cm-shortcode-catalog.ts', import.meta.url), 'utf8');
-    const gridLabel = (locale) => catalog.slice(catalog.indexOf(locale === 'en' ? 'en: {' : `'${locale}': {`)).match(/'slash\.grid\.label': '([^']+)'/)[1];
-    const pageOf = (locale) => livePath('insert-block', locale);
-    for (const locale of ['en', 'zh-hans']) {
-      const path = pageOf(locale);
-      assert(path, `[${engine}] no ${locale} page carries the insert-block demo`);
-      for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
-        const page = await openPage(browser, { width, height: 900 }, { colorScheme });
-        try {
-          await page.goto(new URL(path, base).href, { waitUntil: 'load' });
-          await page.waitForSelector('moss-editor-demo iframe', { state: 'attached' });
-          await page.evaluate(() => document.querySelector('moss-editor-demo').scrollIntoView({ block: 'center' }));
-          await waitEditorReady(page, 30000);
-          const editor = page.frameLocator('moss-editor-demo iframe');
-          await editor.locator('.cm-content').click();
-          await page.keyboard.press('ControlOrMeta+End');
-          await page.keyboard.press('Enter');
-          await page.keyboard.press('Enter');
-          await editor.locator('.cm-plus').first().click();
-          await editor.locator('.cm-slash-menu').waitFor();
-          // The menu is attached a frame before the editor's measure pass places it.
-          await editor.locator('.cm-slash-menu[data-placement="sheet"], .cm-slash-menu[style*="top"]').waitFor();
-          const seen = await page.evaluate(() => {
-            const frame = document.querySelector('moss-editor-demo iframe');
-            const f = frame.getBoundingClientRect();
-            const menu = frame.contentDocument.querySelector('.cm-slash-menu');
-            const m = menu.getBoundingClientRect();
-            return {
-              sheet: menu.dataset.placement === 'sheet',
-              rows: [...frame.contentDocument.querySelectorAll('.cm-slash-menu-item-label')].map((e) => e.textContent),
-              inside: m.left >= 0 && m.top >= 0 && m.right <= f.width + 0.5 && m.bottom <= f.height + 0.5,
-              frameInView: f.left >= 0 && f.right <= innerWidth + 0.5,
-              overflow: document.documentElement.scrollWidth > innerWidth,
-            };
-          });
-          const where = `[${engine}] ${path} at ${width}px ${colorScheme}`;
-          assert(seen.rows.includes(gridLabel(locale)), `${where}: the + menu has no ${gridLabel(locale)} row: ${JSON.stringify(seen.rows)}`);
-          assert(!seen.rows.some((r) => /Columns|分栏|分欄/.test(r)), `${where}: the + menu still names Columns: ${JSON.stringify(seen.rows)}`);
-          assert(seen.rows.length <= 7, `${where}: the + menu opens on ${seen.rows.length} rows, not at most seven`);
-          assert(seen.inside && seen.frameInView && !seen.overflow, `${where}: the menu or its frame leaves the page: ${JSON.stringify(seen)}`);
-          // The phone sheet is for a phone: at 1280 the frame is narrower than the app's breakpoint, but the screen is not.
-          assert(seen.sheet === (width === 390), `${where}: the + menu opens as ${seen.sheet ? 'the phone sheet' : 'a dropdown'}`);
-        } finally {
-          await page.close();
-        }
-      }
-    }
-  },
-
-  // The Plugins page's Settings: its scene walks the gear, App Settings and Preview features back to
-  // the catalog, which then lists the preview plugins; adding one is refused beside the button
-  // (Booking is the one plugin the window installs). Read at each width, theme and language.
-  async 'window-plugins-gate'(browser, engine) {
-    const SCENE = 'settings-preview-features';
-    for (const locale of ['en', 'zh-hans']) for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
-      const path = livePath(SCENE, locale);
-      assert(path, `[${engine}] no ${locale} page links ${SCENE}`);
-      const page = await openPage(browser, { width, height: 900 }, { colorScheme });
-      try {
-        const errors = [];
-        page.on('pageerror', (e) => errors.push(e.message));
-        await page.goto(new URL(path, base).href, { waitUntil: 'load' });
-        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, colorScheme);
-        await page.waitForSelector('moss-settings-demo iframe', { state: 'attached', timeout: 15000 });
-        await page.locator('moss-settings-demo').scrollIntoViewIfNeeded();
-        await clickMarker(page, SCENE);
-        await page.waitForFunction((n) => { const el = document.querySelector('moss-settings-demo'); return el.load?.name === n && el.phase === 'done'; }, SCENE, { timeout: 60000 });
-        const frame = page.frameLocator('moss-settings-demo iframe');
-        const seen = await page.evaluate(() => {
-          const el = document.querySelector('moss-settings-demo');
-          const doc = el.querySelector('iframe').contentDocument;
-          const box = el.getBoundingClientRect();
-          const article = el.closest('article').getBoundingClientRect();
-          return {
-            tiles: doc.querySelectorAll('.moss-plugin-catalog-item:not([hidden])').length,
-            channels: doc.querySelector('.moss-plugin-catalog-view[data-view="channels"]')?.getAttribute('aria-selected'),
-            appSettingsClosed: doc.querySelector('.docs-app-settings-window')?.hidden,
-            theme: doc.documentElement.dataset.theme,
-            lang: doc.querySelector('.moss-settings-tabs-bridge-label')?.textContent,
-            inside: box.left >= article.left - 1 && box.right <= article.right + 1 && box.right <= innerWidth,
-            pageScrolls: document.documentElement.scrollWidth > innerWidth,
-            modalFits: (() => { const m = doc.querySelector('.moss-modal--settings.visible')?.getBoundingClientRect(); return !!m && m.left >= 0 && m.right <= doc.documentElement.clientWidth && m.bottom <= doc.documentElement.clientHeight; })(),
-          };
-        });
-        const where = `[${engine}] ${locale} ${width} ${colorScheme}`;
-        assert(seen.tiles > 4 && seen.channels === 'true' && seen.appSettingsClosed, `${where} the scene did not end on the catalog's channels: ${JSON.stringify(seen)}`);
-        assert(seen.theme === colorScheme, `${where} the frame did not follow the page's theme: ${JSON.stringify(seen)}`);
-        assert(locale === 'en' ? seen.lang === 'App Settings' : seen.lang !== 'App Settings', `${where} the frame is not in the page's language: ${JSON.stringify(seen)}`);
-        assert(seen.inside && !seen.pageScrolls && seen.modalFits, `${where} the frame or its modal overflows: ${JSON.stringify(seen)}`);
-        await frame.locator('.moss-plugin-catalog-item[data-plugin-id="mastodon"]').click();
-        const note = await page.evaluate(() => document.querySelector('moss-settings-demo iframe').contentDocument.querySelector('.docs-window-refusal')?.textContent);
-        assert(note === string(locale, 'onlyInApp'), `${where} adding a plugin was not refused beside the button: ${note}`);
-        assert(errors.length === 0, `${where} page errors: ${errors.join('; ')}`);
-        if (width === 1280 && colorScheme === 'light' && locale === 'en' || width === 390 && colorScheme === 'dark' && locale === 'zh-hans') {
-          await frame.locator('.moss-modal--confirm.visible [data-action="cancel"]').click().catch(() => {});
-          const dir = process.env.DEMO_SHOTS;
-          if (dir) await page.locator('moss-settings-demo').screenshot({ path: `${dir}/plugins-gate-${engine}-${locale}-${width}-${colorScheme}.png` });
-        }
-      } finally {
-        await page.close();
-      }
-    }
-  },
-};
-
-// The email composer on Subscribers: its scene, its two refused sends, and its fit, per language,
-// width and theme.
-const COMPOSER_SCENE = 'composer-send';
-const COMPOSER_TESTS = {
-  async 'composer-send'(browser, engine) {
-    const { text } = (await sceneData(COMPOSER_SCENE)).steps[0].write;
-    for (const locale of ['en', 'zh-hans']) for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
-      const at = `[${engine}] ${locale} ${width} ${colorScheme}`;
-      const path = livePath(COMPOSER_SCENE, locale);
-      assert(path, `${at}: no built page carries the ${COMPOSER_SCENE} scene`);
-      const page = await openPage(browser, { width, height: 900 }, { colorScheme });
-      try {
-        await page.goto(new URL(path, base).href, { waitUntil: 'load' });
-        const demo = page.locator('moss-composer-demo');
-        await demo.scrollIntoViewIfNeeded({ timeout: 15000 });
-        await clickMarker(page, COMPOSER_SCENE);
-        await page.waitForFunction(() => document.querySelector('moss-composer-demo')?.phase === 'done', null, { timeout: 30000 });
-        const frame = page.frameLocator('moss-composer-demo iframe');
-        const seen = await page.evaluate(() => {
-          const el = document.querySelector('moss-composer-demo');
-          const doc = el.querySelector('iframe').contentDocument;
-          const r = el.getBoundingClientRect();
-          const column = el.parentElement.getBoundingClientRect();
-          return {
-            send: doc.querySelector('[data-action="send-now"]')?.textContent,
-            recap: !!doc.querySelector('.moss-composer__recap'),
-            body: doc.querySelector('.moss-composer__body .cm-content')?.textContent,
-            fits: r.left >= column.left - 1 && r.right <= column.right + 1 && r.right <= innerWidth,
-            pageScrolls: document.documentElement.scrollWidth > innerWidth,
-            frameScrolls: doc.documentElement.scrollWidth > doc.documentElement.clientWidth,
-            dark: doc.documentElement.dataset.theme === 'dark',
-          };
-        });
-        const typed = text[locale].trim();
-        assert(seen.send?.includes('248') && seen.recap && seen.body?.includes(typed), `${at}: the scene did not type and open the recap: ${JSON.stringify(seen)}`);
-        assert(seen.fits && !seen.pageScrolls && !seen.frameScrolls, `${at}: the composer overflows: ${JSON.stringify(seen)}`);
-        assert(seen.dark === (colorScheme === 'dark'), `${at}: the composer's theme is not the page's`);
-        const want = string(locale, 'refusedSend');
-        const note = () => page.evaluate(() => {
-          const doc = document.querySelector('moss-composer-demo iframe').contentDocument;
-          return { note: doc.querySelector('.docs-window-refusal')?.textContent ?? null, leaked: /email_send/.test(doc.body.innerText) };
-        });
-        await frame.locator('[data-action="recap-send"]').click();
-        let after = await note();
-        assert(after.note === want && !after.leaked, `${at}: Send now: ${JSON.stringify(after)}`);
-        await frame.locator('[data-action="recap-back"]').click();
-        await frame.locator('[data-action="send-test"]').click();
-        after = await note();
-        assert(after.note === want && !after.leaked, `${at}: Send test: ${JSON.stringify(after)}`);
-        await frame.locator('.moss-composer__body .cm-content').click();
-        await page.keyboard.type('Z');
-        const body = await frame.locator('.moss-composer__body .cm-content').textContent();
-        assert(body.includes('Z'), `${at}: after the refused sends, typing does not reach the letter`);
-      } finally {
-        await page.close();
-      }
-    }
-  },
 };
 
 // ---- The live Comments and Analytics surfaces: one test per `live-` row of the same spec. Each plays
@@ -1582,19 +1417,6 @@ async function eachLive(browser, engine, tag, scene, reader, { slug, locales = L
   }
 }
 
-// The title bar's new-page button: the scene plays to done and opens a page the folder did not have.
-// What the editor holds is `read`'s; `before` waits for it to exist, the reader waits for it to change.
-async function editorChanged(page, read, was) {
-  for (const end = Date.now() + 15000; Date.now() < end; await page.waitForTimeout(100)) {
-    const now = await read(page).catch(() => null);
-    if (now != null && now !== was) return now;
-  }
-  return null;
-}
-const newPageTest = (tag, scene, slug, read) => (browser, engine) => eachLive(browser, engine, tag, scene,
-  async (page, frame, at, locale, was) => assert(await editorChanged(page, read, was) !== null, `${at} the ${scene} scene opened no new page`),
-  { slug, locales: ['en', 'zh-hans', 'zh-hant'], before: (page) => editorChanged(page, read, null) });
-
 const LIVE_TESTS = {
   // Every scene linked from the docs, in every language and at both widths: each press lands inside the
   // control it names, and a step that opens a page leaves the preview on the editor's page.
@@ -1608,19 +1430,6 @@ const LIVE_TESTS = {
         assert(!faults.length, `${at} the ${scene} scene: ${faults.join('; ')}`);
       }, { locales: ['en', 'zh-hans', 'zh-hant'], themes: ['light'], before: (page) => watchAim(page, tag) });
     }
-  },
-
-  // The scene opens the home page's comments and marks the spam; the reader's Show and Hide act on the list.
-  async 'live-comments-moderation'(browser, engine) {
-    await eachLive(browser, engine, 'moss-editor-demo', 'moderate-comments', async (page, frame, at) => {
-      const rows = frame.locator('.pc-bar[data-open] .pc-row');
-      assert(await rows.count() === 3, `${at} the comment list shows ${await rows.count()} comments, not 3`);
-      assert(await frame.locator('.pc-row.is-hidden').count() === 1 && await rows.last().evaluate((li) => li.classList.contains('is-hidden')), `${at} the scene's Spam did not hide the last comment`);
-      await rows.last().locator('button').click();
-      await frame.locator('.pc-row.is-hidden').waitFor({ state: 'detached', timeout: 5000 });
-      await rows.first().locator('button').first().click();
-      await frame.locator('.pc-row:first-child.is-hidden').waitFor({ timeout: 5000 });
-    });
   },
 
   // The scene picks 90 days and a country; the reader's own period press redraws, another tab is refused beside it.
@@ -1637,15 +1446,13 @@ const LIVE_TESTS = {
     });
   },
 
-  'live-new-page': newPageTest('moss-window-demo', 'new-page', /\/how-moss-works\/|\/青苔如何(运作|運作)\//, (page) => inWindow(page, ({ editor }) => editor?.contentWindow?.__editor?.text ?? null)),
-  'live-create-page': newPageTest('moss-editor-demo', 'create-page', /\/start-from-scratch\/|\/从空文件夹开始\/|\/從空資料夾開始\//, editorText),
 };
 
 // The spec file is the list: a row without a test, or a test without a row, is red.
 const INTERACTIONS_SPEC = new URL('../docs/reference/docs-demo-interactions.md', import.meta.url);
 function checkInteractionSpec() {
   const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `((?:window|editor|composer|settings|live)-[a-z-]+)` \|/gm)].map(([, id]) => id);
-  const tests = Object.keys({ ...WINDOW_TESTS, ...COMPOSER_TESTS, ...LIVE_TESTS });
+  const tests = Object.keys({ ...WINDOW_TESTS, ...LIVE_TESTS });
   const problems = [
     ...rows.filter((id) => !tests.includes(id)).map((id) => `the spec row "${id}" has no test`),
     ...tests.filter((id) => !rows.includes(id)).map((id) => `the test "${id}" has no row in the spec`),
@@ -1729,7 +1536,7 @@ const CHECKS = [
   checkInteractionSpec,
   checkHowMossWorksWindowIsDark,
   checkHowMossWorksWindowFollowsLanguage,
-  ...Object.entries({ ...WINDOW_TESTS, ...COMPOSER_TESTS, ...LIVE_TESTS }).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
+  ...Object.entries({ ...WINDOW_TESTS, ...LIVE_TESTS }).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
 ];
 const only = process.env.DEMO_ONLY; // a substring of a check's name, to run a few
 const failures = [];

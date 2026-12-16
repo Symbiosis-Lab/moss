@@ -21,7 +21,7 @@ cover: false
 > 一段引用
 ```
 
-按兩下一個詞，再按**粗體**：星號就出現在它兩邊。[▶](#scene=format-text)
+按兩下一個詞，再按**粗體**：星號就出現在它兩邊。
 
 空一行，就是新的一段。其他符號見 [Markdown 指南](https://www.markdownguide.org/basic-syntax/)（英文）。
 

@@ -16,7 +16,7 @@ Open a page and type. The preview follows, and what you write is saved as a [[Ma
 
 ## Write
 
-Double-click a word and press **Bold** in the bar at the bottom. [▶](#scene=format-text)
+Double-click a word and press **Bold** in the bar at the bottom.
 
 The other buttons work the same way, on any words you select. **Comment** leaves a note that isn't published.
 
@@ -26,9 +26,9 @@ Press the `>` beside a quote to make it a **Note**, **Tip**, **Warning**, **Dang
 
 ## Files and folders
 
-Click the site's name at the top to open your folder's file tree, then click a page to open it. [▶](#scene=tree)<noscript><img width="520" height="520" loading="lazy" src="../../assets/guides/choose-page-source.png" alt="The real moss file tree expanded from the breadcrumb, with The Tyger selected"></noscript>
+Click the site's name at the top to open your folder's file tree, then click a page to open it.<noscript><img width="520" height="520" loading="lazy" src="../../assets/guides/choose-page-source.png" alt="The real moss file tree expanded from the breadcrumb, with The Tyger selected"></noscript>
 
-Click the page with a plus, at the top right, to add a page beside the one you're on. [▶](#scene=create-page) Open the arrow beside it and choose **New Folder** to add a section. [▶](#scene=new-folder)
+Click the page with a plus, at the top right, to add a page beside the one you're on. Open the arrow beside it and choose **New Folder** to add a section.
 
 To start the same kind of page each time, use a [[Templates|template]].
 
@@ -36,7 +36,7 @@ To start the same kind of page each time, use a [[Templates|template]].
 
 The big title is the page's name. Change it, and every link to the page follows. To show a different title on the site, add a **Title** chip.
 
-The chips above the page are its [[Page properties|settings]]. Click one to change it, or press **+** to add one. [▶](#scene=properties)
+The chips above the page are its [[Page properties|settings]]. Click one to change it, or press **+** to add one.
 
 ## Versions
 

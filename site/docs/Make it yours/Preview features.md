@@ -16,7 +16,7 @@ A plugin that is still being finished is in preview. moss lists those only while
 In moss
 : Settings (the gear) › App Settings › Preview features
 
-The plugin page then lists the preview plugins too: hosts ([[Hosting]]), networks to post to ([[Channels]]), newsletter services ([[Subscribers]]) and tools. [▶](#scene=settings-preview-features)
+The plugin page then lists the preview plugins too: hosts ([[Hosting]]), networks to post to ([[Channels]]), newsletter services ([[Subscribers]]) and tools.
 
 ## What to expect
 

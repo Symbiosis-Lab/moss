@@ -13,11 +13,11 @@ The body is what your page says. Page properties tell moss how to show it, where
 
 ## Change, add and remove
 
-Click the **Date** chip and set another day. [▶](#scene=change-date)
+Click the **Date** chip and set another day. The chip shows the new date.
 
-Right-click a chip and choose **Remove setting**. [▶](#scene=remove-field)
+Right-click a chip and choose **Remove setting**. The chip is gone.
 
-Press **+** at the end of the row, choose **Show in Nav**, and click it until it shows ✓. [▶](#scene=show-in-nav)
+Press **+** at the end of the row, choose **Show in Nav**, and click it until it shows ✓.
 
 The page is now in your site's menu. To find a setting in the list, type part of its name.
 

@@ -21,7 +21,7 @@ Some **bold** words, some *italic* ones, and a [link](https://example.org).
 > a quote
 ```
 
-Double-click a word and press **Bold**: the stars appear around it. [▶](#scene=format-text)
+Double-click a word and press **Bold**: the stars appear around it.
 
 A blank line starts a new paragraph. The [Markdown Guide](https://www.markdownguide.org/basic-syntax/) has the other symbols.
 

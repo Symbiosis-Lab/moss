@@ -40,7 +40,7 @@ The editor opens on the left and the preview stays on the right. What you type s
 
 ![[write-and-preview.png|The moss window. The editor on the left holds a poem, and the page preview on the right shows the same page.||wide]]
 
-Press the page with a plus at the top right of the editor to add a page beside the one you're on. [▶](#scene=new-page)
+Press the page with a plus at the top right of the editor to add a page beside the one you're on.
 
 ## The channel bar
 

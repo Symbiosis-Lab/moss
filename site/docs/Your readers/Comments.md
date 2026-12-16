@@ -27,7 +27,7 @@ A comment shows as soon as it's sent: nothing reviews it first. moss emails you 
 In moss
 : The editor › the comment count under the page › Hide or Spam
 
-**Hide** takes the comment and the replies under it off your site at the next publish, and **Show** brings them back. **Spam** hides it too, and can block the sites it links to. [▶](#scene=moderate-comments)
+**Hide** takes the comment and the replies under it off your site at the next publish, and **Show** brings them back. **Spam** hides it too, and can block the sites it links to.
 
 Each publish copies the comments into your folder ([[Your records|your data]]).
 

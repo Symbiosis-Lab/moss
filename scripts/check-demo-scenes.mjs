@@ -20,7 +20,6 @@ import { resolve, relative, extname } from 'node:path';
 import { travelDurationMs, holdAfterResultMs } from '../site/home/ui/demo/driver.js';
 import { TARGET_NAMES as EDITOR_TARGET_NAMES } from '../site/home/ui/demo/surfaces/editor.js';
 import { TARGET_NAMES as WINDOW_TARGET_NAMES } from '../site/home/ui/demo/surfaces/window.js';
-import { TARGET_NAMES as COMPOSER_TARGET_NAMES } from '../site/home/ui/demo/surfaces/composer.js';
 import { TARGET_NAMES as SETTINGS_TARGET_NAMES } from '../site/home/ui/demo/surfaces/settings.js';
 import { TARGET_NAMES as ANALYTICS_TARGET_NAMES } from '../site/home/ui/demo/surfaces/analytics.js';
 
@@ -34,7 +33,6 @@ const SCENES_DIR = resolve(SITE_DIR, 'home/ui/demo/scenes');
 const SURFACES = {
   editor: EDITOR_TARGET_NAMES,
   window: WINDOW_TARGET_NAMES,
-  composer: COMPOSER_TARGET_NAMES,
   settings: SETTINGS_TARGET_NAMES,
   analytics: ANALYTICS_TARGET_NAMES,
 };
@@ -160,7 +158,7 @@ async function main() {
   }
 
   // Rule 2: every scene file is used by at least one page, or is one another site plays from this window.
-  const PLAYED_ELSEWHERE = new Set(['booking-offer']);
+  const PLAYED_ELSEWHERE = new Set(['booking-offer', 'install-booking']);
   for (const name of sceneFileNames) {
     if (!usedScenes.has(name) && !PLAYED_ELSEWHERE.has(name)) {
       errors.push(`site/home/ui/demo/scenes/${name}.json is not linked by any page`);

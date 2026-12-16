@@ -18,13 +18,13 @@ Press the site's name at the top of the editor, right-click a folder, and choose
 
 The page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26">, at the top right of the editor, starts a page in the folder you're looking at. Type its title: that names the page. To start the same kind of page each time, use a [[Templates|template]].
 
-To move a page, drag it onto a folder. [▶](#scene=move-page) To rename it, right-click it and choose **Rename**. Links to the page are updated. If it was already online, your next publish offers to forward its old address to the new one: choose **Redirect**.
+To move a page, drag it onto a folder. To rename it, right-click it and choose **Rename**. Links to the page are updated. If it was already online, your next publish offers to forward its old address to the new one: choose **Redirect**.
 
 ## A folder's home page
 
 Open a folder on your site and you see a list of its pages. A home page puts your own words above the list. The top folder's home page is the front of your site.
 
-Right-click a folder and choose **Create home page**. [▶](#scene=create-home-file)
+Right-click a folder and choose **Create home page**. The folder gets a page of its own.
 
 ## Your newest posts on the front page
 

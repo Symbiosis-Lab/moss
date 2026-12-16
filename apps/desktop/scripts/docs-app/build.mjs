@@ -1,9 +1,8 @@
 // Builds the app surfaces the docs show live: site/home/ui/app-window.html, the moss window
 // (window.ts) from the shell markup and stylesheets moss ships; site/home/ui/app-settings.html,
-// its Settings for the Plugins page (settings.ts); and site/home/ui/app-composer.html, the email
-// composer (composer.ts) in the editor's stylesheet; and site/home/ui/app-analytics.html, the
+// its Settings for the Plugins page (settings.ts); and site/home/ui/app-analytics.html, the
 // Analytics tab (analytics.ts). `node apps/desktop/scripts/docs-app/build.mjs` writes all four;
-// scripts/check-demo-fresh.mjs imports buildWindow(), buildComposer() and buildAnalytics() and compares.
+// scripts/check-demo-fresh.mjs imports buildWindow() and buildAnalytics() and compares.
 import { buildSync } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
@@ -14,7 +13,6 @@ import { allSheets, DESKTOP, dividerHtml, extractBalanced, indexHtml, railHtml, 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../../..');
 export const WINDOW_FILE = 'site/home/ui/app-window.html';
-export const COMPOSER_FILE = 'site/home/ui/app-composer.html';
 export const SETTINGS_FILE = 'site/home/ui/app-settings.html';
 export const ANALYTICS_FILE = 'site/home/ui/app-analytics.html';
 
@@ -88,22 +86,6 @@ const settingsShell = `<div class="moss-app">${titlebarHtml}${previewHtml}${rail
 const settingsBuild = bundle('settings.ts', { __SHELL_HTML__: JSON.stringify(settingsShell) });
 const settingsHtml = page(sheetsCss([...allSheets(), local('window.css'), local('settings.css')]), '', settingsBuild.outputFiles[0].text);
 
-// The composer, in the slot of the editor's webview it takes over in the app.
-const composerBuild = bundle('composer.ts');
-const composerCss = buildSync({
-  entryPoints: [resolve(HERE, '../../app/editor/editor.css')],
-  bundle: true,
-  minify: true,
-  loader: { '.woff2': 'dataurl', '.svg': 'dataurl' },
-  metafile: true,
-  write: false,
-});
-const composerHtml = page(
-  [composerCss.outputFiles[0].text, ...['refusal.css', 'composer.css'].map((f) => buildSync({ entryPoints: [resolve(HERE, f)], minify: true, write: false }).outputFiles[0].text)].join(''),
-  '<div class="moss-editor" id="moss-editor-root"><div class="moss-editor-cm" id="moss-editor-cm" data-editor-surface="email-composer"></div></div>\n',
-  composerBuild.outputFiles[0].text,
-);
-
 // The Analytics tab: moss's modal, toast and map sheets over the shell's.
 const MOSS_UI = 'node_modules/@symbiosis-lab/moss-ui/src/ui';
 const ANALYTICS_SHEETS = [`${MOSS_UI}/styles/shared/modal.css`, `${MOSS_UI}/styles/shared/toast.css`, 'app/styles/shared/analytics-geo.css'];
@@ -127,12 +109,6 @@ export function buildWindow() {
   return { html, settingsHtml, sources };
 }
 
-/** The composer page, and the repo files it is built from, as buildWindow() names them. */
-export function buildComposer() {
-  const sources = [...new Set([...inputsOf(composerBuild.metafile, composerCss.metafile), ...OWN('build.mjs', 'refusal.css', 'composer.css')])].sort();
-  return { html: composerHtml, sources };
-}
-
 /** The Analytics page, and the repo files it is built from, as buildWindow() names them. */
 export function buildAnalytics() {
   const sheets = ANALYTICS_SHEETS.map((f) => relative(REPO, resolve(DESKTOP, f)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/'));
@@ -141,7 +117,7 @@ export function buildAnalytics() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  for (const [file, text] of [[WINDOW_FILE, html], [SETTINGS_FILE, settingsHtml], [COMPOSER_FILE, composerHtml], [ANALYTICS_FILE, analyticsHtml]]) {
+  for (const [file, text] of [[WINDOW_FILE, html], [SETTINGS_FILE, settingsHtml], [ANALYTICS_FILE, analyticsHtml]]) {
     writeFileSync(resolve(REPO, file), text);
     console.log(`wrote ${file} (${Math.round(text.length / 1024)} KB)`);
   }
@@ -149,7 +125,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const manifest = JSON.parse(readFileSync(resolve(REPO, MANIFEST), 'utf8'));
   const windowSources = [...new Set([...buildWindow().sources, ...buildAnalytics().sources])];
   manifest.app_window_source = { ...manifest.app_window_source, commit: lastChange('HEAD', windowSources) };
-  manifest.app_composer_source = { ...manifest.app_composer_source, commit: lastChange('HEAD', buildComposer().sources) };
   writeFileSync(resolve(REPO, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(`window last changed in ${manifest.app_window_source.commit.slice(0, 10)}, composer in ${manifest.app_composer_source.commit.slice(0, 10)}`);
+  console.log(`window last changed in ${manifest.app_window_source.commit.slice(0, 10)}`);
 }

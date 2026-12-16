@@ -14,7 +14,7 @@ Blocks lay out what plain writing can't: columns, a wide opening picture, a row 
 
 ## Add a block
 
-On an empty line, press <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> in the margin and choose **Callout**. [▶](#scene=insert-block)
+On an empty line, press <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> in the margin and choose **Callout**. The callout appears on that line.
 
 The menu has the others too. Type a few letters to narrow it.
 

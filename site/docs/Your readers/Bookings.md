@@ -15,7 +15,7 @@ Readers choose a service and a time on your site and get an email with a link to
 
 ## Install the Booking plugin
 
-Press the gear, open **Tools** and click **Booking**. Its tab appears. [▶](#scene=install-booking)
+Press the gear, open **Tools** and click **Booking**. Its tab appears.
 
 ## Set it up
 
