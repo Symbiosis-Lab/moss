@@ -40,4 +40,24 @@ test.describe('margin tile pictures', () => {
       await expect.poll(() => page.locator('.cm-tile[data-tile-img]').count(), { timeout: 5000 }).toBe(5);
     }
   });
+
+  test('a picture line drawn just below the edge shows its picture when one scroll brings it in', async ({ page }) => {
+    const text = Array.from({ length: 12 }, (_, i) => `Line ${i}\n`).join('\n');
+    await mountCaretMotion(page, `${text}\n${docOf(['a1.png'])}`);
+    const scroller = page.locator('.cm-scroller');
+    const tile = page.locator('.cm-tile');
+    // The setup: the references have answered, so the tile is drawn and knows its picture, and it stands just below the visible edge, unasked for.
+    await expect(tile).toHaveAttribute('data-thumb', /a1\.png$/);
+    const drawn = () => page.locator('.cm-line').allTextContents();
+    const before = { lines: await drawn(), tileTop: (await tile.boundingBox())!.y, edge: (await scroller.boundingBox())!.y + (await scroller.evaluate((el) => el.clientHeight)) };
+    expect(before.tileTop, 'the tile is below the visible edge').toBeGreaterThan(before.edge);
+    expect(before.tileTop - before.edge, 'and only just').toBeLessThan(150);
+    await expect(tile).not.toHaveAttribute('data-tile-img');
+    await page.waitForTimeout(500);
+    await expect(tile).not.toHaveAttribute('data-tile-img');
+    // One scroll, small enough to draw no new line.
+    await scroller.evaluate((el, by) => { el.scrollTop = by; }, before.tileTop - before.edge + 60);
+    expect(await drawn(), 'the scroll drew no line').toEqual(before.lines);
+    await expect(tile).toHaveAttribute('data-tile-img', '');
+  });
 });
