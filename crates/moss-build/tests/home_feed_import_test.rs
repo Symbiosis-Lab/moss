@@ -239,7 +239,9 @@ const SECTIONED: [(&str, &str, &str, &str); 6] = [
     ("farewell", "The end of the season", "2024-06-06", "page-template page-farewell"),
 ];
 
-fn sectioned(main: &str) -> Site {
+fn sectioned(main: &str) -> Site { sectioned_under("", main) }
+
+fn sectioned_under(top: &str, main: &str) -> Site {
     moss_build::vault::import::scrape::fetch::allow_loopback();
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let mut server = rt.block_on(mockito::Server::new_async());
@@ -248,7 +250,7 @@ fn sectioned(main: &str) -> Site {
         mocks.push(rt.block_on(server.mock("GET", path).with_header("content-type", "text/html").with_body(html).create_async()));
     };
     let links: String = SECTIONED.iter().map(|p| format!("<a href=\"/{}/\">{}</a> ", p.0, p.1)).collect();
-    serve("/", format!("<html><head><title>Tin Letters</title></head><body class=\"home-template\"><main><h1>Letters about harbours</h1><p>One letter every week, about boats and the people who keep them afloat.</p>{main}</main><footer>{links}</footer></body></html>"));
+    serve("/", format!("<html><head><title>Tin Letters</title></head><body class=\"home-template\">{top}<main><h1>Letters about harbours</h1><p>One letter every week, about boats and the people who keep them afloat.</p>{main}</main><footer>{links}</footer></body></html>"));
     for (slug, title, date, class) in SECTIONED {
         serve(&format!("/{slug}/"), format!("<html><head><title>{title}</title><meta property=\"article:published_time\" content=\"{date}T08:00:00Z\"></head><body class=\"{class}\"><article class=\"post\"><h1>{title}</h1><p>The body of {slug}, with enough words for the importer to keep it as the page.</p><p><a href=\"/tag/tin/\">Tin</a></p></article></body></html>"));
     }
@@ -285,6 +287,28 @@ fn picked_groups_stay_where_they_stood_and_the_feed_is_listed_in_its_place() {
     let latest = &main[..main.find("Most read").unwrap()];
     assert!(!latest.contains("The end of the season") && !latest.contains("Boats at low water"), "{latest}");
     assert_eq!(main.matches("class=\"moss-card\"").count(), 7, "every picked post is a card: {main}");
+}
+
+#[test]
+fn a_feed_a_newer_page_in_the_menu_would_stand_in_keeps_its_posts() {
+    let main = [section("Latest", "", &["kites", "lamps"]), BANNER.into()].concat();
+    let site = sectioned_under("<header><nav><a href=\"/farewell/\">Goodbye</a><a href=\"/tag/tin/\">Tin</a></nav></header>", &main);
+    let report = site.import();
+    let home = read(&site.folder(), "index.md");
+    in_order(&home, &["## Latest", ":::grid 2", "[Kites over the harbour](", "[Lamps in the window](", ":::", "## Come sailing"]);
+    assert!(home.contains("children: false") && !home.contains("![["), "{home}");
+    assert!(report.iter().any(|line| line.contains("keeps the posts it showed") && line.contains("/farewell")), "{report:?}");
+    site::build_sync(site.folder().to_str().unwrap(), moss_build::build::BuildTrigger::Full).unwrap();
+    let page = fs::read_to_string(MossPaths::new(&site.folder()).staging_dir().join("index.html")).unwrap();
+    let main = &page[page.find("<main").unwrap()..];
+    assert!(!main[..main.find("Come sailing").unwrap()].contains("The end of the season"), "{main}");
+}
+
+#[test]
+fn a_menu_of_one_page_is_no_nav_bar_and_leaves_the_feed_a_list() {
+    let site = sectioned_under("<header><nav><a href=\"/farewell/\">Goodbye</a></nav></header>", &[section("Latest", "", &["kites", "lamps"]), BANNER.into()].concat());
+    site.import();
+    assert!(read(&site.folder(), "index.md").contains("![[/|depth:all,limit:2,"));
 }
 
 #[test]

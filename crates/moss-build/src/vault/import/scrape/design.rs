@@ -27,7 +27,7 @@ mod style;
 mod theme;
 mod write;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -145,6 +145,12 @@ pub(crate) struct Capture<'a> {
     pub written: &'a HashMap<String, String>,
     /// A source's menu, the nav bar when the home page shows none.
     pub menu: &'a [NavEntry],
+}
+
+/// The files of `written` that `home`'s nav bar will hold, read before they are there.
+pub(crate) fn nav_bar(home: &HomePage, menu: &[NavEntry], written: &HashMap<String, String>) -> HashSet<String> {
+    let home_note = norm_url(&home.url).and_then(|key| written.get(&key));
+    write::nav_bar(written, &facts::read(&home.html, &home.url).nav, menu, home_note.map(String::as_str))
 }
 
 /// Make `menu` the nav bar of the pages in `written`, for pages no home page

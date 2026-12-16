@@ -9,6 +9,7 @@
 //! - the logo is the home note's `logo:`, the footer is `footer.md` at the
 //!   site root, the icon is `assets/favicon.<ext>`
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -38,11 +39,7 @@ pub(super) async fn apply(
     let home_note = home_key.as_ref().and_then(|k| capture.written.get(k));
 
     let home = home_note.map(String::as_str);
-    // The page's own menu first; a source's menu (a WordPress export's) when the page shows none.
-    let mut targets = nav_targets(capture, &facts.nav, home);
-    if targets.len() < 2 && !capture.menu.is_empty() {
-        targets = nav_targets(capture, capture.menu, home);
-    }
+    let targets = menu_targets(capture.written, &facts.nav, capture.menu, home);
     write_nav(capture, &targets, home, &mut summary)?;
     if let (true, Some(rel)) = (capture.home.is_start, home_note) {
         write_home_note(capture, facts, rel, pacer, &mut summary).await?;
@@ -69,7 +66,7 @@ fn has_key(content: &str, key: &str) -> bool {
 /// A source's menu over pages written without a home page to read one from
 /// (a WordPress export whose site could not be reached).
 pub(super) fn write_menu(capture: &Capture<'_>) -> Result<(), String> {
-    let targets = nav_targets(capture, capture.menu, None);
+    let targets = nav_targets(capture.written, capture.menu, None);
     write_nav(capture, &targets, None, &mut ChromeSummary::default())
 }
 
@@ -79,11 +76,24 @@ struct NavTarget<'a> {
     label: &'a str,
 }
 
+/// The page's own menu first; a source's menu (a WordPress export's) when the page shows none.
+fn menu_targets<'a>(written: &'a HashMap<String, String>, nav: &'a [NavEntry], menu: &'a [NavEntry], home_note: Option<&str>) -> Vec<NavTarget<'a>> {
+    let targets = nav_targets(written, nav, home_note);
+    if targets.len() < 2 && !menu.is_empty() { nav_targets(written, menu, home_note) } else { targets }
+}
+
+/// The files [`apply`] would make the nav bar of, if `written` were the pages there.
+pub(super) fn nav_bar(written: &HashMap<String, String>, nav: &[NavEntry], menu: &[NavEntry], home_note: Option<&str>) -> HashSet<String> {
+    let targets = menu_targets(written, nav, menu, home_note);
+    if targets.len() < 2 { return HashSet::new(); }
+    targets.iter().map(|target| target.rel.to_string()).collect()
+}
+
 /// The written pages a menu links to, in its order, home excluded.
-fn nav_targets<'a>(capture: &Capture<'a>, nav: &'a [NavEntry], home_note: Option<&str>) -> Vec<NavTarget<'a>> {
+fn nav_targets<'a>(written: &'a HashMap<String, String>, nav: &'a [NavEntry], home_note: Option<&str>) -> Vec<NavTarget<'a>> {
     let mut targets: Vec<NavTarget<'a>> = Vec::new();
     for entry in nav {
-        let Some(rel) = norm_url(&entry.url).and_then(|k| capture.written.get(&k)) else {
+        let Some(rel) = norm_url(&entry.url).and_then(|k| written.get(&k)) else {
             continue;
         };
         if Some(rel.as_str()) != home_note && !targets.iter().any(|t| t.rel == rel) {

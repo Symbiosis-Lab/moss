@@ -232,10 +232,14 @@ struct PageKinds {
     archives: std::collections::HashSet<String>,
     /// Pages the platform keeps apart from its posts.
     standing: std::collections::HashSet<String>,
+    /// The day of each of those that has one.
+    standing_days: HashMap<String, String>,
     /// The day of every dated page that is none of these.
     posts: HashMap<String, String>,
     /// Where the home page linked and its imported text does not.
     home_left_out: Vec<String>,
+    /// The page in the menu that kept the home page's feed from being a list.
+    feed_kept_for: Option<String>,
 }
 
 impl PageKinds {
@@ -243,15 +247,23 @@ impl PageKinds {
         let Some(key) = norm_url(url) else { return };
         if metadata.archive { self.archives.insert(key.clone()); }
         if metadata.listing { self.listings.insert(key.clone()); }
-        if metadata.standing { self.standing.insert(key.clone()); }
+        if metadata.standing {
+            self.standing.insert(key.clone());
+            if let Some(day) = &metadata.date { self.standing_days.insert(key.clone(), day.clone()); }
+        }
         if metadata.listing || metadata.archive || metadata.standing { return; }
         if let Some(day) = &metadata.date { self.posts.insert(key, day.clone()); }
     }
 
     /// Put the posts of the home page's cards back on it, the only page read without them.
-    fn place_posts(&self, pages: &mut [PendingPage], paths: &OutputPaths) -> Result<HomePosts, String> {
+    fn place_posts(&mut self, pages: &mut [PendingPage], paths: &OutputPaths, home: Option<&HomePage>, menu: &[design::NavEntry]) -> Result<HomePosts, String> {
+        let files: HashMap<String, String> = pages.iter().filter_map(|page| Some((norm_url(&page.source)?, paths.get(&page.source)?.clone()))).collect();
+        let nav_bar = home.map(|home| design::nav_bar(home, menu, &files)).unwrap_or_default();
+        let in_menu = self.standing_days.iter().filter(|(page, _)| files.get(*page).is_some_and(|file| nav_bar.contains(file)))
+            .max_by_key(|(page, day)| (*day, *page));
         for page in pages {
-            let placed = page.place_posts(paths, &self.posts, &self.archives)?;
+            let placed = page.place_posts(paths, &self.posts, &self.archives, in_menu.map(|(_, day)| day.as_str()))?;
+            if placed == HomePosts::Kept { self.feed_kept_for = in_menu.map(|(page, _)| page.clone()); }
             if placed != HomePosts::AsItWas { return Ok(placed); }
         }
         Ok(HomePosts::AsItWas)
@@ -423,6 +435,8 @@ pub(crate) struct Crawl {
     pub unlisted_pages: Vec<String>,
     /// Posts the home page linked to that its imported text does not.
     pub home_missing: usize,
+    /// The page in the menu that kept the home page's feed from being a list.
+    pub feed_kept_for: Option<String>,
     pub assets: AssetMap,
     pub pacer: HostPacer,
 }
@@ -433,7 +447,8 @@ impl Crawl {
         let unlisted = (self.unlisted > 0).then(|| format!("The home page lists the posts; tag and author pages left out of that list, the feed and the sitemap: {}.", self.unlisted));
         let missing = (self.home_missing > 0).then(|| format!("The home page may be missing posts it showed: {}.", self.home_missing));
         let pages = (!self.unlisted_pages.is_empty()).then(|| format!("The home page lists the posts; pages in no menu left out of that list, the feed and the sitemap: {}.", self.unlisted_pages.join(", ")));
-        unlisted.into_iter().chain(pages).chain(missing).collect()
+        let kept = self.feed_kept_for.as_ref().map(|page| format!("The home page keeps the posts it showed and will not list new ones by itself: {page}, a page in the menu, would stand among them."));
+        unlisted.into_iter().chain(pages).chain(kept).chain(missing).collect()
     }
 }
 
@@ -817,7 +832,7 @@ pub(crate) async fn scrape_into(
     let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held, &own)?;
     first_writes.place(out_dir, &paths, &own);
     // Only the folder's own home page lists the folder's pages.
-    let home_posts = if paths.home() == Some("index.md") { kinds.place_posts(&mut pending, &paths)? } else { HomePosts::AsItWas };
+    let home_posts = if paths.home() == Some("index.md") { kinds.place_posts(&mut pending, &paths, home_page.as_ref(), &config.menu)? } else { HomePosts::AsItWas };
     let (written, _) = paths.write(out_dir, &pending, &redirects, config.recursive)?;
     crate::vault::import::items::add_changed_address_redirects(out_dir, url::Url::parse(&config.start_url).ok().as_ref(), &paths, &pending)?;
     let kept_pages = held.note(&pending, &paths);
@@ -913,7 +928,7 @@ pub(crate) async fn scrape_into(
         chrome,
         error: None,
     };
-    Ok(Crawl { result, fetched: state.tally.scraped(), unlisted: lists.map_or(0, |lists| lists.archives.len()), unlisted_pages, home_missing, assets: std::mem::take(&mut state.assets), pacer: std::mem::take(&mut state.pacer) })
+    Ok(Crawl { result, fetched: state.tally.scraped(), unlisted: lists.map_or(0, |lists| lists.archives.len()), unlisted_pages, home_missing, feed_kept_for: kinds.feed_kept_for, assets: std::mem::take(&mut state.assets), pacer: std::mem::take(&mut state.pacer) })
 }
 
 /// Links the writer rewrites besides the pages it wrote: those that left the

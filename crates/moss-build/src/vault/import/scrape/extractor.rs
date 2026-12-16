@@ -457,7 +457,7 @@ pub(crate) mod email_protection {
 /// The links beside those headings ("View all") go after the post cards they stood over.
 fn unwrap_headers(doc: &mut Html, page: &Url) {
     let header = Selector::parse("header").expect("static selector");
-    let headers: Vec<(NodeId, Vec<NodeId>, Option<(NodeId, Vec<NodeId>)>)> = doc.select(&header).map(|el| {
+    let headers: Vec<_> = doc.select(&header).map(|el| {
         let headings = section_headings(el, page);
         let links = if headings.is_empty() { None } else { links_over_cards(el, page) };
         (el.id(), headings, links)
@@ -625,7 +625,7 @@ fn best_candidate<'a>(doc: &'a Html, may: impl Fn(&ElementRef<'a>) -> bool) -> O
         let base = ((ENTRY_POINTS.len() - i) * 40) as i64;
         for el in doc.select(&selector) {
             let s = base + score_element(&el);
-            if best.as_ref().map_or(true, |(prev, _)| s > *prev) && may(&el) {
+            if best.as_ref().is_none_or(|(prev, _)| s > *prev) && may(&el) {
                 best = Some((s, el));
             }
         }
