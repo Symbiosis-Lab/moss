@@ -288,7 +288,8 @@ function identical(el, html) {
 // Extra media or text, including a second copy, must never trigger a delete.
 // Null when `el` holds what was pasted; else the first difference as numbers and a tag name, never text.
 function difference(el, html) {
-  var bare = function (node) { return (node.textContent || "").replace(/\s+/g, ""); };
+  // Spacing and an editor's own typography (curly quotes, a hyphen that does not break) are not a different text.
+  var bare = function (node) { return norm(node.textContent || "").replace(/[\s\u00ad\u200b-\u200d\u2060\ufeff]/g, "").replace(/[\u2010\u2011]/g, "-"); };
   var want = parse(html);
   el = cleaned(el);
   var have = bare(el), wanted = bare(want);

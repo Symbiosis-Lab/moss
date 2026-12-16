@@ -31,7 +31,7 @@ const MARK = '⟦moss-picture-';
 // `deaf`: the editor never takes the page's selection, so a paste lands at its own caret.
 // `blocks`: a pasted file becomes a block of its own before the paragraph it replaced the text of, which is left empty, as ProseMirror's does.
 // `quirk`: what a real editor does to pasted text a moment after taking it.
-type Quirk = 'title-redraw' | 'widget' | 'drop-char' | 'add-char' | 'join' | 'split';
+type Quirk = 'title-redraw' | 'widget' | 'drop-char' | 'add-char' | 'join' | 'split' | 'smart-quote';
 type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean; late?: number; deaf?: boolean; blocks?: boolean; quirk?: Quirk };
 
 async function editor(page: Page, { files, refuses = false, draft, replaces = false, late = 0, deaf = false, blocks = false, quirk }: Editor): Promise<void> {
@@ -112,6 +112,9 @@ async function editor(page: Page, { files, refuses = false, draft, replaces = fa
           paras[0].firstChild!.nodeValue = paras[0].firstChild!.nodeValue!.slice(0, -1);
         } else if (how === 'add-char') {
           paras[0].firstChild!.nodeValue += '\u00b7';
+        } else if (how === 'smart-quote') {
+          // An editor's own typography: curly marks for straight ones, a hyphen that does not break, the same length.
+          ed.querySelectorAll('p').forEach((p) => { p.textContent = p.textContent!.replace(/'/g, '\u2019').replace(/"([^"]*)"/g, '\u201c$1\u201d').replace(/ - /g, ' \u2011 '); });
         } else if (how === 'join') {
           const [a, b] = paras;
           a.append(' ', ...Array.from(b.childNodes));
@@ -446,6 +449,18 @@ test('a paste the editor keeps only the first paragraph of is refused as differi
     new MutationObserver(() => ed.querySelectorAll('p + p').forEach((p) => p.remove())).observe(ed, { childList: true });
   });
   const html = opening + '<p>The last paragraph must be present.</p>';
+  expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'refused', why: 'differs' });
+});
+
+test('an editor that sets straight quotes and hyphens in its own typography still holds the text it was given', async ({ page }) => {
+  await editor(page, { files: true, quirk: 'smart-quote' });
+  const html = '<p>It\'s a "quiet" valley - water and light cross it, and it\'s wide enough to hold a long first paragraph.</p><p>Then "a second" one.</p>';
+  expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'filled' });
+});
+
+test('a different letter is still a difference after the editor\'s typography', async ({ page }) => {
+  await editor(page, { files: true, quirk: 'add-char' });
+  const html = '<p>It\'s a "quiet" valley - water and light cross it, and it\'s wide enough to hold a long first paragraph.</p>';
   expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'refused', why: 'differs' });
 });
 
