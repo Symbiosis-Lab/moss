@@ -110,7 +110,7 @@ const FENCES = '---\ntitle: Fences\n---\n# Heading\n\n:::grid\nOne.\n\n::::butto
 const MARGIN = '---\ntitle: Margin\n---\nPlain line.\n\n:::grid\n## Inner heading\n\n> Inner quote\n\n![[s-1.png]]\n![[s-2.png]]\n![[s-3.png]]\n\n> [!tip]\n> Called out.\n\n::::buttons\n[Go](about.md)\n\n:::::callout\nDeep text.\n:::::\n::::\n:::\n\n![[doc.pdf]]\n\n![[nowhere.png]]\n';
 
 // Six blocks deep (the first nameless), with the marks the margin holds at every depth: a `###`, a quote, a tile, a grid divider; a fence of five colons; and the same marks outside any block to measure against.
-const LOOK = '---\ntitle: Look\n---\n### Outside heading\n\n> Outside quote\n\n![[s-1.png]]\n\n![[a-picture-with-a-very-long-name-that-has-no-break-and-so-wraps-at-every-width-we-measure-here.png]]\n\nOpening line.\n\n:::{.shelf}\nShelf words.\n### Shelf heading\n\n::::grid 2\nLeft cell.\n+++\n> Cell quote\n::::\n\n::::callout\n### Callout heading\n###### Tiny heading\n\n:::::buttons\n[Go](about.md)\n\n::::::callout\n![[s-2.png]]\n### Sixth heading\nSixth words.\n::::::\n:::::\n::::\n:::\n\nClosing line.\n';
+const LOOK = '---\ntitle: Look\n---\n### Outside heading\n\n> Outside quote\n\n![[s-1.png]]\n\n![[a-picture-with-a-very-long-name-that-has-no-break-and-so-wraps-at-every-width-we-measure-here.png]]\n\nOpening line.\n\n:::{.shelf}\nShelf words.\n### Shelf heading\n\n::::grid 2\nLeft cell.\n+++\n> Cell quote\n::::\n\n::::callout\n### Callout heading\n###### Tiny heading\n\n:::::buttons\n[Go](about.md)\n\n::::::callout\n![[s-2.png]]\n\n:::::::callout\n::::::::callout\n### Sixth heading\nSixth words.\n::::::::\n:::::::\n::::::\n:::::\n::::\n:::\n\nClosing line.\n';
 
 const CELLS = '---\ntitle: Cells\n---\n:::grid 2\nOne.\n+++\nTwo.\n:::\n\n:::buttons\n[Go](about.md)\n+++\n[Back](/)\n:::\n';
 
@@ -1051,7 +1051,7 @@ for (const width of [1280, 830, 601, 390, 320]) test(`the margin lines up at ${w
   const marked = lines.filter((l) => l.ink.length);
   const kinds = new Set(marked.map((l) => l.text.replace(/^(#+|>|:+|!\[\[).*/, '$1').slice(0, 6)));
   for (const k of [':::', '###', '######', '![[']) expect([...kinds].some((x) => x.startsWith(k.slice(0, 3))), `the page has a ${k} mark`).toBe(true);
-  const want = plain.textLeft - 0.35 * (await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.cm-line')!).fontSize)));
+  const want = plain.textLeft - 0.35 * plain.fontSize;
   for (const l of marked.filter((x) => !x.text.startsWith('!['))) for (const m of l.ink) expect(Math.abs(m.right - want), `${JSON.stringify(l.text)}: the ink of its mark ends at the one column`).toBeLessThanOrEqual(1);
   // Every mark belongs to the first visual line of its text, whether or not the line wraps.
   for (const l of marked) for (const m of l.marks) expect(m.mid - l.top, `${JSON.stringify(l.text)}: its mark sits on the first line`).toBeLessThanOrEqual(l.lineHeight);
@@ -1070,13 +1070,25 @@ for (const width of [1280, 390, 320]) test(`a named block is shaded whole, fence
   const plain = lines.find((l) => l.text === 'Opening line.')!;
   const inset = plain.textLeft - paneLeft;
   const alpha = new Map<string, number>();
-  for (const l of lines.filter((x) => x.blockLine)) {
+  // Which lines have a named block around them is read from the page's source: an opening fence is in its own block, a closing fence in the block it closes.
+  const source = LOOK.slice(LOOK.indexOf('---\n', 4) + 4).split('\n').slice(0, -1);
+  const open: boolean[] = [];
+  const inNamed = source.map((line) => {
+    if (/^:{3,}\S/.test(line)) open.push(/^:{3,}[A-Za-z]/.test(line));
+    const named = open.some(Boolean);
+    if (/^:{3,}$/.test(line)) open.pop();
+    return named;
+  });
+  const first = lines.findIndex((l) => l.text.startsWith('### Outside'));
+  const held = lines.slice(first, first + source.length);
+  expect(held.map((l) => l.text), 'the editor holds the page, line by line').toEqual(source.map((l) => l.slice(0, 24)));
+  const shelfClose = source.lastIndexOf(':::'), shelfBlank = source.indexOf('', source.indexOf('### Shelf heading'));
+  expect(inNamed.filter(Boolean).length, 'lines with a named block around them').toBeGreaterThan(0);
+  expect([inNamed[shelfClose], inNamed[shelfBlank], held[shelfBlank].blockLine], 'the shelf is nameless: its closing fence and blank line are in a block and not in a named one').toEqual([false, false, true]);
+  for (const [i, l] of held.entries()) {
     const name = `${JSON.stringify(l.text)} (${l.kind}, depth ${l.depth})`;
+    if (!inNamed[i]) { expect(l.shaded || l.shade || l.tinted, `${name}: no named block around it, not shaded`).toBeFalsy(); continue; }
     expect(l.lineBg, `${name}: the line itself paints nothing, so nothing doubles`).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
-    if (l.text.startsWith(':::{.shelf}') || l.text === 'Shelf words.' || l.text.startsWith('### Shelf')) {
-      expect(l.shaded || l.shade || l.tinted, `${name}: a nameless block is not shaded`).toBeFalsy();
-      continue;
-    }
     const start = l.rails[Math.min(l.from, l.cap) - 1]?.left;
     expect(l.shade, `${name}: shaded`).not.toBeNull();
     expect(l.shade!.alpha, `${name}: visibly`).toBeGreaterThan(0);
@@ -1089,7 +1101,7 @@ for (const width of [1280, 390, 320]) test(`a named block is shaded whole, fence
   expect(alpha.get('Left cell.')!, 'a named block inside a nameless one is the first shade').toBeGreaterThan(0);
   expect(alpha.get('Sixth words.')!, 'a named block inside a named block is darker').toBeGreaterThan(alpha.get('Left cell.')!);
   expect(alpha.get('Sixth words.')!, 'and the step stays legible').toBeLessThanOrEqual(0.3);
-  expect(lines.find((l) => l.text === ':::grid 2')?.shade ?? lines.find((l) => l.text.startsWith('::::grid'))!.shade, 'the opening fence is shaded').not.toBeNull();
+  expect(lines.find((l) => l.text.startsWith('::::grid'))!.shade, 'the opening fence is shaded').not.toBeNull();
   await page.screenshot({ path: test.info().outputPath(`look-${width}.png`) });
 });
 
