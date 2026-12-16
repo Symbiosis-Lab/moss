@@ -325,13 +325,21 @@ where
     if let Err(step) = told("file", file["placed"] == true) {
         return Ok(Err(step));
     }
+    let looked = |at| async move {
+        let probe = serde_json::json!({ "step": "probe", "target": control.done, "done": control.done, "field": control.field, "confirm": control.confirm });
+        if let Ok(seen) = step(probe, STEP_MARGIN_MS).await { park::note(Line::probe(at, &seen)); }
+    };
+    looked("file").await;
     if let Some(confirm) = &control.confirm {
         if let Err(step) = told("confirm", click(confirm.clone(), COVER_PREVIEW_MS).await?) {
             return Ok(Err(step));
         }
+        looked("confirm").await;
     }
     let done = serde_json::json!({ "step": "wait", "target": control.done, "than": before, "ms": COVER_DONE_MS });
-    Ok(told("done", step(done, COVER_DONE_MS + STEP_MARGIN_MS).await?["found"] == true))
+    let found = step(done, COVER_DONE_MS + STEP_MARGIN_MS).await?["found"] == true;
+    if !found { looked("end").await; }
+    Ok(told("done", found))
 }
 
 /// A cover that failed can leave its dialog over the editor. Nothing is in the
@@ -388,6 +396,7 @@ async fn fill_now(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) 
     let answer = fill_steps(app, fill, timeout).await;
     let url = answer.as_ref().ok().and_then(|a| a["url"].as_str().map(str::to_owned)).or_else(super::panel_url);
     Line::pastes(&answer).into_iter().for_each(park::note);
+    Line::differs(&answer).into_iter().for_each(park::note);
     park::note(Line::fill_end(&answer, fill.editor.at_word(&url.unwrap_or_default())));
     let answer = answer.map_err(FillError::CutOff);
     park::fill_ended(app, another_follows(&answer, fill.more), unchanged(&answer));

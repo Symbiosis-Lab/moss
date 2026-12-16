@@ -96,7 +96,7 @@ fn other_writes_are_logged_once_each_up_to_thirty() {
     let (mut caps, now) = (Caps::default(), Instant::now());
     let other = |status: u16| Write {
         endpoint: Endpoint { method: "POST", host: "news.example".into(), path: "/api".into(), operation: None, status },
-        json: true, state: vec![], sent: vec![], unread: false, fields: vec![], answer: None, hint: false,
+        json: true, state: vec![], sent: vec![], unread: false, file: false, fields: vec![], answer: None, hint: false,
     };
     assert!(caps.admits(&other(1), now));
     assert!(!caps.admits(&other(1), now));
@@ -219,4 +219,12 @@ fn only_a_request_with_the_whole_word_publish_or_schedule_is_a_hint() {
     assert!(!hint("POST", "/voyager/api/voyagerPublishingDashFirstPartyArticles/123456789", "voyagerPublishingDashFirstPartyArticles", 200, none.clone()), "an autosave");
     assert!(!hint("POST", "/graphql", "PublishArticle", 500, none.clone()), "a refusal");
     assert!(!hint("GET", "/api/drafts/123456789/publish", "", 200, none), "a read");
+}
+
+#[test]
+fn a_file_body_is_said_as_a_file() {
+    let mut r: serde_json::Value = serde_json::from_str(&report("/api", [false; 4], &[], serde_json::json!([]))).unwrap();
+    r["u"] = true.into();
+    r["x"] = true.into();
+    assert!(Write::parse(&r.to_string(), &domains()).unwrap().to_string().ends_with(" body=file"));
 }

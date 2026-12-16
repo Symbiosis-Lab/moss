@@ -225,6 +225,10 @@
       });
       return answer;
     };
+    // A picture or other file in the body, whatever its wrapping: only that it is one is kept.
+    var fileBody = function (b) {
+      return b instanceof Blob || b instanceof ArrayBuffer || ArrayBuffer.isView(b) || (b instanceof FormData && Array.from(b.values()).some(function (v) { return v instanceof Blob; }));
+    };
     return {
       max: 512 * 1024,
       call: function () { calls++; if (channel) ask("-count", "1"); },
@@ -246,7 +250,7 @@
           line: {
             m: method, h: to.hostname, p: to.pathname.slice(0, 512),
             i: [hasId(to.pathname, id), hasId(to.search, id), !!id && !!text && hasId(text, id), false], n: [], v: [], f: [],
-            o: op || undefined, b: states.v.length ? states.v : undefined, u: !read && !!body && text === null || undefined,
+            o: op || undefined, b: states.v.length ? states.v : undefined, u: !read && !!body && text === null || undefined, x: !read && fileBody(body) || undefined,
           },
         };
       },

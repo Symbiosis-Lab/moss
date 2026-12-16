@@ -34,6 +34,10 @@ pub(super) enum Line {
     Picture { number: usize, result: &'static str },
     /// One step of a picture through the editor's own control, and the ms it took.
     PictureStep { number: usize, step: &'static str, found: bool, ms: u64 },
+    /// How the editor's body differs from what was pasted: lengths and the first difference's place, never text.
+    Differs { half: &'static str, want: u64, have: u64, at: u64, node: String },
+    /// What the page showed at one point of a picture's control, as counts (`probe` in `fill_editor.js`).
+    Probe { at: &'static str, n: [u64; 8] },
     /// How one picture's paste ended in the editor.
     Paste { number: usize, result: &'static str },
     /// The cover's own step, and whether the page showed what it needs.
@@ -61,6 +65,8 @@ impl std::fmt::Display for Line {
             Self::FillEnd { result, placed, missing, at, why, held, shape } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at} why={why} held={held} shape={shape}"),
             Self::Picture { number, result } => write!(f, "picture number={number} result={result}"),
             Self::PictureStep { number, step, found, ms } => write!(f, "picture number={number} step={step} found={} ms={ms}", yes_no(*found)),
+            Self::Differs { half, want, have, at, node } => write!(f, "fill-diff half={half} want={want} have={have} at={at} node={node}"),
+            Self::Probe { at, n } => write!(f, "probe at={at} figures={} dialog={} inputs={} files={} field={} confirms={} enabled={} own={}", n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]),
             Self::Paste { number, result } => write!(f, "picture number={number} paste={result}"),
             Self::Cover { step, found } => write!(f, "cover step={step} found={}", yes_no(*found)),
             Self::CoverCutOff => write!(f, "cover result=cut-off"),
@@ -99,6 +105,22 @@ impl Line {
         let why = ["no-upload", "no-body", "no-change", "not-cleared", "differs", "threw"].into_iter().find(|w| a["why"] == *w).unwrap_or("");
         let held = held_word(&a["held"]);
         Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at, why, held, shape: shape_word(&a["shape"]) }
+    }
+
+    /// The page's counts at `at` (`probe`'s answer, capped here since the page writes its own answer).
+    pub(super) fn probe(at: &'static str, answer: &serde_json::Value) -> Self {
+        let n = ["figures", "dialog", "inputs", "files", "field", "confirms", "enabled", "own"].map(|k| answer[k].as_u64().unwrap_or(0).min(999));
+        Self::Probe { at, n }
+    }
+
+    /// The body's difference from the paste (`answer.diff` in `fill_editor.js`), re-checked here since the page writes its own answer.
+    pub(super) fn differs(answer: &Result<serde_json::Value, String>) -> Option<Self> {
+        static NODE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^[a-z0-9]{0,10}$").expect("node grammar"));
+        let d = answer.as_ref().ok().map(|a| &a["diff"]).filter(|d| d.is_object())?;
+        let half = ["text", "media"].into_iter().find(|h| d["half"] == *h)?;
+        let n = |k: &str| d[k].as_u64().unwrap_or(0).min(99_999);
+        let node = d["node"].as_str().filter(|s| NODE.is_match(s)).unwrap_or("").to_owned();
+        Some(Self::Differs { half, want: n("want"), have: n("have"), at: n("at"), node })
     }
 
     /// One line per picture the fill tried to paste (`answer.pastes` in `fill_editor.js`).

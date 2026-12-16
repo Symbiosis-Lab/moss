@@ -176,6 +176,9 @@ struct Report {
     /// The request had a body that is no text, so what it carried is not known.
     #[serde(default)]
     u: bool,
+    /// That body is a file (a picture upload).
+    #[serde(default)]
+    x: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -215,6 +218,7 @@ pub(super) struct Write {
     state: Vec<(&'static str, StateValue)>,
     sent: Vec<(&'static str, StateValue)>,
     unread: bool,
+    file: bool,
     fields: Vec<Field>,
     /// Only for a request that carried the draft's id.
     pub answer: Option<Answer>,
@@ -234,7 +238,7 @@ impl Write {
         let state = r.v.iter().take(8).filter_map(state).collect();
         let sent = r.b.iter().take(8).filter_map(self::state).collect();
         let hint = r.m != "GET" && (200..300).contains(&r.s) && press_word(&r);
-        let write = Self { endpoint, json: r.j, state, sent, unread: r.u, fields, answer, hint };
+        let write = Self { endpoint, json: r.j, state, sent, unread: r.u, file: r.x, fields, answer, hint };
         (!write.is_read() || !write.fields.is_empty()).then_some(write)
     }
 
@@ -273,7 +277,9 @@ impl std::fmt::Display for Write {
                 }
             }
         }
-        if self.unread {
+        if self.file {
+            write!(f, " body=file")?;
+        } else if self.unread {
             write!(f, " body=unread")?;
         }
         if !self.fields.is_empty() {

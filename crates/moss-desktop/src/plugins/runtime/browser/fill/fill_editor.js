@@ -286,12 +286,27 @@ function identical(el, html) {
 
 // Editors choose their own block spacing and may drop pasted pictures.
 // Extra media or text, including a second copy, must never trigger a delete.
-function matchesPaste(el, html) {
+// Null when `el` holds what was pasted; else the first difference as numbers and a tag name, never text.
+function difference(el, html) {
   var bare = function (node) { return (node.textContent || "").replace(/\s+/g, ""); };
   var want = parse(html);
   el = cleaned(el);
+  var have = bare(el), wanted = bare(want);
+  if (have !== wanted) {
+    var at = 0;
+    while (at < have.length && have[at] === wanted[at]) at++;
+    var node = "", seen = 0;
+    Array.prototype.some.call(el.childNodes, function (n) {
+      seen += bare(n).length;
+      if (at >= seen) return false;
+      node = n.nodeType === 1 ? n.tagName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10) : "text";
+      return true;
+    });
+    return { half: "text", want: wanted.length, have: have.length, at: at, node: node };
+  }
   var media = "img:not(.ProseMirror-separator),video,audio,iframe,object,embed,svg,canvas,hr";
-  return bare(el) === bare(want) && el.querySelectorAll(media).length <= want.querySelectorAll(media).length;
+  var more = el.querySelectorAll(media).length, less = want.querySelectorAll(media).length;
+  return more > less ? { half: "media", want: less, have: more, at: -1, node: "" } : null;
 }
 
 async function setTitle(el, value, safe) {
@@ -489,20 +504,29 @@ async function fill(job) {
       if (!(await changed(body, before, 3000))) return refuse("no-change");
       await stillFor(body, 1500, wait);
       body = control(job.editor.body);
+      // From here a mark in the text is ours, and no exit leaves it unreported.
+      ownMarks = true;
+      // A real editor redraws its nodes after a paste: look them up again.
+      if (FRESH) titleEl = title();
     }
-    // Leave the title alone until the body has settled, then check both
-    // again after a contenteditable title has taken the selection.
-    var safe = function () { return body && current() && (hasBody ? matchesPaste(body, shaped.html) : !bodyHeld(body)); };
-    if (!safe() || titleTaken()) return refuse("differs");
+    // A fresh draft holds nothing but what moss put in, so it goes on whenever the paste
+    // arrived (each picture's mark exactly once) and logs how the editor reshaped it. A draft
+    // that may hold a person's words must still be the very text pasted, in the same nodes.
+    if (hasBody && body) answer.diff = difference(body, shaped.html) || undefined;
+    var landed = function () {
+      body = control(job.editor.body);
+      return !!body && pictures.every(function (_, k) { return (body.textContent.split(mark(k + 1)).length - 1) === 1; });
+    };
+    var safe = function () { return FRESH ? landed() : body && current() && (hasBody ? !difference(body, shaped.html) : !bodyHeld(body)); };
+    if (!safe() || (!FRESH && titleTaken())) return refuse("differs");
     if (job.title && job.editor.title && !same()) {
       if (!titleEl || !(await setTitle(titleEl, job.title, safe))) {
-        if (!safe() || occupied(titleEl)) return refuse("differs");
+        if (!safe() || (!FRESH && occupied(titleEl))) return refuse("differs");
         answer.missing.push("title");
       }
       if (!safe()) return refuse("differs");
     }
     if (!hasBody) return answer;
-    ownMarks = true;
     // An editor that shows no change within this long after a picture's paste
     // does not take pasted files, so the rest are not pasted. One with a picture
     // control may only preview a pasted file, so none is pasted.
@@ -539,7 +563,7 @@ async function fill(job) {
   } finally {
     // A mark left by a throw would stay in the author's draft.
     if (answer.error) answer.left = [];
-    for (var k = 0; ownMarks && k < pictures.length; k++) {
+    for (var k = 0; ownMarks && body && k < pictures.length; k++) {
       if ((body.textContent || "").indexOf(mark(k + 1)) < 0 || answer.left.some(function (l) { return l.picture === k + 1; })) continue;
       if (answer.missing.indexOf(pictures[k].url) < 0) answer.missing.push(pictures[k].url);
       unmark(body, [mark(k + 1)]);
@@ -558,7 +582,11 @@ var DIALOG = "dialog[open], [role=dialog], [aria-modal=true]";
 var outside = function () { return job.at && !job.at.some(function (at) { return location.href.indexOf(at) === 0; }); };
 function control(target) {
   if (outside()) return null;
-  if (target.indexOf("text:") !== 0) return document.querySelector(target);
+  // An open dialog's own field comes before one the page left behind, as for a named control below.
+  if (target.indexOf("text:") !== 0) {
+    var all = Array.from(document.querySelectorAll(target));
+    return all.find(function (el) { return el.closest(DIALOG); }) || all[0] || null;
+  }
   var words = target.slice(5).trim();
   var named = Array.from(document.querySelectorAll("button, a, [role=button]")).filter(function (el) {
     return el.getClientRects().length > 0 && (text(el) === words || (el.getAttribute("aria-label") || "").trim() === words);
@@ -772,6 +800,24 @@ function matches(target) {
   return outside() ? 0 : document.querySelectorAll(target).length;
 }
 
+// Counts only, so a picture that does not land can be told from a dialog left open, a stale file field or a
+// disabled confirm button: the figures `done` matches, whether a dialog is open, the page's file fields, whether
+// the field holds a file and sits in a dialog, and the confirm button's number, state and place.
+function probe(job) {
+  var field = job.field && control(job.field);
+  var words = job.confirm && job.confirm.indexOf("text:") === 0 ? job.confirm.slice(5).trim() : null;
+  var named = words ? Array.from(document.querySelectorAll("button, a, [role=button]")).filter(function (el) {
+    return el.getClientRects().length > 0 && (text(el) === words || (el.getAttribute("aria-label") || "").trim() === words);
+  }) : job.confirm ? Array.from(document.querySelectorAll(job.confirm)) : [];
+  var own = named.filter(function (el) { return el.closest(DIALOG); });
+  var next = (own.length ? own : named)[0];
+  return {
+    figures: matches(job.done), dialog: Array.from(document.querySelectorAll(DIALOG)).filter(function (d) { return d.getClientRects().length > 0; }).length, inputs: document.querySelectorAll("input[type=file]").length,
+    files: field && field.files ? field.files.length : 0, field: field ? (field.closest(DIALOG) ? 2 : 1) : 0,
+    confirms: named.length, enabled: next && !next.matches(":disabled, [aria-disabled=true]") ? 1 : 0, own: own.length,
+  };
+}
+
 // One host step around the fill (the host clicks natively between steps).
 async function step(job) {
   if (job.step === "first" || job.step === "file") FRESH = job.fresh === true;
@@ -806,6 +852,7 @@ async function step(job) {
   }
   // A picture control's `done` matches every picture placed before this one,
   // so the host counts them first and waits for one more.
+  if (job.step === "probe") return probe(job);
   if (job.step === "count") return { count: matches(job.target) };
   if (job.step === "wait" && job.than) {
     for (var by = Date.now() + job.ms; ; await sleep(100)) {

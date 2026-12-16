@@ -30,12 +30,14 @@ const MARK = '⟦moss-picture-';
 // `late`: the draft arrives this many ms after the empty editor, as LinkedIn's does from its server.
 // `deaf`: the editor never takes the page's selection, so a paste lands at its own caret.
 // `blocks`: a pasted file becomes a block of its own before the paragraph it replaced the text of, which is left empty, as ProseMirror's does.
-type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean; late?: number; deaf?: boolean; blocks?: boolean };
+// `quirk`: what a real editor does to pasted text a moment after taking it.
+type Quirk = 'title-redraw' | 'widget' | 'drop-char' | 'add-char' | 'join' | 'split';
+type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean; late?: number; deaf?: boolean; blocks?: boolean; quirk?: Quirk };
 
-async function editor(page: Page, { files, refuses = false, draft, replaces = false, late = 0, deaf = false, blocks = false }: Editor): Promise<void> {
+async function editor(page: Page, { files, refuses = false, draft, replaces = false, late = 0, deaf = false, blocks = false, quirk }: Editor): Promise<void> {
   await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
   await page.evaluate(
-    ({ files, refuses, draft, replaces, late, deaf, blocks, script }) => {
+    ({ files, refuses, draft, replaces, late, deaf, blocks, quirk, script }) => {
       const ed = document.getElementById('ed')!;
       let own: Range | null = null;
       const load = (html: string) => {
@@ -89,11 +91,43 @@ async function editor(page: Page, { files, refuses = false, draft, replaces = fa
         range.deleteContents();
         const html = range.createContextualFragment(e.clipboardData!.getData('text/html'));
         put(range, html);
+        if (quirk) setTimeout(() => reshape(quirk), 100);
       });
+      const reshape = (how: string) => {
+        const plain = (p: Element) => !p.textContent!.includes('⟦') && p.children.length === 0 && p.textContent!.length > 4;
+        const paras = Array.from(ed.querySelectorAll('p')).filter(plain);
+        if (how === 'title-redraw') {
+          const old = document.getElementById('title') as HTMLTextAreaElement;
+          const next = old.cloneNode() as HTMLTextAreaElement;
+          next.value = old.value;
+          old.replaceWith(next);
+        } else if (how === 'widget') {
+          const p = paras[0];
+          const widget = document.createElement('span');
+          widget.contentEditable = 'false';
+          widget.textContent = p.textContent!.slice(0, 5);
+          p.firstChild!.nodeValue = p.firstChild!.nodeValue!.slice(5);
+          p.prepend(widget);
+        } else if (how === 'drop-char') {
+          paras[0].firstChild!.nodeValue = paras[0].firstChild!.nodeValue!.slice(0, -1);
+        } else if (how === 'add-char') {
+          paras[0].firstChild!.nodeValue += '\u00b7';
+        } else if (how === 'join') {
+          const [a, b] = paras;
+          a.append(' ', ...Array.from(b.childNodes));
+          b.remove();
+        } else if (how === 'split') {
+          const p = paras[0];
+          const rest = p.cloneNode() as Element;
+          rest.textContent = p.textContent!.slice(5);
+          p.textContent = p.textContent!.slice(0, 5);
+          p.after(rest);
+        }
+      };
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
       (window as unknown as { fill: (job: string) => Promise<string> }).fill = new AsyncFunction('job', script);
     },
-    { files, refuses, draft, replaces, late, deaf, blocks, script: SCRIPT },
+    { files, refuses, draft, replaces, late, deaf, blocks, quirk, script: SCRIPT },
   );
 }
 
@@ -1024,10 +1058,47 @@ test.describe('host steps', () => {
     expect(html.indexOf('Sub')).toBeLessThan(html.indexOf('alt="b.png"'));
   });
 
+  test('a file field the page left behind from an earlier dialog is not the one a picture goes into', async ({ page }) => {
+    await editor(page, { files: 'preview' });
+    await pictureDialog(page);
+    await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<input id="picture-file" type="file" style="display:none">'));
+    await page.locator('#ed').click();
+    await page.locator('#picture-button').click();
+    expect(await step(page, { step: 'file', target: PICTURE.field, ms: 500, picture: picture('a.png').picture })).toEqual({ placed: true });
+    expect(await page.evaluate(() => document.querySelector('[role=dialog] input')!.files!.length)).toBe(1);
+    const seen = await step(page, { step: 'probe', target: PICTURE.done, done: PICTURE.done, field: PICTURE.field, confirm: PICTURE.confirm });
+    expect(seen).toMatchObject({ figures: 0, dialog: 1, inputs: 2, files: 1, field: 2, confirms: 1, own: 1 });
+  });
+
   test('a picture control waits for one more placed picture than before, not for the first', async ({ page }) => {
     await controls(page);
     await page.evaluate(() => document.getElementById('ed')!.insertAdjacentHTML('beforeend', '<figure><img data-media-urn="u1"></figure>'));
     expect(await step(page, { step: 'wait', target: 'figure img[data-media-urn]', than: 1, ms: 300 })).toEqual({ found: false });
     expect(await step(page, { step: 'wait', target: 'figure img[data-media-urn]', than: 0, ms: 0 })).toEqual({ found: true });
+  });
+
+  // What a real editor does after a paste must not turn a fresh draft into a refusal: the marks stay
+  // in the text exactly once each and the pictures go through the control.
+  const QUIRKS: Quirk[] = ['title-redraw', 'widget', 'drop-char', 'add-char', 'join', 'split'];
+  const ENTRIES = [article[0], picture('a.png'), { html: '<p>A second paragraph of the essay.</p><p>And a third one after it.</p>' }, picture('b.png')];
+  for (const quirk of QUIRKS) {
+    test(`a fresh draft is filled, and its pictures go in, when the editor does "${quirk}" to the pasted text`, async ({ page }) => {
+      await editor(page, { files: 'preview', quirk });
+      await pictureDialog(page);
+      const answer = await fill(page, { editor: { ...target, picture: PICTURE }, title: 'My title', fresh: true, parts: ENTRIES, picture_ms: 2000 }) as Answer & { left: { picture: number; mark: string }[] };
+      expect(answer).toMatchObject({ result: 'filled', missing: [] });
+      expect(answer.left.map((l) => l.picture)).toEqual([1, 2]);
+      const text = await page.locator('#ed').textContent();
+      for (const l of answer.left) expect(text!.split(l.mark).length - 1).toBe(1);
+      expect(await page.locator('#title').inputValue()).toBe('My title');
+    });
+  }
+
+  test('a draft that may hold a person\'s words is still refused when the editor changed the pasted text, and no mark stays', async ({ page }) => {
+    await editor(page, { files: 'preview', quirk: 'widget' });
+    await pictureDialog(page);
+    const answer = await fill(page, { editor: { ...target, picture: PICTURE }, title: 'My title', parts: ENTRIES, picture_ms: 2000 }) as Answer & { diff: { half: string; node: string } };
+    expect(answer).toMatchObject({ result: 'refused', why: 'differs', diff: { half: 'text', node: 'p' }, missing: ['https://site.example/a.png', 'https://site.example/b.png'] });
+    expect(await page.locator('#ed').textContent()).not.toContain(MARK);
   });
 });
