@@ -13,6 +13,8 @@ import { askOnFirstOpen } from '../../../../app/launcher/first-open-consent';
 import { refusalMessage } from '../../../../app/platform/site-creation';
 import { __fireTauriEvent } from './tauri-stub/event';
 import { t, setLocale, type AppLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
+import { initTooltips } from '@symbiosis-lab/moss-ui/ui/components/tooltip';
 import type { DropVerdict, SiteRow, UpdateLine } from '../../../../app/platform/launcher-window';
 
 declare const __LAUNCHER_MAIN_HTML__: string;
@@ -36,6 +38,8 @@ function relabel(): void {
   const tagline = document.querySelector('.launcher__tagline');
   if (tagline) tagline.textContent = t('launcher.tagline');
 }
+
+initTooltips();
 
 const sites = mountSites(document.getElementById('launcher-sites')!, {
   list: async () => rows,
@@ -82,6 +86,8 @@ const started: { source: string; typed: boolean }[] = [];
 mountUpdateLine(document.getElementById('launcher-update')!, 'home');
 
 interface HomeApi {
+  /** A toast whose message ends in a copy button for `value`. */
+  copyToast(value: string): void;
   show(next: SiteRow[], locale: AppLocale): Promise<void>;
   hold(next: DropVerdict): Promise<void>;
   /** Hand home an update line, the way Rust's signal does. */
@@ -125,6 +131,9 @@ const api: HomeApi = {
     await new Promise((r) => setTimeout(r, 0));
   },
   started,
+  copyToast(value) {
+    showToast({ what: 'Saved', severity: 'NeedsAction' }, { inlineCopy: value });
+  },
   async offer(value, fromLink = false) {
     importDoor.offer(value, false, fromLink);
     await new Promise((r) => setTimeout(r, 0));

@@ -1065,7 +1065,7 @@ test.describe('host steps', () => {
     await page.locator('#ed').click();
     await page.locator('#picture-button').click();
     expect(await step(page, { step: 'file', target: PICTURE.field, ms: 500, picture: picture('a.png').picture })).toEqual({ placed: true });
-    expect(await page.evaluate(() => document.querySelector('[role=dialog] input')!.files!.length)).toBe(1);
+    expect(await page.evaluate(() => (document.querySelector('[role=dialog] input') as HTMLInputElement).files!.length)).toBe(1);
     const seen = await step(page, { step: 'probe', target: PICTURE.done, done: PICTURE.done, field: PICTURE.field, confirm: PICTURE.confirm });
     expect(seen).toMatchObject({ figures: 0, dialog: 1, inputs: 2, files: 1, field: 2, confirms: 1, own: 1 });
   });

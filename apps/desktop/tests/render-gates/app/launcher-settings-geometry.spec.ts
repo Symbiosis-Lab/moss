@@ -610,6 +610,40 @@ test.describe('launcher home', () => {
     });
   }
 
+  // One element draws every tooltip, the "Copied" answer among them, so its look is asked for once.
+  const LONG = `Library/Mobile Documents/iCloud~com~example~notes/Documents/${'A Long Folder Name/'.repeat(8)}Vault`;
+  for (const [trigger, path] of [['.launcher__site-open', 'Documents/Vault'], ['.launcher__site-open', LONG], ['#launcher-settings-button', 'Documents/Vault']]) {
+    test(`the tooltip on ${trigger} for ${path.length} characters is a small filled label inside the window`, async ({ page }) => {
+      await mountHome(page, [site('garden-records', path)], 'en');
+      await page.locator(trigger).first().hover();
+      const tip = page.locator('#moss-tooltip-singleton.visible');
+      await expect(tip).toBeVisible();
+      const look = await tip.evaluate((el) => {
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const t = range.getBoundingClientRect();
+        return { position: s.position, size: s.fontSize, filled: s.backgroundColor !== 'rgba(0, 0, 0, 0)', inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, cut: t.right > r.right + 0.5 || t.left < r.left - 0.5, w: r.width };
+      });
+      expect(look).toMatchObject({ position: 'fixed', size: '11px', filled: true, inside: true, cut: false });
+    });
+  }
+
+  test('the label after copying from a toast is a small filled label inside the window', async ({ page }) => {
+    await mountHome(page, [], 'en');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} }, configurable: true }));
+    await page.evaluate(() => (window as unknown as { __home: { copyToast(v: string): void } }).__home.copyToast('3f9a1c'));
+    const copy = page.locator('#moss-toast-container .moss-copy-btn');
+    await copy.click();
+    const tip = page.locator('#moss-tooltip-singleton.visible');
+    await expect(tip).toHaveText('Copied');
+    expect(await tip.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { position: getComputedStyle(el).position, filled: getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)', inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
+    })).toEqual({ position: 'fixed', filled: true, inside: true });
+  });
+
   test('home shows nothing when no update waits', async ({ page }) => {
     await mountHome(page, MANY.slice(0, 3), 'en');
     await showLine(page, { home: null, settings: 'moss 0.15.19', action: null });
