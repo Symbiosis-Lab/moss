@@ -12,6 +12,6 @@
 
 /* Only the Analytics page: the rail beside it is the app's own and, in a frame this narrow, would
    lay itself across the top. */
-.docs-analytics .moss-settings-tabs {
+.docs-analytics :is(.moss-settings-tabs, .moss-settings-tabs-bridge) {
   display: none;
 }

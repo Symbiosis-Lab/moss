@@ -1379,7 +1379,7 @@ const LIVE_TESTS = {
       assert(await frame.locator('.moss-geo-map path[data-iso2]').count() > 100, `${at} the map is not drawn`);
       await frame.locator('.moss-settings-content .moss-btn--small').first().click();
       await frame.locator('.moss-settings-content .moss-btn--small').first().and(frame.locator('.moss-btn-primary')).waitFor({ timeout: 5000 });
-      assert(await frame.locator('.moss-settings-tabs').isHidden(), `${at} the settings rail shows beside the Analytics page`);
+      assert(await frame.locator('.moss-settings-tabs, .moss-settings-tabs-bridge').first().isHidden(), `${at} the settings rail shows beside the Analytics page`);
     });
   },
 
