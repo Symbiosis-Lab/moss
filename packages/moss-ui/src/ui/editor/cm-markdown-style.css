@@ -188,7 +188,8 @@
 .moss-editor-cm .cm-line.cm-sc-here { --sc-here-colour: var(--moss-color-accent); }
 .cm-lp-h1 { --moss-hang-scale: calc(0.8 / 1.75); }
 .cm-lp-h2 { --moss-hang-scale: calc(0.8 / 1.45); }
-.cm-lp-h3 { --moss-hang-scale: calc(0.8 / 1.25); }
+/* `###` is a little under a bullet so it clears the last rail of five by more than a rail gap. */
+.cm-lp-h3 { --moss-hang-scale: calc(0.78 / 1.25); }
 /* From h4 down a mark is as wide as it is long. The three get one width (scale x length is constant), the largest that clears the last rail of a five-rail pane, so none is clipped at 320px either. Units as above. */
 .cm-lp-h4 { --moss-hang-scale: calc(0.56 / 1.1); }
 .cm-lp-h5 { --moss-hang-scale: calc(0.45 / 1); }
