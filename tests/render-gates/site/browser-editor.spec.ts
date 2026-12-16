@@ -969,8 +969,8 @@ async function openLook(page: Page, width: number, full = false) {
   await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
   // The browser's split holds the editor to 720px; the layout key gives it the whole window, as a person does.
   if (full) {
-    await editor.click('.cm-content');
     await page.keyboard.press('Control+Shift+E');
+    await page.mouse.move(width / 2, 2);
     await expect(page.locator('#moss-frames')).toHaveAttribute('data-editor', 'full');
     await expect.poll(() => editor.evaluate(() => document.querySelector('.cm-scroller')!.clientWidth)).toBeGreaterThanOrEqual(width - 40);
     await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
@@ -1082,7 +1082,7 @@ for (const width of [1700, 1280, 830, 601, 390, 320]) test(`the margin lines up 
 test.describe('at two device pixels', () => {
 test.use({ deviceScaleFactor: 2 });
 for (const width of [2400, 1280, 390, 320]) test(`a named block is shaded whole, fences and divider lines too, a named block inside it a step darker, a nameless one not at all, at ${width}px`, async ({ page }) => {
-  const { model } = await openLook(page, width);
+  const { model, editor } = await openLook(page, width);
   const { lines, paneLeft } = await model();
   const plain = lines.find((l) => l.text === 'Opening line.')!;
   const inset = plain.textLeft - paneLeft;
