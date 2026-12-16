@@ -166,6 +166,23 @@ describe("initSidenotes", () => {
     vi.unstubAllGlobals();
   });
 
+  it("does not lengthen the page when the lift's first frame started before the tap", () => {
+    pageWithOneNote();
+    document.body.insertAdjacentHTML("afterbegin", "<style>.moss-sidenote { display: none; }</style>");
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    initSidenotes();
+    const slot = document.querySelector<HTMLElement>(".moss-footnote-slot")!;
+
+    document.querySelector<HTMLAnchorElement>('a[href="#fn-1"]')!.click();
+    const atLift = parseFloat(slot.style.height);
+    expect(frames).not.toHaveLength(0);
+    frames[frames.length - 1](performance.now() - 200);
+    expect(parseFloat(slot.style.height)).toBeLessThanOrEqual(atLift);
+    vi.unstubAllGlobals();
+  });
+
   it("lands an arrival at a post's scoped, percent-encoded note id on that post's sheet", () => {
     document.body.innerHTML = `
       <style>.moss-sidenote { display: none; }</style>

@@ -80,6 +80,7 @@ All notable changes to moss will be documented here.
 - With the editor open beside a narrow preview, the address bar no longer covers the Plugins off button or the STAGING and LOCAL badge: it narrows to clear them.
 - When everything you turned on is already published, the grayed-out Publish button says "Nothing to publish". It said no channel was selected.
 - After a publish to moss hosting, moss says your site is live only when every page the publish changed shows its new version at its public address. When moss cannot see the new version of a changed page yet, it says so.
+- Opening a footnote no longer makes the page briefly grow longer.
 
 ## [0.15.34] - 2026-12-13
 
