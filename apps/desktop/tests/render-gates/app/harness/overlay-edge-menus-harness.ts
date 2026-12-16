@@ -1,4 +1,5 @@
 /** Opens the shipped floating boxes at a point, for the overlay-edge gate. */
+import { showLoginFailureOverlay } from '../../../../app/login-failure-overlay';
 import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { openBlockOptions } from '@symbiosis-lab/moss-ui/ui/editor/cm/block-options';
@@ -9,6 +10,8 @@ import { routeDropIndicator } from '@symbiosis-lab/moss-ui/ui/editor/editor-main
 import { openOverlay } from '@symbiosis-lab/moss-ui/ui/editor/overlay';
 import { openCtxMenu } from '@symbiosis-lab/moss-ui/ui/shared/ui/ctx-menu';
 import { mossConfirm } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
+import { mountDevicePanel } from '../../../../../../packages/moss-ui/src/browser/device-panel';
+import { showAck } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { openInputPopover } from '@symbiosis-lab/moss-ui/ui/shared/ui/input-popover';
 
 /** One row that opens a much longer and wider list. */
@@ -47,6 +50,26 @@ Object.assign(globalThis, {
   ),
   openMenu: (x: number, y: number) => openCtxMenu({ entries, position: { kind: 'point', x, y } }),
   openDropdown: (x: number, y: number) => openCtxMenu({ entries, position: { kind: 'below', anchor: control(x, y), align: 'right' } }),
+  openWideRow: (x: number, y: number) => openCtxMenu({
+    entries: [{ label: 'A choice with a very long name that goes on. '.repeat(4), action: () => {} }],
+    position: { kind: 'below', anchor: control(x, y), align: 'right' },
+  }),
+  openToast: () => {
+    const shelf = document.createElement('div');
+    shelf.id = 'moss-toast-container';
+    document.body.append(shelf);
+    showAck('One sentence of a long message. '.repeat(12));
+  },
+  openDevicePanel: () => {
+    const button = document.body.appendChild(document.createElement('button'));
+    mountDevicePanel(button, { public_url: 'https://a-rather-long-site-name.example.com' });
+    button.click();
+  },
+  // The cover lies over an open panel, which is never under 390 wide.
+  openLoginFailure: () => {
+    document.documentElement.style.setProperty('--action-panel-width', '390px');
+    void showLoginFailureOverlay('likely_restricted');
+  },
   openComment: (x: number, y: number) => {
     const view = editor(x, y, 'Hello', commentExtension());
     view.dispatch({ selection: { anchor: 0, head: 5 } });

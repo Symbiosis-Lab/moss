@@ -24,10 +24,12 @@ const sheets = [
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/primitives.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tooltip.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/ctx-menu.css',
+  'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/toast.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/style.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/editor/editor.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/editor/cm/embed/popover/popover.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/modal.css',
+  'node_modules/@symbiosis-lab/moss-ui/src/browser/browser.css',
 ].map((p) => stripImports(readFileSync(resolve(ROOT, p), 'utf8')));
 
 const bundle = (entry: string): string => buildSync({
@@ -154,6 +156,19 @@ for (const size of SIZES) {
     await expectInside(page, '.moss-modal--confirm');
   });
 
+  for (const [name, opener, selector] of [
+    ['long toast', 'openToast', '.moss-toast'],
+    ['device panel', 'openDevicePanel', '.moss-device-panel'],
+    ['sign-in cover', 'openLoginFailure', '.moss-login-failure-overlay__inner'],
+  ] as const) {
+    test(`the ${name} stays inside the window (${size.name})`, async ({ page }) => {
+      await mount(page, size, menusBundle);
+      await openAtCorner(page, opener);
+      await expect(page.locator(selector)).toBeVisible();
+      await expectInside(page, selector);
+    });
+  }
+
   for (const [name, opener] of [['menu', 'openMenu'], ['dropdown', 'openDropdown']] as const) {
     test(`a ${name} stays inside the window when a row opens a longer list (${size.name})`, async ({ page }) => {
       await mount(page, size, menusBundle);
@@ -166,12 +181,30 @@ for (const size of SIZES) {
   }
 }
 
-test('a menu stays in the visible page while the editor is open beside it', async ({ page }) => {
+// 890 is the widest inset a 1280 window allows: the preview never goes under 390.
+for (const [name, opener, selector] of [
+  ['menu', 'openMenu', '.ctx-menu'],
+  ['dropdown with a long row', 'openWideRow', '.ctx-menu'],
+  ['long toast', 'openToast', '.moss-toast'],
+] as const) {
+  for (const inset of [480, 890]) {
+    test(`a ${name} stays in the visible page while the editor is open beside it (${1280 - inset} wide)`, async ({ page }) => {
+      await mount(page, SIZES[0]!, menusBundle);
+      await page.evaluate((px) => document.documentElement.style.setProperty('--preview-width-inset', `${px}px`), inset);
+      expect(await page.evaluate(() => document.body.clientWidth)).toBe(1280 - inset);
+      await openAtCorner(page, opener);
+      await expect(page.locator(selector)).toBeVisible();
+      await expectInside(page, selector);
+    });
+  }
+}
+
+test('a long toast stays between an open panel and the window edge', async ({ page }) => {
   await mount(page, SIZES[0]!, menusBundle);
-  await page.evaluate(() => document.documentElement.style.setProperty('--preview-width-inset', '480px'));
-  expect(await page.evaluate(() => document.body.clientWidth)).toBe(800);
-  await openAtCorner(page, 'openMenu');
-  await expectInside(page, '.ctx-menu');
+  await page.evaluate(() => document.documentElement.style.setProperty('--action-panel-width', '890px'));
+  await openAtCorner(page, 'openToast');
+  await expectInside(page, '.moss-toast');
+  expect(await page.locator('.moss-toast').evaluate((el) => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(890);
 });
 
 test('an embed popover follows its line when the editor scrolls', async ({ page }) => {
