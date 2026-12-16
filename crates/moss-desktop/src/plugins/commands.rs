@@ -371,20 +371,12 @@ pub const BLANK_DOM_CHECK_SCRIPT: &str = r#"
     }, BLANK_POLL_INTERVAL_MS);
   }
 
-  // A document reached DOM-ready ⇒ the navigation delivered a page (transport
-  // OK). Tell the shell so it cancels its no-load navigation watchdog. (The
-  // primary GFW failure RSTs the connection so no document is ever created and
-  // THIS SCRIPT NEVER RUNS — that case is covered by the shell-side watchdog.)
-  function onReady() {
-    emit('login-browser-loaded', {});
-    // Poll up to the deadline for a non-empty body; only fire blank if still empty.
-    startBlankPoll();
-  }
-
+  // A connection that delivers no document never runs this script: the shell's
+  // no-load watchdog covers that case.
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', onReady);
+    document.addEventListener('DOMContentLoaded', startBlankPoll);
   } else {
-    onReady();
+    startBlankPoll();
   }
 })();
 "#;

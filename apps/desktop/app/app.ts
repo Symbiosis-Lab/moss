@@ -465,10 +465,8 @@ export class MossApp {
           if (msg.payload.login != null) {
             // Arm the no-load watchdog: catches the GFW transport-RST case where
             // the page never loads (so the blank-DOM init-script never runs).
-            // Cancelled by the NATIVE `ActionPanelLoaded` (page-load Finished) via
-            // markLoginBrowserLoaded — see the ActionPanelLoaded handler. (The JS
-            // `login-browser-loaded` event is now only a same-origin fallback; it
-            // cannot fire from the remote matters.town origin.)
+            // Cancelled by the host's `LoginDocumentArrived` when the document starts
+            // arriving, or by `ActionPanelLoaded` when that came first.
             armLoginNavWatchdog();
           }
         } else {
@@ -559,14 +557,8 @@ export class MossApp {
         // Panel's init script has registered window.__moss_edge by now;
         // re-fire the current hover/drag state so the edge line isn't stuck off.
         resyncActionPanelEdge();
-        // (2A) For the login browser-panel this is the RELIABLE, proxy-respecting
-        // "the page loaded" signal (native on_page_load Finished). Cancel the
-        // no-load watchdog here — the JS `login-browser-loaded` event that used
-        // to be the only canceller cannot fire from the remote matters.town
-        // origin, so without this the 12s watchdog fires a raw-TCP probe that
-        // misreads a proxied/GFW network as Offline and covers a successful login
-        // with a false "No internet" overlay. Also records the load so a probe
-        // that still races through cannot raise that overlay (2B).
+        // Covers a document that arrived before the watchdog was armed. Its raw TCP
+        // probe ignores the system proxy, so it must never judge a loaded page.
         if (isLoginChromeActive()) markLoginBrowserLoaded();
       });
 
@@ -583,15 +575,9 @@ export class MossApp {
       //
       // Conservative: only triggers when the login chrome is active (we're on
       // the login panel) and the overlay is not already visible (no double-fire).
-      // `login-browser-loaded` is fired by the init-script on DOMContentLoaded —
-      // a document loaded (transport OK), so cancel the no-load watchdog. The
-      // dom-empty path below still runs separately for the loaded-but-blank case.
-      // NOTE: this is now only a SAME-ORIGIN fallback. It is emitted via
-      // window.__TAURI__ from inside the login page's origin, which for the real
-      // remote matters.town login DOES NOT bridge IPC — so it silently no-ops
-      // there. The authoritative canceller is the native ActionPanelLoaded →
-      // markLoginBrowserLoaded (2A). Kept as a cheap safety net.
-      await listen('login-browser-loaded', () => {
+      // The host emits `LoginDocumentArrived` when a login document starts
+      // arriving: the connection works, so the no-load watchdog stands down.
+      await onMossEvent('LoginDocumentArrived', () => {
         cancelLoginNavWatchdog();
       });
 

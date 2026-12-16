@@ -248,7 +248,7 @@ describe('login nav watchdog', () => {
 
   test('cancel before the timeout prevents the probe (page loaded)', () => {
     armLoginNavWatchdog();
-    cancelLoginNavWatchdog(); // simulates `login-browser-loaded`
+    cancelLoginNavWatchdog(); // simulates `LoginDocumentArrived`
     vi.advanceTimersByTime(20000);
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -263,11 +263,7 @@ describe('login nav watchdog', () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
-  // 2A: the RELIABLE, proxy-respecting "page loaded" signal is the native
-  // on_page_load(Finished) event (ActionPanelLoaded), NOT the JS
-  // `login-browser-loaded` event (which silently no-ops from a remote
-  // cross-origin webview like matters.town). markLoginBrowserLoaded is the
-  // sink for that native signal and must cancel the watchdog.
+  // Covers a document that arrived before the watchdog was armed.
   test('markLoginBrowserLoaded cancels the watchdog — no probe fires (2A)', () => {
     armLoginNavWatchdog();
     markLoginBrowserLoaded(); // native ActionPanelLoaded for the login panel

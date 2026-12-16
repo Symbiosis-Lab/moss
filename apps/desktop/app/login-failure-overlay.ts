@@ -134,9 +134,9 @@ export function isLoginFailureOverlayVisible(): boolean {
 // DOMContentLoaded, no page-load event — so the init-script never runs and the
 // dom-empty path never fires. This shell-side watchdog covers that case: armed
 // when the login panel opens (and re-armed on Retry), it runs the reachability
-// probe if the page hasn't reported `login-browser-loaded` within the window.
-// A normally-loading page emits `login-browser-loaded` on DOMContentLoaded,
-// which cancels the watchdog well before it fires (no false-positive).
+// probe if the page hasn't reported `LoginDocumentArrived` within the window.
+// The host emits `LoginDocumentArrived` when the document starts arriving, so a
+// page whose scripts are slow (Ghost's admin) is never called empty.
 
 const LOGIN_NAV_TIMEOUT_MS = 12000;
 let _loginNavWatchdog: ReturnType<typeof setTimeout> | null = null;
@@ -167,7 +167,7 @@ export function armLoginNavWatchdog(): void {
   }, LOGIN_NAV_TIMEOUT_MS);
 }
 
-/** Cancel the no-load watchdog. Called on `login-browser-loaded` + panel close. */
+/** Cancel the no-load watchdog. Called on `LoginDocumentArrived` + panel close. */
 export function cancelLoginNavWatchdog(): void {
   if (_loginNavWatchdog !== null) {
     clearTimeout(_loginNavWatchdog);

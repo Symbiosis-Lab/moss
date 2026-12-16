@@ -540,6 +540,11 @@ fn add_panel_webview(
                 }
                 transition::redraw_on_commit(&webview, instance);
                 crate::events::emit_panel_chrome_changed(webview.app_handle());
+                // A document is arriving: however long its scripts take, the
+                // connection works, so the shell's no-load watchdog stands down.
+                if is_login {
+                    crate::events::emit_moss_event(&webview, crate::events::MossEvent::LoginDocumentArrived);
+                }
                 // The commit point on every desktop backend wry supports —
                 // WKWebView's didCommitNavigation, WebView2's ContentLoading,
                 // WebKitGTK's LoadEvent::Committed — so the previous

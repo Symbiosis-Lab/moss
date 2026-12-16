@@ -297,6 +297,9 @@ pub enum MossEvent {
     /// A build failed; the shells say so until the next build starts.
     BuildFailed { message: String },
     ActionPanelLoaded,
+
+    /// A sign-in page's document started arriving in the browser panel.
+    LoginDocumentArrived,
     ActionPanelOpened(ActionPanelOpened),
     ActionPanelClosed,
     DividerPositionChanged { position: f64 },

@@ -3351,8 +3351,8 @@ async undoSpamComment(projectPath: string, outcome: SpamOutcome) : Promise<Resul
  * render its publish button blank until the next rebuild happens to occur.
  * 
  * Before the first seal of the session — and for a stash describing a folder
- * other than the open one, which `AppState::change_set_for_active_folder`
- * decides rather than a parameter — the answer is `ChangeSet::default()`:
+ * other than the open one, which a session's own state cannot hold — the
+ * answer is `ChangeSet::default()`:
  * unclassified, all zero, the empty shape the surfaces already handle.
  * 
  * Lives here, not in `build::manifest::change_set`, for two reasons. That
@@ -6206,7 +6206,11 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
 /**
  * A build failed; the shells say so until the next build starts.
  */
-{ kind: "BuildFailed"; payload: { message: string } } | { kind: "ActionPanelLoaded" } | { kind: "ActionPanelOpened"; payload: ActionPanelOpened } | { kind: "ActionPanelClosed" } | { kind: "DividerPositionChanged"; payload: { position: number } } | 
+{ kind: "BuildFailed"; payload: { message: string } } | { kind: "ActionPanelLoaded" } | 
+/**
+ * A sign-in page's document started arriving in the browser panel.
+ */
+{ kind: "LoginDocumentArrived" } | { kind: "ActionPanelOpened"; payload: ActionPanelOpened } | { kind: "ActionPanelClosed" } | { kind: "DividerPositionChanged"; payload: { position: number } } | 
 /**
  * Preview-tiling mode flip (wry#175 cursor constraint — see
  * system/preview_tiling.rs). `tiled: true` → the preview webview is

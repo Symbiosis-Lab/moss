@@ -89,20 +89,43 @@ async fn one_redirect_to_an_https_ghost_admin_is_followed_and_checked() {
 }
 
 #[tokio::test]
-async fn an_admin_redirect_is_refused_unless_https_one_hop_and_ghost() {
-    for (location, second) in [
-        ("http://writer.ghost.io/ghost/", 200),
-        ("https://writer.ghost.io/ghost/", 301),
-        ("https://writer.ghost.io/signin/", 200),
-        ("https://writer.ghost.io/ghost/admin", 200),
-        ("https://user@writer.ghost.io/ghost/", 200),
-        ("https://169.254.169.254/ghost/", 200),
+async fn a_bare_domain_reaches_its_admin_through_www() {
+    let (admin, asked) = resolve("https://embracevariety.com/ghost/", &[
+        ("https://embracevariety.com/ghost/", 301, Some("https://www.embracevariety.com/ghost/")),
+        ("https://www.embracevariety.com/ghost/", 302, Some("https://embrace-variety.ghost.io/ghost/")),
+        ("https://embrace-variety.ghost.io/ghost/", 200, None),
+    ]).await;
+    assert_eq!(admin.unwrap().as_str(), "https://embrace-variety.ghost.io/ghost/");
+    assert_eq!(asked.len(), 3);
+}
+
+#[tokio::test]
+async fn a_redirect_loop_ends() {
+    let (admin, asked) = resolve("https://a.example/ghost/", &[
+        ("https://a.example/ghost/", 301, Some("https://b.example/ghost/")),
+        ("https://b.example/ghost/", 301, Some("https://a.example/ghost/")),
+    ]).await;
+    assert!(admin.is_err());
+    assert_eq!(asked.len(), 4);
+}
+
+/// Each refusal is tried as the first hop and as the second.
+#[tokio::test]
+async fn an_admin_redirect_is_refused_unless_https_and_ghost() {
+    for location in [
+        "http://writer.ghost.io/ghost/",
+        "https://writer.ghost.io/signin/",
+        "https://writer.ghost.io/ghost/admin",
+        "https://user@writer.ghost.io/ghost/",
+        "https://169.254.169.254/ghost/",
     ] {
-        let target = url::Url::parse(location).unwrap();
-        let (admin, _) = resolve("https://writer.example/ghost/", &[
-            ("https://writer.example/ghost/", 302, Some(location)),
-            (target.as_str(), second, Some("https://elsewhere.example/ghost/")),
-        ]).await;
-        assert!(admin.is_err(), "accepted a redirect to {location} answering {second}");
+        for start in ["https://www.writer.example/ghost/", "https://writer.example/ghost/"] {
+            let (admin, asked) = resolve(start, &[
+                ("https://writer.example/ghost/", 301, Some("https://www.writer.example/ghost/")),
+                ("https://www.writer.example/ghost/", 302, Some(location)),
+            ]).await;
+            assert!(admin.is_err(), "accepted a redirect to {location} from {start}");
+            assert_eq!(asked.last().unwrap(), "https://www.writer.example/ghost/", "asked {location}");
+        }
     }
 }
