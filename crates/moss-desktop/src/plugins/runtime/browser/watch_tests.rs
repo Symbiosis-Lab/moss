@@ -178,3 +178,49 @@ fn a_press_is_logged_once_without_its_ids_address_or_text() {
     press.add(&[line("/voyager/api/graphql", "My title")]);
     assert!(press.to_string().ends_with(" state=*"), "a state that is not a fixed word is not logged");
 }
+
+/// What the watch told the copy, in order; `settles` is what the copy answers to a reply.
+#[derive(Default)]
+struct Told {
+    calls: std::cell::RefCell<Vec<String>>,
+    settles: bool,
+}
+
+impl Copies for Told {
+    fn draft_at(&self, _: &str, url: &str) {
+        self.calls.borrow_mut().push(format!("draft_at {url}"));
+    }
+    fn address_at(&self, _: &str, url: &str) {
+        self.calls.borrow_mut().push(format!("address_at {url}"));
+    }
+    fn pressed(&self, _: &str, seen: &[Seen]) -> bool {
+        self.calls.borrow_mut().push(format!("pressed {}", seen.len()));
+        self.settles
+    }
+    fn hinted_by(&self, _: &str, seen: &[Seen]) {
+        self.calls.borrow_mut().push(format!("hinted_by {}", seen.len()));
+    }
+    fn hinted(&self, _: &str, _: Hinted) {
+        self.calls.borrow_mut().push("hinted".into());
+    }
+}
+
+fn looked_at(copies: &Told, filled: Option<f64>, page: f64) -> Vec<String> {
+    let reply = json!({ "method": "POST", "path": "/i/api/graphql/abc-12_x/ArticleEntityPublish", "status": 200, "draft": "1900000000000000001", "state": "Published", "url": "1900000000000000002" });
+    let answer = json!({ "url": DRAFT_PAGE, "page": page, "seen": [reply.to_string()], "writes": [] });
+    answered(copies, "xcom", &["x.com".into()], false, &answer, filled, &seen_in(&answer, filled));
+    copies.calls.take()
+}
+
+/// The reply the page got in the document that was filled (a fill, or a draft the copy made and
+/// opened) goes to the copy before anything is asked; a copy it settles hears nothing more; any other
+/// document's reply does not reach it as a press.
+#[test]
+fn a_reply_to_publish_in_the_filled_document_is_handed_to_the_copy_before_a_hint() {
+    let settled = Told { settles: true, ..Default::default() };
+    assert_eq!(looked_at(&settled, Some(1.5), 1.5), [format!("draft_at {DRAFT_PAGE}"), "pressed 1".into()], "settled: no hint, no ask");
+    let open = Told::default();
+    assert_eq!(looked_at(&open, Some(1.5), 1.5), [format!("draft_at {DRAFT_PAGE}"), "pressed 1".into(), format!("address_at {DRAFT_PAGE}"), "hinted_by 1".into()], "not settled: it stays a hint");
+    assert!(looked_at(&settled, Some(1.5), 2.5).is_empty(), "a later document");
+    assert!(looked_at(&settled, None, 1.5).is_empty(), "before any fill");
+}

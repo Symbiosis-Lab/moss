@@ -4,7 +4,8 @@
 //! document start, the `watch` steps of the fill script decide when they may be
 //! taken, and this asks for them. Of a filled page it also follows the address,
 //! for the draft's id, and hands the manager the answers a channel declares for
-//! a press on Publish, which may end the copy. Nothing acts on a shape line.
+//! a press on Publish: the network's own reply naming the draft settles the copy,
+//! any other answer only makes moss ask. Nothing acts on a shape line.
 
 use std::time::{Duration, Instant};
 
@@ -23,7 +24,6 @@ const LOAD_MS: u64 = 20_000;
 const SETTLE_MS: u64 = 1_500;
 const TAKE_MS: u64 = 4_000;
 const MARGIN_MS: u64 = 5_000;
-/// Between looks at a page that may not be watched.
 /// A page at its own draft's address with no fill begun in this long has none due.
 #[cfg(not(test))]
 const NO_FILL_MS: u64 = 5_000;
@@ -139,8 +139,7 @@ impl Watch {
         open.then_some(job)
     }
 
-    /// Log what the document's page does until it goes, asks to sign in, the
-    /// author's press ends the copy, or the watch ends. Whether the page was filled.
+    /// Log what the document's page does until it goes, asks to sign in, or the watch ends. Whether the page was filled.
     async fn take(&self, job: &Value, caps: &mut Caps, tally: &mut Tally, has_id: &mut bool) -> bool {
         let (mut missed, mut was_filled, mut press) = (0, false, Press::default());
         let mut at: Option<(String, Instant)> = None;
@@ -204,27 +203,66 @@ impl Watch {
 
     /// A press may have happened in the document that was filled: the page is no longer at the
     /// draft's address, or sent the request the channel declares for one, or else a request whose
-    /// words say so. This only makes moss ask the network; no log cap hides one.
+    /// words say so. The network's own reply naming the draft settles the copy; anything else
+    /// only makes moss ask. No log cap hides one.
     fn hint(&self, answer: &Value, filled: Option<f64>, seen: &[Seen]) {
         let Some(manager) = crate::plugins::syndicate::open_manager(&self.app) else { return };
-        // The filled document's own address, which may change with no new document.
-        if let Some(url) = filled_at(answer, filled) {
-            manager.address_at(&self.plugin, url);
-            manager.draft_at(&self.plugin, url);
-        }
-        if !of_filled(answer, filled) {
-            return;
-        }
         let by_request = self.signals.as_ref().is_some_and(Signals::hints_by_request);
-        let reports = answer["writes"].as_array().map(Vec::as_slice).unwrap_or_default();
-        // A declared reply that moss could not read as published is still a press that may have happened.
-        manager.hinted_by(&self.plugin, seen);
-        if by_request {
-            return;
-        }
-        if reports.iter().filter_map(|r| write::Write::parse(r.as_str()?, &self.domains)).any(|w| w.hint) {
-            manager.hinted(&self.plugin, Hinted::Word);
-        }
+        answered(&*manager, &self.plugin, &self.domains, by_request, answer, filled, seen);
+    }
+}
+
+/// What a watch tells the copy a page belongs to.
+pub(super) trait Copies {
+    fn draft_at(&self, plugin: &str, url: &str);
+    fn address_at(&self, plugin: &str, url: &str);
+    fn pressed(&self, plugin: &str, seen: &[Seen]) -> bool;
+    fn hinted_by(&self, plugin: &str, seen: &[Seen]);
+    fn hinted(&self, plugin: &str, how: Hinted);
+}
+
+impl Copies for crate::plugins::PluginManager {
+    fn draft_at(&self, plugin: &str, url: &str) {
+        Self::draft_at(self, plugin, url)
+    }
+    fn address_at(&self, plugin: &str, url: &str) {
+        Self::address_at(self, plugin, url)
+    }
+    fn pressed(&self, plugin: &str, seen: &[Seen]) -> bool {
+        Self::pressed(self, plugin, seen)
+    }
+    fn hinted_by(&self, plugin: &str, seen: &[Seen]) {
+        Self::hinted_by(self, plugin, seen)
+    }
+    fn hinted(&self, plugin: &str, how: Hinted) {
+        Self::hinted(self, plugin, how)
+    }
+}
+
+/// One look at the page's document handed to the copy. `by_request`: the channel declares a press request.
+fn answered(copies: &impl Copies, plugin: &str, domains: &[String], by_request: bool, answer: &Value, filled: Option<f64>, seen: &[Seen]) {
+    // The filled document's own address, which may change with no new document.
+    if let Some(url) = filled_at(answer, filled) {
+        copies.draft_at(plugin, url);
+    }
+    if !of_filled(answer, filled) {
+        return;
+    }
+    // The reply settles the copy before the page's leaving the draft makes moss ask.
+    if copies.pressed(plugin, seen) {
+        return;
+    }
+    if let Some(url) = filled_at(answer, filled) {
+        copies.address_at(plugin, url);
+    }
+    // A declared reply that moss could not read as published is still a press that may have happened.
+    copies.hinted_by(plugin, seen);
+    if by_request {
+        return;
+    }
+    let reports = answer["writes"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if reports.iter().filter_map(|r| write::Write::parse(r.as_str()?, domains)).any(|w| w.hint) {
+        copies.hinted(plugin, Hinted::Word);
     }
 }
 

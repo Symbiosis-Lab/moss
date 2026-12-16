@@ -199,7 +199,7 @@ impl Signals {
 
     fn proven(&self, on: On, r: &Recordings, domains: &[String]) -> bool {
         // An empty recording shows nothing, so it proves no more than a missing one.
-        let reads = |seen: &Option<Vec<Seen>>| seen.as_ref().filter(|s| !s.is_empty()).map(|s| self.standing(on, s, &r.id, domains));
+        let reads = |seen: &Option<Vec<Seen>>| seen.as_ref().filter(|s| !s.is_empty()).map(|s| self.standing(on, s, &r.id, domains, true));
         match on {
             On::Load => matches!((reads(&r.draft_load), reads(&r.published_load)), (Some(Standing::Draft), Some(Standing::Published { .. }))),
             On::Publish => {
@@ -240,12 +240,13 @@ impl Signals {
     }
 
     /// What `seen` says of the draft `id`. Published is said by one answer
-    /// whole; two answers that disagree say nothing.
-    fn standing(&self, on: On, seen: &[Seen], id: &str, domains: &[String]) -> Standing {
+    /// whole; two answers that disagree say nothing. `requests`: an answer that is a bare
+    /// request counts, which a recording does as proof and a live press never does.
+    fn standing(&self, on: On, seen: &[Seen], id: &str, domains: &[String], requests: bool) -> Standing {
         let (mut read, mut named, mut lacks) = (0, 0, 0);
         let mut said: Option<Standing> = None;
         for s in seen {
-            let Some((answer, in_path)) = self.answers.iter().filter(|a| a.on == on && a.method.eq_ignore_ascii_case(&s.method)).find_map(|a| Some((a, id_in(&a.path, &s.path)?))) else { continue };
+            let Some((answer, in_path)) = self.answers.iter().filter(|a| a.on == on && (requests || !a.request) && a.method.eq_ignore_ascii_case(&s.method)).find_map(|a| Some((a, id_in(&a.path, &s.path)?))) else { continue };
             read += 1;
             let names = match (&answer.draft, &answer.id) {
                 _ if answer.request => s.draft.as_deref(),
@@ -334,7 +335,7 @@ impl DraftCheck {
 
     /// What the answers the editor got as it loaded say. Only one that names the draft says it is a draft.
     pub fn standing(&self, seen: &[Seen]) -> Standing {
-        self.signals.standing(On::Load, seen, &self.id, &self.domains)
+        self.signals.standing(On::Load, seen, &self.id, &self.domains, true)
     }
 }
 
@@ -407,10 +408,11 @@ impl PressCheck {
     }
 
     /// Where one answer says the filled draft stands, if it is out. Each is read by
-    /// itself: the saves before a press say "draft".
+    /// itself: the saves before a press say "draft". Only a network's reply that names
+    /// the draft, as its recordings prove, can say so: a bare request only ever hints.
     pub fn pressed(&self, seen: &Seen) -> Option<Standing> {
         let (id, _) = self.draft.as_ref()?;
-        Some(self.signals.standing(On::Publish, std::slice::from_ref(seen), id, &self.domains)).filter(Standing::is_out)
+        Some(self.signals.standing(On::Publish, std::slice::from_ref(seen), id, &self.domains, false)).filter(Standing::is_out)
     }
 }
 

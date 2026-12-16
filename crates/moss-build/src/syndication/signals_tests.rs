@@ -99,7 +99,7 @@ fn a_press_the_network_answers_without_a_body_is_read_from_its_request() {
     assert!(signals.reads(On::Publish));
     let standing = |seen: serde_json::Value| {
         let seen: Seen = serde_json::from_value(seen).unwrap();
-        signals.standing(On::Publish, &[seen], "77", &["social.example".into()]).is_out()
+        signals.standing(On::Publish, &[seen], "77", &["social.example".into()], true).is_out()
     };
     assert!(standing(sent("/api/publish-article", 200, "77")), "a 2xx on this draft is a press");
     assert!(!standing(sent("/api/publish-article", 500, "77")), "a failed request is not");
@@ -134,7 +134,7 @@ fn a_setting_is_put_in_the_editors_address_only_as_a_host() {
 
 fn standing(seen: &[serde_json::Value]) -> String {
     let seen: Vec<Seen> = seen.iter().map(|s| serde_json::from_value(s.clone()).unwrap()).collect();
-    in_force(&recorded(), Some(HOST)).unwrap().standing(On::Load, &seen, "77", &["social.example".into()]).to_string()
+    in_force(&recorded(), Some(HOST)).unwrap().standing(On::Load, &seen, "77", &["social.example".into()], true).to_string()
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn an_answer_that_lists_records_is_read_by_the_drafts_own() {
             "states": { "draft": ["DRAFT"], "published": ["LIVE"] }
         })).unwrap();
         let seen: Vec<Seen> = seen.iter().map(|s| serde_json::from_value(s.clone()).unwrap()).collect();
-        signals.in_force(plugin.path(), None, &["social.example".into()]).map(|s| s.standing(On::Load, &seen, "77", &["social.example".into()]))
+        signals.in_force(plugin.path(), None, &["social.example".into()]).map(|s| s.standing(On::Load, &seen, "77", &["social.example".into()], true))
     };
     const ID: &str = "urn:article:{id}";
     const URL: &str = "https://social.example/p/{url}/";
@@ -345,4 +345,44 @@ fn only_the_declared_press_request_for_the_filled_draft_is_a_hint() {
     assert!(!check.hints(&seen("/api/graphql", 200, Some("78"))), "another draft");
     assert!(!check.hints(&seen("/api/graphql", 500, Some("77"))), "refused");
     assert!(!check.hints(&seen("/api/publishingDashFirstPartyArticles/77", 200, Some("77"))), "the editor's own save");
+}
+
+/// A bare request says only that a press was sent, which the editor's saves and a refused click also
+/// send: it hints, proven or not, and never settles a copy.
+#[test]
+fn a_bare_request_with_the_drafts_id_hints_and_never_settles_proven_or_not() {
+    let (declared, recordings) = by_request("/api/publish-article", "/api/drafts");
+    let none = tempfile::tempdir().unwrap();
+    let sent_by_request = |plugin: &std::path::Path| {
+        let signals: Signals = serde_json::from_value(declared.clone()).unwrap();
+        let mut channel = CopyChannel::default();
+        (channel.spec.signals, channel.domains) = (signals.in_force(plugin, Some(HOST), &["social.example".into()]), vec!["social.example".into()]);
+        let mut check = PressCheck::of(&CopyRecord::due("page-a", "social", "post.md", "post/"), &channel).unwrap();
+        check.filled_at(&format!("https://{HOST}/edit/77"));
+        check
+    };
+    let proven = tempfile::tempdir().unwrap();
+    std::fs::write(proven.path().join(RECORDINGS), recordings.to_string()).unwrap();
+    let request: Seen = serde_json::from_value(sent("/api/publish-article", 200, "77")).unwrap();
+    for (what, plugin) in [("proven", proven.path()), ("unproven", none.path())] {
+        let check = sent_by_request(plugin);
+        assert!(check.hints(&request), "{what}: a 2xx request for the draft hints");
+        assert_eq!(check.pressed(&request), None, "{what}: and settles nothing");
+    }
+}
+
+/// X's reply settles only where it is the press's own reply, naming the draft, 2xx, with an address on the network's domain.
+#[test]
+fn a_reply_settles_only_for_its_draft_with_an_address_on_the_networks_domain() {
+    let check = x_shape::check(&x_shape::recorded()).unwrap();
+    let reply = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut answer = x_shape::answer(200, "Published");
+        edit(&mut answer);
+        serde_json::from_value::<Seen>(answer).unwrap()
+    };
+    assert!(check.pressed(&reply(&|_| {})).is_some());
+    assert_eq!(check.pressed(&reply(&|a| a["draft"] = "1900000000000000009".into())), None, "another draft's reply");
+    assert_eq!(check.pressed(&reply(&|a| a["status"] = 500.into())), None, "not 2xx");
+    assert_eq!(check.pressed(&reply(&|a| a["url"] = "abc/def".into())), None, "an address that is not one post's");
+    assert_eq!(check.pressed(&reply(&|a| a["url"] = serde_json::Value::Null)), None, "no address");
 }

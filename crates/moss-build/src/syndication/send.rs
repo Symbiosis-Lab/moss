@@ -1047,6 +1047,10 @@ mod hint_tests;
 mod watch_tests;
 
 #[cfg(test)]
+#[path = "send_reply_tests.rs"]
+mod reply_tests;
+
+#[cfg(test)]
 #[path = "send_look_tests.rs"]
 mod look_tests;
 

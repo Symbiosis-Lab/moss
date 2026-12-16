@@ -98,27 +98,17 @@ async fn a_draft_the_author_publishes_is_posted_and_the_next_channel_opens() {
     assert!(std::fs::read_to_string(site.dir.path().join("a.md")).unwrap().contains(LIVE), "written to syndicated:");
 }
 
-/// LinkedIn's own manifest signals and recordings, as its plugin ships them.
+/// LinkedIn's own manifest signals and recordings, as its plugin ships them: its press is a bare
+/// request, which hints and never records the copy by itself; the ask of its load does.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_linkedin_article_published_in_its_editor_is_posted() {
-    let send = super::fixtures::LinkedinSend::start().await;
-    assert!(send.manager.pressed(send.channel, &send.publish), "the press ends the copy");
-    let live = send.live;
-    let (record, source) = send.finish().await;
-    assert_eq!((record.state, record.remote.unwrap().url, record.handoff), (State::Posted, live.to_string(), None));
-    assert!(source.contains(live), "written to syndicated:");
-}
-
-/// A fill refused because the LinkedIn draft held other text: the editor
-/// stays with the author, and their press on Publish still records the copy.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_linkedin_article_published_after_a_refused_fill_is_posted() {
-    let send = super::fixtures::LinkedinSend::refused().await;
-    assert!(send.manager.pressed(send.channel, &send.publish), "the press ends the copy");
-    let live = send.live;
-    let (record, source) = send.finish().await;
-    assert_eq!((record.state, record.remote.unwrap().url), (State::Posted, live.to_string()));
-    assert!(source.contains(live), "written to syndicated:");
+async fn a_linkedin_press_request_is_no_answer_that_ends_the_copy() {
+    for send in [super::fixtures::LinkedinSend::start().await, super::fixtures::LinkedinSend::refused().await] {
+        assert!(!send.manager.pressed(send.channel, &send.publish), "a request says only that a press was sent");
+        send.manager.cancel_copy(send.channel);
+        let (record, source) = send.finish().await;
+        assert_ne!(record.state, State::Posted);
+        assert!(record.remote.is_none() && !source.contains("linkedin.com/article"), "nothing is recorded: {source}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

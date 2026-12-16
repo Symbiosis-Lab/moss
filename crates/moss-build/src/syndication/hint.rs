@@ -1,7 +1,9 @@
 //! While a filled editor waits for its author, the page may hint that the draft
 //! is out: it left the draft's address, or sent a request that looks like a press.
-//! A hint only makes moss ask the network where the draft stands; only an answer
-//! of published or scheduled ends the copy.
+//! A hint only makes moss ask the network where the draft stands. A copy ends by an
+//! answer of published or scheduled to that ask, by the author's word, or by the
+//! network's own proven reply to the press that names the draft (a network can fail the
+//! ask after publishing while the reply to the press is complete); a bare request never.
 
 use std::future::Future;
 use std::pin::Pin;
