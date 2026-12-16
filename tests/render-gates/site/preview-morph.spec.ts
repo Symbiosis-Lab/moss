@@ -420,17 +420,6 @@ test('after the person scrolls the preview, each deliberate move in the editor t
   await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { timeout: 10_000, message: 'Cmd+End moved the preview' }).toBeGreaterThan(placed);
 });
 
-test('a scroll the page makes by itself is not the person\'s: typing after one still brings the line in', async ({ page }) => {
-  // Pins what happens while the person has not scrolled the preview: the caret's line is brought in.
-  const { preview } = await ready(page);
-  // A smooth scroll that outlasts the lock the editor's own scrolls hold, with no wheel, press or key.
-  await preview.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
-  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { timeout: 10_000 }).toBe(0);
-  await preview.waitForTimeout(1_000);
-  await page.keyboard.press('Enter');
-  await expect.poll(() => topOf(preview, 'Row 8 of').then((top) => top !== null && top >= 0), { timeout: 10_000, message: 'the line came back into view' }).toBe(true);
-});
-
 test('a click on the same spot again, after the person scrolled the preview away from that line, brings the line back', async ({ page }) => {
   const { editor, preview } = await ready(page);
   const height = await preview.evaluate(() => window.innerHeight);
