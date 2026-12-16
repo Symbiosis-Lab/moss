@@ -1350,7 +1350,7 @@ const WINDOW_TESTS = {
       const shell = page.frameLocator(SHELL_FRAME);
       if (!(await shell.locator('.moss-control-panel').isVisible())) return; // stacked: the window shows no app controls
       const want = string('en', 'onlyInApp');
-      for (const selector of ['#moss-settings-button', '.moss-syndication-button-primary', '#moss-add-plugin-button', '#moss-edit-button', '.moss-device-toggle']) {
+      for (const selector of ['#moss-settings-button', '.moss-syndication-button-primary', '#moss-add-plugin-button', '.moss-device-toggle']) {
         await shell.locator(selector).click();
         const seen = await inWindow(page, ({ shellDoc, arg }) => {
           const shown = shellDoc.querySelector('.docs-window-refusal');

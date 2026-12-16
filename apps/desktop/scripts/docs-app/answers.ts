@@ -23,6 +23,9 @@ for (const [cmd, kind] of Object.entries(REFUSED)) refuse(cmd, kind);
 answer('get_identity', () => ({ email: 'ada@example.com' }));
 answer('get_publish_verdict', () => null);
 
+// Booking's icon.svg, as its release ships it.
+const BOOKING_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>';
+
 /** Booking as the app lists it once installed: the manifest's own settings page, in the registry's
  *  words and its Chinese translations, as the release people install has them. */
 function bookingConfig(): PluginConfigInfo {
@@ -69,8 +72,11 @@ export function answerPluginSettings(onPreview: (on: boolean) => void): void {
   answer('read_plugin_site_settings', () => ({}));
   answer('save_plugin_site_settings', () => null);
   answer('plugin_site_secret_status', () => ({ connected: false, host: null, read_at: null, error: null }));
-  // No plugin here carries its own icon, so each tile shows its letter, as in the app.
-  answer('get_channel_icon', () => { throw 'no icon'; });
+  // Booking ships its own icon, as the app draws it above its settings; the other tiles show their letter.
+  answer('get_channel_icon', ({ channelId }) => {
+    if (channelId === 'booking') return BOOKING_ICON;
+    throw 'no icon';
+  });
   answer('get_app_config', config);
   answer('set_app_config', (args) => {
     preview = (args.config as { experimental?: { preview_features?: boolean } }).experimental?.preview_features === true;
