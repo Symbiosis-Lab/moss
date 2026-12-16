@@ -1907,17 +1907,3 @@ fn an_html_comment_never_shows_in_either_form_of_the_excerpt() {
         assert_eq!(render_description_html(&extract_description_markdown(content, true)), words, "markdown: {content:?}");
     }
 }
-
-#[test]
-fn comment_removal_keeps_what_the_page_shows() {
-    for (text, kept) in [
-        ("Write `<!-- note -->` first. <!-- x -->", "Write `<!-- note -->` first. "),
-        ("Use ``a ` <!-- b -->`` here", "Use ``a ` <!-- b -->`` here"),
-        ("A lone ` then <!-- x -->end", "A lone ` then end"),
-        (r"An escaped \<!-- note --> stays", r"An escaped \<!-- note --> stays"),
-        ("An open <!-- note and 1 < 2", "An open <!-- note and 1 < 2"),
-        ("申请人<!-- 注 -->名单", "申请人名单"),
-    ] {
-        assert_eq!(without_comments(text), kept, "{text:?}");
-    }
-}

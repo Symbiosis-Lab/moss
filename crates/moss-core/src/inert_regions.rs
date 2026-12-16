@@ -43,6 +43,7 @@
 //!   original.
 //! - Walking line by line, and you want to skip inert lines:
 //!   [`inert_lines`].
+//! - Publishing the source with its comments taken out: [`without_comments`].
 //! - Anything else: [`InertRegions::scan`] plus [`InertRegions::is_inert`] /
 //!   [`InertRegions::intersects`].
 //!
@@ -60,7 +61,24 @@ use std::ops::Range;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct InertRegions {
     ranges: Vec<Range<usize>>,
+    /// Each HTML comment on its own: `ranges` joins one to the code it touches.
+    comments: Vec<Range<usize>>,
     unterminated_comment: Option<usize>,
+}
+
+/// `markdown` without its HTML comments, except those `keep` answers true for.
+/// Code that shows a comment is left as written.
+pub fn without_comments(markdown: &str, keep: impl Fn(&str) -> bool) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut at = 0;
+    for range in InertRegions::scan(markdown).comments {
+        if !markdown.get(range.clone()).is_some_and(&keep) {
+            out.push_str(markdown.get(at..range.start).unwrap_or_default());
+            at = range.end;
+        }
+    }
+    out.push_str(markdown.get(at..).unwrap_or_default());
+    out
 }
 
 /// Convenience for the common "find tokens outside inert regions" shape:
@@ -129,6 +147,7 @@ impl InertRegions {
     pub fn scan(markdown: &str) -> Self {
         let bytes = markdown.as_bytes();
         let mut ranges: Vec<Range<usize>> = Vec::new();
+        let mut comments: Vec<Range<usize>> = Vec::new();
 
         // Open fence: (fence char, opening run length). CommonMark requires
         // the closing run to be the same char and at least as long.
@@ -157,7 +176,7 @@ impl InertRegions {
                 match find_bytes(bytes, line_start, content_end, b"-->") {
                     Some(at) => {
                         in_comment = false;
-                        comment_start = None;
+                        comments.extend(comment_start.take().map(|start| start..at + 3));
                         push_range(&mut ranges, line_start..at + 3);
                         // The rest of the line is live again — it can open
                         // another comment or a code span.
@@ -167,6 +186,7 @@ impl InertRegions {
                             content_end,
                             next_start,
                             &mut ranges,
+                            &mut comments,
                             &mut in_comment,
                             &mut comment_start,
                         );
@@ -243,6 +263,7 @@ impl InertRegions {
                 content_end,
                 next_start,
                 &mut ranges,
+                &mut comments,
                 &mut in_comment,
                 &mut comment_start,
             );
@@ -250,10 +271,9 @@ impl InertRegions {
             line_start = next_start;
         }
 
-        Self {
-            ranges,
-            unterminated_comment: if in_comment { comment_start } else { None },
-        }
+        let unterminated_comment = if in_comment { comment_start } else { None };
+        comments.extend(unterminated_comment.map(|start| start..bytes.len()));
+        Self { ranges, comments, unterminated_comment }
     }
 
     /// Byte offset of an `<!--` that the document never closes, if there is
@@ -483,6 +503,7 @@ fn scan_inline(
     content_end: usize,
     next_start: usize,
     ranges: &mut Vec<Range<usize>>,
+    comments: &mut Vec<Range<usize>>,
     in_comment: &mut bool,
     comment_start: &mut Option<usize>,
 ) {
@@ -512,6 +533,7 @@ fn scan_inline(
                 match find_bytes(bytes, i + 2, content_end, b"-->") {
                     Some(at) => {
                         push_range(ranges, i..at + 3);
+                        comments.push(i..at + 3);
                         i = at + 3;
                     }
                     None => {

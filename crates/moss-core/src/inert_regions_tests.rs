@@ -273,3 +273,20 @@ fn html_and_math_lines_skip_inert_lines() {
     let flags = html_and_math_lines(md, &inert_lines(md));
     assert_eq!(flags, [false, false, false, false]);
 }
+
+#[test]
+fn comment_removal_keeps_what_the_page_shows() {
+    for (text, kept) in [
+        ("Write `<!-- note -->` first. <!-- x -->", "Write `<!-- note -->` first. "),
+        ("Use ``a ` <!-- b -->`` here", "Use ``a ` <!-- b -->`` here"),
+        ("A lone ` then <!-- x -->end", "A lone ` then end"),
+        ("申请人<!-- 注 -->名单", "申请人名单"),
+        ("`a`<!-- x -->`b`<!-- y --> end", "`a``b` end"),
+        ("<!-- one --><!-- two\nthree --> end", " end"),
+        ("```\n<!-- shown -->\n```\n<!-- x -->\nend", "```\n<!-- shown -->\n```\n\nend"),
+        ("Open <!-- to the end", "Open "),
+    ] {
+        assert_eq!(without_comments(text, |_| false), kept, "{text:?}");
+    }
+    assert_eq!(without_comments("a<!--keep--><!-- x -->b", |comment| comment == "<!--keep-->"), "a<!--keep-->b");
+}

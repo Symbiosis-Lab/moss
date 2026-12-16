@@ -33,22 +33,8 @@ fn public_text(source_policy: &SourcePolicy, path: &str, source: &str) -> String
     let public = source_policy.public_source(path, source);
     let body = moss_core::frontmatter::body(&public);
     let head = public.strip_suffix(body).unwrap_or_default();
-    format!("{head}{}", without_html_comments(&moss_core::resolve::prepare_markdown_source(body, 0).0))
-}
-
-/// `body` without its HTML comments; code, and the members marker, are left as written.
-fn without_html_comments(body: &str) -> String {
-    let mut out = String::with_capacity(body.len());
-    let mut at = 0;
-    for range in moss_core::inert_regions::InertRegions::scan(body).ranges() {
-        let text = body.get(range.clone()).unwrap_or_default();
-        if text.trim_start().starts_with("<!--") && text.trim() != moss_core::frontmatter::members::MARKER {
-            out.push_str(body.get(at..range.start).unwrap_or_default());
-            at = range.end;
-        }
-    }
-    out.push_str(body.get(at..).unwrap_or_default());
-    out
+    let body = moss_core::resolve::prepare_markdown_source(body, 0).0;
+    format!("{head}{}", moss_core::inert_regions::without_comments(&body, |comment| comment == moss_core::frontmatter::members::MARKER))
 }
 
 /// The site's own front matter fields a reader sees: those a page places or

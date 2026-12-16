@@ -44,3 +44,19 @@ fn a_decomposed_map_layer_joins_the_source_copy_composed() {
     let structure = ProjectStructure { root_path: root.path().to_string_lossy().into_owned(), ..Default::default() };
     assert_eq!(source_files(&structure, &Default::default(), &[]), ["caf\u{e9}/cr\u{e8}me.region.json"]);
 }
+
+/// A private comment that touches code is still private, and the code it
+/// touches is still published.
+#[test]
+fn a_comment_touching_code_stays_out_of_the_source_copy() {
+    let public = |source: &str| public_text(&SourcePolicy::default(), "page.md", source);
+    for (source, kept) in [
+        ("Run `moss build`<!-- secret --> now.\n", "Run `moss build` now.\n"),
+        ("Run <!-- secret -->`moss build` now.\n", "Run `moss build` now.\n"),
+        ("Run `a`<!-- secret -->`b`<!-- secret --> now.\n", "Run `a``b` now.\n"),
+        ("```\ncode\n```\n<!-- secret -->\nAfter.\n", "```\ncode\n```\n\nAfter.\n"),
+        ("Write `<!-- shown -->` so.\n", "Write `<!-- shown -->` so.\n"),
+    ] {
+        assert_eq!(public(source), kept, "{source:?}");
+    }
+}
