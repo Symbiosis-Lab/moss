@@ -894,12 +894,12 @@ pub async fn check_remote_pictures(folder_path: String, site_url: String) -> mos
 }
 
 pub(crate) use moss_build::config::deployment::{MOSS_TARGET_ID, SERVER_TARGET_ID};
-/// The built-in host's name wherever moss names it. Staging is seta's own test
-/// service, so it is seta too; a local server is not, and is named by its address.
-pub(crate) fn moss_target_name(env: &moss_build::config::environment::HostingEnvironment) -> &'static str {
+/// The built-in host's name wherever the app names it, in the app's language.
+/// Staging is moss hosting too; a local server is named by its address.
+pub(crate) fn moss_target_name(env: &moss_build::config::environment::HostingEnvironment) -> String {
     match env {
-        moss_build::config::environment::HostingEnvironment::Local => env.host(),
-        _ => "seta",
+        moss_build::config::environment::HostingEnvironment::Local => env.host().to_string(),
+        _ => crate::infra::app_advisory::t("moss_hosting"),
     }
 }
 
@@ -922,7 +922,7 @@ fn resolve_deploy_targets(project_path: &str) -> DeployTargets {
     let mut targets = vec![DeployTargetInfo {
         published: published.contains(MOSS_TARGET_ID),
         id: MOSS_TARGET_ID.to_string(),
-        name: moss_target_name(&crate::domain::config::resolve_environment(project_path)).to_string(),
+        name: moss_target_name(&crate::domain::config::resolve_environment(project_path)),
     }];
     targets.push(DeployTargetInfo {
         published: published.contains(SERVER_TARGET_ID),

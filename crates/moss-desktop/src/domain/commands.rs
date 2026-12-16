@@ -873,7 +873,7 @@ pub async fn get_hosting_environment(folder_path: String) -> HostingEnvironmentI
 
     HostingEnvironmentInfo {
         site_suffix: env.site_suffix().to_string(),
-        host: crate::deploy::moss_target_name(&env).to_string(),
+        host: crate::deploy::moss_target_name(&env),
         is_production: env.is_production(),
         environment: env.name().to_string(),
         site_name,

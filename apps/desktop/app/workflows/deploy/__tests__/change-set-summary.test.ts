@@ -70,20 +70,20 @@ describe("formatChangeSetTooltip", () => {
     // With no counts to report, the tooltip says what the button will do
     // and where it will send the site.
     expect(
-      formatChangeSetTooltip(counts({ classified: false, flatUpload: 0 }), false, "seta"),
-    ).toBe("Publish new site to seta");
+      formatChangeSetTooltip(counts({ classified: false, flatUpload: 0 }), false, "moss hosting"),
+    ).toBe("Publish new site to moss hosting");
 
     // The two causes are NOT the same sentence. Only one of them is a new
     // site; calling a year-old site "new" because this laptop has not seen it
     // would be false in the one direction the author cannot correct here.
     expect(
-      formatChangeSetTooltip(counts({ classified: false, flatUpload: 0 }), true, "seta"),
-    ).toBe("Publish to seta");
+      formatChangeSetTooltip(counts({ classified: false, flatUpload: 0 }), true, "moss hosting"),
+    ).toBe("Publish to moss hosting");
 
     // A nonzero flatUpload means the server DID answer, so it takes the
     // ordinary degraded phrasing rather than the no-record sentence.
     expect(
-      formatChangeSetTooltip(counts({ classified: false, flatUpload: 3 }), false, "seta"),
+      formatChangeSetTooltip(counts({ classified: false, flatUpload: 3 }), false, "moss hosting"),
     ).not.toContain("Publish new site to");
 
     // A classified all-zero set genuinely IS the "nothing will change" claim

@@ -179,7 +179,7 @@ fn deploy_targets_on_a_fresh_project_are_moss_and_your_own_server() {
     assert_eq!(ids, vec!["moss", "server"], "a fresh project offers moss and your own server");
     // The id is the persisted key and must stay "moss"; the name is what the
     // Host dropdown and the Publish tooltip show.
-    assert_eq!(dt.targets[0].name, "seta");
+    assert_eq!(dt.targets[0].name, "moss hosting");
     assert_eq!(dt.current, "moss");
 }
 

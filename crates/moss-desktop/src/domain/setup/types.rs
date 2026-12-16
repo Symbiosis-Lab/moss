@@ -177,8 +177,6 @@ pub enum SetupError {
     StateSerialize(String),
     #[error("invalid setup state: {0}")]
     Invariant(&'static str),
-    #[error("seta: {0}")]
-    Seta(#[from] crate::domain::seta::client::SetaError),
 }
 
 #[cfg(test)]

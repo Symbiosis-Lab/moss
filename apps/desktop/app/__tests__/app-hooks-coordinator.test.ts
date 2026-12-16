@@ -18,6 +18,7 @@ vi.mock("../settings/sections/analytics", () => ({
 }));
 
 import { __test__runHooksOnce, __test__resetHooksCache, __test__currentHooksGeneration, applyHooksReport, registerAnalyticsOnFirstPublish } from "../app-hooks";
+import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { setOverlayUp, __test__reset as resetOverlayGate } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/overlay-toast-gate";
 
@@ -234,6 +235,7 @@ describe("applyHooksReport", () => {
     );
     expect(toasts).toHaveLength(1);
     expect(toasts[0].level).toBe("NeedsAction");
+    expect(toasts[0].message).toBe(t("deployment.email.reconcile_toast"));
   });
 
   // A background-discovered network_error

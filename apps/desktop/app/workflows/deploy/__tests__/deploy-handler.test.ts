@@ -373,7 +373,7 @@ describe("DeployHandler", () => {
     // after itself — an in-body restore is skipped when an assertion throws.
     (commands.getDeployTargets as any).mockResolvedValue({
       status: "ok",
-      data: { current: "moss", targets: [{ id: "moss", name: "seta", published: false }] },
+      data: { current: "moss", targets: [{ id: "moss", name: "moss hosting", published: false }] },
     });
     (commands.getPublishVerdict as any).mockImplementation(stashedVerdict);
 
@@ -1987,7 +1987,7 @@ describe("DeployHandler", () => {
       (commands.getDeployConfig as any).mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: "moss" } });
       (commands.getDeployTargets as any).mockResolvedValue({
         status: "ok",
-        data: { current: "moss", targets: [{ id: "moss", name: "seta", published: true }] },
+        data: { current: "moss", targets: [{ id: "moss", name: "moss hosting", published: true }] },
       });
       (commands.getDeploymentStatus as any).mockResolvedValue({
         status: "ok",
@@ -2026,7 +2026,7 @@ describe("DeployHandler", () => {
       (commands.getDeployConfig as any).mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: "moss" } });
       (commands.getDeployTargets as any).mockResolvedValue({
         status: "ok",
-        data: { current: "moss", targets: [{ id: "moss", name: "seta", published: false }] },
+        data: { current: "moss", targets: [{ id: "moss", name: "moss hosting", published: false }] },
       });
       (commands.getDeploymentStatus as any).mockResolvedValue({
         status: "ok",
@@ -2071,7 +2071,7 @@ describe("DeployHandler", () => {
     test("the previous folder's status landing late is not this folder's", async () => {
       (commands.getDeployTargets as any).mockResolvedValue({
         status: "ok",
-        data: { current: "moss", targets: [{ id: "moss", name: "seta", published: false }] },
+        data: { current: "moss", targets: [{ id: "moss", name: "moss hosting", published: false }] },
       });
 
       // Site A has published; hold its status reply open across the switch.
@@ -2095,7 +2095,7 @@ describe("DeployHandler", () => {
       deployHandler.updateFolderPath("/site/b");
       await enableDeployButton();
       await vi.waitFor(() => {
-        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to seta");
+        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to moss hosting");
       });
 
       // Only now does site A answer — after B's own read has already landed, so
@@ -2103,7 +2103,7 @@ describe("DeployHandler", () => {
       releaseA();
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to seta");
+      expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to moss hosting");
     });
 
     test("the completion toast carries the addresses as actions", async () => {
@@ -2894,7 +2894,7 @@ describe("DeployHandler", () => {
       // With no counts to report the button says what it
       // will do and names the chosen host, rather than falling silent.
       await vi.waitFor(() => {
-        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to seta");
+        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish new site to moss hosting");
       });
     });
   });
@@ -3823,7 +3823,7 @@ describe("DeployHandler", () => {
       // with flat_upload 0 regardless of which channel is enabled. This site
       // HAS a prior deployment, so it is not called new.
       await vi.waitFor(() => {
-        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish to seta");
+        expect(mockButton.getAttribute("data-tooltip")).toBe("Publish to moss hosting");
       });
     });
 
@@ -4400,11 +4400,11 @@ describe("DeployHandler", () => {
     });
 
     test.each([
-      ["en", "Your seta trial has ended.", "Open seta"],
-      ["de", "Deine Testphase bei seta ist beendet.", "seta öffnen"],
-      ["zh-hans", "你的 seta 试用期已结束。", "打开 seta"],
-      ["zh-hant", "你的 seta 試用期已結束。", "打開 seta"],
-    ] as const)("subscription_expired failure → persistent toast names seta when its trial ends and opens seta's page (%s)", async (locale, text, label) => {
+      ["en", "Your moss hosting trial has ended."],
+      ["de", "Deine moss-Hosting-Testphase ist beendet."],
+      ["zh-hans", "你的青苔托管试用期已结束。"],
+      ["zh-hant", "你的青苔託管試用期已結束。"],
+    ] as const)("subscription_expired failure → persistent toast says the moss hosting trial ended, with no button (%s)", async (locale, text) => {
       setLocale(locale);
       onTestFinished(() => setLocale("en"));
       await setupMossDeployFailure("API error: 403 - subscription_expired");
@@ -4418,7 +4418,7 @@ describe("DeployHandler", () => {
         (c: any[]) => c[0]?.severity === "NeedsAction" && c[1]?.persistent === true,
       );
       expect(persistentCalls.map((c: any[]) => c[0])).toEqual([
-        { what: text, severity: "NeedsAction", action: { label, url: "https://symbiosis-lab.org/#hosting" } },
+        { what: text, severity: "NeedsAction" },
       ]);
 
       // And no Blocking toast with a finite duration
