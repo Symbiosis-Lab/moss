@@ -206,10 +206,10 @@ advisory_strings! {
     // ── Deploy error toast titles (shown verbatim by the frontend) ───────────
     deploy_err_plugin         => { en: "Plugin error",                                     zh_hans: "插件错误",                                         zh_hant: "插件錯誤", de: "Plugin-Fehler" },
     deploy_err_config         => { en: "Configuration error",                              zh_hans: "配置错误",                                         zh_hant: "設定錯誤", de: "Konfigurationsfehler" },
+    moss_hosting              => { en: "moss hosting", zh_hans: "青苔托管", zh_hant: "青苔託管", de: "moss-Hosting" },
     // Fallback for a plugin that reports failure without saying why. The
     // plugin owns the user-facing toast; this only names the terminal stage
     // for the progress panel.
-    moss_hosting              => { en: "moss hosting", zh_hans: "青苔托管", zh_hant: "青苔託管", de: "moss-Hosting" },
     publish_failed            => { en: "Publish failed",                                   zh_hans: "发布失败",                                         zh_hant: "發佈失敗", de: "Veröffentlichung fehlgeschlagen" },
     deploy_err_custom_domain  => { en: "Custom domain required",                           zh_hans: "需要自定义域名",                                   zh_hant: "需要自訂網域", de: "Eigene Domain erforderlich" },
     site_limit_one            => { en: "Your mosspub.com hosting includes 1 site.", zh_hans: "你的 mosspub.com 托管包含 1 个网站。", zh_hant: "你的 mosspub.com 託管包含 1 個網站。", de: "Dein mosspub.com-Hosting umfasst 1 Website." },

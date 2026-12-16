@@ -500,8 +500,8 @@ describe("FirstPublishModal", () => {
     setLocale("zh-hans");
     await openSettled();
     // 设置你的站点 (Simplified setup title)
-    expect(form().textContent).toContain("将 my-blog 发布到 moss hosting");
-    expect(form().textContent).toContain("将 my-blog 登录到 moss hosting");
+    expect(form().textContent).toContain("将 my-blog 发布到moss hosting");
+    expect(form().textContent).toContain("将 my-blog 登录到moss hosting");
     await sendLink();
     expect(form().textContent).toContain("请打开邮件中的链接。");
   });
@@ -511,8 +511,8 @@ describe("FirstPublishModal", () => {
     await openSettled();
     // 設定你的網站 — regression guard: zh-hant must not get the Simplified
     // branch via a startsWith("zh") bucket. (Site=網站 per glossary; was 站點.)
-    expect(form().textContent).toContain("將 my-blog 發佈到 moss hosting");
-    expect(form().textContent).toContain("將 my-blog 登入 moss hosting");
+    expect(form().textContent).toContain("將 my-blog 發佈到moss hosting");
+    expect(form().textContent).toContain("將 my-blog 登入moss hosting");
     await sendLink();
     expect(form().textContent).toContain("請開啟電子郵件中的連結。");
   });
