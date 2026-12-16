@@ -39,12 +39,7 @@ components.rs / the describe command), never the generated region.
 
 ## Where the check runs
 
-`--check` runs against the CLI built from the tree being checked, in two places: the pre-push hook (`.githooks/pre-push`, with `target/debug/moss-cli` or `$MOSS_BIN`; skipped where no CLI is built) and the pull-request workflow's "Build moss-cli" job. After a change to the contract tables, the tokens or the describe command, rebuild the CLI and run `--write`:
-
-```bash
-bash scripts/build-moss-cli.sh
-MOSS_BIN=target/debug/moss-cli node scripts/sync-reference.mjs --write
-```
+`--check` runs against the CLI built from the tree being checked, in two places: the pre-push hook (`.githooks/pre-push`, with `target/debug/moss-cli` or `$MOSS_BIN`; skipped where no CLI is built) and the pull-request workflow's "Build moss-cli" job. After a change to the contract tables, the tokens or the describe command, run `bash scripts/regenerate.sh`, which rebuilds the CLI and rewrites these pages with every other generated file.
 
 ## check-sc-demos.sh
 
