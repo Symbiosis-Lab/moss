@@ -414,6 +414,8 @@ describe("DeployHandler", () => {
 
   afterEach(() => {
     // Cleanup
+    // A send's end opens the run's summary; it must not stay over the next test.
+    publishReceipt.PublishReceiptModal.getOpen()?.close();
     if (mockButton.parentNode) {
       mockButton.parentNode.removeChild(mockButton);
     }
@@ -6816,7 +6818,7 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
       expect(noteEmail).toHaveBeenCalledWith({ kind: "sent", recipients: 5 });
       expect(noteCopies).toHaveBeenLastCalledWith({ kind: "new", post: "posts/hello.md", copies: [expect.objectContaining({ channel: "matters", state: "posted", url: "https://matters.town/a/1" })] });
-      expect(ret).toHaveBeenCalledWith(true, false);
+      expect(ret).toHaveBeenCalledWith(true, false, true);
     });
 
     test("Skip email settles the Newsletter row as skipped", async () => {
@@ -7117,7 +7119,7 @@ describe("DeployHandler", () => {
       });
 
       expect(mockRunPanelSwap).toHaveBeenCalledTimes(1);
-      expect(ret).toHaveBeenLastCalledWith(false, false);
+      expect(ret).toHaveBeenLastCalledWith(false, false, true);
       // Confirm email composer was never opened (would indicate site 1 fired wrongly).
       expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
     });

@@ -698,7 +698,7 @@ async fn send_one(
                 answer = &mut call => break answer,
                 never = &mut asking => match never {},
                 _ = copying.news() => if copying.found().is_some_and(|s| s.is_out()) {
-                    manager.end_hook(&record.channel);
+                    manager.end_hook(&record.channel, true);
                 } else {
                     (opts.emit)(&sent(&record, Outcome::Open { refused: None }));
                 },
@@ -902,7 +902,8 @@ pub(super) fn adopt(folder: &Path, records: &Records, channel: &ChannelSpec, mut
     record.reason = None;
     record.handoff = None;
     let s = settle(records, record, Outcome::Posted { url: url.clone() });
-    let error = write_back(folder, &s.source_path, &url, true).err();
+    // A copy the author only said is out has no address to list on the page.
+    let error = if url.is_empty() { None } else { write_back(folder, &s.source_path, &url, true).err() };
     s.with_page_write(error)
 }
 

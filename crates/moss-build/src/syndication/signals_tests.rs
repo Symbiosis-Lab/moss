@@ -250,6 +250,80 @@ fn an_address_alone_stands_and_tells_the_filled_draft() {
     assert_eq!(check.draft().map(|(id, _)| id.as_str()), Some("77"));
 }
 
+/// X reads no draft's load: its reply to the press names the draft and says "published", and the
+/// address is its post's.
+mod x_shape {
+    use super::*;
+
+    const DRAFT: &str = "1900000000000000001";
+    pub const POST: &str = "1900000000000000002";
+
+    pub fn declared() -> serde_json::Value {
+        serde_json::json!({
+            "address": "https://x.com/compose/articles/edit/{id}",
+            "answers": [{
+                "on": "publish", "method": "POST", "path": "/i/api/graphql/*/ArticleEntityPublish",
+                "draft": "data.*.article_entity_results.result.rest_id",
+                "state": "data.*.article_entity_results.result.lifecycle_state.lifecycle",
+                "url": "data.*.article_entity_results.result.metadata.tweet_results.result.rest_id",
+                "url_as": "https://x.com/i/status/{url}"
+            }],
+            "states": { "draft": ["Draft"], "published": ["Published"] }
+        })
+    }
+
+    pub fn answer(status: u16, state: &str) -> serde_json::Value {
+        serde_json::json!({ "method": "POST", "path": "/i/api/graphql/abc-12_x/ArticleEntityPublish", "status": status, "draft": DRAFT, "state": state, "url": POST })
+    }
+
+    pub fn check(recordings: &serde_json::Value) -> Option<PressCheck> {
+        let plugin = tempfile::tempdir().unwrap();
+        std::fs::write(plugin.path().join(RECORDINGS), recordings.to_string()).unwrap();
+        let signals: Signals = serde_json::from_value(declared()).unwrap();
+        let mut channel = CopyChannel::default();
+        (channel.spec.signals, channel.domains) = (signals.in_force(plugin.path(), None, &["x.com".into()]), vec!["x.com".into()]);
+        let mut check = PressCheck::of(&CopyRecord::due("page-a", "xcom", "post.md", "post/"), &channel)?;
+        check.filled_at(&format!("https://x.com/compose/articles/edit/{DRAFT}"));
+        Some(check)
+    }
+
+    pub fn recorded() -> serde_json::Value {
+        serde_json::json!({ "id": DRAFT, "publish": [answer(200, "Published")], "refused": [answer(403, "Published")] })
+    }
+}
+
+#[test]
+fn a_network_that_reads_no_load_counts_the_reply_to_its_press() {
+    let seen = |status, state| serde_json::from_value::<Seen>(x_shape::answer(status, state)).unwrap();
+    let check = x_shape::check(&x_shape::recorded()).unwrap();
+    assert_eq!(check.pressed(&seen(200, "Published")), Some(Standing::Published { url: "https://x.com/i/status/1900000000000000002".into() }));
+    assert_eq!(check.pressed(&seen(200, "PUBLISHED")), Some(Standing::Published { url: "https://x.com/i/status/1900000000000000002".into() }), "either case");
+    assert_eq!(check.pressed(&seen(200, "Draft")), None, "a save says draft");
+    assert_eq!(check.pressed(&seen(403, "Published")), None, "a refused press");
+    let mut other = seen(200, "Published");
+    other.draft = Some("1900000000000000009".into());
+    assert_eq!(check.pressed(&other), None, "another draft");
+    let mut bare = x_shape::recorded();
+    bare["publish"] = serde_json::Value::Null;
+    assert_eq!(x_shape::check(&bare).unwrap().pressed(&seen(200, "Published")), None, "a press its recordings do not show is not read");
+}
+
+/// X's reply names the draft by the article's id (the editor's address) and the post by another id: the
+/// post's id is not the draft, so a reply bound to it is not read, though the press still hints.
+#[test]
+fn x_names_its_draft_by_the_article_and_a_reply_it_cannot_read_still_hints() {
+    let check = x_shape::check(&x_shape::recorded()).unwrap();
+    let mut reply = x_shape::answer(200, "Published");
+    assert!(check.hints(&serde_json::from_value::<Seen>(reply.clone()).unwrap()), "a press answered 200");
+    reply["draft"] = x_shape::POST.into();
+    let by_post = serde_json::from_value::<Seen>(reply).unwrap();
+    assert_eq!(check.pressed(&by_post), None, "the post's id is no draft");
+    assert!(check.hints(&by_post), "an unreadable reply to a press is a hint, which the person is asked about");
+    let mut refused = x_shape::answer(403, "Published");
+    refused["draft"] = x_shape::POST.into();
+    assert!(!check.hints(&serde_json::from_value::<Seen>(refused).unwrap()), "a refused press");
+}
+
 /// LinkedIn's own request is a hint only where it carries the filled draft's id; its editor's own saves are not.
 #[test]
 fn only_the_declared_press_request_for_the_filled_draft_is_a_hint() {

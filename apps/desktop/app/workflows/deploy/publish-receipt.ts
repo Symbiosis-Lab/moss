@@ -862,15 +862,21 @@ export function noteCopies(copies: ReceiptCopies): void {
 
 /**
  * At the run's end, with the sheet closed: it comes back when something is
- * unresolved. Otherwise, after a step that took the panel (`announceDone`),
+ * unresolved, or when the last network's turn is over (`sendEnded`), whatever
+ * each copy ended as. Otherwise, after a step that took the panel (`announceDone`),
  * a toast that can open it says what a channel refused, or else that every
  * step held. A channel's page still open in the panel (`panelOpen`) is the
  * hand-over: nothing opens over it.
  */
-export function returnRunSheet(announceDone: boolean, panelOpen = false): void {
+export function returnRunSheet(announceDone: boolean, panelOpen = false, sendEnded = false): void {
   const r = lastRun?.receipt ?? null;
   if (!r || PublishReceiptModal.getOpen() || panelOpen) return;
   if (r.newsletter?.outcome?.kind === 'failed' || copiesInTrouble(r.copies, !!r.newsletter) || picturesGone(r.pictures)) {
+    openRunSheet();
+    return;
+  }
+  // The last network's turn is over: what was sent shows, however each copy ended.
+  if (sendEnded && r.copies?.copies.some((x) => ['posted', 'updated', 'not-confirmed', 'handoff', 'scheduled'].includes(x.state))) {
     openRunSheet();
     return;
   }

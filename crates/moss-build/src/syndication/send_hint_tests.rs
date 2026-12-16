@@ -94,6 +94,34 @@ async fn a_hint_then_published_records_the_copy_with_its_address_and_opens_the_n
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_authors_word_that_it_is_published_records_the_copy_without_an_address_and_opens_the_next() {
+    let site = finding(DRAFT_STANDS);
+    let run = started(&site).await;
+    assert!(run.manager.confirm_copy("social"), "an editor open after its fill takes the author's word");
+    let sent = run.ends().await;
+    assert!(sent.iter().any(|s| s.channel == "social" && matches!(&s.outcome, Outcome::Posted { url } if url.is_empty())), "{sent:?}");
+    assert!(went_on(&site), "the next network opens by itself");
+    let record = site.record();
+    assert_eq!((record.state, record.remote.unwrap().url, record.handoff), (State::Posted, String::new(), None));
+    let page = std::fs::read_to_string(site.dir.path().join("a.md")).unwrap();
+    assert_eq!(page.matches("\n  - ").count(), 2, "no address to list on the page for it: {page}");
+    assert!(!asks_of_confirm_again(&site), "nothing is sent again");
+}
+
+fn asks_of_confirm_again(site: &Site) -> bool {
+    site.desk.log.lock().unwrap().iter().filter(|l| *l == "fill social").count() > 1
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_word_with_no_editor_waiting_records_nothing() {
+    let site = finding(DRAFT_STANDS);
+    let run = started(&site).await;
+    run.manager.skip_copy("social");
+    assert!(!run.manager.confirm_copy("social"));
+    run.ends().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_drafts_keep_the_page_and_a_later_hint_asks_again() {
     let site = finding(DRAFT_STANDS);
     let run = started(&site).await;

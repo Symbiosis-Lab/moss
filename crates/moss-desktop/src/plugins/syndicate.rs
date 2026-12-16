@@ -170,6 +170,19 @@ pub async fn skip_copy(app: tauri::AppHandle, folder_path: String, source: Strin
     Ok(choices)
 }
 
+/// The panel bar's Published: the author says the draft open there is out. Its copy
+/// is recorded as posted with no address, nothing is sent again, and the send goes on.
+#[tauri::command]
+#[specta::specta]
+pub async fn confirm_copy(app: tauri::AppHandle, channel: String) -> Result<(), String> {
+    let manager = open_manager(&app).ok_or("no folder is open")?;
+    if !manager.confirm_copy(&channel) {
+        return Err("no draft of this send is waiting there".into());
+    }
+    super::runtime::browser::close_panel_of(&app, &channel);
+    Ok(())
+}
+
 /// Stop the send, as shutting its panel does.
 #[tauri::command]
 #[specta::specta]

@@ -217,9 +217,12 @@ impl Watch {
         }
         let by_request = self.signals.as_ref().is_some_and(Signals::hints_by_request);
         let reports = answer["writes"].as_array().map(Vec::as_slice).unwrap_or_default();
+        // A declared reply that moss could not read as published is still a press that may have happened.
+        manager.hinted_by(&self.plugin, seen);
         if by_request {
-            manager.hinted_by(&self.plugin, seen);
-        } else if reports.iter().filter_map(|r| write::Write::parse(r.as_str()?, &self.domains)).any(|w| w.hint) {
+            return;
+        }
+        if reports.iter().filter_map(|r| write::Write::parse(r.as_str()?, &self.domains)).any(|w| w.hint) {
             manager.hinted(&self.plugin, Hinted::Word);
         }
     }

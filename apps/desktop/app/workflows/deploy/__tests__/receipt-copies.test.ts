@@ -147,6 +147,18 @@ describe('copyFromSent outcomes', () => {
     expect(one({ outcome: 'open' }).message).toBeUndefined();
   });
 
+  test('an open page whose fill was refused for no stated reason reads as open, never as advice to try again', () => {
+    const c = one({ outcome: 'open', refused: { cause: 'unknown', reason: 'the editor differs' } });
+    expect(c.state).toBe('in-editor');
+    expect(c.message).toBeUndefined();
+  });
+
+  test('a copy that failed for another reason offers the sign-in when its account is signed out now', () => {
+    const failed = { ...one({ outcome: 'refused', cause: 'unknown', reason: 'x' }), signedOut: true };
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [failed] }, { openUrl: () => {} }, true);
+    expect([...row.querySelectorAll<HTMLElement>('[data-action]')].map((b) => b.dataset.action)).toEqual(['reconnect', 'retry', 'skip']);
+  });
+
   test('an auth refusal fails with the network\'s own reason', () => {
     const c = one({ outcome: 'refused', cause: 'auth', reason: 'Token expired' });
     expect(c.state).toBe('failed');

@@ -205,6 +205,17 @@ describe("the run sheet follows the run", () => {
     expect(PublishReceiptModal.getOpen()).toBeNull();
   });
 
+  it("when the last network's turn is over the sheet shows what was sent, though every copy went well or was left unconfirmed", () => {
+    for (const state of ["posted", "not-confirmed"] as const) {
+      openSheetWithEmail();
+      PublishReceiptModal.getOpen()!.close();
+      noteCopies({ kind: "new", copies: [{ channel: "xcom", name: "X", state }] });
+      returnRunSheet(false, false, true);
+      expect(PublishReceiptModal.getOpen(), state).not.toBeNull();
+      PublishReceiptModal.getOpen()!.close();
+    }
+  });
+
   it("a copy waiting on the author is neither counted unsent nor a reason to open the sheet", () => {
     openSheetWithEmail();
     PublishReceiptModal.getOpen()!.close();

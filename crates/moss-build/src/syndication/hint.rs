@@ -44,14 +44,23 @@ pub(super) struct Asker<'a> {
 }
 
 /// Seconds at which the network is asked, counted from a hint or, `closing`, from
-/// the shut page: a load opens a page for each ask, so there are fewer and later.
+/// the shut page: a load opens a page for each ask, so there are fewer. The first
+/// ask follows the hint at once: a hint comes after the network's own 2xx to a
+/// press, so the person never waits for a draft that is already out; the later
+/// asks are for a network that was slow to show it.
+fn live_delays(way: Way, closing: bool) -> &'static [u64] {
+    match (way, closing) {
+        (Way::Load, true) => &[0, 10],
+        (Way::Load, false) => &[1, 10],
+        _ => &[0, 3, 10],
+    }
+}
+
 fn delays(way: Way, closing: bool) -> &'static [u64] {
     match (cfg!(test), way, closing) {
         (true, Way::Load, true) => &[0, 20],
         (true, ..) => &[0, 20, 40],
-        (false, Way::Load, true) => &[0, 10],
-        (false, Way::Load, false) => &[5, 15],
-        (false, ..) => &[0, 3, 10],
+        _ => live_delays(way, closing),
     }
 }
 
@@ -166,5 +175,17 @@ impl Asker<'_> {
             return draft.standing(&look(record.channel.clone(), draft.clone()).await);
         }
         draft_standing(self.manager, &record, self.channel, self.post, &hint.id, self.site_url).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_published_draft_is_asked_for_within_two_seconds_of_its_hint() {
+        for way in [Way::Hook, Way::Load] {
+            assert!(live_delays(way, false)[0] <= 2, "the first ask of a draft that may be out waits too long");
+        }
     }
 }

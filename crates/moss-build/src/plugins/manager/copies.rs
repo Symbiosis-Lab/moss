@@ -114,7 +114,13 @@ pub enum Account {
 }
 
 /// How long a copy has to answer once the page it waits on has closed.
-pub(crate) const CLOSED_PAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+const CLOSED_PAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// A copy whose draft the network says is out has nothing left to answer: its
+/// hook's own answer is never read, so waiting for it only holds the next site back.
+pub(crate) fn hook_grace(out: bool) -> std::time::Duration {
+    if out { std::time::Duration::ZERO } else { CLOSED_PAGE_GRACE }
+}
 
 impl PluginManager {
     /// Installed channels whose manifest declares a `syndication` block,
@@ -152,7 +158,7 @@ impl PluginManager {
     /// The second half, once the page is gone: the panel is free and the hook has its grace.
     pub fn page_closed(&self, channel: &str) {
         self.host.state.hooks.copies.page_left(&self.holder(channel));
-        self.end_hook(channel);
+        self.end_hook(channel, false);
     }
 
     /// The copies begun so far: see [`page_done`](Self::page_done).
@@ -178,7 +184,17 @@ impl PluginManager {
     /// [`cancel_copy`](Self::cancel_copy), the send going on with its other channels.
     pub fn skip_copy(&self, channel: &str) {
         self.host.state.hooks.copies.page_shut(&self.holder(channel));
-        self.end_hook(channel);
+        self.end_hook(channel, false);
+    }
+
+    /// The author says `channel`'s open editor is published: its copy is recorded as
+    /// posted without an address and the send goes on. False when no editor waits.
+    pub fn confirm_copy(&self, channel: &str) -> bool {
+        let told = self.host.state.hooks.copies.told(&self.holder(channel));
+        if told {
+            self.end_hook(channel, true);
+        }
+        told
     }
 
     fn holder(&self, channel: &str) -> Holder {
@@ -236,10 +252,10 @@ impl PluginManager {
         self.host.state.hooks.copies.hinted_by(&self.holder(channel), seen);
     }
 
-    /// End `channel`'s running copy hook, with the grace to answer.
-    pub(crate) fn end_hook(&self, channel: &str) {
+    /// End `channel`'s running copy hook, with the grace to answer; `out`: its draft is out.
+    pub(crate) fn end_hook(&self, channel: &str, out: bool) {
         for op in Op::ALL {
-            self.engine.cancel_hook(channel, op.hook(), CLOSED_PAGE_GRACE);
+            self.engine.cancel_hook(channel, op.hook(), hook_grace(out));
         }
     }
 
@@ -284,6 +300,12 @@ impl PluginManager {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_hook_whose_draft_is_out_is_ended_at_once_and_a_closed_page_is_given_time_to_answer() {
+        assert!(super::hook_grace(true).is_zero());
+        assert!(super::hook_grace(false) >= std::time::Duration::from_secs(1));
+    }
+
     #[test]
     fn a_channel_on_the_authors_own_server_owns_that_servers_addresses() {
         let dir = tempfile::tempdir().unwrap();

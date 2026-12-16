@@ -12,6 +12,7 @@ export const readPostChannels = (folder: string, source: string) => commands.rea
 export const setPostChannel = (folder: string, source: string, channel: string, on: boolean) => commands.setPostChannel(folder, source, channel, on);
 export const postAgain = (folder: string, source: string, channel: string, again: boolean) => commands.postAgain(folder, source, channel, again);
 export const skipCopy = (folder: string, source: string, channel: string) => commands.skipCopy(folder, source, channel);
+export const confirmCopy = (channel: string) => commands.confirmCopy(channel);
 export const stopCopies = () => commands.stopCopies();
 export const removeCopy = (folder: string, source: string, channel: string, remove: boolean) => commands.removeCopy(folder, source, channel, remove);
 export const checkCopies = (folder: string, source: string) => commands.checkCopies(folder, source);

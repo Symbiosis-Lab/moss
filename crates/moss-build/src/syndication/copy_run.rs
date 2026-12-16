@@ -303,6 +303,16 @@ impl CopyRuns {
         }
     }
 
+    /// The author says `holder`'s filled draft is published. Taken only for a copy whose
+    /// editor is open after its fill; false for any other, which nothing is recorded for.
+    pub fn told(&self, holder: &Holder) -> bool {
+        if self.with_copy(holder, |c| c.facts.filled && !c.facts.shut && c.found.is_none() && !c.stop.is_cancelled()) != Some(true) {
+            return false;
+        }
+        self.found_standing(holder, Standing::Told);
+        true
+    }
+
     /// `holder`'s page hints that its filled draft may be out. Taken only for a draft
     /// moss filled, a copy still open, and a request while the fill's drafted answers allow.
     pub fn hinted(&self, holder: &Holder, how: Hinted) {

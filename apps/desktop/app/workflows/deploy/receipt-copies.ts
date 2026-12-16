@@ -51,6 +51,8 @@ export interface ReceiptCopy {
   text?: string;
   /** The remote outcome still stands when a local write fails. */
   unrecorded?: boolean;
+  /** The account is signed out now, whatever the copy failed for: only a sign-in helps. */
+  signedOut?: boolean;
 }
 
 export interface ReceiptCopies {
@@ -206,7 +208,7 @@ function actionsFor(x: ReceiptCopy): CopyAction[] {
 function fixesFor(x: ReceiptCopy): CopyAction[] {
   switch (x.state) {
     case 'failed':
-      if (x.cause === 'auth') return ['reconnect', 'retry', 'skip'];
+      if (x.cause === 'auth' || x.signedOut) return ['reconnect', 'retry', 'skip'];
       if (x.cause === 'content') return ['edit-post', 'skip'];
       return ['retry', 'skip'];
     case 'uncertain':
@@ -447,7 +449,8 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
     case 'sending':
       return { state: 'sending' };
     case 'open':
-      return s.refused ? { state: 'in-editor', message: refusalWords(s.refused.cause, s.refused.reason, name) } : { state: 'in-editor' };
+      // The editor is the author's now: only the network's own words about the post stay, never advice to try again.
+      return s.refused && (s.refused.cause === 'auth' || s.refused.cause === 'content') && s.refused.reason ? { state: 'in-editor', message: refusalWords(s.refused.cause, s.refused.reason, name) } : { state: 'in-editor' };
     case 'posted':
     case 'updated':
       return { state: s.outcome, url: s.url };

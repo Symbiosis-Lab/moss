@@ -41,7 +41,7 @@ import { openEmailComposerPanel } from "../../editor/email-composer-panel-view";
 import { getEmailIconState, hasEmailIconState } from "../email/channel-icon-state";
 import { setPanelSkip } from "../../action-panel-titlebar";
 import { ShipRing, announceStep, announceCopy, dropLeftNotice, noticeLeft, placeName, type SegmentOutcome } from "./ship-ring";
-import { sendCopies, sendLeft, skipCopy, type CopiesAnswer } from "../../platform/copies";
+import { confirmCopy, sendCopies, sendLeft, skipCopy, type CopiesAnswer } from "../../platform/copies";
 import { DEPLOY_TARGET_CHANGED } from "../../settings/sections/deployment/host-row";
 import { startStackDownload } from "../../settings/sections/stack-download";
 import { ReverifyConfirmModal, siteAddress } from "../../settings/sections/deployment/reverify-modal";
@@ -1725,7 +1725,7 @@ export class DeployHandler {
         announceCopy(platform, terminal);
       }
       this.finishShipIfComplete();
-      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => returnRunSheet(tookPanel, panelOpen));
+      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => { if (!this.destroyed) returnRunSheet(tookPanel, panelOpen, true); });
     });
   }
 
@@ -1747,7 +1747,7 @@ export class DeployHandler {
   }
 
   private noteNetworks(platforms: string[], sent: CopiesAnswer, source: string, noRecord: (c: string) => NoAnswer = () => 'skipped'): void {
-    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => copyFromSent(c, n, sent, source, noRecord(c))) });
+    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => ({ ...copyFromSent(c, n, sent, source, noRecord(c)), ...(this.page.asking?.some((a) => a.channel === c && a.signedOut) ? { signedOut: true } : {}) })) });
   }
 
   private skipSegment(place: string): void {
@@ -1758,7 +1758,7 @@ export class DeployHandler {
   private turnOf(place: string | undefined, source: string | null): void {
     const changed = this.openPlace !== place;
     this.openPlace = place;
-    setPanelSkip(place && source ? { name: placeName(place), skip: () => this.skipPlace(source, place) } : null);
+    setPanelSkip(place && source ? { name: placeName(place), skip: () => this.skipPlace(source, place), published: () => this.publishedPlace(source, place) } : null);
     if (changed) this.updateDisabledState();
   }
 
@@ -1770,6 +1770,12 @@ export class DeployHandler {
       UIUtils.showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' });
     };
     skipCopy(this.folderPath, source, place).then((r) => { if (r.status === 'ok') window.mossPublicationManager?.refreshChannels(); else failed(); }, failed);
+  }
+
+  /** The author says the page open for `place` is published: its copy is recorded as posted and the send goes on. */
+  private publishedPlace(source: string, place: string): void {
+    const failed = () => { if (this.openPlace === place) this.turnOf(place, source); UIUtils.showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' }); };
+    confirmCopy(place).then((r) => { if (r.status !== 'ok') failed(); }, failed);
   }
 
   /** The newsletter's composer was shut unsent: the run ends before the networks. */

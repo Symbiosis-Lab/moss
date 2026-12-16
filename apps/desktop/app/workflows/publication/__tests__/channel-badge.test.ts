@@ -44,7 +44,7 @@ describe("lampTooltip", () => {
 });
 
 describe("failedTooltip", () => {
-  it("says the reason and never that an answer is needed", () => {
+  test("says the reason and never that an answer is needed", () => {
     expect(failedTooltip("Bluesky", "Bluesky didn’t take this post · try again, or skip it")).toBe("Bluesky didn’t take this post · try again, or skip it");
     expect(failedTooltip("Bluesky", "The post is too long")).toBe("Bluesky · The post is too long");
     expect(failedTooltip("Bluesky", "The post is too long")).not.toMatch(/answer/i);

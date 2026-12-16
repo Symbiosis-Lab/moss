@@ -142,6 +142,8 @@ pub enum Standing {
     Draft,
     Scheduled,
     Published { url: String },
+    /// The author said it is published; nothing says where.
+    Told,
     /// Never "not published": how many answers were read, how many named the
     /// draft, and what the nearest one lacked.
     NotSeen { read: usize, named: usize, missing: &'static str },
@@ -151,7 +153,7 @@ impl Standing {
     /// The article is out of the author's hands here: nothing goes into its
     /// draft, and its copy has no more to do.
     pub fn is_out(&self) -> bool {
-        matches!(self, Self::Published { .. } | Self::Scheduled)
+        matches!(self, Self::Published { .. } | Self::Scheduled | Self::Told)
     }
 }
 
@@ -162,6 +164,7 @@ impl std::fmt::Display for Standing {
             Self::Draft => write!(f, "draft"),
             Self::Scheduled => write!(f, "scheduled"),
             Self::Published { .. } => write!(f, "published"),
+            Self::Told => write!(f, "told"),
             Self::NotSeen { read, named, missing } => write!(f, "not-seen read={read} named={named} missing={missing}"),
         }
     }
@@ -185,8 +188,10 @@ impl Signals {
         let recordings: Option<Recordings> = std::fs::read(plugin.join(RECORDINGS)).ok().and_then(|b| serde_json::from_slice(&b).ok());
         let load = recordings.as_ref().is_some_and(|r| self.proven(On::Load, r, domains));
         // An editor saves a live article by itself with a word for published, so an
-        // answer to a press is read only where such an article is never filled.
-        let publish = load && recordings.as_ref().is_some_and(|r| self.proven(On::Publish, r, domains));
+        // answer to a press is read only where such an article is never filled: where
+        // a load proves a live one is told from a draft, or where no load is read and
+        // the channel fills each article into a draft of its own.
+        let publish = (load || !self.reads(On::Load)) && recordings.as_ref().is_some_and(|r| self.proven(On::Publish, r, domains));
         // A declared request is a hint that a press may have happened, never proof of one.
         self.answers.retain(|a| match a.on { On::Load => load, On::Publish => publish || a.request });
         Some(self)
@@ -202,7 +207,12 @@ impl Signals {
                 let not_seen = |seen| matches!(reads(seen), Some(Standing::NotSeen { .. }));
                 // A reply says scheduled in its own words. A request says only that it was sent,
                 // so the editor's other requests for the draft must not read as a press.
-                let schedule = if by(false) { matches!(reads(&r.schedule), Some(Standing::Scheduled)) } else { not_seen(&r.schedule) };
+                // A network with no word for scheduled has nothing to tell from published there.
+                let schedule = match (by(false), self.states.scheduled.is_empty()) {
+                    (true, false) => matches!(reads(&r.schedule), Some(Standing::Scheduled)),
+                    (true, true) => r.schedule.is_none() || not_seen(&r.schedule),
+                    (false, _) => not_seen(&r.schedule),
+                };
                 matches!(reads(&r.publish), Some(Standing::Published { .. })) && schedule && not_seen(&r.refused) && (!by(true) || not_seen(&r.save))
             }
         }
@@ -263,7 +273,7 @@ impl Signals {
             return Err(2);
         }
         let word = s.state.as_deref().ok_or(3usize)?;
-        let is = |words: &[String]| words.iter().any(|w| w == word);
+        let is = |words: &[String]| words.iter().any(|w| w.eq_ignore_ascii_case(word));
         if is(&self.states.published) {
             let url = s.url.as_deref().and_then(|u| answer.address(u)).filter(|u| u.starts_with("https://") && on_host(u, domains)).ok_or(4usize)?;
             return Ok(Standing::Published { url });
@@ -384,12 +394,16 @@ impl PressCheck {
         Some(self.signals.draft_at(url).as_ref() == Some(id))
     }
 
-    /// Whether `seen` is the declared request for the filled draft, answered 2xx:
-    /// a press may have happened, which only the network can say.
+    /// Whether `seen` is a declared press answered 2xx: a press may have happened, which
+    /// only the network can say. A bare request must carry the filled draft's id; a
+    /// reply is the page's own call for this document, so it hints whether or not moss
+    /// can read it as published.
     pub fn hints(&self, seen: &Seen) -> bool {
         let Some((id, _)) = &self.draft else { return false };
         (200..300).contains(&seen.status)
-            && self.signals.answers.iter().any(|a| a.on == On::Publish && a.request && a.method.eq_ignore_ascii_case(&seen.method) && id_in(&a.path, &seen.path).is_some() && a.names(seen.draft.as_deref(), id))
+            && self.signals.answers.iter().any(|a| {
+                a.on == On::Publish && a.method.eq_ignore_ascii_case(&seen.method) && id_in(&a.path, &seen.path).is_some() && (!a.request || a.names(seen.draft.as_deref(), id))
+            })
     }
 
     /// Where one answer says the filled draft stands, if it is out. Each is read by
@@ -404,6 +418,9 @@ impl PressCheck {
 pub(super) fn settle_out(folder: &Path, records: &Records, channel: &ChannelSpec, mut record: CopyRecord, standing: Standing) -> Sent {
     if let Standing::Published { url } = standing {
         return adopt(folder, records, channel, record, CopyOutcome::listed(&url));
+    }
+    if standing == Standing::Told {
+        return adopt(folder, records, channel, record, CopyOutcome::default());
     }
     record.handoff.get_or_insert_default().scheduled = true;
     record.state = State::Scheduled;

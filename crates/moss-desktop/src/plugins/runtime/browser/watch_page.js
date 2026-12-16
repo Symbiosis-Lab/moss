@@ -86,8 +86,11 @@
   }
 
   // A value the engine may compare; never cut short, so nothing matches by its start.
+  // A `*` is the one key of an object whose key the page names by operation.
   var walk = function (value, path) {
     path.split(".").forEach(function (key) {
+      var plain = value !== null && typeof value === "object" && !Array.isArray(value), keys = plain ? Object.keys(value) : [];
+      if (key === "*" && keys.length === 1) key = keys[0];
       value = value !== null && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined;
     });
     return value;

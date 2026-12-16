@@ -448,6 +448,18 @@ async skipCopy(folderPath: string, source: string, channel: string) : Promise<Re
 }
 },
 /**
+ * The panel bar's Published: the author says the draft open there is out. Its copy
+ * is recorded as posted with no address, nothing is sent again, and the send goes on.
+ */
+async confirmCopy(channel: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("confirm_copy", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Stop the send, as shutting its panel does.
  */
 async stopCopies() : Promise<Result<null, string>> {
