@@ -90,7 +90,7 @@ export class ProgressPanelRenderer {
   /**
    * Pointer enter/leave on the panel glass itself (part of the hover union
    * that prevents flicker). The peeked panel opens under the very pointer that triggered it, so
-   * the seam band fires mouseleave the moment the peek blooms — these inputs
+   * the seam band fires pointerleave the moment the peek blooms — these inputs
    * let the panel count "on the glass" as still-inside and keep the peek open.
    */
   setHoverCallbacks(onEnter: () => void, onLeave: () => void): void {

@@ -51,7 +51,7 @@ async function record(shell: Frame): Promise<void> {
   });
 }
 
-type Hold = { armed: boolean; release: () => void };
+type Hold = { armed: boolean; release?: () => void };
 
 /**
  * While armed, the shell hears of a save up to its first progress tick and no
@@ -59,7 +59,7 @@ type Hold = { armed: boolean; release: () => void };
  * is pinned. Runs in the page.
  */
 function holdableEvents(): void {
-  const hold: Hold = { armed: false, release: () => { throw new Error('no tick was held'); } };
+  const hold: Hold = { armed: false };
   (window as unknown as { __hold: Hold }).__hold = hold;
   const fetched = window.fetch;
   window.fetch = async (input, init) => {
@@ -91,11 +91,13 @@ test.beforeEach(({ page }) => page.addInitScript(holdableEvents));
 async function peekPanel(shell: Frame, site: string): Promise<void> {
   await shell.evaluate(() => { (window as unknown as { __hold: Hold }).__hold.armed = true; });
   writeFileSync(join(site, 'beds.md'), '---\ntitle: Beds\n---\nBeds are dug in March, by hand (1).\n');
+  // The opening build's seam may still be showing; only a held tick is this save's.
+  await shell.waitForFunction(() => (window as unknown as { __hold: Hold }).__hold.release, null, { timeout: 30_000 });
   await shell.locator('.moss-seam-hit:not(.is-hidden)').hover({ timeout: 30_000 });
   await expect(shell.locator('.moss-progress-panel')).not.toHaveClass(/closed/);
 }
 
-const release = (shell: Frame) => shell.evaluate(() => (window as unknown as { __hold: Hold }).__hold.release());
+const release = (shell: Frame) => shell.evaluate(() => (window as unknown as { __hold: Hold }).__hold.release!());
 
 /** Keeps the panel open with its handle. The line is drawn only in an open panel; a minimized one shows the hairline alone. */
 async function pinPanel(shell: Frame, site: string): Promise<void> {
