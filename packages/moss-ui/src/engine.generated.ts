@@ -1468,7 +1468,11 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
 /**
  * A build failed; the shells say so until the next build starts.
  */
-{ kind: "BuildFailed"; payload: { message: string } } | { kind: "ActionPanelLoaded" } | { kind: "ActionPanelOpened"; payload: ActionPanelOpened } | { kind: "ActionPanelClosed" } | { kind: "DividerPositionChanged"; payload: { position: number } } | 
+{ kind: "BuildFailed"; payload: { message: string } } | { kind: "ActionPanelLoaded" } | 
+/**
+ * A sign-in page's document started arriving in the browser panel.
+ */
+{ kind: "LoginDocumentArrived" } | { kind: "ActionPanelOpened"; payload: ActionPanelOpened } | { kind: "ActionPanelClosed" } | { kind: "DividerPositionChanged"; payload: { position: number } } | 
 /**
  * Preview-tiling mode flip (wry#175 cursor constraint — see
  * system/preview_tiling.rs). `tiled: true` → the preview webview is

@@ -480,8 +480,7 @@ pub async fn close_signed_in_panel(app: tauri::AppHandle, panel: u64) -> Result<
 /// Run the TCP reachability probe and emit `LoginBrowserFailed` with the
 /// resulting classification.
 ///
-/// Called by the shell when blank-DOM detection fires (init-script emitted
-/// `login-browser-dom-empty` event) or when the navigation timeout fires.
+/// Called by the shell when no login document has arrived within its time limit.
 /// Runs the probe on the current tokio executor — never on the UI thread.
 #[tauri::command]
 #[specta::specta]
@@ -489,7 +488,7 @@ pub async fn probe_login_reachability(app: tauri::AppHandle) -> Result<(), Strin
     use crate::plugins::login_probe::{classify, run_login_probe};
     use crate::events::MossEvent;
 
-    log::info!("[login-probe] Starting reachability probe (blank/timeout detected)");
+    log::info!("[login-probe] Starting reachability probe (no document arrived in time)");
     let results = run_login_probe().await;
     log::info!(
         "[login-probe] controls: {}/{}, target: {:?}",

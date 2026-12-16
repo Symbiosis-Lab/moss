@@ -70,7 +70,6 @@ import {
   hideLoginFailureOverlay,
   armLoginNavWatchdog,
   cancelLoginNavWatchdog,
-  markLoginBrowserLoaded,
 } from './login-failure-overlay';
 import { countDownSignIn } from './shared/signin-countdown';
 import type { LoginFailureReason } from './bindings';
@@ -464,7 +463,7 @@ export class MossApp {
           showActionPanelTitlebar(pluginTitle, msg.payload.login);
           if (msg.payload.login != null) {
             // Arm the no-load watchdog: catches the GFW transport-RST case where
-            // the page never loads (so the blank-DOM init-script never runs).
+            // no document ever arrives.
             // Cancelled by the host's `LoginDocumentArrived` when the document starts
             // arriving, or by `ActionPanelLoaded` when that came first.
             armLoginNavWatchdog();
@@ -559,7 +558,7 @@ export class MossApp {
         resyncActionPanelEdge();
         // Covers a document that arrived before the watchdog was armed. Its raw TCP
         // probe ignores the system proxy, so it must never judge a loaded page.
-        if (isLoginChromeActive()) markLoginBrowserLoaded();
+        if (isLoginChromeActive()) cancelLoginNavWatchdog();
       });
 
       // Events carry no identity: the shell reads the authoritative native record.
@@ -567,27 +566,10 @@ export class MossApp {
 
       // ── Login failure detection ─────────────────────────────────────────────
       //
-      // `login-browser-dom-empty` is fired by the BLANK_DOM_CHECK_SCRIPT init-
-      // script injected into the login browser-panel webview.  The script waits
-      // 3 s after DOMContentLoaded, then checks body.children.length.  An empty
-      // body ⇒ fires the event ⇒ we invoke the Rust probe (TCP reachability) ⇒
-      // the probe emits `LoginBrowserFailed` back to us with the classification.
-      //
-      // Conservative: only triggers when the login chrome is active (we're on
-      // the login panel) and the overlay is not already visible (no double-fire).
       // The host emits `LoginDocumentArrived` when a login document starts
       // arriving: the connection works, so the no-load watchdog stands down.
       await onMossEvent('LoginDocumentArrived', () => {
         cancelLoginNavWatchdog();
-      });
-
-      await listen<{ count: number }>('login-browser-dom-empty', (_event) => {
-        if (!isLoginChromeActive()) return; // guard: not on a login panel
-        // Invoke the Rust probe.  It will emit LoginBrowserFailed which the
-        // onMossEvent('LoginBrowserFailed') handler below will receive.
-        invoke('probe_login_reachability').catch((e: unknown) => {
-          console.warn('[login-failure] probe_login_reachability error:', e);
-        });
       });
 
       // `LoginBrowserFailed` carries the probe-based classification.

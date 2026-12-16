@@ -1348,8 +1348,7 @@ async browserPanelChrome() : Promise<Result<PanelChrome, string>> {
  * Run the TCP reachability probe and emit `LoginBrowserFailed` with the
  * resulting classification.
  * 
- * Called by the shell when blank-DOM detection fires (init-script emitted
- * `login-browser-dom-empty` event) or when the navigation timeout fires.
+ * Called by the shell when no login document has arrived within its time limit.
  * Runs the probe on the current tokio executor — never on the UI thread.
  */
 async probeLoginReachability() : Promise<Result<null, string>> {

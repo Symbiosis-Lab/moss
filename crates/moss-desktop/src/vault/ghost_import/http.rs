@@ -1,4 +1,4 @@
-//! Every Ghost request. One unauthenticated look finds the admin's origin; the
+//! Every Ghost request. A few unauthenticated looks find the admin's origin; the
 //! credential-bearing requests then stay on it, never following a redirect.
 use reqwest::{header::{HeaderValue, COOKIE, LOCATION, ORIGIN}, Method, StatusCode};
 use serde_json::Value;

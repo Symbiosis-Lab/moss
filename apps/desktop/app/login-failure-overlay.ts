@@ -1,7 +1,7 @@
 /**
  * Login browser-panel failure overlay.
  *
- * When the login webview renders blank (GFW / network failure), moss:
+ * When no login page arrives (GFW / network failure), moss:
  *   1. The host hides the browser-panel webview before it emits the failure.
  *   2. Shows this shell-owned overlay div in the panel region (below the 48 px titlebar).
  *   3. Provides a single **Retry** button — the only action in v1.
@@ -129,29 +129,15 @@ export function isLoginFailureOverlayVisible(): boolean {
 
 // ── No-load navigation watchdog ──────────────────────────────────────────────
 //
-// The blank-DOM init-script can only run if a document loads. The PRIMARY GFW
-// failure is a transport-layer RST that delivers NO document — no
-// DOMContentLoaded, no page-load event — so the init-script never runs and the
-// dom-empty path never fires. This shell-side watchdog covers that case: armed
-// when the login panel opens (and re-armed on Retry), it runs the reachability
-// probe if the page hasn't reported `LoginDocumentArrived` within the window.
-// The host emits `LoginDocumentArrived` when the document starts arriving, so a
-// page whose scripts are slow (Ghost's admin) is never called empty.
+// The primary GFW failure is a transport-layer RST that delivers no document, so
+// no page event ever reports it. Armed when the login panel opens (and re-armed
+// on Retry), this runs the reachability probe if the host hasn't emitted
+// `LoginDocumentArrived` within the window. That event fires when the document
+// starts arriving, so a page whose scripts are slow (Ghost's admin) is never
+// called a failure. A page that arrives and stays blank is not detected.
 
 const LOGIN_NAV_TIMEOUT_MS = 12000;
 let _loginNavWatchdog: ReturnType<typeof setTimeout> | null = null;
-
-/**
- * The login page reached the transport (native on_page_load Finished). This is
- * the authoritative "we are NOT offline" signal — it respects the system proxy
- * the webview uses, whereas the raw-TCP reachability probe does not. Cancels the
- * no-load watchdog. A failure report for a rendered page is dropped by the host.
- *
- * Wired to `MossEvent::ActionPanelLoaded` in app.ts, gated on login chrome.
- */
-export function markLoginBrowserLoaded(): void {
-  cancelLoginNavWatchdog();
-}
 
 /** Arm (or re-arm) the no-load watchdog. Called on login-panel open + Retry. */
 export function armLoginNavWatchdog(): void {

@@ -34,7 +34,6 @@ import {
   isLoginFailureOverlayVisible,
   armLoginNavWatchdog,
   cancelLoginNavWatchdog,
-  markLoginBrowserLoaded,
 } from '../login-failure-overlay';
 import type { LoginFailureReason } from '../bindings';
 
@@ -263,13 +262,6 @@ describe('login nav watchdog', () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
-  // Covers a document that arrived before the watchdog was armed.
-  test('markLoginBrowserLoaded cancels the watchdog — no probe fires (2A)', () => {
-    armLoginNavWatchdog();
-    markLoginBrowserLoaded(); // native ActionPanelLoaded for the login panel
-    vi.advanceTimersByTime(20000);
-    expect(invoke).not.toHaveBeenCalledWith('probe_login_reachability');
-  });
 });
 
 // ── Every failure report shows the overlay ────────────────────────────────────
@@ -278,9 +270,8 @@ describe('login nav watchdog', () => {
 // overlay trusts each LoginBrowserFailed it receives.
 describe('showLoginFailureOverlay on every LoginBrowserFailed', () => {
   test.each(['offline', 'unreachable', 'likely_restricted', 'tls_error', 'loaded_blank'] as const)(
-    '%s shows the overlay, even after a native page load',
+    '%s shows the overlay',
     async (reason) => {
-      markLoginBrowserLoaded();
       await showLoginFailureOverlay(reason);
       expect(isLoginFailureOverlayVisible()).toBe(true);
     },

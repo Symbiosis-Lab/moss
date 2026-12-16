@@ -17,7 +17,7 @@ use moss_build::engine::app_host::{FillError, PanelReveal};
 use tauri::Manager;
 
 use super::super::commands::{
-    BLANK_DOM_CHECK_SCRIPT, BrowserCloseReason, BrowserClosedPayload, BROWSER_PANEL_LABEL,
+    BrowserCloseReason, BrowserClosedPayload, BROWSER_PANEL_LABEL,
     DIVIDER_BUMP_SCRIPT, RELOAD_KEYS_SCRIPT, URL_OBSERVER_SCRIPT,
 };
 use crate::system::utils::{
@@ -596,14 +596,6 @@ fn add_panel_webview(
             }
         }
     });
-    // Blank-DOM detection: inject only for the login webview (external Matters
-    // page).  Non-login browser-panels (draft rooms, OAuth flows) do not need
-    // it — they have moss-owned UI and no GFW-blank failure mode.
-    if is_login {
-        builder = builder.initialization_script(BLANK_DOM_CHECK_SCRIPT);
-        log::debug!("[login-browser] blank-DOM check script injected");
-    }
-
     let browser_panel = main_window
         .add_child(builder, LogicalPosition::new(slot_x, slot_y), LogicalSize::new(slot_w, slot_h))
         .map_err(|e| format!("Failed to add browser-panel webview: {}", e))?;
