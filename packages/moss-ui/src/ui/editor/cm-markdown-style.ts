@@ -42,6 +42,9 @@ const LINE_HEADING: Record<string, Decoration> = Object.fromEntries(
 const indicatorLabel = (h: Pick<Hang, 'kind' | 'level'>): string =>
   h.kind === 'heading' ? t('indicator.heading', { level: String(h.level) }) : t('indicator.quote');
 
+/** A fence of more colons than this shrinks so its mark is no wider than six at full size, which the rails of a five-rail pane leave room for. */
+const FENCE_FULL_SIZE_COLONS = 6;
+
 /** An indicator in the margin: brightens on hover, names its line type in a tooltip, and is the click target of the line-type menu (cm-format-keys.ts). A fence has no line type, so its marker carries none of that. A grip (cm/grip-drag.ts) is also dragged. */
 const markHang = (state: EditorState, h: Hang, lineFrom: number) =>
   Decoration.mark({
@@ -52,6 +55,7 @@ const markHang = (state: EditorState, h: Hang, lineFrom: number) =>
       ...((h.kind === 'divider' || isFence(h)) && { 'data-indicator': h.kind }),
       ...(isGrip(h, lineFrom) && { 'data-grip': '' }),
       ...(/\s$/.test(state.sliceDoc(h.from, h.to)) && { 'data-trail': '' }),
+      ...(isFence(h) && h.to - h.from > FENCE_FULL_SIZE_COLONS && { style: `--moss-hang-scale: ${(0.8 * FENCE_FULL_SIZE_COLONS) / (h.to - h.from)}` }),
     },
   });
 const LINE_HUNG = Decoration.line({ class: 'cm-hung' });
