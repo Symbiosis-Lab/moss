@@ -85,7 +85,9 @@
 }
 .cm-hang.cm-tile[data-tile="missing"]::after, .cm-hang.cm-tile[data-tile="unreadable"]::after { background: var(--moss-color-error, #b3261e); }
 @media (pointer: coarse) {
-  /* As tall as the line and never under 24px; taller would cover the next tile of a run. */
+  /* A line with a tile is never under 24px, so the touch areas of a run's tiles do not overlap. */
+  .cm-line:has(.cm-tile) { min-height: 24px; }
+  /* As tall as the line, which follows the same 24px minimum; taller would cover the next tile of a run. */
   .cm-hang.cm-tile::before { content: ""; position: absolute; font-size: var(--moss-editor-reading-size); height: max(24px, 1lh); width: 44px; top: calc((100% - max(24px, 1lh)) / 2); left: calc((100% - 44px) / 2); }
 }
 .cm-hang.cm-tile[data-tile="picture"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%223.5%22 y=%225%22 width=%2217%22 height=%2214%22 rx=%222%22/%3E%3Cpath d=%22M4 16l5-5 4 4 3-3 4 4%22/%3E%3Ccircle cx=%229%22 cy=%229.5%22 r=%221.2%22/%3E%3C/svg%3E"); }

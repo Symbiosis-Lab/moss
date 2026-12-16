@@ -75,6 +75,7 @@ All notable changes to moss will be documented here.
 - The live preview no longer reloads while you type in a site whose theme script is only a comment, and a picture or stylesheet that changed under its address is fetched again in place instead of reloading the page. A reload that is still needed says why in the log.
 - Scrolling to the end of a long page no longer leaves the editor empty when the file tree takes part of the window.
 - A click on the file tree's root crumb is no longer lost when the editor's panel changes width while the button is down.
+- On a touch screen at the smallest text size, a tap just above the lower edge of a picture's tile in the margin opened the next picture's popover. A line with a tile is now at least as tall as the tile.
 
 ## [0.15.34] - 2026-12-13
 
