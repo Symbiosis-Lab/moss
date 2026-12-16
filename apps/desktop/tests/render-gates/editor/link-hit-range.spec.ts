@@ -256,10 +256,13 @@ async function armedGeo(page: Page): Promise<void> {
     w.__followed = 0;
     document.addEventListener('editor:file-selected', () => w.__followed++);
   });
-  // Positive control, which also waits out the resolver's batch.
-  const p = await pointAt(page, g('other.md', 2));
-  await page.mouse.move(p.x, p.y);
-  await expect(page.locator('.cm-reference-card')).toBeVisible();
+  // The positive control waits out the resolver: a hover before it answers opens nothing and is not retried, so hover again.
+  await expect(async () => {
+    await page.mouse.move(2, 2);
+    const p = await pointAt(page, g('other.md', 2));
+    await page.mouse.move(p.x, p.y);
+    await expect(page.locator('.cm-reference-card')).toBeVisible({ timeout: 1000 });
+  }).toPass();
 }
 
 /** The rows a wrapped link's characters are drawn on, each as its first and last character's box. */
