@@ -44,6 +44,20 @@ moss-analytics-demo {
   pointer-events: none;
 }
 
+.moss-demo__pointer[data-key]::after {
+  content: attr(data-key);
+  position: absolute;
+  left: calc(100% + 6px);
+  bottom: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--moss-border-medium);
+  border-radius: 6px;
+  background: var(--moss-color-bg);
+  color: var(--moss-color-text);
+  box-shadow: 0 2px 0 var(--moss-border-medium);
+  font: 600 16px/1.3 var(--moss-font-body);
+}
+
 .moss-demo__pointer-dot {
   position: absolute;
   inset: 0;

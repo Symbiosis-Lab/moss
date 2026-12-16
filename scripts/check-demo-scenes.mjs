@@ -72,7 +72,7 @@ function stepTargetNames(step, verb) {
     return typeof target === 'string' ? [target] : null;
   }
   if (verb === 'drag') return [step.drag?.from, step.drag?.to];
-  if (verb === 'click' || verb === 'context' || verb === 'dblclick') {
+  if (verb === 'click' || verb === 'follow' || verb === 'context' || verb === 'dblclick') {
     return typeof step[verb] === 'string' ? [step[verb]] : null;
   }
   return null;

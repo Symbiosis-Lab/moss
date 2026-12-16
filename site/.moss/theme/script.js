@@ -27,7 +27,7 @@ if (sceneLinks.length > 0) {
   const sceneOf = (link) => decodeURIComponent(link.getAttribute('href').slice('#scene='.length));
   const first = sceneOf(sceneLinks[0]);
   async function mountDemo() {
-    if (first === 'write-and-preview') {
+    if (sceneLinks[0].closest('p')?.nextElementSibling?.matches('figure:has(img[src*="/write-and-preview."])')) {
       const { mountWindow } = await import(demo('moss-window-demo.js'));
       mountWindow(sceneLinks[0]);
       return;

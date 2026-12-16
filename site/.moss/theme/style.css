@@ -202,7 +202,7 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
 
     & > :is(moss-editor-demo, moss-analytics-demo) { margin-block-end: var(--docs-gutter); }
     /* Reserve room for the window before the player loads. */
-    & a[href="#scene=write-and-preview"] { display: none; }
+    & p:has(+ figure img[src*="/write-and-preview."]) a[href^="#scene="] { display: none; }
     & > figure:has(img[src*="/write-and-preview."]) {
       --moss-escape: 100%;
       position: relative;
@@ -239,7 +239,7 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
       }
     }
     @media (min-width: 1100px) and (scripting: enabled) {
-      &:has(moss-demo-marker, a[href^="#scene="]):not(:has([href="#scene=write-and-preview"], moss-demo-marker[name="write-and-preview"])) {
+      &:has(moss-demo-marker, a[href^="#scene="]):not(:has(> figure img[src*="/write-and-preview."])) {
         --docs-measure: calc(50% - 2rem); --docs-side: 0px; --docs-label: auto; --docs-hang: none;
         & > * { clear: none; }
         & > :is(.moss-table-scroll, .moss-field-end, [data-width]) { max-inline-size: var(--docs-measure); }

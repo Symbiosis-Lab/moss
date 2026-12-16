@@ -56,6 +56,7 @@ const TARGETS = {
   // The `[[` completion's "Create page" row. The completion appends its Create rows last, page then
   // folder, so it is the next-to-last row in every locale.
   'completion.createPage': (doc) => doc.querySelector('.cm-tooltip-autocomplete li:nth-last-child(2)'),
+  'link.destination': doc => doc.querySelector('.cm-line:last-child .cm-lp-link-dest'),
   'text.end': textEnd,
 
   // The current file's breadcrumb segment — right-clicking it reaches the same file context menu

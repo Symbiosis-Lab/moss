@@ -45,7 +45,7 @@ A **surface** is one framed interface: what document it opens, what its named cl
 
 `surfaces/editor.js` is today's only surface, and `moss-editor-demo.js` is its element. Adding a second surface — a `<moss-preview-demo>`, say, framing the publish preview instead of the editor — means a new `surfaces/preview.js` and an element file this size; `demo-frame.js` does not change, because it never imported a surface directly. `driver.js` takes `findTarget` as a constructor dependency for the same reason, rather than importing a surface's adapter itself.
 
-**One surface per page.** The theme upgrades the first marker to choose the surface. The writing scene uses the embedded browser window. Other scenes use the editor or Analytics surface.
+**One surface per page.** The theme upgrades the first marker to choose the surface. The writing and link scenes use the embedded browser window. Other scenes use the editor or Analytics surface.
 
 ## Modules
 
@@ -92,6 +92,8 @@ A scene starts from a fresh load of the framed document, on the sample project o
 **A scene is one paragraph's or one list item's worth: the gestures that paragraph describes, in order, kept to about four gestures and ten seconds.** Two failures bound it. One long run loses the viewer — completion of guided demos falls off a cliff past a handful of steps (roughly 72% for three-step tours against 16% for seven). But a marker after every sentence fragments the reading just as badly: three buttons in one paragraph ask for three decisions where the reader wanted one. So each illustrated paragraph ends with ONE marker, and its scene performs that paragraph; when a paragraph describes more than about four gestures the scene keeps the essential path and leaves the rest to the prose. A task told over several paragraphs is several scenes. A scene that needs the app already somewhere names the scene that gets it there: `"after": "open-versions"`. After the fresh load the player runs that scene — and whatever it comes after, in turn — instantly, with no animation, then animates only this scene's own steps. Instant playback already exists for reduced motion, so composition adds no second mechanism. `scripts/check-demo-scenes.mjs` enforces a slightly wider bound than "about four/ten" (eight steps, fifteen estimated seconds) — a static check can't see a step's real on-screen travel distance, so its duration estimate is necessarily rough, and the six-step "versions" scene (one paragraph describing five real gestures) is exactly the kind of content "about four" was always meant to admit.
 
 Only script a gesture the framed interface really performs. A section whose gesture it cannot perform gets no marker.
+
+For a link to a newly created page, use `{"follow":"link.destination"}` after the creation step. The keycap beside the cursor shows ⌘ on a Mac and Ctrl elsewhere. The driver sends the same modifier to the editor. The next step waits until the editor opens the destination file.
 
 ## The static check
 

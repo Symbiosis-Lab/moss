@@ -1,10 +1,57 @@
 // Reader input, replay and the two press shapes on their authored scenes.
 import assert from 'node:assert/strict';
-import { loadPlaywright } from './landing-harness.mjs';
+import { loadPlaywright, resolveBaseURL } from './landing-harness.mjs';
 
 const engines = await loadPlaywright();
-const base = process.argv[2];
-for (const name of ['chromium', 'webkit']) {
+const site = await resolveBaseURL(process.argv[2], { root: process.env.DOCS_BUILD });
+const base = site.baseURL;
+
+async function checkWindow(page, figure, shell, name) {
+  await page.waitForSelector('figure[data-phase="ready"] iframe', { timeout: 60000 });
+  const theme = shell.frameLocator('#moss-preview-iframe').locator('.nav-theme-btn');
+  for (const expected of ['dark', 'light']) {
+    await theme.click();
+    await page.waitForFunction(expected => {
+      const win = document.querySelector('figure[data-phase] iframe').contentWindow;
+      const { editorFrame, previewFrame } = win.__docsWindow;
+      const editor = editorFrame.contentDocument.documentElement.dataset;
+      return [win.document.documentElement.dataset.theme, editor.theme, editor.chromeTheme,
+        previewFrame.contentDocument.documentElement.dataset.theme].every(t => t === expected);
+    }, expected, { timeout: 5000 });
+  }
+  const device = shell.locator('.moss-device-toggle');
+  await device.click();
+  for (const height of [900, 1200]) {
+    await page.setViewportSize({ width: 1440, height });
+    await page.waitForFunction(tall => {
+      const win = document.querySelector('figure[data-phase] iframe').contentWindow;
+      const { editorFrame, previewFrame } = win.__docsWindow;
+      const box = previewFrame.getBoundingClientRect();
+      return previewFrame.clientWidth === 390 && previewFrame.clientHeight === 844 &&
+        Math.abs(box.width / box.height - 390 / 844) < 0.002 &&
+        box.left >= editorFrame.getBoundingClientRect().right && box.top >= 48 && box.bottom <= win.innerHeight &&
+        (tall ? win.innerHeight === 1000 && box.height === 844 : box.height > 600);
+    }, height === 1200, { timeout: 5000 });
+    if (process.env.DOCS_SHOTS) await figure.screenshot({ path: process.env.DOCS_SHOTS + '/phone-' + name + '-' + height + '.png' });
+  }
+  await device.click();
+  await figure.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const box = await figure.boundingBox();
+  for (const side of ['left', 'right']) {
+    const bar = await shell.locator('.moss-webview-divider').boundingBox();
+    const x = bar.x + bar.width / 2, y = bar.y + bar.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + (side === 'left' ? 215 : box.width - 215), y, { steps: 20 });
+    await shell.locator('#moss-divider-bump-svg path[d^="M"]').first().waitFor({ timeout: 3000 });
+    if (process.env.DOCS_SHOTS) await page.screenshot({ path: process.env.DOCS_SHOTS + '/' + name + '-' + side + '.png' });
+    await page.mouse.move(x, y, { steps: 20 });
+    await page.mouse.up();
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+async function checkControls(name) {
   const browser = await engines[name].launch();
   try {
     const page = await browser.newPage({ hasTouch: true, viewport: { width: 1440, height: 900 } });
@@ -23,10 +70,10 @@ for (const name of ['chromium', 'webkit']) {
     });
     if (process.env.DOCS_SHOTS) await page.screenshot({ path: process.env.DOCS_SHOTS + '/right-' + name + '.png' });
     await goto('/docs/your-folder/how-moss-works/');
-    await marker.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
-    await marker.click();
     const figure = page.locator('figure[data-phase]');
     const shell = figure.frameLocator('iframe');
+    await checkWindow(page, figure, shell, name);
+    await marker.click();
     const mid = () => page.waitForFunction(() => {
       const el = document.querySelector('figure[data-phase="playing"] iframe');
       return el?.contentWindow.__docsWindow?.editorFrame.contentWindow.__editor?.text.includes('## Pr');
@@ -59,8 +106,14 @@ for (const name of ['chromium', 'webkit']) {
     await page.waitForFunction(() => window.__playground?.builds.some(build => build.pages === 8), null, { timeout: 60000 });
     assert.equal(await page.evaluate(() => window.__playground.scene), undefined);
     assert.deepEqual(errors, []);
-    console.log(name, 'dotted right press, Stop, replay, takeover, 12 control activations and unscripted playground');
+    console.log(name, 'theme, phone dimensions, both curves, dotted right press, Stop, replay, takeover, 12 control activations and unscripted playground');
   } finally {
     await browser.close();
   }
+}
+
+try {
+  for (const name of ['chromium', 'webkit']) await checkControls(name);
+} finally {
+  await site.close();
 }

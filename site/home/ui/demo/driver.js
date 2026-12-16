@@ -461,6 +461,27 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
   }
 
   return {
+    async follow(name, { signal, instant }) {
+      const doc = frame.contentDocument;
+      const mac = /mac/i.test(navigator.userAgentData?.platform || navigator.platform);
+      const key = mac ? 'Meta' : 'Control';
+      const held = mac ? { metaKey: true } : { ctrlKey: true };
+      // A new preview invalidates cached references. Keep the dwell without motion
+      // so the editor can resolve the new link before it handles mousedown.
+      if (instant && !await dwell('left', signal)) return false;
+      const content = doc.querySelector('.cm-content');
+      if (!instant) pointerEl.dataset.key = mac ? '⌘' : 'Ctrl';
+      content.dispatchEvent(new KeyboardEvent('keydown', { key, ...held, bubbles: true }));
+      try {
+        return await pressSequence(name, { button: 'left', signal, instant, dispatch(el) {
+          dispatchMouse(el, 'mousedown', { ...held, buttons: 1 });
+          dispatchMouse(el, 'mouseup', held);
+        } });
+      } finally {
+        delete pointerEl.dataset.key;
+        content.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
+      }
+    },
     point(name, options) { return pressSequence(name, { ...options, button: 'left' }); },
     // Types into a named target a character at a time, on PACE.typeIntoCharMs's fixed cadence, for
     // the interface's own `<input>` fields (a rename prompt, a properties search box).

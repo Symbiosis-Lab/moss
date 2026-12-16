@@ -51,7 +51,9 @@ export function mountWindow(marker) {
 
   async function share({ currentTarget }) {
     const link = new URL(location.href);
-    link.hash = paragraph.previousElementSibling?.id || '';
+    let heading = paragraph.previousElementSibling;
+    while (heading && !heading.matches('h2, h3')) heading = heading.previousElementSibling;
+    link.hash = heading?.id || '';
     try {
       if (navigator.share) return await navigator.share({ title: document.title, url: link.href });
       await navigator.clipboard.writeText(link.href);

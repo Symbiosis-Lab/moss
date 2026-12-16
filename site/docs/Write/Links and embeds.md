@@ -15,6 +15,10 @@ Link to anything in your folder, or show it inside a page, by its name.
 
 To link to a page, type `[[` and pick it from the list. The link follows the page when you move or rename it.
 
+To make a new page, type `[[` and its name, then choose **Create page**. Hold **⌘** on Mac or **Ctrl** on Windows and Linux and click the link to write on that page. [▶](#scene=follow-page)
+
+![[write-and-preview.png|The moss window. The editor on the left holds a poem, and the page preview on the right shows the same page.||wide]]
+
 - `[[Folders and pages|your own words]]` shows your words instead of the page's name.
 - `[[Folders and pages#The menu]]` goes to one heading on the page.
 - `[[Analytics#^skipped]]` goes to one paragraph you named.

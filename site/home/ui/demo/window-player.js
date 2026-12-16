@@ -86,14 +86,14 @@ export async function runScene({ shell, frame, preview, api, built, until }, poi
   }
   const driver = createDriver({ frame, frameWrap: shell.parentElement, pointerEl, findTarget: target, feedback: pointerFeedback(signal) });
   const instant = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const follow = () => preview.contentWindow.scrollTo(0, preview.contentDocument.documentElement.scrollHeight);
+  const showEnd = () => preview.contentWindow.scrollTo(0, preview.contentDocument.documentElement.scrollHeight);
   // Creating the page can finish after the press returns. The scene already knows the title.
   let title;
   const write = async (name, text) => {
     const doc = frame.contentDocument;
     if (name === 'text.end') {
       api.revealEnd();
-      follow();
+      showEnd();
       await until('caret', () => {
         const rect = api.endRect;
         const box = doc.querySelector('.cm-scroller').getBoundingClientRect();
@@ -107,7 +107,10 @@ export async function runScene({ shell, frame, preview, api, built, until }, poi
       if (bracket < 0 || i < bracket) api.append(ch);
       else {
         // The editor opens completion through its native text input handler.
-        if (i === bracket) doc.querySelector('.cm-content').focus({ preventScroll: true });
+        if (i === bracket) {
+          doc.querySelector('.cm-content').focus({ preventScroll: true });
+          api.revealEnd();
+        }
         doc.execCommand('insertText', false, ch);
       }
       if (!instant || bracket >= 0) await delay(instant ? 16 : 74);
@@ -118,14 +121,23 @@ export async function runScene({ shell, frame, preview, api, built, until }, poi
     } else {
       const words = text.trim().split('\n').at(-1).replaceAll('*', '');
       await until('preview text', () => built() && preview.contentDocument.body.innerText.includes(words));
-      follow();
+      showEnd();
     }
     return true;
   };
-  const result = await play(scene, { ...driver, write, writeInstant: write }, { locale, signal, instant });
-  if (result !== 'done') return;
-  if (!title) throw new Error('Missing page title');
-  await until('new page', () => api.text.trimEnd().endsWith(`[[${title}]]`) && built() >= 2 &&
-    [...preview.contentDocument.links].some(a => a.textContent === title));
-  follow();
+  const click = async (name, options) => {
+    if (!await (instant ? driver.clickInstant : driver.click)(name, options)) return false;
+    if (name === 'completion.createPage') {
+      await until('new page', () => api.text.trimEnd().endsWith(`[[${title}]]`) && built() >= 2 &&
+        [...preview.contentDocument.links].some(a => a.textContent === title));
+      showEnd();
+    }
+    return true;
+  };
+  const follow = async (name, options) => {
+    if (!await driver.follow(name, options)) return false;
+    await until('linked page', () => api.path.endsWith(title + '.md'));
+    return true;
+  };
+  await play(scene, { ...driver, click, clickInstant: click, follow, write, writeInstant: write }, { locale, signal, instant });
 }

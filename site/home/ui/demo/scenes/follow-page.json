@@ -1,0 +1,9 @@
+{
+  "surface": "window",
+  "steps": [
+    {"write": {"target": "text.end", "text": {"en": "\n\nSee [[The Lamb", "zh-hans": "\n\n另见[[题跋", "zh-hant": "\n\n另見[[題跋"}}},
+    {"click": "completion.createPage"},
+    {"follow": "link.destination"},
+    {"write": {"target": "text.end", "text": {"en": "Little Lamb, who made thee?", "zh-hans": "个山小像", "zh-hant": "個山小像"}}}
+  ]
+}
