@@ -31,6 +31,19 @@ fn a_group_keeps_its_heading_its_posts_and_its_own_link() {
 }
 
 #[test]
+fn a_card_with_a_linked_heading_needs_only_the_post_link() {
+    let html = r#"<article class="post"><a href="/tag/tin/">Tin</a><h3><a href="/kites/">On kites</a></h3></article>"#;
+    assert_eq!(groups(html)[0].cards[0].links, ["https://notes.example.test/kites/"]);
+}
+
+#[test]
+fn a_missing_group_mark_prevents_a_partial_rewrite() {
+    let found = groups(&format!("{}<h2>More</h2>{}", cards(&["kites"]), cards(&["boats"])));
+    let note = mark(PLACE, 0).to_string();
+    assert!(put_back(&note, &found, &HashMap::new(), &HashSet::new(), None).is_none());
+}
+
+#[test]
 fn only_the_newest_posts_in_date_order_are_the_feed() {
     let all = ["kites", "lamps", "boats", "ropes", "tides"];
     for (html, run) in [
