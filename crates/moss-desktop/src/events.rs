@@ -125,8 +125,8 @@ fn emit_named_to(app: &tauri::AppHandle, label: &str, event_name: &str, payload:
     let _ = app.emit_to(label, event_name, payload);
 }
 
-/// Broadcast a MossEvent to EVERY live webview (emit_to per label — never the
-/// isolated `app.emit()` broadcast) AND the SSE carrier, so a caller never has
+/// Broadcast a MossEvent to EVERY live webview (emit_to per label) AND the SSE
+/// carrier, so a caller never has
 /// to choose between the two reach guarantees [`emit_moss_event`] and this
 /// function. Two `PublishVerdict` producers that picked different ones would
 /// diverge silently.
@@ -137,6 +137,10 @@ fn emit_named_to(app: &tauri::AppHandle, label: &str, event_name: &str, payload:
 /// — the editor/action panel is a CHILD webview (`window.add_child(...)` in
 /// `editor/panel.rs`) that `webview_windows()` filters out, so it would never
 /// receive the event. Used by `set_app_locale` for the live language switch.
+///
+/// `app.emit()` reaches child webviews too, and `emit_to(label)` reaches every
+/// webview with an untargeted listener, not only the one named: a listener here
+/// can hear one event once per live webview.
 pub fn emit_moss_event_all(app: &tauri::AppHandle, event: MossEvent) {
     use tauri::Manager;
     crate::preview::server::events::publish(&event);
@@ -151,9 +155,8 @@ pub fn emit_moss_event_all(app: &tauri::AppHandle, event: MossEvent) {
 ///
 /// Behavior is the seal tail's former inline code, verbatim:
 ///
-/// - `promoted` broadcasts per webview rather than `app.emit()` — the action
-///   panel is a CHILD webview, and a subscriber there would silently never hear
-///   an isolated broadcast (see `emit_moss_event_all`).
+/// - `promoted` broadcasts per webview (see `emit_moss_event_all`), the action
+///   panel being a CHILD webview.
 /// - `publish_change_set` pushes only while its session is the open one: the
 ///   event names no folder, so a tail from the folder we LEFT would paint its
 ///   counts on the open one's publish button.

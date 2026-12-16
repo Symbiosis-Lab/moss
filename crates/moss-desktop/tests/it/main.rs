@@ -27,6 +27,7 @@ mod domain_quiet_verification_wiring_invariant_test;
 mod domain_tests;
 mod dot_path_build_equivalence_test;
 mod draft_renders_unlisted_test;
+mod edit_menu_one_delivery_test;
 mod email_no_seta_auth_build;
 mod email_site_langs_bilingual;
 mod empty_folder_test;

@@ -275,6 +275,8 @@ gtk = "0.18"
 libc = "0.2"
 
 [dev-dependencies]
+# The mock runtime, for counting what one menu press delivers.
+tauri = { version = "2.8", features = ["test"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # `test-fixtures` exposes `MossPaths::ensure_dirs`, the `.moss` skeleton builder
 # ten tests here use to stand up a fixture. Dev-only on purpose: it has no

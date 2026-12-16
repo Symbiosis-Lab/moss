@@ -17,14 +17,24 @@ use tauri::menu::{Menu, MenuBuilder, MenuItem, PredefinedMenuItem, Submenu, Subm
 use crate::infra::app_config::AppLanguage;
 use crate::infra::app_strings::app_t;
 
+/// One payload-less signal to every listener, once. Not `emit_to` per webview
+/// label: that reaches every untargeted listener per call, so N webviews meant
+/// N deliveries.
+fn emit_once<R: tauri::Runtime>(app: &tauri::AppHandle<R>, signal: &str) {
+    use tauri::Emitter;
+    let _ = app.emit(signal, ());
+}
+
 /// Deliver an Edit ▸ Undo/Redo/Insert/Show Embed click (or its accelerator) to the
 /// webview the author is looking at. Returns true if `id` was one of ours.
 ///
-/// Broadcast, not targeted: only the focused webview acts on it
+/// Broadcast once, not once per webview: `emit_to(label)` reaches every webview
+/// that listens without a target, so a loop over the labels delivered the signal
+/// to the focused editor once per webview and one Undo undid that many steps.
+/// Only the focused webview acts on it
 /// (`@symbiosis-lab/moss-ui/ui/utils/edit-history.ts`). See the menu items for why
 /// these are moss's own commands rather than the system's.
-pub fn route_edit_history(app: &tauri::AppHandle, id: &tauri::menu::MenuId) -> bool {
-    use tauri::Manager;
+pub fn route_edit_history<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: &tauri::menu::MenuId) -> bool {
     let signal = match id.as_ref() {
         "edit_undo" => "menu:edit-undo",
         "edit_redo" => "menu:edit-redo",
@@ -32,9 +42,7 @@ pub fn route_edit_history(app: &tauri::AppHandle, id: &tauri::menu::MenuId) -> b
         "edit_embed" => "menu:edit-embed",
         _ => return false,
     };
-    for label in app.webviews().into_keys() {
-        crate::events::emit_signal_to(app, &label, signal);
-    }
+    emit_once(app, signal);
     true
 }
 
@@ -43,10 +51,10 @@ pub fn route_edit_history(app: &tauri::AppHandle, id: &tauri::menu::MenuId) -> b
 ///
 /// Only the shell webview subscribes (`app.ts`): every item acts on the
 /// PREVIEW, and the shell owns the preview iframe — no focus arbitration
-/// needed. Zoom is broadcast like `route_edit_history`; Reload uses
+/// needed. Zoom is emitted once like `route_edit_history`; Reload uses
 /// `refresh-preview`, the channel plugin installs and settings saves use too.
-pub fn route_view(app: &tauri::AppHandle, id: &tauri::menu::MenuId) -> bool {
-    use tauri::{Emitter, Manager};
+pub fn route_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: &tauri::menu::MenuId) -> bool {
+    use tauri::Emitter;
     let signal = match id.as_ref() {
         "view_reload" => {
             let _ = app.emit("refresh-preview", ());
@@ -57,9 +65,7 @@ pub fn route_view(app: &tauri::AppHandle, id: &tauri::menu::MenuId) -> bool {
         "view_zoom_actual" => "menu:view-zoom-actual",
         _ => return false,
     };
-    for label in app.webviews().into_keys() {
-        crate::events::emit_signal_to(app, &label, signal);
-    }
+    emit_once(app, signal);
     true
 }
 

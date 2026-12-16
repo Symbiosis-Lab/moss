@@ -55,6 +55,7 @@ All notable changes to moss will be documented here.
 - New page and From template create the page in the folder of the page you have open, so it gets that folder's fields. They used to offer the top folder.
 - A field you clear in the editor and then set again goes back to its own line in the file, instead of to the end.
 - Changing a field in the editor keeps the quotes its value was written in.
+- One press of Undo, Redo, Insert, Show Embed, Zoom In, Zoom Out or Actual Size in the menu acts once. One Undo could take back several steps at once, and one Zoom In could jump to the largest size.
 
 ## [0.15.34] - 2026-12-13
 
