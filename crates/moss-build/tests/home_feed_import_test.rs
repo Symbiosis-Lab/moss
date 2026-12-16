@@ -342,6 +342,20 @@ fn a_front_page_of_titled_rows_keeps_every_row() {
 }
 
 #[test]
+fn a_numbered_page_of_the_feed_is_no_post_and_no_topic() {
+    let mut site = sectioned(&[section("Latest", "/page/2/", &["kites", "lamps"]), "<p><a href=\"/notes/page/3/\">Page three of the notebook</a></p>".into()].concat());
+    for (path, class, title) in [("/page/2/", "home-template paged", "Tin Letters (Page 2)"), ("/notes/page/3/", "post-template", "Page three")] {
+        let html = format!("<html><head><title>{title}</title><meta property=\"article:published_time\" content=\"2023-01-05T08:00:00Z\"></head><body class=\"{class}\"><main><p>The words of {title}, enough of them for the importer to keep the page.</p></main></body></html>");
+        site.mocks.push(site.rt.block_on(site.server.mock("GET", path).with_header("content-type", "text/html").with_body(html).create_async()));
+    }
+    site.import();
+    let out = site.folder();
+    assert!(read(&out, "index.md").contains("![[/|depth:all,limit:2,"), "a link to the next page leaves the feed a feed");
+    assert!(read(&out, "page/2.md").contains("listed: false"));
+    assert!(!read(&out, "notes/page/3.md").contains("listed: false"), "a post may have such an address");
+}
+
+#[test]
 fn a_group_that_leads_to_a_topic_is_a_choice_even_when_its_posts_are_the_newest() {
     let site = sectioned(&section("On tin", "/tag/tin/", &["kites", "lamps", "boats"]));
     site.import();

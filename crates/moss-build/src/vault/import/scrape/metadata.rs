@@ -137,8 +137,9 @@ const TAG_BODY_CLASSES: &[&str] = &["tag-template", "tag", "category"];
 /// The same for an author archive, on Ghost and on WordPress.
 const AUTHOR_BODY_CLASSES: &[&str] = &["author-template", "author"];
 
-/// And for a page that is no post, on Ghost and on WordPress.
-const STANDING_BODY_CLASSES: &[&str] = &["page-template", "page-template-default"];
+/// And for a page that is no post, on Ghost and on WordPress; `paged` is a
+/// numbered page of a list.
+const STANDING_BODY_CLASSES: &[&str] = &["page-template", "page-template-default", "paged"];
 
 fn body_has_class(doc: &Html, classes: &[&str]) -> bool {
     Selector::parse("body")

@@ -1226,6 +1226,13 @@ mod tests {
     }
 
     #[test]
+    fn one_row_of_cards_comes_over_without_the_list_controls_around_it() {
+        let html = format!(r#"<html><body><main><p>2 posts, newest first</p><div>{RELATED}</div></main></body></html>"#);
+        let inner = extract_main_content(&html);
+        assert!(inner.contains("Market days") && inner.contains("The last ferry") && !inner.contains("newest first"), "got: {inner}");
+    }
+
+    #[test]
     fn rows_of_related_posts_leave_a_post_alone() {
         let html = format!(r#"<html><body><main>
             <article class="post"><h1>This post</h1><p>The prose of this post, which is the page.</p></article>
