@@ -29,21 +29,19 @@ import { mountOverlay } from '@symbiosis-lab/moss-ui/ui/shared/overlay-layer';
 const OVERLAY_ID = 'moss-login-failure-overlay';
 
 /** Resolve the human-readable failure message for the current locale. */
-function reasonMessage(reason: LoginFailureReason): string {
+function reasonMessage(reason: LoginFailureReason, host: string): string {
   switch (reason) {
     case 'offline':
       return t('login.failure.offline');
     case 'likely_restricted':
-      return t('login.failure.likely_restricted');
+      return t('login.failure.likely_restricted', { host });
     case 'unreachable':
-      return t('login.failure.unreachable');
-    case 'tls_error':
-      return t('login.failure.tls_error');
+      return t('login.failure.unreachable', { host });
     case 'not_loaded':
       return t('login.failure.not_loaded');
     default:
       // Exhaustiveness guard — unknown future variant.
-      return t('login.failure.unreachable');
+      return t('login.failure.unreachable', { host });
   }
 }
 
@@ -71,10 +69,10 @@ function getOrCreateOverlay(): HTMLElement {
  *
  * The titlebar chrome (Matters) stays.
  */
-export async function showLoginFailureOverlay(reason: LoginFailureReason): Promise<void> {
+export async function showLoginFailureOverlay(reason: LoginFailureReason, host: string): Promise<void> {
   // Build the overlay content. The host has already hidden the webview.
   const overlay = getOrCreateOverlay();
-  const message = reasonMessage(reason);
+  const message = reasonMessage(reason, host);
 
   overlay.innerHTML =
     '<div class="moss-login-failure-overlay__inner">' +

@@ -63,7 +63,7 @@ All notable changes to moss will be documented here.
 - A site name in the header no longer breaks in the middle of a word on a phone. Where its longest word does not fit beside the languages and buttons, they move below the name.
 - "From an existing site" takes a Ghost site's bare address: `example.com` that forwards to `www.example.com` and on to Ghost's own address was refused.
 - A picture imported from a Ghost site is the full-size one, not a 1200-pixel copy.
-- A sign-in page that takes longer than 12 seconds to load is no longer called empty. When no page arrives, the panel says that the page didn't load.
+- A sign-in page that takes longer than 12 seconds to load is no longer called empty. When no page arrives, the panel says that the page didn't load, or names the site it can't reach.
 
 ## [0.15.34] - 2026-12-13
 

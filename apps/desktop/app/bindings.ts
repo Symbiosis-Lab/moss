@@ -6053,10 +6053,6 @@ export type LoginFailureReason =
  */
 "unreachable" | 
 /**
- * Controls reachable; TCP connected but TLS handshake failed.
- */
-"tls_error" | 
-/**
  * Network appears fine, but no page arrived in time.
  */
 "not_loaded"
@@ -6328,16 +6324,16 @@ folder_path: string } } |
  */
 { kind: "ReturnToEditor" } | 
 /**
- * The login browser-panel (matters.town) failed to load meaningful content:
- * either the navigation timed out or the page body was empty after load.
- * Carries the probe-based classification so the shell can show a calm,
- * reason-specific failure overlay with a single **Retry** button.
+ * No page arrived in the login browser-panel in time. Carries the
+ * probe-based classification and the host the panel was opened at, so the
+ * shell can show a calm, reason-specific failure overlay with a single
+ * **Retry** button.
  * 
  * On receipt the shell HIDES the browser-panel webview (exposing the shell
  * region) and renders the failure overlay.  Retry re-shows the webview and
  * triggers a reload.  Routed via `emit_to("main", …)` — NOT broadcast.
  */
-{ kind: "LoginBrowserFailed"; payload: { reason: LoginFailureReason } } | 
+{ kind: "LoginBrowserFailed"; payload: { reason: LoginFailureReason; host: string } } | 
 /**
  * A sign-in worked; `panel` names the panel showing it. The page stays in
  * view while the shell dries the drop over it, then closes that panel.

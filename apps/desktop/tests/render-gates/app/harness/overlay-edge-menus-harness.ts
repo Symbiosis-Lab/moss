@@ -68,7 +68,7 @@ Object.assign(globalThis, {
   // The cover lies over an open panel, which is never under 390 wide.
   openLoginFailure: () => {
     document.documentElement.style.setProperty('--action-panel-width', '390px');
-    void showLoginFailureOverlay('likely_restricted');
+    void showLoginFailureOverlay('likely_restricted', 'blog.example.com');
   },
   openComment: (x: number, y: number) => {
     const view = editor(x, y, 'Hello', commentExtension());

@@ -666,8 +666,9 @@ describe("MossApp event listeners", () => {
     fireMossEvent({ kind: "ActionPanelOpened", payload: { width: 400, title: "Matters", shows_plugin_titlebar: true, hides_edit: true, is_below_titlebar: true } });
     expect(panelLoadingVisible()).toBe(true);
 
-    fireMossEvent({ kind: "LoginBrowserFailed", payload: { reason: "offline" } });
+    fireMossEvent({ kind: "LoginBrowserFailed", payload: { reason: "unreachable", host: "blog.example.test" } });
     expect(panelLoadingVisible()).toBe(false);
+    expect(document.querySelector(".moss-login-failure-overlay__message")?.textContent).toBe("Can't reach blog.example.test.");
   });
 
   test("ActionPanelOpened for a PLUGIN (non-Editor title) does NOT restore the editor currentView", () => {

@@ -8,11 +8,11 @@
 //! | TCP outcome | `LoginFailureReason` |
 //! |-------------|----------------------|
 //! | Both 1.1.1.1 AND 8.8.8.8 fail (3 s each) | `Offline` |
-//! | Controls ok, target fast RST < 1 s | `LikelyRestricted` |
+//! | Controls ok, target refused or reset in < 1 s | `LikelyRestricted` |
 //! | Controls ok, target timeout (≥ 5 s) | `Unreachable` |
-//! | Controls ok, TLS handshake error | `TlsError` |
 //! | All ok but no page arrived | `NotLoaded` |
 
+use std::io::ErrorKind;
 use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio::time::timeout;
@@ -45,7 +45,7 @@ pub struct ProbeResults {
     pub control1_ok: bool,
     /// Google DNS (control): `true` = connected within 3 s.
     pub control2_ok: bool,
-    /// Target result (matters.town:443, 5 s timeout).
+    /// The host the panel was opened at (5 s timeout).
     pub target: TcpProbeResult,
 }
 
@@ -61,65 +61,44 @@ pub fn classify(results: &ProbeResults) -> LoginFailureReason {
     match &results.target {
         TcpProbeResult::FastRst => LoginFailureReason::LikelyRestricted,
         TcpProbeResult::TimedOut => LoginFailureReason::Unreachable,
-        // TLS handshake errors are surfaced as Error after a successful
-        // TCP connection; if the caller passes TlsError the target actually
-        // completed TCP but failed TLS.
         TcpProbeResult::Error => LoginFailureReason::Unreachable,
-        // Connected → TLS check passed → the page itself never arrived.
+        // The host answers, but the page never arrived.
         TcpProbeResult::Connected => LoginFailureReason::NotLoaded,
     }
 }
 
-/// Classify a TLS-error signal (separate from the generic Error path
-/// so the TLS_ERROR reason is reachable when used in future).
-pub fn classify_tls_error(results: &ProbeResults) -> LoginFailureReason {
-    if !results.control1_ok && !results.control2_ok {
-        return LoginFailureReason::Offline;
-    }
-    LoginFailureReason::TlsError
+/// Longest a refusal may take and still count as a block on the network.
+const FAST_RST: Duration = Duration::from_millis(950);
+
+/// Run the three TCP probes concurrently, the third against `target`'s host,
+/// with short timeouts so the failure view isn't held up.
+pub async fn run_login_probe(target: &url::Url) -> ProbeResults {
+    let (control1_ok, control2_ok, target) = tokio::join!(
+        probe_control("1.1.1.1:443"),
+        probe_control("8.8.8.8:443"),
+        probe_target(target),
+    );
+    ProbeResults { control1_ok, control2_ok, target }
 }
 
-/// Run the three TCP probes concurrently and return a `ProbeResults`.
-///
-/// Uses short timeouts to avoid blocking the failure UI for too long:
-/// - Control hosts: 3 s each (run in parallel).
-/// - Target: 5 s (matters.town:443).
-/// Fast RST is defined as a connection error that resolves in < 1 s.
-pub async fn run_login_probe() -> ProbeResults {
-    let fast_rst_threshold = Duration::from_millis(950);
-    let control_timeout = Duration::from_secs(3);
-    let target_timeout_dur = Duration::from_secs(5);
+async fn probe_control(addr: &str) -> bool {
+    matches!(timeout(Duration::from_secs(3), TcpStream::connect(addr)).await, Ok(Ok(_)))
+}
 
-    // Probe a control host: returns true if TCP connects within `t`.
-    async fn probe_control(addr: &str, t: Duration) -> bool {
-        timeout(t, TcpStream::connect(addr)).await.map(|r| r.is_ok()).unwrap_or(false)
-    }
-
-    // Probe the target with fast-RST detection.
-    async fn probe_target(addr: &str, total_timeout: Duration, fast_threshold: Duration) -> TcpProbeResult {
-        let start = std::time::Instant::now();
-        match timeout(total_timeout, TcpStream::connect(addr)).await {
-            Ok(Ok(_)) => TcpProbeResult::Connected,
-            Ok(Err(_e)) => {
-                // IO error: check if it arrived in < fast_threshold (RST/refused fast).
-                if start.elapsed() < fast_threshold {
-                    TcpProbeResult::FastRst
-                } else {
-                    TcpProbeResult::Error
-                }
-            }
-            Err(_) => TcpProbeResult::TimedOut,
+async fn probe_target(url: &url::Url) -> TcpProbeResult {
+    // An IPv6 host comes in brackets, which a socket address does not take.
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    let port = url.port_or_known_default().unwrap_or(443);
+    let start = std::time::Instant::now();
+    match timeout(Duration::from_secs(5), TcpStream::connect((host, port))).await {
+        Ok(Ok(_)) => TcpProbeResult::Connected,
+        // A name that doesn't resolve also fails fast, and is no sign of a block.
+        Ok(Err(e)) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset) && start.elapsed() < FAST_RST => {
+            TcpProbeResult::FastRst
         }
+        Ok(Err(_)) => TcpProbeResult::Error,
+        Err(_) => TcpProbeResult::TimedOut,
     }
-
-    // Run control probes in parallel.
-    let (c1, c2, target) = tokio::join!(
-        probe_control("1.1.1.1:443", control_timeout),
-        probe_control("8.8.8.8:443", control_timeout),
-        probe_target("matters.town:443", target_timeout_dur, fast_rst_threshold),
-    );
-
-    ProbeResults { control1_ok: c1, control2_ok: c2, target }
 }
 
 #[cfg(test)]
@@ -207,36 +186,20 @@ mod tests {
         assert_eq!(result, LoginFailureReason::NotLoaded);
     }
 
-    // ── TLS error (separate path) ────────────────────────────────────
+    // ── The target is the panel's own host ───────────────────────────
 
-    #[test]
-    fn controls_ok_tls_error_is_tls_error() {
-        let result = classify_tls_error(&controls_ok(TcpProbeResult::Error));
-        assert_eq!(result, LoginFailureReason::TlsError);
+    #[tokio::test]
+    async fn the_target_is_the_host_and_port_of_the_panels_address() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = url::Url::parse(&format!("http://{}/ghost/#/signin", listener.local_addr().unwrap())).unwrap();
+        assert_eq!(probe_target(&url).await, TcpProbeResult::Connected);
+        drop(listener);
+        assert_eq!(probe_target(&url).await, TcpProbeResult::FastRst);
     }
 
-    #[test]
-    fn both_controls_down_tls_error_is_offline() {
-        // Controls down wins over TLS error.
-        let result = classify_tls_error(&both_controls_down(TcpProbeResult::Error));
-        assert_eq!(result, LoginFailureReason::Offline);
-    }
-
-    // ── Enumeration completeness ─────────────────────────────────────
-
-    #[test]
-    fn all_five_reason_variants_are_reachable() {
-        // Structural: every variant is producible from classify / classify_tls_error.
-        let offline = classify(&both_controls_down(TcpProbeResult::Error));
-        let restricted = classify(&controls_ok(TcpProbeResult::FastRst));
-        let unreachable = classify(&controls_ok(TcpProbeResult::TimedOut));
-        let tls = classify_tls_error(&controls_ok(TcpProbeResult::Error));
-        let not_loaded = classify(&controls_ok(TcpProbeResult::Connected));
-
-        assert_eq!(offline, LoginFailureReason::Offline);
-        assert_eq!(restricted, LoginFailureReason::LikelyRestricted);
-        assert_eq!(unreachable, LoginFailureReason::Unreachable);
-        assert_eq!(tls, LoginFailureReason::TlsError);
-        assert_eq!(not_loaded, LoginFailureReason::NotLoaded);
+    #[tokio::test]
+    async fn a_name_that_does_not_resolve_is_not_a_block() {
+        let url = url::Url::parse("https://no-such-host.invalid/ghost/").unwrap();
+        assert_ne!(probe_target(&url).await, TcpProbeResult::FastRst);
     }
 }

@@ -72,7 +72,6 @@ import {
   cancelLoginNavWatchdog,
 } from './login-failure-overlay';
 import { countDownSignIn } from './shared/signin-countdown';
-import type { LoginFailureReason } from './bindings';
 import { mountAppFeedback } from './feedback/app-feedback';
 import { host as uiHost } from '@symbiosis-lab/moss-ui/ui/host';
 import { isReloadKey } from './platform/reload-keys';
@@ -575,9 +574,8 @@ export class MossApp {
       // `LoginBrowserFailed` carries the probe-based classification.
       // Show the failure overlay and hide the login webview.
       await onMossEvent('LoginBrowserFailed', (msg) => {
-        const reason = (msg.payload as { reason: LoginFailureReason }).reason;
         clearPanelLoading();
-        void showLoginFailureOverlay(reason);
+        void showLoginFailureOverlay(msg.payload.reason, msg.payload.host);
       });
 
       await onMossEvent('SignInClosing', (msg) => {

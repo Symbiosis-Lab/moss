@@ -20,8 +20,6 @@ pub enum LoginFailureReason {
     LikelyRestricted,
     /// Controls reachable; target TCP timed out (≥ 5 s).
     Unreachable,
-    /// Controls reachable; TCP connected but TLS handshake failed.
-    TlsError,
     /// Network appears fine, but no page arrived in time.
     NotLoaded,
 }
