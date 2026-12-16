@@ -7,6 +7,7 @@ import { Facet, Prec, type Extension } from '@codemirror/state';
 import { extractImageTargets } from '@symbiosis-lab/moss-syntax/cm6';
 import { embedAt } from '../embed-lines';
 import { buildHoverDom, type AssetReferenceEnvelope } from '../../../asset-preview';
+import { assetBustQuery } from '../../../asset-bust';
 import { closeCard, removeEmbed, replaceAsset } from '../../../cm-reference-card';
 import { problemAt } from '../../../cm-problems';
 import { t } from '../../../../i18n/index';
@@ -89,10 +90,22 @@ function envelopeAt(view: EditorView, target: PopoverTarget): AssetReferenceEnve
   return embed ? view.state.facet(embedPopoverDeps)?.resolved.get(embed.target, true) : undefined;
 }
 
+/** Fills `into` with the file `read` finds, and again only when what is drawn changed: a build answers every reference with equal new envelopes, and a playing video must not restart. */
+function fileDrawer(into: HTMLElement, read: () => AssetReferenceEnvelope | undefined): () => void {
+  let drawn: string | undefined;
+  return () => {
+    const envelope = read();
+    const key = JSON.stringify(envelope ?? null) + assetBustQuery(envelope?.resolved?.request_url ?? '');
+    if (key === drawn && into.firstChild) return;
+    drawn = key;
+    into.replaceChildren(buildHoverDom(envelope));
+  };
+}
+
 /** The target as a file: its name, size and a picture or player. */
 function fileBody(view: EditorView, target: PopoverTarget): PopoverBody {
   const dom = document.createElement('div');
-  const fill = () => dom.replaceChildren(buildHoverDom(envelopeAt(view, target)));
+  const fill = fileDrawer(dom, () => envelopeAt(view, target));
   fill();
   return { dom, refresh: fill };
 }
@@ -105,14 +118,8 @@ const frameOf = (view: EditorView, target: PopoverTarget): WidthFrame | null =>
 function widthBody(view: EditorView, target: PopoverTarget): PopoverBody {
   const frame = frameOf(view, target);
   if (!frame) return fileBody(view, target);
-  let shown: AssetReferenceEnvelope | undefined;
-  const fill = () => {
-    frame.sync();
-    const envelope = envelopeAt(view, target);
-    // A redraw for its width alone must not reload the file.
-    if (envelope !== shown || !frame.content.firstChild) frame.content.replaceChildren(buildHoverDom(envelope));
-    shown = envelope;
-  };
+  const draw = fileDrawer(frame.content, () => envelopeAt(view, target));
+  const fill = () => { frame.sync(); draw(); };
   fill();
   return { dom: frame.dom, refresh: fill, destroy: frame.destroy };
 }

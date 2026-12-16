@@ -6,6 +6,7 @@
 import { EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/view';
 import { Facet, MapMode, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { t } from '../../../../i18n/index';
+import { refsResolvedEffect } from '../../../cm-reference-resolver';
 import { armOutsideDismiss } from '../../../../shared/ui/dismiss-outside';
 import { mountOverlay, visibleWidth } from '../../../../shared/overlay-layer';
 
@@ -164,7 +165,7 @@ class Shell {
       const modeChanged = next.mode !== this.shown.mode;
       this.shown = next;
       if (modeChanged) this.mark(next);
-      if (u.docChanged) this.body?.refresh?.();
+      if (u.docChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(refsResolvedEffect)))) this.body?.refresh?.();
     }
     // The row is read from the layout, which an update forbids: the card is placed once that is done, never from a guess.
     if (this.shown) {

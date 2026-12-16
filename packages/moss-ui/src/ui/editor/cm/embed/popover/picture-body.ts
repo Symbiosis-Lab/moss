@@ -12,7 +12,7 @@ import type { Bus } from '../../../../host';
 import { t } from '../../../../i18n/index';
 import { embedAt } from '../embed-lines';
 import type { AssetReferenceEnvelope } from '../../../asset-preview';
-import { sourceAssetUrl } from '../../../source-asset-url';
+import { bustedAssetUrl } from '../../../source-asset-url';
 import { areaOfPosition, heroAttrs, pictureFraming, pictureWithPosition, pictureWithWhole, pointOfPosition, type Point } from '../../image-position';
 import {
   HERO_FRAME, HERO_FRAME_REQUEST, HERO_IMAGE_FOCUS, type HeroFrame, type HeroFrameRequest, type HeroImageFocus,
@@ -188,7 +188,7 @@ export function pictureBody(
 
   const dom = el('div', 'moss-picture');
   const stage = el('div', 'moss-picture-stage');
-  const src = sourceAssetUrl(file.request_url);
+  let src = bustedAssetUrl(file.request_url);
   const img = el('img', 'moss-picture-img', stage) as HTMLImageElement;
   img.src = src;
   img.alt = '';
@@ -394,7 +394,7 @@ export function pictureBody(
 
   return {
     dom,
-    refresh: () => { frame?.sync(); if (!gesture) { readDoc(); show(written); } },
+    refresh: () => { frame?.sync(); const next = bustedAssetUrl(file.request_url); if (next !== src) { src = next; for (const i of [img, ...rows.map((r) => r.img)]) i.src = next; } if (!gesture) { readDoc(); show(written); } },
     destroy: () => { gone = true; unlisten?.(); frame?.destroy(); if (gesture === 'keys') commit(); },
   };
 }

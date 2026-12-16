@@ -1242,6 +1242,32 @@ for (const width of [1280, 390]) test(`${NO_DRAWN} at ${width}px: a thumbnail in
   expect(readFileSync(join(serve.site, 'nodrawn.md'), 'utf8'), 'opening popovers writes nothing').toBe(before);
 });
 
+test(`${NO_DRAWN}: a picture replaced on disk reaches its tile and its popover, open or opened later`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 2600 });
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="nodrawn.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('Last line.', { timeout: 15_000 });
+  const row = editor.locator('.cm-line', { hasText: 'f1.png' }).first();
+  const tile = row.locator('.cm-tile');
+  await pictureOnScreen(tile);
+  const popover = editor.locator('.moss-popover');
+  const shown = () => popover.locator('img').first().getAttribute('src');
+  await tile.click();
+  await expect(popover.locator('img').first()).toBeAttached({ timeout: 15_000 });
+  const was = await shown();
+  writeFileSync(join(serve.site, 'f1.png'), png(100, 70, [200, 40, 40]));
+  await expect.poll(shown, { timeout: 60_000, message: 'the open popover loads the new file' }).not.toBe(was);
+  expect(await shown()).toContain('_t=');
+  await expect(tile).toHaveAttribute('style', /_t=/, { timeout: 60_000 });
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await tile.click();
+  await expect(popover.locator('img').first()).toBeAttached({ timeout: 15_000 });
+  expect(await shown(), 'a popover opened afterwards shows the new file').toContain('_t=');
+});
+
 for (const width of [420, 1280]) test(`a click on the ::: of a block selects it at ${width}px, with no menu; Backspace deletes the block, one undo returns it`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   const { editor } = await openEditor(page);

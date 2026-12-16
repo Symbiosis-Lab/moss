@@ -9,6 +9,8 @@ import { shortcodeBlockField } from '@symbiosis-lab/moss-syntax/cm6';
 import { embedPopoverExtension, openEmbedPopover } from '../embed-popover';
 import { closePopover } from '../popover-shell';
 import type { PictureBodyDeps } from '../picture-body';
+import { refsResolvedEffect } from '../../../../cm-reference-resolver';
+import { __resetAssetBustForTests, bumpAssetBust } from '../../../../asset-bust';
 
 const IMAGE = { kind: { kind: 'image' }, resolved: { absolute_path: '/site/img/a.jpg', request_url: 'http://x/a.jpg', mime_type: 'image/jpeg', width: 400, height: 200, size_bytes: 1 } };
 const PICTURE = { src: 'img/a.jpg', image_ratio: 2, frames: [{ label: 'hero_desktop', ratio: 2.38 }, { label: 'grid_cell', ratio: 1 }] };
@@ -26,7 +28,7 @@ beforeEach(() => {
   setWidth = vi.fn();
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => queue.push(cb));
 });
-afterEach(() => { view?.destroy(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
+afterEach(() => { __resetAssetBustForTests(); view?.destroy(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
 
 async function open(embed: string, pictures: unknown[] = [PICTURE], at = '![') {
   const doc = `Intro.\n\n${embed}\n`;
@@ -58,6 +60,25 @@ const drag = (from: [number, number], to: [number, number], release = true) => {
 };
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }));
 const frameRows = () => [...document.querySelectorAll<HTMLElement>('.moss-picture-frame')];
+
+describe('a picture replaced on disk', () => {
+  const urls = () => [...document.querySelectorAll<HTMLImageElement>('.moss-picture-img, .moss-picture-thumb')].map((i) => i.getAttribute('src'));
+
+  test('an open popover shows the new file once the references are resolved again', async () => {
+    await open('![[a.jpg]]');
+    expect(urls().every((u) => !u!.includes('_t='))).toBe(true);
+    bumpAssetBust(IMAGE.resolved.request_url);
+    view.dispatch({ effects: refsResolvedEffect.of() });
+    expect(urls().length).toBe(3);
+    expect(urls().every((u) => /\?_t=\d+$/.test(u!))).toBe(true);
+  });
+
+  test('a popover opened afterwards shows the new file at once', async () => {
+    bumpAssetBust(IMAGE.resolved.request_url);
+    await open('![[a.jpg]]');
+    expect(urls().every((u) => /\?_t=\d+$/.test(u!))).toBe(true);
+  });
+});
 
 describe('the picture body', () => {
   test('an image opens it, with the picture and a row for every frame it sits in', async () => {
