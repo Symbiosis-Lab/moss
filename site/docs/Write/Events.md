@@ -16,11 +16,6 @@ A page with a start is an event: a concert, a talk, an exhibition. It shows when
 
 Press **+** at the end of the page's properties, choose **Start**, and set the day and time. For a whole day, leave the time empty.
 
-<figure class="app-shot">
-<video class="app-clip on-light" src="/assets/app/add-start.en.light.mp4" poster="/assets/app/add-start.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the plus after the properties of the page Hollow Reed, types start and chooses Start. A day and a time are typed, and the page in the preview says Friday, Mar 12, 2027, 8:00 PM, Main hall, Add to calendar."></video>
-<video class="app-clip on-dark" src="/assets/app/add-start.en.dark.mp4" poster="/assets/app/add-start.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the plus after the properties of the page Hollow Reed, types start and chooses Start. A day and a time are typed, and the page in the preview says Friday, Mar 12, 2027, 8:00 PM, Main hall, Add to calendar."></video>
-</figure>
-
 Then add what your readers need, from the same **+**:
 
 - **Location**: where it is.

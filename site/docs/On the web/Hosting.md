@@ -17,11 +17,6 @@ cover: false
 
 Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">, at the bottom right of the window.
 
-<figure class="app-shot">
-<video class="app-clip on-light" src="/assets/app/first-publish.en.light.mp4" poster="/assets/app/first-publish.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses Publish. An email address is typed, moss waits for the link in the email to be opened, an address is picked, and moss says: Your site is live."></video>
-<video class="app-clip on-dark" src="/assets/app/first-publish.en.dark.mp4" poster="/assets/app/first-publish.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses Publish. An email address is typed, moss waits for the link in the email to be opened, an address is picked, and moss says: Your site is live."></video>
-</figure>
-
 The first time, moss emails you a link to sign in. Open it, then pick your site's address. When you change something, press **Publish** again.
 
 ## moss hosting
@@ -60,11 +55,6 @@ Your pages stay in the folder. Before switching, check what the new host support
 Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
 
 Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, open **Host**, press **Add a host…** and pick one. For those in preview, first turn on [[Preview features]].
-
-<figure class="app-shot">
-<video class="app-clip on-light" src="/assets/app/change-host.en.light.mp4" poster="/assets/app/change-host.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the gear, opens Host, presses Add a host…, then GitHub. Host now says GitHub Pages."></video>
-<video class="app-clip on-dark" src="/assets/app/change-host.en.dark.mp4" poster="/assets/app/change-host.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the gear, opens Host, presses Add a host…, then GitHub. Host now says GitHub Pages."></video>
-</figure>
 
 For a host with its own upload API, a developer can add a deploy plugin ([[Plugins]]). To upload the static files yourself, see [[Command line]].
 

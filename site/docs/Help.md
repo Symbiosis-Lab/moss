@@ -10,14 +10,7 @@ cover: false
 
 ## Something doesn't work
 
-On a Mac, open the **moss** menu and choose **Send Logs…**. For a few seconds moss shows a number that starts with LOG. Write it down, then [tell us what happened](https://github.com/Symbiosis-Lab/moss/issues/new/choose).
-
-<details>
-<summary>Watch the Mac menu</summary>
-
-![[docs-send-logs-menu.mp4|62%|Send Logs is below Check for Updates in the moss menu.]]
-
-</details>
+On a Mac, open the **moss** menu and choose **Send Logs…**, below **Check for Updates…**. For a few seconds moss shows a number that starts with LOG. Write it down, then [tell us what happened](https://github.com/Symbiosis-Lab/moss/issues/new/choose).
 
 On Windows and Linux, [tell us what happened](https://github.com/Symbiosis-Lab/moss/issues/new/choose).
 

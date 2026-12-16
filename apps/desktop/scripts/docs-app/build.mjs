@@ -1,7 +1,6 @@
 // Builds the app surfaces the docs show live: site/home/ui/app-window.html, the moss window
-// (window.ts) from the shell markup and stylesheets moss ships; site/home/ui/app-settings.html,
-// its Settings for the Plugins page (settings.ts); and site/home/ui/app-analytics.html, the
-// Analytics tab (analytics.ts). `node apps/desktop/scripts/docs-app/build.mjs` writes all four;
+// (window.ts) from the shell markup and stylesheets moss ships; and site/home/ui/app-analytics.html, the
+// Analytics tab (analytics.ts). `node apps/desktop/scripts/docs-app/build.mjs` writes both;
 // scripts/check-demo-fresh.mjs imports buildWindow() and buildAnalytics() and compares.
 import { buildSync } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -13,7 +12,6 @@ import { allSheets, DESKTOP, dividerHtml, extractBalanced, indexHtml, railHtml, 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../../..');
 export const WINDOW_FILE = 'site/home/ui/app-window.html';
-export const SETTINGS_FILE = 'site/home/ui/app-settings.html';
 export const ANALYTICS_FILE = 'site/home/ui/app-analytics.html';
 
 // The preview pane as shipped, less the launch screen and the script that titles it.
@@ -80,12 +78,6 @@ ${body}<script>window.__TAURI__={core:{}};</script>
 `;
 const html = page(css, '', script);
 
-// The Plugins page's window: the shell without the editor, under the Settings modal and the
-// launcher's App Settings form, so it carries every shared partial and the launcher's sheet.
-const settingsShell = `<div class="moss-app">${titlebarHtml}${previewHtml}${railHtml}</div>`.replace(/<!--[\s\S]*?-->/g, '');
-const settingsBuild = bundle('settings.ts', { __SHELL_HTML__: JSON.stringify(settingsShell) });
-const settingsHtml = page(sheetsCss([...allSheets(), local('window.css'), local('settings.css')]), '', settingsBuild.outputFiles[0].text);
-
 // The Analytics tab: moss's modal, toast and map sheets over the shell's.
 const MOSS_UI = 'node_modules/@symbiosis-lab/moss-ui/src/ui';
 const ANALYTICS_SHEETS = [`${MOSS_UI}/styles/shared/modal.css`, `${MOSS_UI}/styles/shared/toast.css`, 'app/styles/shared/analytics-geo.css'];
@@ -104,9 +96,9 @@ const OWN = (...files) => files.map((f) => relative(REPO, resolve(HERE, f)));
 
 export function buildWindow() {
   const repoPath = (p) => relative(REPO, resolve(REPO, 'apps/desktop', p)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/');
-  const inputs = inputsOf(metafile, settingsBuild.metafile);
-  const sources = [...new Set([...inputs, ...SHEET_SOURCES.map(repoPath), 'apps/desktop/app/index.html', ...OWN('build.mjs', 'shell-parts.mjs', 'window.css', 'refusal.css', 'settings.css')])].sort();
-  return { html, settingsHtml, sources };
+  const inputs = inputsOf(metafile);
+  const sources = [...new Set([...inputs, ...SHEET_SOURCES.map(repoPath), 'apps/desktop/app/index.html', ...OWN('build.mjs', 'shell-parts.mjs', 'window.css', 'refusal.css')])].sort();
+  return { html, sources };
 }
 
 /** The Analytics page, and the repo files it is built from, as buildWindow() names them. */
@@ -117,7 +109,7 @@ export function buildAnalytics() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  for (const [file, text] of [[WINDOW_FILE, html], [SETTINGS_FILE, settingsHtml], [ANALYTICS_FILE, analyticsHtml]]) {
+  for (const [file, text] of [[WINDOW_FILE, html], [ANALYTICS_FILE, analyticsHtml]]) {
     writeFileSync(resolve(REPO, file), text);
     console.log(`wrote ${file} (${Math.round(text.length / 1024)} KB)`);
   }

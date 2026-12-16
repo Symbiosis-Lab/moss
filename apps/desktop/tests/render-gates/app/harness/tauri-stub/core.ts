@@ -35,15 +35,12 @@ export function onRefusal(listener: (refusal: Refusal) => void): void {
 
 export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const handler = handlers.get(cmd);
-  if (!handler) return refuseNow(cmd, kinds.get(cmd) ?? 'in-app');
+  if (!handler) {
+    const refusal = new Refusal(cmd, kinds.get(cmd) ?? 'in-app');
+    for (const listener of refusalListeners) listener(refusal);
+    throw refusal;
+  }
   return handler(args) as T;
-}
-
-/** Refuse from inside a handler that answers only some calls: the listeners hear it, then the caller. */
-export function refuseNow(cmd: string, kind: RefusalKind): never {
-  const refusal = new Refusal(cmd, kind);
-  for (const listener of refusalListeners) listener(refusal);
-  throw refusal;
 }
 
 export class Channel<T = unknown> {

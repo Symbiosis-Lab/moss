@@ -1,1 +1,0 @@
-{"surface": "settings", "steps": [{"click": "settings.gear", "reveals": 2}, {"click": "catalog.tools", "reveals": 1}, {"click": "catalog.booking", "reveals": 2}, {"click": "booking.tab", "reveals": 3}]}

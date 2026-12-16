@@ -17,12 +17,7 @@ Readers sign up on your site, and you email them posts.
 
 ## Start a list
 
-Press **+** at the foot of the channel bar, on the right of the window, then **Email Newsletter**.
-
-<figure class="app-shot">
-<video class="app-clip on-light" src="/assets/app/add-newsletter.en.light.mp4" poster="/assets/app/add-newsletter.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses + in the channel bar, then Email Newsletter, and an envelope joins the bar."></video>
-<video class="app-clip on-dark" src="/assets/app/add-newsletter.en.dark.mp4" poster="/assets/app/add-newsletter.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses + in the channel bar, then Email Newsletter, and an envelope joins the bar."></video>
-</figure>
+Press **+** at the foot of the channel bar, on the right of the window, then **Email Newsletter**. An envelope joins the bar.
 
 Once you publish, every page has a subscribe box at its foot, and everyone who signs up gets an email with a link to confirm. You can use moss hosting for subscriptions even if you choose another [[Hosting|host]] (see [[Command line]]).
 

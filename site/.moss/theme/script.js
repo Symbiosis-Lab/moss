@@ -57,17 +57,12 @@ if (sceneLinks.length > 0) {
           sceneLinks[0].closest('p')?.after(frame);
         }
       }
-      // The window's Settings goes under the paragraph whose ▶ opens it, at the column's width.
-      if (kind === 'settings') {
-        frame.dataset.width = 'wide';
-        sceneLinks[0].closest('p, li')?.after(frame);
-      }
       for (const link of sceneLinks) {
         const marker = document.createElement('moss-demo-marker');
         marker.setAttribute('name', sceneOf(link));
         link.replaceWith(marker);
       }
-      if (kind !== 'window' && kind !== 'settings') {
+      if (kind !== 'window') {
         const beside = matchMedia('(min-width: 1100px)').matches;
         article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
       }
