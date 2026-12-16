@@ -201,6 +201,8 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
     }
 
     & > :is(moss-editor-demo, moss-analytics-demo) { margin-block-end: var(--docs-gutter); }
+    /* The window sits between paragraphs: the same space below as the paragraph above it leaves. */
+    & > moss-window-demo { margin-block-end: 1.5rem; }
     /* The moss window and its still take the column's full width, never the page's. */
     & > :is(moss-window-demo, figure[data-width]:has(+ .moss-links > a[href^="#scene="])) { --moss-escape: 100%; }
     /* A page with a demo: the demo holds the frame's right half and stays in view, the text keeps to the left, so nothing can wrap under the demo. The page is known by its scene links, before the script brings the demo, so the text never moves. */

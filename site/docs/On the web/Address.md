@@ -26,19 +26,9 @@ Press the gear and type the whole name in **Domain**. Choose **Connect yourname.
 
 moss shows two records. Sign in where you bought the domain, open its DNS settings and add both. Press a value in moss to copy it.
 
-<figure class="app-shot">
-<img class="on-light" src="/assets/app/connect-records.en.light.png" width="956" height="700" loading="lazy" alt="Domain says Connecting, 0 of 2 records found. Below are the two records: type A, host @, and type A, host www, with the same value.">
-<img class="on-dark" src="/assets/app/connect-records.en.dark.png" width="956" height="700" loading="lazy" alt="Domain says Connecting, 0 of 2 records found. Below are the two records: type A, host @, and type A, host www, with the same value.">
-</figure>
-
 Delete any other A, AAAA or CNAME record for @ and www. Leave the others: your email may need them.
 
-DNS changes can take up to a day. Open the new address in a browser before sharing it.
-
-<figure class="app-shot">
-<img class="on-light" src="/assets/app/connect-live.en.light.png" width="956" height="164" loading="lazy" alt="Domain says Live.">
-<img class="on-dark" src="/assets/app/connect-live.en.dark.png" width="956" height="164" loading="lazy" alt="Domain says Live.">
-</figure>
+DNS changes can take up to a day. Until they land, **Domain** says **Connecting** and the address moss gave you keeps working. Then it says **Live**. Open the new address in a browser before sharing it.
 
 On another host, set up the domain at that host.
 

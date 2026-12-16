@@ -32,11 +32,6 @@ Details: [[Page properties reference#Events|Page properties reference]]
 
 Keep your events in one folder. On its home page, press **+** at the end of the page properties, choose **Group By**, and select **upcoming**. The next event comes first. Finished events move to the end when you publish again.
 
-<figure class="app-shot">
-<img class="on-light" src="/assets/app/group-upcoming.en.light.png" width="704" height="432" loading="lazy" alt="On the home page of the folder Concerts, the box Group By is set to upcoming.">
-<img class="on-dark" src="/assets/app/group-upcoming.en.dark.png" width="704" height="432" loading="lazy" alt="On the home page of the folder Concerts, the box Group By is set to upcoming.">
-</figure>
-
 For a list on another page, see [[Writing syntax#Folder listings|folder listings]]. Here is an example with upcoming eclipses.
 
 ![[ Eclipses/|group:upcoming]]
