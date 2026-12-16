@@ -620,6 +620,8 @@ async function openLong(page: Page, width: number): Promise<void> {
   await page.goto("/", { waitUntil: "load" });
   await page.locator("main").evaluate((main) => {
     for (let i = 0; i < 40; i++) main.append(Object.assign(document.createElement("p"), { textContent: "Lorem ipsum dolor sit amet." }));
+    // Chromium scrolls by the page it last drew, and loses a Space pressed before the longer one is drawn.
+    return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   });
 }
 
