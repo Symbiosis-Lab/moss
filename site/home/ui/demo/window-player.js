@@ -45,6 +45,8 @@ export async function runScene(shell, pointerEl, scene, locale, signal, stop) {
   const driver = createDriver({ frame, frameWrap: shell.parentElement, pointerEl, findTarget: target });
   const instant = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const follow = () => preview.contentWindow.scrollTo(0, preview.contentDocument.documentElement.scrollHeight);
+  // Creating the page can finish after the press returns. The scene already knows the title.
+  let title;
   const write = async (name, text) => {
     const doc = frame.contentDocument;
     if (name === 'text.end') {
@@ -69,7 +71,7 @@ export async function runScene(shell, pointerEl, scene, locale, signal, stop) {
       if (!instant || bracket >= 0) await delay(instant ? 16 : 74);
     }
     if (bracket >= 0) {
-      const title = text.slice(bracket + 2);
+      title = text.slice(bracket + 2);
       await until('completion', () => doc.querySelector('.cm-tooltip-autocomplete')?.innerText.includes(title));
     } else {
       const words = text.trim().split('\n').at(-1).replaceAll('*', '');
@@ -80,7 +82,8 @@ export async function runScene(shell, pointerEl, scene, locale, signal, stop) {
   };
   const result = await play(scene, { ...driver, write, writeInstant: write }, { locale, signal, instant });
   if (result !== 'done') return;
-  const title = api.text.match(/\[\[([^\]]+)\]\]\s*$/)?.[1];
-  await until('new page', () => built() >= 2 && [...preview.contentDocument.links].some(a => a.textContent === title));
+  if (!title) throw new Error('Missing page title');
+  await until('new page', () => api.text.trimEnd().endsWith(`[[${title}]]`) && built() >= 2 &&
+    [...preview.contentDocument.links].some(a => a.textContent === title));
   follow();
 }

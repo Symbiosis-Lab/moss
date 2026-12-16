@@ -24,9 +24,23 @@ async function followPlay(page, poster, lang) {
       await page.screenshot({ path: process.env.DOCS_SHOTS + '/press-' + engine + '-' + lang + '.png' });
     }
   }
-  await page.waitForFunction(() => ['ended', 'error', 'stopped'].includes(document.querySelector('figure[data-phase]')?.dataset.phase), null, { timeout: 90000 });
-  const phase = await poster.getAttribute('data-phase');
-  assert.equal(phase, 'ended');
+  // The poster replaces the frame on failure. Keep the last build available for diagnosis.
+  const outcome = await page.waitForFunction(() => {
+    const figure = document.querySelector('figure[data-phase]');
+    const win = figure?.querySelector('iframe')?.contentWindow;
+    const phase = figure?.dataset.phase;
+    if (win?.__playground) {
+      const { editorFrame, previewFrame } = win.__docsWindow;
+      window.lastDemoBuild = {
+        build: win.__playground.builds.at(-1),
+        editor: editorFrame.contentWindow.__editor?.text.slice(-100),
+        preview: previewFrame.contentDocument?.body?.innerText.slice(-100),
+      };
+    }
+    return ['ended', 'error', 'stopped'].includes(phase) && { phase, last: window.lastDemoBuild };
+  }, null, { timeout: 90000, polling: 500 });
+  const { phase, last } = await outcome.jsonValue();
+  assert.equal(phase, 'ended', JSON.stringify(last));
   assert(await pointer.isHidden());
   const demo = await poster.locator('iframe').elementHandle().then(el => el.contentFrame());
   const result = await demo.evaluate(() => {
