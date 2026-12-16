@@ -1182,7 +1182,7 @@ test('a narrow editor in a wide window: rails cap at three, the popover and the 
   await page.setViewportSize({ width: 1280, height: 844 });
   const { editor, line, left } = await openMargin(page);
   const tile = line('s-1.png').locator('.cm-hang.cm-tile');
-  await expect(tile).toHaveAttribute('data-tile-img', '', { timeout: 60_000 });
+  await pictureOnScreen(tile);
   await editor.evaluate(() => { document.querySelector<HTMLElement>('.cm-editor')!.style.width = '520px'; });
   await expect.poll(() => editor.evaluate(() => document.querySelector('.cm-scroller')!.clientWidth)).toBeLessThan(600);
   const frame = await editor.evaluate(() => innerWidth);
@@ -1207,7 +1207,7 @@ for (const width of [420, 1280]) test(`a tile at ${width}px: 24px in the margin,
   await page.setViewportSize({ width, height: 844 });
   const { editor, line } = await openMargin(page);
   const tile = (text: string) => line(text).locator('.cm-hang.cm-tile');
-  await expect(tile('s-1.png')).toHaveAttribute('data-tile-img', '', { timeout: 60_000 });
+  await pictureOnScreen(tile('s-1.png'));
   await pictureOnScreen(tile('s-3.png'));
   expect(await tile('doc.pdf').getAttribute('data-tile'), 'a PDF shows its icon').toBe('pdf');
   await expect(tile('nowhere.png')).toHaveAttribute('data-tile', /missing|unreadable/, { timeout: 60_000 });
