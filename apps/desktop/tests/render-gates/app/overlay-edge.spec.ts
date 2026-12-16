@@ -212,8 +212,12 @@ test('an embed popover follows its line when the editor scrolls', async ({ page 
   await page.evaluate(() => (globalThis as unknown as { openEmbedInScroller(): void }).openEmbedInScroller());
   const popover = page.locator('.moss-popover');
   await expect(popover).toBeVisible();
-  const top = () => popover.evaluate((el) => el.getBoundingClientRect().top);
-  const before = await top();
+  // The popover touches its line. The line is judged with it, because the editor may still be measuring itself.
+  const line = page.locator('.cm-line', { hasText: '![[a]]' });
+  const gap = async () => Math.round(await popover.evaluate((el) => el.getBoundingClientRect().top)
+    - await line.evaluate((el) => el.getBoundingClientRect().bottom));
+  await expect.poll(gap).toBe(0);
   await page.locator('.cm-scroller').evaluate((el) => { el.scrollTop = 50; });
-  await expect.poll(async () => Math.round(before - await top())).toBe(50);
+  await expect.poll(() => page.locator('.cm-scroller').evaluate((el) => el.scrollTop)).toBeGreaterThan(30);
+  await expect.poll(gap).toBe(0);
 });
