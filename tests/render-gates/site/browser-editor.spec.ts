@@ -936,8 +936,10 @@ async function paintOf(line: Locator, k = 1) {
   const far = (a: number[], b: number[]) => Math.max(...a.map((c, i) => Math.abs(c - b[i])));
   // Two CSS px in from the line's edges: rows at the edge are antialiased where a line starts between pixels.
   const top = 2 * k - 1, bottom = h - 2 * k;
-  const bg = px(w - 1, top);
-  let edge = w; while (edge > 0 && far(px(edge - 1, top), bg) <= 2) edge--;
+  // The reference is 8 CSS px in from the right edge: an overlay scrollbar thumb can cover the edge column itself.
+  const ref = w - 8 * k;
+  const bg = px(ref, top);
+  let edge = ref + 1; while (edge > 0 && far(px(edge - 1, top), bg) <= 2) edge--;
   let shade: { alpha: number; left: number; right: number } | null = null;
   const fill = edge > 4 ? px(edge - 3, top) : bg;
   if (geo.shaded && edge > 4) {
@@ -965,14 +967,11 @@ async function openLook(page: Page, width: number, full = false) {
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
   await editor.click('.seg[data-path="look.md"]');
-  // The pointer rests on the page's top edge, so no line is hovered when it is read.
-  await page.mouse.move(width / 2, 2);
   await expect(editor.locator('.cm-content')).toContainText('Closing line.', { timeout: 15_000 });
   await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
   // The browser's split holds the editor to 720px; the layout key gives it the whole window, as a person does.
   if (full) {
     await page.keyboard.press('Control+Shift+E');
-    await page.mouse.move(width / 2, 2);
     await expect(page.locator('#moss-frames')).toHaveAttribute('data-editor', 'full');
     await expect.poll(() => editor.evaluate(() => document.querySelector('.cm-scroller')!.clientWidth)).toBeGreaterThanOrEqual(width - 40);
     await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
@@ -1134,7 +1133,7 @@ for (const width of [2400, 1280, 390, 320]) test(`a named block is shaded whole,
     const at = await editor.locator('.cm-line').nth(first0 + b.from).boundingBox(), end = await editor.locator('.cm-line').nth(first0 + b.to).boundingBox();
     const clip = { x: at!.x, y: Math.ceil(at!.y), width: at!.width, height: Math.floor(end!.y + end!.height) - Math.ceil(at!.y) };
     const { w, h, px } = pngRows(await page.screenshot({ clip }));
-    const bgRed = px(w - 1, 1)[0], column = Math.round((last.right - inset + 8 - 2 - (last.right - at!.width)) * dpr);
+    const bgRed = px(w - 8 * dpr, 1)[0], column = Math.round((last.right - inset + 8 - 2 - (last.right - at!.width)) * dpr);
     const frameTop = at!.y - first.top;
     for (let y = 0; y < h; y++) {
       const here = clip.y - frameTop + y / dpr;
