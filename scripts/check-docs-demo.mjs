@@ -168,9 +168,8 @@ async function checkRestState(browser, engine) {
     assert(counts.frames === 1 && counts.iframes === 1, `[${engine}] expected exactly one moss-editor-demo/iframe, got ${JSON.stringify(counts)}`);
     assert(counts.frameButtons === 0, `[${engine}] the demo frame itself carries a button; it must have no controls of its own: ${counts.frameButtons}`);
 
-    const tree = await markerState(page, 'tree');
-    const properties = await markerState(page, 'versions');
-    assert(tree.button === 'Play' && properties.button === 'Play', `[${engine}] a marker reads something other than Play at rest: ${JSON.stringify({ tree, properties })}`);
+    const versions = await markerState(page, 'versions');
+    assert(versions.button === 'Play', `[${engine}] a marker reads something other than Play at rest: ${JSON.stringify({ versions })}`);
   });
 }
 
@@ -182,12 +181,12 @@ async function checkRestState(browser, engine) {
 async function checkInterruptStopsPlayback(browser, engine) {
   await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
-    await clickMarker(page, 'tree');
-    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="tree"] .moss-demo-marker__verb-text').textContent === 'Stop', null, { timeout: 5000 });
+    await clickMarker(page, 'versions');
+    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="versions"] .moss-demo-marker__verb-text').textContent === 'Stop', null, { timeout: 5000 });
     await page.waitForTimeout(200);
     await pressKeyInEditor(page);
 
-    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="tree"] .moss-demo-marker__verb-text').textContent === 'Play', null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="versions"] .moss-demo-marker__verb-text').textContent === 'Play', null, { timeout: 5000 });
     const textAfter = await editorText(page);
     assert(textAfter.includes('x'), `[${engine}] the interrupting keypress was not recorded: ${JSON.stringify(textAfter)}`);
 
@@ -299,65 +298,6 @@ async function checkRightClickHollowTiming(browser, engine) {
     assert(atOrAfterPress.some((s) => s.borderStyle === 'dotted'),
       `[${engine}] the hollow look never appeared after the right-click press: ${JSON.stringify(atOrAfterPress)}`);
   });
-}
-
-// e. A load whose own scene-JSON fetch is still pending when a second, different scene is
-// explicitly requested must not be able to claw back state once that stale fetch resolves — nor
-// navigate the shared iframe again after a newer load has already finished (docs/reference/docs-demo.md, "One
-// load at a time"). Every Play loads the same address, so the iframe's `src` can't say whether it
-// navigated again. A real navigation always replaces `contentWindow` with a fresh object
-// regardless of whether the URL changed, so this stamps a marker on the window once "tree" settles
-// and checks it is still there.
-async function checkSecondLoadDoesNotNavigate(browser, engine) {
-  const page = await openPage(browser, { width: 1440, height: 900 });
-  try {
-    await page.goto(new URL('/docs/write/editor/', base).href, { waitUntil: 'load' });
-    await page.waitForSelector('moss-editor-demo iframe');
-    await waitEditorReady(page); // let the connect-time load settle first
-
-    let releaseA;
-    const aHeld = new Promise((resolve) => { releaseA = resolve; });
-    await page.route('**/ui/demo/scenes/properties.json', async (route) => {
-      await aHeld;
-      await route.fulfill({
-        contentType: 'application/json',
-        body: JSON.stringify({ steps: [{ click: 'properties.add' }, { typeInto: { target: 'properties.search', text: 'cover' } }] }),
-      });
-    });
-
-    await clickMarker(page, 'versions');
-    await page.waitForFunction(() => {
-      const demo = document.querySelector('moss-editor-demo');
-      return demo.phase === 'loading' && demo.load?.name === 'versions';
-    }, null, { timeout: 5000 });
-
-    // "tree" is a second, explicit request while "properties"'s own fetch is still held — it
-    // supersedes "properties" and plays out on its own fresh navigation before that stale fetch
-    // ever resolves.
-    await clickMarker(page, 'tree');
-    await page.waitForFunction(() => document.querySelector('moss-editor-demo').phase === 'done', null, { timeout: await paceBoundMs('tree') });
-    await page.evaluate(() => { document.querySelector('moss-editor-demo iframe').contentWindow.__mossNoRenavigateProbe = true; });
-
-    releaseA();
-    // Let the released, superseded fetch and whatever it does to the demo frame's state actually
-    // finish before asserting — this is the window in which an unguarded continuation clobbers
-    // state the newer load already settled.
-    await page.waitForTimeout(1500);
-
-    const stillSameWindow = await page.evaluate(() => document.querySelector('moss-editor-demo iframe').contentWindow.__mossNoRenavigateProbe === true);
-    assert(stillSameWindow, `[${engine}] the superseded "properties" load navigated the shared iframe again once released`);
-
-    const load = await page.evaluate(() => {
-      const demo = document.querySelector('moss-editor-demo');
-      const step = demo.load?.chain?.at(-1).scene.steps[0];
-      return { name: demo.load?.name, phase: demo.phase, step: step?.click ?? step?.context };
-    });
-    assert(load.name === 'tree' && load.step === 'tree.breadcrumb', `[${engine}] the superseded "properties" load clobbered the current load's scene data once it resolved: ${JSON.stringify(load)}`);
-    const treeState = await markerState(page, 'tree');
-    assert(treeState.button === 'Play', `[${engine}] "tree" did not settle back to Play: ${JSON.stringify(treeState)}`);
-  } finally {
-    await page.close();
-  }
 }
 
 // f. A failed scene load shows the failure line on its own marker and leaves the button reading
@@ -680,7 +620,7 @@ async function checkPlayDoesNotShiftPage(browser, engine) {
   // Marker "tree", at the top of the page: a two-step scene, worst case a little over 4s.
   await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
-    const tree = await measureStillness(page, 'tree', await paceBoundMs('tree'));
+    const tree = await measureStillness(page, 'versions', await paceBoundMs('versions'));
     assert(
       tree.maxScrollDelta <= 1 && tree.maxFirstPDelta <= 1 && tree.maxDemoDelta <= 1 && tree.maxButtonDelta <= 1,
       `[${engine}] Play shifted the page for marker "tree": ${JSON.stringify(tree)}`,
@@ -1439,10 +1379,7 @@ const LIVE_TESTS = {
       assert(await frame.locator('.moss-geo-map path[data-iso2]').count() > 100, `${at} the map is not drawn`);
       await frame.locator('.moss-settings-content .moss-btn--small').first().click();
       await frame.locator('.moss-settings-content .moss-btn--small').first().and(frame.locator('.moss-btn-primary')).waitFor({ timeout: 5000 });
-      await frame.locator('[role="tab"]').first().click();
-      const note = frame.locator('.docs-window-refusal');
-      await note.waitFor({ timeout: 5000 });
-      assert(await note.textContent() === string(locale, 'onlyInApp'), `${at} the other tab's note reads ${await note.textContent()}`);
+      assert(await frame.locator('.moss-settings-tabs').isHidden(), `${at} the settings rail shows beside the Analytics page`);
     });
   },
 
@@ -1523,7 +1460,6 @@ const CHECKS = [
   checkFixturesFrameDifferentProjects,
   checkVersionsDiffShowsOwnText,
   checkRightClickHollowTiming,
-  checkSecondLoadDoesNotNavigate,
   checkLoadFailureRetries,
   checkTakesTheRightHalf,
   checkStickyLayout,

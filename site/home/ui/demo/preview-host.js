@@ -80,6 +80,9 @@ function afterLoad(scrollY) {
   for (const type of ['pointerdown', 'keydown', 'wheel']) doc.addEventListener(type, onReaderInput, { capture: true, passive: true });
   document.documentElement.dataset.rendered = String(Number(document.documentElement.dataset.rendered ?? 0) + 1);
   document.documentElement.dataset.path = shown;
+  // The window's address bar shows the page the pane holds, as the app's does.
+  const address = addressOf(shown, folder.rootName);
+  window.dispatchEvent(new CustomEvent('moss-preview-shown', { detail: address ? `/${address}/` : '/' }));
 }
 
 /** The page around tells a playing scene to stop: the rendered page is a document of its own. */

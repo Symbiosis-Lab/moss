@@ -91,6 +91,10 @@ class MossWindowDemo extends DemoFrameElement {
     }).then(() => {
       const win = this.previewFrame.contentWindow;
       win.addEventListener('moss-preview-input', () => this.stopForReader());
+      win.addEventListener('moss-preview-shown', (event) => {
+        const url = this.shellFrame.contentDocument?.getElementById('moss-url-text');
+        if (url) url.textContent = event.detail;
+      });
       win.document.addEventListener('pointerdown', this.onEditorInteract, { capture: true });
       win.document.addEventListener('keydown', this.onEditorInteract, { capture: true });
       preview.setTheme(win.document, document.documentElement.dataset.theme || 'light');
