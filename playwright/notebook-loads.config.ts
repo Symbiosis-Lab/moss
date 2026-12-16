@@ -3,9 +3,8 @@
  * to open the site's notebook.
  *
  * Runs tests/render-gates/site/notebook-loads.spec.ts against a scratch site
- * containing one .ipynb. Building it downloads the pinned JupyterLite bundle
- * (network, ~6 MB, cached under ~/.moss/assets/), so the first run on a
- * machine is slower than the rest.
+ * containing one .ipynb. Building it needs the pinned JupyterLite bundle,
+ * which moss downloads (~6 MB) only when ~/.moss/assets/ does not hold it.
  *
  * Chromium only, deliberately: the claim is "the app fetches moss's contents
  * index and renders the cells", which is bundle+config behaviour, not a
