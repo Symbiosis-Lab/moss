@@ -7870,9 +7870,10 @@ export type PublishVerdictState = "checking" | "live" | "unreachable" |
  */
 "unreachable_here" | 
 /**
- * Control probe confirms the new generation, but the public address still
- * answers a page this publish changed with something else, as a cached
- * copy does.
+ * Control probe confirms the new generation, but moss cannot see the new
+ * version of a page this publish changed: its address answers with
+ * something else. Usually a cached copy, but a proxy that edits the HTML
+ * reads the same.
  */
 "outdated" | 
 /**

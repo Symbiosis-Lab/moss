@@ -143,9 +143,10 @@ pub enum PublishVerdictState {
     /// failed (timeout, DNS, TLS, a non-2xx answer) — a connection problem on
     /// this computer, not the site.
     UnreachableHere,
-    /// Control probe confirms the new generation, but the public address still
-    /// answers a page this publish changed with something else, as a cached
-    /// copy does.
+    /// Control probe confirms the new generation, but moss cannot see the new
+    /// version of a page this publish changed: its address answers with
+    /// something else. Usually a cached copy, but a proxy that edits the HTML
+    /// reads the same.
     Outdated,
     /// The control probe itself is unreachable: this computer looks offline,
     /// and nothing about the site can be concluded.

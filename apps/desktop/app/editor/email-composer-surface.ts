@@ -298,7 +298,7 @@ function audienceCountLabel(name: string, count: number): string {
  * (the publish receipt's wording ladder — `receiptLiveTitle`, never a
  * second ladder here). `live`/`unreachable_here` send anyway (the server
  * confirmed the page; `unreachable_here` is only this computer's own
- * connection, `outdated` a copy cached in front of it). `checking`/`offline`/`incomplete` block. `null` (no
+ * connection, `outdated` a page whose new version moss cannot see yet). `checking`/`offline`/`incomplete` block. `null` (no
  * verdict) sends anyway — today's behaviour. `unreachable` is OnionPress's
  * own state and never rides a `moss`-target verdict; treated like `live`.
  */
