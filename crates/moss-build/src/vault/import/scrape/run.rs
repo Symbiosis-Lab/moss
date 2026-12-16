@@ -222,6 +222,33 @@ pub struct RateLimitedHost {
     pub interval_ms: u64,
 }
 
+/// What the crawl learned each address to be, by its normal form.
+#[derive(Default)]
+struct PageKinds {
+    /// Pages that declare themselves a listing.
+    listings: std::collections::HashSet<String>,
+    /// Tag and author archives.
+    archives: std::collections::HashSet<String>,
+    /// Dated pages that are neither.
+    posts: std::collections::HashSet<String>,
+    /// Where the home page linked and its imported text does not.
+    home_left_out: Vec<String>,
+}
+
+impl PageKinds {
+    fn note(&mut self, url: &str, metadata: &super::metadata::ArticleMetadata) {
+        let Some(key) = norm_url(url) else { return };
+        if metadata.archive { self.archives.insert(key.clone()); }
+        if metadata.listing { self.listings.insert(key.clone()); }
+        if metadata.date.is_some() && !metadata.listing && !metadata.archive { self.posts.insert(key); }
+    }
+
+    fn posts_the_home_page_lost(&self) -> usize {
+        let lost: std::collections::HashSet<String> = self.home_left_out.iter().filter_map(|link| norm_url(link)).collect();
+        lost.intersection(&self.posts).count()
+    }
+}
+
 /// What became of one URL popped from the crawl queue.
 enum PageOutcome {
     /// Composed into a note, ready to write.
@@ -229,10 +256,6 @@ enum PageOutcome {
         page: PendingPage,
         widgets: WidgetCount,
         sized_headings: Vec<SizedHeading>,
-        /// The page declares itself a listing.
-        listing: bool,
-        /// A tag or author archive.
-        archive: bool,
     },
     /// Fetched (or attempted) but not imported, with a reason. Nothing is
     /// written for it; it is listed in the report.
@@ -368,7 +391,7 @@ where
     let mut held = ImportedPages::scan(&config.output_dir);
     let folder = config.output_dir.clone();
     let crawl = scrape_into(config, &mut held, &on_progress).await?;
-    let lines: Vec<String> = crawl.unlisted_line().into_iter().chain([crate::vault::import::items::pages_line(&crawl.result)]).collect();
+    let lines: Vec<String> = crawl.home_lines().into_iter().chain([crate::vault::import::items::pages_line(&crawl.result)]).collect();
     let result = crawl.result;
     crate::vault::import::items::write_report(&folder, &lines, &result)?;
     Ok(result)
@@ -383,13 +406,18 @@ pub(crate) struct Crawl {
     /// Tag and author pages left out of the folder's lists, and so of its
     /// feed and sitemap, because the home page now lists the posts itself.
     pub unlisted: usize,
+    /// Posts the home page linked to that its imported text does not.
+    pub home_missing: usize,
     pub assets: AssetMap,
     pub pacer: HostPacer,
 }
 
 impl Crawl {
-    pub fn unlisted_line(&self) -> Option<String> {
-        (self.unlisted > 0).then(|| format!("The home page lists the posts; tag and author pages left out of that list, the feed and the sitemap: {}.", self.unlisted))
+    /// What the import report says of the home page's posts.
+    pub fn home_lines(&self) -> Vec<String> {
+        let unlisted = (self.unlisted > 0).then(|| format!("The home page lists the posts; tag and author pages left out of that list, the feed and the sitemap: {}.", self.unlisted));
+        let missing = (self.home_missing > 0).then(|| format!("The home page may be missing posts it showed: {}.", self.home_missing));
+        unlisted.into_iter().chain(missing).collect()
     }
 }
 
@@ -434,9 +462,7 @@ pub(crate) async fn scrape_into(
     let mut duplicates = HashMap::new();
     // The author's own markdown for recent posts, from the feed the first page declares.
     let mut own_markdown: Option<super::own_markdown::OwnMarkdown> = None;
-    // Normalised URLs of the written pages that declare themselves listings.
-    let mut listing_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut archive_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut kinds = PageKinds::default();
     // Where the site's chrome is read from: the start page, else the first page.
     let mut home_page: Option<HomePage> = None;
     let mut post_html: Option<String> = None;
@@ -637,6 +663,7 @@ pub(crate) async fn scrape_into(
         let cover_remote = super::metadata::cover_source(&article.metadata, &article.markdown, &url, site_image.as_deref());
         if norm_url(&url) == norm_url(&config.start_url) {
             site_image = article.metadata.og_image.clone();
+            kinds.home_left_out = super::converter::links_left_out(&html, &article.markdown, &url);
         }
 
         let mut without_feed = (config.recursive && norm_url(&url) == norm_url(&config.start_url))
@@ -705,8 +732,8 @@ pub(crate) async fn scrape_into(
                 // caught. See `Dedupe::record_written`.
                 state.dedupe.record_written(&url, canonical.as_deref(), body_hash);
                 let page = PendingPage::new(&url, &note)?.with_feed(feed)?;
-                let (listing, archive) = (article.metadata.listing, article.metadata.archive);
-                PageOutcome::Written { page, widgets: article.widgets, sized_headings: article.sized_headings, listing, archive }
+                kinds.note(&url, &article.metadata);
+                PageOutcome::Written { page, widgets: article.widgets, sized_headings: article.sized_headings }
             }
             None => PageOutcome::Failed {
                 kind: FailureKind::Incomplete,
@@ -717,15 +744,7 @@ pub(crate) async fn scrape_into(
         };
 
         match outcome {
-            PageOutcome::Written { page, widgets, sized_headings, listing, archive } => {
-                if let Some(key) = norm_url(&url) {
-                    if archive {
-                        archive_urls.insert(key.clone());
-                    }
-                    if listing {
-                        listing_urls.insert(key);
-                    }
-                }
+            PageOutcome::Written { page, widgets, sized_headings } => {
                 pending.push(page);
                 if config.recursive {
                     let (page, others) = pending.split_last().expect("a page was just pushed");
@@ -820,8 +839,9 @@ pub(crate) async fn scrape_into(
         urls.iter().filter_map(|u| written_urls.get(u)).cloned().collect()
     };
     let home_written = written.iter().any(|path| Some(path.as_str()) == paths.home());
-    let archives = (feed_dropped && home_written).then(|| files_of(&archive_urls));
-    super::finalize::finalize_written_pages(out_dir, &written, &files_of(&listing_urls), paths.home(), archives.as_ref())?;
+    let home_missing = if feed_dropped || !home_written { 0 } else { kinds.posts_the_home_page_lost() };
+    let archives = (feed_dropped && home_written).then(|| files_of(&kinds.archives));
+    super::finalize::finalize_written_pages(out_dir, &written, &files_of(&kinds.listings), paths.home(), archives.as_ref())?;
     super::design::lift_repeated_tail(out_dir, &written, &mut chrome)?;
 
     on_progress(ScrapeProgress {
@@ -874,7 +894,7 @@ pub(crate) async fn scrape_into(
         chrome,
         error: None,
     };
-    Ok(Crawl { result, fetched: state.tally.scraped(), unlisted: archives.map_or(0, |archives| archives.len()), assets: std::mem::take(&mut state.assets), pacer: std::mem::take(&mut state.pacer) })
+    Ok(Crawl { result, fetched: state.tally.scraped(), unlisted: archives.map_or(0, |archives| archives.len()), home_missing, assets: std::mem::take(&mut state.assets), pacer: std::mem::take(&mut state.pacer) })
 }
 
 /// Links the writer rewrites besides the pages it wrote: those that left the

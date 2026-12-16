@@ -198,7 +198,7 @@ fn extract(html: &str, snapshot: Option<&str>, own: Option<&str>, base_url: &str
                 let (promoted, read) = read_sized_headings(&carried);
                 sized_headings = read;
                 let carried = promoted.unwrap_or(carried);
-                let mut h = extract_main_content(&carried);
+                let mut h = extract_main_content(&carried, &page_url);
                 if let Some((rest, links)) = (!keep_feed).then(|| super::extractor::without_feed(&h, &page_url)).flatten() {
                     (h, cards) = (rest, links);
                 }
@@ -397,6 +397,20 @@ pub(crate) fn linked_file_urls(markdown: &str, page_url: &str, scope: &UrlScope)
         .filter(|(url, _)| seen.insert(url.clone()))
         .map(|(url, _)| url)
         .collect()
+}
+
+/// The pages of the site the content of `html` links to and its `markdown` does not.
+pub(crate) fn links_left_out(html: &str, markdown: &str, page_url: &str) -> Vec<String> {
+    let Ok(base) = Url::parse(page_url) else { return Vec::new() };
+    let kept: HashSet<String> = LINK_DEST_PATTERN
+        .captures_iter(markdown)
+        .filter_map(|c| {
+            let mut url = base.join(link_dest(&c)).ok()?;
+            url.set_fragment(None);
+            Some(url.to_string())
+        })
+        .collect();
+    super::extractor::content_links(html, &base).into_iter().filter(|url| !kept.contains(url)).collect()
 }
 
 /// Point every link to a downloaded file (`remote_to_local`, values already

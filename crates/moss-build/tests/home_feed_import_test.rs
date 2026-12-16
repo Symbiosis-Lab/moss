@@ -154,3 +154,66 @@ fn the_home_pages_own_picture_stays_and_is_fetched() {
     let home = read(&site.folder(), "index.md");
     assert!(home.contains("![The harbour|](./assets/imported/") && home.matches("![").count() == 1, "{home}");
 }
+
+/// A masonry grid's card: a figure alone in a wrapper, its title unlinked,
+/// with a second link that opens the picture.
+fn grid_card(slug: &str, title: &str) -> String {
+    format!("<div class=\"grid-item\"><figure class=\"post tag-tin\"><a class=\"post-link\" href=\"/{slug}/\"><img src=\"/{slug}.png\" width=\"400\" alt=\"{title}\"></a><a aria-label=\"Expand image\" href=\"/{slug}.png\"></a><figcaption><h2>{title}</h2><a href=\"/{slug}/\">View</a></figcaption></figure></div>")
+}
+
+#[test]
+fn cards_each_in_a_wrapper_are_a_feed() {
+    let site = site(grid_card, None);
+    let report = site.import();
+    let home = read(&site.folder(), "index.md");
+    assert!(!home.contains("children: false") && !home.contains("letter"), "{home}");
+    assert!(!report.iter().any(|line| line.contains("missing posts")), "{report:?}");
+}
+
+/// Plain links grouped by topic under one featured card: no feed to replace,
+/// so the page keeps its own lists and every post in them.
+#[test]
+fn a_home_page_of_post_links_keeps_them_beside_its_featured_post() {
+    let link = |slug: &str, title: &str| if slug == "newest" {
+        format!("<article class=\"post featured\"><figure><a href=\"/{slug}/\"><img src=\"/{slug}.png\" width=\"400\" alt=\"{title}\"></a></figure><header><h2><a href=\"/{slug}/\">{title}</a></h2></header><a href=\"/tag/tin/\">Tin</a></article>")
+    } else {
+        format!("<ul><li><h3><a href=\"/{slug}/\">{title}</a></h3></li></ul>")
+    };
+    let site = site(link, None);
+    let report = site.import();
+    let home = read(&site.folder(), "index.md");
+    assert!(home.contains("children: false"), "{home}");
+    for (_, title, _) in POSTS { assert!(home.contains(title), "{title}: {home}"); }
+    assert!(!report.iter().any(|line| line.contains("missing posts")), "{report:?}");
+}
+
+/// Each list under its topic's name in a `<header>`, the featured post's title
+/// in one too, and a masthead inside the page's own wrapper.
+#[test]
+fn a_home_page_keeps_the_headings_over_its_lists() {
+    let topic = |slug: &str, title: &str| if slug == "newest" {
+        format!("<section><header class=\"topic-header\"><h2>Featured</h2><div><button>Next</button></div></header><article class=\"post featured\"><figure><a href=\"/{slug}/\"><img src=\"/{slug}.png\" width=\"400\" alt=\"\"></a></figure><header><span>5 min read</span><h2><a href=\"/{slug}/\">{title}</a></h2></header></article></section>")
+    } else {
+        format!("<section><header class=\"topic-header\"><h2><a href=\"/tag/{slug}/\">Notes on {slug}</a></h2></header><ul><li><h3><a href=\"/{slug}/\">{title}</a></h3></li></ul></section>")
+    };
+    let masthead = "<header><h2><a href=\"/\">Tin Letters</a></h2><p>Printed by hand</p></header>";
+    let site = site_with(topic, None, "", masthead);
+    site.import();
+    let home = read(&site.folder(), "index.md");
+    let at = |text: &str| home.find(text).unwrap_or_else(|| panic!("{text}: {home}"));
+    let order = ["## Featured", "## [The newest letter](", "## [Notes on middle](", "### [The middle letter](", "## [Notes on oldest](", "### [The oldest letter]("].map(at);
+    assert!(order.is_sorted(), "{home}");
+    for gone in ["Printed by hand", "5 min read", "Next", "[Tin Letters]"] { assert!(!home.contains(gone), "{gone}: {home}"); }
+}
+
+#[test]
+fn the_report_says_when_the_home_page_lost_posts_it_showed() {
+    let link = |slug: &str, title: &str| if slug == "newest" {
+        format!("<div class=\"post-content\"><p>Welcome to the letters, an occasional note from the tin press.</p><a href=\"/{slug}/\">{title}</a></div>")
+    } else {
+        format!("<p><a href=\"/{slug}/\">{title}</a></p>")
+    };
+    let site = site(link, None);
+    let report = site.import();
+    assert!(report.iter().any(|line| line == "The home page may be missing posts it showed: 2."), "{report:?}");
+}
