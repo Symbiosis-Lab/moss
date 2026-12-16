@@ -488,7 +488,7 @@ fn select_excerpt(
         (None, []) => vec![],
     };
     let excerpt = picked.iter().map(|&i| strip_markdown_inline(&paragraphs[i].text).trim().to_string()).collect::<Vec<_>>().join(" ");
-    let excerpt_markdown = picked.iter().map(|&i| paragraphs[i].text.trim()).collect::<Vec<_>>().join(" ");
+    let excerpt_markdown = picked.iter().map(|&i| without_comments(&paragraphs[i].text).trim().to_string()).collect::<Vec<_>>().join(" ");
     (
         ExcerptText {
             plain: excerpt,
@@ -518,6 +518,47 @@ impl Paragraph {
         self.text.push_str(line);
         self.end = index + 1;
     }
+}
+
+/// `text` without its HTML comments, which a page never shows. One inside a
+/// code span is text the page does show, so it stays.
+fn without_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(next) = rest.find(['`', '<', '\\']) {
+        let (before, from) = rest.split_at(next);
+        out.push_str(before);
+        let kept = if from.starts_with('`') {
+            let run = from.len() - from.trim_start_matches('`').len();
+            let (fence, body) = from.split_at(run);
+            code_span_end(body, fence).map_or(run, |end| run + end)
+        } else if let Some((_, after)) = from.strip_prefix("<!--").and_then(|body| body.split_once("-->")) {
+            rest = after;
+            continue;
+        } else {
+            // An escape keeps the character after it out of the scan.
+            from.chars().take(if from.starts_with('\\') { 2 } else { 1 }).map(char::len_utf8).sum()
+        };
+        let (keep, after) = from.split_at(kept);
+        out.push_str(keep);
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Where in `body` the code span opened by `fence` ends, past its closing run.
+fn code_span_end(body: &str, fence: &str) -> Option<usize> {
+    let mut at = 0;
+    while let Some(found) = body.get(at..)?.find('`') {
+        let start = at + found;
+        let run = body.get(start..)?.bytes().take_while(|&b| b == b'`').count();
+        at = start + run;
+        if run == fence.len() {
+            return Some(at);
+        }
+    }
+    None
 }
 
 /// The two forms [`first_paragraph_excerpt`] produces from the SAME selected

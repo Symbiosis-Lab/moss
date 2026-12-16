@@ -70,6 +70,7 @@ All notable changes to moss will be documented here.
 - Words typed in the editor while a save is still running are kept when you then open a page that has no source file. Before, they could be lost.
 - Tab reaches each property above the page in the editor, and Enter or Space opens it. Before, Tab skipped them, so they could not be opened without a mouse.
 - On a page limited to an email list, a signed-in subscriber who is not on the list is told so and can sign in with another email, instead of seeing "Subscribed" where the sign-in box was.
+- A comment in a page's opening paragraph, the members-only marker included, no longer prints on its card in a listing.
 
 ## [0.15.34] - 2026-12-13
 
