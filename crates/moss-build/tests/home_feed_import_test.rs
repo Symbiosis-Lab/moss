@@ -217,3 +217,97 @@ fn the_report_says_when_the_home_page_lost_posts_it_showed() {
     let report = site.import();
     assert!(report.iter().any(|line| line == "The home page may be missing posts it showed: 2."), "{report:?}");
 }
+
+/// A titled part of a home page, as themes with sections print one: the heading
+/// and its link in a `<header>`, then the cards, their link an empty overlay.
+fn section(title: &str, all: &str, slugs: &[&str]) -> String {
+    let all = if all.is_empty() { String::new() } else { format!("<a href=\"{all}\"><span>View all</span></a>") };
+    let cards: String = slugs.iter().map(|slug| {
+        let title = SECTIONED.iter().find(|p| p.0 == *slug).unwrap().1;
+        format!("<article class=\"feed post tag-tin\"><div><h2>{title}</h2><div>Nr. 7</div></div><time datetime=\"2024-01-01\">01 Jan</time><a href=\"/{slug}/\" aria-label=\"{title}\"></a></article>")
+    }).collect();
+    format!("<section class=\"post tag-hash-part\"><header><div><h2>{title}</h2></div>{all}</header><div>{cards}</div></section>")
+}
+
+/// Address, title, date and body class. The last is a standing page, as new as any post.
+const SECTIONED: [(&str, &str, &str, &str); 6] = [
+    ("kites", "Kites over the harbour", "2024-06-05", "post-template"),
+    ("lamps", "Lamps in the window", "2024-05-05", "post-template"),
+    ("boats", "Boats at low water", "2024-04-05", "post-template"),
+    ("ropes", "Ropes and knots", "2024-03-05", "post-template"),
+    ("tides", "Tides by heart", "2024-02-05", "post-template"),
+    ("farewell", "The end of the season", "2024-06-06", "page-template page-farewell"),
+];
+
+fn sectioned(main: &str) -> Site {
+    moss_build::vault::import::scrape::fetch::allow_loopback();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let mut server = rt.block_on(mockito::Server::new_async());
+    let mut mocks = Vec::new();
+    let mut serve = |path: &str, html: String| {
+        mocks.push(rt.block_on(server.mock("GET", path).with_header("content-type", "text/html").with_body(html).create_async()));
+    };
+    let links: String = SECTIONED.iter().map(|p| format!("<a href=\"/{}/\">{}</a> ", p.0, p.1)).collect();
+    serve("/", format!("<html><head><title>Tin Letters</title></head><body class=\"home-template\"><main><h1>Letters about harbours</h1><p>One letter every week, about boats and the people who keep them afloat.</p>{main}</main><footer>{links}</footer></body></html>"));
+    for (slug, title, date, class) in SECTIONED {
+        serve(&format!("/{slug}/"), format!("<html><head><title>{title}</title><meta property=\"article:published_time\" content=\"{date}T08:00:00Z\"></head><body class=\"{class}\"><article class=\"post\"><h1>{title}</h1><p>The body of {slug}, with enough words for the importer to keep it as the page.</p><p><a href=\"/tag/tin/\">Tin</a></p></article></body></html>"));
+    }
+    serve("/tag/tin/", "<html><head><title>Tin</title></head><body class=\"tag-template\"><main><p>Everything filed under Tin, which is a page of its own here.</p></main></body></html>".into());
+    Site { server, rt, temp: tempfile::tempdir().unwrap(), mocks }
+}
+
+const BANNER: &str = "<section class=\"post\"><header><h2>Come sailing</h2></header><div><p>A day on the water for readers, every summer.</p></div></section>";
+
+fn in_order(text: &str, parts: &[&str]) {
+    let mut from = 0;
+    for part in parts {
+        from += text[from..].find(part).unwrap_or_else(|| panic!("{part:?} is missing or out of order: {text}")) + part.len();
+    }
+}
+
+#[test]
+fn picked_groups_stay_where_they_stood_and_the_feed_is_listed_in_its_place() {
+    let main = [section("Latest", "/farewell/", &["kites", "lamps"]), section("Most read", "", &["boats", "tides", "ropes"]),
+        section("For beginners", "/ropes/", &["ropes", "kites"]), BANNER.into()].concat();
+    let site = sectioned(&main);
+    let report = site.import();
+    let out = site.folder();
+    let home = read(&out, "index.md");
+    in_order(&home, &["## Latest", "![[/|limit:2,sort:date,style:grid]]", "[View all](", "## Most read", ":::grid 3", "[Boats at low water](", "+++",
+        "[Tides by heart](", "+++", "[Ropes and knots](", ":::", "## For beginners", ":::grid 2", "[Ropes and knots](", "[Kites over the harbour](", ":::", "[View all](", "## Come sailing"]);
+    assert!(home.contains("children: false"), "{home}");
+    assert!(read(&out, "farewell.md").contains("listed: false"), "a standing page in no menu is not a post");
+    assert!(report.iter().any(|line| line.contains("farewell")), "{report:?}");
+    site::build_sync(out.to_str().unwrap(), moss_build::build::BuildTrigger::Full).unwrap();
+    let page = fs::read_to_string(MossPaths::new(&out).staging_dir().join("index.html")).unwrap();
+    let main = &page[page.find("<main").unwrap()..];
+    in_order(main, &["Latest", "Kites over the harbour", "Lamps in the window", "Most read", "Boats at low water", "Tides by heart", "Ropes and knots", "For beginners", "Come sailing"]);
+    let latest = &main[..main.find("Most read").unwrap()];
+    assert!(!latest.contains("The end of the season") && !latest.contains("Boats at low water"), "{latest}");
+    assert_eq!(main.matches("class=\"moss-card").count(), 7, "every picked post is a card: {main}");
+}
+
+#[test]
+fn a_group_that_leads_to_a_topic_is_a_choice_even_when_its_posts_are_the_newest() {
+    let site = sectioned(&section("On tin", "/tag/tin/", &["kites", "lamps", "boats"]));
+    site.import();
+    let home = read(&site.folder(), "index.md");
+    in_order(&home, &["## On tin", ":::grid 3", "[Kites over the harbour](", "[Lamps in the window](", "[Boats at low water](", "[View all]("]);
+    assert!(home.contains("children: false") && !home.contains("![["), "{home}");
+}
+
+#[test]
+fn a_group_out_of_date_order_is_not_the_feed() {
+    let site = sectioned(&section("Letters", "", &["lamps", "kites", "boats"]));
+    site.import();
+    in_order(&read(&site.folder(), "index.md"), &["## Letters", "[Lamps in the window](", "[Kites over the harbour](", "[Boats at low water]("]);
+}
+
+#[test]
+fn a_lead_post_and_the_posts_after_it_are_one_feed() {
+    let lead = section("", "", &["kites"]).replace("<header><div><h2></h2></div></header>", "");
+    let site = sectioned(&format!("{lead}{}", section("More letters", "", &["lamps", "boats"])));
+    site.import();
+    let home = read(&site.folder(), "index.md");
+    assert!(!home.contains("More letters") && !home.contains(":::") && !home.contains("children: false"), "{home}");
+}
