@@ -6,6 +6,7 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { savedWithHash } from './disk-hash';
 
 // As editor.html does: the desktop's host record, then the editor. After a
@@ -275,6 +276,8 @@ function setupDropZoneDOM(): void {
     <div id="moss-save-indicator"></div>
   `;
 }
+
+await loadEditorOnce();
 
 // ---------------------------------------------------------------------------
 // Tests: showDropZone

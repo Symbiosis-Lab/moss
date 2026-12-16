@@ -20,6 +20,7 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { savedWithHash } from './disk-hash';
 
 // As editor.html does: the desktop's host record, then the editor. After a
@@ -257,6 +258,8 @@ async function invokeFlush(token = 'tok-1'): Promise<boolean | undefined> {
   expect((done!.payload as { token: string }).token).toBe(token);
   return (done!.payload as { ok?: boolean }).ok;
 }
+
+await loadEditorOnce();
 
 describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
   beforeEach(() => {

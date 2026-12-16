@@ -28,6 +28,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 
 // As editor.html does: the desktop's host record, then the editor. After a
 // module reset both are fresh, so they load together.
@@ -238,6 +239,8 @@ function setupEditorDOM(): void {
     <div id="moss-save-indicator"></div>
   `;
 }
+
+await loadEditorOnce();
 
 describe('editor-main empty-folder race guard', () => {
   const originalLocation = window.location;

@@ -1,4 +1,5 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 
 async function bootEditorMain() {
   // A fresh host per boot, as the editor webview loads it; the bus records emits.
@@ -71,11 +72,10 @@ vi.mock('../folder-mode/folder-mode', async (orig) => ({
   isFolderModeMounted: vi.fn().mockReturnValue(false),
 }));
 
+await loadEditorOnce();
+
 describe('editor-main with a list open over the page', () => {
   const originalLocation = window.location;
-  // Transforming the editor's modules for the first time can outlast a test's own limit on a busy machine.
-  beforeAll(async () => { await import('../editor-main'); }, 60_000);
-
   beforeEach(() => {
     vi.resetModules();
     listenCallbacks.clear();

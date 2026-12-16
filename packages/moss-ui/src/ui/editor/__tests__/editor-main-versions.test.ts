@@ -28,6 +28,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { editorBand } from '../editor-band';
 
 const {
@@ -221,6 +222,8 @@ function latestFileTree(): { setTitleBar: ReturnType<typeof vi.fn> } {
 }
 
 const drain = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+
+await loadEditorOnce();
 
 describe('Versions as an in-place mode of the editor body', () => {
   beforeEach(async () => {

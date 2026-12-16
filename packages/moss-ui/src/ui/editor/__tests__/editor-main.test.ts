@@ -6,6 +6,7 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { savedWithHash, textHash } from './disk-hash';
 import { Text, type ChangeSet } from '@codemirror/state';
 import { folderHomeTakeover } from '../session/node-class';
@@ -483,6 +484,8 @@ afterEach(async () => {
   // Each import owns a webview lifetime; retire its DOM listeners before resetModules.
   window.dispatchEvent(new Event('beforeunload'));
 });
+
+await loadEditorOnce();
 
 describe('editor-main folder surface request ownership', () => {
   const root = '/Users/test/blog';
