@@ -6,7 +6,7 @@ import { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { shortcodeBlockConfig, wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import { shortcodeBlockField } from '@symbiosis-lab/moss-syntax/cm6';
-import { embedPopoverExtension, openEmbedPopover } from '../embed-popover';
+import { embedPopoverDeps, embedPopoverExtension, openEmbedPopover } from '../embed-popover';
 import { closePopover } from '../popover-shell';
 import type { PictureBodyDeps } from '../picture-body';
 import { refsResolvedEffect } from '../../../../cm-reference-resolver';
@@ -16,6 +16,7 @@ const IMAGE = { kind: { kind: 'image' }, resolved: { absolute_path: '/site/img/a
 const PICTURE = { src: 'img/a.jpg', image_ratio: 2, frames: [{ label: 'hero_desktop', ratio: 2.38 }, { label: 'grid_cell', ratio: 1 }] };
 
 let view: EditorView;
+let current: unknown = IMAGE;
 let frames: ReturnType<typeof vi.fn>;
 let setWidth: ReturnType<typeof vi.fn>;
 let queue: FrameRequestCallback[];
@@ -23,6 +24,7 @@ let preview: PictureBodyDeps['preview'];
 const flush = async () => { const run = queue.splice(0); run.forEach((cb) => cb(0)); await new Promise((r) => setTimeout(r)); };
 
 beforeEach(() => {
+  current = IMAGE;
   queue = [];
   preview = undefined;
   setWidth = vi.fn();
@@ -37,7 +39,7 @@ async function open(embed: string, pictures: unknown[] = [PICTURE], at = '![') {
   view = new EditorView({
     state: EditorState.create({
       doc,
-      extensions: [history(), shortcodeBlockField, markdown({ extensions: [shortcodeBlockConfig, wikilinkConfig] }), embedPopoverExtension({ resolved: { get: () => IMAGE as never }, open: () => {}, setWidth, picture })],
+      extensions: [history(), shortcodeBlockField, markdown({ extensions: [shortcodeBlockConfig, wikilinkConfig] }), embedPopoverExtension({ resolved: { get: () => current as never }, open: () => {}, setWidth, picture })],
     }),
     parent: document.body,
   });
@@ -69,8 +71,23 @@ describe('a picture replaced on disk', () => {
     expect(urls().every((u) => !u!.includes('_t='))).toBe(true);
     bumpAssetBust(IMAGE.resolved.request_url);
     view.dispatch({ effects: refsResolvedEffect.of() });
-    expect(urls().length).toBe(3);
+    await vi.waitFor(() => expect(urls().length).toBe(3));
     expect(urls().every((u) => /\?_t=\d+$/.test(u!))).toBe(true);
+  });
+
+  test('a portrait file replacing a landscape one is framed and cropped as the portrait it is', async () => {
+    await open('![[a.jpg]]');
+    const PORTRAIT = { kind: { kind: 'image' }, resolved: { ...IMAGE.resolved, width: 200, height: 400, size_bytes: 2 } };
+    // The page's pictures now list the portrait.
+    view.state.facet(embedPopoverDeps)!.picture!.pictures = async () => [{ ...PICTURE, image_ratio: 0.5 }] as never;
+    bumpAssetBust(IMAGE.resolved.request_url);
+    current = PORTRAIT;
+    view.dispatch({ effects: refsResolvedEffect.of() });
+    await vi.waitFor(() => expect(document.querySelectorAll('.moss-picture-frame').length).toBe(2));
+    drag([20, 20], [80, 60]);
+    await flush();
+    expect(doc()).toBe('![[a.jpg|focus:10%,20%,30%,40%]]');
+    expect(frames.mock.calls.at(-1)![1], "the frames are computed for the new picture's shape").toBe(0.5);
   });
 
   test('a popover opened afterwards shows the new file at once', async () => {
@@ -265,7 +282,7 @@ describe('the picture body', () => {
 
   test('without the engine the body is the plain file preview', async () => {
     view = new EditorView({
-      state: EditorState.create({ doc: '![[a.jpg]]', extensions: [markdown({ extensions: [wikilinkConfig] }), embedPopoverExtension({ resolved: { get: () => IMAGE as never }, open: () => {}, setWidth: () => {} })] }),
+      state: EditorState.create({ doc: '![[a.jpg]]', extensions: [markdown({ extensions: [wikilinkConfig] }), embedPopoverExtension({ resolved: { get: () => current as never }, open: () => {}, setWidth: () => {} })] }),
       parent: document.body,
     });
     forceParsing(view, 10, 5000);

@@ -179,16 +179,47 @@ function stageAttrs(stage: HTMLElement, on: boolean): void {
   if (!on) { stage.removeAttribute('aria-valuenow'); stage.removeAttribute('aria-valuetext'); }
 }
 
+/** What the picture's body was built from: a file replaced on disk has another token, and may have another shape. */
+const fileKey = (file: AssetReferenceEnvelope['resolved']): string =>
+  file ? `${bustedAssetUrl(file.request_url)}|${file.width}x${file.height}|${file.size_bytes}` : '';
+
+/** The picture body, built again whenever the file under it is replaced: its ratio, its page facts and its frames all belong to one file, and a gesture on the old one ends without writing. */
 export function pictureBody(
   view: EditorView, target: PopoverTarget, deps: PictureBodyDeps,
   envelope: () => AssetReferenceEnvelope | undefined, fallback: () => PopoverBody, widthFrame: () => WidthFrame | null,
 ): PopoverBody {
+  const host = el('div', 'moss-picture-host');
+  let built = '', inner: OnePicture | PopoverBody;
+  const mount = (): void => {
+    built = fileKey(envelope()?.resolved);
+    inner = onePicture(view, target, deps, envelope, fallback, widthFrame);
+    host.replaceChildren(inner.dom);
+  };
+  mount();
+  return {
+    dom: host,
+    refresh: () => {
+      if (fileKey(envelope()?.resolved) === built) { inner.refresh?.(); return; }
+      if ('abandon' in inner) inner.abandon();
+      inner.destroy?.();
+      mount();
+    },
+    destroy: () => inner.destroy?.(),
+  };
+}
+
+interface OnePicture extends PopoverBody { abandon(): void }
+
+function onePicture(
+  view: EditorView, target: PopoverTarget, deps: PictureBodyDeps,
+  envelope: () => AssetReferenceEnvelope | undefined, fallback: () => PopoverBody, widthFrame: () => WidthFrame | null,
+): OnePicture | PopoverBody {
   const file = envelope()?.resolved;
   if (!file?.mime_type.startsWith('image/')) return fallback();
 
   const dom = el('div', 'moss-picture');
   const stage = el('div', 'moss-picture-stage');
-  let src = bustedAssetUrl(file.request_url);
+  const src = bustedAssetUrl(file.request_url);
   const img = el('img', 'moss-picture-img', stage) as HTMLImageElement;
   img.src = src;
   img.alt = '';
@@ -394,7 +425,8 @@ export function pictureBody(
 
   return {
     dom,
-    refresh: () => { frame?.sync(); const next = bustedAssetUrl(file.request_url); if (next !== src) { src = next; for (const i of [img, ...rows.map((r) => r.img)]) i.src = next; } if (!gesture) { readDoc(); show(written); } },
+    refresh: () => { frame?.sync(); if (!gesture) { readDoc(); show(written); } },
+    abandon: () => { gesture = null; live.end(false); },
     destroy: () => { gone = true; unlisten?.(); frame?.destroy(); if (gesture === 'keys') commit(); },
   };
 }
