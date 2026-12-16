@@ -2406,13 +2406,22 @@ test.describe(PICTURE_MENU, () => {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void w.__copied.push(text) } });
       window.open = (url) => (w.__opened.push(String(url)), null);
     });
-    // The editor opening on the home page can still send the preview back there: go again
-    // from wherever it lands, leaving after the call returns so the unload cannot destroy it.
+    // This test went red twice in full runs, also without this editor: once the preview was not on /pictures/, once its menu
+    // was not found. Not reproduced since, cause not found. So go again from wherever the preview lands, leaving after the
+    // call returns so the unload cannot destroy it. The first trip is the intended one; each later trip, and each destroyed
+    // context the loop catches, is noted on the run.
+    let trips = 0;
+    const went = (found: string) => test.info().annotations.push({ type: 'went again', description: found });
     const onPage = () => frames.preview.evaluate(() => {
       const w = window as { going?: true };
-      if (location.pathname !== '/pictures/' && !w.going) { w.going = true; setTimeout(() => location.assign('/pictures/')); }
-      return location.pathname === '/pictures/' && document.querySelector('section.moss-hero img') !== null;
-    }).catch(() => false);
+      const found = location.pathname;
+      const leaving = found !== '/pictures/' && !w.going;
+      if (leaving) { w.going = true; setTimeout(() => location.assign('/pictures/')); }
+      return { leaving, found, there: found === '/pictures/' && document.querySelector('section.moss-hero img') !== null };
+    }).then((r) => {
+      if (r.leaving && ++trips > 1) went(r.found);
+      return r.there;
+    }, () => (went('destroyed context'), false));
     await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
     await expect(frames.editor.locator('.cm-content')).toContainText('![A room](room.png)', { timeout: 15_000 });
     return frames;
