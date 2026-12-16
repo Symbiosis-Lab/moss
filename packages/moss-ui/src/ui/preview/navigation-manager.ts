@@ -248,13 +248,14 @@ export class NavigationManager {
   // The parent owns this state; the bridge is stateless.
   private lastEditorPosition: { line: number; anchorId: string | null; atTop: boolean; atBottom: boolean } | null = null;
 
-  // Tracks who last took ownership of the preview scroll position.
+  // Who holds the preview's scroll position: the one owner of that question.
   // 'editor' = editor line sync drives the preview (default).
-  // 'user'   = a deliberate user hash-nav holds the position; editor sync is
-  //            suppressed until the user next scrolls the editor.
+  // 'user'   = the person holds the place, by scrolling the preview or following
+  //            a hash link; editing the text leaves it, and the editor takes
+  //            it back at the person's next deliberate move there.
   //
   // Invariant: any call site that calls scrollToSourceLine on behalf of the
-  // editor must also set this to 'editor' (via claimScrollForEditor or inline).
+  // editor must first win claimScrollForEditor (or set this inline).
   private scrollIntent: 'editor' | 'user' = 'editor';
 
   /** The page the preview is currently showing; its source is the page source's answer. */
@@ -1379,7 +1380,7 @@ export class NavigationManager {
    * Used for editor-to-preview scroll sync.
    *
    * Invariant: any external call site that invokes this on behalf of the editor
-   * must first call claimScrollForEditor() (or set scrollIntent = 'editor'
+   * must first win claimScrollForEditor() (or set scrollIntent = 'editor'
    * inline) so the intent model stays consistent. Internal calls inside
    * handleNavigationUpdate write scrollIntent inline as part of the transition.
    */
@@ -1535,13 +1536,22 @@ export class NavigationManager {
     this.folderPath = path;
   }
 
+  /** The person scrolled the preview themselves: the place is theirs until the editor claims it. */
+  holdScrollForUser(): void {
+    this.scrollIntent = 'user';
+  }
+
   /**
-   * Reclaim scroll ownership for the editor. Call this before any
-   * scrollToSourceLine invocation that originates from the editor — it
-   * transfers intent from 'user' (hash-nav hold) back to 'editor'.
+   * Take the scroll for the editor before any scrollToSourceLine that
+   * originates from it, moving intent from 'user' back to 'editor'. A request
+   * that only follows an edit (typing, Return, deleting, undo) yields to the
+   * person's place instead and returns false: the text changed, not where they
+   * are looking.
    */
-  claimScrollForEditor(): void {
+  claimScrollForEditor(edited = false): boolean {
+    if (edited && this.scrollIntent === 'user') return false;
     this.scrollIntent = 'editor';
+    return true;
   }
 
   /**

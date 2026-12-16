@@ -15,7 +15,7 @@
 import { describe, it, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { anchorsAround, FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition, scrollToSourceLine, type ScrollRequest } from "../scroll-interpolate";
+import { anchorsAround, FOCUS_FRACTION, INPUT_REACH_MS, interpolatedScrollTop, isAlreadyShowing, readScrollPosition, scrollToSourceLine, trackReaderInput, type ScrollRequest } from "../scroll-interpolate";
 import { getSourceLine } from "../source-target";
 
 const BUNDLE_PATH = resolve(
@@ -369,5 +369,85 @@ describe.skipIf(!bundleExists)("the shipped bridge holds the restore after a rel
     vi.useRealTimers();
     await loaded();
     expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+// Whether a scroll report claims the place for the reader: a wheel, touch, key or press must come with it.
+describe("trackReaderInput", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("is no one's hand before any input", () => {
+    expect(trackReaderInput(new EventTarget() as unknown as Window).isHand()).toBe(false);
+  });
+
+  it.each(["wheel", "touchmove", "keydown"])("a %s makes the scroll after it the reader's, for a moment", (type) => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    win.dispatchEvent(new Event(type));
+    expect(input.isHand()).toBe(true);
+    vi.advanceTimersByTime(INPUT_REACH_MS + 1);
+    expect(input.isHand()).toBe(false);
+  });
+
+  const press = (win: Window, type: string, buttons: number) => win.dispatchEvent(Object.assign(new Event(type), { buttons }));
+
+  it("a press holds for as long as the buttons say it is down (a scrollbar drag), and a moment past it", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    press(win, "pointerdown", 1);
+    vi.advanceTimersByTime(5_000);
+    expect(input.isHand()).toBe(true);
+    press(win, "pointerup", 0);
+    vi.advanceTimersByTime(INPUT_REACH_MS + 1);
+    expect(input.isHand()).toBe(false);
+  });
+
+  it("a press whose release was swallowed ends at the next event that says no button is down", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    press(win, "pointerdown", 2);
+    win.dispatchEvent(new Event("contextmenu"));
+    vi.advanceTimersByTime(INPUT_REACH_MS + 1);
+    expect(input.isHand()).toBe(false);
+
+    press(win, "pointerdown", 1);
+    press(win, "pointermove", 0);
+    vi.advanceTimersByTime(INPUT_REACH_MS + 1);
+    expect(input.isHand()).toBe(false);
+  });
+
+  it("a mouse crossing the page with no button down is no input", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    press(win, "pointermove", 0);
+    expect(input.isHand()).toBe(false);
+    expect(input.since(Date.now())).toBe(false);
+    expect(input.since(0)).toBe(false);
+  });
+
+  it("knows whether the reader acted since a time, so a scroll inside the editor's lock can still be theirs", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    win.dispatchEvent(new Event("wheel"));
+    vi.advanceTimersByTime(100);
+    const lockedAt = Date.now();
+    expect(input.since(lockedAt)).toBe(false);
+    vi.advanceTimersByTime(50);
+    win.dispatchEvent(new Event("wheel"));
+    expect(input.since(lockedAt)).toBe(true);
+  });
+
+  it("a scroll lasting past the moment, with no input since, is no one's", () => {
+    const win = new EventTarget() as unknown as Window;
+    const input = trackReaderInput(win);
+    vi.advanceTimersByTime(10_000);
+    expect(input.isHand()).toBe(false);
+  });
+
+  it("the shell's scrollbar message touches it", () => {
+    const input = trackReaderInput(new EventTarget() as unknown as Window);
+    input.touch();
+    expect(input.isHand()).toBe(true);
   });
 });

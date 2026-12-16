@@ -319,3 +319,125 @@ test('a page whose theme script draws into it, with a tall last part, keeps the 
   expect(words!.top, 'the typed words start inside the window').toBeGreaterThanOrEqual(0);
   expect(words!.bottom, 'the typed words end inside the window').toBeLessThanOrEqual(words!.window);
 });
+
+/**
+ * The person turns the wheel over the preview by `windows` window heights (negative: up) while the
+ * caret stays in the editor, to a place that does not show the caret's line. Returns that place.
+ */
+async function handScroll(page: Page, preview: Frame, windows: number, line = 'Row 8 of'): Promise<number> {
+  // The editor's own smooth scroll has finished: a wheel turned during it loses to it.
+  await preview.waitForTimeout(1_500);
+  const box = await previewBox(preview);
+  const height = await preview.evaluate(() => window.innerHeight);
+  const before = await preview.evaluate(() => Math.round(window.scrollY));
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, Math.round(height * windows));
+  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { message: 'the wheel scrolled the preview' }).not.toBe(before);
+  await preview.waitForTimeout(1_000);
+  const placed = await preview.evaluate(() => Math.round(window.scrollY));
+  const lineTop = await topOf(preview, line);
+  expect(lineTop === null || lineTop < 0 || lineTop > height - 20, `the caret's line (top ${lineTop}) is out of view where the person scrolled to`).toBe(true);
+  await preview.evaluate(() => { (window as unknown as { __scrolls?: number[] }).__scrolls = []; });
+  return placed;
+}
+
+/**
+ * Text added above what the person is looking at moves it by that text's height (the browser keeps
+ * what is in view where it is), so the place holds within a few lines; the fault moves it by a window.
+ */
+const A_FEW_LINES = 90;
+
+/** Every frame the preview drew since the last reset sits within a few lines of `placed`. */
+async function stayedAt(preview: Frame, placed: number, label: string): Promise<void> {
+  const seen = await preview.evaluate(() => [...new Set((window as unknown as { __scrolls: number[] }).__scrolls)]);
+  expect(seen.length, `${label}: frames were sampled`).toBeGreaterThan(0);
+  for (const y of seen) expect(Math.abs(y - placed), `${label}: the preview stayed where the person scrolled to (${seen.join(', ')})`).toBeLessThanOrEqual(A_FEW_LINES);
+}
+
+for (const [way, windows] of [['down', 1], ['up', -1]] as const) {
+  test(`after the person scrolls the preview ${way}, Return, typing, deleting and undo leave its place`, async ({ page }) => {
+    const { editor, preview } = await ready(page);
+    const placed = await handScroll(page, preview, windows);
+
+    await page.keyboard.press('Enter');
+    await preview.waitForTimeout(3_500);
+    await stayedAt(preview, placed, 'Return');
+
+    await page.keyboard.type('Sprouts appeared today.', { delay: 45 });
+    await settle(preview, 'Sprouts appeared today.');
+    await stayedAt(preview, placed, 'typing');
+    await expect(editor.locator('.cm-content')).toContainText('Sprouts appeared today.');
+
+    for (let n = 0; n < 7; n++) await page.keyboard.press('Backspace');
+    await settle(preview, null);
+    await stayedAt(preview, placed, 'deleting');
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await settle(preview, null);
+    await stayedAt(preview, placed, 'undo');
+  });
+}
+
+test('a page whose theme script draws into it keeps the place the person scrolled to away from the typed line, through Return, typing and the reload', async ({ page }) => {
+  const { preview } = await ready(page);
+  const placed = await handScroll(page, preview, 1);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Sprouts appeared today.', { delay: 45 });
+  await preview.waitForFunction(() => document.body?.innerText.includes('Sprouts appeared today.') && document.querySelector('figure.drawn'), null, { timeout: 40_000 });
+  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the page was reloaded').toBeUndefined();
+  await preview.waitForTimeout(2_500);
+  expect(Math.abs((await preview.evaluate(() => Math.round(window.scrollY))) - placed), 'the place the person scrolled to was kept').toBeLessThanOrEqual(A_FEW_LINES);
+});
+
+test('after the person scrolls the preview, each deliberate move in the editor takes it along again', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  const height = await preview.evaluate(() => window.innerHeight);
+  const inView = async (text: string) => { const top = await topOf(preview, text); return top !== null && top >= 0 && top < height; };
+
+  // Typing keeps the place; the click on the line just typed is a deliberate move, and brings it in.
+  let placed = await handScroll(page, preview, 1);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Sprouts appeared today.', { delay: 45 });
+  await settle(preview, 'Sprouts appeared today.');
+  await stayedAt(preview, placed, 'typing');
+  await editor.locator('.cm-line', { hasText: 'Sprouts appeared today.' }).click({ position: { x: 4, y: 4 } });
+  await expect.poll(() => inView('Sprouts appeared today.'), { timeout: 10_000, message: 'a click in the text brought the line in' }).toBe(true);
+
+  // A key that only moves the caret.
+  placed = await handScroll(page, preview, 1);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => inView('Row 8 of'), { timeout: 10_000, message: 'ArrowUp brought the line in' }).toBe(true);
+
+  // A scroll of the editor.
+  placed = await handScroll(page, preview, 1);
+  await editor.locator('.cm-scroller').hover();
+  await page.mouse.wheel(0, 120);
+  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { timeout: 10_000, message: 'the wheel over the editor moved the preview' }).not.toBe(placed);
+
+  // A jump to the end of the file.
+  placed = await handScroll(page, preview, 1);
+  await page.keyboard.press('ControlOrMeta+End');
+  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { timeout: 10_000, message: 'Cmd+End moved the preview' }).toBeGreaterThan(placed);
+});
+
+test('a scroll the page makes by itself is not the person\'s: typing after one still brings the line in', async ({ page }) => {
+  // Pins what happens while the person has not scrolled the preview: the caret's line is brought in.
+  const { preview } = await ready(page);
+  // A smooth scroll that outlasts the lock the editor's own scrolls hold, with no wheel, press or key.
+  await preview.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { timeout: 10_000 }).toBe(0);
+  await preview.waitForTimeout(1_000);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => topOf(preview, 'Row 8 of').then((top) => top !== null && top >= 0), { timeout: 10_000, message: 'the line came back into view' }).toBe(true);
+});
+
+test('a click on the same spot again, after the person scrolled the preview away from that line, brings the line back', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  const height = await preview.evaluate(() => window.innerHeight);
+  const row = editor.locator('.cm-line', { hasText: 'Row 20 of' }).first();
+  await row.click({ position: { x: 40, y: 8 } });
+  await preview.waitForTimeout(2_500);
+  await handScroll(page, preview, 1.2, 'Row 20 of');
+  await row.click({ position: { x: 40, y: 8 } });
+  await expect.poll(async () => { const top = await topOf(preview, 'Row 20 of'); return top !== null && top >= 0 && top < height; }, { timeout: 10_000, message: 'the second click brought the line in' }).toBe(true);
+});

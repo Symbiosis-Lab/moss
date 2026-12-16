@@ -1294,7 +1294,7 @@ async function init(): Promise<void> {
   );
 
   pendingListeners.push(
-    uiHost.bus.on<{ line?: number; atTop?: boolean; atBottom?: boolean; answering?: string }>('scroll-sync:preview-to-editor', (payload) => {
+    uiHost.bus.on<{ line?: number; atTop?: boolean; atBottom?: boolean; answering?: string; hand?: boolean }>('scroll-sync:preview-to-editor', (payload) => {
       onPreviewScroll(payload);
     }),
   );
@@ -2866,7 +2866,7 @@ async function loadFileBody(
     },
     onDerivedFacts: (facts) => chipBar?.setSuggestions(Object.fromEntries(Object.entries(facts).filter(([, v]) => !!v)) as Record<string, string>),
     // The second editor→preview sync trigger. See onEditorCaretMove.
-    onCaretMove: () => onEditorCaretMove(),
+    onCaretMove: (edited) => onEditorCaretMove(edited),
     onHistoryUpdate: (update) => {
       documentHistory.observeCm6(update);
       if (update.docChanged) noteDocumentEdited();
@@ -3334,8 +3334,26 @@ function followPreview(): void {
 /** What last gave the editor the lead: a key scrolls it to keep the caret in view, a wheel or a press is the person's own scroll. */
 let leadBy: 'key' | 'pointer' = 'pointer';
 
+/**
+ * The caret's last move changed the text (typing, Return, deleting, undo) and
+ * nothing deliberate has come since. The preview's place the person scrolled to
+ * survives that; a click, a wheel or a move of the caret alone ends it.
+ */
+let caretFromEdit = false;
+
 /** The user is working in the editor, so its position is the one to share. */
-function leadFromEditor(by: 'key' | 'pointer' = 'pointer'): void { lead = 'editor'; leadBy = by; }
+function leadFromEditor(by: 'key' | 'pointer' = 'pointer'): void {
+  lead = 'editor';
+  leadBy = by;
+  if (by === 'pointer') endEdit();
+}
+
+/** A deliberate move ends the edit: the caret's line goes to the preview again, though it is the line last sent. */
+function endEdit(): void {
+  if (!caretFromEdit) return;
+  caretFromEdit = false;
+  lastCaretSyncLine = 0;
+}
 // Stable references, so re-attaching the listeners for another document adds none.
 function leadByKey(): void { leadFromEditor('key'); }
 function leadByPointer(): void { leadFromEditor('pointer'); }
@@ -3431,9 +3449,11 @@ function onEditorScroll(): void {
  * One editor-to-preview request. The anchor is the fallback for a preview whose
  * page has no line annotations; the source file stamps it so the shell can drop
  * a request that arrives for another page. `atTop` / `atBottom` park the page
- * at an edge; `onlyIfOffscreen` asks it to stay when the line already shows.
+ * at an edge; `onlyIfOffscreen` asks it to stay when the line already shows;
+ * `edited` says the request follows a change to the text, which the shell
+ * does not let move a place the person scrolled the preview to.
  */
-function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, line: number, atTop: boolean, atBottom: boolean, onlyIfOffscreen: boolean): void {
+function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, line: number, atTop: boolean, atBottom: boolean, onlyIfOffscreen: boolean, edited = false): void {
   const heading = findNearestHeading(view.state.doc.toString(), line);
   uiHost.bus.emit('scroll-sync:editor-to-preview', {
     type: 'source-line',
@@ -3443,6 +3463,7 @@ function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, lin
     atTop,
     atBottom,
     ...(onlyIfOffscreen ? { onlyIfOffscreen } : {}),
+    ...(edited ? { edited } : {}),
   });
 }
 
@@ -3454,7 +3475,7 @@ function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, lin
 function sendCaretLine(view: ReturnType<NonNullable<typeof cmEditor>['getView']>): void {
   const line = view.state.doc.lineAt(view.state.selection.main.head).number;
   lastCaretSyncLine = line;
-  sendSync(view, line, line === 1, line === view.state.doc.lines, true);
+  sendSync(view, line, line === 1, line === view.state.doc.lines, true, caretFromEdit);
 }
 
 /**
@@ -3473,7 +3494,9 @@ function sendCaretLine(view: ReturnType<NonNullable<typeof cmEditor>['getView']>
  * Debounced at 120ms and skipped when the line has not changed, so holding a
  * key down or arrowing through a paragraph costs one message, not fifty.
  */
-function onEditorCaretMove(): void {
+function onEditorCaretMove(edited: boolean): void {
+  if (edited) caretFromEdit = true;
+  else endEdit();
   if (lead !== 'editor' || !cmEditor) return;
   if (caretSyncTimer) clearTimeout(caretSyncTimer);
   caretSyncTimer = setTimeout(() => {
@@ -3482,6 +3505,18 @@ function onEditorCaretMove(): void {
     if (view.state.doc.lineAt(view.state.selection.main.head).number === lastCaretSyncLine) return;
     sendCaretLine(view);
   }, 120);
+}
+
+/**
+ * A press in the editor is over: show the caret's line. A click that lands where the caret already is
+ * changes no selection, so no caret move says so; the release does, after a drag has chosen its text.
+ * A drag released outside the text sends nothing here: its caret moves already did.
+ */
+function onEditorRelease(event: PointerEvent): void {
+  // Only the main button, in the text: a scrollbar drag or a right click moves no caret.
+  if (event.button !== 0 || !cmEditor?.getView().contentDOM.contains(event.target as Node)) return;
+  lastCaretSyncLine = 0;
+  onEditorCaretMove(false);
 }
 
 /**
@@ -3494,7 +3529,7 @@ function onEditorCaretMove(): void {
  * the editor at its end, because the preview's last screenful is often
  * unannotated (a tall footer, an embed) and a line would leave it short.
  */
-function onPreviewScroll({ line, atTop, atBottom, answering }: { line?: number; atTop?: boolean; atBottom?: boolean; answering?: string }): void {
+function onPreviewScroll({ line, atTop, atBottom, answering, hand }: { line?: number; atTop?: boolean; atBottom?: boolean; answering?: string; hand?: boolean }): void {
   if (!cmEditor) return;
   // A reply to followPreviewPosition's question rather than a scroll the
   // preview made. Nothing moved over there, so it loses to anything that
@@ -3503,6 +3538,8 @@ function onPreviewScroll({ line, atTop, atBottom, answering }: { line?: number; 
   const path = currentFilePath();
   if (answering !== undefined && (lead !== 'preview' || !path || answering !== toAbsolute(path, projectRoot ?? ''))) return;
   followPreview();
+  // The person moved the preview: the caret's line is news again, though it is the line last sent.
+  if (hand) lastCaretSyncLine = 0;
   const view = cmEditor.getView();
   if (atTop) scrollEditorToTop(view);
   else if (atBottom) scrollEditorToBottom(view);
@@ -3538,11 +3575,13 @@ function attachEditorScrollListener(): void {
   const view = cmEditor.getView();
   followPreview();
   lastCaretSyncLine = 0;
+  caretFromEdit = false;
   // The pane outlives every document; re-adding the same listener is a no-op.
   const pane = document.getElementById('moss-editor-cm') ?? view.scrollDOM;
   for (const type of ['wheel', 'pointerdown', 'keydown']) {
     pane.addEventListener(type, type === 'keydown' ? leadByKey : leadByPointer, { capture: true, passive: true });
   }
+  pane.addEventListener('pointerup', onEditorRelease, { capture: true, passive: true });
   view.scrollDOM.addEventListener('scroll', onEditorScroll, { passive: true });
   followPreviewPosition();
 }

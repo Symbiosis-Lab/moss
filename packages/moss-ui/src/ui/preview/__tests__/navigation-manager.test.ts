@@ -2312,6 +2312,35 @@ describe("scrollIntent — hash-nav wins", () => {
     cleanup();
   });
 
+  test("an edited claim yields to a place the person holds, and any other claim takes it back", () => {
+    const { manager, cleanup } = makeManager();
+    manager.holdScrollForUser();
+    // @ts-ignore — accessing private for testing
+    expect(manager.scrollIntent).toBe("user");
+    expect(manager.claimScrollForEditor(true)).toBe(false);
+    // @ts-ignore — accessing private for testing
+    expect(manager.scrollIntent).toBe("user");
+    expect(manager.claimScrollForEditor(false)).toBe(true);
+    // @ts-ignore — accessing private for testing
+    expect(manager.scrollIntent).toBe("editor");
+    // With nothing held, an edited claim wins as before.
+    expect(manager.claimScrollForEditor(true)).toBe(true);
+    cleanup();
+  });
+
+  test("a place the person scrolled to survives a same-URL reload", () => {
+    const { manager, mockRpcCall, cleanup } = makeManager();
+    // @ts-ignore — calling private for testing
+    manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
+    manager.setLastEditorPosition(5, null);
+    manager.holdScrollForUser();
+    mockRpcCall.mockClear();
+    // @ts-ignore — calling private for testing
+    manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
+    expect(mockRpcCall).not.toHaveBeenCalledWith("scrollToSourceLine", expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything());
+    cleanup();
+  });
+
   test("after claimScrollForEditor, same-URL reload calls scrollToSourceLine again", () => {
     const { manager, mockRpcCall, cleanup } = makeManager();
 

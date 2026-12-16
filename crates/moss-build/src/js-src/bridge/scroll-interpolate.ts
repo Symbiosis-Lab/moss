@@ -215,3 +215,43 @@ export function scrollToSourceLine(win: Window, targetLine: number, request: Scr
   win.scrollTo({ top: Math.max(0, top - win.innerHeight * FOCUS_FRACTION), behavior: 'smooth' });
   return { line: bestLine, scrolled: true };
 }
+
+/**
+ * Whether a scroll in this page is the reader's: a wheel, a touch, a key or a
+ * press (a scrollbar drag is one) came with it. The restore after a load, a
+ * layout shift and a smooth scroll the editor asked for all scroll with none of
+ * these, so a scroll report that says nothing else cannot claim the place.
+ */
+const INPUT_TYPES = ["wheel", "touchstart", "touchmove", "keydown"] as const;
+/** How long after the last input a scroll still counts as its result, in ms: momentum and a key's smooth scroll. */
+export const INPUT_REACH_MS = 600;
+
+export interface ReaderInput {
+  /** A scroll now is the reader's. */
+  isHand(): boolean;
+  /** The reader has acted since `time` (`Date.now()` ms), or a press is held. */
+  since(time: number): boolean;
+  touch(): void;
+}
+
+export function trackReaderInput(win: Window): ReaderInput {
+  let last = 0;
+  let pressed = false;
+  const touch = () => { last = Date.now(); };
+  const opts = { capture: true, passive: true } as const;
+  for (const type of INPUT_TYPES) win.addEventListener(type, touch, opts);
+  // A press is held while the buttons say so; the release can be swallowed (a native menu, a scrollbar
+  // drag), and the next event says the truth. A mouse only crossing the page is no input.
+  const buttons = (event: Event) => {
+    const was = pressed;
+    pressed = ((event as PointerEvent).buttons ?? 0) !== 0;
+    if (pressed || was || event.type !== "pointermove") touch();
+  };
+  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) win.addEventListener(type, buttons, opts);
+  win.addEventListener("contextmenu", () => { pressed = false; touch(); }, opts);
+  return {
+    isHand: () => pressed || Date.now() < last + INPUT_REACH_MS,
+    since: (time) => pressed || last > time,
+    touch,
+  };
+}

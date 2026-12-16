@@ -2041,16 +2041,19 @@ describe('scroll sync always-on', () => {
 
   /** Load a file into a mock CM6 whose scroller is a real element, so the
    *  tests below can dispatch the user's input and the scroll it causes. */
-  async function loadWithRealScroller(lastLineShows = false): Promise<{ scroller: HTMLElement; caretMoved: () => void; historyKey: (d: 'undo' | 'redo') => void; dispatch: ReturnType<typeof vi.fn> }> {
+  async function loadWithRealScroller(lastLineShows = false): Promise<{ scroller: HTMLElement; content: HTMLElement; caretMoved: (edited?: boolean) => void; historyKey: (d: 'undo' | 'redo') => void; dispatch: ReturnType<typeof vi.fn> }> {
     mockCommands.parseFrontmatter.mockResolvedValue({
       status: 'ok',
       data: { frontmatter: {}, body: '# Hello\n\nSome content.' },
     });
     const scroller = document.createElement('div');
+    const content = document.createElement('div');
+    Object.defineProperty(content, 'offsetTop', { value: 0 });
+    scroller.appendChild(content);
     const dispatch = vi.fn();
-    let onCaretMove: (() => void) | null = null;
+    let onCaretMove: ((edited: boolean) => void) | null = null;
     let onHistoryKey: ((d: 'undo' | 'redo') => void) | null = null;
-    MockCmEditor.mockImplementation((opts: { onCaretMove?: () => void; onHistoryKey?: (d: 'undo' | 'redo') => void }) => {
+    MockCmEditor.mockImplementation((opts: { onCaretMove?: (edited: boolean) => void; onHistoryKey?: (d: 'undo' | 'redo') => void }) => {
       onCaretMove = opts.onCaretMove ?? null;
       onHistoryKey = opts.onHistoryKey ?? null;
       return {
@@ -2058,7 +2061,7 @@ describe('scroll sync always-on', () => {
         cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello\n\nSome content.'),
         getView: vi.fn().mockReturnValue({
           scrollDOM: scroller,
-          contentDOM: { offsetTop: 0 },
+          contentDOM: content,
           dispatch,
           focus: vi.fn(),
           // The pane's click-focus probe checks this after a press; a focused
@@ -2091,7 +2094,7 @@ describe('scroll sync always-on', () => {
     expect(onCaretMove).not.toBeNull();
     // Where CM6 puts its scroller: inside the editor's pane.
     document.getElementById('moss-editor-cm')!.appendChild(scroller);
-    return { scroller, caretMoved: () => onCaretMove!(), historyKey: (d) => onHistoryKey!(d), dispatch };
+    return { scroller, content, caretMoved: (edited = false) => onCaretMove!(edited), historyKey: (d) => onHistoryKey!(d), dispatch };
   }
 
   /** Run `act` and report every editor→preview sync it produced, past both
@@ -2250,6 +2253,72 @@ describe('scroll sync always-on', () => {
 
     expect(syncs).toHaveLength(1);
     expect(syncs[0]).not.toHaveProperty('onlyIfOffscreen');
+  });
+
+  // The preview keeps a place the person scrolled to while they change the text:
+  // what follows a change is marked, and a deliberate move is not.
+  describe('a request that follows a change to the text', () => {
+    test('typing, and the scroll that shows the caret, are marked edited', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); }))
+        .toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true, edited: true })]);
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); scroller.dispatchEvent(new Event('scroll')); }))
+        .toEqual([expect.objectContaining({ edited: true })]);
+    });
+
+    test('a move of the caret alone, on the line just typed on, is sent again, unmarked', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
+      const syncs = syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(false); });
+      expect(syncs).toHaveLength(1);
+      expect(syncs[0]).not.toHaveProperty('edited');
+    });
+
+    test('a click or a wheel ends it: the next request is unmarked, and sent though the line is the same', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
+      const click = syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); });
+      expect(click).toHaveLength(1);
+      expect(click[0]).not.toHaveProperty('edited');
+
+      syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
+      const wheel = syncsDuring(() => { scroller.dispatchEvent(new Event('wheel')); scroller.dispatchEvent(new Event('scroll')); });
+      expect(wheel).toHaveLength(1);
+      expect(wheel[0]).not.toHaveProperty('edited');
+    });
+
+    test('a click on the line last sent, after the preview was scrolled, is sent again', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); })).toHaveLength(1);
+      // The person scrolls the preview; the editor follows it and no longer shows what it last sent.
+      listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3, hand: true });
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); })).toHaveLength(1);
+    });
+
+    test('a press released where the caret already was is sent: it moves no selection, so no caret move says so', async () => {
+      const { scroller, content, caretMoved } = await loadWithRealScroller();
+      syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); });
+      const release = (target: Element, button: number) => target.dispatchEvent(Object.assign(new Event('pointerup', { bubbles: true }), { button }));
+      const syncs = syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); release(content, 0); });
+      expect(syncs).toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true })]);
+      // A drag of the scroll bar and a right click move no caret.
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); release(scroller, 0); })).toEqual([]);
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); release(content, 2); })).toEqual([]);
+    });
+
+    test('a scroll of the preview that is not the person\'s leaves the line last sent as it was', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); })).toHaveLength(1);
+      listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3 });
+      expect(syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); })).toEqual([]);
+    });
+
+    test('the scroll the editor makes to follow the preview is not the person scrolling it', async () => {
+      const { scroller, caretMoved } = await loadWithRealScroller();
+      syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
+      listenCallbacks.get('scroll-sync:preview-to-editor')!({ type: 'source-line', line: 3 });
+      expect(syncsDuring(() => scroller.dispatchEvent(new Event('scroll')))).toEqual([]);
+    });
   });
 
   test('a wheel after a key syncs as the person scrolling again', async () => {

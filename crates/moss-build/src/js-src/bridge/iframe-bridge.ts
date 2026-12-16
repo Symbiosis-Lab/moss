@@ -17,7 +17,7 @@ import { pickThemeFromMessage, startPageColor } from "./iframe-bridge-theme";
 import { activeAuthorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing, carryCacheBusts, swapStylesheet } from "./morph-guard";
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
-import { readScrollPosition, scrollToSourceLine } from "./scroll-interpolate";
+import { readScrollPosition, scrollToSourceLine, trackReaderInput } from "./scroll-interpolate";
 import { installBlueprintFallback, installStyleOffNotice } from "./blueprint-fallback";
 import { installSwipeNavigation } from "./swipe-gesture";
 import { startChromeAmbient } from "./chrome-ambient";
@@ -382,6 +382,7 @@ import { installCaptureResponder } from "./capture/responder";
           });
           if (moved.scrolled) {
             _scrollSyncLock = true;
+            _lockedAt = Date.now();
             setTimeout(() => { _scrollSyncLock = false; }, 400);
           }
           result = moved.line;
@@ -847,22 +848,27 @@ import { installCaptureResponder } from "./capture/responder";
 
   let _scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null;
 
+  const readerInput = trackReaderInput(window);
+  // The lock hides the echo of a scroll the editor asked for; the reader acting since it began is no echo.
+  let _lockedAt = 0;
+  const lockedOut = () => _scrollSyncLock && !readerInput.since(_lockedAt);
+
   function reportScrollPosition(): void {
-    if (_scrollSyncLock) return;
+    if (lockedOut()) return;
     const { line, atTop, atBottom } = readScrollPosition(window);
     // Send when there's a line to report OR an edge flag — atBottom must post
     // even when no annotated element sits near the focus line (line stays 0;
     // the receiver's atBottom branch ignores the line).
     if (line > 0 || atBottom) {
       window.parent.postMessage(
-        { type: 'moss-scroll-position', url: location.href, line, atTop, atBottom },
+        { type: 'moss-scroll-position', url: location.href, line, atTop, atBottom, hand: readerInput.isHand() },
         '*'
       );
     }
   }
 
   window.addEventListener('scroll', () => {
-    if (_scrollSyncLock || _scrollThrottleTimer) return;
+    if (lockedOut() || _scrollThrottleTimer) return;
     _scrollThrottleTimer = setTimeout(() => {
       _scrollThrottleTimer = null;
       reportScrollPosition();
@@ -941,6 +947,8 @@ import { installCaptureResponder } from "./capture/responder";
     if (e.data?.type !== "moss-iframe-scroll-to") return;
     const top = Number(e.data.scrollTop);
     if (!Number.isFinite(top)) return;
+    // The shell's scrollbar and the wheel over its chrome are the reader's hand.
+    readerInput.touch();
     window.scrollTo(0, top);
   });
 

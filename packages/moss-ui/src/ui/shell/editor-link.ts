@@ -152,7 +152,7 @@ export class EditorLink {
       void preview?.flashSource(this.flashedFieldSelector);
     });
 
-    uiHost.bus.on<{ type: string; line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean }>(
+    uiHost.bus.on<{ type: string; line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean; edited?: boolean }>(
       'scroll-sync:editor-to-preview',
       (payload) => this.scrollPreviewToEditor(payload),
     );
@@ -291,10 +291,11 @@ export class EditorLink {
     preview.navigateToPage(treeHome);
   }
 
-  private scrollPreviewToEditor(msg: { line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean }): void {
+  /** `edited`: the request follows a change to the text, which leaves a place the person scrolled to. */
+  private scrollPreviewToEditor(msg: { line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean; edited?: boolean }): void {
     if (this.held('scrollSync') || this.host.editorIsFullWidth()) return;
     const preview = this.host.preview();
-    const { line, anchorId, sourceFile, atTop, atBottom, onlyIfOffscreen } = msg;
+    const { line, anchorId, sourceFile, atTop, atBottom, onlyIfOffscreen, edited } = msg;
     // The active page's source resolves after navigation and is null meanwhile;
     // a stamped message is dropped until it can be checked. Unstamped ones apply.
     const active = preview?.getActivePage();
@@ -308,14 +309,14 @@ export class EditorLink {
         return;
       }
     }
+    if (preview && !preview.claimScrollForEditor(edited === true)) return;
     this.hold('scrollSync');
-    preview?.claimScrollForEditor();
     preview?.scrollToSourceLine(line, anchorId ?? null, atTop ?? false, atBottom ?? false, onlyIfOffscreen ?? false);
     preview?.setLastEditorPosition(line, anchorId ?? null, atTop ?? false, atBottom ?? false);
   }
 
-  private scrollEditorToPreview(data: { url?: unknown; line: number; atTop?: unknown; atBottom?: unknown }): void {
-    if (this.held('scrollSync') || this.held('pageSwitch') || this.host.editorIsFullWidth()) return;
+  private scrollEditorToPreview(data: { url?: unknown; line: number; atTop?: unknown; atBottom?: unknown; hand?: unknown }): void {
+    if (this.held('pageSwitch') || this.host.editorIsFullWidth()) return;
     // The reported line is the page's: another file in the editor has no place for it.
     if (!this.host.editorIsOpen() || this.pageElsewhere() !== null) return;
     // Pathnames only: a hash or a cache-bust query must not defeat the match.
@@ -325,12 +326,17 @@ export class EditorLink {
       debug(`[app] Dropped preview→editor scroll-sync: msg=${msgUrl} active=${active.url}`);
       return;
     }
+    // The page says whose scroll it was; the restore after a load and a smooth scroll we asked for are no one's.
+    // Noted even inside the hold, which keeps the editor still for the echo of its own request, not the person's turn.
+    if (data.hand === true) this.host.preview()?.holdScrollForUser();
+    if (this.held('scrollSync')) return;
     this.hold('scrollSync');
     uiHost.bus.emit('scroll-sync:preview-to-editor', {
       type: 'source-line',
       line: data.line,
       atTop: data.atTop === true,
       atBottom: data.atBottom === true,
+      ...(data.hand === true ? { hand: true } : {}),
     });
   }
 

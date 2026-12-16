@@ -909,9 +909,14 @@ export class PreviewManager {
     this.navigationManager.setLastEditorPosition(line, anchorId, atTop, atBottom);
   }
 
-  /** Reclaim scroll ownership for the editor. Call before any editor-driven scrollToSourceLine. */
-  claimScrollForEditor(): void {
-    this.navigationManager.claimScrollForEditor();
+  /** Take the scroll for the editor before any editor-driven scrollToSourceLine; false when an edit must leave the person's place. */
+  claimScrollForEditor(edited = false): boolean {
+    return this.navigationManager.claimScrollForEditor(edited);
+  }
+
+  /** The person scrolled the preview: its place holds until the editor claims it. */
+  holdScrollForUser(): void {
+    this.navigationManager.holdScrollForUser();
   }
 
   /**

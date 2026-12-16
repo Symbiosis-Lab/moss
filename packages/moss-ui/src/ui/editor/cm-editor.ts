@@ -196,7 +196,7 @@ export interface CmEditorOptions {
    * appended through `view.dispatch` needs a real `EditorView`, and the boot
    * tests hand `editor-main` a stand-in with no `dispatch`.
    */
-  onCaretMove?: () => void;
+  onCaretMove?: (edited: boolean) => void;
   /**
    * ⌘Z / ⌘⇧Z pressed with the caret in the body. Return true if handled.
    *
@@ -381,7 +381,7 @@ export class CmEditor {
         // caret maps through it, and that must not send the preview anywhere.
         const external = update.transactions.some(tr => tr.annotation(externalUpdate));
         if (external) return;
-        if (update.selectionSet || update.docChanged) options.onCaretMove?.();
+        if (update.selectionSet || update.docChanged) options.onCaretMove?.(update.docChanged);
         if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some(endsGesture));
       }),
       // The title sits in `.cm-scroller` above the text; the band below keeps
