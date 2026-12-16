@@ -103,9 +103,10 @@ function pairShortcodes(state: EditorState, tree: Tree): ShortcodePairs {
             else if (c.name === 'ShortcodeAttrs') attrs = state.doc.sliceString(c.from, c.to).trim();
           } while (c.nextSibling());
         }
+        const outer = stack[stack.length - 1];
         const depth = stack.length + 1;
         const fence: ShortcodeFence = { from: node.from, to: node.from + arity, role: 'open', depth };
-        stack.push({ from: lineFrom, arity, name, attrs, children: [], fence, depth, shade: (stack.at(-1)?.shade ?? 0) + (name ? 1 : 0), shadeFrom: name ? depth : stack.at(-1)?.shadeFrom ?? 0 });
+        stack.push({ from: lineFrom, arity, name, attrs, children: [], fence, depth, shade: (outer?.shade ?? 0) + (name ? 1 : 0), shadeFrom: name ? depth : outer?.shadeFrom ?? 0 });
       } else if (node.name === 'ShortcodeCloseLine') {
         // A bare colon line closes the innermost open block, whatever its
         // colon count; with nothing open it is ordinary text.

@@ -37,7 +37,7 @@ const pickField = StateField.define<DecorationSet>({
   },
   provide: (f) => [
     EditorView.decorations.from(f),
-    EditorView.editorAttributes.from(f, (set) => (set.size ? { class: 'cm-sc-block-picked' } : {})),
+    EditorView.editorAttributes.from(f, (set): Record<string, string> => (set.size ? { class: 'cm-sc-block-picked' } : {})),
   ],
 });
 

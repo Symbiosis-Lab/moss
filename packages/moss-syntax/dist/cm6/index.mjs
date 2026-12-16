@@ -810,6 +810,7 @@ function pairShortcodes(state, tree) {
 				if (c.name === "ShortcodeName") name = state.doc.sliceString(c.from, c.to);
 				else if (c.name === "ShortcodeAttrs") attrs = state.doc.sliceString(c.from, c.to).trim();
 			while (c.nextSibling());
+			const outer = stack[stack.length - 1];
 			const depth = stack.length + 1;
 			const fence = {
 				from: node.from,
@@ -825,8 +826,8 @@ function pairShortcodes(state, tree) {
 				children: [],
 				fence,
 				depth,
-				shade: (stack.at(-1)?.shade ?? 0) + (name ? 1 : 0),
-				shadeFrom: name ? depth : stack.at(-1)?.shadeFrom ?? 0
+				shade: (outer?.shade ?? 0) + (name ? 1 : 0),
+				shadeFrom: name ? depth : outer?.shadeFrom ?? 0
 			});
 		} else if (node.name === "ShortcodeCloseLine") {
 			const open = stack.pop();
