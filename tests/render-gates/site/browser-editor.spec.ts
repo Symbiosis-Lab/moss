@@ -965,6 +965,8 @@ async function openLook(page: Page, width: number, full = false) {
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
   await editor.click('.seg[data-path="look.md"]');
+  // The pointer rests on the page's top edge, so no line is hovered when it is read.
+  await page.mouse.move(width / 2, 2);
   await expect(editor.locator('.cm-content')).toContainText('Closing line.', { timeout: 15_000 });
   await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
   // The browser's split holds the editor to 720px; the layout key gives it the whole window, as a person does.
