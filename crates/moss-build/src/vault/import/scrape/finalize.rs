@@ -90,7 +90,7 @@ pub(crate) fn finalize_written_pages(
             if let Some(next) = (!lists_posts).then(|| with_children_off(&updated)).flatten() {
                 updated = next;
             }
-            if let Some(next) = super::metadata::feature_picture::without_it(&updated) {
+            if let Some(next) = (!is_home).then(|| super::metadata::feature_picture::without_it(&updated)).flatten() {
                 updated = next;
             }
         }
@@ -476,6 +476,24 @@ mod tests {
 
         run(root, &pages);
         assert_eq!(read(root, "index.md"), marked("index.md"));
+    }
+
+    /// The site's home shows only the pictures in its text; a section folder
+    /// draws its `cover:`, listing off or not.
+    #[test]
+    fn the_home_keeps_the_cover_it_opens_with_and_a_section_folder_does_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let opening = "---\ntitle: \"T\"\nchildren: false\ncover: \"./assets/imported/a.png\"\n---\n\n![Seen|](./assets/imported/a.png)\n\nBody\n";
+        for p in ["index.md", "events.md"] {
+            put(root, p, opening);
+        }
+        put(root, "events/one.md", &page("One"));
+
+        run(root, &["index.md", "events.md", "events/one.md"]);
+
+        assert_eq!(read(root, "index.md"), opening);
+        assert_eq!(read(root, "events.md"), opening.replace("![Seen|](./assets/imported/a.png)\n\n", ""));
     }
 
     #[test]

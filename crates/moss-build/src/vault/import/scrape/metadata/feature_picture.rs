@@ -78,7 +78,7 @@ fn alt_text(alt: &str) -> String {
     alt.split_whitespace().collect::<Vec<_>>().join(" ").replace('[', "\\[").replace(']', "\\]")
 }
 
-/// A folder's home draws its cover itself: the page without the picture
+/// A section folder draws its cover itself: the page without the picture
 /// paragraph [`above_the_text`] put first. `None` when the body does not open
 /// with it.
 pub(crate) fn without_it(page: &str) -> Option<String> {
