@@ -48,7 +48,11 @@ const SIZES = [{ width: 1280, height: 800 }, { width: 390, height: 800 }];
 const doc = (page: Page) => page.evaluate(() => window.__view.state.doc.toString());
 const lineOf = (page: Page, needle: string) => page.evaluate((n) => { const d = window.__view.state.doc; for (let i = 1; i <= d.lines; i++) if (d.line(i).text.includes(n)) return d.line(i).text; return ''; }, needle);
 const caretTo = (page: Page, needle: string) => page.evaluate((n) => { const v = window.__view; const at = v.state.doc.toString().indexOf(n); v.dispatch({ selection: { anchor: at + 2 } }); v.focus(); }, needle);
-const open = async (page: Page, needle: string) => { await caretTo(page, needle); await page.keyboard.press('ControlOrMeta+Shift+Y'); await expect(page.locator('.moss-popover')).toBeVisible(); };
+const open = async (page: Page, needle: string) => { await caretTo(page, needle); await page.keyboard.press('ControlOrMeta+Shift+Y');
+  await expect(page.locator('.moss-popover')).toBeVisible();
+  // Playwright counts opacity 0 as visible, and the card is placed a frame later: a handle measured before that is somewhere else.
+  await expect(page.locator('.moss-popover')).toHaveCSS('opacity', '1');
+};
 const tools = (page: Page) => ({ handle: page.locator('.moss-popover .moss-resize-handle'), crop: page.locator('.moss-popover .moss-picture-stage[role="slider"]'), stage: page.locator('.moss-popover .moss-picture-stage') });
 
 for (const size of SIZES) {
