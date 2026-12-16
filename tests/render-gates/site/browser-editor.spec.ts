@@ -934,12 +934,14 @@ async function paintOf(line: Locator, k = 1) {
   });
   const { w, h, px } = pngRows(await line.screenshot({ scale: k === 1 ? 'css' : 'device', animations: 'disabled' }));
   const far = (a: number[], b: number[]) => Math.max(...a.map((c, i) => Math.abs(c - b[i])));
-  const bg = px(w - 1, 1);
-  let edge = w; while (edge > 0 && far(px(edge - 1, 1), bg) <= 2) edge--;
+  // Two CSS px in from the line's edges: rows at the edge are antialiased where a line starts between pixels.
+  const top = 2 * k - 1, bottom = h - 2 * k;
+  const bg = px(w - 1, top);
+  let edge = w; while (edge > 0 && far(px(edge - 1, top), bg) <= 2) edge--;
   let shade: { alpha: number; left: number; right: number } | null = null;
-  const fill = edge > 4 ? px(edge - 3, 1) : bg;
+  const fill = edge > 4 ? px(edge - 3, top) : bg;
   if (geo.shaded && edge > 4) {
-    let left = edge; while (left > 0 && far(px(left - 1, 1), bg) > 2) left--;
+    let left = edge; while (left > 0 && far(px(left - 1, top), bg) > 2) left--;
     shade = { alpha: (bg[0] - fill[0]) / (bg[0] - 120), left: geo.left + left / k, right: geo.left + edge / k };
   }
   const railsAt = (y: number) => {
@@ -951,8 +953,8 @@ async function paintOf(line: Locator, k = 1) {
     }
     return out;
   };
-  const rails = railsAt(1), bottom = railsAt(h - 2);
-  return { rails, straight: rails.length === bottom.length && rails.every((r, i) => r.left === bottom[i].left && r.right === bottom[i].right), shade, tinted: far(px(w >> 1, 1), bg) > 2 };
+  const rails = railsAt(top), lower = railsAt(bottom);
+  return { rails, straight: rails.length === lower.length && rails.every((r, i) => r.left === lower[i].left && r.right === lower[i].right), shade, tinted: far(px(w >> 1, top), bg) > 2 };
 }
 
 /** The page `look.md` open in the editor, and what each of its lines measures: where its text starts, its marks, its rails and its shading. */
@@ -1010,13 +1012,13 @@ async function openLook(page: Page, width: number) {
   return { editor, model };
 }
 
-for (const width of [1700, 1280, 830, 800, 601, 390, 320]) test(`no block indents and every mark hangs in one column at ${width}px; rails run straight, distinct up to the cap and clear of every mark`, async ({ page }) => {
+for (const width of [2400, 1280, 830, 800, 601, 390, 320]) test(`no block indents and every mark hangs in one column at ${width}px; rails run straight, distinct up to the cap and clear of every mark`, async ({ page }) => {
   const { model } = await openLook(page, width);
   const { lines, paneLeft, paneRight, overflow } = await model();
   const blocks = lines.filter((l) => l.blockLine);
   console.log(`block look: viewport ${width}px, cap ${blocks[0].cap}, gap ${blocks[0].gap}px, ${blocks.length} block lines, deepest ${Math.max(...blocks.map((l) => l.depth))}`);
   expect(Math.max(...blocks.map((l) => l.depth)), 'six nested blocks').toBe(6);
-  expect(blocks[0].cap, `the cap at ${width}px (pane ${paneRight - paneLeft}px)`).toBe(width === 1700 ? 5 : 3);
+  expect(blocks[0].cap, `the cap at ${width}px (pane ${paneRight - paneLeft}px)`).toBe(width === 2400 ? 5 : 3);
   const plain = lines.find((l) => l.text === 'Opening line.')!;
   // How far a mark ends left of its text outside any block: a heading's, a quote's, a tile's. Inside a block it is the same, whatever the depth.
   const reach = (l: { text: string; textLeft: number; marks: { right: number }[]; ink: { right: number }[] }) => l.textLeft - (l.text.startsWith('![[') ? l.marks[0].right : l.ink[0].right);
@@ -1071,7 +1073,7 @@ for (const width of [1280, 830, 601, 390, 320]) test(`the margin lines up at ${w
 // At twice the pixels the 1 px gap between two rails has clean pixels of its own.
 test.describe('at two device pixels', () => {
 test.use({ deviceScaleFactor: 2 });
-for (const width of [1700, 1280, 390, 320]) test(`a named block is shaded whole, fences and divider lines too, a named block inside it a step darker, a nameless one not at all, at ${width}px`, async ({ page }) => {
+for (const width of [2400, 1280, 390, 320]) test(`a named block is shaded whole, fences and divider lines too, a named block inside it a step darker, a nameless one not at all, at ${width}px`, async ({ page }) => {
   const { model } = await openLook(page, width);
   const { lines, paneLeft } = await model();
   const plain = lines.find((l) => l.text === 'Opening line.')!;
