@@ -166,6 +166,14 @@ describe('editor-main with a list open over the page', () => {
     expect(list.close).not.toHaveBeenCalled();
   });
 
+  test('a page with no source file waits too', async () => {
+    const list = pane(false);
+    await openOverPage(list);
+    await listenCallbacks.get('editor:load-source')!({ sourcePath: null, isRoot: false, takeover: null, pending: null });
+    expect(list.leave).toHaveBeenCalled();
+    expect(list.close).not.toHaveBeenCalled();
+  });
+
   test('another page saves the list and takes it down', async () => {
     const list = pane(true);
     await openOverPage(list);

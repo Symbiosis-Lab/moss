@@ -2395,7 +2395,9 @@ async function applyResolvedNode(wire: EditorNodeWire, previewsPage = false): Pr
     await (previewsPage && previewFollower ? previewFollower.opening(surface.sourcePath, load) : load());
     return;
   }
-  chipBar?.closeEditOverlay(); // while the store it saves to is alive
+  await flushLeavingFile(); // a save still running re-reads the editor, so it must outlive the save
+  if (loadGeneration.isStale(request)) return;
+  if (listPane) { reassertOpenDocument(); return; } // its text is nowhere else
   applyEditorSurface(surface);
 }
 

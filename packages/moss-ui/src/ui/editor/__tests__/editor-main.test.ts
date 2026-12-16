@@ -5611,6 +5611,25 @@ describe('a page with no answer yet keeps the active document', () => {
     });
   });
 
+  test('words typed while a save is running are saved when a page with no source file opens', async () => {
+    const view = MockCmEditor.mock.results.at(-1)!.value.getView();
+    const type = (insert: string) => view.dispatch({ changes: { from: view.state.doc.length, insert } });
+    let finish!: (value: unknown) => void;
+    mockCommands.saveEditorContent.mockClear();
+    mockCommands.saveEditorContent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    type(' first');
+    window.dispatchEvent(new Event('blur'));
+    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(1));
+    type(' second');
+    const opened = listenCallbacks.get('editor:load-source')!({ sourcePath: null, isRoot: false, takeover: null, pending: null });
+    finish(await savedWithHash(home, {}, 'Original body first'));
+    await opened;
+    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(2));
+    const [path, , body] = mockCommands.saveEditorContent.mock.calls[1];
+    expect(path).toBe(home);
+    expect(body).toBe('Original body first second');
+  });
+
   test.each(['other.md', 'other.png'])('a load superseded while it waits on the outgoing save stops before reading %s', async (target) => {
     const { showFileViewer } = await import('../file-viewer');
     const load = listenCallbacks.get('editor:load-source')!;
