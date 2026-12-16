@@ -252,7 +252,9 @@ pub struct DomainDeploymentConfig {
     /// `stack_serving` at the moment of the live verdict, never at commit.
     /// A deployment whose `metadata.generation` differs from this is still
     /// pending verification and resumes on folder open; the pending state is
-    /// derived from that comparison, never stored.
+    /// derived from that comparison, never stored. On moss hosting it is the
+    /// host's id of the publish last found live, and settles the pages that
+    /// publish's record owed a check (`deploy::public_pages`).
     #[serde(default)]
     pub last_verified_generation: Option<String>,
     /// Every way to reach the site, from the active target's last publish.

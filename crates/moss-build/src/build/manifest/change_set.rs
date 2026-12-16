@@ -142,6 +142,12 @@ pub struct PublishedSnapshot {
     /// entry corrected during the upload). Read [`Self::live_generation_id`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_generation_id: Option<String>,
+    /// Output paths of the pages whose public copy no Live verdict had
+    /// confirmed when this publish landed. Moot once the folder's
+    /// `last_verified_generation` names this publish; read through
+    /// `deploy::public_pages`. Moss hosting only.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub unconfirmed_pages: std::collections::BTreeSet<String>,
 }
 
 impl PublishedSnapshot {
@@ -283,6 +289,7 @@ impl PublishedSnapshot {
             page_stubs: sealed.page_stubs().iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             derivations: sealed.derivations().clone(),
             server_generation_id: None,
+            unconfirmed_pages: Default::default(),
         }
     }
 }

@@ -239,15 +239,13 @@ async fn record_what_is_live(
 ) -> PageChangeSummary {
     let now = chrono::Utc::now().to_rfc3339();
 
+    // This target's own last publish, read before `save` below moves it.
+    let prev_snapshot = published_record::load_for(mp, Some(target));
     let summary = match live {
         Some(live) => {
-            // Both pure reads of the standing record, made before `save`
-            // below moves it — `prev_snapshot` is this target's own last
-            // publish (what `change_set::classify` diffs against);
             // `prev_baseline` is the cross-target union `detect_renames`
             // reads, the same baseline `feeds::redirects::emit_redirect_table`
             // loads at build time for the identical reason.
-            let prev_snapshot = published_record::load_for(mp, Some(target));
             let prev_change_set = change_set::classify(prev_snapshot.as_ref(), sealed.site_hashes_view());
             // The list this build computed at its seal, against the baseline
             // the gate used. Recomputing here could disagree with it if another
@@ -284,6 +282,10 @@ async fn record_what_is_live(
     let mut record = PublishedSnapshot::from_sealed(sealed, target, now.clone());
     record.server_generation_id = sent.generation_id.clone();
     record.files.extend(sent.kept.iter().map(|(path, entry)| (path.clone(), entry.clone())));
+    if target.starts_with("moss:") {
+        record.unconfirmed_pages =
+            super::public_pages::owed_pages(mp.project_root(), prev_snapshot.as_ref(), &record.source_to_output, &record.files);
+    }
     for (path, hash) in stamped {
         if let Some(recorded) = record.sources.get_mut(path) {
             recorded.clone_from(hash);

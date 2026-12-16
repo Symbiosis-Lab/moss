@@ -883,7 +883,7 @@ describe("moss verdict gates Send", () => {
     vi.clearAllMocks();
   });
 
-  const sendsAnyway: PublishVerdictState[] = ["live", "unreachable_here"];
+  const sendsAnyway: PublishVerdictState[] = ["live", "unreachable_here", "outdated"];
   for (const state of sendsAnyway) {
     test(`send-now stays enabled when the moss verdict is ${state}`, () => {
       mount(baseCtx({ audienceCount: 5 }), mossVerdict(state));

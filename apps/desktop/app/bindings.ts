@@ -5255,7 +5255,9 @@ last_deployed_generation_id?: string | null;
  * `stack_serving` at the moment of the live verdict, never at commit.
  * A deployment whose `metadata.generation` differs from this is still
  * pending verification and resumes on folder open; the pending state is
- * derived from that comparison, never stored.
+ * derived from that comparison, never stored. On moss hosting it is the
+ * host's id of the publish last found live, and settles the pages that
+ * publish's record owed a check (`deploy::public_pages`).
  */
 last_verified_generation?: string | null; 
 /**
@@ -7849,17 +7851,16 @@ pages: PageVerdict[] }
 export type PublishVerdictOrigin = "publish" | "resume"
 /**
  * The verification state machine's announcable states. `Checking`/`Live`/
- * `Unreachable` are OnionPress's; the other three are moss-hosting's,
+ * `Unreachable` are OnionPress's; the others are moss-hosting's,
  * produced by `classify_moss_verification` — `Live` is shared rather than
  * duplicated between the two.
  * `rename_all` is `snake_case`, not the old `lowercase`, so `UnreachableHere`
  * serializes as `"unreachable_here"`; every pre-existing variant is a single
  * word, so its wire value is unchanged by the switch.
  * 
- * There is deliberately no "the public address is serving an older version"
- * state. A CDN that rewrites HTML on the way out makes the served bytes
- * differ from the published bytes on every request, so that state was
- * unfalsifiable from the client and fired on healthy sites.
+ * A CDN that rewrites HTML makes the served bytes differ from the published
+ * ones on every request, so `Outdated` is decided on the body with the CDN's
+ * own edits undone (`deploy::public_pages`), never on the raw bytes.
  */
 export type PublishVerdictState = "checking" | "live" | "unreachable" | 
 /**
@@ -7868,6 +7869,12 @@ export type PublishVerdictState = "checking" | "live" | "unreachable" |
  * this computer, not the site.
  */
 "unreachable_here" | 
+/**
+ * Control probe confirms the new generation, but the public address still
+ * answers a page this publish changed with something else, as a cached
+ * copy does.
+ */
+"outdated" | 
 /**
  * The control probe itself is unreachable: this computer looks offline,
  * and nothing about the site can be concluded.

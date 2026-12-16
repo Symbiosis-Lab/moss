@@ -123,17 +123,16 @@ pub struct PageVerdict {
 }
 
 /// The verification state machine's announcable states. `Checking`/`Live`/
-/// `Unreachable` are OnionPress's; the other three are moss-hosting's,
+/// `Unreachable` are OnionPress's; the others are moss-hosting's,
 /// produced by `classify_moss_verification` — `Live` is shared rather than
 /// duplicated between the two.
 /// `rename_all` is `snake_case`, not the old `lowercase`, so `UnreachableHere`
 /// serializes as `"unreachable_here"`; every pre-existing variant is a single
 /// word, so its wire value is unchanged by the switch.
 ///
-/// There is deliberately no "the public address is serving an older version"
-/// state. A CDN that rewrites HTML on the way out makes the served bytes
-/// differ from the published bytes on every request, so that state was
-/// unfalsifiable from the client and fired on healthy sites.
+/// A CDN that rewrites HTML makes the served bytes differ from the published
+/// ones on every request, so `Outdated` is decided on the body with the CDN's
+/// own edits undone (`deploy::public_pages`), never on the raw bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum PublishVerdictState {
@@ -144,6 +143,10 @@ pub enum PublishVerdictState {
     /// failed (timeout, DNS, TLS, a non-2xx answer) — a connection problem on
     /// this computer, not the site.
     UnreachableHere,
+    /// Control probe confirms the new generation, but the public address still
+    /// answers a page this publish changed with something else, as a cached
+    /// copy does.
+    Outdated,
     /// The control probe itself is unreachable: this computer looks offline,
     /// and nothing about the site can be concluded.
     Offline,

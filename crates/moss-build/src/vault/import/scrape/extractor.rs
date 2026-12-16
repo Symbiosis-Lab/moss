@@ -314,7 +314,7 @@ pub(crate) fn is_chrome_element(tag: &str, class: &str, id: &str, hook: &str, ro
 /// `<span data-cfemail="<hex>">[email protected]</span>` and relies on a script
 /// to restore them. The encoding is public: the first byte is an XOR key and
 /// each following byte XOR the key is one character of the address.
-mod email_protection {
+pub(crate) mod email_protection {
     use lol_html::html_content::{ContentType, Element};
 
     use lol_html::HandlerResult;

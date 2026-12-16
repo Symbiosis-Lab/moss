@@ -79,6 +79,7 @@ All notable changes to moss will be documented here.
 - On a touch screen at the smallest text size, a tap just above the lower edge of a picture's tile in the margin opened the next picture's popover. A line with a tile is now at least as tall as the tile.
 - With the editor open beside a narrow preview, the address bar no longer covers the Plugins off button or the STAGING and LOCAL badge: it narrows to clear them.
 - When everything you turned on is already published, the grayed-out Publish button says "Nothing to publish". It said no channel was selected.
+- After a publish to moss hosting, moss says your site is live only when every page the publish changed shows its new version at its public address. A page still showing an older version is reported as that.
 
 ## [0.15.34] - 2026-12-13
 

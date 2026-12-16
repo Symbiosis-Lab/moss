@@ -52,6 +52,7 @@ pub use removal_gate::{proposed_redirects, ProposedRedirect};
 // it reads the manifest but depends on discovery, the registry and the
 // credential store, and the two refusals are asked by the same call sites.
 pub mod publish_setup;
+pub mod public_pages;
 pub mod push;
 pub mod remote_pictures;
 // Cross-process exclusion for the machine-scoped OnionPress stack: the install

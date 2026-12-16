@@ -44,7 +44,7 @@ import {
 } from '../../shared/publish-verify-strings';
 
 export type PublishTarget = 'moss' | 'onionpress' | 'github-pages' | 'other';
-export type PublishReceiptLive = 'unverifiable' | 'checking' | 'live' | 'unreachable_here' | 'offline' | 'incomplete';
+export type PublishReceiptLive = 'unverifiable' | 'checking' | 'live' | 'unreachable_here' | 'outdated' | 'offline' | 'incomplete';
 
 export interface PublishReceiptUploaded {
   files_uploaded: number;
@@ -208,6 +208,7 @@ const LIVE_MARK: Record<Exclude<ReceiptLiveState, 'unverifiable'>, 'pending' | '
   checking: 'pending',
   live: 'done',
   unreachable_here: 'attention',
+  outdated: 'attention',
   incomplete: 'attention',
   offline: 'unknown',
 };

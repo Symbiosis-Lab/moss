@@ -806,3 +806,56 @@ async fn a_seal_of_the_adopted_generation_leaves_the_empty_set_standing() {
     assert!(state.extension::<DesktopFolderState>().mark_change_set_pending(&same).await.is_none());
     assert!(state.extension::<DesktopFolderState>().change_set().await.is_empty());
 }
+
+// ── Changed pages are current on the public address ─────────────────────
+
+/// A folder whose last publish to `moss:site-1` served `about` at `/about/`.
+fn folder_that_published(about: &[u8]) -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let output = "about/index.html".to_string();
+    let hash = moss_build::build::assets::paths::compute_binary_hash(about);
+    let record = PublishedSnapshot {
+        target: "moss:site-1".into(),
+        files: [(output.clone(), format!("100644:{hash}"))].into(),
+        unconfirmed_pages: [output].into(),
+        ..Default::default()
+    };
+    published_record::save(&MossPaths::new(tmp.path()), &record).unwrap();
+    tmp
+}
+
+async fn verdict_when_the_edge_answers(published: &[u8], answers: Vec<Vec<u8>>) -> PublishVerdictState {
+    let folder = folder_that_published(published);
+    let owed = moss_build::deploy::public_pages::unconfirmed_pages(folder.path(), "site-1");
+    assert_eq!(owed.iter().map(|p| p.address.as_str()).collect::<Vec<_>>(), ["/about/"]);
+    let addr = serve_sequence(answers).await;
+    let public = super::fetch_changed_pages(&format!("http://{addr}"), PublicFetch::Reachable, &owed, NO_WAIT).await;
+    crate::system::stack_serving::verify::classify_moss_verification(ControlProbe::ServingNewGeneration, public)
+}
+
+/// The reported case: `/about/` was edited and published, the server holds
+/// the new version and the home page answers, and the edge still hands out
+/// the old `/about/`.
+#[tokio::test]
+async fn an_edited_page_the_edge_still_serves_old_is_not_live() {
+    let (old, new) = (b"<html>About, before</html>".as_slice(), b"<html>About, edited</html>".as_slice());
+    let ok = |body| http_response("HTTP/1.1 200 OK", body);
+
+    assert_eq!(verdict_when_the_edge_answers(new, vec![ok(old), ok(old)]).await, PublishVerdictState::Outdated);
+    assert_eq!(verdict_when_the_edge_answers(new, vec![ok(new)]).await, PublishVerdictState::Live);
+    assert_eq!(
+        verdict_when_the_edge_answers(new, vec![ok(old), ok(new)]).await,
+        PublishVerdictState::Live,
+        "a copy replaced by the second look is current"
+    );
+    assert_eq!(
+        verdict_when_the_edge_answers(new, vec![http_response("HTTP/1.1 404 Not Found", old); 2]).await,
+        PublishVerdictState::Outdated,
+        "a cached 404 is an older version too"
+    );
+    assert_eq!(
+        verdict_when_the_edge_answers(new, vec![http_response("HTTP/1.1 503 Service Unavailable", old); 2]).await,
+        PublishVerdictState::UnreachableHere,
+        "a server error says nothing about the version"
+    );
+}

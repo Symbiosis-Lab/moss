@@ -18,6 +18,7 @@ use moss_build::build::manifest::published_record;
 use moss_build::build::ports::deploy::DeployPorts;
 use moss_build::config::environment::HostingEnvironment;
 use moss_build::deploy::progress::{DeployProgress, DeploySink, DeployStage};
+use moss_build::deploy::public_pages::UnconfirmedPage;
 use moss_build::deploy::view_site_url;
 use moss_build::identity::Identity;
 use moss_build::moss_paths::MossPaths;
@@ -304,15 +305,23 @@ async fn run_moss_verification_burst(
     // The trailing slash matches what a browser actually requests at the
     // site root; `view_site_url` itself never carries one.
     let home_url = format!("{}/", view_site_url(folder_path, site_id, environment));
-    let (public, http_code) = fetch_home_page(&home_url).await;
+    let (mut public, http_code) = fetch_home_page(&home_url).await;
 
+    let base_url = home_url.trim_end_matches('/');
     let pages = if control == ControlProbe::ServingNewGeneration {
-        verify_page_rows(home_url.trim_end_matches('/'), summary).await
+        let owed = moss_build::deploy::public_pages::unconfirmed_pages(&session.folder, site_id);
+        let (pages, changed) =
+            tokio::join!(verify_page_rows(base_url, summary), fetch_changed_pages(base_url, public, &owed, STILL_SERVED_RETRY_DELAY));
+        public = changed;
+        pages
     } else {
         Vec::new()
     };
 
     let state = classify_moss_verification(control, public);
+    if state == PublishVerdictState::Live {
+        remember_confirmed(folder_path, generation_id);
+    }
     log::info!(
         target: "deploy",
         "{}",
@@ -334,6 +343,21 @@ async fn run_moss_verification_burst(
     session.extension::<crate::infra::folder_state::DesktopFolderState>()
         .set_latest_moss_verdict(Some(verdict.clone()));
     crate::events::emit_moss_event_all(app, MossEvent::PublishVerdict(verdict));
+}
+
+/// Record that `generation_id` was found live, which settles the pages its
+/// publish record still owed a check. A lost write costs one repeated check.
+fn remember_confirmed(folder_path: &str, generation_id: &str) {
+    let saved = crate::domain::config::get_domain_config(folder_path).and_then(|mut config| {
+        if config.last_verified_generation.as_deref() == Some(generation_id) {
+            return Ok(());
+        }
+        config.last_verified_generation = Some(generation_id.to_string());
+        crate::domain::config::save_domain_config(folder_path, &config)
+    });
+    if let Err(e) = saved {
+        log::warn!(target: "deploy", "could not record the confirmed publish: {e}");
+    }
 }
 
 /// The moss-hosting burst's own verdict construction, carved out of
@@ -440,6 +464,7 @@ fn verify_burst_log_line(
     };
     let public = match public {
         PublicFetch::Reachable => "reachable",
+        PublicFetch::Outdated => "outdated",
         PublicFetch::Unreachable => "unreachable",
     };
     format!(
@@ -485,31 +510,84 @@ fn looks_like_a_moss_page(body: &[u8]) -> bool {
 /// everything else is `Unreachable`: a transport failure, a non-2xx answer,
 /// or a body no moss build produced.
 ///
-/// The body is never hashed against the sealed manifest: that comparison
-/// cannot succeed behind a CDN that rewrites HTML (moss's own hosting is
-/// behind one), so a healthy site would be told its old version was still
-/// showing. The generation question is the control probe's to answer.
+/// Whether the home page is this publish's is asked only when the publish
+/// changed it, with every other changed page, by [`fetch_changed_pages`].
 async fn fetch_home_page(url: &str) -> (PublicFetch, Option<String>) {
-    let Some(client) = verify_client(reqwest::redirect::Policy::default()) else {
-        return (PublicFetch::Unreachable, None);
-    };
-    let response = match client.get(url).send().await {
-        Ok(r) => r,
-        Err(_) => return (PublicFetch::Unreachable, None),
-    };
-    let http_code = Some(response.status().as_u16().to_string());
-    if !response.status().is_success() {
-        return (PublicFetch::Unreachable, http_code);
-    }
-    let Ok(bytes) = response.bytes().await else {
-        return (PublicFetch::Unreachable, http_code);
-    };
-    let outcome = if looks_like_a_moss_page(&bytes) {
+    let Some(response) = fetch(url).await else { return (PublicFetch::Unreachable, None) };
+    let status = response.status();
+    let body = response.bytes().await.unwrap_or_default();
+    let outcome = if status.is_success() && looks_like_a_moss_page(&body) {
         PublicFetch::Reachable
     } else {
         PublicFetch::Unreachable
     };
-    (outcome, http_code)
+    (outcome, Some(status.as_u16().to_string()))
+}
+
+/// How many changed pages are fetched at once.
+const CHANGED_PAGE_FETCHES: usize = 8;
+
+/// Fold the pages this publish changed into `home`, the home page's outcome:
+/// `Reachable` only when each address answers a plain GET, as a browser sends
+/// it, with the page as published. A page that does not is asked once more
+/// after `retry_delay`, as a removed row is. An unreachable home page already
+/// decides the verdict, so nothing more is asked.
+async fn fetch_changed_pages(
+    base_url: &str,
+    home: PublicFetch,
+    owed: &[UnconfirmedPage],
+    retry_delay: std::time::Duration,
+) -> PublicFetch {
+    use futures::StreamExt;
+
+    if home != PublicFetch::Reachable {
+        return home;
+    }
+    let mut left: Vec<(UnconfirmedPage, PublicFetch)> = owed.iter().map(|page| (page.clone(), PublicFetch::Outdated)).collect();
+    for delay in [std::time::Duration::ZERO, retry_delay] {
+        if left.is_empty() {
+            return PublicFetch::Reachable;
+        }
+        tokio::time::sleep(delay).await;
+        left = futures::stream::iter(left)
+            .map(|(page, _)| async move {
+                let outcome = fetch_changed_page(&page_url(base_url, &page.address), &page).await;
+                (page, outcome)
+            })
+            .buffered(CHANGED_PAGE_FETCHES)
+            .filter(|(_, outcome)| std::future::ready(*outcome != PublicFetch::Reachable))
+            .collect()
+            .await;
+    }
+    if left.iter().any(|(_, outcome)| *outcome == PublicFetch::Outdated) {
+        PublicFetch::Outdated
+    } else if left.is_empty() {
+        PublicFetch::Reachable
+    } else {
+        PublicFetch::Unreachable
+    }
+}
+
+/// An answer that is not the published page is `Outdated`, a 404 for a page
+/// just added included: the address still shows the site as it was. A server
+/// error or no answer says nothing about which version is there.
+async fn fetch_changed_page(url: &str, page: &UnconfirmedPage) -> PublicFetch {
+    let Some(response) = fetch(url).await else { return PublicFetch::Unreachable };
+    let status = response.status();
+    if status.is_server_error() {
+        return PublicFetch::Unreachable;
+    }
+    match response.bytes().await {
+        Ok(body) if status.is_success() && page.is_served_by(&body) => PublicFetch::Reachable,
+        Ok(_) => PublicFetch::Outdated,
+        Err(_) => PublicFetch::Unreachable,
+    }
+}
+
+/// GET `url` as a visitor's browser would: redirects followed, no cookies, no
+/// cache bypass. `None` when the request itself failed.
+async fn fetch(url: &str) -> Option<reqwest::Response> {
+    verify_client(reqwest::redirect::Policy::default())?.get(url).send().await.ok()
 }
 
 /// GET `url` and hand back the status it answered with, or `None` when the
@@ -519,8 +597,7 @@ async fn fetch_home_page(url: &str) -> (PublicFetch, Option<String>) {
 /// promise stays a one-line test at the call site. `None` is never evidence
 /// in either direction: unreachable says nothing about the site.
 async fn fetch_status(url: &str) -> Option<reqwest::StatusCode> {
-    let client = verify_client(reqwest::redirect::Policy::default())?;
-    client.get(url).send().await.ok().map(|r| r.status())
+    fetch(url).await.map(|r| r.status())
 }
 
 /// A Moved row's own check: the old URL must still lead to the new one.
