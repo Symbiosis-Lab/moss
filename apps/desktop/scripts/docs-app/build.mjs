@@ -70,6 +70,7 @@ const page = (css, body, script) => `<!doctype html>
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>moss</title>
+<script>try{var t=parent.document.documentElement.dataset.theme;if(t)document.documentElement.dataset.theme=document.documentElement.dataset.chromeTheme=t}catch(e){}</script>
 <style>${css}</style>
 </head>
 <body>
