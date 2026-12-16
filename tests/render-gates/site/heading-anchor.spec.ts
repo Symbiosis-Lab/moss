@@ -173,39 +173,44 @@ test.describe("heading anchor", () => {
     await expect(anchor).toHaveCSS("opacity", "1");
   });
 
+  /** Each heading's height with its mark, then with the mark gone. Runs in the page. */
+  const markedAndBare = () => {
+    const heights = () => [...document.querySelectorAll("article h2")].map((h) => h.getBoundingClientRect().height);
+    const marked = heights();
+    const off = document.createElement("style");
+    off.textContent = ".moss-heading-anchor { display: none !important; }";
+    document.head.append(off);
+    const bare = heights();
+    off.remove();
+    return { marked, bare };
+  };
+
   test("a heading wraps as it would with no mark", async ({ page }) => {
-    await page.goto("/edge/");
-    const heights = () =>
-      page.locator("article h2").evaluateAll((hs) => hs.map((h) => h.getBoundingClientRect().height));
+    const frame = await gotoFramed(page, "/edge/");
+    const widths = [...Array.from({ length: 81 }, (_, i) => 340 + i), 1280];
     for (const size of ["1.6rem", "2.6rem"]) {
-      await page.addStyleTag({ content: `h2 { font-size: ${size}; }` });
-      for (const width of [...Array.from({ length: 81 }, (_, i) => 340 + i), 1280]) {
-        await page.setViewportSize({ width, height: 800 });
-        const marked = await heights();
-        const off = await page.addStyleTag({ content: ".moss-heading-anchor { display: none !important; }" });
-        expect(marked, `${size} at ${width}px`).toEqual(await heights());
-        await off.evaluate((style) => (style as Element).remove());
-      }
+      await frame.addStyleTag({ content: `h2 { font-size: ${size}; }` });
+      await frame.evaluate(() => document.fonts.ready.then(() => {}));
+      (await atWidths(frame, widths, markedAndBare)).forEach(({ marked, bare }, i) => {
+        expect(marked.length).toBeGreaterThan(0);
+        expect(marked, `${size} at ${widths[i]}px`).toEqual(bare);
+      });
     }
   });
 
   test("a heading that ends in a wide closing mark wraps as it would with no mark", async ({ page }) => {
     // Chromium narrows the closing mark to fit its line only where nothing but
     // an inline box follows it.
-    await page.goto("/wide-end/");
-    const boxes = () =>
-      page.locator("article h2").evaluateAll((hs) => hs.map((h) => h.getBoundingClientRect().height));
+    const frame = await gotoFramed(page, "/wide-end/");
+    const widths = Array.from({ length: 111 }, (_, i) => 320 + i);
     const taller: string[] = [];
     for (const rule of ["font-size: 20px", "font-size: 22.6px", "font-size: 22.6px; text-wrap: balance"]) {
-      await page.addStyleTag({ content: `article h2 { text-wrap: wrap; ${rule}; }` });
-      for (let width = 320; width <= 430; width++) {
-        await page.setViewportSize({ width, height: 800 });
-        const marked = await boxes();
-        const off = await page.addStyleTag({ content: ".moss-heading-anchor { display: none !important; }" });
-        const bare = await boxes();
-        await off.evaluate((style) => (style as Element).remove());
-        marked.forEach((height, i) => height === bare[i] || taller.push(`${rule}, ${width}px, heading ${i}: ${height} for ${bare[i]}`));
-      }
+      await frame.addStyleTag({ content: `article h2 { text-wrap: wrap; ${rule}; }` });
+      await frame.evaluate(() => document.fonts.ready.then(() => {}));
+      (await atWidths(frame, widths, markedAndBare)).forEach(({ marked, bare }, w) => {
+        expect(marked.length).toBeGreaterThan(0);
+        marked.forEach((height, i) => height === bare[i] || taller.push(`${rule}, ${widths[w]}px, heading ${i}: ${height} for ${bare[i]}`));
+      });
     }
     expect(taller).toEqual([]);
   });
