@@ -15,7 +15,7 @@ class MossSettingsDemo extends DemoFrameElement {
     await super.loadFrame(signal);
     if (signal.aborted) return;
     const { previewFrame, folder } = this.frame.contentWindow.__docsWindow;
-    this.previewFrame = previewFrame;
+    this.previewPane = previewFrame;
     previewFrame.title = string(this.locale, 'previewFrame');
     await new Promise((resolve, reject) => {
       previewFrame.addEventListener('load', () => preview.waitForReady(previewFrame.contentDocument).then(resolve, reject), { once: true });
@@ -32,7 +32,7 @@ class MossSettingsDemo extends DemoFrameElement {
 
   syncTheme() {
     super.syncTheme();
-    const doc = this.previewFrame?.contentDocument;
+    const doc = this.previewPane?.contentDocument;
     if (doc?.documentElement?.dataset.ready === '1') preview.setTheme(doc, document.documentElement.dataset.theme || 'light');
   }
 }
