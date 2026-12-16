@@ -2634,6 +2634,8 @@ async fn a_cache_sweep_during_a_detached_encode_keeps_what_it_already_stored() {
     let _record = crate::build::lifecycle::lock_for(&mp);
     let mut services = BuildServices::headless();
     services.spawner = Some(std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner));
+    // Its subject is the sweep during an encode, not the budget it shares with sibling tests.
+    services.encode_pool = Some(crate::system::folder_session::CorePool::own());
     let folder = ctx.source_path.clone();
     let handle = worker::register(&folder);
     let (tx, rx) = test_utils::build_test_coordinator();
