@@ -319,3 +319,31 @@ async fn a_page_that_kept_its_own_draft_is_due_again_when_shut_unpressed_and_sti
     assert!(matches!(ended(&sent), Outcome::Held { why: HeldWhy::Stopped, .. }), "{sent:?}");
     assert_eq!((site.record().state, site.record().handoff), (State::Due, None));
 }
+
+/// "I published it" is taken for a page the person sees, whether moss filled it or opened it by a
+/// request alone, and for one whose fill was refused; never before the page is shown or after it shut.
+#[test]
+fn the_authors_word_is_taken_for_a_shown_page_filled_or_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let signals: crate::syndication::signals::Signals = serde_json::from_value(serde_json::json!({ "address": "https://ada.social.example/edit/{id}" })).unwrap();
+    let mut channel = crate::plugins::manager::copies::CopyChannel::default();
+    (channel.spec.signals, channel.domains) = (signals.in_force(dir.path(), None, &["social.example".into()]), vec!["social.example".into()]);
+    let record = CopyRecord::due("page-a", "social", "post.md", "post/");
+    let holder = Holder { folder: "/site".into(), plugin: "social".into() };
+    let url = "https://ada.social.example/edit/88";
+    let fresh = || {
+        let runs = CopyRuns::default();
+        let held = runs.begin_copy(holder.clone(), PressCheck::of(&record, &channel).map(|mut p| { p.reset(); p }));
+        (runs, held)
+    };
+    let (runs, _held) = fresh();
+    assert!(runs.opened_draft(&holder, url));
+    assert!(!runs.told(&holder), "the page is not shown yet");
+    runs.page_shown(&holder);
+    assert!(runs.told(&holder), "an unfilled page, opened by a request, shown");
+    let (runs, _held) = fresh();
+    runs.page_shown(&holder);
+    let before = runs.begin_fill(&holder).unwrap_or(false);
+    runs.undo_fill(&holder, before);
+    assert!(runs.told(&holder), "a refused fill leaves the shown page to the person");
+}

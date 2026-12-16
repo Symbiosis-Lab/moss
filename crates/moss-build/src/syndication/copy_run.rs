@@ -303,10 +303,11 @@ impl CopyRuns {
         }
     }
 
-    /// The author says `holder`'s filled draft is published. Taken only for a copy whose
-    /// editor is open after its fill; false for any other, which nothing is recorded for.
+    /// The author says `holder`'s draft is published. Taken only for a copy whose editor is
+    /// shown, filled or opened by a request alone; false for any other, which nothing is
+    /// recorded for.
     pub fn told(&self, holder: &Holder) -> bool {
-        if self.with_copy(holder, |c| c.facts.filled && !c.facts.shut && c.found.is_none() && !c.stop.is_cancelled()) != Some(true) {
+        if self.with_copy(holder, |c| c.facts.shown && !c.facts.shut && c.found.is_none() && !c.stop.is_cancelled()) != Some(true) {
             return false;
         }
         self.found_standing(holder, Standing::Told);
@@ -376,8 +377,9 @@ impl CopyRuns {
         self.with_copy(holder, |c| if let Some(press) = &mut c.press { press.seen_at(url) });
     }
 
-    /// Answers `holder`'s page got after a fill. Whether one says the author
-    /// published or scheduled the draft, which ends the copy, its page shut or not.
+    /// Answers `holder`'s page got after a fill. Whether one is the network's reply to a
+    /// press that says the author published or scheduled the draft, which settles the copy
+    /// whatever an ask of the network would say, its page shut or not.
     pub fn pressed(&self, holder: &Holder, seen: &[Seen]) -> bool {
         let out = self.with_copy(holder, |c| seen.iter().find_map(|s| c.press.as_ref()?.pressed(s))).flatten();
         let Some(out) = out else { return false };
