@@ -49,7 +49,7 @@ What each network does with a changed or deleted post is in its plugin's README,
 
 ## Choose where a post goes
 
-Open the post in the preview and press a channel's icon. A ring beside the icon means the post goes there at the next **Publish**; a dot means it is there.
+Open the post in the preview and press a channel's icon. A dot beside the icon means the post goes there at the next **Publish**; a check means it is up to date.
 
 A post starts with no network chosen.
 

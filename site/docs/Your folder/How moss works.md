@@ -55,7 +55,7 @@ The icons at the right of the window are the channel bar.
 </figure>
 <!-- /figure -->
 
-Beside an icon, a ring means changes are waiting for **Publish**, and a dot means that place is up to date.
+Beside an icon, a dot means it goes out with the next **Publish**, and a check means it is up to date.
 
 ## What's in the folder
 
