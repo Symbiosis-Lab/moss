@@ -249,21 +249,36 @@ export function revealLine(view: Pick<EditorView, 'scrollDOM' | 'contentDOM' | '
  * Room below the last line, so a jump can lift a file's last lines to
  * REVEAL_FRACTION, but only while the file already overflows the editor. A
  * file that fits gets none: the room would make it scroll, and WebKit's
- * scrollbar would narrow the measure. The room is `.moss-room-below`'s margin
+ * scrollbar would narrow the measure. The room is the part of the pane below
+ * the reveal line less the padding the content already has there, so it never
+ * outgrows a pane that shares the window with the file tree. It is written as
+ * `--moss-room-below` on the editor and read by the content's margin
  * (editor.css), so it changes neither the content's height (the test for
  * overflow) nor its width.
  */
 export const roomBelowLastLine = ViewPlugin.fromClass(class {
+  /** CodeMirror drops a resize that comes within 75 ms of its last update, so a pane resized on its own (the file tree opening) may never reach `update`. */
+  private readonly resize = new ResizeObserver(() => this.measure());
   constructor(readonly view: EditorView) {
+    this.resize.observe(view.scrollDOM);
     this.measure();
   }
   update(u: ViewUpdate): void {
     if (u.geometryChanged || u.heightChanged) this.measure();
   }
+  destroy(): void {
+    this.resize.disconnect();
+  }
   measure(): void {
     this.view.requestMeasure({
-      read: (v) => v.contentDOM.offsetHeight > v.scrollDOM.clientHeight,
-      write: (overflows, v) => { v.dom.classList.toggle('moss-room-below', overflows); },
+      read: (v) => {
+        const pane = v.scrollDOM.clientHeight;
+        return v.contentDOM.offsetHeight > pane ? Math.max(0, Math.round(pane * (1 - REVEAL_FRACTION) - v.documentPadding.bottom)) : 0;
+      },
+      write: (room, v) => {
+        const size = `${room}px`;
+        if (v.dom.style.getPropertyValue('--moss-room-below') !== size) v.dom.style.setProperty('--moss-room-below', size);
+      },
     });
   }
 });
