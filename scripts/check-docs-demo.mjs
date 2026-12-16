@@ -308,7 +308,7 @@ async function checkLoadFailureRetries(browser, engine) {
   await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     let requestCount = 0;
-    await page.route('**/ui/demo/scenes/properties.json', (route) => {
+    await page.route('**/ui/demo/scenes/versions.json', (route) => {
       requestCount += 1;
       if (requestCount === 1) route.fulfill({ status: 500, contentType: 'text/plain', body: 'boom' });
       else route.continue();
@@ -491,14 +491,14 @@ async function checkNarrow(browser, engine) {
 // section title beside it at 1440: the contents ruler stays up there, and its titles open over the
 // text on the page's colour, so the page keeps a contents list at rest.
 async function checkContentsRulerBesideDemo(browser, engine) {
-  await withPlainPage(browser, '/docs/your-folder/folders/', { width: 1440, height: 900 }, async (page) => {
+  await withPlainPage(browser, '/docs/your-folder/how-moss-works/', { width: 1440, height: 900 }, async (page) => {
     await page.evaluate(() => {
       const second = document.querySelectorAll('main h2[id]')[1];
       window.scrollTo(0, second.getBoundingClientRect().top + window.scrollY - 200);
     });
     await page.waitForTimeout(300);
     const dash = page.locator('.moss-contents-ruler a').first();
-    assert(await dash.isVisible(), `[${engine}] no contents ruler on the folders page at 1440`);
+    assert(await dash.isVisible(), `[${engine}] no contents ruler on the How moss works page at 1440`);
     await dash.hover();
     await page.waitForTimeout(300);
     const r = await page.evaluate(() => {
