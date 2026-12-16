@@ -1074,7 +1074,7 @@ for (const width of [1280, 390, 320]) test(`a named block is shaded whole, fence
   const source = LOOK.slice(LOOK.indexOf('---\n', 4) + 4).split('\n').slice(0, -1);
   const open: boolean[] = [];
   const inNamed = source.map((line) => {
-    if (/^:{3,}\S/.test(line)) open.push(/^:{3,}[A-Za-z]/.test(line));
+    if (/^:{3,}[^:\s]/.test(line)) open.push(/^:{3,}[A-Za-z]/.test(line));
     const named = open.some(Boolean);
     if (/^:{3,}$/.test(line)) open.pop();
     return named;
