@@ -261,7 +261,9 @@ async function checkVersionsDiffShowsOwnText(browser, engine) {
       return (doc?.querySelector('.moss-versions__source')?.textContent ?? '').trim().length > 0;
     }, null, { timeout: await paceBoundMs('versions') });
     const diffText = await page.evaluate(() => document.querySelector('moss-editor-demo iframe').contentDocument.querySelector('.moss-versions__source').textContent);
-    assert(diffText.includes(liveText.slice(0, 40)), `[${engine}] the versions scene's diff did not show the open piece's own text: diff="${diffText.slice(0, 80)}" live="${liveText.slice(0, 80)}"`);
+    // The version is the page without its first block, so the second block is what both hold.
+    const second = liveText.split(/\n\s*\n/)[1] ?? '';
+    assert(second.length > 10 && diffText.includes(second.slice(0, 30)), `[${engine}] the versions scene's diff did not show the open piece's own text: diff="${diffText.slice(0, 80)}" live="${liveText.slice(0, 80)}"`);
     // Let the scene finish so a later check never inherits an in-flight "versions" playback.
     await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="versions"] .moss-demo-marker__verb-text').textContent === 'Play', null, { timeout: await paceBoundMs('versions') });
   });
