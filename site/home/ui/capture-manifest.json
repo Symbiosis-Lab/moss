@@ -6,7 +6,7 @@
     "generator": "packages/moss-ui/scripts/build-demo.mjs"
   },
   "app_window_source": {
-    "commit": "c68f38c658c75910ff7af018fd6f5935d7120b18",
+    "commit": "618616b5b3e4542f56590f1ba5f9d95f52c7c65b",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "engine_source": {
