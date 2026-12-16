@@ -59,7 +59,7 @@ type Hold = { armed: boolean; release: () => void };
  * is pinned. Runs in the page.
  */
 function holdableEvents(): void {
-  const hold: Hold = { armed: false, release: () => {} };
+  const hold: Hold = { armed: false, release: () => { throw new Error('no tick was held'); } };
   (window as unknown as { __hold: Hold }).__hold = hold;
   const fetched = window.fetch;
   window.fetch = async (input, init) => {
