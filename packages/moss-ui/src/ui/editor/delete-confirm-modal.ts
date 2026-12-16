@@ -11,7 +11,7 @@
  *
  *   null  → the question, a "checking" status line, Cancel / Move to Trash
  *   empty → the question, status "nothing else links here", same buttons
- *   else  → the disclosure: "Deleting this breaks N links", the capped list
+ *   else  → the question, then "Deleting this breaks N links", the capped list
  *           (breaks first, then the unread pages), Cancel / Trash anyway /
  *           Remove links and trash
  *
@@ -197,9 +197,14 @@ export class DeleteConfirmModal extends OutcomeModal {
   private renderDisclosure(root: HTMLElement, scan: ReferenceScan): void {
     root.innerHTML = '';
     const n = scan.hits.length;
-    root.appendChild(this.title(
-      n === 0 ? t('tree.delete_unchecked_title') : n === 1 ? t('tree.delete_breaks_one') : t('tree.delete_breaks_n', { n }),
-    ));
+    root.appendChild(this.title(this.opts.question.title));
+
+    const found = document.createElement('p');
+    found.className = 'moss-modal-body';
+    found.textContent = n === 0 ? t('tree.delete_unchecked_title') : n === 1 ? t('tree.delete_breaks_one') : t('tree.delete_breaks_n', { n });
+    found.id = `${this.titleId}-found`;
+    this.container.setAttribute('aria-describedby', found.id);
+    root.appendChild(found);
 
     const p = document.createElement('p');
     p.className = 'moss-modal-body moss-text--muted';
