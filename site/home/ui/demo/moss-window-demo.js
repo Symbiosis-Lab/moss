@@ -26,7 +26,10 @@ export function mountWindow(marker) {
   const lang = document.documentElement.lang.toLowerCase();
   const text = labels[lang] ?? labels.en;
   const phone = matchMedia('(hover:none) and (pointer:coarse) and ((max-width:600px) or (max-height:500px))');
-  const narrow = matchMedia('(max-width:699px)');
+  // The app switches to one pane below two 390px panels. Measure the article,
+  // including its gutters, before mounting the side-by-side scene.
+  const tooNarrow = () => figure.getBoundingClientRect().width < 782;
+  let narrow = tooNarrow();
   const url = new URL('/docs/playground/', location.href);
   const name = marker.hash.slice('#scene='.length);
   url.searchParams.set('sample', '1');
@@ -71,12 +74,12 @@ export function mountWindow(marker) {
   }
 
   function layout(saved) {
-    trigger.hidden = phone.matches || narrow.matches;
+    trigger.hidden = phone.matches || narrow;
     figure.toggleAttribute('data-phone', phone.matches);
-    figure.toggleAttribute('data-narrow', narrow.matches);
+    figure.toggleAttribute('data-narrow', narrow);
     caption.hidden = !trigger.hidden;
     if (phone.matches) caption.replaceChildren(text.phone, button(text.share, share));
-    else caption.replaceChildren(narrow.matches ? text.wider : '');
+    else caption.replaceChildren(narrow ? text.wider : '');
     if (trigger.hidden) {
       stop();
       frame?.remove();
@@ -141,7 +144,13 @@ export function mountWindow(marker) {
     if (frame) stop();
     else start(false);
   });
-  for (const query of [phone, narrow]) query.addEventListener('change', () => layout());
+  phone.addEventListener('change', () => layout());
+  new ResizeObserver(() => {
+    const next = tooNarrow();
+    if (next === narrow) return;
+    narrow = next;
+    layout();
+  }).observe(figure);
   const saved = sessionStorage.getItem(resume);
   sessionStorage.removeItem(resume);
   layout(saved);

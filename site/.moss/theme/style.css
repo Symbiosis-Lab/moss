@@ -201,7 +201,7 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
     }
 
     & > :is(moss-editor-demo, moss-analytics-demo) { margin-block-end: var(--docs-gutter); }
-    /* Reserve the poster and its controls before the module arrives. */
+    /* Reserve room for the window before the player loads. */
     & a[href="#scene=write-and-preview"] { display: none; }
     & > figure:has(img[src*="/write-and-preview."]) {
       --moss-escape: 100%;
@@ -209,12 +209,14 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
       padding-block-end: 0;
       & picture { display: block; position: relative; aspect-ratio: 1100 / 510; overflow: hidden; border-radius: .6rem; }
       & img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: bottom; }
-      @media (min-width: 700px) {
-        &:not([data-phone]) {
+      @media (min-width: 700px) and (scripting: enabled) {
+        &:not([data-phone], [data-narrow]) {
           border: 1px solid var(--moss-border-medium);
           border-radius: 12px;
           overflow: hidden;
           background: var(--moss-color-surface);
+          /* Keep Play within reach on a laptop. The desktop window opens at 1000px. */
+          & picture { aspect-ratio: auto; height: clamp(620px, 100svh - 10rem, 1000px); }
           & img { display: none; }
         }
       }

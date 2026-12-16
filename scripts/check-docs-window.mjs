@@ -9,7 +9,9 @@ const site = await resolveBaseURL(process.argv[2], { root: process.env.DOCS_BUIL
 async function followPlay(page, poster, lang) {
   const marker = page.locator('p > moss-demo-marker[name="write-and-preview"]:last-child button');
   assert.equal(await marker.count(), 1);
-  await marker.click();
+  const button = await marker.boundingBox();
+  await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+  await page.waitForSelector('figure[data-phase="playing"]', { timeout: 3000 });
   await poster.locator('iframe').waitFor({ timeout: 45000 });
   assert.equal(page.context().pages().length, 1);
   const pointer = poster.locator('.moss-demo__pointer');
@@ -96,6 +98,14 @@ async function check(browser, engine, lang, phone, colorScheme) {
     if (!phone) await page.waitForSelector('figure[data-phase="ready"] iframe', { timeout: 60000 });
     await page.evaluate(() => document.fonts.ready);
     await poster.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    if (!phone) {
+      const box = await poster.boundingBox();
+      assert(box.height >= 640 && box.height <= 844, 'The desktop window should fill the space below Play');
+      // Leave the inline marker below the returning header, with the entire window visible.
+      await page.evaluate(top => scrollBy({ top: top - 140, behavior: 'instant' }), box.y);
+      const positioned = await poster.boundingBox();
+      assert(positioned.y + positioned.height <= 844);
+    }
     const before = await page.evaluate(() => scrollY);
     if (phone) await poster.locator('img').evaluate(img => img.decode());
     else {
