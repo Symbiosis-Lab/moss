@@ -470,10 +470,11 @@ const PLACEMENT: &[&str] = &["draft", "members", "nav", "order", "weight"];
 /// return the page as written. Every field it has stays, and so does its
 /// body, unless it has none (a restricted page a public crawl could only
 /// write empty): then it takes `incoming`'s body, and `incoming`'s `draft`
-/// and `members` replace the page's own, so a body never lands without its
-/// visibility. A page an earlier import or the author wrote never takes a
+/// and readers (`members` or `access`) replace the page's own, so a body
+/// never lands without its visibility. A page an earlier import or the author wrote never takes a
 /// placement field otherwise, so one the author removed stays removed.
 fn add_absent_fields(folder: &Path, relative: &str, incoming: &str, this_run: bool) -> Option<String> {
+    use moss_core::frontmatter::FieldEdit;
     let split = |text: &str| moss_core::frontmatter::frontmatter_span(text).and_then(|s| Some((text.get(..s.body)?.to_string(), text.get(s.body..)?.to_string())));
     let mapping: serde_yaml::Mapping = moss_core::frontmatter::frontmatter_map(incoming)
         .into_iter().map(|(k, v)| (serde_yaml::Value::String(k), v)).collect();
@@ -486,9 +487,14 @@ fn add_absent_fields(folder: &Path, relative: &str, incoming: &str, this_run: bo
             this_run || !PLACEMENT.contains(&key) || (body.is_some() && matches!(key, "draft" | "members"))
         }).map(|(k, v)| (k.clone(), v.clone())).collect();
         let (fields, _) = moss_core::frontmatter_typed::project_typed(&mapping);
-        let visibility: Vec<moss_core::frontmatter::FieldEdit> = ["draft", "members"].into_iter()
+        // One of the two names the readers; both at once would let nobody read.
+        let gated = ["members", "access"].iter().any(|key| mapping.contains_key(*key));
+        let visibility: Vec<FieldEdit> = ["draft", "members", "access"].into_iter()
             .filter(|_| body.is_some())
-            .filter_map(|key| Some(moss_core::frontmatter::FieldEdit::Set { key: key.into(), value: mapping.get(key)?.clone() }))
+            .filter_map(|key| match mapping.get(key) {
+                Some(value) => Some(FieldEdit::Set { key: key.into(), value: value.clone() }),
+                None => (gated && key != "draft").then(|| FieldEdit::Remove { key: key.into() }),
+            })
             .collect();
         let existing = &moss_core::frontmatter::edit_fields(existing, &visibility)?;
         let merged = crate::vault::import::page::with_fields_absent(existing, &fields);

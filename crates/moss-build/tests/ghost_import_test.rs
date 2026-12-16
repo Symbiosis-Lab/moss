@@ -235,7 +235,9 @@ fn an_address_import_then_the_export_keeps_the_members_text_private() {
     let base = server.url();
     let page = |body: &str| format!("<html><head><title>Copper Journal</title></head><body><article><h1>Members</h1>{body}</article></body></html>");
     let _home = rt.block_on(server.mock("GET", "/").with_header("content-type", "text/html")
-        .with_body(page(&format!("<p><a href=\"{base}/members/\">Members</a> and enough words for the content scorer to keep this page body.</p>"))).create_async());
+        .with_body(page(&format!("<p><a href=\"{base}/members/\">Members</a>, <a href=\"{base}/paid/\">Paid</a> and enough words for the content scorer to keep this page body.</p>"))).create_async());
+    let _paid = rt.block_on(server.mock("GET", "/paid/").with_header("content-type", "text/html")
+        .with_body(page("<aside class=\"gh-post-upgrade-cta\">Subscribe to read</aside>")).create_async());
     let _members = rt.block_on(server.mock("GET", "/members/").with_header("content-type", "text/html")
         .with_body(page("<p>The public opening.</p><aside class=\"gh-post-upgrade-cta\">Subscribe to read</aside>")).create_async());
     let temp = tempfile::tempdir().unwrap();
@@ -246,10 +248,17 @@ fn an_address_import_then_the_export_keeps_the_members_text_private() {
     let options = || ImportOptions { recursive: true, private_members_dir: Some(temp.path().join("private")), ..Default::default() };
     rt.block_on(import_source(&format!("{base}/"), &out, options(), |_| {})).unwrap();
     assert!(!fs::read_to_string(out.join("members.md")).unwrap().contains(PRIVATE));
+    let crawled = moss_core::frontmatter::parse(&fs::read_to_string(out.join("paid.md")).unwrap());
+    assert!(crawled.frontmatter["members"] == "subscribers" && crawled.body.trim().is_empty(), "the crawl read only the lock");
     rt.block_on(import_source(bundle.to_str().unwrap(), &out, options(), |_| {})).unwrap();
 
     let members = fs::read_to_string(out.join("members.md")).unwrap();
     assert!(members.contains(PRIVATE) && members.contains("members: \"subscribers\""), "{members}");
+    assert_eq!(access_of(&temp, "members.md"), None);
+    let paid = moss_core::frontmatter::parse(&fs::read_to_string(out.join("paid.md")).unwrap());
+    assert!(!paid.body.trim().is_empty(), "the export brings the paid text");
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid members"));
+    assert!(!paid.frontmatter.contains_key("members"), "a free subscriber must not read a paid post: {:?}", paid.frontmatter);
     assert!(!out.join("members 2.md").exists());
     let config = fs::read_to_string(out.join(".moss/config.toml")).unwrap();
     assert!(config.contains("min_moss_version"), "{config}");
