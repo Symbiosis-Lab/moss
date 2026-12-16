@@ -1,4 +1,4 @@
-import { S as WIDTH_TOKENS, _ as parseAttrKvSpans, a as isNamedColour, d as SHORTCODE_OPEN_RE, g as isOpenMatch, n as contrastRatio, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex, y as shortcodeAssetRef } from "../colour-BF70d7NR.mjs";
+import { _ as shortcodeAssetRef, a as isNamedColour, b as WIDTH_TOKENS, d as SHORTCODE_OPEN_RE, h as parseAttrKvSpans, m as isOpenMatch, n as contrastRatio, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex } from "../colour-D90ScxDj.mjs";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, WidgetType, runScopeHandlers } from "@codemirror/view";
 import { EditorSelection, EditorState, Facet, RangeSetBuilder, StateField } from "@codemirror/state";
@@ -778,7 +778,7 @@ function mossHighlightExtension() {
 /**
 * Block-decoration StateField for shortcode blocks: pairs Open↔Close fence
 * markers from the synchronous Lezer tree and decorates them. The document alone
-* decides how a block renders, never the caret. The colons of a paired opening
+* decides how a block's layout and text render; the caret only colours one rail (`cm-shortcode-caret-rail.ts`). The colons of a paired opening
 * fence and the whole closing fence hang into the margin (see `shortcodeFences`).
 *
 * On a long document the tree can stop short of the end; the field rebuilds when
@@ -810,11 +810,12 @@ function pairShortcodes(state, tree) {
 				if (c.name === "ShortcodeName") name = state.doc.sliceString(c.from, c.to);
 				else if (c.name === "ShortcodeAttrs") attrs = state.doc.sliceString(c.from, c.to).trim();
 			while (c.nextSibling());
+			const depth = stack.length + 1;
 			const fence = {
 				from: node.from,
 				to: node.from + arity,
 				role: "open",
-				depth: stack.length + 1
+				depth
 			};
 			stack.push({
 				from: lineFrom,
@@ -822,7 +823,10 @@ function pairShortcodes(state, tree) {
 				name,
 				attrs,
 				children: [],
-				fence
+				fence,
+				depth,
+				shade: (stack.at(-1)?.shade ?? 0) + (name ? 1 : 0),
+				shadeFrom: name ? depth : stack.at(-1)?.shadeFrom ?? 0
 			});
 		} else if (node.name === "ShortcodeCloseLine") {
 			const open = stack.pop();
@@ -834,7 +838,10 @@ function pairShortcodes(state, tree) {
 					attrs: open.attrs,
 					closeFrom: node.from,
 					arity: open.arity,
-					children: open.children
+					children: open.children,
+					depth: open.depth,
+					shade: open.shade,
+					shadeFrom: open.shadeFrom
 				};
 				if (stack.length > 0) stack[stack.length - 1].children.push(block);
 				else blocks.push(block);
@@ -904,6 +911,12 @@ const shortcodeBlocksIn = (state, tree) => pairShortcodes(state, tree).blocks;
 const shortcodeFences = (state) => pairsOf(state).fences;
 /** The `+++` cell dividers inside paired blocks, in document order (needs `shortcodeBlockField` installed). */
 const shortcodeDividers = (state) => pairsOf(state).dividers;
+/** The start of every line of `block`, its fences included. */
+function blockLineStarts(state, block) {
+	const out = [];
+	for (let n = state.doc.lineAt(block.from).number; n <= state.doc.lineAt(block.to).number; n++) out.push(state.doc.line(n).from);
+	return out;
+}
 /** Flatten a block tree to a document-ordered list (parent before children). */
 function flattenBlocks(blocks) {
 	const out = [];
@@ -1077,7 +1090,7 @@ const MARK_SC_ATTR_KEY = Decoration.mark({ class: "cm-sc-attr-key" });
 * secondary, values plain. Reuses the fence grammar's own regex and the attr parser — no second
 * parser. Marks are emitted left-to-right so the RangeSetBuilder stays sorted.
 */
-function addOpenFenceTokenMarks(builder, ln) {
+function addOpenFenceTokenMarks(builder, ln, nameless) {
 	const m = SHORTCODE_OPEN_RE.exec(ln.text);
 	if (!isOpenMatch(m)) return;
 	const colonsFrom = ln.from + m[1].length;
@@ -1087,6 +1100,10 @@ function addOpenFenceTokenMarks(builder, ln) {
 	if (nameLen > 0) builder.add(colonsTo, colonsTo + nameLen, MARK_SC_NAME);
 	const brace = ln.text.indexOf("{", m[1].length + m[2].length + nameLen);
 	if (brace === -1) return;
+	if (nameless) {
+		builder.add(ln.from + brace, ln.from + ln.text.trimEnd().length, MARK_SC_DELIM);
+		return;
+	}
 	builder.add(ln.from + brace, ln.from + brace + 1, MARK_SC_DELIM);
 	const kvs = parseAttrKvSpans(ln.text.slice(brace));
 	if (kvs === null) return;
@@ -1104,10 +1121,12 @@ function addFenceLineMark(builder, ln) {
 function buildBlockDecorations(state, blocks, dividers, strings) {
 	const builder = new RangeSetBuilder();
 	const dividerAt = new Map(dividers.map((d) => [state.doc.lineAt(d.from).from, d]));
-	const marksOwnBlock = (kind) => kind === "fence" || kind === "divider";
-	const line = (kind, depth) => Decoration.line({
-		class: `cm-sc-line cm-sc-line-${kind} cm-sc-rail`,
-		attributes: { style: `--sc-depth:${depth};--sc-ind:${marksOwnBlock(kind) ? depth - 1 : depth}` }
+	const line = (kind, b, extra = {}) => Decoration.line({
+		class: `cm-sc-line cm-sc-line-${kind} cm-sc-rail${b.shade ? " cm-sc-shaded" : ""}`,
+		attributes: {
+			style: `--sc-depth:${b.depth};--sc-shade:${b.shade};--sc-from:${b.shadeFrom}`,
+			...extra
+		}
 	});
 	for (const top of blocks) {
 		const subtree = flattenBlocks([top]);
@@ -1117,33 +1136,29 @@ function buildBlockDecorations(state, blocks, dividers, strings) {
 			openByStart.set(b.from, b);
 			closeByStart.set(b.closeFrom, b);
 		}
-		let depth = 0;
+		const around = [];
 		let pos = state.doc.lineAt(top.from).from;
 		while (pos <= top.to) {
 			const ln = state.doc.lineAt(pos);
-			if (openByStart.has(ln.from)) {
-				builder.add(ln.from, ln.from, line("fence", ++depth));
-				addOpenFenceTokenMarks(builder, ln);
+			const open = openByStart.get(ln.from);
+			if (open) {
+				around.push(open);
+				builder.add(ln.from, ln.from, line("fence", open));
+				addOpenFenceTokenMarks(builder, ln, !open.name);
 			} else if (closeByStart.has(ln.from)) {
-				builder.add(ln.from, ln.from, line("fence", depth--));
+				builder.add(ln.from, ln.from, line("fence", around.pop()));
 				addFenceLineMark(builder, ln);
 			} else if (isCellDividerLine(ln.text) && dividesCellsAt(ln.from, subtree)) {
 				const d = dividerAt.get(ln.from);
-				builder.add(ln.from, ln.from, Decoration.line({
-					class: `cm-sc-line cm-sc-line-divider cm-sc-rail`,
-					attributes: {
-						style: `--sc-depth:${depth};--sc-ind:${depth - 1}`,
-						...d?.block === "grid" && { "data-label": strings.cellLabel(d.cell) }
-					}
-				}));
+				builder.add(ln.from, ln.from, line("divider", around[around.length - 1], d?.block === "grid" ? { "data-label": strings.cellLabel(d.cell) } : {}));
 				addFenceLineMark(builder, ln);
 			} else if (isLegacyDividerLine(ln.text) && legacyDividesCellsAt(ln.from, subtree)) {
-				builder.add(ln.from, ln.from, line("legacy-divider", depth));
+				builder.add(ln.from, ln.from, line("legacy-divider", around[around.length - 1]));
 				builder.add(ln.to, ln.to, Decoration.widget({
 					widget: new LegacyDividerHintWidget(ln.from, strings),
 					side: 1
 				}));
-			} else builder.add(ln.from, ln.from, line("body", depth));
+			} else builder.add(ln.from, ln.from, line("body", around[around.length - 1]));
 			if (ln.to + 1 > top.to) break;
 			pos = ln.to + 1;
 		}
@@ -1153,6 +1168,82 @@ function buildBlockDecorations(state, blocks, dividers, strings) {
 function shortcodeBlockExtension(opts = {}) {
 	return [shortcodeStringsFacet.of(opts.strings ?? {}), shortcodeBlockField];
 }
+
+//#endregion
+//#region src/cm6/cm-shortcode-caret-rail.ts
+/**
+* The rail of the innermost block around the caret, in the accent colour. A
+* colour only: it adds a class and one custom property to the lines of that
+* block, drawn by the stylesheet on the rail that is already there, so the
+* layout and the text stay a function of the document.
+*/
+/** The innermost paired block whose lines hold the caret, or null. */
+function blockAroundCaret(state) {
+	const head = state.selection.main.head;
+	let found = null;
+	for (const b of flattenBlocks(collectShortcodeBlocks(state))) if (b.from <= head && head <= b.to && (!found || b.depth > found.depth)) found = b;
+	return found;
+}
+function build$1(state) {
+	const block = blockAroundCaret(state);
+	const builder = new RangeSetBuilder();
+	if (!block) return builder.finish();
+	const mark = Decoration.line({
+		class: "cm-sc-here",
+		attributes: { style: `--sc-here:${block.depth}` }
+	});
+	for (const from of blockLineStarts(state, block)) builder.add(from, from, mark);
+	return builder.finish();
+}
+const caretRailField = StateField.define({
+	create: build$1,
+	update(value, tr) {
+		const pairs = tr.state.field(shortcodeBlockField) !== tr.startState.field(shortcodeBlockField);
+		return tr.docChanged || tr.selection || pairs ? build$1(tr.state) : value;
+	},
+	provide: (f) => EditorView.decorations.from(f)
+});
+/** Needs `shortcodeBlockField` installed before it. */
+const shortcodeCaretRail = caretRailField;
+
+//#endregion
+//#region src/cm6/cm-shortcode-pick.ts
+/**
+* A block selected whole, from its opening fence line to its closing fence line,
+* is one highlight: every line of it gets `cm-sc-picked` and the stylesheet
+* paints one rectangle from the block's own rail (cm-shortcode-block.css), while
+* the editor takes `cm-sc-block-picked` so the selection's own rectangles are not
+* drawn over it. The selection itself is untouched, so Backspace, cut and copy act
+* on whole lines from fence to fence. Its own extension: the block field is not
+* rebuilt when the selection moves.
+*/
+/** The paired block the one selection covers exactly, whole lines from its opening fence to its closing fence. */
+function blockSelected(state) {
+	if (state.selection.ranges.length !== 1) return null;
+	const { from, to } = state.selection.main;
+	return flattenBlocks(collectShortcodeBlocks(state)).find((b) => b.from === from && state.doc.lineAt(b.closeFrom).to === to) ?? null;
+}
+function build(state) {
+	const block = blockSelected(state);
+	const builder = new RangeSetBuilder();
+	if (!block) return builder.finish();
+	const mark = Decoration.line({
+		class: "cm-sc-picked",
+		attributes: { style: `--sc-pick:${block.depth}` }
+	});
+	for (const from of blockLineStarts(state, block)) builder.add(from, from, mark);
+	return builder.finish();
+}
+const pickField = StateField.define({
+	create: build,
+	update(value, tr) {
+		const pairs = tr.state.field(shortcodeBlockField) !== tr.startState.field(shortcodeBlockField);
+		return tr.docChanged || tr.selection || pairs ? build(tr.state) : value;
+	},
+	provide: (f) => [EditorView.decorations.from(f), EditorView.editorAttributes.from(f, (set) => set.size ? { class: "cm-sc-block-picked" } : {})]
+});
+/** Needs `shortcodeBlockField` installed before it. */
+const shortcodePick = pickField;
 
 //#endregion
 //#region src/cm6/cm-link-clickable.ts
@@ -1869,7 +1960,7 @@ function tokenWidgets(host) {
 		let choices = null;
 		return () => choices ??= colourPalette(defs, host.tokenTable);
 	};
-	const build = (state, defs, kindOf = tokenKinds(defs, host.tokenTable), palette = paletteOf(defs)) => {
+	const build$2 = (state, defs, kindOf = tokenKinds(defs, host.tokenTable), palette = paletteOf(defs)) => {
 		const token = tokenLineAt(state);
 		const colour = token ? null : host.ruleColour(state, state.selection.main.head, defs);
 		const choices = colour ? palette() : [];
@@ -1904,11 +1995,11 @@ function tokenWidgets(host) {
 		};
 	};
 	const field = StateField.define({
-		create: (state) => build(state, definitions(state)),
+		create: (state) => build$2(state, definitions(state)),
 		update(prev, tr) {
 			const reparsed = tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState);
 			if (!reparsed && !tr.selection) return prev;
-			return reparsed ? build(tr.state, definitions(tr.state)) : build(tr.state, prev.defs, prev.kindOf, prev.palette);
+			return reparsed ? build$2(tr.state, definitions(tr.state)) : build$2(tr.state, prev.defs, prev.kindOf, prev.palette);
 		},
 		provide: (f) => EditorView.decorations.from(f, (s) => s.deco)
 	});
@@ -2560,4 +2651,4 @@ const colourAidTheme = EditorView.baseTheme({
 });
 
 //#endregion
-export { PICK_SETTLE_MS, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, parsePixelSize, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeDividers, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe, withoutPixelSize };
+export { PICK_SETTLE_MS, blockLineStarts, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, parsePixelSize, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeCaretRail, shortcodeDividers, shortcodeFences, shortcodePick, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe, withoutPixelSize };

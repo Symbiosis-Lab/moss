@@ -307,17 +307,18 @@ test('selection rectangle over a hung line is unmoved by scrolling to it', async
 // A quote's `>` is measured from the TEXT COLUMN EDGE like a heading's `#`, not from the quote's own text (which sits a bar-width + 12px right of the edge): every hung indicator, whatever the construct or heading level, ends at the same x.
 for (const width of [320, 1400]) {
   for (const cjk of [false, true]) {
-    test(`a quote's and a callout's hung > ends where a heading's # ends (${width}px${cjk ? ', CJK' : ''})`, async ({ page }) => {
+    test(`a quote's and a callout's hung > ends where a heading's # ends, by its ink (${width}px${cjk ? ', CJK' : ''})`, async ({ page }) => {
       const w = cjk ? ['見出し', '引用', '注意', '本文'] : ['Heading', 'Quote', 'Callout', 'Body'];
       const doc = [`# ${w[0]}`, '', `### ${w[0]}`, '', `###### ${w[0]}`, '', `> ${w[1]}`, '', `> [!note] ${w[2]}`, `> ${w[3]}`, ''].join('\n');
       await mountCaretMotion(page, doc, { width, height: 900 });
-      const hangs = await page.evaluate(() =>
+      const hangs = await page.evaluate(() => {
+        const ink = (el: Element) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t: Node | null = null, n: Node | null; while ((n = w.nextNode())) if (n.textContent!.trim()) t = n; if (!t) return el.getBoundingClientRect().right; const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, t.textContent!.trimEnd().length); return r.getBoundingClientRect().right; };
         // An empty line is `cm-hung` too, to hold the margin `+`; it has no indicator to measure.
-        Array.from(document.querySelectorAll<HTMLElement>('.cm-line.cm-hung')).filter((line) => line.querySelector('.cm-hang')).map((line) => ({
+        return Array.from(document.querySelectorAll<HTMLElement>('.cm-line.cm-hung')).filter((line) => line.querySelector('.cm-hang')).map((line) => ({
           cls: line.className,
-          right: line.querySelector('.cm-hang')!.getBoundingClientRect().right,
-        })),
-      );
+          right: ink(line.querySelector('.cm-hang')!),
+        }));
+      });
       const headings = hangs.filter((h) => /cm-lp-h\d/.test(h.cls));
       const quotes = hangs.filter((h) => /cm-lp-blockquote/.test(h.cls));
       expect(headings.length).toBe(3);
@@ -445,7 +446,8 @@ for (const width of [320, 1400]) {
   test(`a heading inside a quote hangs its > and # side by side, without overlap (${width}px)`, async ({ page }) => {
     await mountCaretMotion(page, '# Plain\n\n> # Quoted\n\n> Quote\n', { width, height: 600 });
     const g = await page.evaluate(() => {
-      const box = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right }; };
+      const ink = (el: Element) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t: Node | null = null, n: Node | null; while ((n = w.nextNode())) if (n.textContent!.trim()) t = n; if (!t) return el.getBoundingClientRect().right; const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, t.textContent!.trimEnd().length); return r.getBoundingClientRect().right; };
+      const box = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, right: ink(el) }; };
       const line = (needle: string) => Array.from(document.querySelectorAll('.cm-line')).find((l) => l.textContent!.includes(needle))!;
       const quoted = Array.from(line('Quoted').querySelectorAll('.cm-hang')).map(box);
       return { plain: box(line('Plain').querySelector('.cm-hang')!), quote: box(line('Quote').querySelector('.cm-hang')!), gt: quoted[0], hash: quoted[1] };

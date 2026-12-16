@@ -367,49 +367,6 @@ function fenceLineWith(line, edit) {
 	const tail = line.slice(open + scan.close + 1);
 	return inner ? `${head}{${inner}}${tail}` : head.trimEnd() + tail;
 }
-const FENCE_NAME = /^\s*:{3,}\s*([A-Za-z][\w-]*)/;
-/**
-* The column count `line`, a fence's opening line, sets, read by the catalog's count spec as
-* the parser reads it; `fixtures/fence-counts.vectors.json` is the table both sides run. Null
-* when the block takes no count here: it has none, a layout word gives it its own layout
-* (`:::gallery rows`), or its settings do not close on this line.
-*/
-function fenceCount(line) {
-	const name = FENCE_NAME.exec(line);
-	const spec = name ? SHORTCODES.find((s) => s.name === name[1])?.count : void 0;
-	if (!name || !spec) return null;
-	const open = line.indexOf("{");
-	const scan = open < 0 ? { items: [] } : scanAttrBlock(line.slice(open));
-	if (!scan) return null;
-	const first = /\S+/.exec((open < 0 ? line : line.slice(0, open)).slice(name[0].length));
-	if (first && spec.layoutWords.includes(first[0])) return null;
-	const read = (word) => spec.ratio && word.includes(":") ? word.split(":").length : /^\d+$/.test(word) ? Number(word) : null;
-	const positional = first && read(first[0]) !== null ? {
-		word: first[0],
-		from: name[0].length + first.index
-	} : null;
-	const keyed = scan.items.filter((it) => it.key === "per-line").pop()?.value;
-	if (keyed != null) return {
-		count: read(keyed),
-		positional,
-		keyed: true
-	};
-	return {
-		count: positional && read(positional.word),
-		positional,
-		keyed: false
-	};
-}
-/** `line` with a column count of `n`, written where the count is read from; else in its settings. */
-function fenceLineWithCount(line, n) {
-	const at = fenceCount(line);
-	const word = at && !at.keyed ? at.positional : null;
-	if (word) return line.slice(0, word.from) + n + line.slice(word.from + word.word.length);
-	return fenceLineWith(line, {
-		remove: ["per-line"],
-		add: `per-line=${n}`
-	});
-}
 /**
 * The attribute each shortcode names an asset in, read off the generated
 * catalog (Rust SSOT: crates/moss-core/src/contract/shortcodes.rs). This used
@@ -435,13 +392,12 @@ function splitPipe(raw) {
 *
 * `args` is everything after `:::name` on that line — exactly the
 * `ShortcodeAttrs` node's text. A MIRROR of moss-core `extract_hero::parse_hero`'s
-* image-source priority order:
+* image-source order:
 *
-*   1. the `image=` attribute inside `{…}` (canonical grammar);
-*   2. a bare path written before the `{…}` (`:::hero ./cover.jpg`) — the
-*      legacy directive-line form still parsed by the build.
+*   1. the `image=` attribute inside `{…}`;
+*   2. a bare path written before the `{…}` (`:::hero ./cover.jpg`).
 *
-* Its priority 3 — a media reference on the first body line — is deliberately
+* The body picture — a media reference on the first body line — is deliberately
 * not read here: that one IS a markdown embed, so live preview already paints
 * it and the Lezer walk already resolves it. Reading it again would double
 * every hero's hover and lint.
@@ -804,4 +760,4 @@ function contrastRatio(text, background) {
 }
 
 //#endregion
-export { WIDTH_TOKENS as S, parseAttrKvSpans as _, isNamedColour as a, shortcodeBlockConfig as b, relativeLuminance as c, SHORTCODE_OPEN_RE as d, fenceCount as f, isOpenMatch as g, isCloseFence as h, inSrgbGamut as i, rgbToOklch as l, fenceLineWithCount as m, contrastRatio as n, oklchToRgb as o, fenceLineWith as p, formatColour as r, parseColour as s, COLOUR_FUNCTIONS as t, toHex as u, scanAttrBlock as v, SHORTCODES as x, shortcodeAssetRef as y };
+export { shortcodeAssetRef as _, isNamedColour as a, WIDTH_TOKENS as b, relativeLuminance as c, SHORTCODE_OPEN_RE as d, fenceLineWith as f, scanAttrBlock as g, parseAttrKvSpans as h, inSrgbGamut as i, rgbToOklch as l, isOpenMatch as m, contrastRatio as n, oklchToRgb as o, isCloseFence as p, formatColour as r, parseColour as s, COLOUR_FUNCTIONS as t, toHex as u, shortcodeBlockConfig as v, SHORTCODES as y };

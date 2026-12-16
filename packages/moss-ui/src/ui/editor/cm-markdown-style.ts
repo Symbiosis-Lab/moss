@@ -51,10 +51,13 @@ const markHang = (state: EditorState, h: Hang, lineFrom: number) =>
       ...((h.kind === 'heading' || h.kind === 'quote') && { 'data-indicator': h.kind, 'data-tooltip': indicatorLabel(h), 'data-tooltip-position': 'top' }),
       ...((h.kind === 'divider' || isFence(h)) && { 'data-indicator': h.kind }),
       ...(isGrip(h, lineFrom) && { 'data-grip': '' }),
+      ...(/\s$/.test(state.sliceDoc(h.from, h.to)) && { 'data-trail': '' }),
     },
   });
 const LINE_HUNG = Decoration.line({ class: 'cm-hung' });
 const MARK_HANG_RUN = Decoration.mark({ class: 'cm-hang-run' });
+/** A run whose last indicator ends in a space gives it back like a lone one does. */
+const MARK_HANG_RUN_TRAIL = Decoration.mark({ class: 'cm-hang-run', attributes: { 'data-trail': '' } });
 
 export type { SyntaxNode };
 
@@ -177,7 +180,7 @@ export function buildMarkdownStyleDecorations(
       // `> # h`: both indicators hang from the same static position and would overlap, so a run of several is positioned as one box and the indicators sit side by side inside it.
       let last = i;
       while (hangs[last + 1] && state.doc.lineAt(hangs[last + 1].from).from === lineFrom) last++;
-      if (last > i) decos.push({ from: h.from, to: hangs[last].to, deco: MARK_HANG_RUN });
+      if (last > i) decos.push({ from: h.from, to: hangs[last].to, deco: /\s$/.test(state.sliceDoc(hangs[last].from, hangs[last].to)) ? MARK_HANG_RUN_TRAIL : MARK_HANG_RUN });
     }
     decos.push({ from: h.from, to: h.to, deco: markHang(state, h, lineFrom) });
   }
@@ -347,9 +350,9 @@ function handleInlineMath(
 /**
  * An embed's source (`![[path|50%]]`, `![alt](path)`) stays on screen as text:
  * brackets and any `|width` suffix faint, the path in the link colour. The
- * picture or player is a block widget below the line (cm-block-embeds.ts), so
- * nothing here is replaced. An embed inside a line of prose draws nothing at
- * all: these marks are all it is, and its picture is in the hover card.
+ * picture or player is never drawn under the line: its margin tile and the
+ * popover show it, so nothing here is replaced. An embed inside a line of prose
+ * has these marks alone, and its picture is in the popover.
  */
 function styleEmbedSource(node: NodeWithCursor, decos: DecoRange[]): void {
   const cur = node.node.cursor();
