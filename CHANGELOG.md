@@ -30,6 +30,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- Closing the file tree puts the page you have open in the path above the text, so Rename and Delete there act on that page and not on one opened before it.
 - In the app, a tooltip whose words change while it is showing stays inside the window, instead of running off the edge.
 - The folder `moss build` names holds only what every visitor may read, so it can be put on any host: members-only versions, letters to subscribers and drafts stay out of it. A site with none of these gets the same folder as before. If you uploaded a build by hand from a site with members-only pages, delete the folders `_gated` and `.moss-email` at the top of your site on your host. A script that copies a build folder by a path of its own should read `output` from `moss build --json`. Sites on mosspub.com are not affected.
 - A site with `[site] archival = true` no longer publishes drafts, the welcome letter, private comments (`%%…%%` and `{>>…<<}`) and text marked as deleted (`{--…--}`) in its source copy (`_moss/source/`). If your site has this setting and had any of these, publish it again.

@@ -144,3 +144,37 @@ test('a real double-click on another file row moves an open rename to it', async
   expect(await page.evaluate(() =>
     (window as unknown as { __calls: Array<{ name: string }> }).__calls.filter(c => c.name === 'renameEntryWithRefs'))).toEqual([]);
 });
+
+/** The name the strip shows for the page: its last crumb. */
+const stripPage = (page: Page) => page.locator('.nav-bc-strip .seg.bc').last();
+
+test('closing the tree by its chevron puts the open page in the strip, for the name, rename and delete', async ({ page }) => {
+  await mountFileTree(page);
+  await page.click('.nav-body .seg[data-path="posts/post-02.md"]');
+  // While the tree is open the strip stays where it was.
+  await expect(stripPage(page)).toHaveAttribute('data-path', 'posts/post-01.md');
+
+  await page.click('.nav-bc-strip .seg.bc[data-path="posts"] .chev');
+  await expect(page.locator('.nav-body .seg.leaf')).toHaveCount(0);
+  await expect(stripPage(page)).toHaveAttribute('data-path', 'posts/post-02.md');
+
+  await stripPage(page).click({ button: 'right' });
+  await page.locator('[role="menuitem"]', { hasText: /^Delete/ }).click();
+  await expect(page.locator('.moss-modal--delete-confirm .moss-modal-title')).toContainText('post-02.md');
+  await page.click('.moss-modal--delete-confirm button[data-action="cancel"]');
+
+  await page.locator('.nav-bc-strip .seg.bc[data-path="posts/post-02.md"]').dblclick();
+  await expect(page.locator(RENAME_INPUT)).toHaveValue(/^post-02/);
+});
+
+test('dragging the tree shut puts the open page in the strip', async ({ page }) => {
+  await mountFileTree(page);
+  await page.click('.nav-body .seg[data-path="posts/post-02.md"]');
+  const sash = (await page.locator('#divider').boundingBox())!;
+  const x = sash.x + sash.width / 2;
+  await page.mouse.move(x, sash.y + sash.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, 1, { steps: 5 });
+  await page.mouse.up();
+  await expect(stripPage(page)).toHaveAttribute('data-path', 'posts/post-02.md');
+});

@@ -381,14 +381,19 @@ export class FileTree {
   /** The folder `showFolder` put on screen, until a file is opened. */
   private shownFolderId: EntryId | null = null;
 
+  /** What the editor shows: the folder shown last, else the open file. */
+  private get shownPath(): string | null {
+    return this.registry.pathOf(this.shownFolderId) ?? this.currentFilePath;
+  }
+
   /**
    * Where the user is, for `resolveCreateTarget()` to derive a create
-   * destination from: the folder shown last, else the open file. The
+   * destination from: what the editor shows. The
    * breadcrumb is only the fallback, since it stays frozen while the tree is
    * open. A file under `.moss` is no place for a page.
    */
   public get createAnchor(): { path: string; isDir: boolean } | null {
-    const here = this.registry.pathOf(this.shownFolderId) ?? this.currentFilePath;
+    const here = this.shownPath;
     const path = here !== null && !isMossInternalPath(here) ? here : this.view.anchor[this.view.anchor.length - 1];
     if (path === undefined) return null;
     return { path, isDir: this.isDirectory(path) };
@@ -1027,9 +1032,10 @@ export class FileTree {
 
   /**
    * Park the sash at its minimum height (breadcrumb-only) — WITHOUT touching
-   * `overrides`. Two entry points: the divider double-click (which toggles —
-   * revealFromPark() is the other) and Cmd+Shift+←. The chip-bar double-click and
-   * Escape routed here ; both were removed as hidden one-way gestures.
+   * `overrides`. Every gesture that closes the tree ends here: the divider
+   * double-click (which toggles — revealFromPark() is the other half),
+   * Cmd+Shift+←, a breadcrumb close that leaves no rows, and a drag released
+   * at the minimum.
    *
    * This replaces the old
    * collapse(), which cleared every open folder into a `lastOpenOverrides`
@@ -1039,15 +1045,15 @@ export class FileTree {
    *
    * RE-ANCHORS THE BREADCRUMB (carried over from the old collapse()):
    * parking at minimum height is the one moment the breadcrumb should track
-   * the currently-open file (see highlight()'s isAtMinHeight() re-key) — so
-   * when a file is open, route through navigateTo() to re-point `activePath`
+   * what the editor shows (see highlight()'s isAtMinHeight() re-key), because
+   * its menu renames and deletes the page it names — so route through navigateTo() to re-point `activePath`
    * and re-render/re-fit. navigateTo() never touches `overrides` either.
    */
   parkAtMinHeight(): void {
     this.update(v => parkAt(v, navH(0)));
-    const openFile = this.currentFilePath;
-    if (openFile !== null) {
-      this.navigateTo(openFile);
+    const shown = this.shownPath;
+    if (shown !== null) {
+      this.navigateTo(shown);
     } else {
       this.render.applyWrapperHeight();
     }
@@ -1631,6 +1637,7 @@ export class FileTree {
       wrapper.classList.remove('no-transition');
       this.update(v => parkAt(v, liveHeight));
       logGesture(`gesture=drag-release outcome=parked height=${liveHeight}`);
+      if (this.isAtMinHeight()) this.parkAtMinHeight();
     };
     handle.addEventListener('pointerup', endDrag, { signal });
     handle.addEventListener('pointercancel', endDrag, { signal });
@@ -1738,11 +1745,13 @@ export class FileTree {
     // one-click way back from every park gesture.
     if (!isParkedHeight(this.view.park) && this.isOpen(path)) {
       // CLOSE a breadcrumb folder: keep any parked drag-height intact so the
-      // panel shrinks only as far as min(park, contentH).
+      // panel shrinks only as far as min(park, contentH). With no rows left the
+      // tree is closed, and the breadcrumb takes the open page.
       this.setFolderAt(path, 'default');
       this.render.render();
       this.render.applyWrapperHeight();
       logGesture(`gesture=${gesture} outcome=closed path=${path}`);
+      if (this.isAtMinHeight()) this.parkAtMinHeight();
       return;
     }
     // OPEN a breadcrumb folder: this is a breadcrumb expand,
