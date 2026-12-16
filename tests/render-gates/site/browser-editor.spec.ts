@@ -110,7 +110,7 @@ const FENCES = '---\ntitle: Fences\n---\n# Heading\n\n:::grid\nOne.\n\n::::butto
 const MARGIN = '---\ntitle: Margin\n---\nPlain line.\n\n:::grid\n## Inner heading\n\n> Inner quote\n\n![[s-1.png]]\n![[s-2.png]]\n![[s-3.png]]\n\n> [!tip]\n> Called out.\n\n::::buttons\n[Go](about.md)\n\n:::::callout\nDeep text.\n:::::\n::::\n:::\n\n![[doc.pdf]]\n\n![[nowhere.png]]\n';
 
 // Six blocks deep (the first nameless), with the marks the margin holds at every depth: a `###`, a quote, a tile, a grid divider; a fence of five colons; and the same marks outside any block to measure against.
-const LOOK = '---\ntitle: Look\n---\n### Outside heading\n\n> Outside quote\n\n![[s-1.png]]\n\n![[a-picture-with-a-very-long-name-that-has-no-break-and-so-wraps-at-every-width-we-measure-here.png]]\n\nOpening line.\n\n:::{.shelf}\nShelf words.\n### Shelf heading\n\n::::grid 2\nLeft cell.\n+++\n> Cell quote\n::::\n\n::::callout\n### Callout heading\n###### Tiny heading\n\n:::::buttons\n[Go](about.md)\n\n::::::callout\n![[s-2.png]]\n\n:::::::callout\n::::::::callout\n### Sixth heading\nSixth words.\n::::::::\n:::::::\n::::::\n:::::\n::::\n:::\n\nClosing line.\n';
+const LOOK = '---\ntitle: Look\n---\n### Outside heading\n\n> Outside quote\n\n![[s-1.png]]\n\n![[a-picture-with-a-very-long-name-that-has-no-break-and-so-wraps-at-every-width-we-measure-here.png]]\n\nOpening line.\n\n:::{.shelf}\nShelf words.\n### Shelf heading\n\n::::grid 2\nLeft cell.\n+++\n> Cell quote\n::::\n\n::::callout\n### Callout heading\n###### Tiny heading\n\n:::::buttons\n[Go](about.md)\n\n::::::callout\n![[s-2.png]]\n\n:::::::callout\n::::::::callout\n### Sixth heading\n#### Fourth marks\n##### Fifth marks\n###### Sixth marks\nSixth words.\n::::::::\n:::::::\n::::::\n:::::\n::::\n:::\n\nClosing line.\n';
 
 const CELLS = '---\ntitle: Cells\n---\n:::grid 2\nOne.\n+++\nTwo.\n:::\n\n:::buttons\n[Go](about.md)\n+++\n[Back](/)\n:::\n';
 
@@ -958,7 +958,7 @@ async function paintOf(line: Locator, k = 1) {
 }
 
 /** The page `look.md` open in the editor, and what each of its lines measures: where its text starts, its marks, its rails and its shading. */
-async function openLook(page: Page, width: number) {
+async function openLook(page: Page, width: number, full = false) {
   // Every line is measured, and CodeMirror keeps only the lines near the pane in the page: a window as tall as the page holds them all.
   await page.setViewportSize({ width, height: 2600 });
   const { editor } = await openEditor(page);
@@ -967,6 +967,14 @@ async function openLook(page: Page, width: number) {
   await editor.click('.seg[data-path="look.md"]');
   await expect(editor.locator('.cm-content')).toContainText('Closing line.', { timeout: 15_000 });
   await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
+  // The browser's split holds the editor to 720px; the layout key gives it the whole window, as a person does.
+  if (full) {
+    await editor.click('.cm-content');
+    await page.keyboard.press('Control+Shift+E');
+    await expect(page.locator('#moss-frames')).toHaveAttribute('data-editor', 'full');
+    await expect.poll(() => editor.evaluate(() => document.querySelector('.cm-scroller')!.clientWidth)).toBeGreaterThanOrEqual(width - 40);
+    await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
+  }
   const read = () => editor.evaluate(() => {
     const px = (v: string) => parseFloat(v);
     const sc = document.querySelector('.cm-scroller')!.getBoundingClientRect();
@@ -1013,12 +1021,12 @@ async function openLook(page: Page, width: number) {
 }
 
 for (const width of [2400, 1280, 830, 800, 601, 390, 320]) test(`no block indents and every mark hangs in one column at ${width}px; rails run straight, distinct up to the cap and clear of every mark`, async ({ page }) => {
-  const { model } = await openLook(page, width);
+  const { model } = await openLook(page, width, width >= 1700);
   const { lines, paneLeft, paneRight, overflow } = await model();
   const blocks = lines.filter((l) => l.blockLine);
   console.log(`block look: viewport ${width}px, cap ${blocks[0].cap}, gap ${blocks[0].gap}px, ${blocks.length} block lines, deepest ${Math.max(...blocks.map((l) => l.depth))}`);
   expect(Math.max(...blocks.map((l) => l.depth)), 'six nested blocks').toBe(6);
-  expect(blocks[0].cap, `the cap at ${width}px (pane ${paneRight - paneLeft}px)`).toBe(width === 2400 ? 5 : 3);
+  expect(blocks[0].cap, `the cap at ${width}px (pane ${paneRight - paneLeft}px)`).toBe(width >= 1700 ? 5 : 3);
   const plain = lines.find((l) => l.text === 'Opening line.')!;
   // How far a mark ends left of its text outside any block: a heading's, a quote's, a tile's. Inside a block it is the same, whatever the depth.
   const reach = (l: { text: string; textLeft: number; marks: { right: number }[]; ink: { right: number }[] }) => l.textLeft - (l.text.startsWith('![[') ? l.marks[0].right : l.ink[0].right);
@@ -1050,13 +1058,13 @@ for (const width of [2400, 1280, 830, 800, 601, 390, 320]) test(`no block indent
   expect(overflow, 'no horizontal scroll').toBeLessThanOrEqual(1);
 });
 
-for (const width of [1280, 830, 601, 390, 320]) test(`the margin lines up at ${width}px: marks end at one x by their ink, rails are one group clear of the marks, every mark sits on its text's first line`, async ({ page }) => {
-  const { model } = await openLook(page, width);
+for (const width of [1700, 1280, 830, 601, 390, 320]) test(`the margin lines up at ${width}px: marks end at one x by their ink, rails are one group clear of the marks, every mark sits on its text's first line`, async ({ page }) => {
+  const { model } = await openLook(page, width, width >= 1700);
   const { lines } = await model();
   const plain = lines.find((l) => l.text === 'Opening line.')!;
   const marked = lines.filter((l) => l.ink.length);
   const kinds = new Set(marked.map((l) => l.text.replace(/^(#+|>|:+|!\[\[).*/, '$1').slice(0, 6)));
-  for (const k of [':::', '###', '######', '![[']) expect([...kinds].some((x) => x.startsWith(k.slice(0, 3))), `the page has a ${k} mark`).toBe(true);
+  for (const k of [':::', '###', '####', '#####', '######', '![[']) expect([...kinds].some((x) => (k[0] === '#' ? x === k : x.startsWith(k.slice(0, 3)))), `the page has a ${k} mark`).toBe(true);
   const want = plain.textLeft - 0.35 * plain.fontSize;
   for (const l of marked.filter((x) => !x.text.startsWith('!['))) for (const m of l.ink) expect(Math.abs(m.right - want), `${JSON.stringify(l.text)}: the ink of its mark ends at the one column`).toBeLessThanOrEqual(1);
   // Every mark belongs to the first visual line of its text, whether or not the line wraps.
