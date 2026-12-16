@@ -81,6 +81,7 @@ All notable changes to moss will be documented here.
 - When everything you turned on is already published, the grayed-out Publish button says "Nothing to publish". It said no channel was selected.
 - After a publish to moss hosting, moss says your site is live only when every page the publish changed shows its new version at its public address. When moss cannot see the new version of a changed page yet, it says so.
 - Opening a footnote no longer makes the page briefly grow longer.
+- Pressing Send on a letter another computer has already sent says it was sent earlier, and to how many people, instead of showing an internal error. If the other computer is still sending it, the app follows that send.
 
 ## [0.15.34] - 2026-12-13
 

@@ -547,6 +547,26 @@ pub async fn email_preview_render(
     Ok(render.body_html)
 }
 
+/// The id a send goes out under, and whether it needs a local record.
+///
+/// A letter that has a record keeps its id, so the server answers for that send and
+/// mails nobody twice: one under way is followed, and a finished one answers `deduped`,
+/// which the composer shows (another computer can have sent the letter while this
+/// composer was open). Its record stays as it is: a second, newer line would show a
+/// sent letter as still sending.
+fn send_id_for(newest: Option<SentRecord>, aud: &Audience) -> Result<(String, bool), String> {
+    if matches!(aud, Audience::Test(_)) {
+        return Ok((Uuid::new_v4().to_string(), false));
+    }
+    match newest {
+        None => Ok((Uuid::new_v4().to_string(), true)),
+        Some(r) if r.status == SentStatus::Unknown => {
+            Err("A newer moss scheduled or changed this send. Update moss to manage it.".to_string())
+        }
+        Some(r) => Ok((r.send_id, false)),
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn email_send_article(
@@ -590,30 +610,12 @@ pub async fn email_send_article(
         let site_id = site_id_for_folder(Path::new(&args.project_path))?;
         let sent_path = data_dir.join("sent.jsonl");
 
-        // An in-flight record (a crash, a dropped network, a send the server is still
-        // finishing) reuses its send_id, so the server dedupes or attaches to the send;
-        // a fresh id would mail its readers again. A confirmed record means the
-        // UI's emailable-once gate was bypassed: refuse rather than double-send.
-        let send_id = if matches!(aud, Audience::Test(_)) {
-            Uuid::new_v4().to_string()
-        } else {
-            match storage::sent_latest_for_article(&sent_path, &args.article_id)
-                .map_err(|e| e.to_string())?
-            {
-                None => Uuid::new_v4().to_string(),
-                Some(r) if r.status == SentStatus::InFlight => r.send_id,
-                Some(r) => return Err(match r.status {
-                    SentStatus::Unknown => "A newer moss scheduled or changed this send. Update moss to manage it.",
-                    _ => "Article already emailed (UI gate bypassed?). Refusing to re-send.",
-                }.to_string()),
-            }
-        };
+        let newest = storage::sent_latest_for_article(&sent_path, &args.article_id).map_err(|e| e.to_string())?;
+        let (send_id, is_new) = send_id_for(newest, &aud)?;
 
         let send = build_article_send(site_id, send_id.clone(), &args, &aud, prepared);
 
-        // A retry appends a redundant line; harmless, since reads take the
-        // latest and sent_confirm matches by send_id.
-        if !matches!(aud, Audience::Test(_)) {
+        if is_new {
             let in_flight = SentRecord {
                 send_id: send_id.clone(),
                 article_id: args.article_id.clone(),
@@ -632,7 +634,7 @@ pub async fn email_send_article(
         let result = client.send_article(&send).await.map_err(|e| audience::send_error(e, &send.audience))?;
 
         if !matches!(aud, Audience::Test(_)) {
-            sync::record_send_result(&sent_path, &result).map_err(|e| e.to_string())?;
+            sync::record_send_result(&sent_path, &send_id, &result).map_err(|e| e.to_string())?;
         }
         Ok(result)
     }
@@ -1443,12 +1445,45 @@ mod helper_tests {
             state,
         };
 
-        sync::record_send_result(&sent, &answer(Some(SendState::Sending))).unwrap();
+        sync::record_send_result(&sent, "s1", &answer(Some(SendState::Sending))).unwrap();
         assert_eq!(storage::sent_latest_for_article(&sent, "posts/a.md").unwrap().unwrap().status, SentStatus::InFlight);
 
-        sync::record_send_result(&sent, &answer(None)).unwrap();
+        sync::record_send_result(&sent, "s1", &answer(None)).unwrap();
         let latest = storage::sent_latest_for_article(&sent, "posts/a.md").unwrap().unwrap();
         assert_eq!((latest.status, latest.recipient_count), (SentStatus::Confirmed, Some(100)));
+    }
+
+    #[test]
+    fn a_letter_with_a_record_keeps_its_id_and_gets_no_second_line() {
+        let with = |status| Some(SentRecord { status, ..in_flight("s1") });
+        assert!(send_id_for(None, &Audience::All).unwrap().1);
+        for status in [SentStatus::InFlight, SentStatus::Confirmed] {
+            assert_eq!(send_id_for(with(status), &Audience::All).unwrap(), ("s1".to_string(), false));
+        }
+        assert!(send_id_for(with(SentStatus::Unknown), &Audience::All).is_err());
+
+        let (id, line) = send_id_for(with(SentStatus::Confirmed), &Audience::Test("me@example.com".into())).unwrap();
+        assert!(id != "s1" && !line);
+    }
+
+    #[test]
+    fn a_letter_another_computer_is_sending_is_recorded_under_that_send() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let sent = tmp.path().join("sent.jsonl");
+        storage::sent_append(&sent, &in_flight("mine")).unwrap();
+        let theirs = SendResult {
+            recipient_count: 100,
+            send_id: "theirs".into(),
+            deduped: false,
+            left_out: vec![],
+            audience_size: Some(1846),
+            state: Some(SendState::Sending),
+        };
+        sync::record_send_result(&sent, "mine", &theirs).unwrap();
+        // What following the send does once seta reports it sent.
+        storage::sent_confirm(&sent, "theirs", 1846).unwrap();
+        let latest = storage::sent_latest_for_article(&sent, "posts/a.md").unwrap().unwrap();
+        assert_eq!((latest.send_id.as_str(), latest.status, latest.recipient_count), ("theirs", SentStatus::Confirmed, Some(1846)));
     }
 
     #[test]
