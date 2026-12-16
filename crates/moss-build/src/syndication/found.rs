@@ -89,13 +89,18 @@ pub(super) enum Next {
     /// Record it as it is now, and say so.
     Settle(Outcome),
     Say(Outcome),
+    /// A copy handed over outside an editor stays as it is, silently.
+    Rest,
 }
 
 /// What the lookup of an uncertain copy lets a send do; `retry`: the author
-/// asked to try its channel again.
-pub(super) fn next(record: &mut CopyRecord, found: Found, retry: bool) -> Next {
+/// asked to try its channel again. `rests`: the copy was handed over outside an
+/// editor and its page was not named, so a network that has nothing of it hands
+/// nothing over again.
+pub(super) fn next(record: &mut CopyRecord, found: Found, retry: bool, rests: bool) -> Next {
     match found {
         Found::Copy(outcome) => Next::Adopt(outcome),
+        Found::Absent if rests => Next::Rest,
         Found::Absent => {
             record.handoff = None;
             record.discard_attempt();

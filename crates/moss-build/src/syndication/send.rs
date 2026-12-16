@@ -528,8 +528,10 @@ impl Run<'_> {
             // An uncertain copy is looked up before anything is sent again.
             let op = if op == Op::Find {
                 let found = reconcile(manager, &record, channel, &page.published.bodied(), &shape, opts.site_url).await;
-                let retry = opts.retry.contains(&record.channel);
-                match next(&mut record, found, retry) {
+                // A copy handed over outside an editor is handed over again only for the page the author names.
+                let handed = record.state == State::Unconfirmed && record.handoff.is_some() && !channel.spec.waits_in_editor(record.form);
+                let retry = if handed { opts.pressed(&record) } else { opts.retry.contains(&record.channel) };
+                match next(&mut record, found, retry, handed && !retry) {
                     Next::Send(op) => {
                         // The lookup asks about the copy as it was sent; what goes now is the page's own say.
                         let now = match page_of(&record, op) {
@@ -545,6 +547,7 @@ impl Run<'_> {
                         push(adopt(folder, &records, &channel.spec, record, outcome));
                         continue;
                     }
+                    Next::Rest => continue,
                     Next::Settle(outcome) => {
                         push(settle(&records, record, outcome));
                         continue;

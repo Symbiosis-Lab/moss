@@ -747,11 +747,14 @@ fn read(path: &Path) -> Option<CopyRecord> {
     let text = std::fs::read_to_string(path).ok()?;
     match serde_json::from_str::<CopyRecord>(&text) {
         // A hand-off moss no longer watches may have been published by hand. One kept over a posted copy
-        // (an older update's answer) is that copy still.
+        // (an older update's answer) is that copy still. A text or composer address handed over with no
+        // draft behind it rests, looked up, until its page is named; a draft in an editor is made anew.
         Ok(mut r) => {
             if r.state == State::Scheduled && !r.handoff.as_ref().is_some_and(|h| h.scheduled) {
                 if r.remote.is_some() {
                     (r.state, r.handoff) = (State::Posted, None);
+                } else if r.handoff.as_ref().is_some_and(|h| h.id.is_none()) {
+                    r.state = State::Unconfirmed;
                 } else {
                     r.state = State::Due;
                     r.discard_attempt();
@@ -787,6 +790,30 @@ mod tests {
         let read = |stays: &str| serde_json::from_str::<CopyRecord>(&saved.replace("\"locked\"", stays)).unwrap().stays;
         assert_eq!(read("\"locked\""), Some(Stays::Locked));
         assert_eq!(read("\"deleted\""), None);
+    }
+
+    /// As the previous release saved them: a copy handed over as text or to a composer, with no draft id,
+    /// loads as resting, looked up; one with a draft id loads as due and gets a new draft.
+    #[test]
+    fn a_record_saved_as_handed_off_reads_as_resting_unless_a_draft_stands_behind_it() {
+        let saved = |handoff: serde_json::Value| {
+            let mut v = serde_json::to_value(CopyRecord::due("ab12cd34", "c", "a.md", "a/")).unwrap();
+            v["state"] = "handed_off".into();
+            v["handoff"] = handoff;
+            v
+        };
+        let read = |v: serde_json::Value| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("copy.json");
+            std::fs::write(&path, v.to_string()).unwrap();
+            read(&path).unwrap()
+        };
+        let pasted = read(saved(serde_json::json!({ "text": "paste me", "open_url": "https://social.example/new" })));
+        assert_eq!((pasted.state, pasted.handoff.is_some(), pasted.next_op(false, true)), (State::Unconfirmed, true, Some(Op::Find)));
+        let composer = read(saved(serde_json::json!({ "text": "", "open_url": "https://social.example/compose?text=hi" })));
+        assert_eq!(composer.state, State::Unconfirmed, "text empty is no sign of a draft: a composer address carries the words");
+        let draft = read(saved(serde_json::json!({ "text": "", "open_url": "https://social.example/edit/7", "id": "7" })));
+        assert_eq!(draft.state, State::Due, "a draft in an editor is made anew");
     }
 
     /// A child forked while the turn is held (an encoder, a plugin host)

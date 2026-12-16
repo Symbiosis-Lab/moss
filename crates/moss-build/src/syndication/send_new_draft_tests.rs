@@ -272,6 +272,56 @@ async fn an_unconfirmed_api_copy_is_still_looked_up() {
     assert_eq!((r.state, r.remote.map(|c| c.url)), (State::Posted, Some(URL.into())));
 }
 
+/// A copy handed over outside an editor rests: the lookup finding nothing, or the channel retried
+/// without a page named, hands nothing over again. Retried for its page it does; and in an editor
+/// every Try again makes a new draft.
+#[tokio::test]
+async fn a_copy_handed_over_outside_an_editor_rests_and_one_in_an_editor_makes_a_new_draft() {
+    let handed = |r: &mut CopyRecord| {
+        r.form = Some(Form::Short);
+        r.handoff = Some(Handoff { id: Some("d-1".into()), open_url: Some("https://social.example.net/draft".into()), ..Default::default() });
+    };
+    let posts = format!("publish_copy: async function () {{ return {{ success: true, copy: {{ id: '1', url: '{URL}' }} }}; }}, find_copy: async function () {{ return {{ success: true, copy: {{ absent: true }} }}; }}");
+    for (editor, retry, only_source, posted) in [
+        (false, false, None, false),
+        (false, true, None, false),
+        (false, true, Some(SOURCE), true),
+        (true, true, None, true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (records, articles) = api_site(root, State::Unconfirmed, handed);
+        api_channel(root, &posts);
+        if editor {
+            declare(root, "social", "editor", serde_json::json!(["short", "teaser"]));
+        }
+        run(root, &articles, retry, only_source).await;
+        let r = records.get(UID, "social").unwrap();
+        let (state, kept) = (r.state, r.handoff.is_some());
+        assert_eq!((state == State::Posted, kept), (posted, !posted), "editor {editor}, retry {retry}, page {only_source:?}: {state:?}");
+    }
+}
+
+/// A resting hand-off is still looked up: the copy the author published is adopted, and a lookup
+/// that cannot answer leaves it as it is.
+#[tokio::test]
+async fn a_copy_handed_over_outside_an_editor_is_adopted_once_found_and_otherwise_left_alone() {
+    let handed = |r: &mut CopyRecord| {
+        r.form = Some(Form::Short);
+        r.handoff = Some(Handoff { open_url: Some("https://social.example.net/new".into()), text: "paste me".into(), ..Default::default() });
+    };
+    for (find, posted) in [("{ success: false }".to_string(), false), (format!("{{ success: true, copy: {{ id: '1', url: '{URL}' }} }}"), true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (records, articles) = api_site(root, State::Unconfirmed, handed);
+        api_channel(root, &format!("publish_copy: {NEVER}, find_copy: async function () {{ return {find}; }}"));
+        run(root, &articles, true, None).await;
+        let r = records.get(UID, "social").unwrap();
+        assert_eq!((r.state == State::Posted, r.handoff.is_some() != posted), (posted, true), "{:?}", r.state);
+        assert_eq!(r.remote.map(|c| c.url), posted.then(|| URL.to_string()));
+    }
+}
+
 /// A hand-off answered to an update is not a loss: the posted copy stays posted, at its address.
 #[tokio::test]
 async fn an_update_answered_with_a_hand_off_keeps_a_posted_copy_posted() {
