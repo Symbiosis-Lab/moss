@@ -1,4 +1,4 @@
-import { S as WIDTH_TOKENS, _ as parseAttrKvSpans, a as isNamedColour, b as shortcodeBlockConfig, c as relativeLuminance, d as SHORTCODE_OPEN_RE, f as fenceCount, g as isOpenMatch, h as isCloseFence, i as inSrgbGamut, l as rgbToOklch, m as fenceLineWithCount, n as contrastRatio, o as oklchToRgb, p as fenceLineWith, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex, v as scanAttrBlock, x as SHORTCODES, y as shortcodeAssetRef } from "./colour-Dl5Ta7kf.mjs";
+import { S as WIDTH_TOKENS, _ as parseAttrKvSpans, a as isNamedColour, b as shortcodeBlockConfig, c as relativeLuminance, d as SHORTCODE_OPEN_RE, f as fenceCount, g as isOpenMatch, h as isCloseFence, i as inSrgbGamut, l as rgbToOklch, m as fenceLineWithCount, n as contrastRatio, o as oklchToRgb, p as fenceLineWith, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex, v as scanAttrBlock, x as SHORTCODES, y as shortcodeAssetRef } from "./colour-BF70d7NR.mjs";
 
 //#region src/wikilink-grammar.ts
 const BANG = 33;

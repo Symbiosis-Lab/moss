@@ -12,6 +12,7 @@ All notable changes to moss will be documented here.
 - A picture can mark the area every frame keeps in view: `![[eagles.jpg|focus:30%,10%,40%,50%]]` gives its left edge, top edge, width and height. A hero, a listing card and a grid cell each place it for their own shape, on a desktop and on a phone. `|whole` says the same as `|contain`.
 - `moss guide <topic> --list` prints that topic's headings with their word counts, for a short topic as for a long one, instead of failing.
 - When the server is holding new accounts for the day, the screen waiting for your sign-in link says that new accounts are limited today, and so does `moss` on the command line.
+- A hero's picture is written like any other picture: the editor's Hero row and picture picker put the embed on the first line of the block (`![](cover.jpg)`), so the picture gets the margin tile and popover every picture has, and the guide, the reference and `moss describe` lead with it. `image=cover.jpg` on the fence builds as before. A hero's picture also reads its settings inside the brackets, `![Two herons|focus:50%,72%](cover.jpg)`, as an ordinary picture does; settings after the path still win, and a word the brackets do not know stays in the alt text. One page changes: in a hero, `![Dock|cover](p.png)` now reads `cover` as a setting, where it used to be the picture's alt text `Dock|cover`.
 
 ### Changed
 

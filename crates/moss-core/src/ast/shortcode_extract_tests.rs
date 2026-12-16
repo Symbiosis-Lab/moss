@@ -2137,7 +2137,7 @@ fn a_bare_closer_in_a_code_fence_does_not_warn() {
 #[test]
 fn hero_body_media_lines_emit_no_deprecation_warning() {
     // Body media lines are the canonical multi-slide grammar since the
-    // multi-image hero — the old Priority-3 deprecation is retired.
+    // multi-image hero.
     let md = ":::hero\n![[bg.jpg]]\n# Title\n:::\n";
     let result = extract_shortcodes(md);
     assert_eq!(result.warnings.len(), 0, "{:?}", result.warnings);
@@ -3219,12 +3219,14 @@ fn spans_agree_with_parsers() {
         ":::hero\n![[a.png]]\ncopy\n:::\n",
         ":::hero\ncopy only\n:::\n",
         ":::hero {image=day.jpg dark=night.jpg}\ncopy\n:::\n",
+        ":::hero\n![Two herons|focus:50%,72%](p.png)\ncopy\n:::\n",
+        ":::hero\n![|cover top](a.png)\n![b|focus:10%,20%](b.png)\ncopy\n:::\n",
     ];
     for src in hero_cases {
         let opener = src.lines().next().unwrap();
         let args = opener.trim_start_matches(':').trim_start_matches("hero");
         let body: Vec<&str> = src.lines().skip(1).take_while(|l| l.trim() != ":::").collect();
-        let (hero, _, _) = crate::ast::extract_hero::parse_hero(
+        let (hero, _) = crate::ast::extract_hero::parse_hero(
             args,
             &body.join("\n"),
             &crate::ast::parser::ParseConfig::default(),

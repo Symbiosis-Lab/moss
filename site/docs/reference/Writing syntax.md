@@ -566,7 +566,7 @@ The classes for each kind of card are in [[Theme reference#Component classes]].
 
 ### Hero
 
-`:::hero` is a wide opening band that runs edge to edge, whatever the page's width. Its first line can be a picture; everything after it sits on top.
+`:::hero` is a wide opening band that runs edge to edge, whatever the page's width. Its first line is its picture, written like any other picture; everything after it sits on top.
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -586,19 +586,21 @@ With a picture behind:
 
 :::grid 2 {.sc-demo}
 ```markdown
-:::hero {image=/assets/animations/editing.png}
+:::hero
+![[/assets/animations/editing.png]]
 # Welcome to my site
 A personal corner of the web.
 :::
 ```
 +++
-::::hero {image=/assets/animations/editing.png}
+::::hero
+![[/assets/animations/editing.png]]
 # Welcome to my site
 A personal corner of the web.
 ::::
 :::
 
-The picture can be the first line instead, and takes the same crop words as any picture ([[Writing syntax#Size and crop]]):
+The picture takes the same crop words as any picture ([[Writing syntax#Size and crop]]):
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -628,14 +630,14 @@ A reading room open to the whole harbor.
 ::::
 :::
 
-A Markdown picture works on that line too: `![](assets/animations/first%20time%20publish.png)`, with `%20` for each space.
+A Markdown picture works on that line too: `![](assets/animations/first%20time%20publish.png)`, with `%20` for each space. A second picture directly under the first is another slide, so a picture that belongs to the words comes after some words.
 
 Options go in the `{…}` on the opening line:
 
 | Option | What it does |
 |---|---|
-| `image=` | The picture or video behind the words |
-| `dark=` | The picture dark mode shows in place of `image=` |
+| `dark=` | The picture dark mode shows in place of the first line's |
+| `image=` | The picture written on the opening line instead of as the first line; moss reads both and builds the same page |
 | `alt="…"` | The picture's description, for screen readers |
 | `caption="…"` | The picture's credit, set below the hero |
 | `align=top`, `end`, `center` | Where the words sit |

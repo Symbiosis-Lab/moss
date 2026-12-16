@@ -1218,7 +1218,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-captioned",
                 values: &[],
                 default: "",
-                description: "Present on a hero with a `caption=\"…\"`. Its picture is shown whole instead of cropped to fill: the box takes the picture's own shape, centred, no taller than `--moss-hero-max-height`. To crop it all the same, say so on the image: `image=\"cover.jpg|cover top\"`, in quotes, since an unquoted value ends at `|`.",
+                description: "Present on a hero with a `caption=\"…\"`. Its picture is shown whole instead of cropped to fill: the box takes the picture's own shape, centred, no taller than `--moss-hero-max-height`. To crop it all the same, say so inside the brackets: `![|cover top](cover.jpg)`.",
             },
             DataAttr {
                 name: "data-words",
@@ -1278,10 +1278,10 @@ const CORE: &[ComponentEntry] = &[
         example_html: r#"<section class="moss-hero" data-width="page">
   <div class="moss-hero-content">...</div>
 </section>"#,
-        example_markdown: ":::hero {image=cover.jpg}\n:::\n\n:::hero {image=cover.jpg full mobile=overlay}\n# Title over the image\n:::\n\n:::hero {from=\"work/|when:upcoming\" image=cover.jpg}\n# Between seasons\n:::\n",
+        example_markdown: ":::hero\n![](cover.jpg)\n:::\n\n:::hero {full mobile=overlay}\n![](cover.jpg)\n# Title over the image\n:::\n\n:::hero {from=\"work/|when:upcoming\"}\n![](cover.jpg)\n# Between seasons\n:::\n",
         status: Status::Confirmed,
         since: "0",
-        description: "The hero: a picture or video with words, usually at the top of a page. `alt=\"…\"` on the fence describes the picture; without it (and without an alt on a `![…](…)` or `![[…]]` embed) the picture is decorative. `data-width` is its width. `from=\"<folder>/|<embed options>\"` draws the hero from the first page of that listing (its picture, title, event line, description and a link); the hero's own `image=` and words show only when the listing is empty.",
+        description: "The hero: a picture or video with words, usually at the top of a page. `alt=\"…\"` on the fence describes the picture; without it (and without an alt on a `![…](…)` or `![[…]]` embed) the picture is decorative. `data-width` is its width. `from=\"<folder>/|<embed options>\"` draws the hero from the first page of that listing (its picture, title, event line, description and a link); the hero's own picture and words show only when the listing is empty. Its picture is the embed on its own line first in the block; `image=cover.jpg` on the fence is also read.",
     },
     ComponentEntry {
         class: "moss-hero-content",
@@ -1366,7 +1366,7 @@ const CORE: &[ComponentEntry] = &[
         parent: "",
         data_attrs: &[],
         example_html: r#"<p class="moss-hero-caption">封面：山城舊教堂門口的無名將士紀念牆（拍攝：陳遠山）</p>"#,
-        example_markdown: ":::hero {image=cover.jpg caption=\"Cover: the memorial wall (photo: A. Photographer)\"}\n:::\n",
+        example_markdown: ":::hero {caption=\"Cover: the memorial wall (photo: A. Photographer)\"}\n![](cover.jpg)\n:::\n",
         status: Status::Confirmed,
         since: "0",
         description: "Caption or credit for a hero image, from `:::hero {caption=\"…\"}`. A SIBLING of `.moss-hero`, immediately after it — not a child: the section is a fixed-height cropping frame, and a photographer's credit has to survive as text below the picture rather than be printed across it. Rendered as inline markdown, so a credit can be a link, exactly like a `byline:` / `colophon:` row.",
@@ -1377,10 +1377,10 @@ const CORE: &[ComponentEntry] = &[
         parent: "moss-hero",
         data_attrs: &[],
         example_html: r#"<footer class="container"><section class="moss-hero moss-hero-closing" data-mobile="overlay" data-align="top" data-overlay>…</section><div class="moss-colophon">…</div></footer>"#,
-        example_markdown: ":::hero {image=closing.jpg dark=closing-night.jpg align=top}\n## The shelf is open.\n:::\n",
+        example_markdown: ":::hero {dark=closing-night.jpg align=top}\n![](closing.jpg)\n## The shelf is open.\n:::\n",
         status: Status::Confirmed,
         since: "0",
-        description: "The hero that is the last block of `footer.md`: the page's closing picture. The footer drops its column, padding, divider and fill, and the picture runs the viewport's full width as the last painted thing on the page, with its words on it at every width (the build adds `data-mobile=\"overlay\"`), starting where the article's text starts, and the colophon on its bottom edge. From 48rem its box takes the picture's own shape at the window's width, so the whole picture shows, even when taller than the window; the hero's `max-height=` caps it (emitted as `--moss-hero-max-height`), and the crop keeps the side away from the words (`align=top` keeps the foot) unless `image=` names a position, both of which the ink measurement follows. On a phone a kept panel ends in a fade into the picture instead of a hard edge. It is never darkened, and where its picture is quiet under the words the words sit in ink with no panel (`data-words`); its `caption=` is the picture's credit (`.moss-hero-credit`). With `align=top` the words start `clamp(8px, 2vw, 24px)` below its top edge and its display heading sets at a line height of 1.08, and a link in the words' row of links (`.moss-hero-actions`) is a button of weight 500 in the text colour, with its border, on the page colour at 80% (inverted on hover), so it reads on any picture whatever ink the words take. With no words it keeps its `data-align`, `data-fade` and credit. A `dark=` picture replaces the light one in dark mode through `data-hero-variant=\"light\"|\"dark\"` on each picture. `fade=top` fades its top into the page (`data-fade`); the words that sit in ink on that faded top take the theme's own page text colour and page colour (the darker of the two as the dark ink), not fixed inks.",
+        description: "The hero that is the last block of `footer.md`: the page's closing picture. The footer drops its column, padding, divider and fill, and the picture runs the viewport's full width as the last painted thing on the page, with its words on it at every width (the build adds `data-mobile=\"overlay\"`), starting where the article's text starts, and the colophon on its bottom edge. From 48rem its box takes the picture's own shape at the window's width, so the whole picture shows, even when taller than the window; the hero's `max-height=` caps it (emitted as `--moss-hero-max-height`), and the crop keeps the side away from the words (`align=top` keeps the foot) unless the picture names a position, both of which the ink measurement follows. On a phone a kept panel ends in a fade into the picture instead of a hard edge. It is never darkened, and where its picture is quiet under the words the words sit in ink with no panel (`data-words`); its `caption=` is the picture's credit (`.moss-hero-credit`). With `align=top` the words start `clamp(8px, 2vw, 24px)` below its top edge and its display heading sets at a line height of 1.08, and a link in the words' row of links (`.moss-hero-actions`) is a button of weight 500 in the text colour, with its border, on the page colour at 80% (inverted on hover), so it reads on any picture whatever ink the words take. With no words it keeps its `data-align`, `data-fade` and credit. A `dark=` picture replaces the light one in dark mode through `data-hero-variant=\"light\"|\"dark\"` on each picture. `fade=top` fades its top into the page (`data-fade`); the words that sit in ink on that faded top take the theme's own page text colour and page colour (the darker of the two as the dark ink), not fixed inks.",
     },
     ComponentEntry {
         class: "moss-hero-credit",
@@ -1388,7 +1388,7 @@ const CORE: &[ComponentEntry] = &[
         parent: "moss-hero-closing",
         data_attrs: &[],
         example_html: r#"<p class="moss-hero-credit">Etching of the harbour, 1643.</p>"#,
-        example_markdown: ":::hero {image=closing.jpg align=top caption=\"Etching of the harbour, 1643.\"}\n## The shelf is open.\n:::\n",
+        example_markdown: ":::hero {align=top caption=\"Etching of the harbour, 1643.\"}\n![](closing.jpg)\n## The shelf is open.\n:::\n",
         status: Status::Confirmed,
         since: "0",
         description: "The closing picture's `caption=`, set small inside the picture at its foot, right-aligned to the end of the page's text column (not the window's edge) and on one line where it fits, above the colophon's row, instead of below the picture as an ordinary hero's caption is. It is in moss's UI face unless the theme sets `--moss-hero-credit-font`. It stays at the foot at every width, the last thing on the foot before the colophon. Its ink is measured there per theme (`data-credit`): the theme's secondary text colour or its page colour, whichever clears 4.5:1, or a small panel of its own where neither does.",

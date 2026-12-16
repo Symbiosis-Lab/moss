@@ -816,6 +816,17 @@ fn image_separator_fallback_rebases_to_root() {
 }
 
 #[test]
+fn image_under_a_stale_non_latin_folder_is_found_by_name_and_a_missing_one_is_left_alone() {
+    // The editor drops its mark from a picture the build finds; this is the build's side of that.
+    let graph = graph_with(&["圖片/頭像.png", "關於/index.md"]);
+    assert_eq!(
+        resolve_image_src("舊資料夾/頭像.png", "關於/index.md", &graph),
+        "/%E5%9C%96%E7%89%87/%E9%A0%AD%E5%83%8F.png"
+    );
+    assert_eq!(resolve_image_src("舊資料夾/不存在.png", "關於/index.md", &graph), "舊資料夾/不存在.png");
+}
+
+#[test]
 fn image_with_a_query_or_fragment_resolves_the_file_and_keeps_the_suffix() {
     let graph = graph_with(&["photos/photo.jpg", "News/post.md"]);
     for suffix in ["?v=2", "#top", "?v=2#top"] {

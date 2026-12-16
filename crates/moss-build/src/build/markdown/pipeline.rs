@@ -1041,6 +1041,8 @@ pub fn process_markdown_file(
         None => band_over,
     };
 
+    let picture_places = crate::build::page::placements::places_of(&doc, hero_extraction.as_ref().map(|h| &h.shortcode));
+
     // 4. The body's pictures for the cover chain, read after `extract_hero`
     //    so the hero overlay's picture is not counted twice.
     let pictures = moss_core::page::card_pictures::PagePictures::of(&doc, hero_image_url.clone());
@@ -1518,6 +1520,7 @@ pub fn process_markdown_file(
         body_cover_candidates: pictures.body,
         opening_heading,
         hero_overlay_text,
+        picture_places,
         citations: moss_core::ast::quote_source::citations(&doc.blocks),
         features: crate::build::types::PageFeatures {
             inline_subscribe: has_inline_subscribe,

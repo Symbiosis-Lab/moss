@@ -1009,7 +1009,7 @@ pub fn warn_closing_options(doc: &moss_core::ast::Document, closes_page: bool, f
         }
         if lacks_alt(hero, closing) {
             crate::build::cli_output::log_note!(
-                "[{file_path}] `:::hero` has a picture and no `alt=`, so a screen reader skips it. Describe it with `:::hero {{image=… alt=\"…\"}}`; a picture that is only decoration can stay as it is."
+                "[{file_path}] `:::hero` has a picture and no description, so a screen reader skips it. Describe it in the embed (`![Two herons](a.jpg)`) or with `alt=\"…\"` on the fence; a picture that is only decoration can stay as it is."
             );
         }
         if let Some((px, need)) = short_cap(hero, theme).filter(|_| closing && !hero.overlay.is_empty()) {

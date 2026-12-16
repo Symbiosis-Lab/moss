@@ -1,4 +1,4 @@
-import { S as WIDTH_TOKENS, _ as parseAttrKvSpans, a as isNamedColour, d as SHORTCODE_OPEN_RE, g as isOpenMatch, n as contrastRatio, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex, y as shortcodeAssetRef } from "../colour-Dl5Ta7kf.mjs";
+import { S as WIDTH_TOKENS, _ as parseAttrKvSpans, a as isNamedColour, d as SHORTCODE_OPEN_RE, g as isOpenMatch, n as contrastRatio, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex, y as shortcodeAssetRef } from "../colour-BF70d7NR.mjs";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, WidgetType, runScopeHandlers } from "@codemirror/view";
 import { EditorSelection, EditorState, Facet, RangeSetBuilder, StateField } from "@codemirror/state";

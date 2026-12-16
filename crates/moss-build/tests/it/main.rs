@@ -115,6 +115,7 @@ mod hardlink_invariant_test;
 mod header_morph_chunk_test;
 mod hero_from_test;
 mod hero_listing_test;
+mod hero_spellings_test;
 mod hero_poster_test;
 mod hls_ladder_shape_test;
 mod home_h1_test;
