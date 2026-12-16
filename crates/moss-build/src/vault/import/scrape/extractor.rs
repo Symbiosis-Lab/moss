@@ -50,6 +50,8 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 use url::Url;
 
+pub(super) mod post_groups;
+
 use crate::vault::import::widgets::is_emoji_picture;
 
 /// Extract an article's main content from raw HTML and return its inner HTML.
