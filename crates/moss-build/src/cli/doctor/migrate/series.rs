@@ -16,10 +16,9 @@ use crate::build::scan::sort_inference::UnlinkedFolder;
 pub fn plan(pages: &[(String, String)], unlinked: &[UnlinkedFolder]) -> (Vec<FileChange>, Vec<Skipped>) {
     let (mut changes, mut skipped) = (Vec::new(), Vec::new());
     for folder in unlinked {
-        let home = folder.home.as_deref().and_then(|home| pages.iter().find(|(rel, _)| rel == home));
-        let Some((path, text)) = home else {
-            let reason = "series: true not added: the folder has no home page; add one that sets it to keep the links".to_string();
-            skipped.push(Skipped { path: folder.folder.clone(), line: None, reason });
+        let Some((path, text)) = pages.iter().find(|(rel, _)| *rel == folder.home) else {
+            let reason = "series: true not added: moss migrate did not read this file".to_string();
+            skipped.push(Skipped { path: folder.home.clone(), line: None, reason });
             continue;
         };
         match edit_fields(text, &[FieldEdit::Set { key: "series".to_string(), value: serde_yaml::Value::Bool(true) }]) {
@@ -34,17 +33,17 @@ pub fn plan(pages: &[(String, String)], unlinked: &[UnlinkedFolder]) -> (Vec<Fil
 mod tests {
     use super::*;
 
-    fn unlinked(folder: &str, home: Option<&str>) -> UnlinkedFolder {
-        UnlinkedFolder { folder: folder.to_string(), home: home.map(str::to_string) }
+    fn unlinked(folder: &str, home: &str) -> UnlinkedFolder {
+        UnlinkedFolder { folder: folder.to_string(), home: home.to_string(), step_in: None }
     }
 
     #[test]
-    fn each_named_home_gets_series_true_and_a_folder_without_one_is_skipped() {
+    fn each_named_home_gets_series_true_and_one_not_read_is_skipped() {
         let pages = [("Journal/Journal.md".to_string(), "---\ntitle: t\n---\nbody\n".to_string())];
-        let (changes, skipped) = plan(&pages, &[unlinked("Journal", Some("Journal/Journal.md")), unlinked("Notes", None)]);
+        let (changes, skipped) = plan(&pages, &[unlinked("Journal", "Journal/Journal.md"), unlinked("Notes", "Notes/Notes.md")]);
         assert_eq!(changes.len(), 1, "{changes:?}");
         assert_eq!(changes[0].after, "---\ntitle: t\nseries: true\n---\nbody\n");
         assert_eq!(skipped.len(), 1, "{skipped:?}");
-        assert_eq!(skipped[0].path, "Notes");
+        assert_eq!(skipped[0].path, "Notes/Notes.md");
     }
 }

@@ -86,6 +86,10 @@ pub struct PublishPreflightProjection {
     /// probes, never a verdict.
     #[serde(default)]
     pub remote_pictures: Vec<ReferenceOccurrence>,
+    /// Folders ordered by hand whose pages don't link to the previous and next
+    /// page, and whose home has not said whether they should.
+    #[serde(default)]
+    pub unlinked_folders: Vec<crate::build::scan::sort_inference::UnlinkedFolder>,
 }
 
 /// A fresh source's bytes as Loop A read them, between parsing and the cache

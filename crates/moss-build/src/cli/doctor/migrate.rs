@@ -373,7 +373,7 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
             }
             let (series, series_skipped) = series::plan(&texts_after(&pages, &changes), scratch.as_ref().map_or(&[], |s| s.before.unlinked_folders()));
             if !series.is_empty() {
-                notes.push("`series: true` keeps the previous and next links these folders had before moss 0.15.30; delete it where the pages are not read in order.".to_string());
+                notes.push("`series: true` links the pages of these folders to the previous and next page, as moss did before 0.15.30; write `series: false` where the pages are not read in order.".to_string());
             }
             fold(&mut changes, series);
             skipped.extend(series_skipped);

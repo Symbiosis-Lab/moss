@@ -64,19 +64,21 @@ pub(crate) fn order_pages_on_kind_roots(documents: &mut [ParsedDocument], term_i
 
 /// A folder whose pages moss before 0.15.30 linked to the previous and next
 /// page from its order alone, and that sets no `series:` to keep them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
 pub struct UnlinkedFolder {
     /// The folder as the author named it.
     pub folder: String,
-    /// The home page's file, which `moss migrate` gives `series: true`;
-    /// `None` when moss draws the folder's home itself.
-    pub home: Option<String>,
+    /// The home page's file, which `moss migrate` gives `series: true`.
+    pub home: String,
+    /// The folder above whose previous and next links run through this one's
+    /// home, which `series: false` there takes it out of.
+    pub step_in: Option<String>,
 }
 
 /// The folders that lost their previous and next links in 0.15.30, read after
 /// the cascade and [`populate_direct_children_sorts`], so a `sort:` or
-/// `series:` set from above counts. The site's home and each language tree's
-/// home never drew them.
+/// `series:` set from above counts. The site's home, each language tree's home
+/// and a folder with no home page never drew them.
 pub(crate) fn unlinked_folders(docs: &[ParsedDocument]) -> Vec<UnlinkedFolder> {
     docs.iter()
         .filter_map(|d| {
@@ -86,22 +88,33 @@ pub(crate) fn unlinked_folders(docs: &[ParsedDocument]) -> Vec<UnlinkedFolder> {
             if folder.is_empty() || folder == d.edition || d.series.is_some() || !linked || moss_core::page::series::chain(docs, d).len() < 2 {
                 return None;
             }
-            // Named as the author's folder, not its address, where there is a file to name it by.
-            let named = d.source_path.as_deref().and_then(|home| home.rsplit_once('/')).map_or(folder, |(dir, _)| dir);
-            Some(UnlinkedFolder { folder: named.to_string(), home: d.source_path.clone() })
+            Some(UnlinkedFolder {
+                folder: folder_name(d).to_string(),
+                home: d.source_path.clone()?,
+                step_in: moss_core::page::series::series_parent(d, docs).map(|parent| folder_name(parent).to_string()),
+            })
         })
         .collect()
 }
 
-/// The note for the first build after moss 0.15.30 replaced one older than it,
-/// read from the folder's last build record: an ordered folder without
-/// `series:` is a valid new site, so the note is not for every build.
-pub(crate) fn unlinked_note(unlinked: &[UnlinkedFolder], previous_moss: Option<&str>) -> Option<String> {
-    if unlinked.is_empty() || crate::system::floor_met("0.15.30", previous_moss?) != Some(false) {
+/// A folder home's folder as the author named it, or its address when the
+/// home's file sits outside any folder.
+fn folder_name(home: &ParsedDocument) -> &str {
+    home.source_path.as_deref().and_then(|file| file.rsplit_once('/')).map_or_else(|| home.url_path.trim_end_matches("/index.html"), |(dir, _)| dir)
+}
+
+/// The note every build gives while a folder in hand order has no `series:`.
+/// moss before 0.15.30 linked those pages from the order alone, and no record
+/// says which folders were written then, so a new one is named too, until its
+/// home page answers. Due to go in the first major release at least 12 months
+/// after the release that ships it.
+pub(crate) fn unlinked_note(unlinked: &[UnlinkedFolder]) -> Option<String> {
+    if unlinked.is_empty() {
         return None;
     }
     let folders = unlinked.iter().map(|f| format!("`{}`", f.folder)).collect::<Vec<_>>().join(", ");
-    Some(format!("Pages in {folders} no longer link to the previous and next page: `moss migrate --apply` keeps the links"))
+    let home = if unlinked.len() == 1 { "the folder's home page" } else { "each folder's home page" };
+    Some(format!("Pages in {folders} don't link to the previous and next page: on {home}, `series: true` shows the links and `series: false` goes without them"))
 }
 
 /// The note for pages still written in an older spelling of `order` that
@@ -357,12 +370,14 @@ mod tests {
     }
 
     #[test]
-    fn the_note_is_for_the_first_build_after_an_older_moss_only() {
-        let folders = [UnlinkedFolder { folder: "Journal".into(), home: None }];
-        let note = unlinked_note(&folders, Some("0.15.29")).expect("a site last built by 0.15.29 is told");
-        assert_eq!(note, "Pages in `Journal` no longer link to the previous and next page: `moss migrate --apply` keeps the links");
-        assert_eq!(unlinked_note(&folders, Some("0.15.30")), None);
-        assert_eq!(unlinked_note(&folders, None), None);
-        assert_eq!(unlinked_note(&[], Some("0.15.29")), None);
+    fn the_note_names_each_folder_and_both_answers() {
+        let folder = |name: &str| UnlinkedFolder { folder: name.into(), home: format!("{name}/{name}.md"), step_in: None };
+        assert_eq!(unlinked_note(&[]), None);
+        assert_eq!(
+            unlinked_note(&[folder("Walks")]).unwrap(),
+            "Pages in `Walks` don't link to the previous and next page: on the folder's home page, `series: true` shows the links and `series: false` goes without them"
+        );
+        let two = unlinked_note(&[folder("Walks"), folder("Talks")]).unwrap();
+        assert!(two.starts_with("Pages in `Walks`, `Talks` don't link") && two.contains("on each folder's home page"), "{two}");
     }
 }

@@ -257,6 +257,57 @@ test('the lost-pages modal fits in every locale, one page and several', async ({
   }
 });
 
+test('the unlinked-folders modal fits in every locale, one folder and several, and puts each row\'s two answers side by side', async ({ page }, info) => {
+  await mount(page);
+  await page.setViewportSize({ width: 900, height: 600 });
+  for (const locale of ['en', 'de', 'zh-hans', 'zh-hant'] as const) {
+    for (const count of [1, 3, 9]) {
+      await page.evaluate(([l, n]) => {
+        document.documentElement.setAttribute('data-theme', 'light');
+        (window as unknown as { publishPreflightHarness: { openUnlinked(l: string, n: number): void } })
+          .publishPreflightHarness.openUnlinked(l as string, n as number);
+      }, [locale, count] as const);
+      const g = await page.evaluate(() => {
+        const modal = document.querySelector<HTMLElement>('.moss-modal--publish-preflight.visible')!;
+        const box = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+        const one = (sel: string) => box(modal.querySelector(sel)!);
+        const rows = [...modal.querySelectorAll('.moss-publish-preflight-row')].map((row) => ({
+          row: box(row),
+          name: box(row.querySelector('.moss-publish-preflight-reference')!),
+          buttons: [...row.querySelectorAll('button')].map(box),
+        }));
+        return {
+          rows,
+          modal: one('.moss-publish-preflight'),
+          cancel: one('[data-action="cancel"]'),
+          go: one('[data-action="publish"]'),
+          sideways: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      });
+      const where = `${locale} ${count}`;
+      expect(g.rows.length, where).toBe(count);
+      expect(g.rows.map((r) => r.buttons.length), where).toEqual(Array(count).fill(2));
+      for (const { row, name, buttons } of g.rows) {
+        expect(name.right, where).toBeLessThanOrEqual(row.right + 0.5);
+        const [show, none] = buttons;
+        expect(show.top, where).toBeCloseTo(none.top, 0);
+        expect(show.right, where).toBeLessThan(none.left);
+        expect(none.right, where).toBeLessThanOrEqual(row.right + 0.5);
+      }
+      expect(g.cancel.right, where).toBeLessThanOrEqual(g.go.left);
+      expect(g.go.right, where).toBeLessThanOrEqual(g.modal.right + 0.5);
+      // The dialog cuts off whatever its frame does not hold: the list gives way, never the buttons.
+      expect(g.go.bottom, where).toBeLessThanOrEqual(g.modal.bottom + 0.5);
+      expect(g.modal.bottom, where).toBeLessThanOrEqual(600);
+      expect(g.sideways, where).toBe(false);
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+        await page.screenshot({ path: info.outputPath(`unlinked-${locale}-${theme}-${count}-${info.project.name}.png`) });
+      }
+    }
+  }
+});
+
 type RedirectHarness = { publishPreflightHarness: { openRedirect(folder: boolean, withLost: boolean): void; answerRedirect(): void; continued(): number } };
 
 /** Keyed on the address, since a done redirect removes its button. */

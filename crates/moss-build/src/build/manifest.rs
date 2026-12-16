@@ -1529,8 +1529,9 @@ impl SealedManifest {
     /// added here, and a seal without read evidence keeps none.
     pub(crate) fn set_evidence(&mut self, evidence: Option<crate::build::inputs::SealEvidence>) {
         let (read, root, restricts_pages) = (self.input_evidence.clone(), self.input_root.clone(), self.restricts_pages);
+        let unlinked_folders = Some(self.unlinked_folders.clone());
         if let Some(inputs) = self.inner.build_inputs.as_mut() {
-            inputs.evidence = evidence.zip(read).map(|(evidence, read)| crate::build::inputs::SealEvidence { inputs: read, root, restricts_pages, ..evidence });
+            inputs.evidence = evidence.zip(read).map(|(evidence, read)| crate::build::inputs::SealEvidence { inputs: read, root, restricts_pages, unlinked_folders, ..evidence });
         }
     }
 
@@ -1538,6 +1539,7 @@ impl SealedManifest {
     /// hands it over: `None` unless that seal left its evidence.
     pub(crate) fn kept(inner: SiteHashes) -> Option<Self> {
         let evidence = inner.build_inputs.as_ref()?.evidence.clone()?;
+        let unlinked_folders = evidence.unlinked_folders?;
         let generation_id = compute_manifest_generation_id(&inner.files);
         Some(SealedManifest {
             inner,
@@ -1550,7 +1552,7 @@ impl SealedManifest {
             problems_at_entry: Default::default(),
             page_stubs: Default::default(),
             waiting_link_cards: Default::default(),
-            unlinked_folders: Vec::new(),
+            unlinked_folders,
             blocking_keys: Default::default(),
             generation_id,
             unverified: Default::default(),

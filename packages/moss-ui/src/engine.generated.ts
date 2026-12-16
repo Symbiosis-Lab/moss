@@ -2252,7 +2252,12 @@ drafts_linked?: DraftLinkOccurrence[];
  * Pictures the pages show from other sites: candidates the publish
  * probes, never a verdict.
  */
-remote_pictures?: ReferenceOccurrence[] }
+remote_pictures?: ReferenceOccurrence[]; 
+/**
+ * Folders ordered by hand whose pages don't link to the previous and next
+ * page, and whose home has not said whether they should.
+ */
+unlinked_folders?: UnlinkedFolder[] }
 
 /**
  * The single record a finished publish hands to the frontend, replacing
@@ -3528,6 +3533,25 @@ export type UndoRenameArgs = { undoId: string }
  * The result of [`undo_applied`].
  */
 export type UndoResult = { restored_files: string[]; skipped: SkippedFile[] }
+
+/**
+ * A folder whose pages moss before 0.15.30 linked to the previous and next
+ * page from its order alone, and that sets no `series:` to keep them.
+ */
+export type UnlinkedFolder = { 
+/**
+ * The folder as the author named it.
+ */
+folder: string; 
+/**
+ * The home page's file, which `moss migrate` gives `series: true`.
+ */
+home: string; 
+/**
+ * The folder above whose previous and next links run through this one's
+ * home, which `series: false` there takes it out of.
+ */
+step_in: string | null }
 
 /**
  * Why a list file holds no list.

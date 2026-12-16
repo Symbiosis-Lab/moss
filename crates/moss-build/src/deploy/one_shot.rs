@@ -590,7 +590,7 @@ mod tests {
     #[test]
     fn a_kept_seal_is_refused_in_another_folder() {
         let (sealed_in, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let evidence = crate::build::inputs::SealEvidence { root: Some(sealed_in.path().to_path_buf()), ..Default::default() };
+        let evidence = crate::build::inputs::SealEvidence { root: Some(sealed_in.path().to_path_buf()), unlinked_folders: Some(Vec::new()), ..Default::default() };
         let inputs = crate::build::inputs::BuildInputs { evidence: Some(evidence), ..Default::default() };
         let kept = SealedManifest::kept(crate::types::content::SiteHashes { build_inputs: Some(inputs), ..Default::default() }).unwrap();
         assert!(crate::deploy::refuse_foreign_inputs(&kept, sealed_in.path()).is_ok());

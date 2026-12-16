@@ -884,6 +884,18 @@ fn first_segment_is_moss(relative_path: &str) -> bool {
         .is_some_and(|first| first.eq_ignore_ascii_case(".moss"))
 }
 
+/// Set `series:` on the page `home`, a path in `folder`, leaving the rest of
+/// the file as written.
+pub fn set_series(folder: &std::path::Path, home: &str, links: bool) -> Result<(), String> {
+    use moss_core::frontmatter::{edit_fields, FieldEdit};
+    crate::build::cloud_readiness::rewrite_input(&crate::build::scan::path_collision::on_disk(folder, home), |bytes| {
+        let content = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+        let after = edit_fields(content, &[FieldEdit::Set { key: "series".to_string(), value: serde_yaml::Value::Bool(links) }])?;
+        Ok((after != content).then_some(after))
+    })
+    .map(|_| ())
+}
+
 #[cfg(test)]
 #[path = "fs_tests.rs"]
 mod tests;

@@ -1,7 +1,7 @@
 /**
  * pre-publish-gates.ts — everything a Publish click asks before it publishes.
  *
- * Seven questions, one shape: evaluate, and either let the publish through or
+ * Eight questions, one shape: evaluate, and either let the publish through or
  * hand back the way out to show instead. They were five hand-written branches
  * inside `handleDeployClick`, all with the same body — which is why a fourth
  * and a fifth grew the file rather than the list. Here the ORDER IS DATA, so
@@ -22,10 +22,11 @@ import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { CredentialModal, type CredentialNeeds } from "./credential-modal";
 import { probeModalIfNotReady, type Probe } from "./setup-probe-modal";
 import type { PublishScope } from './publish-receipt';
-import type { PublishPreflightProjection, PendingRemovals } from '../../platform/fs';
+import type { PublishPreflightProjection, PendingRemovals, UnlinkedFolder } from '../../platform/fs';
 import {
   refreshAndOpenPublishPreflight,
   RemovedAddressModal,
+  UnlinkedFoldersModal,
   hostOf,
   type PublishPreflightOpenRequest,
 } from './publish-preflight-modal';
@@ -128,6 +129,13 @@ export interface GateDeps {
    *  shown. Resolves to the paths the engine ignored (no longer pending), or
    *  `null` when it could not be recorded. */
   acceptRemovedAddresses(paths: string[]): Promise<string[] | null>;
+  /** Folders ordered by hand whose pages don't link to each other and whose
+   *  home page has not said whether they should; none once this click chose to
+   *  publish them as they are. */
+  unlinkedFolders(): Promise<UnlinkedFolder[]>;
+  /** Write the answer on a folder's home page; resolves to the folders still
+   *  unanswered once it has built, or `null` when it could not be written. */
+  answerUnlinkedFolder(home: string, links: boolean): Promise<UnlinkedFolder[] | null>;
   /** `null` for unreadable as well as unset: both mean "not configured". */
   deployConfig(): Promise<DeployConfigLike | null>;
   setupNeeds(): Promise<PublishSetupLike | null>;
@@ -145,8 +153,9 @@ export interface GateDeps {
   openFirstPublishModal(options?: { server?: boolean }): void;
   /** Whether the folder has a server saved for publishing to its own server. */
   serverSet(): Promise<boolean>;
-  /** Re-fire the click once the user has answered a gate. */
-  retry(): void;
+  /** Re-fire the click once the user has answered a gate. `asTheyAre` goes on
+   *  past the unlinked folders, for the rest of this click only. */
+  retry(asTheyAre?: boolean): void;
 }
 
 /** What the click needs to know after every gate has been asked. */
@@ -189,6 +198,30 @@ export function removalGateDeps(
     },
     acceptRemovedAddresses: (paths) =>
       commands.acceptRemovedAddresses(folder, paths).then((r) => (r.status === "ok" ? r.data : null)),
+  };
+}
+
+/** The unlinked-folder gate's commands, wired as `removalGateDeps` is.
+ *  `asTheyAre` is the author's choice, on this click, to publish them unanswered. */
+export function unlinkedGateDeps(
+  folder: string,
+  asTheyAre: boolean,
+  store: PublishPreflightStore<PublishPreflightProjection>,
+  commands: {
+    answerUnlinkedFolder(folder: string, home: string, links: boolean): Promise<{ status: "ok" | "error" }>;
+    readyToPublishFolder(folder: string): Promise<{ status: "ok" | "error" }>;
+  },
+): Pick<GateDeps, "unlinkedFolders" | "answerUnlinkedFolder"> {
+  const unlinked = async () => (await store.refresh(folder))?.unlinked_folders ?? [];
+  return {
+    // Unreadable never holds the publish: the engine still has its own checks.
+    unlinkedFolders: async () => (asTheyAre ? [] : unlinked().catch(() => [])),
+    answerUnlinkedFolder: async (home, links) => {
+      if ((await commands.answerUnlinkedFolder(folder, home, links)).status === "error") return null;
+      // Readiness rebuilds for the write, so the answer is never the record before it.
+      if ((await commands.readyToPublishFolder(folder)).status === "error") return null;
+      return unlinked().catch(() => null);
+    },
   };
 }
 
@@ -272,6 +305,22 @@ export function prePublishGates(deps: GateDeps): PrePublishGate[] {
               if (ignored) deps.retry();
               return ignored !== null;
             },
+          }).open();
+      },
+    },
+    {
+      // A look an update took away, or a new folder that never had it: the
+      // folder cannot say which, so it asks until the home page answers.
+      id: "unlinked-folders",
+      site: true,
+      check: async () => {
+        const folders = await deps.unlinkedFolders();
+        if (!folders.length) return null;
+        return () =>
+          new UnlinkedFoldersModal({
+            folders,
+            onAnswer: deps.answerUnlinkedFolder,
+            onPublish: () => deps.retry(true),
           }).open();
       },
     },

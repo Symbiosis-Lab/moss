@@ -148,6 +148,11 @@ async fn a_folder_ordered_by_a_cascaded_sort_is_named_by_the_build_and_its_home_
         ("Shelf/Books/Books.md", "---\ntitle: Books\n---\n\nBooks.\n"),
         ("Shelf/Books/a.md", "---\ntitle: A\nweight: 2\n---\n\nA.\n"),
         ("Shelf/Books/b.md", "---\ntitle: B\nweight: 1\n---\n\nB.\n"),
+        // A step in its parent's sequence, which `series: false` would end.
+        ("Walks/Walks.md", "---\ntitle: Walks\nseries: true\n---\n\nWalks.\n"),
+        ("Walks/North/North.md", "---\ntitle: North\nlayout: article\nsort: order\n---\n\nNorth.\n"),
+        ("Walks/North/a.md", "---\ntitle: A\norder: 1\n---\n\nA.\n"),
+        ("Walks/North/b.md", "---\ntitle: B\norder: 2\n---\n\nB.\n"),
     ];
     for (rel, text) in files {
         write(dir.path(), rel, text);
@@ -157,18 +162,12 @@ async fn a_folder_ordered_by_a_cascaded_sort_is_named_by_the_build_and_its_home_
     let built = crate::deploy::one_shot::build_and_seal(&root, ports, crate::build::PluginMode::Skip, false).await.unwrap();
     let sealed = crate::deploy::one_shot::require_sealed(built).unwrap();
     let named = sealed.unlinked_folders();
-    let home = UnlinkedFolder { folder: "Shelf/Books".to_string(), home: Some("Shelf/Books/Books.md".to_string()) };
-    assert_eq!(named, [home]);
+    let folder = |folder: &str, home: &str, step_in: Option<&str>| UnlinkedFolder { folder: folder.to_string(), home: home.to_string(), step_in: step_in.map(str::to_string) };
+    assert_eq!(named, [folder("Shelf/Books", "Shelf/Books/Books.md", None), folder("Walks/North", "Walks/North/North.md", Some("Walks"))]);
 
     let pages: Vec<(String, String)> = files.iter().map(|(rel, text)| (rel.to_string(), text.to_string())).collect();
     let (changes, skipped) = series::plan(&pages, named);
     assert!(skipped.is_empty(), "{skipped:?}");
-    assert_eq!(changes.iter().map(|c| Some(c.path.clone())).collect::<Vec<_>>(), named.iter().map(|f| f.home.clone()).collect::<Vec<_>>());
-
-    // The note reads the moss of the folder's last build record.
-    assert_eq!(crate::build::phase::previous_moss_version(dir.path()).as_deref(), Some(crate::system::app_version()));
-    let profile = crate::moss_paths::MossPaths::new(dir.path()).profile();
-    crate::build::phase::append_record(&profile, &serde_json::json!({ "kind": "build", "moss_version": "0.15.29" })).unwrap();
-    assert_eq!(crate::build::phase::previous_moss_version(dir.path()).as_deref(), Some("0.15.29"));
+    assert_eq!(changes.iter().map(|c| c.path.clone()).collect::<Vec<_>>(), named.iter().map(|f| f.home.clone()).collect::<Vec<_>>());
 }
 

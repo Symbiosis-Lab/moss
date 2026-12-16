@@ -34,6 +34,8 @@ function readyDeps(over: Partial<GateDeps> = {}): GateDeps {
     pendingRemovals: vi.fn(async () => ({ removals: [], redirects: [] })),
     addRedirect: vi.fn(async () => null),
     acceptRemovedAddresses: vi.fn(async () => [] as string[] | null),
+    unlinkedFolders: vi.fn(async () => []),
+    answerUnlinkedFolder: vi.fn(async () => null),
     deployConfig: vi.fn(async () => ({ deploy_method: 'ipfs', site_url: 'https://x.example' })),
     setupNeeds: vi.fn(async () => null),
     storeSecret: vi.fn(async () => true),
@@ -56,6 +58,7 @@ describe('the pre-publish gate list', () => {
       'onionpress-first-publish',
       'no-deploy-config',
       'removed-addresses',
+      'unlinked-folders',
       'declared-credentials',
       'plugin-probe',
     ]);

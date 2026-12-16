@@ -157,45 +157,81 @@ fn a_stray_closer_is_deleted_in_the_same_change_as_the_page_s_other_rewrites() {
     assert_eq!(talks, "---\ntitle: Talks\nsort: [b, a]\nseries: true\n---\n\nPoster.\n10/25 · Hall\n");
 }
 
+/// Rewrites each seal record under `dir` as a moss without the list wrote it,
+/// and returns how many it changed.
+fn forget_unlinked_folders(dir: &Path) -> usize {
+    std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()).map(|path| {
+        if path.is_dir() && !path.is_symlink() {
+            return forget_unlinked_folders(&path);
+        }
+        if path.file_name().is_none_or(|name| name != "hashes.json") {
+            return 0;
+        }
+        let mut seal: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let evidence = seal.pointer_mut("/build_inputs/evidence").and_then(|e| e.as_object_mut());
+        let forgot = evidence.is_some_and(|e| e.remove("unlinked_folders").is_some());
+        std::fs::write(&path, seal.to_string()).unwrap();
+        usize::from(forgot)
+    }).sum()
+}
+
+/// A folder carried to a new computer has no record of an older moss, and the
+/// second run finds nothing changed and renders nothing: both still say it.
 #[test]
-fn the_first_build_after_an_older_moss_names_the_folder_migrate_then_links() {
+fn every_build_and_publish_names_a_folder_that_lost_its_links_until_its_home_answers() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
-    std::fs::create_dir_all(&home).unwrap();
+    let temporary = home.join("tmp");
+    std::fs::create_dir_all(&temporary).unwrap();
     write(&root, ".moss/config.toml", "[site]\nlang = \"en\"\n");
-    write(&root, "Shelf/Shelf.md", "---\ntitle: Shelf\ncascade:\n  sort: order\n---\n\nShelf.\n");
-    write(&root, "Shelf/Books/Books.md", "---\ntitle: Books\n---\n\nBooks.\n");
-    write(&root, "Shelf/Books/a.md", "---\ntitle: A\n---\n\nA.\n");
-    write(&root, "Shelf/Books/b.md", "---\ntitle: B\n---\n\nB.\n");
-    // Only the cascade orders the folder. Each build reads a changed page, so none ends at the generation it already has.
-    let build = |n: usize| {
-        write(&root, "Shelf/Books/a.md", &format!("---\ntitle: A\n---\n\nA, take {n}.\n"));
+    write(&root, "Walks/a.md", "---\ntitle: A\n---\n\nA.\n");
+    write(&root, "Walks/b.md", "---\ntitle: B\n---\n\nB.\n");
+    let walks = |series: &str| write(&root, "Walks/Walks.md", &format!("---\ntitle: Walks\norder: [b, a]\n{series}---\n\nWalks.\n"));
+    let run = |args: &[&str]| {
         let o = Command::new(MOSS)
-            .args(["build", root.to_str().unwrap(), "--no-plugins"])
+            .args(args)
             .env("MOSS_HOME", &home)
             .env("HOME", &home)
             .env("XDG_CACHE_HOME", home.join(".cache"))
+            // A folder under the temporary directory has its records in a place
+            // every such folder shares, which this test must not rewrite.
+            .env("TMPDIR", &temporary)
             .output()
             .unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        String::from_utf8_lossy(&o.stderr).into_owned()
+        (o.status.success(), format!("{}{}", stdout(&o), String::from_utf8_lossy(&o.stderr)))
     };
-    let note = "Pages in `Shelf/Books` no longer link to the previous and next page";
-    let first = build(1);
-    assert!(!first.contains("no longer link"), "a folder never built before is not told");
+    let moss = |args: &[&str]| {
+        let (ok, said) = run(args);
+        assert!(ok, "{said}");
+        said
+    };
+    let site = root.to_str().unwrap();
+    let build = || moss(&["build", site, "--no-plugins"]);
+    let note = "Pages in `Walks` don't link to the previous and next page";
 
-    // The profile sits beside the build's output, wherever the folder's store is.
-    let output = first.lines().find_map(|l| l.strip_prefix("Output: ")).expect("the build names its output");
-    let profile = Path::new(output.trim()).ancestors().nth(2).unwrap().join("profile.jsonl");
-    let mut records = std::fs::read_to_string(&profile).unwrap();
-    records.push_str("{\"kind\":\"build\",\"moss_version\":\"0.15.29\"}\n");
-    std::fs::write(&profile, records).unwrap();
-    assert!(build(2).contains(note), "the first build after 0.15.29 names the folder");
-    assert!(!build(3).contains("no longer link"), "the next build does not repeat it");
+    walks("");
+    let first = build();
+    assert!(first.contains(note), "a first build on this computer names the folder: {first}");
+    let again = build();
+    assert!(again.contains("Unchanged since the last build") && again.contains(note), "a build with nothing to render names it too: {again}");
+    // The folder has no site, so each dry run ends refused, after its build.
+    let publish = || run(&["publish", site, "--dry-run"]).1;
+    let rendered = publish();
+    assert!(rendered.contains(note), "a publish names it: {rendered}");
+    let kept = publish();
+    assert!(kept.contains("Unchanged since the last build") && kept.matches(note).count() == 1, "a publish with nothing to render names it once: {kept}");
+    assert!(forget_unlinked_folders(tmp.path()) > 0, "the seal keeps the list");
+    let older = build();
+    assert!(older.contains(note), "a seal from a moss that kept no list is not read as no folders: {older}");
 
-    let o = Command::new(MOSS).arg("migrate").arg(&root).arg("--apply").env("MOSS_HOME", &home).env("HOME", &home).env("XDG_CACHE_HOME", home.join(".cache")).output().unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(std::fs::read_to_string(root.join("Shelf/Books/Books.md")).unwrap(), "---\ntitle: Books\nseries: true\n---\n\nBooks.\n");
+    for answer in ["series: true\n", "series: false\n"] {
+        walks(answer);
+        let said = build();
+        assert!(!said.contains("link to the previous and next page"), "{answer} ends the note: {said}");
+    }
+    walks("");
+    moss(&["migrate", site, "--apply"]);
+    assert!(std::fs::read_to_string(root.join("Walks/Walks.md")).unwrap().contains("\nseries: true\n"));
 }
 
 #[test]

@@ -325,6 +325,7 @@ macro_rules! command_list {
             publish_preflight::get_pending_removals,
             publish_preflight::accept_removed_addresses,
             publish_preflight::add_redirect,
+            publish_preflight::answer_unlinked_folder,
             stale_sources::list_stale_sources,
             onboarding::starters::starter_list,
             onboarding::starters::starter_states,

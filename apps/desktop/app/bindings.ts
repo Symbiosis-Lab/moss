@@ -3417,6 +3417,19 @@ async addRedirect(folder: string, from: string, to: string) : Promise<Result<nul
 }
 },
 /**
+ * Write `series:` on `home`, the home page of a folder the last build named
+ * as unlinked: `true` shows the links between its pages, `false` goes without
+ * them. Any other file is refused, since the caller names the path.
+ */
+async answerUnlinkedFolder(folder: string, home: string, links: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("answer_unlinked_folder", { folder, home, links }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Return every unresolved source of the selected sealed build. An empty list
  * means that this generation's input evidence is complete.
  */

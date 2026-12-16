@@ -459,6 +459,9 @@ async fn hand_over(config: &PipelineConfig, pass: Pass, seal: &LastSeal, port: O
         }
         super::emit_build_complete(&config.progress, port, false, None);
     }
+    if let Some(note) = crate::build::scan::sort_inference::unlinked_note(sealed.unlinked_folders()) {
+        crate::build::cli_output::log_note!("{note}");
+    }
     Some(unchanged_at_entry(config, port, &inputs.problems))
 }
 

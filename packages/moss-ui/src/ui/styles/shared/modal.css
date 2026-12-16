@@ -250,8 +250,8 @@ body:has(#moss-titlebar) {
 }
 .moss-publish-preflight {
   --moss-stack-space: var(--moss-space-sm);
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
@@ -299,6 +299,14 @@ body:has(#moss-titlebar) {
      the one value an author needs to write the redirect. */
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.moss-publish-preflight-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--moss-space-sm);
+}
+.moss-publish-preflight-cause:empty {
+  display: none;
 }
 .moss-publish-preflight-open {
   justify-self: start;

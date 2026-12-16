@@ -40,6 +40,7 @@ vi.mock("../../../bindings", () => ({
     pushSite: vi.fn(),
     acceptRemovedAddresses: vi.fn(),
     getPendingRemovals: vi.fn().mockResolvedValue({ removals: [], redirects: [] }),
+    answerUnlinkedFolder: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     addRedirect: vi.fn(),
     getDeployConfig: vi.fn().mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: "github-pages" } }),
     getServerRows: vi.fn().mockResolvedValue({ status: "ok", data: { server: "sftp://you@example.com" } }),
@@ -7705,6 +7706,83 @@ describe("DeployHandler", () => {
       await enableDeployButton();
       mockButton.click();
     }
+
+    describe("folders whose pages don't link to the previous and next page", () => {
+      const walks = { folder: "Walks", home: "Walks/Walks.md", step_in: null };
+      const talks = { folder: "Talks", home: "Talks/index.md", step_in: "Work" };
+      const unlinked = (...unlinked_folders: unknown[]) =>
+        (engine.getPublishPreflight as any).mockResolvedValue({
+          status: "ok",
+          data: { build_generation: 1, missing_references: [], unresolved_inputs: [], drafts_linked: [], remote_pictures: [], unlinked_folders },
+        });
+      const title = () => document.querySelector(".moss-modal-title")?.textContent;
+      afterEach(() => {
+        (engine.getPublishPreflight as any).mockResolvedValue({ status: "ok", data: null });
+      });
+
+      test("Publish goes out unanswered, and the next click asks again", async () => {
+        unlinked(walks);
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        expect(title()).toBe("Pages in Walks don't link to the previous and next page");
+        expect(commands.deploySite).not.toHaveBeenCalled();
+
+        button("publish").click();
+        await vi.waitFor(() => expect(commands.deploySite).toHaveBeenCalledTimes(1));
+        expect(modal()).toBeNull();
+        expect(commands.answerUnlinkedFolder).not.toHaveBeenCalled();
+
+        await vi.waitFor(() => {
+          if (!modal()) mockButton.click();
+          expect(modal()).not.toBeNull();
+        });
+        expect(commands.deploySite).toHaveBeenCalledTimes(1);
+      });
+
+      test("each answer is written and built, and the last one publishes", async () => {
+        unlinked(walks, talks);
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        expect(title()).toBe("Pages in 2 folders don't link to the previous and next page");
+        expect(modal()!.textContent).toContain("“No links” also takes this folder out of the links in Work");
+
+        unlinked(talks);
+        button("show-links").click();
+        await vi.waitFor(() => expect(title()).toBe("Pages in Talks don't link to the previous and next page"));
+        expect(commands.answerUnlinkedFolder).toHaveBeenLastCalledWith("/test/folder", "Walks/Walks.md", true);
+        expect(commands.deploySite).not.toHaveBeenCalled();
+
+        unlinked();
+        button("no-links").click();
+        await vi.waitFor(() => expect(commands.deploySite).toHaveBeenCalledTimes(1));
+        expect(commands.answerUnlinkedFolder).toHaveBeenLastCalledWith("/test/folder", "Talks/index.md", false);
+        expect(modal()).toBeNull();
+      });
+
+      test("an answer that could not be written leaves its buttons for another try", async () => {
+        (commands.answerUnlinkedFolder as any).mockResolvedValueOnce({ status: "error", error: "no" });
+        unlinked(walks);
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        button("show-links").click();
+        expect(button("no-links").disabled).toBe(true);
+        await vi.waitFor(() => expect(button("no-links").disabled).toBe(false));
+        expect(commands.deploySite).not.toHaveBeenCalled();
+      });
+
+      test("a list that cannot be read after the answer is written leaves both buttons usable", async () => {
+        unlinked(walks);
+        await clickPublish([]);
+        await vi.waitFor(() => expect(modal()).not.toBeNull());
+        (engine.getPublishPreflight as any).mockRejectedValue(new Error("unreadable"));
+        button("show-links").click();
+        await vi.waitFor(() => expect(commands.answerUnlinkedFolder).toHaveBeenCalled());
+        await vi.waitFor(() => expect(button("show-links").disabled).toBe(false));
+        expect(button("no-links").disabled).toBe(false);
+        expect(button("show-links").hasAttribute("aria-busy")).toBe(false);
+        expect(commands.deploySite).not.toHaveBeenCalled();
+      });
+    });
 
     test("nothing pending: the publish goes straight through", async () => {
       await clickPublish([]);

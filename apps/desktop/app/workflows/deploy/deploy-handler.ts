@@ -24,7 +24,7 @@ import { eventBus, Events, type SyndicationStateChangedEvent, type EmailSendResu
 import { reportPublishProgress, resetPublishProgress } from "../../shared/publish-progress";
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
-import { checkedScope, runPrePublishGates, removalGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import { checkedScope, runPrePublishGates, removalGateDeps, unlinkedGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
 import { lampTooltip } from '../publication/channel-badge';
 import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
@@ -702,7 +702,8 @@ export class DeployHandler {
     });
   }
 
-  private async handleDeployClick(asked?: PublishScope): Promise<void> {
+  /** `asTheyAre`: this click already chose to publish unlinked folders unanswered. */
+  private async handleDeployClick(asked?: PublishScope, asTheyAre = false): Promise<void> {
     const pressed = asked ?? this.page;
     if (this.publishBusy()) return;
     // Nothing to check or send: the press is for the question alone.
@@ -761,13 +762,14 @@ export class DeployHandler {
     // already opened its own way out; the button goes back to normal under it,
     // and answering re-fires this click.
     const gates = await runPrePublishGates({
-      retry: () => { if (deploySeq === this.deploySeq) void this.handleDeployClick(scope); },
+      retry: (leave = asTheyAre) => { if (deploySeq === this.deploySeq) void this.handleDeployClick(scope, leave); },
       publishPreflight: () => runPublishPreflightGate(
         publishPreflightStore,
         this.folderPath,
         (occurrence) => eventBus.emit(Events.OPEN_FILE_IN_EDITOR, occurrence),
       ),
       ...removalGateDeps(this.folderPath, commands),
+      ...unlinkedGateDeps(this.folderPath, asTheyAre, publishPreflightStore, commands),
       staleSources: async () => commands.listStaleSources().then((r) => r.status === "ok" ? r.data : null),
       deployConfig: async () => {
         try {
