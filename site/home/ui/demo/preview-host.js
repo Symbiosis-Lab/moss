@@ -32,6 +32,12 @@ function addressOf(path, rootName) {
   return parts.join('/').toLowerCase().replaceAll(' ', '-');
 }
 
+/** A page's title: the `title` in its front matter, else its first heading, else its file's name. */
+function titleOf(path, text) {
+  const front = text.match(/^---\n([\s\S]*?)\n---/)?.[1].match(/^title:\s*["']?(.+?)["']?\s*$/m)?.[1];
+  return front ?? text.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? path.split('/').at(-1).replace(/\.md$/, '');
+}
+
 function pageAt(href) {
   const url = new URL(href, 'https://site.invalid/');
   if (url.origin !== 'https://site.invalid') return null;
@@ -80,9 +86,8 @@ function afterLoad(scrollY) {
   for (const type of ['pointerdown', 'keydown', 'wheel']) doc.addEventListener(type, onReaderInput, { capture: true, passive: true });
   document.documentElement.dataset.rendered = String(Number(document.documentElement.dataset.rendered ?? 0) + 1);
   document.documentElement.dataset.path = shown;
-  // The window's address bar shows the page the pane holds, as the app's does.
-  const address = addressOf(shown, folder.rootName);
-  window.dispatchEvent(new CustomEvent('moss-preview-shown', { detail: address ? `/${address}/` : '/' }));
+  // The window's address pill shows the page's title, as the app's does.
+  window.dispatchEvent(new CustomEvent('moss-preview-shown', { detail: titleOf(shown, folder.texts[shown] ?? '') }));
 }
 
 /** The page around tells a playing scene to stop: the rendered page is a document of its own. */
