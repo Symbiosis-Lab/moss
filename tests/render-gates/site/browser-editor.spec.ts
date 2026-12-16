@@ -3157,43 +3157,6 @@ test('a disk change during a pending [[ lands in its place and leaves the insert
   expect(file()).toContain('Added elsewhere.');
 });
 
-test('an open link menu stays on screen when a picture above the caret draws late', async ({ page }) => {
-  let draw!: () => void;
-  const drawn = new Promise<void>((resolve) => (draw = resolve));
-  await page.route((url) => url.pathname === '/__moss/invoke/editor_resolve_references', async (route) => {
-    await drawn;
-    await route.continue();
-  });
-  // Text below the caret: scrolled to its very end, the editor would keep its bottom lines in place by itself.
-  writeFileSync(join(serve.site, 'late.png'), png(600, 400, [150, 110, 90]));
-  writeFileSync(join(serve.site, 'late.md'), `---\ntitle: Late\n---\n![A late room](late.png)\n\nGone:\n\n${'More.\n\n'.repeat(20)}`);
-  const { editor } = await openEditor(page);
-  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
-  await openTreeRoot(editor);
-  await editor.click('.seg[data-path="late.md"]');
-  await editor.locator('.cm-line', { hasText: 'Gone:' }).click();
-  await page.keyboard.press('End');
-  await page.keyboard.type(' See [[First');
-  const menu = editor.locator('.cm-tooltip-autocomplete');
-  await expect(menu).toBeInViewport();
-  // A second update in the frame the picture is drawn in, as the link's own answer makes: CodeMirror then does not scroll by its height.
-  await editor.evaluate(() => {
-    const content = document.querySelector('.cm-content') as HTMLElement & { cmTile?: { view?: { dispatch(spec: object): void } } };
-    const view = content.cmTile?.view;
-    if (!view) throw new Error('CodeMirror no longer keeps its view at .cm-content.cmTile.view');
-    new MutationObserver((_, seen) => {
-      if (!content.querySelector('img')) return;
-      seen.disconnect();
-      view.dispatch({});
-    }).observe(content, { childList: true, subtree: true, characterData: true });
-  });
-  draw();
-  await expect(editor.locator('.cm-content img')).toBeVisible({ timeout: 15_000 });
-  // The menu is placed again in the frames after the picture's.
-  await editor.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
-  await expect(menu).toBeInViewport();
-});
-
 test('the Create row of a pending [[ makes the page in the tree and writes the link', async ({ page }) => {
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });

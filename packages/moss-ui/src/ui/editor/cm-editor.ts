@@ -62,7 +62,7 @@ import { sourceAssetUrl } from './source-asset-url';
 import { jsonEditingExtension } from './cm-json';
 import { osDropCaret, blockDropCursor } from './cm-os-drop-caret';
 import { clearOutsideWashLater, outsideWashOf, revealFlashExtension } from './cm-reveal-flash';
-import { BOTTOM_BAND, menuStaysInView, roomBelowLastLine, titleMargin } from './cm-scroll-sync';
+import { BOTTOM_BAND, roomBelowLastLine, titleMargin } from './cm-scroll-sync';
 import { dropExtension, type RefFor } from './cm-drop';
 import { caretLineExtension } from './cm/caret-line';
 import { heroWordsExtension } from './cm/hero-words';
@@ -360,7 +360,6 @@ export class CmEditor {
       // file opened via a page's asset link maps clicks too).
       ...revealFlashExtension(),
       roomBelowLastLine,
-      menuStaysInView,
       EditorView.lineWrapping,
       ...(options.onHistoryKey
         ? [
