@@ -37,6 +37,7 @@ Analytics carries the app's Analytics tab in its settings dialog, over three mon
 
 | id | The reader | Expected |
 | --- | --- | --- |
+| `editor-versions-restore` | Presses ▶ on The editor, in every language and at both widths | The scene opens the older version of the sample page and restores it: the page's words change, and the notice names that version's day, not today's |
 | `live-analytics-map` | Presses ▶ on Analytics, then presses 7d | The scene picks 90d and the second country, and the counts show only that country's visits; 7d redraws the tab for seven days, and no settings rail shows beside the page |
 | `live-aim` | Plays every scene the docs link, in every language and at both widths | Each press lands inside the control it names, and after a step that opens a page the preview shows the editor's page |
 

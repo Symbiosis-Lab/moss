@@ -1334,6 +1334,17 @@ const LIVE_TESTS = {
     }
   },
 
+  // The scene opens the older version the sample page was given and restores it: the page's words change
+  // and the notice names that version's day, never today's.
+  async 'editor-versions-restore'(browser, engine) {
+    await eachLive(browser, engine, 'moss-editor-demo', 'versions', async (page, frame, at, locale, was) => {
+      const now = await editorText(page);
+      assert(now !== was, `${at} the versions scene restored a version that leaves the text as it was`);
+      const notice = await frame.locator('body').innerText();
+      assert(/Sep 15|9月 ?15/.test(notice), `${at} the notice does not name the older version's day: ${notice.slice(0, 200)}`);
+    }, { locales: ['en', 'zh-hans', 'zh-hant'], themes: ['light'], before: (page) => editorText(page) });
+  },
+
   // The scene picks 90 days and a country; the reader's own period press redraws, another tab is refused beside it.
   async 'live-analytics-map'(browser, engine) {
     await eachLive(browser, engine, 'moss-analytics-demo', 'analytics-map', async (page, frame, at, locale) => {

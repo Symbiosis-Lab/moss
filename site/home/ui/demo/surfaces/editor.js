@@ -46,6 +46,9 @@ function lastCharacter(doc) {
   return null;
 }
 
+// The sample projects' name for that older version (packages/moss-ui/src/demo/fixtures.ts).
+const OLDER_VERSION_NAMES = ['Before varying the refrain', '黃檗一贊之前', '黄檗一赞之前'];
+
 const TARGETS = {
   // The + of the empty line the caret is in.
   'insert.plus': (doc) => doc.querySelector('.cm-plus'),
@@ -63,13 +66,9 @@ const TARGETS = {
   // The "Versions…" row of the context menu `versions.currentFile` opens, by `data-action` rather
   // than by counting from the end of a fixed-looking row order.
   'versions.open': (doc) => doc.querySelector('.ctx-menu [data-action="versions"]'),
-  // The ✚ toggle that reveals the save-a-version field.
-  'versions.saveToggle': (doc) => doc.querySelector('.moss-versions__save-toggle'),
-  // The confirm button. The name field beside it is optional (a placeholder, not a required
-  // value), so the versions scene never types into it before confirming.
-  'versions.saveConfirm': (doc) => doc.querySelector('.moss-versions__save-confirm'),
-  // The version just saved, prepended to the top of the list.
-  'versions.firstRow': (doc) => doc.querySelector('.moss-versions__row:first-child'),
+  // The older version the sample page is given, found by its name in each language and never by its
+  // place in the list, where the version made when the site was last published comes first.
+  'versions.older': (doc) => [...doc.querySelectorAll('.moss-versions__row')].find((row) => OLDER_VERSION_NAMES.some((name) => row.textContent.includes(name))) ?? null,
   // Restores the open version. For page scope this needs no confirm modal, and it exits Versions
   // mode on its own once it finishes — no further step is needed to leave it.
   'versions.restore': (doc) => doc.querySelector('.moss-versions__restore'),
