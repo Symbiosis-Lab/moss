@@ -363,7 +363,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 
 Every `moss-*` class moss emits, with its kind, accepted attributes, and example usage.
 
-Total entries: **431**.
+Total entries: **432**.
 
 ### `.moss-cards`
 
@@ -1465,7 +1465,7 @@ What stands where a page names something that is not in the folder: a folder lis
 
 **Kind:** standalone | **Status:** Confirmed | **Since:** 0
 
-The hero: a picture or video with words, usually at the top of a page. `alt="…"` on the fence describes the picture; without it (and without an alt on a `![…](…)` or `![[…]]` embed) the picture is decorative. `data-width` is its width. `from="<folder>/|<embed options>"` draws the hero from the first page of that listing (its picture, title, event line, description and a link); the hero's own `image=` and words show only when the listing is empty.
+The hero: a picture or video with words, usually at the top of a page. `alt="…"` on the fence describes the picture; without it (and without an alt on a `![…](…)` or `![[…]]` embed) the picture is decorative. `data-width` is its width. `from="<folder>/|<embed options>"` draws the hero from the first page of that listing (its picture, title, event line, description and a link); the hero's own picture and words show only when the listing is empty. Its picture is the embed on its own line first in the block; `image=cover.jpg` on the fence is also read.
 
 **Attributes:**
 
@@ -1478,7 +1478,7 @@ The hero: a picture or video with words, usually at the top of a page. `alt="…
 | `data-align` | `top`, `end`, `center` | `` | `top` lifts the overlay panel to the TOP of the picture (at the inline-start), for a picture whose quiet area is its sky. `end` moves the overlay panel to the INLINE-END edge (right in LTR, left in RTL) instead of the default start. Emitted **only** for `:::hero {align=…}`. For a portrait subject in a wide frame the crop cannot move the subject sideways — the image already spans the full width — so when the subject sits at the start edge, this moves the words to the other end instead. At >= 48rem only: below the mobile breakpoint under `mobile=overlay` the panel is already full width, so this has no visible effect there, and it does nothing to a hero with no overlay text. |
 | `data-header` | `over` | `` | Emitted **only** for `:::hero {header=over}` on the hero that opens the page. The site header is laid over this hero instead of sitting in a band above it: the header is absolutely positioned with a transparent background and light text, and a soft top wash sits on the photo. Heroes further down the page ignore the option. The same attribute and its ink attributes are written on a `screen` band (`::: {screen header=over}`) that opens the page when no hero does. Either way `<header>` itself carries `data-header="over"`, the hook the stylesheet selects. |
 | `data-overlay` | (free-form) | `` | Present when the hero has words laid over its picture (`.moss-hero-content`) and is not a plate. The grow-to-fit overlay layout keys on it: media fills the frame behind the words, every slide fills the slides box, and slide captions join the bottom stack above the words. |
-| `data-captioned` | (free-form) | `` | Present on a hero with a `caption="…"`. Its picture is shown whole instead of cropped to fill: the box takes the picture's own shape, centred, no taller than `--moss-hero-max-height`. To crop it all the same, say so on the image: `image="cover.jpg|cover top"`, in quotes, since an unquoted value ends at `|`. |
+| `data-captioned` | (free-form) | `` | Present on a hero with a `caption="…"`. Its picture is shown whole instead of cropped to fill: the box takes the picture's own shape, centred, no taller than `--moss-hero-max-height`. To crop it all the same, say so inside the brackets: `![|cover top](cover.jpg)`. |
 | `data-words` | (free-form) | `` | The layouts where the build measured the picture under the words and found it quiet enough that an ink clears 4.5:1 (3:1 for large type) against its worst stroke-wide window, so the words sit on the picture itself with no panel: a space-separated list of `narrow:dark`, `mid:light`, `wide:dark` (a phone, 48 to 80rem, and 80rem and up). A closing picture lists a token for each page it can be on, by the page's text column and contents lane: `mid-default:dark`, `wide-full:light`, `wide-wide-lane:dark` (the layout, `default`, `wide` or `full` for `content_width:`, and `-lane` on a page with `contents: pictures`); a phone has one, `narrow`. A layout not listed keeps the panel. Dark ink is `--moss-hero-tone-color`, light is white. Emitted for a closing picture unless `panel=always`, and for any overlay hero that sets `panel=auto` (measured) or `panel=none` (the better ink at every layout, as the author's call; the build notes where it cannot be shown to read). It is the light theme's reading; `data-words-night` is the dark theme's. On a closing picture with `fade=top` each theme is measured over its own page colour where the top fades (`--moss-color-bg`, as the theme's stylesheet sets it on `:root` or `:root[data-theme="dark"]`); where the build cannot read that colour it measures nothing for that theme and the words keep the panel. |
 | `data-words-night` | (free-form) | `` | `data-words` for the dark theme: the `dark=` picture, or the one picture, measured over the dark page colour where it fades. |
 | `data-foot` | `dark`, `light` | `` | Closing picture only: the words' ink measured along the picture's foot, used for the colophon so it reads on the picture. Absent: the colophon stays white with a shadow. The credit has its own ink (`data-credit`). |
@@ -1492,14 +1492,17 @@ The hero: a picture or video with words, usually at the top of a page. `alt="…
 **Markdown:**
 
 ```markdown
-:::hero {image=cover.jpg}
+:::hero
+![](cover.jpg)
 :::
 
-:::hero {image=cover.jpg full mobile=overlay}
+:::hero {full mobile=overlay}
+![](cover.jpg)
 # Title over the image
 :::
 
-:::hero {from="work/|when:upcoming" image=cover.jpg}
+:::hero {from="work/|when:upcoming"}
+![](cover.jpg)
 # Between seasons
 :::
 
@@ -1652,7 +1655,8 @@ Caption or credit for a hero image, from `:::hero {caption="…"}`. A SIBLING of
 **Markdown:**
 
 ```markdown
-:::hero {image=cover.jpg caption="Cover: the memorial wall (photo: A. Photographer)"}
+:::hero {caption="Cover: the memorial wall (photo: A. Photographer)"}
+![](cover.jpg)
 :::
 
 ```
@@ -1669,12 +1673,13 @@ Caption or credit for a hero image, from `:::hero {caption="…"}`. A SIBLING of
 
 **Parent:** `.moss-hero`
 
-The hero that is the last block of `footer.md`: the page's closing picture. The footer drops its column, padding, divider and fill, and the picture runs the viewport's full width as the last painted thing on the page, with its words on it at every width (the build adds `data-mobile="overlay"`), starting where the article's text starts, and the colophon on its bottom edge. From 48rem its box takes the picture's own shape at the window's width, so the whole picture shows, even when taller than the window; the hero's `max-height=` caps it (emitted as `--moss-hero-max-height`), and the crop keeps the side away from the words (`align=top` keeps the foot) unless `image=` names a position, both of which the ink measurement follows. On a phone a kept panel ends in a fade into the picture instead of a hard edge. It is never darkened, and where its picture is quiet under the words the words sit in ink with no panel (`data-words`); its `caption=` is the picture's credit (`.moss-hero-credit`). With `align=top` the words start `clamp(8px, 2vw, 24px)` below its top edge and its display heading sets at a line height of 1.08, and a link in the words' row of links (`.moss-hero-actions`) is a button of weight 500 in the text colour, with its border, on the page colour at 80% (inverted on hover), so it reads on any picture whatever ink the words take. With no words it keeps its `data-align`, `data-fade` and credit. A `dark=` picture replaces the light one in dark mode through `data-hero-variant="light"|"dark"` on each picture. `fade=top` fades its top into the page (`data-fade`); the words that sit in ink on that faded top take the theme's own page text colour and page colour (the darker of the two as the dark ink), not fixed inks.
+The hero that is the last block of `footer.md`: the page's closing picture. The footer drops its column, padding, divider and fill, and the picture runs the viewport's full width as the last painted thing on the page, with its words on it at every width (the build adds `data-mobile="overlay"`), starting where the article's text starts, and the colophon on its bottom edge. From 48rem its box takes the picture's own shape at the window's width, so the whole picture shows, even when taller than the window; the hero's `max-height=` caps it (emitted as `--moss-hero-max-height`), and the crop keeps the side away from the words (`align=top` keeps the foot) unless the picture names a position, both of which the ink measurement follows. On a phone a kept panel ends in a fade into the picture instead of a hard edge. It is never darkened, and where its picture is quiet under the words the words sit in ink with no panel (`data-words`); its `caption=` is the picture's credit (`.moss-hero-credit`). With `align=top` the words start `clamp(8px, 2vw, 24px)` below its top edge and its display heading sets at a line height of 1.08, and a link in the words' row of links (`.moss-hero-actions`) is a button of weight 500 in the text colour, with its border, on the page colour at 80% (inverted on hover), so it reads on any picture whatever ink the words take. With no words it keeps its `data-align`, `data-fade` and credit. A `dark=` picture replaces the light one in dark mode through `data-hero-variant="light"|"dark"` on each picture. `fade=top` fades its top into the page (`data-fade`); the words that sit in ink on that faded top take the theme's own page text colour and page colour (the darker of the two as the dark ink), not fixed inks.
 
 **Markdown:**
 
 ```markdown
-:::hero {image=closing.jpg dark=closing-night.jpg align=top}
+:::hero {dark=closing-night.jpg align=top}
+![](closing.jpg)
 ## The shelf is open.
 :::
 
@@ -1697,7 +1702,8 @@ The closing picture's `caption=`, set small inside the picture at its foot, righ
 **Markdown:**
 
 ```markdown
-:::hero {image=closing.jpg align=top caption="Etching of the harbour, 1643."}
+:::hero {align=top caption="Etching of the harbour, 1643."}
+![](closing.jpg)
 ## The shelf is open.
 :::
 
@@ -2487,6 +2493,25 @@ Shown in place of the field and button while the page's root carries `data-moss-
 
 ```html
 <span class="moss-subscribe-subscribed">Subscribed</span>
+```
+
+### `.moss-list-door`
+
+**Kind:** instance | **Status:** Emerging | **Since:** 0
+
+The line above a list page's sign-in box. A signed-in reader the host still shows the public version to is not on the list, so that reader reads the signed-in line and keeps the field to sign in with another email.
+
+**Attributes:**
+
+| Attribute | Values | Default | Description |
+|---|---|---|---|
+| `data-signed-in` | (free-form) | `` | The line for a signed-in reader, shown only while the root carries `data-moss-subscribed`; the line without it is shown only otherwise. |
+
+**HTML:**
+
+```html
+<p class="moss-list-door">Only people on the list can read this. Sign in with your email.</p>
+<p class="moss-list-door" data-signed-in>The email you signed in with isn’t on the list. Sign in with another.</p>
 ```
 
 ### `.moss-subscribe-status__icon`
