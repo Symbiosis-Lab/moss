@@ -1,8 +1,14 @@
-# The live window on How moss works: what a reader can do
+# The window on How moss works
 
-The docs page How moss works carries a live moss window: the real editor beside a page preview drawn by moss's own engine, compiled to WebAssembly. This is the list of every way a reader can act on it, with what must happen. `scripts/check-docs-demo.mjs` reads the table below as its spec: each row's id is a test, and the checker fails when a row has no test or a test has no row. Add a row and its test together. A row whose id starts `editor-` is the editor demo on the Write pages, not the window.
+The article shows a still of the editor and preview. Play starts the real engine with a disposable sample folder. On a cross-origin isolated page the window opens in place. Elsewhere Play opens the same scene in a new tab so the playground can establish isolation without reloading the article. A phone shows the faded still and a share button. No engine request should precede Play.
 
-The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/demo/moss-window-demo.js`, `demo-frame.js`, `preview-host.js` and `strings.js`.
+The theme loads `site/home/ui/demo/moss-window-demo.js` for `#scene=write-and-preview`. The playground URL takes `scene=write-and-preview` and `lang=en`, `zh-hans` or `zh-hant`. For inline playback the window reports `{ mossDemo: 'playing' | 'stopped' | 'ended' | 'error' }` and accepts `stop` or `restart` in the same field. Each side checks the sender's origin and window. Stop leaves the editor available. A failed load restores the still with a link to the separate tab.
+
+Run `node scripts/check-docs-window.mjs <preview-url>` against a build that serves the playground at `/docs/playground/`. The check follows Play on a non-isolated host, verifies the typed text and final link in each language, checks scroll position, and exercises the phone share action. It uses temporary browser profiles.
+
+## Earlier window and panel checks
+
+The `window-` rows below describe the earlier frame and its tests in `scripts/check-docs-demo.mjs`. They assume automatic playback and a nested preview. The separate editor and Analytics panels still use [the marker player](docs-demo.md).
 
 | id | The reader | Expected |
 | --- | --- | --- |

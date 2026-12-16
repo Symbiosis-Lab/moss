@@ -1,163 +1,106 @@
-// `<moss-window-demo>`: the whole moss window, live — one frame holding the app's own title bar
-// and divider (app-window.html), the editor left of the divider (where scenes play) and the page
-// preview right of it, which moss's engine renders from the editor's folder after every command
-// the editor sends, so the reader's own edits show too.
-//
-// Until the window is near the screen, or until Play under reduced motion or Save-Data, the
-// page's still of the window (the `<img>` it is made around) stands in and nothing loads.
-// Once half of it is on screen it plays its scene once; Play on the marker plays it again.
-import { DemoFrameElement } from './demo-frame.js';
-import { createDriver } from './driver.js';
-import * as windowSurface from './surfaces/window.js';
 import { string } from './strings.js';
 
-const { preview } = windowSurface;
-const RENDER_DELAY_MS = 120;
+const labels = {
+  en: {
+    phone: 'The demo runs on a computer.', wider: 'Widen the window to play the demo.',
+    share: 'Share link', copied: 'Link copied', tab: 'Opens in a new tab',
+    restart: 'Start over', failed: 'Open the demo in a new tab',
+  },
+  'zh-hans': {
+    phone: '演示需要在电脑上运行。', wider: '请加宽窗口再播放演示。',
+    share: '分享链接', copied: '已复制链接', tab: '在新标签页打开',
+    restart: '重新开始', failed: '在新标签页打开演示',
+  },
+  'zh-hant': {
+    phone: '示範需要在電腦上執行。', wider: '請加寬視窗再播放示範。',
+    share: '分享連結', copied: '已複製連結', tab: '在新分頁開啟',
+    restart: '重新開始', failed: '在新分頁開啟示範',
+  },
+};
 
-class MossWindowDemo extends DemoFrameElement {
-  get surface() {
-    return windowSurface;
+export function mountWindow(marker) {
+  const paragraph = marker.closest('p');
+  const figure = paragraph?.nextElementSibling;
+  const picture = figure?.querySelector('picture');
+  if (!picture) return;
+  const lang = document.documentElement.lang.toLowerCase();
+  const text = labels[lang] ?? labels.en;
+  const phone = matchMedia('(hover:none) and (pointer:coarse) and ((max-width:600px) or (max-height:500px))');
+  const narrow = matchMedia('(max-width:699px)');
+  const url = new URL('/docs/playground/', location.href);
+  url.searchParams.set('scene', 'write-and-preview');
+  url.searchParams.set('lang', lang);
+  const caption = document.createElement('figcaption');
+  caption.setAttribute('aria-live', 'polite');
+  figure.append(caption);
+  const play = '▶ ' + string(lang, 'play');
+  const weight = '≈ 9 MB';
+  let frame, timer;
+
+  function button(label, action) {
+    return Object.assign(document.createElement('button'), { type: 'button', textContent: label, onclick: action });
   }
 
-  connectedCallback() {
-    this.still = this.querySelector('img');
-    this.holdLoad = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData === true;
-    super.connectedCallback();
-    this.setAttribute('role', 'group');
-    this.setAttribute('aria-label', string(this.locale, 'window'));
-    this.shellFrame = this.frame;
-    // The still only stands in for the window: it is not a picture that opens in the viewer.
-    this.classList.add('no-viewer');
-    if (this.still) {
-      this.still.classList.add('moss-demo__still');
-      for (const name of ['role', 'aria-haspopup', 'tabindex', 'data-viewer']) this.still.removeAttribute(name);
-      this.prepend(this.still);
+  async function share({ currentTarget }) {
+    const link = new URL(location.href);
+    link.hash = paragraph.previousElementSibling?.id || '';
+    try {
+      if (navigator.share) return await navigator.share({ title: document.title, url: link.href });
+      await navigator.clipboard.writeText(link.href);
+      currentTarget.textContent = text.copied;
+    } catch (error) {
+      if (error.name !== 'AbortError') window.prompt(text.share, link.href);
     }
-    if (!this.holdLoad) this.watchForView();
   }
 
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    this.viewObserver?.disconnect();
-    clearTimeout(this.renderTimer);
-  }
-
-  /** The connect-time load waits for the window to come near the screen, or for Play. */
-  loadFrame(signal) {
-    if (!this.load && this.holdLoad) return new Promise(() => {});
-    if (!this.load && !this.near) return new Promise((resolve) => { this.whenNear = () => resolve(this.loadFrame(signal)); });
-    return this.loadShell().then(() => Promise.all([super.loadFrame(signal), this.loadPreview()])).then(() => {
-      if (signal.aborted) return;
-      this.dataset.live = '';
-      this.render();
-    });
-  }
-
-  /** The window itself, once: a replay reloads only the editor inside it. Its editor frame becomes
-   * the frame scenes play in. */
-  loadShell() {
-    this.shellReady ??= new Promise((resolve) => {
-      this.shellFrame.addEventListener('load', resolve, { once: true });
-      this.shellFrame.src = new URL(`../app-window.html?lang=${encodeURIComponent(this.locale)}`, import.meta.url).href;
-    }).then(() => {
-      const doc = this.shellFrame.contentDocument;
-      const { editorFrame, previewFrame } = doc.defaultView.__docsWindow;
-      editorFrame.title = string(this.locale, 'frame');
-      previewFrame.title = string(this.locale, 'previewFrame');
-      this.frame = editorFrame;
-      this.previewFrame = previewFrame;
-      this.driver = createDriver({ frame: this.frame, frameWrap: this.frameWrap, pointerEl: this.pointerEl, findTarget: this.surface.findTarget });
-      // Dragging the divider or pressing the title bar is the reader taking over too.
-      doc.addEventListener('pointerdown', this.onEditorInteract, { capture: true });
-      this.syncShellTheme();
-    });
-    return this.shellReady;
-  }
-
-  syncShellTheme() {
-    const root = this.shellFrame.contentDocument?.documentElement;
-    if (!root) return;
-    const theme = document.documentElement.dataset.theme || 'light';
-    root.dataset.theme = theme;
-    root.dataset.chromeTheme = theme;
-  }
-
-  loadPreview() {
-    this.previewReady ??= new Promise((resolve, reject) => {
-      this.previewFrame.addEventListener('load', () => {
-        preview.waitForReady(this.previewFrame.contentDocument).then(resolve, reject);
-      }, { once: true });
-      this.previewFrame.src = preview.frameUrl(this.locale);
-    }).then(() => {
-      const win = this.previewFrame.contentWindow;
-      win.addEventListener('moss-preview-input', () => this.stopForReader());
-      win.addEventListener('moss-preview-shown', (event) => {
-        const url = this.shellFrame.contentDocument?.getElementById('moss-url-text');
-        if (url) url.textContent = event.detail;
+  function poster(failed = false) {
+    clearTimeout(timer);
+    frame?.remove();
+    frame = null;
+    control.textContent = play;
+    control.onclick = start;
+    figure.toggleAttribute('data-phone', phone.matches);
+    if (phone.matches) caption.replaceChildren(text.phone, button(text.share, share));
+    else if (narrow.matches) caption.replaceChildren(text.wider);
+    else if (failed || !window.crossOriginIsolated) {
+      const link = Object.assign(document.createElement('a'), {
+        href: url.href, target: '_blank', rel: 'noopener', textContent: failed ? text.failed : play,
       });
-      win.document.addEventListener('pointerdown', this.onEditorInteract, { capture: true });
-      win.document.addEventListener('keydown', this.onEditorInteract, { capture: true });
-      preview.setTheme(win.document, document.documentElement.dataset.theme || 'light');
-    });
-    this.previewReady.catch(() => { this.previewReady = null; });
-    return this.previewReady;
+      caption.replaceChildren(link, failed ? weight : weight + ' · ' + text.tab);
+    } else caption.replaceChildren(control, weight);
   }
 
-  watchForView() {
-    this.viewObserver = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting && !this.near) {
-          this.near = true;
-          this.whenNear?.();
-        }
-        // Plays once, the first time half of it is on screen.
-        if (entry.intersectionRatio >= 0.5 && !this.load && this.scene) {
-          this.viewObserver.disconnect();
-          document.dispatchEvent(new CustomEvent('moss-demo-play', { detail: { name: this.scene } }));
-        }
-      }
-    }, { rootMargin: '50% 0px', threshold: [0, 0.5] });
-    this.viewObserver.observe(this);
+  function expectReply() {
+    clearTimeout(timer);
+    timer = setTimeout(() => poster(true), 90000);
   }
 
-  get scene() {
-    return this.getAttribute('scene');
+  function start() {
+    frame = document.createElement('iframe');
+    frame.title = string(lang, 'window');
+    frame.allow = 'cross-origin-isolated';
+    frame.src = url.href;
+    picture.after(frame);
+    expectReply();
+    control.textContent = string(lang, 'stop');
+    control.onclick = () => poster();
+    caption.replaceChildren(control);
   }
 
-  bindReaderInteraction() {
-    super.bindReaderInteraction();
-    this.frame.contentWindow.addEventListener('moss-demo-change', this.scheduleRender, { signal: this.frameListenerController.signal });
-  }
-
-  scheduleRender = () => {
-    clearTimeout(this.renderTimer);
-    this.renderTimer = setTimeout(() => this.render(), RENDER_DELAY_MS);
-  };
-
-  render() {
-    const editorDoc = this.frame.contentDocument;
-    const previewDoc = this.previewFrame.contentDocument;
-    if (!editorDoc?.defaultView?.__mossDemoFolder || previewDoc?.documentElement.dataset.ready !== '1') return;
-    preview.show(previewDoc, { ...windowSurface.folderOf(editorDoc), toEnd: this.followScene });
-  }
-
-  // The preview shows the end of the page, where a scene writes, until the reader takes over.
-  runPlayback(signal, name) {
-    this.followScene = true;
-    return super.runPlayback(signal, name);
-  }
-
-  stopForReader() {
-    this.followScene = false;
-    super.stopForReader();
-  }
-
-  syncTheme() {
-    super.syncTheme();
-    this.syncShellTheme();
-    const doc = this.previewFrame?.contentDocument;
-    if (doc?.documentElement?.dataset.ready === '1') preview.setTheme(doc, document.documentElement.dataset.theme || 'light');
-  }
+  const control = button(play, start);
+  window.addEventListener('message', ({ origin, source, data }) => {
+    if (!frame || source !== frame.contentWindow || origin !== url.origin) return;
+    const state = data?.mossDemo;
+    if (!['playing', 'stopped', 'ended', 'error'].includes(state)) return;
+    clearTimeout(timer);
+    if (state === 'error') return poster(true);
+    const playing = state === 'playing';
+    control.textContent = playing ? string(lang, 'stop') : text.restart;
+    control.onclick = () => {
+      frame.contentWindow.postMessage({ mossDemo: playing ? 'stop' : 'restart' }, url.origin);
+      expectReply();
+    };
+  });
+  for (const query of [phone, narrow]) query.addEventListener('change', () => poster());
+  poster();
 }
-
-customElements.define('moss-window-demo', MossWindowDemo);

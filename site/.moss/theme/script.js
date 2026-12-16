@@ -20,56 +20,34 @@
   query.addEventListener('change', (event) => apply(event.matches));
 })();
 
-// A page's ▶ is a plain link, `[▶](#scene=tree)` (docs/reference/docs-demo.md). Each becomes a
-// <moss-demo-marker>, and the page gets the one demo frame they drive, picked by the scenes'
-// `surface` (scripts/check-demo-scenes.mjs holds a page to one). The editor, or the Analytics tab, goes after the title
-// where the stylesheet sets it beside the text, after the first paragraph where the window is
-// narrower. Any other surface follows the paragraph of its first ▶. The whole window takes the place of the still after its first ▶, which ends the
-// sentence that introduces it. demo.css hides a
-// link that was never upgraded.
+// The full window stays in the article. Smaller panels sit beside the text on wide screens.
 const sceneLinks = [...document.querySelectorAll('article a[href^="#scene="]')];
 if (sceneLinks.length > 0) {
   const demo = (file) => new URL(`../../home/ui/demo/${file}`, window.mossTheme.base).href;
   const sceneOf = (link) => decodeURIComponent(link.getAttribute('href').slice('#scene='.length));
   const first = sceneOf(sceneLinks[0]);
-  const surface = fetch(demo(`scenes/${first}.json`))
-    .then((res) => (res.ok ? res.json() : {}))
-    .then((scene) => scene.surface ?? 'editor');
-  // In this order: a marker's click reaches a frame only once the frame's listener is attached.
-  Promise.all([surface, import(demo('demo-frame.js'))])
-    .then(([kind]) => import(demo(`moss-${kind}-demo.js`)).then(() => kind))
-    .then((kind) => import(demo('moss-demo-marker.js')).then(() => kind))
-    .then((kind) => {
-      const article = document.querySelector('article');
-      const frame = document.createElement(`moss-${kind}-demo`);
-      if (kind === 'window') {
-        const still = [...article.querySelectorAll('img')]
-          .find((img) => sceneLinks[0].compareDocumentPosition(img) & Node.DOCUMENT_POSITION_FOLLOWING);
-        const block = still?.closest('figure, p');
-        frame.setAttribute('scene', first);
-        if (block) {
-          // The still goes in first: the window looks for it as it connects.
-          frame.append(still);
-          if (block.dataset.width) frame.dataset.width = block.dataset.width;
-          block.before(frame);
-          if (!block.textContent.trim() && !block.querySelector('img, video')) block.remove();
-        } else {
-          sceneLinks[0].closest('p')?.after(frame);
-        }
-      }
-      for (const link of sceneLinks) {
-        const marker = document.createElement('moss-demo-marker');
-        marker.setAttribute('name', sceneOf(link));
-        link.replaceWith(marker);
-      }
-      if (kind !== 'window') {
-        const beside = matchMedia('(min-width: 1100px)').matches;
-        article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
-      }
-    })
-    .catch((error) => {
-      console.error('Could not load the moss demo frame', error);
-    });
+  async function mountDemo() {
+    if (first === 'write-and-preview') {
+      const { mountWindow } = await import(demo('moss-window-demo.js'));
+      mountWindow(sceneLinks[0]);
+      return;
+    }
+    const response = await fetch(demo(`scenes/${first}.json`));
+    if (!response.ok) throw new Error(response.statusText);
+    const kind = (await response.json()).surface ?? 'editor';
+    await import(demo(`moss-${kind}-demo.js`));
+    await import(demo('moss-demo-marker.js'));
+    const article = document.querySelector('article');
+    const frame = document.createElement(`moss-${kind}-demo`);
+    for (const link of sceneLinks) {
+      const marker = document.createElement('moss-demo-marker');
+      marker.setAttribute('name', sceneOf(link));
+      link.replaceWith(marker);
+    }
+    const beside = matchMedia('(min-width: 1100px)').matches;
+    article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
+  }
+  mountDemo().catch((error) => console.error('Could not load the moss demo frame', error));
 }
 
 // Docs front page: the reader's own system comes first, filled and in full words, and only its
