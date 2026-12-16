@@ -105,6 +105,7 @@ mod form_inbox_test;
 mod footer_closing_picture_test;
 mod footer_touch_target_test;
 mod frame_area_build_test;
+mod inventory_pictures_test;
 mod frame_shapes_test;
 mod gallery_viewer_test;
 mod german_edition_test;

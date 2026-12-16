@@ -46,6 +46,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("resolve_attachment_dir", json!({ "pageRelativePath": "posts/a.md" })),
         ("resolve_page_source", json!({ "urlPath": "/posts/a/" })),
         ("set_image_width", json!({ "imageMd": "![](i.png)", "width": "wide" })),
+        ("frame_area", json!({ "area": { "x": 35, "y": 30, "w": 30, "h": 40 }, "imageRatio": 0.73, "frameRatios": [2.38, 1.0] })),
         ("editor_reference_card", json!({ "fromFile": "b.md", "target": "a.md" })),
         ("wikilink_completions", json!({ "prefix": "a", "fromFile": "b.md", "syntax": "wikilink", "page": null, "allowedKinds": null })),
         ("asset_ref_for_path", json!({ "absPath": "/ignored/a.png", "fromPage": "b.md" })),
@@ -350,6 +351,10 @@ async fn the_editor_reads_answer_from_the_open_site() {
 
     let md: String = ok(read("set_image_width", json!({ "imageMd": "![](i.png)", "width": "wide" })).await).await;
     assert_ne!(md, "![](i.png)", "a width is written");
+    let framed: Value = ok(read("frame_area", json!({ "area": { "x": 35, "y": 30, "w": 30, "h": 40 }, "imageRatio": 0.73, "frameRatios": [2.38, 1.0] })).await).await;
+    assert_eq!(framed[0]["cut"], true, "a portrait's area is cut by the wide hero: {framed}");
+    assert_eq!(framed[1]["cut"], false, "{framed}");
+    assert!(read("frame_area", json!({ "area": { "x": 90, "y": 0, "w": 20, "h": 10 }, "imageRatio": 1.0, "frameRatios": [1.0] })).await.expect("frame_area is a known command").is_err(), "an area off the picture is refused");
     // allow:raw_write test fixture page
     std::fs::write(root.join("posts/c.md"), "## Hello there\n").unwrap();
     let card: Value = ok(read("editor_reference_card", json!({ "fromFile": root.join("posts/c.md"), "target": "#hello-there" })).await).await;
@@ -495,12 +500,12 @@ async fn site_facts_answer_through_a_symlinked_root() {
         url_path: "a/index.html".into(),
         ..Default::default()
     };
-    crate::build::emit::inventory::write_inventory(&[doc], &root.join(".moss"), false, "en", None, &Default::default()).unwrap();
+    crate::build::emit::inventory::write_inventory(&[doc], &root.join(".moss"), false, "en", None, &Default::default(), &Default::default()).unwrap();
     let link = d.path().join("link");
     std::os::unix::fs::symlink(&root, &link).unwrap();
     let host = TestHost::site(&link);
     let facts: Value = ok(session_read::dispatch(&host, "page_facts", json!({ "filePath": "a.md" })).await).await;
-    assert_eq!(facts, json!({ "position": "page", "auto": facts["auto"].clone(), "unread": ["children_count"], "folders": ["a.md"] }));
+    assert_eq!(facts, json!({ "position": "page", "auto": facts["auto"].clone(), "unread": ["children_count"], "folders": ["a.md"], "pictures": [] }));
     assert_eq!(facts["auto"]["url"], json!("a"), "{facts}");
     let role: Value = ok(session_read::dispatch(&host, "describe_source_role", json!({ "filePath": "a.md" })).await).await;
     assert_eq!(role["can_be_page"], json!(true), "{role}");

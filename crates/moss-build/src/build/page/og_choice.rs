@@ -49,25 +49,16 @@ pub struct OgCoverInputs<'a> {
     pub share_cover: crate::build::page::cover::ShareCover,
 }
 
-/// The cover to emit, and its dimensions when moss knows them.
-pub fn resolve(
-    input: &OgCoverInputs<'_>,
-    mut og_outputs: Option<&mut OgSink<'_>>,
-) -> Option<OgCover> {
-    let OgCoverInputs {
-        doc,
-        project,
-        path_resolver,
-        source_root,
-        dir_overrides,
-        site_title,
-        is_homepage,
-        is_card_eligible,
-        ui_lang,
-        vertical_typesetting,
-        output_dir,
-        share_cover,
-    } = *input;
+/// The picture a page leads with: the first rung of the cover chain that has one.
+pub fn lead_cover(
+    doc: Option<&ParsedDocument>,
+    project: &ProjectStructure,
+    path_resolver: &PathResolver,
+    source_root: &std::path::Path,
+    dir_overrides: &std::collections::HashMap<String, String>,
+    share_cover: crate::build::page::cover::ShareCover,
+    filename_covers: &crate::build::page::cover::FilenameCovers,
+) -> Option<CoverRef> {
     let resolve_cover_url = |raw: &str| -> String {
         let (path_part, _) = moss_core::media::split_pipe(raw);
         path_resolver.resolve_url(path_part)
@@ -104,6 +95,37 @@ pub fn resolve(
         .and_then(|sp| std::path::Path::new(sp).parent())
         .map(|rel| crate::build::scan::path_collision::on_disk(source_root, &rel.to_string_lossy()));
     let bundle_dir_ref: Option<&std::path::Path> = bundle_dir.as_deref();
+    crate::build::page::cover::resolve_cover_chain(
+        &crate::build::page::cover::CoverChainInputs {
+            page_cover: page_cover_resolved.as_deref(),
+            page_hero_image_url,
+            body_cover_path: body_cover_for_chain,
+            bundle_dir: bundle_dir_ref,
+            source_root,
+            filename_covers,
+        },
+    )
+}
+
+/// The cover to emit, and its dimensions when moss knows them.
+pub fn resolve(
+    input: &OgCoverInputs<'_>,
+    mut og_outputs: Option<&mut OgSink<'_>>,
+) -> Option<OgCover> {
+    let OgCoverInputs {
+        doc,
+        project,
+        path_resolver,
+        source_root,
+        dir_overrides,
+        site_title,
+        is_homepage,
+        is_card_eligible,
+        ui_lang,
+        vertical_typesetting,
+        output_dir,
+        share_cover,
+    } = *input;
     // A render with no sink is a single page outside a build: nothing to share.
     let unshared_covers;
     let filename_covers = match og_outputs.as_deref() {
@@ -114,17 +136,7 @@ pub fn resolve(
         }
     };
 
-    // Try the cheap chain: the page's own picture.
-    let cheap_choice = crate::build::page::cover::resolve_cover_chain(
-        &crate::build::page::cover::CoverChainInputs {
-            page_cover: page_cover_resolved.as_deref(),
-            page_hero_image_url,
-            body_cover_path: body_cover_for_chain,
-            bundle_dir: bundle_dir_ref,
-            source_root,
-            filename_covers,
-        },
-    );
+    let cheap_choice = lead_cover(doc, project, path_resolver, source_root, dir_overrides, share_cover, filename_covers);
 
     // The homepage card shows the site name; every other listable page
     // (article, nav landing, folder index) shows its own page label. Both

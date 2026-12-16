@@ -30,6 +30,15 @@ fn file_paths_and_provenance_are_host_independent() {
 }
 
 #[test]
+fn a_stale_folder_path_is_found_by_name_with_the_label_the_editor_ignores_and_a_missing_one_is_not_found() {
+    let out = resolve_references(&input(&["圖片/頭像.png", "關於/index.md"], "關於/index.md", &[("舊資料夾/頭像.png", true), ("舊資料夾/不存在.png", true)]));
+    let found = out[0].resolved.as_ref().unwrap();
+    assert_eq!((found.absolute_path.as_str(), found.provenance), ("圖片/頭像.png", AssetProvenance::SeparatorFallback));
+    assert_eq!(out[1].kind, ReferenceKind::NotFound);
+    assert!(out[1].resolved.is_none());
+}
+
+#[test]
 fn bare_case_mismatch_and_ambiguous_names() {
     let out = resolve_references(&input(&["assets/Fern.JPG", "a/photo.jpg", "b/photo.jpg"], "post.md", &[("fern.jpg", true), ("photo.jpg", true)]));
     assert_eq!(out[0].resolved.as_ref().unwrap().absolute_path, "assets/Fern.JPG");

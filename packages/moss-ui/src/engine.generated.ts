@@ -252,6 +252,11 @@ export type AppliesWhen =
  */
 { in: string }
 
+/**
+ * A rectangle of a picture, `focus:x%,y%,w%,h%` with integer percentages.
+ */
+export type Area = { x: number; y: number; w: number; h: number }
+
 export type AssetProvenance = "literal" | "bare-fuzzy" | "separator-fallback" | "case-mismatch"
 
 /**
@@ -1231,6 +1236,52 @@ export type FolderDerivationChoice = { show: string } | "keep"
 
 export type FolderPathArgs = { folderPath: VaultPath }
 
+export type FrameAreaArgs = { area: Area; 
+/**
+ * The picture's width over height.
+ */
+imageRatio: number; 
+/**
+ * Each frame's width over height.
+ */
+frameRatios: number[] }
+
+/**
+ * The frames the build draws a picture in, one per shape the stylesheet gives it.
+ * The inventory names each picture's frames by kind; a host draws them from the ratios beside.
+ */
+export type FrameKind = 
+/**
+ * The opening hero from 48rem.
+ */
+"hero_desktop" | 
+/**
+ * The opening hero on a phone.
+ */
+"hero_phone" | 
+/**
+ * A listing card's cover.
+ */
+"listing_card" | 
+/**
+ * A listing card's cover in a narrow grid.
+ */
+"listing_card_narrow" | 
+/**
+ * The lead card's cover.
+ */
+"listing_card_lead" | 
+/**
+ * A picture in a grid's cell.
+ */
+"grid_cell"
+
+/**
+ * How a frame shows a picture: the `object-position` percentages, rounded to
+ * two places, and whether the frame is too small to keep the whole area.
+ */
+export type Framed = { x: number; y: number; cut: boolean }
+
 /**
  * Frontmatter schema: a map of field name to definition.
  */
@@ -1835,7 +1886,11 @@ unread: string[];
  * The page's [`folders_of`](moss_core::fields::folders_of), which decide
  * the fields declared `in` a folder. Known from its path, built or not.
  */
-folders: string[] }
+folders: string[]; 
+/**
+ * [`InventoryEntry::pictures`].
+ */
+pictures: PagePicture[] }
 
 /**
  * One page of the served build.
@@ -1849,6 +1904,20 @@ url_path: string;
  * Its `<title>`, or a name made from its path when it has none.
  */
 title: string }
+
+/**
+ * A picture of a page with the frames the build draws it in, so an editor can
+ * show an area as each frame would.
+ */
+export type PagePicture = { 
+/**
+ * Its path from the site root, percent-decoded, with no leading slash.
+ */
+src: string; 
+/**
+ * The picture's own width over height.
+ */
+image_ratio: number; frames: PictureFrame[] }
 
 /**
  * Where a page sits in its site: an ordinary page, a folder's index, or a
@@ -2064,6 +2133,12 @@ export type PathsArgs = { paths: VaultPath[] }
  * embed a page takes.
  */
 export type PickedRef = { row: WikilinkCompletion; embed: string }
+
+/**
+ * A frame a picture is drawn in: its kind, and its width over height as the
+ * build draws it (the stylesheet's own shape unless the page changes it).
+ */
+export type PictureFrame = { label: FrameKind; ratio: number }
 
 /**
  * One entry being renamed or moved, project-relative to both sides.
@@ -3620,6 +3695,7 @@ export type EngineCommands = {
 	editor_resolve_asset: { args: ResolveAssetArgs; out: ResolvedAsset | null };
 	editor_resolve_references: { args: ResolveReferencesArgs; out: EditorReferenceResolution[] };
 	set_image_width: { args: SetImageWidthArgs; out: string };
+	frame_area: { args: FrameAreaArgs; out: Framed[] };
 	editor_bootstrap: { args: BootstrapArgs; out: EditorBootstrap };
 	parse_frontmatter: { args: FileArgs; out: ParsedFrontmatter };
 	list_directory: { args: ListDirectoryArgs; out: DirEntry[] };
@@ -3693,6 +3769,7 @@ export const ENGINE_TIER = {
 	editor_resolve_asset: "public_read",
 	editor_resolve_references: "public_read",
 	set_image_width: "public_read",
+	frame_area: "public_read",
 	editor_bootstrap: "session_read",
 	parse_frontmatter: "session_read",
 	list_directory: "session_read",
@@ -3766,6 +3843,7 @@ export type EngineParams = {
 	editor_resolve_asset: [target: string, fromFile: VaultPath];
 	editor_resolve_references: [targets: RefTarget[], fromFile: VaultPath];
 	set_image_width: [imageMd: string, width: string | null];
+	frame_area: [area: Area, imageRatio: number, frameRatios: number[]];
 	editor_bootstrap: [sourcePath: VaultPath | null];
 	parse_frontmatter: [filePath: VaultPath];
 	list_directory: [path: VaultPath, showInternal: boolean];
@@ -3837,6 +3915,7 @@ export const ENGINE_PARAMS = {
 	editor_resolve_asset: ["target", "fromFile"],
 	editor_resolve_references: ["targets", "fromFile"],
 	set_image_width: ["imageMd", "width"],
+	frame_area: ["area", "imageRatio", "frameRatios"],
 	editor_bootstrap: ["sourcePath"],
 	parse_frontmatter: ["filePath"],
 	list_directory: ["path", "showInternal"],

@@ -118,6 +118,10 @@ pub struct InventoryEntry {
     /// read it, set or not.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<String>,
+    /// The page's pictures that are placed in frames, with each frame's shape,
+    /// so an editor can show an area as every frame would.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<moss_core::page::card_pictures::PagePicture>,
 }
 
 /// The field whose use the build records where it happens, since whether it
@@ -280,6 +284,7 @@ pub fn build_inventory(
     site_lang_tag: &str,
     site_typesetting: Option<&str>,
     counts_read: &std::collections::BTreeSet<String>,
+    pictures: &BTreeMap<String, Vec<moss_core::page::card_pictures::PagePicture>>,
 ) -> Vec<InventoryEntry> {
     let schema = moss_core::schema::builtin_schema();
     let mut rows: Vec<InventoryEntry> = documents
@@ -312,6 +317,7 @@ pub fn build_inventory(
                 channels: doc.channels().unwrap_or_default(),
                 inherited: doc.inherited.clone(),
                 unread: unread(doc, &schema, position(doc), counts_read.contains(&doc.url_path)),
+                pictures: pictures.get(&doc.url_path).cloned().unwrap_or_default(),
                 lang,
             }
         })
@@ -337,8 +343,9 @@ pub fn write_inventory(
     site_lang_tag: &str,
     site_typesetting: Option<&str>,
     count_reads: &CountReads,
+    pictures: &BTreeMap<String, Vec<moss_core::page::card_pictures::PagePicture>>,
 ) -> Result<(), String> {
-    let rows = build_inventory(documents, has_content_folders, site_lang_tag, site_typesetting, &count_reads.pages(moss_dir));
+    let rows = build_inventory(documents, has_content_folders, site_lang_tag, site_typesetting, &count_reads.pages(moss_dir), pictures);
     let json = serde_json::to_string_pretty(&rows)
         .map_err(|e| format!("Failed to serialize inventory: {}", e))?;
     crate::build::io_utils::write_output(&inventory_path(moss_dir), json.as_bytes())
@@ -359,6 +366,8 @@ pub struct PageFacts {
     /// The page's [`folders_of`](moss_core::fields::folders_of), which decide
     /// the fields declared `in` a folder. Known from its path, built or not.
     pub folders: Vec<String>,
+    /// [`InventoryEntry::pictures`].
+    pub pictures: Vec<moss_core::page::card_pictures::PagePicture>,
 }
 
 /// The [`PageFacts`] of the source at `rel_path` inside the site. A file no
@@ -366,8 +375,8 @@ pub struct PageFacts {
 /// folders: the rest are hints, and the next build supplies them.
 pub fn page_facts_for_source(project_root: &Path, rel_path: &str) -> PageFacts {
     let folders = moss_core::fields::folders_of(rel_path).into_iter().map(str::to_string).collect();
-    let (position, auto, unread) = row_for_source(project_root, rel_path).map(|r| (r.position, r.resolved, r.unread)).unwrap_or_default();
-    PageFacts { position, auto, unread, folders }
+    let (position, auto, unread, pictures) = row_for_source(project_root, rel_path).map(|r| (r.position, r.resolved, r.unread, r.pictures)).unwrap_or_default();
+    PageFacts { position, auto, unread, folders, pictures }
 }
 
 /// The uid the last build gave the source at `rel_path`, which keys its comments.
@@ -510,13 +519,13 @@ mod tests {
 
     #[test]
     fn an_event_page_without_a_date_reports_its_start_day() {
-        let rows = build_inventory(&[event_doc("2026-11-03 19:30", None)], false, "en", None, &Default::default());
+        let rows = build_inventory(&[event_doc("2026-11-03 19:30", None)], false, "en", None, &Default::default(), &Default::default());
         assert_eq!(rows[0].date.as_deref(), Some("2026-11-03"));
     }
 
     #[test]
     fn a_page_date_wins_over_the_event_start() {
-        let rows = build_inventory(&[event_doc("2026-11-03", Some("2026-10-01"))], false, "en", None, &Default::default());
+        let rows = build_inventory(&[event_doc("2026-11-03", Some("2026-10-01"))], false, "en", None, &Default::default(), &Default::default());
         assert_eq!(rows[0].date.as_deref(), Some("2026-10-01"));
     }
 
@@ -528,7 +537,7 @@ mod tests {
             is_root_level: url_path.matches('/').count() == 1,
             ..Default::default()
         };
-        build_inventory(&[doc], true, "en", site_typesetting, &Default::default()).remove(0).resolved
+        build_inventory(&[doc], true, "en", site_typesetting, &Default::default(), &Default::default()).remove(0).resolved
     }
 
     #[test]
@@ -576,7 +585,7 @@ mod tests {
     #[test]
     fn a_slot_resolves_nothing() {
         let doc = ParsedDocument { slot_only: true, url_path: "footer/index.html".into(), ..Default::default() };
-        assert!(build_inventory(&[doc], true, "en", None, &Default::default())[0].resolved.is_empty());
+        assert!(build_inventory(&[doc], true, "en", None, &Default::default(), &Default::default())[0].resolved.is_empty());
     }
 
     #[test]
@@ -588,12 +597,12 @@ mod tests {
             ..Default::default()
         };
         let read: std::collections::BTreeSet<String> = ["b/index.html".to_string()].into();
-        let rows = build_inventory(&[page("a/p/index.html", moss_core::PageKind::Article), page("b/index.html", moss_core::PageKind::Folder)], true, "en", None, &read);
+        let rows = build_inventory(&[page("a/p/index.html", moss_core::PageKind::Article), page("b/index.html", moss_core::PageKind::Folder)], true, "en", None, &read, &Default::default());
         assert_eq!(rows[0].unread, ["children_count", "sort"], "a page lists nothing: neither can apply");
         assert!(rows[1].unread.is_empty(), "a folder sorts, and its listing counted in the wording");
-        let rows = build_inventory(&[ParsedDocument { url_path: "c/index.html".into(), kind: moss_core::PageKind::Folder, ..Default::default() }], true, "en", None, &Default::default());
+        let rows = build_inventory(&[ParsedDocument { url_path: "c/index.html".into(), kind: moss_core::PageKind::Folder, ..Default::default() }], true, "en", None, &Default::default(), &Default::default());
         assert_eq!(rows[0].unread, ["children_count"], "unset and unread: not worth offering");
-        let rows = build_inventory(&[page("d/p/index.html", moss_core::PageKind::Article)], true, "en", None, &["d/p/index.html".to_string()].into());
+        let rows = build_inventory(&[page("d/p/index.html", moss_core::PageKind::Article)], true, "en", None, &["d/p/index.html".to_string()].into(), &Default::default());
         assert_eq!(rows[0].unread, ["sort"], "a recorded read wins over the page's position, which a cascaded `children:` can change");
     }
 
@@ -606,9 +615,9 @@ mod tests {
         let row = |url: &str| page_facts_for_source(tmp.path(), &url.replace("index.html", "index.md")).unread;
         let drawn = CountReads { read: ["a/index.html".to_string()].into(), ..Default::default() };
         let docs = docs.map(|d| ParsedDocument { source_path: Some(d.url_path.replace("index.html", "index.md")), ..d });
-        write_inventory(&docs, &moss, true, "en", None, &drawn).unwrap();
+        write_inventory(&docs, &moss, true, "en", None, &drawn, &Default::default()).unwrap();
         let carried = CountReads { carried: ["a/index.html".to_string(), "b/index.html".to_string()].into(), ..Default::default() };
-        write_inventory(&docs, &moss, true, "en", None, &carried).unwrap();
+        write_inventory(&docs, &moss, true, "en", None, &carried, &Default::default()).unwrap();
         assert!(row("a/index.html").is_empty(), "{:?}", row("a/index.html"));
         assert_eq!(row("b/index.html"), ["children_count"]);
     }
@@ -618,7 +627,7 @@ mod tests {
         let page = |url: &str, search_engines: Option<bool>| ParsedDocument {
             url_path: url.into(), uid: Some(url.into()), syndicate: Some(vec!["bluesky".into()]), search_engines, ..Default::default()
         };
-        let rows = build_inventory(&[page("a/index.html", None), page("b/index.html", Some(false))], true, "en", None, &Default::default());
+        let rows = build_inventory(&[page("a/index.html", None), page("b/index.html", Some(false))], true, "en", None, &Default::default(), &Default::default());
         assert_eq!((rows[0].uid.as_deref(), rows[0].channels.as_slice()), (Some("a/index.html"), &["bluesky".to_string()][..]));
         assert!(rows[1].channels.is_empty(), "a page reached only by its link posts no copies");
     }
@@ -631,7 +640,7 @@ mod tests {
             url_path: "works/the-tyger/index.html".into(),
             ..Default::default()
         };
-        write_inventory(&[doc], &tmp.path().join(".moss"), true, "en", None, &Default::default()).unwrap();
+        write_inventory(&[doc], &tmp.path().join(".moss"), true, "en", None, &Default::default(), &Default::default()).unwrap();
         let facts = page_facts_for_source(tmp.path(), "works/The Tyger.md");
         assert_eq!(facts.auto["url"], "the-tyger");
         assert_eq!(facts.position, Some(PagePosition::Page));
@@ -659,7 +668,7 @@ mod tests {
             folder("en/works/index.md", "en/works/index.html"),
             footer,
         ];
-        write_inventory(&docs, &tmp.path().join(".moss"), true, "zh-hans", None, &Default::default()).unwrap();
+        write_inventory(&docs, &tmp.path().join(".moss"), true, "zh-hans", None, &Default::default(), &Default::default()).unwrap();
         let position = |rel: &str| page_facts_for_source(tmp.path(), rel).position;
         assert_eq!(position("index.md"), Some(PagePosition::Home));
         assert_eq!(position("en/index.md"), Some(PagePosition::Home));

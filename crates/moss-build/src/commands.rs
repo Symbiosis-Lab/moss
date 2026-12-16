@@ -395,6 +395,7 @@ tier! {
         editor_resolve_asset => reads::editor_resolve_asset,
         editor_resolve_references => reads::editor_resolve_references,
         set_image_width => reads::set_image_width,
+        frame_area => reads::frame_area,
     }
 }
 

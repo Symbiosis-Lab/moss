@@ -9,6 +9,7 @@
 
 /// A rectangle of a picture, `focus:x%,y%,w%,h%` with integer percentages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Area {
     pub x: u8,
     pub y: u8,
@@ -39,7 +40,7 @@ impl Area {
         let start = |from: f64, len: f64, window: f64| (from + len / 2.0 - window / 2.0).clamp(0.0, 1.0 - window);
         let (left, top) = (start(x, w, window_w), start(y, h, window_h));
         let position = |at: f64, window: f64| if window < 1.0 { at / (1.0 - window) * 100.0 } else { 50.0 };
-        Framed { x: round2(position(left, window_w)), y: round2(position(top, window_h)) }
+        Framed { x: round2(position(left, window_w)), y: round2(position(top, window_h)), cut: window_w < w || window_h < h }
     }
 }
 
@@ -48,11 +49,13 @@ fn round2(v: f64) -> f64 {
 }
 
 /// How a frame shows a picture: the `object-position` percentages, rounded to
-/// two places.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// two places, and whether the frame is too small to keep the whole area.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Framed {
     pub x: f64,
     pub y: f64,
+    pub cut: bool,
 }
 
 impl Framed {
@@ -63,8 +66,9 @@ impl Framed {
 }
 
 /// The frames the build draws a picture in, one per shape the stylesheet gives it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(serde::Deserialize))]
+/// The inventory names each picture's frames by kind; a host draws them from the ratios beside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum FrameKind {
     /// The opening hero from 48rem.
@@ -112,6 +116,12 @@ impl FrameKind {
             FrameKind::GridCell => "--moss-at-cell",
         }
     }
+}
+
+/// Where each frame of `frame_ratios` shows `area` on a picture of `image_ratio`:
+/// what an editor draws while the area is dragged, before it is written.
+pub fn frame_area(area: Area, image_ratio: f64, frame_ratios: &[f64]) -> Vec<Framed> {
+    frame_ratios.iter().map(|&ratio| area.for_frame(image_ratio, ratio)).collect()
 }
 
 /// One `property:position` declaration per frame, for an area on a picture of `image_ratio`.

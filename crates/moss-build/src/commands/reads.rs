@@ -278,6 +278,27 @@ pub async fn resolve_page_source(
 
 #[derive(serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct FrameAreaArgs {
+    pub area: moss_core::media::Area,
+    /// The picture's width over height.
+    pub image_ratio: f64,
+    /// Each frame's width over height.
+    pub frame_ratios: Vec<f64>,
+}
+
+/// Where each frame shows an area not yet written, one answer per ratio.
+pub async fn frame_area(_host: &dyn CommandHost, a: FrameAreaArgs) -> Result<Vec<moss_core::media::Framed>, String> {
+    let moss_core::media::Area { x, y, w, h } = a.area;
+    let area = moss_core::media::Area::new(x, y, w, h).ok_or("the area is empty or leaves the picture")?;
+    let positive = |r: f64| r.is_finite() && r > 0.0;
+    if !positive(a.image_ratio) || !a.frame_ratios.iter().copied().all(positive) {
+        return Err("a ratio must be a positive number".into());
+    }
+    Ok(moss_core::media::frame::frame_area(area, a.image_ratio, &a.frame_ratios))
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct SetImageWidthArgs {
     pub image_md: String,
     /// `None`, or a token the syntax does not know, removes the width.

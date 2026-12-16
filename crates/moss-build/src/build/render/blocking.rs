@@ -2641,6 +2641,11 @@ pub fn generate_blocking_content_for_build(
     // cannot tell a stale inventory from a current one, so it would report the
     // PREVIOUS build's pages as if they were this build's. Hence the warning:
     // it is the only signal that the two have diverged.
+    let site_pictures = crate::build::page::placements::SiteInputs {
+        project: project_structure, path_resolver: &PathResolver::new().with_dir_overrides(dir_overrides.clone()), source_root: Path::new(source_path),
+        dir_overrides: &dir_overrides, share_cover: site_config.share_cover, filename_covers: &filename_covers, assets: asset_snapshot,
+    };
+    let pictures = crate::build::page::placements::pictures_by_page(&documents, &site_pictures);
     if let Err(e) = crate::build::emit::inventory::write_inventory(
         &documents,
         &moss_dir,
@@ -2648,6 +2653,7 @@ pub fn generate_blocking_content_for_build(
         &layout_config.lang_tag,
         layout_config.typesetting.as_deref(),
         &shared.listing_counts.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+        &pictures,
     ) {
         log::info!("⚠️ Failed to save inventory: {}", e);
     }
