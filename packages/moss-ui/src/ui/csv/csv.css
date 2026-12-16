@@ -59,6 +59,7 @@
 .moss-csv-grid .csv-extra { color: var(--moss-color-muted); text-align: center; }
 .moss-csv-grid .csv-newline { color: var(--moss-color-muted); }
 .moss-csv-grid .csv-selected { outline: 2px solid var(--moss-color-accent); outline-offset: -2px; }
+.moss-csv-grid.csv-all td { background: color-mix(in srgb, var(--moss-color-accent) 18%, transparent); }
 .moss-csv-grid:not(:focus-within) .csv-selected { outline-color: var(--moss-border-medium); }
 .moss-csv-grid .csv-editing { padding: 0; overflow: visible; }
 .moss-csv-grid .csv-input {

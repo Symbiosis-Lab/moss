@@ -8,7 +8,7 @@ import { EditorView } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import type { DecorationSet } from '@codemirror/view';
 import { CmEditor } from "@symbiosis-lab/moss-ui/ui/editor/cm-editor";
-import { selectWholePage } from "@symbiosis-lab/moss-ui/ui/editor/cm/select-all";
+import { selectWholeDocument } from "@symbiosis-lab/moss-ui/ui/editor/cm/select-all";
 import { ChipBar } from "@symbiosis-lab/moss-ui/ui/editor/chip-bar";
 import { FrontmatterStore } from "@symbiosis-lab/moss-ui/ui/editor/frontmatter-store";
 
@@ -131,7 +131,7 @@ function hiddenAt(view: EditorView, head: number): CaretSnap['insideHidden'] {
   return hit;
 }
 
-window.__selectWholePage = () => selectWholePage(window.__view);
+window.__selectWholePage = () => selectWholeDocument(window.__editor);
 window.__parsed = () => syntaxTree(window.__view.state).length === window.__view.state.doc.length;
 
 window.__snap = (): CaretSnap => {

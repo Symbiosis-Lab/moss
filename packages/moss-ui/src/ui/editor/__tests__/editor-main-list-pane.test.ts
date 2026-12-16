@@ -8,6 +8,8 @@ async function bootEditorMain() {
   const { host } = await import("../../host");
   host.bus = recordingBus(mockEmit, (name, handler) => listenCallbacks.set(name, handler as Function));
   host.onFileDrop = mockOnWebviewDragDrop;
+  const on = host.engine.on.bind(host.engine);
+  host.engine.on = ((name: string, handler: never) => { listenCallbacks.set(name, handler); return on(name, handler); }) as typeof on;
   return import('../editor-main');
 }
 
@@ -63,6 +65,7 @@ vi.mock('../cm-editor', () => ({
   })),
 }));
 vi.mock('../../csv/lists/list-pane', () => ({ openListPane }));
+vi.mock('../cm/select-all', () => ({ selectWholeDocument: vi.fn() }));
 vi.mock('../file-viewer');
 vi.mock('../tree', async (orig) => ({ ...(await orig<object>()), FileTree: MockFileTree }));
 vi.mock('../folder-mode/folder-mode', async (orig) => ({
@@ -120,7 +123,7 @@ describe('editor-main with a list open over the page', () => {
   const load = (path: string) => listenCallbacks.get('editor:load-source')!({ sourcePath: path, isDir: false });
   const chipBars = async () => vi.mocked((await import('../chip-bar')).ChipBar).mock;
 
-  async function openOverPage(pane: { leave: ReturnType<typeof vi.fn>; save: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }, fields: Record<string, unknown> = {}) {
+  async function openOverPage(pane: { leave: ReturnType<typeof vi.fn>; save: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; selectAll: ReturnType<typeof vi.fn> }, fields: Record<string, unknown> = {}) {
     mockCommands.parseFrontmatter.mockImplementation(async (p: string) => {
       const loaded = page(p);
       return { ...loaded, data: { ...loaded.data, frontmatter: { ...loaded.data.frontmatter, ...fields } } };
@@ -141,7 +144,7 @@ describe('editor-main with a list open over the page', () => {
     await new Promise((r) => setTimeout(r, 0));
     return { tree, bars, before, options: openListPane.mock.calls[0][0] as { name: string; onBack(): void; onDeleted(): void; openPage(path: string): void } };
   }
-  const pane = (left: boolean) => ({ leave: vi.fn(async () => left), save: vi.fn(async () => left), close: vi.fn() });
+  const pane = (left: boolean) => ({ leave: vi.fn(async () => left), save: vi.fn(async () => left), close: vi.fn(), selectAll: vi.fn(() => true) });
 
   test('opening a list loads no file, moves no tree row and keeps the chip bar; Back saves and closes it', async () => {
     const list = pane(true);
@@ -154,6 +157,23 @@ describe('editor-main with a list open over the page', () => {
     await vi.waitFor(() => expect(list.close).toHaveBeenCalledOnce());
     expect(list.leave).toHaveBeenCalledOnce();
     expect(mockCommands.parseFrontmatter).not.toHaveBeenCalled();
+  });
+
+  test("Edit > Select All reaches the list and never the page underneath", async () => {
+    const { selectWholeDocument } = await import('../cm/select-all');
+    vi.mocked(selectWholeDocument).mockClear();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const list = pane(true);
+    const { options } = await openOverPage(list);
+    await vi.waitFor(() => expect([...listenCallbacks.keys()]).toContain('menu:edit-select-all'));
+    listenCallbacks.get('menu:edit-select-all')!();
+    expect(list.selectAll).toHaveBeenCalledOnce();
+    expect(selectWholeDocument).not.toHaveBeenCalled();
+    options.onBack();
+    await vi.waitFor(() => expect(list.close).toHaveBeenCalledOnce());
+    listenCallbacks.get('menu:edit-select-all')!();
+    expect(selectWholeDocument).toHaveBeenCalledOnce();
+    expect(list.selectAll).toHaveBeenCalledOnce();
   });
 
   test('another page waits while the list holds text that could not be written', async () => {

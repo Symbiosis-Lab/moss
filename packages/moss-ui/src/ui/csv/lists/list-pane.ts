@@ -12,6 +12,7 @@ import { toAbsolute } from '../../editor/path-domain';
 import { t } from '../../i18n/index';
 import { openCtxMenu } from '../../shared/ui/ctx-menu';
 import { showToast } from '../../shared/ui/toast/toast-manager';
+import { selectWholeDocument } from '../../editor/cm/select-all';
 import { csvOpenFailure } from '../csv-view';
 import { attachListOf, pagesOf, type AttachListOptions, type Reply } from './attach';
 import { pageLinks } from './list-file';
@@ -52,6 +53,8 @@ export interface ListPaneOptions {
 export interface ListPane {
   readonly el: HTMLElement;
   view(): EditorView;
+  /** Edit ▸ Select All, answered when the list's own table or text has the keyboard. */
+  selectAll(): boolean;
   /** False when text is left that could not be written. */
   save(): Promise<boolean>;
   /** Save to go elsewhere: a cell still being typed in counts. */
@@ -222,6 +225,7 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
   return {
     el,
     view: () => editor.getView(),
+    selectAll: () => selectWholeDocument(editor),
     save,
     leave,
     history: (direction) => {

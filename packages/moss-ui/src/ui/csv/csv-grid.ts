@@ -17,6 +17,8 @@ export interface CsvGrid {
   /** Redraw from the document as it is now. */
   render(): void;
   focus(): void;
+  /** Edit ▸ Select All with the table focused: every row, though only some are drawn. False when the table is not the one asked (a cell being edited has its own). */
+  selectAll(): boolean;
   /** Muted text in the empty first row of a table that has only its header. */
   setPlaceholder(text: string): void;
   destroy(): void;
@@ -61,7 +63,13 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
 
   // ── Drawing ──────────────────────────────────────────────────────────────
 
-  function render(): void { editing = null; draw(); }
+  function render(): void { editing = null; root.classList.remove('csv-all'); draw(); }
+
+  /** Whole table selected (`csv-all`): copy takes the document, not the rows drawn. Any move or edit ends it; Delete and paste only end it, since changing the one cell underneath is not what is shown. */
+  function selectAll(): boolean {
+    root.classList.toggle('csv-all', !editing && document.activeElement === table);
+    return root.classList.contains('csv-all');
+  }
 
   /** Redraw the window, keeping an open edit alive: its input moves into the new cell. */
   function draw(): void {
@@ -108,6 +116,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   }
 
   function select(row: number, col: number): void {
+    root.classList.remove('csv-all');
     sel = { row, col };
     clampSelection();
     paintSelection();
@@ -158,33 +167,21 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     table.focus();
   }
 
-  function clearSelected(): void {
-    const csv = current();
-    if (csv) commit(setCell(csv, sel.row, sel.col, ''), 'cell');
-  }
-
   // ── Row and column actions ───────────────────────────────────────────────
 
-  function rowAction(kind: 'above' | 'below' | 'delete', r: number): void {
+  /** The menu's row and column actions are one: `above` and `below` mean left and right for a column. */
+  function lineAction(axis: 'row' | 'column', kind: 'above' | 'below' | 'delete', i: number): void {
     const csv = current();
     if (!csv) return;
-    sel = { row: kind === 'below' ? r + 1 : r, col: sel.col };
-    const changes = kind === 'delete' ? deleteRow(csv, r) : insertRow(csv, kind === 'above' ? r : r + 1);
-    if (!commit(changes, 'row')) render();
-  }
-
-  function columnAction(kind: 'left' | 'right' | 'delete', c: number): void {
-    const csv = current();
-    if (!csv) return;
-    sel = { row: sel.row, col: kind === 'right' ? c + 1 : c };
-    const changes = kind === 'delete' ? deleteColumn(csv, c) : insertColumn(csv, kind === 'left' ? c : c + 1);
-    if (!commit(changes, 'column')) render();
+    const isRow = axis === 'row';
+    const at = kind === 'below' ? i + 1 : i;
+    sel = isRow ? { row: at, col: sel.col } : { row: sel.row, col: at };
+    const changes = kind === 'delete' ? (isRow ? deleteRow : deleteColumn)(csv, i) : (isRow ? insertRow : insertColumn)(csv, at);
+    if (!commit(changes, axis)) render();
   }
 
   function openMenu(anchor: HTMLElement, kind: 'row' | 'column', index: number): void {
-    openCsvMenu(anchor, kind, (action) => (kind === 'row'
-      ? rowAction(action as 'above' | 'below' | 'delete', index)
-      : columnAction(action === 'above' ? 'left' : action === 'below' ? 'right' : 'delete', index)));
+    openCsvMenu(anchor, kind, (action) => lineAction(kind, action as 'above' | 'below' | 'delete', index));
   }
 
   // ── Events ───────────────────────────────────────────────────────────────
@@ -210,11 +207,14 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   function onKeyDown(e: KeyboardEvent): void {
     if (e.target !== table || e.isComposing) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { options.requestText(); return; }
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const all = root.classList.contains('csv-all');
+    root.classList.remove('csv-all');
     const step = ARROWS[e.key];
     if (step) { e.preventDefault(); select(sel.row + step[0], sel.col + step[1]); return; }
     if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); beginEdit(); return; }
-    if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); clearSelected(); return; }
+    if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); const csv = all ? null : current(); if (csv) commit(setCell(csv, sel.row, sel.col, ''), 'cell'); return; }
     if (e.key === 'Tab') {
       const col = sel.col + (e.shiftKey ? -1 : 1);
       if (col < 0 || col >= cols) return; // let focus leave the grid
@@ -226,6 +226,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   }
 
   function onPaste(e: ClipboardEvent): void {
+    if (root.classList.contains('csv-all')) { e.preventDefault(); root.classList.remove('csv-all'); return; }
     const csv = current();
     const text = e.clipboardData?.getData('text/plain');
     if (!csv || !text) return;
@@ -258,13 +259,14 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   root.addEventListener('dblclick', (e) => { if ((e.target as HTMLElement).closest('td[data-c]')) beginEdit(); });
   root.addEventListener('keydown', onKeyDown);
   root.addEventListener('paste', onPaste);
-  root.addEventListener('copy', (e) => { if (!editing) copyValue(e, current()?.rows[sel.row]?.cells[sel.col]?.value); });
+  root.addEventListener('copy', (e) => { if (!editing) copyValue(e, root.classList.contains('csv-all') ? view.state.doc.toString() : current()?.rows[sel.row]?.cells[sel.col]?.value); });
   root.addEventListener('contextmenu', onContextMenu);
 
   return {
     el: root,
     render,
     focus: () => table.focus(),
+    selectAll,
     setPlaceholder: (text) => { placeholder = text; render(); },
     destroy: () => { rows.destroy(); root.remove(); },
   };
