@@ -2,7 +2,8 @@
 // This file knows embeds: which body a resolved target gets, and how a body is opened.
 // The doors that open it are the margin tile, Cmd-hover and a key.
 
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
+import { refsResolvedEffect } from '../../../cm-reference-resolver';
 import { Facet, Prec, type Extension } from '@codemirror/state';
 import { extractImageTargets } from '@symbiosis-lab/moss-syntax/cm6';
 import { embedAt } from '../embed-lines';
@@ -54,15 +55,39 @@ const KINDS: Record<string, { body: string; label: Parameters<typeof t>[0] } | u
 /** A target the build cannot find: its body says what was looked for and offers the ways out. */
 const MISSING = { body: 'missing', label: 'popover.kind.missing' } as const;
 
+/** An open asked for before the page's references were resolved. */
+const openWhenResolved = ViewPlugin.fromClass(class {
+  private at: number | null = null;
+  constructor(private readonly view: EditorView) {}
+  wait(at: number | null): void { this.at = at; }
+  update(u: ViewUpdate): void {
+    if (this.at === null) return;
+    if (u.docChanged) this.at = null;
+    else if (u.transactions.some((tr) => tr.effects.some((e) => e.is(refsResolvedEffect)))) {
+      const at = this.at;
+      this.at = null;
+      // Opening dispatches, which an update may not do.
+      queueMicrotask(() => openEmbedPopover(this.view, at, 'pinned'));
+    }
+  }
+});
+
 /** The embed at `at`, or a fence's picture attribute, opened in the popover. False when there is none, it resolves to no object, or no body is registered for its kind. */
 export function openEmbedPopover(view: EditorView, at: number, mode: 'peek' | 'pinned'): boolean {
   const deps = view.state.facet(embedPopoverDeps);
   const embed = pictureAt(view.state, at);
   if (!deps || !embed) return false;
   const { target } = embed;
+  // A pinned open of any picture replaces one still waiting for its answer.
+  if (mode === 'pinned') view.plugin(openWhenResolved)?.wait(null);
   const missing = problemAt(view.state, embed.from, embed.to)?.consequence === 'blocks';
-  const kind = missing ? MISSING : KINDS[deps.resolved.get(target, true)?.kind.kind ?? ''];
-  if (!kind) return false;
+  const answer = deps.resolved.get(target, true);
+  const kind = missing ? MISSING : KINDS[answer?.kind.kind ?? ''];
+  if (!kind) {
+    // Pinned before the resolver has answered: it opens when the answer comes, unless the document changes first.
+    if (mode === 'pinned' && !answer) view.plugin(openWhenResolved)?.wait(embed.from);
+    return false;
+  }
   closeCard(view);
   return openPopover(view, {
     from: embed.from, to: embed.to, kind: kind.body, mode,
@@ -165,6 +190,7 @@ export function embedPopoverExtension(deps: EmbedPopoverDeps): Extension {
     popoverShellExtension(),
     embedPopoverDeps.of(deps),
     embedPeekExtension,
+    openWhenResolved,
     // Placeholder binding until the Edit menu item exists; Cmd-Y is Quick Look and Ctrl-Y is redo.
     Prec.high(keymap.of([{ key: 'Mod-Shift-y', run: (view) => toggleEmbedPopover(view) }])),
     popoverBodies.of({ kind: 'file', make: fileBody }),

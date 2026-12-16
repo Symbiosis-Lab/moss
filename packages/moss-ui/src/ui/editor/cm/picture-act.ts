@@ -5,12 +5,11 @@
  */
 
 import { EditorSelection, type EditorState, type Extension } from '@codemirror/state';
-import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
+import { ViewPlugin, type EditorView } from '@codemirror/view';
 import { extractImageTargets, type ImageTarget } from '@symbiosis-lab/moss-syntax/cm6';
 import type { Bus } from '../../host';
 import { EDITOR_PICTURE_ACT, type PictureAct, type PictureActRequest } from '../session/editor-position';
 import { openEmbedPopover } from './embed/popover/embed-popover';
-import { refsResolvedEffect } from '../cm-reference-resolver';
 import { isCaptionSegment } from './image-position';
 
 export interface PictureActOptions {
@@ -56,10 +55,7 @@ export function descriptionSpan(state: EditorState, picture: ImageTarget): { fro
 }
 
 export function pictureActExtension(opts: PictureActOptions): Extension {
-  /** A Frame picture the popover could not open yet because the page's references were not resolved: it opens once they are, unless the page changes first. */
-  let waiting: number | null = null;
   const run = (view: EditorView, line: number, act: PictureAct, index: number) => {
-    waiting = null;
     const picture = pictureOnLine(view.state, line, index);
     if (!picture) return;
     switch (act) {
@@ -67,7 +63,7 @@ export function pictureActExtension(opts: PictureActOptions): Extension {
         void opts.replace(view, picture);
         return;
       case 'focus':
-        if (!openEmbedPopover(view, picture.nodeFrom, 'pinned')) waiting = picture.nodeFrom;
+        openEmbedPopover(view, picture.nodeFrom, 'pinned');
         return;
       case 'description': {
         if (picture.attr) return;
@@ -88,16 +84,6 @@ export function pictureActExtension(opts: PictureActOptions): Extension {
   return ViewPlugin.define((view) => {
     const off = opts.host.on<{ line: number } & PictureActRequest>(EDITOR_PICTURE_ACT, (p) => run(view, p.line, p.act, p.picture));
     return {
-      update(u: ViewUpdate) {
-        if (waiting === null) return;
-        if (u.docChanged) waiting = null;
-        else if (u.transactions.some((tr) => tr.effects.some((e) => e.is(refsResolvedEffect)))) {
-          const at = waiting;
-          waiting = null;
-          // Opening dispatches, which an update may not do.
-          queueMicrotask(() => openEmbedPopover(view, at, 'pinned'));
-        }
-      },
       destroy: off,
     };
   });
