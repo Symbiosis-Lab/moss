@@ -56,6 +56,7 @@ fn a_comment_touching_code_stays_out_of_the_source_copy() {
         ("Run `a`<!-- secret -->`b`<!-- secret --> now.\n", "Run `a``b` now.\n"),
         ("```\ncode\n```\n<!-- secret -->\nAfter.\n", "```\ncode\n```\n\nAfter.\n"),
         ("Write `<!-- shown -->` so.\n", "Write `<!-- shown -->` so.\n"),
+        ("- ```\n  code\n\nAfter <!-- secret -->\n", "- ```\n  code\n\nAfter \n"),
     ] {
         assert_eq!(public(source), kept, "{source:?}");
     }

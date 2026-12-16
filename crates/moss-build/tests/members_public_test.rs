@@ -50,8 +50,11 @@ fn members_bodies_never_reach_public_outputs_or_transclusions() {
         ("index.md", "---\ntitle: Journal\n---\nWelcome.\n\n![[members]]\n\n![[no-preview]]\n\n![[paid]]\n\n![[invalid]]\n\n![[broken]]\n"),
         ("members.md", &marked), ("no-preview.md", &no_marker), ("paid.md", &paid),
         ("invalid.md", &invalid), ("broken.md", &broken),
+        ("letters/index.md", "---\ntitle: Letters\n---\n"), ("letters/first.md", &marked.replace("A public title", "First letter")),
     ]);
     assert_public(&site);
+    let listing = site.html("letters/index.html");
+    assert!(listing.contains("Visible preview.") && !listing.contains("members-only"), "the card shows the opening words alone: {listing}");
     assert!(site.html("members/index.html").contains("Visible preview."));
     assert!(site.html("index.html").contains("Visible preview."), "public transclusion keeps the preview");
     assert!(site.html("paid/index.html").contains("Paid public preview."));

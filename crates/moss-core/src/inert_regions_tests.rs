@@ -290,3 +290,35 @@ fn comment_removal_keeps_what_the_page_shows() {
     }
     assert_eq!(without_comments("a<!--keep--><!-- x -->b", |comment| comment == "<!--keep-->"), "a<!--keep-->b");
 }
+
+#[test]
+fn an_escaped_character_opens_neither_code_nor_a_comment() {
+    for (text, kept) in [
+        (r"An escaped \<!-- note --> stays", r"An escaped \<!-- note --> stays"),
+        (r"An escaped \` then <!-- x -->one `", r"An escaped \` then one `"),
+        (r"In code `a\` it is plain <!-- x -->text", r"In code `a\` it is plain text"),
+    ] {
+        assert_eq!(without_comments(text, |_| false), kept, "{text:?}");
+    }
+}
+
+#[test]
+fn a_fence_on_a_list_item_line_closes_where_the_item_closes_it() {
+    for marker in ["1. ", "- ", "- 2) "] {
+        let pad = " ".repeat(marker.len());
+        let code = format!("{marker}```\n{pad}<!-- shown -->\n{pad}```\n\n");
+        assert_eq!(without_comments(&format!("{code}<!-- x -->end"), |_| false), format!("{code}end"), "{marker:?}");
+    }
+}
+
+#[test]
+fn a_fence_left_open_in_a_list_item_ends_with_the_item() {
+    for (text, kept) in [
+        ("- ```\n  code\n\nAfter <!-- x -->", "- ```\n  code\n\nAfter "),
+        ("- 2) ```\n     code\n  <!-- x -->end", "- 2) ```\n     code\n  end"),
+        ("-\t```\n\t<!-- shown -->\n- <!-- x -->end", "-\t```\n\t<!-- shown -->\n- end"),
+        ("- ```\n\n  <!-- shown -->", "- ```\n\n  <!-- shown -->"),
+    ] {
+        assert_eq!(without_comments(text, |_| false), kept, "{text:?}");
+    }
+}

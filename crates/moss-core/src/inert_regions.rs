@@ -149,9 +149,10 @@ impl InertRegions {
         let mut ranges: Vec<Range<usize>> = Vec::new();
         let mut comments: Vec<Range<usize>> = Vec::new();
 
-        // Open fence: (fence char, opening run length). CommonMark requires
-        // the closing run to be the same char and at least as long.
-        let mut fence: Option<(u8, usize)> = None;
+        // Open fence: (fence char, opening run length, column its list item's
+        // text starts at, 0 outside one). CommonMark requires the closing run
+        // to be the same char and at least as long.
+        let mut fence: Option<(u8, usize, usize)> = None;
         let mut in_comment = false;
         // Where the currently-open `<!--` started. Survives to the end of the
         // scan only when the comment is never closed, which is what
@@ -167,8 +168,8 @@ impl InertRegions {
         let mut line_start = 0usize;
         while line_start < bytes.len() {
             let (content_end, next_start) = line_bounds(bytes, line_start);
-            let indent = indent_width(bytes, line_start, content_end);
             let text_start = first_non_ws(bytes, line_start, content_end);
+            let indent = column(bytes, line_start, text_start);
             let is_blank = text_start == content_end;
 
             // 1. Inside a multi-line HTML comment: inert until `-->`.
@@ -198,8 +199,10 @@ impl InertRegions {
                 continue;
             }
 
-            // 2. Inside a fenced code block: inert until the closing run.
-            if let Some((fence_char, open_len)) = fence {
+            // 2. Inside a fenced code block: inert until the closing run, or
+            //    until a line outside the list item that holds it.
+            fence = fence.filter(|&(_, _, item)| is_blank || indent >= item);
+            if let Some((fence_char, open_len, _)) = fence {
                 push_range(&mut ranges, line_start..next_start);
                 if closes_fence(bytes, text_start, content_end, fence_char, open_len) {
                     fence = None;
@@ -242,8 +245,11 @@ impl InertRegions {
             }
 
             // 5. Opening fence line.
-            if let Some((fence_char, run)) = opens_fence(bytes, text_start, content_end) {
-                fence = Some((fence_char, run));
+            let item_start = item_text_start(bytes, text_start, content_end);
+            if let Some((fence_char, run)) = opens_fence(bytes, item_start, content_end) {
+                let in_item = item_start > text_start;
+                in_list |= in_item;
+                fence = Some((fence_char, run, if in_item { column(bytes, line_start, item_start) } else { 0 }));
                 push_range(&mut ranges, line_start..next_start);
                 prev_blank = false;
                 line_start = next_start;
@@ -252,7 +258,7 @@ impl InertRegions {
 
             // 6. Ordinary line: track list context, then look for inline
             //    code spans and HTML comments.
-            if is_list_marker(bytes, text_start, content_end) {
+            if item_start > text_start {
                 in_list = true;
             } else if indent == 0 && prev_blank {
                 in_list = false;
@@ -402,20 +408,11 @@ fn first_non_ws(bytes: &[u8], from: usize, to: usize) -> usize {
     i
 }
 
-/// CommonMark indent width of the line: tabs advance to the next 4-column
-/// stop.
-fn indent_width(bytes: &[u8], from: usize, to: usize) -> usize {
-    let mut width = 0usize;
-    let mut i = from;
-    while i < to {
-        match bytes[i] {
-            b' ' => width += 1,
-            b'\t' => width += 4 - (width % 4),
-            _ => break,
-        }
-        i += 1;
-    }
-    width
+/// The CommonMark column of `at` on the line starting at `line_start`, with
+/// only ASCII between: tabs advance to the next 4-column stop.
+fn column(bytes: &[u8], line_start: usize, at: usize) -> usize {
+    let before = bytes.get(line_start..at).unwrap_or_default();
+    before.iter().fold(0, |col, b| if *b == b'\t' { col + 4 - col % 4 } else { col + 1 })
 }
 
 /// A run of 3+ identical `` ` ``/`~` starting at `text_start`, returned as
@@ -466,28 +463,30 @@ fn closes_fence(
         .all(|b| *b == b' ' || *b == b'\t')
 }
 
-/// True if the line starts a list item (`-`/`*`/`+` or `N.`/`N)` followed by
-/// whitespace or end-of-line).
-fn is_list_marker(bytes: &[u8], text_start: usize, content_end: usize) -> bool {
-    let after_marker = match bytes.get(text_start) {
-        Some(b'-') | Some(b'*') | Some(b'+') => text_start + 1,
-        Some(d) if d.is_ascii_digit() => {
-            let mut i = text_start;
-            while i < content_end && bytes.get(i).is_some_and(u8::is_ascii_digit) {
-                i += 1;
-            }
-            match bytes.get(i) {
-                Some(b'.') | Some(b')') => i + 1,
-                _ => return false,
-            }
-        }
-        _ => return false,
-    };
-    match bytes.get(after_marker) {
-        None => true,
-        Some(b' ') | Some(b'\t') | Some(b'\r') | Some(b'\n') => true,
-        Some(_) => after_marker >= content_end,
+/// Where the text of the list item this line starts begins, past every marker
+/// on the line; `text_start` when it starts none.
+fn item_text_start(bytes: &[u8], mut text_start: usize, content_end: usize) -> usize {
+    while let Some(after) = list_marker_end(bytes, text_start, content_end) {
+        text_start = first_non_ws(bytes, after.min(content_end), content_end);
     }
+    text_start
+}
+
+/// Past the marker when the line starts a list item (`-`/`*`/`+` or `N.`/`N)`
+/// followed by whitespace or end-of-line).
+fn list_marker_end(bytes: &[u8], text_start: usize, content_end: usize) -> Option<usize> {
+    let after_marker = match bytes.get(text_start..content_end)? {
+        [b'-' | b'*' | b'+', ..] => text_start + 1,
+        line => {
+            let digits = line.iter().take_while(|b| b.is_ascii_digit()).count();
+            if digits == 0 || !matches!(line.get(digits), Some(b'.' | b')')) {
+                return None;
+            }
+            text_start + digits + 1
+        }
+    };
+    let ends = after_marker >= content_end || matches!(bytes.get(after_marker), Some(b' ' | b'\t' | b'\r' | b'\n'));
+    ends.then_some(after_marker)
 }
 
 /// Scan `[from, content_end)` of one line for inline code spans and HTML
@@ -510,6 +509,8 @@ fn scan_inline(
     let mut i = from;
     while i < content_end {
         match bytes[i] {
+            // An escaped character opens nothing.
+            b'\\' => i += 2,
             b'`' => {
                 let mut run = 0usize;
                 while i + run < content_end && bytes[i + run] == b'`' {
