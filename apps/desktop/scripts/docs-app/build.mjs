@@ -71,6 +71,7 @@ const page = (css, body, script) => `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>moss</title>
 <script>try{var t=parent.document.documentElement.dataset.theme;if(t)document.documentElement.dataset.theme=document.documentElement.dataset.chromeTheme=t}catch(e){}</script>
+<style>html[data-theme=dark]{background:#1b1b1a}html[data-theme=light]{background:#faf8f4}</style>
 <style>${css}</style>
 </head>
 <body>
