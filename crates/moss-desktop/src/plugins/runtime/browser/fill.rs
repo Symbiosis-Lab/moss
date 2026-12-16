@@ -10,7 +10,7 @@ use tauri::Manager;
 pub mod pictures;
 
 use super::park::{self, Line};
-use super::{load, with_panel_load, BROWSER_PANEL_LABEL};
+use super::{with_panel_load, BROWSER_PANEL_LABEL};
 
 /// moss-api `fillEditor`: moss's fixed fill script, given a plugin's data only.
 pub(super) const FILL_SCRIPT: &str = include_str!("fill/fill_editor.js");
@@ -41,6 +41,12 @@ pub struct EditorFill {
     pub editor: EditorFillTarget,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The title an earlier fill of this draft put there, so a draft that holds it and nothing else is moss's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub titled: Option<String>,
+    /// The draft is the one this send made and its page has not been shown: nothing in its body is a person's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
     pub parts: Vec<EditorFillPart>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<EditorFillRules>,
@@ -100,10 +106,6 @@ pub struct EditorFillTarget {
 }
 
 impl EditorFillTarget {
-    /// What the page shows first when it is ready to be filled.
-    pub(super) fn first(&self) -> &str {
-        self.upload.as_deref().or(self.ready.as_deref()).unwrap_or(&self.body)
-    }
 
     /// Whether `url` is the editor's, in the log's fixed words: the address names the account.
     fn at_word(&self, url: &str) -> &'static str {
@@ -246,6 +248,13 @@ enum Cover {
     Missing,
 }
 
+/// What held the page when the cover step found it blocked, for the refusal's answer and log.
+static BLOCKED: std::sync::Mutex<(&'static str, String)> = std::sync::Mutex::new(("", String::new()));
+
+fn blocked_by(answer: &serde_json::Value) {
+    *BLOCKED.lock().unwrap_or_else(|e| e.into_inner()) = (park::held_word(&answer["held"]), park::shape_word(&answer["shape"]));
+}
+
 /// The editor's own cover control: open it, give its field the picture,
 /// confirm, and wait until the editor shows the cover. A draft that shows one
 /// already keeps it: its control to add one is gone. `bare` outlives a try that
@@ -273,6 +282,7 @@ where
         return Ok(Cover::Missing);
     }
     if check["safe"] != true {
+        blocked_by(&check);
         return Ok(Cover::Blocked);
     }
     bare.store(true, Ordering::Relaxed);
@@ -309,6 +319,7 @@ where
     let file = serde_json::json!({ "step": "file", "target": control.field, "ms": COVER_FIELD_MS, "picture": picture });
     let file = step(file, COVER_FIELD_MS + STEP_MARGIN_MS).await?;
     if file["blocked"] == true {
+        blocked_by(&file);
         return Ok(Err("draft"));
     }
     if let Err(step) = told("file", file["placed"] == true) {
@@ -349,35 +360,49 @@ async fn clear_cover(app: &tauri::AppHandle, fill: &EditorFill) {
 /// script. A fill that puts something in ends the park unless `more` follows
 /// it, or the engine is about to close the page of an article that is out.
 pub(super) async fn fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, FillError> {
+    after_commit(super::panel_awaits_commit, COMMIT_LIMIT, COMMIT_POLL, fill_now(app, fill, timeout)).await
+}
+
+/// Time a fill gives the page it was asked for to commit before it goes on.
+const COMMIT_LIMIT: Duration = Duration::from_secs(5);
+const COMMIT_POLL: Duration = Duration::from_millis(50);
+
+/// Run `first` once the panel's page has committed. A page opened in place keeps
+/// the old document alive until then, and a script sent meanwhile dies with it,
+/// unanswered, after the whole script timeout. A redirect still commits; a page
+/// that never does is gone on from at `limit`, as before.
+async fn after_commit<T>(awaiting: impl Fn() -> bool, limit: Duration, poll: Duration, first: impl std::future::Future<Output = T>) -> T {
+    let until = tokio::time::Instant::now() + limit;
+    while awaiting() && tokio::time::Instant::now() < until {
+        tokio::time::sleep(poll).await;
+    }
+    first.await
+}
+
+async fn fill_now(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, FillError> {
     if !fill.puts_in() {
         return run_fill(app, fill, timeout).await.map_err(FillError::CutOff);
     }
-    park::fill_started();
-    let answer = match load::before_fill(app, fill).await {
-        Ok(None) => {
-            park::note(Line::fill_start(fill));
-            let answer = fill_steps(app, fill, timeout).await;
-            let url = answer.as_ref().ok().and_then(|a| a["url"].as_str().map(str::to_owned)).or_else(super::panel_url);
-            Line::pastes(&answer).into_iter().for_each(park::note);
-            park::note(Line::fill_end(&answer, fill.editor.at_word(&url.unwrap_or_default())));
-            answer.map_err(FillError::CutOff)
-        }
-        Ok(Some(answer)) => Ok(answer),
-        Err(e) => Err(e),
-    };
-    park::fill_ended(app, another_follows(&answer, fill.more));
+    park::fill_started(app);
+    park::note(Line::fill_start(fill));
+    let answer = fill_steps(app, fill, timeout).await;
+    let url = answer.as_ref().ok().and_then(|a| a["url"].as_str().map(str::to_owned)).or_else(super::panel_url);
+    Line::pastes(&answer).into_iter().for_each(park::note);
+    park::note(Line::fill_end(&answer, fill.editor.at_word(&url.unwrap_or_default())));
+    let answer = answer.map_err(FillError::CutOff);
+    park::fill_ended(app, another_follows(&answer, fill.more), unchanged(&answer));
     answer
 }
 
+/// Whether the editor took no paste and the plugin may try once more.
+fn unchanged(answer: &Result<serde_json::Value, FillError>) -> bool {
+    answer.as_ref().is_ok_and(|a| a["result"] == "refused" && a["why"] == "no-change")
+}
+
 /// Whether the page is held for another step instead of shown: a fill that put the
-/// article in and more follows, a draft that is out (the engine closes it), or a
-/// draft that is gone, whose editor is bare and which the send replaces.
+/// article in and more follows.
 fn another_follows(answer: &Result<serde_json::Value, FillError>, more: bool) -> bool {
-    match answer {
-        Ok(a) => more && a["result"] == "filled",
-        Err(FillError::Found(standing)) => standing.is_out() || *standing == moss_build::syndication::signals::Standing::Gone,
-        Err(_) => false,
-    }
+    more && answer.as_ref().is_ok_and(|a| a["result"] == "filled")
 }
 
 /// Run `attempt`, and once more after `settle` when its script was cut off: a
@@ -410,6 +435,8 @@ async fn fill_steps(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration
                 if job["step"] == "first" || job["step"] == "file" {
                     job["editor"] = serde_json::json!(fill.editor);
                     job["done"] = serde_json::json!(cover.control.done);
+                    job["titled"] = serde_json::json!(fill.titled);
+                    job["fresh"] = serde_json::json!(fill.fresh);
                 }
                 fill_step(app, fill, job, ms)
             },
@@ -454,6 +481,7 @@ where
     if cover == Some(Cover::Blocked) {
         return Ok(serde_json::json!({
             "result": "refused", "why": "not-cleared", "placed": 0, "missing": [],
+            "held": BLOCKED.lock().unwrap_or_else(|e| e.into_inner()).0, "shape": BLOCKED.lock().unwrap_or_else(|e| e.into_inner()).1,
             "url": super::panel_url().unwrap_or_default(), "cover": "missing"
         }));
     }
@@ -485,6 +513,38 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
     use std::cell::Cell;
+
+    #[tokio::test]
+    async fn a_fill_asked_before_the_new_page_commits_runs_after_it() {
+        let committed = Cell::new(false);
+        let polls = Cell::new(0);
+        let awaiting = || {
+            polls.set(polls.get() + 1);
+            if polls.get() == 3 { committed.set(true); }
+            !committed.get()
+        };
+        let ran_committed = after_commit(awaiting, Duration::from_secs(5), Duration::from_millis(1), async { committed.get() }).await;
+        assert!(ran_committed, "the first script ran while the old document was still committed");
+    }
+
+    #[tokio::test]
+    async fn a_page_that_never_commits_is_gone_on_from_at_the_limit() {
+        let ran = after_commit(|| true, Duration::from_millis(20), Duration::from_millis(1), async { true }).await;
+        assert!(ran);
+    }
+
+    #[test]
+    fn a_page_opened_in_place_awaits_its_commit_until_one_arrives() {
+        let mut identity = super::super::chrome::Identity::new();
+        identity.instance = 1;
+        assert!(!identity.awaits_commit(), "no page opened");
+        identity.reset(true);
+        assert!(identity.awaits_commit());
+        assert!(identity.commit(1, "https://example.com/editor"));
+        assert!(!identity.awaits_commit());
+        identity.reset(true);
+        assert!(identity.awaits_commit(), "the next page opened in place waits again");
+    }
 
     fn cut_off() -> String {
         format!("{}: A JavaScript exception occurred", crate::platform::SCRIPT_FAILED)
@@ -632,12 +692,12 @@ mod tests {
     }
 
     #[test]
-    fn a_gone_drafts_bare_editor_is_never_shown() {
-        use moss_build::syndication::signals::Standing;
-        let found = |s| another_follows(&Err(FillError::Found(s)), false);
-        assert!(found(Standing::Gone));
-        assert!(found(Standing::Scheduled));
-        assert!(!found(Standing::NotSeen { read: 0, named: 0, missing: "answer" }), "an unread draft is shown as it is");
+    fn only_a_paste_that_changed_nothing_keeps_the_page_guarded() {
+        let say = |v| unchanged(&Ok(v));
+        assert!(say(json!({ "result": "refused", "why": "no-change" })));
+        assert!(!say(json!({ "result": "refused", "why": "no-body" })));
+        assert!(!say(json!({ "result": "filled" })));
+        assert!(!unchanged(&Err(FillError::CutOff("x".into()))));
     }
 
     #[tokio::test]

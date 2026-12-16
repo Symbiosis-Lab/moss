@@ -13,6 +13,8 @@ All notable changes to moss will be documented here.
 - `moss guide <topic> --list` prints that topic's headings with their word counts, for a short topic as for a long one, instead of failing.
 - When the server is holding new accounts for the day, the screen waiting for your sign-in link says that new accounts are limited today, and so does `moss` on the command line.
 - A hero's picture is written like any other picture: the editor's Hero row and picture picker put the embed on the first line of the block (`![](cover.jpg)`), so the picture gets the margin tile and popover every picture has, and the guide, the reference and `moss describe` lead with it. `image=cover.jpg` on the fence builds as before. A hero's picture also reads its settings inside the brackets, `![Two herons|focus:50%,72%](cover.jpg)`, as an ordinary picture does; settings after the path still win, and a word the brackets do not know stays in the alt text. One page changes: in a hero, `![Dock|cover](p.png)` now reads `cover` as a setting, where it used to be the picture's alt text `Dock|cover`.
+- Publish or Try again on an article copy that is not posted yet makes a new draft in the network's editor; no draft outlives its run. When the person closes the page, moss asks the network once more for that draft: found published or scheduled it is recorded, still a draft with no press seen it goes back to due, and anything it cannot tell stays unconfirmed, reading "Not confirmed · check the network, then try again" with Try again.
+- A plugin's `fetch(url, { method: 'POST', read: true })` says the call only asks, so moss still sends it from a copy whose page has been closed; a write that does not say so is refused as before.
 
 ### Changed
 

@@ -39,7 +39,7 @@ fn publish(root: &Path, desk: &Desk, channels: &[&str], heard: &'static std::syn
 fn again(root: &Path, manager: &std::sync::Arc<PluginManager>, heard: &'static std::sync::Mutex<Vec<String>>) -> tokio::task::JoinHandle<Vec<Sent>> {
     let (root, manager) = (root.to_path_buf(), manager.clone());
     tokio::spawn(async move {
-        let emit = |s: &Sent| if s.outcome == Outcome::Open { heard.lock().unwrap().push(s.channel.clone()) };
+        let emit = |s: &Sent| if matches!(s.outcome, Outcome::Open { .. }) { heard.lock().unwrap().push(s.channel.clone()) };
         after_live(&root, &SendOptions::test("https://example.org", &emit), || Ok(manager)).await
     })
 }
@@ -104,7 +104,7 @@ async fn shutting_a_page_opens_no_other_and_leaves_the_rest_due() {
     posting_after(root, "quiet", 0);
     let (manager, send) = publish(root, &desk, &["alpha", "quiet", "zeta"], nobody());
     until(&desk, &["page alpha"]).await;
-    manager.cancel_copy("alpha", true);
+    manager.cancel_copy("alpha");
     let sent = ended(send).await;
     assert!(held(&sent, "alpha") && held(&sent, "zeta"), "{sent:?}");
     assert_eq!(*desk.log.lock().unwrap(), ["page alpha"]);
@@ -139,62 +139,22 @@ async fn a_place_refused_its_page_is_due_though_its_plugin_names_a_draft() {
     until(&desk, &["page alpha"]).await;
     // Let the others reach the line for the panel.
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-    manager.cancel_copy("alpha", true);
+    manager.cancel_copy("alpha");
     let sent = ended(send).await;
     for name in behind {
         assert!(held(&sent, name), "{name}: {sent:?}");
         assert_eq!(state(root, name), State::Due, "{name}");
     }
-    assert_eq!((state(root, "made"), state(root, "broke")), (State::HandedOff, State::HandedOff));
+    assert_eq!((state(root, "made"), state(root, "broke")), (State::Unconfirmed, State::Unconfirmed));
     assert_eq!(*desk.log.lock().unwrap(), ["page alpha"]);
 
     let next = again(root, &manager, nobody());
     until(&desk, &["page alpha", "page alpha"]).await;
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-    manager.skip_copy("alpha", true);
+    manager.skip_copy("alpha");
     until(&desk, &["page alpha", "page alpha", "page zeta", "page beta", "page gamma"]).await;
     ended(next).await;
-    assert!(behind.iter().all(|name| state(root, name) == State::HandedOff), "each was shown");
-}
-
-/// The waiting draft still lacks the post's last edit, so it is offered again.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_waiting_draft_refused_its_page_keeps_its_record() {
-    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
-    let root = dir.path();
-    channel(root, "alpha", true, &format!("{} {WAITS}", page("alpha")));
-    names_a_draft(root, "zeta", &after_ms(200), &page("zeta"));
-    let bundle = root.join(".moss/plugins/zeta/main.bundle.js");
-    std::fs::write(&bundle, std::fs::read_to_string(&bundle).unwrap().replace("publish_copy:",
-        "find_copy: async function () { return { success: true, copy: { draft: true, handoff: { text: '', open_url: 'https://zeta.example.net/9', id: '9' } } }; }, update_copy:")).unwrap();
-    super::retry_tests::declare(root, "zeta", "finds_drafts", true.into());
-    let paths = crate::moss_paths::MossPaths::new(root);
-    let articles = site(root, &["alpha", "zeta"]);
-    std::fs::create_dir_all(paths.article_map().parent().unwrap()).unwrap();
-    std::fs::write(paths.article_map(), serde_json::to_vec(&articles).unwrap()).unwrap();
-    let records = Records::in_vault(&paths);
-    let mut record = records.get(UID, "zeta").unwrap();
-    record.state = State::HandedOff;
-    record.update_due = true;
-    (record.form, record.hash) = (Some(crate::syndication::channel::Form::Short), Some("the post before its last edit".into()));
-    record.handoff = Some(super::super::record::Handoff { id: Some("9".into()), open_url: Some("https://zeta.example.net/9".into()), ..Default::default() });
-    records.save(&record).unwrap();
-    let before = records.get(UID, "zeta").unwrap();
-
-    let manager = manager_at(root, &desk);
-    let send = again(root, &manager, nobody());
-    until(&desk, &["page alpha"]).await;
-    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-    manager.cancel_copy("alpha", true);
-    assert!(held(&ended(send).await, "zeta"));
-    let after = records.get(UID, "zeta").unwrap();
-    assert_eq!((after.state, after.update_due, after.hash, after.handoff), (before.state, before.update_due, before.hash, before.handoff));
-
-    let next = again(root, &manager, nobody());
-    until(&desk, &["page alpha", "page alpha"]).await;
-    manager.skip_copy("alpha", true);
-    until(&desk, &["page alpha", "page alpha", "page zeta"]).await;
-    ended(next).await;
+    assert!(behind.iter().all(|name| state(root, name) == State::Unconfirmed), "each was shown");
 }
 
 /// The author copied it from the plugin's page, pasted it and shut the panel.
@@ -205,9 +165,9 @@ async fn a_draft_the_author_pasted_is_one() {
     channel(root, "alpha", true, &format!("{} {} return {{ success: true, copy: {{ handoff: {{ text: '', open_url: 'https://alpha.example.net/9' }} }} }};", page("alpha"), after_ms(300)));
     let (manager, send) = publish(root, &desk, &["alpha"], nobody());
     until(&desk, &["page alpha"]).await;
-    manager.cancel_copy("alpha", true);
+    manager.cancel_copy("alpha");
     ended(send).await;
-    assert_eq!(state(root, "alpha"), State::HandedOff);
+    assert_eq!(state(root, "alpha"), State::Unconfirmed);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -220,11 +180,11 @@ async fn publish_after_a_stop_opens_the_first_place_not_done() {
     channel(root, "zeta", true, &page("zeta"));
     let (manager, send) = publish(root, &desk, &["alpha", "mid", "zeta"], nobody());
     until(&desk, &["page alpha", "page mid", "fill mid"]).await;
-    manager.cancel_copy("mid", true);
+    manager.cancel_copy("mid");
     ended(send).await;
     let next = again(root, &manager, nobody());
     until(&desk, &["page alpha", "page mid", "fill mid", "page mid", "fill mid"]).await;
-    manager.cancel_copy("mid", true);
+    manager.cancel_copy("mid");
     ended(next).await;
     assert_eq!(*desk.log.lock().unwrap(), ["page alpha", "page mid", "fill mid", "page mid", "fill mid"]);
 }
@@ -237,10 +197,29 @@ async fn skipping_a_place_goes_on_to_the_next() {
     channel(root, "zeta", true, &page("zeta"));
     let (manager, send) = publish(root, &desk, &["alpha", "zeta"], nobody());
     until(&desk, &["page alpha"]).await;
-    manager.skip_copy("alpha", true);
+    manager.skip_copy("alpha");
     let sent = ended(send).await;
     assert!(sent.iter().any(|s| s.channel == "alpha" && matches!(s.outcome, Outcome::Held { why: HeldWhy::NotNamed, .. })), "{sent:?}");
     assert_eq!(posted(&sent), [("zeta", "https://zeta.example.net/1")]);
+}
+
+/// The next channel's page replaces a finished copy's page in the panel, and the panel reports
+/// that as a close of the finished copy's page: it ends nothing, and the third channel is sent.
+/// A person's close of a copy that runs still stops the send (the tests above).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_next_page_replacing_a_finished_copys_page_does_not_stop_the_send() {
+    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+    let root = dir.path();
+    channel(root, "linkedin", true, &format!("{} {CLOSES}", page("linkedin")));
+    channel(root, "substack", true, &format!("{} {WAITS}", page("substack")));
+    channel(root, "xcom", true, &format!("{} {CLOSES}", page("xcom")));
+    let (manager, send) = publish(root, &desk, &["xcom", "substack", "linkedin"], nobody());
+    until(&desk, &["page linkedin", "close linkedin", "page substack"]).await;
+    manager.cancel_copy("linkedin");
+    manager.skip_copy("substack");
+    let sent = ended(send).await;
+    assert!(!sent.iter().any(|s| matches!(s.outcome, Outcome::Held { why: HeldWhy::Stopped, .. })), "{sent:?}");
+    assert_eq!((state(root, "linkedin"), state(root, "xcom")), (State::Posted, State::Posted));
 }
 
 /// The article channels in one run: a closed editor stops the run, the next
@@ -254,14 +233,14 @@ async fn the_article_editors_stop_resume_and_skip_in_the_rails_order() {
     channel(root, "xcom", true, &format!("{} {CLOSES}", page("xcom")));
     let (manager, send) = publish(root, &desk, &["xcom", "substack", "linkedin"], nobody());
     until(&desk, &["page linkedin", "close linkedin", "page substack"]).await;
-    manager.cancel_copy("substack", true);
+    manager.cancel_copy("substack");
     let sent = ended(send).await;
     assert!(held(&sent, "substack") && held(&sent, "xcom"), "{sent:?}");
     assert_eq!((state(root, "linkedin"), state(root, "substack"), state(root, "xcom")), (State::Posted, State::Due, State::Due));
 
     let next = again(root, &manager, nobody());
     until(&desk, &["page linkedin", "close linkedin", "page substack", "page substack"]).await;
-    manager.skip_copy("substack", true);
+    manager.skip_copy("substack");
     let sent = ended(next).await;
     assert_eq!(posted(&sent), [("xcom", "https://xcom.example.net/1")]);
     assert_eq!(*desk.log.lock().unwrap(), [
@@ -280,7 +259,7 @@ async fn a_stop_reaches_no_other_folder() {
     until(&desk, &["page alpha"]).await;
     let (_, second) = publish(two.path(), &desk, &["zeta"], nobody());
     runs(&desk, "zeta", "publish_copy").await;
-    manager.cancel_copy("alpha", true);
+    manager.cancel_copy("alpha");
     ended(first).await;
     assert_eq!(posted(&ended(second).await), [("zeta", "https://zeta.example.net/1")]);
 }
@@ -298,7 +277,7 @@ async fn a_stop_ends_the_wait_for_another_folders_panel() {
     manager.stop_send();
     assert!(held(&ended(second).await, "zeta"));
     assert_eq!(*desk.log.lock().unwrap(), ["page alpha"]);
-    first_manager.cancel_copy("alpha", true);
+    first_manager.cancel_copy("alpha");
     ended(first).await;
 }
 
@@ -328,7 +307,7 @@ async fn a_copy_in_line_for_the_panel_is_refused_by_a_stop() {
     until(&desk, &["page alpha"]).await;
     // Let the other copy reach the line.
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    manager.cancel_copy("alpha", true);
+    manager.cancel_copy("alpha");
     let sent = ended(send).await;
     assert!(held(&sent, "inline"), "{sent:?}");
     assert_eq!(*desk.log.lock().unwrap(), ["page alpha"]);
@@ -348,7 +327,7 @@ async fn a_request_made_after_the_page_is_shut_is_refused_and_the_copy_is_due() 
     channel(root, "alpha", true, &format!("{} await new Promise(r => setTimeout(r, 1000)); {POSTS} {WAITS}", page("alpha")));
     let (manager, send) = publish(root, &desk, &["alpha"], nobody());
     until(&desk, &["page alpha"]).await;
-    manager.cancel_copy("alpha", true);
+    manager.cancel_copy("alpha");
     assert!(held(&ended(send).await, "alpha"));
     assert_eq!(state(root, "alpha"), State::Due);
 }
@@ -360,9 +339,60 @@ async fn a_request_made_before_the_page_is_shut_leaves_the_copy_uncertain() {
     channel(root, "alpha", true, &format!("{} {POSTS} {CLOSES} {WAITS}", page("alpha")));
     let (manager, send) = publish(root, &desk, &["alpha"], nobody());
     until(&desk, &["page alpha", "close alpha"]).await;
-    manager.cancel_copy("alpha", true);
+    manager.cancel_copy("alpha");
     ended(send).await;
     assert_eq!(state(root, "alpha"), State::Unconfirmed);
+}
+
+/// A plugin that says the article was not put in leaves no waiting draft, though its page showed a title.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_stopped_after_the_plugin_said_the_article_was_not_put_in_is_not_a_draft() {
+    const TITLE: &str = "{ title: 'A', parts: [], answer: { result: 'filled' } }";
+    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+    let root = dir.path();
+    let refuses = "return { success: false, message: 'The article was not put into Alpha: the editor refused it' };";
+    channel(root, "alpha", true, &format!("{} {} {refuses}", fills(TITLE), page("alpha")));
+    let (manager, send) = publish(root, &desk, &["alpha"], nobody());
+    let wait = async { while !desk.log.lock().unwrap().iter().any(|l| l == "page alpha") { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
+    tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.expect("the page shows");
+    manager.cancel_copy("alpha");
+    ended(send).await;
+    assert_ne!(state(root, "alpha"), State::Unconfirmed);
+}
+
+/// A plugin that says the article was not put in has told the person so while its editor is still open,
+/// still as an open page; a press in that editor is read and ends as posted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_reaches_the_row_while_its_editor_stays_open_and_a_press_there_still_posts() {
+    use super::press_tests::opened;
+    use crate::syndication::signals::tests::{press, recorded};
+    let site = opened(Some(recorded()));
+    let root = site.dir.path().to_path_buf();
+    let fill = format!("await globalThis.__TAURI__.core.invoke('fill_browser_panel', {{ fill: {{ title: 'A', parts: [], answer: {{ result: 'filled', url: '{}' }} }} }});", super::press_tests::DRAFT);
+    let refuses = "return { success: false, message: 'The article was not put into Social: the editor refused it' };";
+    std::fs::write(root.join(".moss/plugins/social/main.bundle.js"), format!(
+        "window.SOCIALPlugin = {{ publish_copy: async function () {{ {} {fill} {refuses} }} }};", page("social"))).unwrap();
+    let manager = manager_at(&root, &site.desk);
+    let heard: &'static std::sync::Mutex<Vec<Outcome>> = Box::leak(Box::default());
+    let (sending, articles) = (manager.clone(), site.articles.clone());
+    let send = tokio::spawn(async move {
+        let emit = |s: &Sent| if s.channel == "social" { heard.lock().unwrap().push(s.outcome.clone()) };
+        let opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
+        send_due(&root, &sending, &articles, &opts).await
+    });
+    let refused = async { while !heard.lock().unwrap().iter().any(|o| matches!(o, Outcome::Open { refused: Some(_) })) { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
+    tokio::time::timeout(std::time::Duration::from_secs(10), refused).await.expect("the refusal is said while the page is open");
+    {
+        let heard = heard.lock().unwrap();
+        assert!(matches!(heard.last(), Some(Outcome::Open { refused: Some(r) }) if r.reason.contains("the editor refused it")), "{heard:?}");
+        assert!(!heard.iter().any(|o| matches!(o, Outcome::Refused { .. })), "not said as an end: {heard:?}");
+    }
+    assert!(!send.is_finished(), "the page is still open");
+    assert!(!super::press_tests::went_on(&site), "no other network opens first");
+    let seen: Vec<_> = [press(200, "draft"), press(200, "live")].into_iter().map(|a| serde_json::from_value(a).unwrap()).collect();
+    assert!(manager.pressed("social", &seen), "a press in the open page is read");
+    let sent = ended(send).await;
+    assert!(posted(&sent).iter().any(|(c, _)| *c == "social"), "{sent:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -372,14 +402,14 @@ async fn only_a_page_with_something_put_in_is_a_waiting_draft() {
     let cases: [(&str, &[&str], State); 10] = [
         ("a look", &[LOOKS], State::Due),
         ("no editor", &[NO_EDITOR], State::Due),
-        ("a title", &[TITLE], State::HandedOff),
-        ("a title, then no editor", &[TITLE, NO_EDITOR], State::HandedOff),
-        ("a cover, then no editor", &["{ cover: {}, parts: [], answer: { result: 'no-editor', cover: 'placed' } }"], State::HandedOff),
+        ("a title", &[TITLE], State::Unconfirmed),
+        ("a title, then no editor", &[TITLE, NO_EDITOR], State::Unconfirmed),
+        ("a cover, then no editor", &["{ cover: {}, parts: [], answer: { result: 'no-editor', cover: 'placed' } }"], State::Unconfirmed),
         ("a cover it had, then no editor", &["{ cover: {}, parts: [], answer: { result: 'no-editor', cover: 'placed', cover_kept: true } }"], State::Due),
         ("an app that cannot fill", &["{ title: 'A', parts: [], fails: 'not-run' }"], State::Due),
-        ("a title, then a fill that never ran", &[TITLE, "{ parts: [{ html: '<p>a</p>' }], fails: 'not-run' }"], State::HandedOff),
-        ("a fill cut off", &["{ title: 'A', parts: [], fails: 'cut-off' }"], State::HandedOff),
-        ("a refused body", &["{ parts: [{ html: '<p>a</p>' }], answer: { result: 'refused' } }"], State::HandedOff),
+        ("a title, then a fill that never ran", &[TITLE, "{ parts: [{ html: '<p>a</p>' }], fails: 'not-run' }"], State::Unconfirmed),
+        ("a fill cut off", &["{ title: 'A', parts: [], fails: 'cut-off' }"], State::Unconfirmed),
+        ("a refused body", &["{ parts: [{ html: '<p>a</p>' }], answer: { result: 'refused' } }"], State::Unconfirmed),
     ];
     for (what, steps, left) in cases {
         let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
@@ -389,47 +419,54 @@ async fn only_a_page_with_something_put_in_is_a_waiting_draft() {
         let (manager, send) = publish(root, &desk, &["alpha"], nobody());
         let wait = async { while !desk.log.lock().unwrap().iter().any(|l| l == "page alpha") { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
         tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.expect(what);
-        manager.cancel_copy("alpha", true);
+        manager.cancel_copy("alpha");
         ended(send).await;
         assert_eq!(state(root, "alpha"), left, "{what}");
     }
 }
 
-/// A draft shut before its page showed holds only what moss put in it.
+/// A page shut after the editor took none of the text is no saved draft, whatever else went in it:
+/// its row says the copy was not taken, and the copy is due again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_draft_shut_before_its_page_showed_is_marked_unseen() {
-    for seen in [false, true] {
+async fn a_page_shut_after_a_refused_fill_is_not_said_as_a_saved_draft() {
+    const TITLE_REFUSED: &str = "{ title: 'A', parts: [{ html: '<p>a</p>' }], answer: { result: 'refused' } }";
+    const FILLED: &str = "{ parts: [{ html: '<p>a</p>' }], answer: { result: 'filled' } }";
+    for (what, steps, saved) in [
+        ("a refused paste", &[TITLE_REFUSED][..], false),
+        ("a refused paste, then a fill that took the text", &[TITLE_REFUSED, FILLED], false),
+    ] {
         let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
         let root = dir.path();
-        channel(root, "alpha", true, &format!("{} {} {WAITS}", fills("{ title: 'A', parts: [], answer: { result: 'filled' } }"), page("alpha")));
+        let steps: String = steps.iter().map(|f| fills(f)).collect();
+        channel(root, "alpha", true, &format!("{steps} {} {WAITS}", page("alpha")));
         let (manager, send) = publish(root, &desk, &["alpha"], nobody());
         let wait = async { while !desk.log.lock().unwrap().iter().any(|l| l == "page alpha") { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
-        tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.unwrap();
-        manager.cancel_copy("alpha", seen);
-        ended(send).await;
-        let record = Records::in_vault(&crate::moss_paths::MossPaths::new(root)).get(UID, "alpha").unwrap();
-        assert_eq!((record.state, record.handoff.map(|h| h.unseen)), (State::HandedOff, Some(!seen)), "seen {seen}");
+        tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.expect(what);
+        manager.cancel_copy("alpha");
+        let sent = ended(send).await;
+        let last = sent.iter().rev().find(|s| s.channel == "alpha").map(|s| &s.outcome);
+        assert_eq!(matches!(last, Some(Outcome::HandedOff { .. })), saved, "{what}: {last:?}");
+        assert!(saved || matches!(last, Some(Outcome::Refused { .. } | Outcome::Unconfirmed { .. })), "{what}: {last:?}");
     }
 }
 
-/// A draft is looked at again only if its page showed with the article in it.
+/// A refusal from a copy with no page in the panel says nothing of an open page: the app would take the
+/// panel the press opened as the copy's, and leave it up.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_look_is_left_only_at_a_known_draft_that_showed_the_article() {
-    let (page, fill) = (page("alpha"), fills("{ title: 'A', parts: [], answer: { result: 'filled' } }"));
-    for (what, steps, id, looked) in [
-        ("filled", format!("{page} {fill}"), "id: '9'", true),
-        ("made by a request", format!("{POSTS} {page}"), "id: '9'", true),
-        ("nothing put in", page.clone(), "id: '9'", false),
-        ("never shown", POSTS.to_string(), "id: '9'", false),
-        ("scheduled", format!("{page} {fill}"), "id: '9', scheduled: true", false),
-        ("no id", format!("{page} {fill}"), "", false),
-    ] {
-        let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
-        channel(dir.path(), "alpha", true, &format!("{steps} return {{ success: true, copy: {{ handoff: {{ text: '', open_url: 'https://alpha.example.net/9', {id} }} }} }};"));
-        let (_manager, send) = publish(dir.path(), &desk, &["alpha"], nobody());
-        let sent = ended(send).await;
-        assert_eq!((state(dir.path(), "alpha"), sent[0].left.is_some()), (State::HandedOff, looked), "{what}: {sent:?}");
-    }
+async fn a_refusal_with_no_page_in_the_panel_is_not_said_as_an_open_page() {
+    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+    channel(dir.path(), "alpha", true, "return { success: false, message: 'refused before any page' };");
+    let heard: &'static std::sync::Mutex<Vec<Outcome>> = Box::leak(Box::default());
+    let (root, articles) = (dir.path().to_path_buf(), site(dir.path(), &["alpha"]));
+    let map = crate::moss_paths::MossPaths::new(&root).article_map();
+    std::fs::create_dir_all(map.parent().unwrap()).unwrap();
+    std::fs::write(map, serde_json::to_vec(&articles).unwrap()).unwrap();
+    let manager = manager_at(&root, &desk);
+    let emit = |s: &Sent| heard.lock().unwrap().push(s.outcome.clone());
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(20), send_due(&root, &manager, &articles, &SendOptions::test("https://example.org", &emit))).await.expect("the send ends");
+    let heard = heard.lock().unwrap();
+    assert!(!heard.iter().any(|o| matches!(o, Outcome::Open { refused: Some(_) })), "{heard:?}");
+    assert!(matches!(sent.iter().find(|s| s.channel == "alpha").map(|s| &s.outcome), Some(Outcome::Refused { .. })), "{sent:?}");
 }
 
 /// Quit while an editor is open: that copy is uncertain, the rest is due, and
@@ -466,31 +503,6 @@ async fn an_editor_that_fails_by_itself_is_uncertain() {
     assert_eq!(state(dir.path(), "alpha"), State::Unconfirmed);
 }
 
-/// The author published the draft since: the lookup says so, and neither its
-/// editor nor a rewrite runs.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_draft_found_live_is_not_opened_again() {
-    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
-    let root = dir.path();
-    channel(root, "alpha", true, &page("alpha"));
-    let bundle = root.join(".moss/plugins/alpha/main.bundle.js");
-    let js = std::fs::read_to_string(&bundle).unwrap().replace("publish_copy:", &format!(
-        "update_copy: async function () {{ {} }}, find_copy: async function () {{ return {{ success: true, copy: {{ id: '9', url: 'https://alpha.example.net/9' }} }}; }}, publish_copy:", page("alpha")));
-    std::fs::write(&bundle, js).unwrap();
-    let articles = site(root, &["alpha"]);
-    let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
-    let mut record = records.get(UID, "alpha").unwrap();
-    record.state = State::HandedOff;
-    record.update_due = true;
-    record.handoff = Some(super::super::record::Handoff { id: Some("9".into()), ..Default::default() });
-    record.touch();
-    records.save(&record).unwrap();
-    let emit = |_: &Sent| {};
-    let sent = send_due(root, &manager_at(root, &desk), &articles, &SendOptions::test("https://example.org", &emit)).await;
-    assert_eq!(posted(&sent), [("alpha", "https://alpha.example.net/9")]);
-    assert!(desk.log.lock().unwrap().is_empty());
-}
-
 /// A later post due to LinkedIn after the refused re-fill.
 #[derive(Clone, Copy, PartialEq)]
 enum Later {
@@ -501,17 +513,11 @@ enum Later {
     Settles,
 }
 
-/// LinkedIn with a waiting draft that its re-fill is refused on (the editor
-/// already holds one), `after` run once the refusal is in, then Substack.
+/// LinkedIn whose fill is refused (the editor already holds a draft), `after` run once the refusal is in, then Substack.
 fn a_refused_refill(root: &Path, after: &str, later: Later) -> Records {
     let refused = "{ parts: [], answer: { result: 'refused', why: 'not-cleared' } }";
     let refuses = format!("{} {} {after} return {{ success: false, message: 'the editor already holds a draft' }};", page("linkedin"), fills(refused));
     channel(root, "linkedin", true, &refuses);
-    let bundle = root.join(".moss/plugins/linkedin/main.bundle.js");
-    let finds = "find_copy: async function () { return { success: true, copy: { draft: true, \
-        handoff: { text: '', open_url: 'https://linkedin.example.net/9', id: '9' } } }; }, update_copy:";
-    std::fs::write(&bundle, std::fs::read_to_string(&bundle).unwrap().replace("publish_copy:", finds)).unwrap();
-    super::retry_tests::declare(root, "linkedin", "finds_drafts", true.into());
     channel(root, "substack", true, &format!("{} {CLOSES}", page("substack")));
     let paths = crate::moss_paths::MossPaths::new(root);
     let mut articles = site(root, &["linkedin", "substack"]);
@@ -531,12 +537,6 @@ fn a_refused_refill(root: &Path, after: &str, later: Later) -> Records {
     }
     std::fs::create_dir_all(paths.article_map().parent().unwrap()).unwrap();
     std::fs::write(paths.article_map(), serde_json::to_vec(&articles).unwrap()).unwrap();
-    let mut record = records.get(UID, "linkedin").unwrap();
-    record.state = State::HandedOff;
-    record.update_due = true;
-    (record.form, record.hash) = (Some(crate::syndication::channel::Form::Short), Some("the post before its last edit".into()));
-    record.handoff = Some(super::super::record::Handoff { id: Some("9".into()), open_url: Some("https://linkedin.example.net/9".into()), ..Default::default() });
-    records.save(&record).unwrap();
     records
 }
 
@@ -544,7 +544,7 @@ fn a_refused_refill(root: &Path, after: &str, later: Later) -> Records {
 fn settling(root: &Path, manager: &std::sync::Arc<PluginManager>) -> (tokio::task::JoinHandle<Vec<Sent>>, &'static std::sync::Mutex<Vec<String>>) {
     let (root, manager, seen) = (root.to_path_buf(), manager.clone(), nobody());
     let send = tokio::spawn(async move {
-        let emit = |s: &Sent| if !matches!(s.outcome, Outcome::Sending | Outcome::Open) { seen.lock().unwrap().push(s.channel.clone()) };
+        let emit = |s: &Sent| if !matches!(s.outcome, Outcome::Sending | Outcome::Open { .. }) { seen.lock().unwrap().push(s.channel.clone()) };
         after_live(&root, &SendOptions::test("https://example.org", &emit), || Ok(manager)).await
     });
     (send, seen)
@@ -566,11 +566,20 @@ async fn waits_for_the_skip(later: Later) {
     // The refused copy keeps its turn: it settles only once its page leaves the panel.
     assert!(settled.lock().unwrap().is_empty(), "nothing settles or is sent while LinkedIn's editor is in the author's hands: {:?}", settled.lock().unwrap());
     assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "fill linkedin"]);
-    manager.skip_copy("linkedin", true);
+    manager.skip_copy("linkedin");
+    // Each post on the channel is a draft of its own, held in turn.
+    let mut opened = vec!["page linkedin", "fill linkedin"];
+    if later == Later::Waits {
+        until(&desk, &["page linkedin", "fill linkedin", "page linkedin", "fill linkedin"]).await;
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        manager.skip_copy("linkedin");
+        opened.extend(["page linkedin", "fill linkedin"]);
+    }
     let sent = ended(send).await;
     assert_eq!(posted(&sent), [("substack", "https://substack.example.net/1")]);
-    assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "fill linkedin", "page substack", "close substack"]);
-    assert_eq!(records.get(UID, "linkedin").unwrap().state, State::HandedOff, "its draft still waits");
+    opened.extend(["page substack", "close substack"]);
+    assert_eq!(*desk.log.lock().unwrap(), opened);
+    assert_eq!(records.get(UID, "linkedin").unwrap().state, State::Due, "its refused page is not a copy");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use moss_build::syndication::copy_run::Hinted;
 use moss_build::syndication::signals::{Seen, Signals};
 
 use super::fill::{run, EditorFill};
 use super::write::{self, draft_id, Caps, Tally, Write};
 use super::{on_plugin_domain, PANEL};
-use crate::plugins::PluginManager;
 
 const PAGE_SCRIPT: &str = include_str!("watch_page.js");
 const LOAD_MS: u64 = 20_000;
@@ -24,6 +24,12 @@ const SETTLE_MS: u64 = 1_500;
 const TAKE_MS: u64 = 4_000;
 const MARGIN_MS: u64 = 5_000;
 /// Between looks at a page that may not be watched.
+/// A page at its own draft's address with no fill begun in this long has none due.
+#[cfg(not(test))]
+const NO_FILL_MS: u64 = 5_000;
+#[cfg(test)]
+const NO_FILL_MS: u64 = 0;
+
 const PAUSE: Duration = Duration::from_secs(1);
 
 /// Which watch a page belongs to: a new page or opener ends the last one.
@@ -52,11 +58,21 @@ pub(super) fn filled(fill: &EditorFill, answer: &Value) {
     }
 }
 
+/// The watch's document `page` is the editor of a draft the copy made without a fill, and is left to the person.
+fn own_draft_opened(token: Token, page: Option<f64>) {
+    let mut record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
+    if record.watch == token.0 && record.filled.is_none() {
+        record.filled = page;
+    }
+}
+
 /// The fill put something in, or refused: the person may publish what is there either way.
+/// A fill that carried text, pictures or a title and answered `filled` counts whatever it says it
+/// placed: an editor's second fill of a draft that holds the title already places none of it.
 fn handed_over(fill: &EditorFill, answer: &Value) -> bool {
     let missing = |what: &str| answer["missing"].as_array().is_some_and(|m| m.iter().any(|v| v == what));
-    let placed = answer["placed"].as_u64().is_some_and(|n| n > 0) || (fill.title.is_some() && !missing("title"));
-    !fill.more && (answer["result"] == "filled" && placed || answer["result"] == "refused")
+    let carried = !fill.parts.is_empty() || fill.cover.is_some() || (fill.title.is_some() && !missing("title"));
+    !fill.more && (answer["result"] == "filled" && carried || answer["result"] == "refused")
 }
 
 /// `plugin` opened a page in the panel: watch it, if it is a channel.
@@ -67,7 +83,7 @@ pub(super) fn opened(app: &tauri::AppHandle, plugin: &str) {
         if record.opener().as_deref() != Some(plugin) { return }
         record.watch_token()
     };
-    let watch = Watch { app: app.clone(), token, plugin: plugin.to_owned(), domains: info.domains, signals: info.spec.signals };
+    let watch = Watch { app: app.clone(), token, plugin: plugin.to_owned(), domains: info.domains, signals: info.spec.signals, said: Default::default() };
     tauri::async_runtime::spawn(async move { watch.run().await });
 }
 
@@ -78,6 +94,8 @@ struct Watch {
     domains: Vec<String>,
     /// The channel's signals in force.
     signals: Option<Signals>,
+    /// Whether the log has said that a filled page is watched.
+    said: std::sync::atomic::AtomicBool,
 }
 
 impl Watch {
@@ -90,6 +108,12 @@ impl Watch {
         let (mut ended_filled, mut has_id) = (false, false);
         while let Some((address, filled)) = watched(self.token) {
             ended_filled |= filled.is_some();
+            // A new document, or an address elsewhere: the filled draft's page may have left it.
+            if filled.is_some() {
+                if let Some(manager) = crate::plugins::syndicate::open_manager(&self.app) {
+                    manager.address_at(&self.plugin, &address);
+                }
+            }
             if on_plugin_domain(&address, &self.domains) {
                 if let Some(job) = self.begin_document().await {
                     caps.new_document();
@@ -119,11 +143,19 @@ impl Watch {
     /// author's press ends the copy, or the watch ends. Whether the page was filled.
     async fn take(&self, job: &Value, caps: &mut Caps, tally: &mut Tally, has_id: &mut bool) -> bool {
         let (mut missed, mut was_filled, mut press) = (0, false, Press::default());
+        let mut at: Option<(String, Instant)> = None;
         let mut job = job.clone();
         job["step"] = "watch".into();
         job["ms"] = TAKE_MS.into();
         while let Ok(answer) = run(&self.app, job.clone(), TAKE_MS + MARGIN_MS).await {
-            let Some((_, filled)) = watched(self.token) else { break };
+            let Some((_, mut filled)) = watched(self.token) else { break };
+            // A fill ends while this document is under watch, so only here is it seen to have.
+            if filled.is_some() && !self.said.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                self.log(format_args!("filled page watched"));
+            }
+            if filled.is_none() {
+                filled = self.own_draft(&answer, &mut at);
+            }
             was_filled |= filled.is_some();
             for write in lines(&answer, &self.domains, caps, tally, Instant::now()) {
                 self.log(format_args!("{} {write}", if write.is_read() { "read" } else { "write" }));
@@ -132,11 +164,9 @@ impl Watch {
             *has_id |= url.and_then(draft_id).is_some();
             let seen = seen_in(&answer, filled);
             press.add(&seen);
-            let pressed = (url.is_some() || !seen.is_empty())
-                && crate::plugins::syndicate::open_manager(&self.app).is_some_and(|m| look(&m, &self.plugin, url, &seen));
-            press.ended |= pressed;
+            self.hint(&answer, filled, &seen);
             missed = answer["missed"].as_u64().unwrap_or(missed);
-            if ends(&answer, pressed) {
+            if ends(&answer) {
                 break;
             }
         }
@@ -150,13 +180,49 @@ impl Watch {
     }
 }
 
-/// Tell the channel's copy the draft's address, then whether a finished press
-/// in the answer ended it.
-fn look(manager: &PluginManager, plugin: &str, url: Option<&str>, seen: &[Seen]) -> bool {
-    if let Some(url) = url {
-        manager.draft_at(plugin, url)
+impl Watch {
+    /// The page's document, once it has stayed at the editor of a draft its copy made without a
+    /// fill for [`NO_FILL_MS`]: it is then read for a press as after a fill. A fill begun since
+    /// (its copy's own mark) or a page at another draft is not.
+    fn own_draft(&self, answer: &Value, at: &mut Option<(String, Instant)>) -> Option<f64> {
+        let (url, page) = (answer["url"].as_str()?, answer["page"].as_f64()?);
+        let since = match at {
+            Some((u, since)) if u == url => *since,
+            _ => at.insert((url.to_string(), Instant::now())).1,
+        };
+        if since.elapsed() < Duration::from_millis(NO_FILL_MS) {
+            return None;
+        }
+        let manager = crate::plugins::syndicate::open_manager(&self.app)?;
+        if !manager.opened_draft(&self.plugin, url) {
+            return None;
+        }
+        own_draft_opened(self.token, Some(page));
+        self.log(format_args!("own draft watched"));
+        Some(page)
     }
-    manager.pressed(plugin, seen)
+
+    /// A press may have happened in the document that was filled: the page is no longer at the
+    /// draft's address, or sent the request the channel declares for one, or else a request whose
+    /// words say so. This only makes moss ask the network; no log cap hides one.
+    fn hint(&self, answer: &Value, filled: Option<f64>, seen: &[Seen]) {
+        let Some(manager) = crate::plugins::syndicate::open_manager(&self.app) else { return };
+        // The filled document's own address, which may change with no new document.
+        if let Some(url) = filled_at(answer, filled) {
+            manager.address_at(&self.plugin, url);
+            manager.draft_at(&self.plugin, url);
+        }
+        if !of_filled(answer, filled) {
+            return;
+        }
+        let by_request = self.signals.as_ref().is_some_and(Signals::hints_by_request);
+        let reports = answer["writes"].as_array().map(Vec::as_slice).unwrap_or_default();
+        if by_request {
+            manager.hinted_by(&self.plugin, seen);
+        } else if reports.iter().filter_map(|r| write::Write::parse(r.as_str()?, &self.domains)).any(|w| w.hint) {
+            manager.hinted(&self.plugin, Hinted::Word);
+        }
+    }
 }
 
 /// What a document's press answers showed, for one log line, so a real press can
@@ -166,7 +232,6 @@ fn look(manager: &PluginManager, plugin: &str, url: Option<&str>, seen: &[Seen])
 struct Press {
     paths: Vec<String>,
     state: Option<&'static str>,
-    ended: bool,
 }
 
 impl Press {
@@ -188,14 +253,13 @@ fn fixed(text: &str, words: &[&'static str]) -> &'static str {
 
 impl std::fmt::Display for Press {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "press paths={} state={} ended={}", self.paths.join(","), self.state.unwrap_or("none"), self.ended)
+        write!(f, "press paths={} state={}", self.paths.join(","), self.state.unwrap_or("none"))
     }
 }
 
-/// Whether the document is done with: it went, it asks to sign in, or the
-/// author's press ended the copy.
-fn ends(answer: &Value, pressed: bool) -> bool {
-    pressed || answer["gone"] == true || answer["signIn"] == true
+/// Whether the document is done with: it went, or it asks to sign in.
+fn ends(answer: &Value) -> bool {
+    answer["gone"] == true || answer["signIn"] == true
 }
 
 /// Whether the answer is of the document that was filled, once it was.

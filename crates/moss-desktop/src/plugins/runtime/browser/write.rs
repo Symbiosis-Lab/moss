@@ -1,8 +1,8 @@
 //! A request seen on a channel's page in the panel, as moss may log it. The page
 //! can fake what it reports, so nothing here is taken as it came: every word
-//! kept is one this file lists.
+//! kept is one this file lists, but for the name of an [`operation`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::super::cookie_store::cookie_on_domain;
 
@@ -27,7 +27,7 @@ const WHOLE: &[&str] = &["cgi-bin", "voyagerPublishingDashFirstPartyArticles"];
 
 /// The fields whose value says where an article stands, in lower case.
 pub(super) const STATE_KEYS: &[&str] = &[
-    "is_draft", "is_published", "is_scheduled", "isdraft", "ispublished", "isscheduled", "draft", "published", "scheduled", "lifecycle", "lifecycle_state", "lifecyclestate", "ok",
+    "is_draft", "is_published", "is_scheduled", "isdraft", "ispublished", "isscheduled", "draft", "published", "scheduled", "lifecycle", "lifecycle_state", "lifecyclestate", "intendedsharelifecyclestate", "ok",
     "state", "status", "success", "visibility",
 ];
 pub(super) const STATE_VALUES: &[&str] = &[
@@ -68,6 +68,37 @@ fn word(text: &str) -> &str {
     parts.retain(|p| !p.is_empty());
     let known = !parts.is_empty() && parts.len() <= PARTS && parts.iter().all(|p| WORDS.contains(&p.as_str()));
     if known { text } else { "*" }
+}
+
+/// The name a site's code gives one of the calls that share an address. No list
+/// can hold it, since it is what the log is read to learn, so it is kept by its
+/// form: letters alone, in two camel-case words or more.
+fn operation(text: &str) -> Option<String> {
+    let joined = text.as_bytes().windows(2).any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase());
+    (joined && text.len() <= 60 && text.bytes().all(|b| b.is_ascii_alphabetic())).then(|| text.to_string())
+}
+
+/// The whole words of `text`, lowercase, split at camel-case humps and anything but letters.
+fn whole_words(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut words = vec![String::new()];
+    for (i, &c) in chars.iter().enumerate() {
+        let hump = c.is_ascii_uppercase() && i > 0 && (!chars[i - 1].is_ascii_uppercase() || chars.get(i + 1).is_some_and(char::is_ascii_lowercase));
+        if hump || !c.is_ascii_alphabetic() {
+            words.push(String::new());
+        }
+        if c.is_ascii_alphabetic() {
+            words.last_mut().expect("starts with one word").push(c.to_ascii_lowercase());
+        }
+    }
+    words
+}
+
+/// The operation, the last path segment or a sent state has the whole word publish or schedule.
+fn press_word(r: &Report) -> bool {
+    let last = r.p.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+    let sent = r.b.iter().filter_map(|(_, v)| v.as_str());
+    [r.o.as_str(), last].into_iter().chain(sent).flat_map(whole_words).any(|w| matches!(w.as_str(), "publish" | "published" | "schedule" | "scheduled"))
 }
 
 pub(super) fn path(raw: &str) -> String {
@@ -136,6 +167,15 @@ struct Report {
     n: Vec<String>,
     v: Vec<(String, serde_json::Value)>,
     f: Vec<(String, Kind, bool)>,
+    /// The operation's name, or nothing.
+    #[serde(default)]
+    o: String,
+    /// The state fields of the request's own body.
+    #[serde(default)]
+    b: Vec<(String, serde_json::Value)>,
+    /// The request had a body that is no text, so what it carried is not known.
+    #[serde(default)]
+    u: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -143,12 +183,15 @@ pub(super) struct Endpoint {
     method: &'static str,
     host: String,
     path: String,
+    operation: Option<String>,
     status: u16,
 }
 
 impl std::fmt::Display for Endpoint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}{} {}", self.method, self.host, self.path, self.status)
+        write!(f, "{} {}{}", self.method, self.host, self.path)?;
+        self.operation.iter().try_for_each(|name| write!(f, " op={name}"))?;
+        write!(f, " {}", self.status)
     }
 }
 
@@ -170,21 +213,28 @@ pub(super) struct Write {
     pub endpoint: Endpoint,
     pub json: bool,
     state: Vec<(&'static str, StateValue)>,
+    sent: Vec<(&'static str, StateValue)>,
+    unread: bool,
     fields: Vec<Field>,
     /// Only for a request that carried the draft's id.
     pub answer: Option<Answer>,
+    /// A finished request that is not a read and names a press in its operation,
+    /// its last path segment or a state it sent: only a hint, since the page can say anything.
+    pub hint: bool,
 }
 
 impl Write {
     pub(super) fn parse(report: &str, domains: &[String]) -> Option<Self> {
         let r: Report = serde_json::from_str(report).ok()?;
         let method = ["GET", "POST", "PUT", "PATCH", "DELETE"].into_iter().find(|m| *m == r.m)?;
-        let endpoint = Endpoint { method, host: host(&r.h, domains)?, path: path(&r.p), status: r.s };
+        let endpoint = Endpoint { method, host: host(&r.h, domains)?, path: path(&r.p), operation: operation(&r.o), status: r.s };
         let id_in: Vec<_> = ["path", "query", "request", "response"].into_iter().zip(r.i).filter_map(|(at, seen)| seen.then_some(at)).collect();
         let answer = r.i[..3].contains(&true).then(|| Answer { id_in, names: r.n.iter().take(64).map(|n| word(n).to_string()).collect() });
         let fields: Vec<_> = r.f.iter().take(FIELDS).map(Field::of).collect();
         let state = r.v.iter().take(8).filter_map(state).collect();
-        let write = Self { endpoint, json: r.j, state, fields, answer };
+        let sent = r.b.iter().take(8).filter_map(self::state).collect();
+        let hint = r.m != "GET" && (200..300).contains(&r.s) && press_word(&r);
+        let write = Self { endpoint, json: r.j, state, sent, unread: r.u, fields, answer, hint };
         (!write.is_read() || !write.fields.is_empty()).then_some(write)
     }
 
@@ -215,11 +265,16 @@ impl std::fmt::Display for Write {
             write!(f, " draft={}", answer.id_in.join(","))?;
             write!(f, " names={}", answer.names.iter().map(String::as_str).collect::<Vec<_>>().join(","))?;
         }
-        for (key, value) in &self.state {
-            match value {
-                StateValue::Flag(b) => write!(f, " {key}={b}")?,
-                StateValue::Word(w) => write!(f, " {key}={w}")?,
+        for (from, states) in [("", &self.state), ("sent.", &self.sent)] {
+            for (key, value) in states {
+                match value {
+                    StateValue::Flag(b) => write!(f, " {from}{key}={b}")?,
+                    StateValue::Word(w) => write!(f, " {from}{key}={w}")?,
+                }
             }
+        }
+        if self.unread {
+            write!(f, " body=unread")?;
         }
         if !self.fields.is_empty() {
             write!(f, " fields={}", self.fields.iter().map(Field::to_string).collect::<Vec<_>>().join(","))?;
@@ -283,6 +338,9 @@ pub(super) struct Caps {
     second: Option<std::time::Instant>,
     in_second: u32,
     in_document: u32,
+    /// How often each line with the draft's id came in this document: an editor's
+    /// autosaves are alike, and must leave a press its room.
+    alike: BTreeMap<String, u32>,
     /// Requests without the draft's id, as their lines.
     others: BTreeSet<String>,
     reads: BTreeSet<Endpoint>,
@@ -291,11 +349,13 @@ pub(super) struct Caps {
 impl Caps {
     const PER_SECOND: u32 = 10;
     const PER_DOCUMENT: u32 = 200;
+    const ALIKE: u32 = 10;
     const OTHERS: usize = 30;
     const READS: usize = 60;
 
     pub(super) fn new_document(&mut self) {
         self.in_document = 0;
+        self.alike.clear();
     }
 
     pub(super) fn admits(&mut self, write: &Write, now: std::time::Instant) -> bool {
@@ -311,6 +371,13 @@ impl Caps {
         }
         if self.in_second >= Self::PER_SECOND || self.in_document >= Self::PER_DOCUMENT {
             return false;
+        }
+        if write.answer.is_some() {
+            let alike = self.alike.entry(write.to_string()).or_default();
+            if *alike >= Self::ALIKE {
+                return false;
+            }
+            *alike += 1;
         }
         self.in_second += 1;
         self.in_document += 1;

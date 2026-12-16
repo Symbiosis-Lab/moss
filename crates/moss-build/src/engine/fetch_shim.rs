@@ -93,7 +93,7 @@ pub fn install_fetch<'js>(ctx: &Ctx<'js>, bridge: DispatchBridge, ended: std::rc
     Ok(())
 }
 
-/// fetch(url, init?) as the `fetch` dispatch's args. init = { method?, headers?, body?, redirect? }.
+/// fetch(url, init?) as the `fetch` dispatch's args. init = { method?, headers?, body?, redirect?, read? }.
 fn fetch_args(url: String, init: Option<Object<'_>>) -> serde_json::Value {
     let mut args = serde_json::json!({ "url": url });
     if let Some(obj) = init {
@@ -101,6 +101,9 @@ fn fetch_args(url: String, init: Option<Object<'_>>) -> serde_json::Value {
             if let Ok(Some(v)) = obj.get::<_, Option<String>>(key) {
                 args[key] = v.into();
             }
+        }
+        if obj.get::<_, Option<bool>>("read").ok().flatten() == Some(true) {
+            args["read"] = true.into();
         }
         if let Ok(Some(h)) = obj.get::<_, Option<std::collections::HashMap<String, String>>>("headers") {
             args["headers"] = serde_json::json!(h);

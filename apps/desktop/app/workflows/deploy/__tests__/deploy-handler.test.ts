@@ -613,7 +613,7 @@ describe("DeployHandler", () => {
     };
     const withCopy = { enabledPlatforms: ["website", "matters"], isOnArticle: true, articleSourcePath: "posts/test.md", copiesDue: ["matters"] };
     const rail = (checkCopies: () => Promise<boolean>, askFirst = vi.fn()) =>
-      vi.stubGlobal("mossPublicationManager", { checkCopies, askFirst, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
+      vi.stubGlobal("mossPublicationManager", { checkCopies, askFirst, refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
 
     afterEach(() => vi.unstubAllGlobals());
 
@@ -702,22 +702,6 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => expect(mockButton.classList.contains("loading")).toBe(false));
       expect(commands.closeActionPanel).toHaveBeenCalledOnce();
       expect(commands.deploySite).not.toHaveBeenCalled();
-      expect(commands.sendCopies).not.toHaveBeenCalled();
-    });
-
-    test("another selection of the same draft cannot inherit an earlier press", async () => {
-      deployed();
-      const draft = { uid: "u", channel: "linkedin", id: "a", account: "owner" };
-      const selected = { ...withCopy, enabledPlatforms: ["website", "linkedin"], copiesDue: ["linkedin"], editors: ["linkedin"], resumeDraft: draft };
-      rail(async () => {
-        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...selected, resumeDraft: { ...draft } });
-        return true;
-      });
-      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
-      await enableDeployButton(selected);
-      mockButton.click();
-      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
-      expect(commands.closeActionPanel).toHaveBeenCalledOnce();
       expect(commands.sendCopies).not.toHaveBeenCalled();
     });
 
@@ -4714,6 +4698,21 @@ describe("DeployHandler", () => {
       vi.useRealTimers();
     });
 
+    test("a refusal said while the page stays open keeps Skip in the bar and the run alive past the watchdog", async () => {
+      const bar = vi.spyOn(panelBar, "setPanelSkip");
+      const noteCopies = vi.spyOn(publishReceipt, "noteCopies");
+      const { tell } = await walkNetworks();
+      const abort = vi.spyOn(deployHandler as any, "abortShip");
+      tell("matters", { outcome: "sending" });
+      bar.mockClear();
+      tell("matters", { outcome: "open", refused: { cause: "content", reason: "The article was not put into Matters" } });
+      expect(bar.mock.lastCall![0]).toMatchObject({ skip: expect.any(Function) });
+      expect(noteCopies.mock.lastCall![0].copies[0]).toMatchObject({ state: "in-editor", message: "The article was not put into Matters" });
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(abort).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
     test("while one place is open, the places behind it wait, and only the send's end calls one skipped", async () => {
       const noteCopies = vi.spyOn(publishReceipt, "noteCopies");
       const { tell, end } = await walkNetworks();
@@ -5805,6 +5804,18 @@ describe("DeployHandler", () => {
         await vi.waitFor(() => expect(commands.closeActionPanel).toHaveBeenCalledTimes(1));
       });
 
+      test("a refusal with no page open before it still closes the panel the press opened", async () => {
+        let answer!: (v: unknown) => void;
+        (commands.sendCopies as any).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
+        deployHandler.sendOnly({ channel: "xcom", kind: "retry" });
+        await vi.waitFor(() => expect(asked()).toHaveLength(1));
+        const refused = { source_path: "posts/test.md", channel: "xcom", outcome: "refused", cause: "content", reason: "no" };
+        (commands.sendCopies as any).mock.calls[0][4].onmessage(refused);
+        answer({ status: "ok", data: sent([refused]) });
+        await vi.waitFor(() => expect(commands.closeActionPanel).toHaveBeenCalledTimes(1));
+      });
+
       test("a send whose network posts by itself opens no panel", async () => {
         await show({ enabledPlatforms: ["website", "matters", "bluesky"], editors: [] });
         deployHandler.sendOnly({ channel: "bluesky", kind: "retry" });
@@ -5812,16 +5823,6 @@ describe("DeployHandler", () => {
         await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
         expect(commands.openActionPanel).not.toHaveBeenCalled();
         expect(commands.closeActionPanel).not.toHaveBeenCalled();
-      });
-
-      test("ordinary Publish carries the selected draft only to its source and channel", async () => {
-        const draft = { uid: "page-a", channel: "linkedin", id: "77", account: "synthetic" };
-        await show({ enabledPlatforms: ["website", "linkedin", "matters"], copiesDue: ["linkedin", "matters"], byName: true, resumeDraft: draft });
-        mockButton.click();
-        await vi.waitFor(() => expect(asked()).toEqual([
-          { only_source: "posts/test.md", only_channel: "linkedin", retry: [], resume_draft: draft },
-          { only_source: "posts/test.md", only_channel: "matters", retry: [] },
-        ]));
       });
 
       test("with a signed-out network on the post, a publish names each network it sends to", async () => {

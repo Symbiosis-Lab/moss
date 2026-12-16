@@ -38,7 +38,7 @@ fn article(own: Option<&[String]>, folders: &[String], listed: &[String]) -> Art
 }
 
 fn chip(view: &PostView<'_>, info: &ChannelInfo) -> ChannelChoice {
-    view.choice("bluesky", info, plan::verdict("bluesky", Some(info), &view.facts, &view.records, false, None), None)
+    view.choice("bluesky", info, plan::verdict("bluesky", Some(info), &view.facts, &view.records, false), None)
 }
 
 fn record(records: &Records, state: Option<State>) {
@@ -59,7 +59,7 @@ fn a_chip_reads_on_exactly_when_a_publish_would_act_or_a_copy_stands() {
     let address = strings(&["https://bsky.app/profile/a/post/1"]);
     let channels = channels();
     let info = &channels["bluesky"];
-    let states = [None, Some(State::Due), Some(State::Posted), Some(State::Refused), Some(State::HandedOff), Some(State::Unconfirmed), Some(State::Sending)];
+    let states = [None, Some(State::Due), Some(State::Posted), Some(State::Refused), Some(State::Scheduled), Some(State::Unconfirmed), Some(State::Sending)];
     for own in [None, Some(&none), Some(&on_bluesky), Some(&on_other)] {
         for folders in [&none, &on_bluesky] {
             for live in [false, true] {
@@ -260,7 +260,7 @@ fn seed_copy(dir: &tempfile::TempDir, state: State) -> CopyRecord {
     let mut r = CopyRecord::due(UID, "bluesky", SOURCE, URL);
     r.state = state;
     r.reason = Some("waiting".into());
-    r.handoff = Some(Handoff { text: "copy".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
+    r.handoff = Some(Handoff { text: "copy".into(), open_url: None, id: None, missing: vec![], scheduled: false });
     r.remote = Some(RemoteRef { id: "original-id".into(), url: COPY_URL.into() });
     copies(dir).save(&r).unwrap();
     r
@@ -455,7 +455,7 @@ fn post_again_leaves_a_copy_being_sent_alone() {
 
 #[test]
 fn adopt_settles_each_pending_state_using_the_built_identity() {
-    for state in [State::Due, State::Refused, State::Unconfirmed, State::HandedOff] {
+    for state in [State::Due, State::Refused, State::Unconfirmed, State::Scheduled] {
         let dir = adoption_site();
         seed_copy(&dir, state);
         assert_eq!(adopt(dir.path(), SOURCE, "bluesky", COPY_URL), Ok(Adopted { write_back: None }));
@@ -668,29 +668,4 @@ fn a_page_in_a_guest_folder_goes_to_no_channel_and_says_why() {
     let chips = read_post(dir.path(), SOURCE).unwrap();
     assert!(chips.iter().all(|c| c.reason.as_deref() == Some(PLAIN)), "{chips:?}");
     assert_eq!(set_post(dir.path(), SOURCE, "bluesky", true), Err(PLAIN.to_string()));
-}
-
-/// A channel is offered its waiting draft by what its manifest says (a long
-/// form waiting in the editor, a signal it reads on load), whatever it is called.
-#[test]
-fn a_handed_off_article_on_any_channel_whose_manifest_reads_drafts_offers_its_draft() {
-    use super::super::channel::Form;
-    use super::super::record::Handoff;
-    use super::super::signals::tests::{in_force, recorded, HOST};
-    let dir = tempfile::tempdir().unwrap();
-    let records = Records::at(dir.path().join("copies"));
-    let mut r = CopyRecord::due(UID, "social", SOURCE, URL);
-    r.state = State::HandedOff;
-    r.form = Some(Form::Long);
-    r.account = Some("owner".into());
-    r.handoff = Some(Handoff { id: Some("77".into()), open_url: Some(format!("https://{HOST}/edit/77")), unread: true, ..Default::default() });
-    records.save(&r).unwrap();
-    let mut info = ChannelInfo { domains: vec!["social.example".into()], ..Default::default() };
-    info.spec.forms.push(Form::Long);
-    info.spec.editor.push(Form::Long);
-    info.spec.signals = in_force(&recorded(), Some(HOST));
-    let list = strings(&["social"]);
-    let view = PostView { facts: PostFacts { uid: UID, own: &list, listed: &[], already_live: false }, list: &list, folders: &[], live: Live::Yes, records };
-    let choice = view.choice("social", &info, plan::verdict("social", Some(&info), &view.facts, &view.records, false, None), Some(Form::Long));
-    assert_eq!(choice.resume_draft.map(|d| d.id), Some("77".to_string()), "{:?}", choice.rest);
 }

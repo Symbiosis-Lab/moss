@@ -9,7 +9,7 @@
 
 import { invoke } from '../../platform/invoke';
 import { warn, error } from '@symbiosis-lab/moss-ui/ui/log';
-import { commands, type ChannelChoice, type PluginInfo, type ResumeDraft } from '../../bindings';
+import { commands, type ChannelChoice, type PluginInfo } from '../../bindings';
 import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { t, channelName, refusalTooltip, onLocaleChange } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { askTrust, onTrustChange } from '../folder-trust/folder-trust';
@@ -24,8 +24,8 @@ import {
 import { createChannelIcon, updateChannelIconBadge } from '@symbiosis-lab/moss-ui/ui/components/channel-icon';
 import { channelBadge, lampTooltip, type ChannelLampState } from './channel-badge';
 import { refusalWords } from '../deploy/receipt-copies';
-import { channelDecision, channelQuestion, copyOf, sameDraft, type ChannelAsk, type ChannelMark, type Decision, type Target, type Token } from './channel-mark';
-import { mossAlert, mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
+import { channelDecision, channelQuestion, copyOf, type ChannelAsk, type ChannelMark, type Decision, type Target, type Token } from './channel-mark';
+import { mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
 import { openCopyMenu } from './copy-menu';
 import { checkCopies } from '../../platform/copies';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
@@ -109,11 +109,9 @@ export class PublicationManager {
    * the preview URL. Null when not on an article.
    */
   private currentSourcePath: string | null = null;
-  /** The draft the running send took from the person's choice: it stays marked on while it is that channel's draft. */
-  private takenDraft?: ResumeDraft;
   private choices = new ChannelChoices({
     page: () => this.choicePage(),
-    paint: (choices) => this.paintChoices(choices),
+    paint: () => this.paintChoices(),
   });
 
   /**
@@ -323,14 +321,7 @@ export class PublicationManager {
     return this.folderPath && this.isOnArticle && this.currentSourcePath ? postPage(this.folderPath, this.currentSourcePath) : null;
   }
 
-  /** A selected draft the page no longer holds, or a selection the file turned off, is dropped. */
-  private paintChoices(choices: ChannelChoice[]): void {
-    for (const choice of choices) {
-      const intent = this.choices.intentOf(choice.channel);
-      if (intent.kind === 'selected' && (!choice.on || (intent.draft && !sameDraft(choice.resume_draft, intent.draft)))) {
-        this.choices.begin(choice.channel);
-      }
-    }
+  private paintChoices(): void {
     if (this.isOnArticle) this.updateSyndicatorDisabledState();
     this.applyStates();
   }
@@ -495,7 +486,7 @@ export class PublicationManager {
         button.classList.remove('syndicator-disabled');
         const { lamp } = this.markOf(platform);
         const name = this.getPluginDisplayName(platform);
-        setLampTooltip(button, lampTooltip(name, lamp, this.choices.of(platform)?.resume_draft ? undefined : this.choices.originOf(platform)));
+        setLampTooltip(button, lampTooltip(name, lamp, this.choices.originOf(platform)));
         button.removeAttribute('data-tooltip-style');
       } else {
         // Every channel sends an article and nothing else, the email as much as
@@ -634,7 +625,6 @@ export class PublicationManager {
     // Every press ends the one before it on this channel.
     const press = this.choices.begin(platform);
     if (click === 'off') {
-      this.takenDraft = undefined;
       this.choices.hold(press, { kind: 'saving', t: press, on: false });
       this.applyStates();
       void this.choices.toggle(platform, false).then(() => this.drop(press));
@@ -670,17 +660,15 @@ export class PublicationManager {
   }
 
   /**
-   * Turn on a channel whose copy opens the network's editor, holds a draft, or
-   * whose state is unread. The account is checked first where it matters; only
-   * this press can select the draft, and only Publish can send it.
+   * Turn on a channel whose copy opens the network's editor, or whose state is
+   * unread. The account is checked first where it matters; only Publish sends it.
    */
   private async enable(press: Token): Promise<void> {
     const channel = press.channel;
     const choice = this.choices.of(channel);
     if (!choice) return;
-    const target = choice.resume_draft ?? null;
-    const resend = choice.rest.at === 'needs' && !target;
-    const checks = !!target || (!!this.rows.get(channel)?.login_capable && !!choice.opens_editor);
+    const resend = choice.rest.at === 'needs';
+    const checks = !!this.rows.get(channel)?.login_capable && !!choice.opens_editor;
     if (checks) {
       this.choices.hold(press, { kind: 'checking', t: press });
       this.applyStates();
@@ -692,12 +680,10 @@ export class PublicationManager {
         account = connected?.status === 'ok' ? await this.account(channel) : null;
         if (!this.choices.owns(press)) return;
       }
-      if (account?.state !== 'signed-in' || (target && account.verified_id !== target.account)) {
+      if (account?.state !== 'signed-in') {
         this.drop(press);
-        if (!account || account.state === 'unread' || (target && account.state === 'signed-in' && !account.verified_id)) {
+        if (!account || account.state === 'unread') {
           this.openChannelSettings(channel);
-        } else if (account.state === 'signed-in') {
-          void mossAlert(t('pubmgr.linkedin.article_account'));
         }
         return;
       }
@@ -711,14 +697,8 @@ export class PublicationManager {
       if (!saved || this.choices.of(channel)?.rest.at !== 'goes') return this.drop(press);
     }
     if (!checks) return this.drop(press);
-    const current = this.choices.of(channel);
-    if (!sameDraft(current?.resume_draft, target)) return this.drop(press);
-    const on = (current?.on && !this.choices.writing) || (await this.choices.toggle(channel, true)).kind === 'committed';
-    if (!this.choices.owns(press)) return;
-    const confirmed = this.choices.of(channel);
-    if (on && confirmed?.on && sameDraft(confirmed.resume_draft, target)) this.choices.hold(press, { kind: 'selected', t: press, draft: target });
-    else this.choices.hold(press, { kind: 'idle' });
-    this.applyStates();
+    if (!(this.choices.of(channel)?.on && !this.choices.writing)) await this.choices.toggle(channel, true);
+    this.drop(press);
   }
 
   /** The press is over: the channel rests as its file says. */
@@ -898,13 +878,13 @@ export class PublicationManager {
     }
     const choice = this.choices.of(platform);
     // A press being answered, or one that checks the account itself, needs no read here.
-    if (this.isCopyChannel(platform) && !choice?.resume_draft && this.choices.intentOf(platform).kind === 'idle' && this.decisionOf(platform).click !== 'enable') void this.readAccount(platform);
+    if (this.isCopyChannel(platform) && this.choices.intentOf(platform).kind === 'idle' && this.decisionOf(platform).click !== 'enable') void this.readAccount(platform);
     // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
     if (!button.classList.contains('syndicator-disabled')) {
       const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
       const rest = choice?.rest;
       const refused = rest?.at === 'needs' && rest.failed ? refusalWords(rest.cause ?? 'unknown', rest.reason ?? '', name) : '';
-      const lampWords = lampTooltip(name, lamp, choice?.resume_draft ? undefined : this.choices.originOf(platform));
+      const lampWords = lampTooltip(name, lamp, this.choices.originOf(platform));
       setLampTooltip(button, refused ? `${lampWords} · ${refused}` : lampWords);
     }
   }
@@ -936,7 +916,6 @@ export class PublicationManager {
       edited: this.pageEdited(),
       account: this.choices.accountOf(platform),
       intent: this.choices.intentOf(platform),
-      taken: this.takenDraft,
       editor: !!this.rows.get(platform)?.login_capable && !!choice?.opens_editor,
     });
   }
@@ -1007,7 +986,6 @@ export class PublicationManager {
     const due = this.isOnArticle ? going.filter((p) => p !== 'website') : [];
     const asking = Object.keys(this.state).map((p) => ({ channel: p, mark: this.markOf(p) })).filter(({ mark }) => mark.lamp === 'attention')
       .map(({ channel, mark }) => ({ channel, signedOut: mark.ask?.about === 'signed-out' }));
-    const resume = copies.map(([p, d]) => (going.includes(p) ? d.target : undefined)).find((target) => target?.kind === 'resume');
     eventBus.emit<SyndicationStateChangedEvent>(Events.SYNDICATION_STATE_CHANGED, {
       enabledPlatforms: going,
       isOnArticle: this.isOnArticle,
@@ -1019,10 +997,8 @@ export class PublicationManager {
       editors: due.filter((p) => this.choices.of(p)?.opens_editor),
       asking,
       anyOn: this.getEnabledPlatforms().length > 0,
-      ...(resume?.kind === 'resume' ? { resumeDraft: resume.draft } : {}),
       // A channel the post is set for that this publish won't send waits for the author, so the send names its channels.
-      byName: asking.some((a) => a.signedOut) || copies.some(([p, d]) => d.target?.kind === 'resume'
-        || this.choices.intentOf(p).kind !== 'idle' || !!this.choices.of(p)?.resume_draft || (!!this.choices.of(p)?.on && !d.pressed)),
+      byName: asking.some((a) => a.signedOut) || copies.some(([p, d]) => this.choices.intentOf(p).kind !== 'idle' || (!!this.choices.of(p)?.on && !d.pressed)),
     });
   }
 
@@ -1242,18 +1218,6 @@ export class PublicationManager {
   isEnabled(platform: string): boolean {
     if (this.isCopyChannel(platform)) return this.decisionOf(platform).pressed;
     return this.state[platform] ?? false;
-  }
-
-  /** The send took the selected draft: the press is spent, and the lamp stays lit while that draft waits in its editor. */
-  consumeDraft(source: string | null, selected: ResumeDraft): void {
-    if (this.currentSourcePath !== source) return;
-    for (const p of Object.keys(this.state)) {
-      const intent = this.choices.intentOf(p);
-      if (intent.kind !== 'selected' || intent.draft !== selected) continue;
-      this.choices.begin(p);
-      this.takenDraft = selected;
-      this.applyStates();
-    }
   }
 
   /**

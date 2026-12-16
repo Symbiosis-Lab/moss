@@ -249,6 +249,71 @@ test('cover preflight refuses a missing editor or a title on its own', async ({ 
   expect(await fill(page, coverStep)).toMatchObject({ safe: false });
 });
 
+test('a body fill into the title moss itself put there is accepted, a foreign title still refuses', async ({ page }) => {
+  await editor(page, { files: true });
+  const first = { editor: target, title: 'My title', parts: [], more: true };
+  expect(await fill(page, first)).toMatchObject({ result: 'filled' });
+  // The body fill has no title: it cannot tell the title is moss's own.
+  expect(await fill(page, { editor: target, parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await fill(page, { editor: target, titled: 'Another title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await page.locator('#ed').textContent()).toBe('');
+  expect(await fill(page, { editor: target, titled: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled', missing: [] });
+  expect(await page.locator('#title').inputValue()).toBe('My title');
+});
+
+test('a body fill goes into a fresh draft whose body holds only the editor\'s own placeholder nodes and whose title the page restyled', async ({ page }) => {
+  const hollow = '<p><img class="ProseMirror-separator" alt=""><br class="ProseMirror-trailingBreak"></p><div class="ProseMirror-gapcursor"></div>';
+  await editor(page, { files: true, draft: hollow });
+  await page.locator('#title').fill('  My\u00a0\u00a0 \u201ctitle\u201d  that the page\u2019s cut short');
+  expect(await fill(page, { editor: target, titled: 'My "title" that the page\'s cut short and more', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled', missing: [] });
+  await editor(page, { files: true, draft: hollow });
+  await page.locator('#title').fill('A title a person wrote');
+  expect(await fill(page, { editor: target, titled: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared', held: 'title' });
+  await editor(page, { files: true, draft: '<p>Typed by a person</p>' });
+  expect(await fill(page, { editor: target, parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared', held: 'body-text' });
+});
+
+test('a fresh draft with an empty paragraph and a non-editable placeholder takes the text, cover and picture checks', async ({ page }) => {
+  const draft = '<p></p><div class="placeholder" contenteditable="false"></div>';
+  await editor(page, { files: true, draft });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button id="open"></button><input id="file" type="file"><input class="upload" type="file">'));
+  await page.locator('#title').fill('My title');
+  expect(await fill(page, { editor: target, parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', held: 'title' });
+  expect(await fill(page, { ...coverStep, titled: 'My title' })).toMatchObject({ safe: true });
+  const file = { step: 'file', editor: target, target: '#file', picture: picture('a.png').picture };
+  expect(await fill(page, { ...file, titled: 'My title' })).not.toMatchObject({ blocked: true });
+  expect(await fill(page, { editor: target, titled: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled', missing: [] });
+});
+
+test('a draft this send made takes the text whatever its body holds, and a placeholder with text is no content before the title', async ({ page }) => {
+  const placeholder = '<div contenteditable="false" data-placeholder="Write here, or paste your article">Write here, or paste your article</div><p><br></p>';
+  // Before the title, a non-editable node never counts.
+  await editor(page, { files: true, draft: placeholder });
+  expect(await fill(page, { editor: target, title: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled' });
+  // A reopened draft with real writing still refuses, and says what held it.
+  await editor(page, { files: true, draft: '<p>Written by a person</p>' });
+  expect(await fill(page, { editor: target, titled: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared', held: 'body-text', shape: 'p/19' });
+  // The draft this send made is not judged by its body.
+  await editor(page, { files: true, draft: '<p>Left by the page itself</p>' });
+  await page.locator('#title').fill('My title');
+  expect(await fill(page, { editor: target, titled: 'My title', fresh: true, parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled' });
+});
+
+test('a cover and a picture are placed on a draft that holds only the title moss put there', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button id="open"></button><input id="file" type="file"><input class="upload" type="file">'));
+  await page.locator('#title').fill('My title');
+  expect(await fill(page, coverStep)).toMatchObject({ safe: false });
+  expect(await fill(page, { ...coverStep, titled: 'My title' })).toMatchObject({ first: 1, safe: true });
+  expect(await fill(page, { ...coverStep, titled: 'Another title' })).toMatchObject({ safe: false });
+  const file = { step: 'file', editor: target, target: '#file', picture: picture('a.png').picture };
+  expect(await fill(page, file)).toMatchObject({ blocked: true });
+  expect(await fill(page, { ...file, titled: 'My title' })).not.toMatchObject({ blocked: true });
+  const upload = { editor: { ...target, upload: '.upload' }, parts: [picture('a.png'), ...send.parts], timeout_ms: 1 };
+  expect(await fill(page, upload)).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await fill(page, { ...upload, titled: 'My title' })).not.toMatchObject({ why: 'not-cleared' });
+});
+
 test('cover file handoff refuses a draft restored while the dialog opened', async ({ page }) => {
   await editor(page, { files: true, draft: note });
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input id="file" type="file">'));
@@ -877,6 +942,19 @@ test.describe('host steps', () => {
     await step(page, { step: 'guard', on: false });
     await page.locator('#ed').click();
     expect(await heard(page)).toEqual(['click:ed']);
+  });
+
+  test('a guarded page says it is still being filled for as long as the guard holds, and a Tab and Return get nowhere', async ({ page }) => {
+    await controls(page);
+    await step(page, { step: 'guard', on: true, sign: 'Still filling in your article\u2026' });
+    const sign = page.getByRole('status');
+    await expect(sign).toHaveText('Still filling in your article\u2026');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.locator('#next').click({ force: true });
+    expect(await heard(page)).toEqual([]);
+    await step(page, { step: 'guard', on: false });
+    await expect(page.getByRole('status')).toHaveCount(0);
   });
 
   test('a sign-in is seen within the probe, and a page without one answers when it ends', async ({ page }) => {

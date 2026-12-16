@@ -10,6 +10,7 @@ pub mod channel;
 pub mod choose;
 pub mod copy_run;
 pub mod found;
+pub mod hint;
 pub mod job;
 pub mod landing;
 pub mod plan;

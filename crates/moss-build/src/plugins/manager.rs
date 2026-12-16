@@ -687,21 +687,15 @@ impl PluginManager {
         //
         // TWO purposes (do NOT remove this mechanism):
         //
-        // 1. Context-clobber protection. run_hook sets the per-Context global
-        //    __MOSS_INTERNAL_CONTEXT__ at dispatch start and clears it at end
-        //    (engine.rs / loader.rs), so two overlapping hooks of ONE plugin
-        //    clobber each other. Per-plugin
-        //    Contexts already rule out the cross-plugin form; the plugin::hook key
-        //    covers the same-plugin/same-HOOK subset that remains.
+        // 1. Overlap protection. Hooks of one plugin may run side by side (run_hook
+        //    sets the same per-Context __MOSS_INTERNAL_CONTEXT__ each time and never
+        //    clears it); the plugin::hook key stops the same hook running twice at once.
         //
         // 2. Dispatch dedup — a WORKLOAD property, engine-independent: install-
         //    triggered and build-triggered process hooks for the same plugin share
         //    one execution and one result (without it, matters sync runs twice
         //    concurrently: duplicate downloads, racing project-file writes).
         //
-        // True retirement of purpose 1 = pass the hook context per-call instead
-        // of via a Context global (same dispatch spine as
-        // per-Context serialization; see execute_plugin_javascript_with_result).
         //
         // Keyed by who asked too: a Sync the person clicks must not quietly
         // take the result of a build's run, which may not write the folder.
@@ -767,14 +761,8 @@ impl PluginManager {
     /// issue only affects process/generate/slots hooks that can fire from both
     /// install and build paths simultaneously.
     ///
-    /// WITHIN-MANAGER CONCURRENCY PARITY (documented, NOT fixed here):
-    /// deploy/syndicate hooks have NO
-    /// singleflight, so a deploy hook can overlap a build's process hook for the
-    /// SAME plugin on the SAME engine Context — the first hook to finish clears
-    /// `__MOSS_INTERNAL_CONTEXT__` out from under the still-running one (SDK
-    /// calls then fail "must be called from within a plugin hook"). Candidates
-    /// for a real fix: serialize per-Context, or pass the context per-call
-    /// instead of via a global.
+    /// Deploy/syndicate hooks have no singleflight, so one may run beside a build's
+    /// hook of the same plugin; they share the plugin's context, which no hook clears.
     ///
     /// # Returns
     /// * `Ok(Some(HookResult))` - Plugin executed and returned a result

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use super::signals::{DraftCheck, PressCheck, Seen, Standing};
+use super::signals::{PressCheck, Seen, Standing};
 use crate::engine::app_host::Holder;
 
 /// What a copy under way has done so far.
@@ -18,12 +18,14 @@ pub struct Facts {
     pub refused: bool,
     /// Its page was shut by anyone but its plugin.
     pub shut: bool,
-    /// Shut before the person saw it: what it holds is only moss's.
-    pub unseen: bool,
+    /// A hint was raised for the filled draft: Publish may have been pressed.
+    pub pressed: bool,
     /// It issued a request that may have changed something.
     pub wrote: bool,
     /// It filled an editor, in whole or in part.
     pub filled: bool,
+    /// Its last fill was refused: the editor holds no text of the article, though a title may be in it.
+    pub bare: bool,
 }
 
 impl Facts {
@@ -33,16 +35,42 @@ impl Facts {
         self.never_opened() || editor && self.shut && !self.wrote && !self.filled
     }
 
-    /// Its page showed with the article in it, filled there or by a request.
-    pub fn holds_article(self) -> bool {
-        self.shown && (self.filled || self.wrote)
-    }
-
     /// Its page was refused, and it did nothing else either.
     pub fn never_opened(self) -> bool {
         self.refused && !self.shown && !self.wrote && !self.filled
     }
 }
+
+/// Why the network is asked where the filled draft stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hinted {
+    /// The page left the draft's address.
+    Left,
+    /// A request the channel declares for a press.
+    Request,
+    /// A request whose operation, path or sent state says publish or schedule.
+    Word,
+    /// The page was taken as its own draft's editor: a press made before that was not heard.
+    Opened,
+}
+
+impl Hinted {
+    /// For the log: fixed words.
+    pub fn word(self) -> &'static str {
+        match self { Self::Left => "left", Self::Request => "request", Self::Word => "word", Self::Opened => "opened" }
+    }
+}
+
+/// A page's hint, with the filled draft it was taken for.
+#[derive(Debug, Clone)]
+pub struct Hint {
+    pub id: String,
+    pub url: String,
+    pub how: Hinted,
+}
+
+/// Request hints one fill may have answered Draft before they stop.
+const REQUEST_HINTS: u32 = 3;
 
 struct Copy {
     run: u64,
@@ -51,11 +79,16 @@ struct Copy {
     stop: CancellationToken,
     shown: Arc<Notify>,
     facts: Facts,
-    draft: Option<Arc<DraftCheck>>,
     press: Option<PressCheck>,
     found: Option<Standing>,
     /// What its last fill could not place.
     missing: Vec<String>,
+    hint: Option<Hint>,
+    hinted: Arc<Notify>,
+    /// Request hints of this fill that were answered Draft.
+    drafted: u32,
+    /// The page is away from the filled draft's address, and the network was asked for that.
+    left: bool,
 }
 
 #[derive(Default)]
@@ -73,6 +106,18 @@ struct Inner {
 
 #[derive(Clone, Default)]
 pub struct CopyRuns(Arc<Mutex<Inner>>);
+
+/// Ask about `c`'s filled draft. An opening's hint is outside the request hints' count.
+fn raise(c: &mut Copy, how: Hinted) {
+    let Some((id, url)) = c.press.as_ref().and_then(|p| p.draft().cloned()) else { return };
+    if c.facts.shut || c.stop.is_cancelled() || (matches!(how, Hinted::Request | Hinted::Word) && c.drafted >= REQUEST_HINTS) { return }
+    // A leaving waits for its ask whatever follows it.
+    if how != Hinted::Left && c.hint.as_ref().is_some_and(|h| h.how == Hinted::Left) { c.hinted.notify_one(); return }
+    c.hint = Some(Hint { id, url, how });
+    // An opening's hint is moss's own: no press was seen.
+    c.facts.pressed |= how != Hinted::Opened;
+    c.hinted.notify_one();
+}
 
 impl CopyRuns {
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -94,21 +139,35 @@ impl CopyRuns {
         }
     }
 
+    /// A close of `holder`'s page by anyone but its plugin: stop `holder.folder`'s send if the
+    /// plugin still has a copy or a page in the panel, decided with the stop under one lock. A
+    /// copy that is over and left nothing behind has nothing to end: the next channel's page
+    /// replacing it is not a person's close.
+    pub fn cancel(&self, holder: &Holder) -> bool {
+        let mut inner = self.inner();
+        let live = inner.copies.iter().any(|(h, _)| h == holder) || inner.in_panel.iter().any(|(_, _, h)| h == holder);
+        if live {
+            for (_, _, stop) in inner.runs.iter().filter(|(_, f, _)| *f == holder.folder) {
+                stop.cancel();
+            }
+        }
+        live
+    }
+
     /// `folder` has a send that was stopped and has not ended yet.
     pub fn stopping(&self, folder: &str) -> bool {
         self.inner().runs.iter().any(|(_, f, stop)| f == folder && stop.is_cancelled())
     }
 
-    /// `draft`: the waiting draft it goes to, where the network can say how it stands.
     /// `press`: where the network can say that the author published it.
-    pub fn begin_copy(&self, holder: Holder, draft: Option<DraftCheck>, press: Option<PressCheck>) -> CopyHeld {
+    pub fn begin_copy(&self, holder: Holder, press: Option<PressCheck>) -> CopyHeld {
         let mut inner = self.inner();
         let (run, stop) = inner.runs.iter().rev().find(|(_, f, _)| *f == holder.folder).map(|(id, _, stop)| (*id, stop.clone())).unwrap_or_default();
-        let shown = Arc::new(Notify::new());
+        let (shown, hinted) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
         inner.begun += 1;
         let serial = inner.begun;
-        inner.copies.push((holder.clone(), Copy { run, serial, stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), press, found: None, missing: Vec::new() }));
-        CopyHeld { runs: self.clone(), holder, shown }
+        inner.copies.push((holder.clone(), Copy { run, serial, stop, shown: shown.clone(), facts: Facts::default(), press, found: None, missing: Vec::new(), hint: None, hinted: hinted.clone(), drafted: 0, left: false }));
+        CopyHeld { runs: self.clone(), holder, shown, hinted }
     }
 
     fn with_copy<T>(&self, holder: &Holder, f: impl FnOnce(&mut Copy) -> T) -> Option<T> {
@@ -142,11 +201,15 @@ impl CopyRuns {
         inner.in_panel.push((run, serial, holder.clone()));
     }
 
-    /// `holder`'s page was shut by anyone but its plugin; `seen`: it had
-    /// shown to the person.
-    pub fn page_shut(&self, holder: &Holder, seen: bool) {
-        self.with_copy(holder, |c| (c.facts.shut, c.facts.unseen) = (true, !seen));
+    /// `holder`'s page was shut by anyone but its plugin.
+    pub fn page_shut(&self, holder: &Holder) {
+        self.mark_shut(holder);
         self.page_left(holder);
+    }
+
+    /// Refuse `holder`'s writes from now on, its page still in the panel.
+    pub fn mark_shut(&self, holder: &Holder) {
+        self.with_copy(holder, |c| c.facts.shut = true);
     }
 
     /// Until no copy of `folder`'s send has a page in the panel, or the send
@@ -157,12 +220,17 @@ impl CopyRuns {
         self.while_in_panel(stop, |(r, _, _)| *r == run).await
     }
 
+    /// A page `held` picks is in the panel and its send goes on.
+    fn held_in_panel(&self, stop: &CancellationToken, held: &impl Fn(&(u64, u64, Holder)) -> bool) -> bool {
+        !stop.is_cancelled() && self.inner().in_panel.iter().any(held)
+    }
+
     async fn while_in_panel(&self, stop: CancellationToken, held: impl Fn(&(u64, u64, Holder)) -> bool) {
         loop {
             let panel = self.inner().panel.clone();
             let mut changed = std::pin::pin!(panel.notified());
             changed.as_mut().enable();
-            if stop.is_cancelled() || !self.inner().in_panel.iter().any(&held) {
+            if !self.held_in_panel(&stop, &held) {
                 return;
             }
             tokio::select! {
@@ -208,33 +276,89 @@ impl CopyRuns {
         self.with_copy(holder, |c| c.facts.filled = before);
     }
 
-    pub fn waiting_draft(&self, holder: &Holder) -> Option<Arc<DraftCheck>> {
-        self.with_copy(holder, |c| c.draft.clone()).flatten()
-    }
-
     /// `holder`'s draft stands as `found`. One that is published or scheduled
     /// ends its copy: it shows and sends nothing more.
     pub fn found_standing(&self, holder: &Holder, found: Standing) {
+        self.found(holder, found, false);
+    }
+
+    /// As [`found_standing`](Self::found_standing), `ask`ed after a hint: nothing is
+    /// recorded for a copy whose page was shut or whose send was stopped, the check
+    /// and the record being one step.
+    fn found(&self, holder: &Holder, found: Standing, ask: bool) {
         let out = found.is_out();
-        self.with_copy(holder, |c| {
+        let done = self.with_copy(holder, |c| {
+            if ask && (c.facts.shut || c.stop.is_cancelled()) {
+                return false;
+            }
             if out {
                 c.facts.shut = true;
                 c.shown.notify_one();
             }
             c.found = Some(found);
+            true
         });
-        if out {
+        if out && done == Some(true) {
             self.page_left(holder);
         }
     }
 
+    /// `holder`'s page hints that its filled draft may be out. Taken only for a draft
+    /// moss filled, a copy still open, and a request while the fill's drafted answers allow.
+    pub fn hinted(&self, holder: &Holder, how: Hinted) {
+        self.with_copy(holder, |c| raise(c, how));
+    }
+
+    /// `seen` holds the request `holder`'s channel declares for a press of its filled draft.
+    pub fn hinted_by(&self, holder: &Holder, seen: &[Seen]) {
+        if self.with_copy(holder, |c| c.press.as_ref().is_some_and(|p| seen.iter().any(|s| p.hints(s)))) == Some(true) {
+            self.hinted(holder, Hinted::Request);
+        }
+    }
+
+    /// `holder`'s page is at `url`: a hint, once, where that is not the filled draft's editor.
+    pub fn left_at(&self, holder: &Holder, url: &str) {
+        let leaves = self.with_copy(holder, |c| {
+            let at = c.press.as_ref()?.at_draft(url)?;
+            let first = !at && !c.left;
+            c.left = !at;
+            Some(first)
+        });
+        if leaves == Some(Some(true)) {
+            self.hinted(holder, Hinted::Left);
+        }
+    }
+
     /// A fill of `holder`'s draft ended, its page at `url` if it named one, with
-    /// `missing` left out.
-    pub fn filled_at(&self, holder: &Holder, url: Option<&str>, missing: Vec<String>) {
+    /// `missing` left out. `text_in`: the editor took the text.
+    pub fn filled_at(&self, holder: &Holder, url: Option<&str>, missing: Vec<String>, text_in: bool) {
         self.with_copy(holder, |c| {
             c.missing = missing;
+            c.facts.bare = !text_in;
+            (c.left, c.drafted, c.facts.pressed) = (false, 0, false);
             if let (Some(press), Some(url)) = (&mut c.press, url) { press.filled_at(url) }
         });
+    }
+
+    /// `holder`'s copy opened its page at `url`, a draft editor, with no fill begun: the page is its
+    /// own draft, made by a request, and is left to the person as after a fill. A page of another
+    /// draft than the one the copy waits on, or of a copy that filled or is over, is not.
+    pub fn opened_draft(&self, holder: &Holder, url: &str) -> bool {
+        self.with_copy(holder, |c| {
+            let Some(press) = &mut c.press else { return false };
+            if c.facts.filled || c.facts.shut || c.found.is_some() {
+                return false;
+            }
+            let taken = if press.draft().is_some() {
+                press.at_draft(url) == Some(true)
+            } else {
+                press.filled_at(url);
+                press.draft().is_some()
+            };
+            // The person may have pressed before the page was known as the draft's: ask once.
+            if taken { raise(c, Hinted::Opened) }
+            taken
+        }).unwrap_or(false)
     }
 
     /// The document `holder`'s copy was filled in is at `url` now.
@@ -256,8 +380,9 @@ impl CopyRuns {
             if c.facts.shut {
                 return Err("its page was closed, so nothing more is sent".to_string());
             }
+            // Only a draft the network says is published or scheduled is found.
             if c.found.is_some() {
-                return Err("its draft was left as it is, so nothing more is sent".to_string());
+                return Err("its draft was published or scheduled by the author, so nothing more is sent".to_string());
             }
             mark(&mut c.facts);
             Ok(())
@@ -286,12 +411,45 @@ pub struct CopyHeld {
     runs: CopyRuns,
     holder: Holder,
     shown: Arc<Notify>,
+    hinted: Arc<Notify>,
 }
 
 impl CopyHeld {
     /// Resolves each time the copy shows a page, and when its draft needs nothing from it.
     pub async fn news(&self) {
         self.shown.notified().await;
+    }
+
+    /// Resolves with the latest hint that the filled draft may be out.
+    pub async fn hint(&self) -> Hint {
+        loop {
+            if let Some(hint) = self.runs.with_copy(&self.holder, |c| c.hint.take()).flatten() {
+                use futures::FutureExt;
+                let _ = self.hinted.notified().now_or_never(); // the permit this hint left
+                return hint;
+            }
+            self.hinted.notified().await;
+        }
+    }
+
+    /// Resolves when a hint comes, which stays for [`hint`](Self::hint).
+    pub async fn woken(&self) {
+        self.hinted.notified().await;
+    }
+
+    /// The page left the draft's address while an older hint was being asked about.
+    pub fn leave_waits(&self) -> bool {
+        self.runs.with_copy(&self.holder, |c| c.hint.as_ref().is_some_and(|h| h.how == Hinted::Left)) == Some(true)
+    }
+
+    /// A round of asks after `hint` ended: a hint of the same kind that came meanwhile is
+    /// folded into it, any other kind is kept for its own ask, and one answered Draft counts against the request hints.
+    pub fn asked(&self, hint: &Hint, out: Option<Standing>) {
+        match out {
+            Some(standing) => self.runs.found(&self.holder, standing, true),
+            None => { self.runs.with_copy(&self.holder, |c| c.drafted += u32::from(matches!(hint.how, Hinted::Request | Hinted::Word))); }
+        }
+        self.runs.with_copy(&self.holder, |c| if c.hint.as_ref().is_some_and(|h| h.how == hint.how) { c.hint = None });
     }
 
     /// How the network said the copy's draft stands, where that kept moss from
@@ -311,6 +469,11 @@ impl CopyHeld {
             (draft.id, draft.open_url) = (Some(id), Some(url));
         }
         draft
+    }
+
+    /// The copy's page is in the panel now, which `page_gone` waits out.
+    pub fn page_open(&self) -> bool {
+        self.runs.stop_of(&self.holder).is_some_and(|stop| self.runs.held_in_panel(&stop, &|(_, _, h): &(u64, u64, Holder)| *h == self.holder))
     }
 
     /// Until the copy's page leaves the panel (a press, a skip, a close) or its send is stopped.
@@ -341,5 +504,127 @@ impl CopyHeld {
 impl Drop for CopyHeld {
     fn drop(&mut self) {
         self.runs.inner().copies.retain(|(h, _)| h != &self.holder);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A late "published" answer to a hint's ask, after the page was shut or the send stopped, records nothing.
+    #[test]
+    fn an_answer_after_the_page_was_shut_or_the_send_stopped_records_nothing() {
+        for end in ["shut", "stop", "neither"] {
+            let holder = Holder { folder: "/site".into(), plugin: "social".into() };
+            let runs = CopyRuns::default();
+            let _run = runs.begin_run("/site");
+            let held = runs.begin_copy(holder.clone(), None);
+            match end {
+                "shut" => runs.page_shut(&holder),
+                "stop" => runs.stop("/site"),
+                _ => {}
+            }
+            held.asked(&Hint { id: "1".into(), url: String::new(), how: Hinted::Word }, Some(Standing::Published { url: "https://social.example/p/1".into() }));
+            assert_eq!(held.found().is_some(), end == "neither", "{end}");
+        }
+    }
+
+    fn press_runs() -> (CopyRuns, Holder, CopyHeld, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let signals: crate::syndication::signals::Signals = serde_json::from_value(serde_json::json!({ "address": "https://ada.social.example/edit/{id}" })).unwrap();
+        let mut channel = crate::plugins::manager::copies::CopyChannel::default();
+        (channel.spec.signals, channel.domains) = (signals.in_force(dir.path(), None, &["social.example".into()]), vec!["social.example".into()]);
+        let record = crate::syndication::record::CopyRecord::due("page-a", "social", "post.md", "post/");
+        let press = PressCheck::of(&record, &channel);
+        let holder = Holder { folder: "/site".into(), plugin: "social".into() };
+        let runs = CopyRuns::default();
+        let held = runs.begin_copy(holder.clone(), press);
+        runs.filled_at(&holder, Some("https://ada.social.example/edit/77"), Vec::new(), true);
+        (runs, holder, held, dir)
+    }
+
+    fn hinting(runs: &CopyRuns, holder: &Holder) -> bool {
+        runs.hinted(holder, Hinted::Word);
+        runs.with_copy(holder, |c| c.hint.take().is_some()) == Some(true)
+    }
+
+    /// A fill that left its draft open with a standing that is not out does not mute the press hints.
+    #[test]
+    fn a_fill_that_left_the_draft_open_does_not_mute_a_hint() {
+        let (runs, holder, _held, _dir) = press_runs();
+        runs.found_standing(&holder, Standing::Draft);
+        assert!(hinting(&runs, &holder));
+    }
+
+    /// The fourth hint of one fill asks nothing, and a new fill asks again.
+    #[test]
+    fn the_request_hints_stop_after_three_drafts_of_one_fill_and_a_new_fill_starts_again() {
+        let (runs, holder, held, _dir) = press_runs();
+        let hint = Hint { id: "77".into(), url: String::new(), how: Hinted::Word };
+        for _ in 0..3 {
+            assert!(hinting(&runs, &holder));
+            held.asked(&hint, None);
+        }
+        assert!(!hinting(&runs, &holder), "the fourth");
+        runs.filled_at(&holder, Some("https://ada.social.example/edit/77"), Vec::new(), true);
+        assert!(hinting(&runs, &holder), "after a new fill");
+    }
+
+    fn unfilled_runs() -> (CopyRuns, Holder, CopyHeld, tempfile::TempDir) {
+        let (runs, holder, held, dir) = press_runs();
+        let (runs, holder, held) = {
+            let fresh = CopyRuns::default();
+            let press = runs.with_copy(&holder, |c| c.press.clone()).flatten().map(|mut p| { p.reset(); p });
+            let held2 = fresh.begin_copy(holder.clone(), press);
+            drop(held);
+            (fresh, holder, held2)
+        };
+        (runs, holder, held, dir)
+    }
+
+    /// A page the copy opened at the editor of a draft it made by request is left to the person, so a
+    /// press hint is taken; a fill begun, another draft, or a second page at a different draft is not.
+    #[test]
+    fn a_draft_made_by_request_and_opened_with_no_fill_is_left_to_the_person() {
+        let (runs, holder, _held, _dir) = unfilled_runs();
+        assert!(!hinting(&runs, &holder), "before the page is its own draft's");
+        assert!(runs.opened_draft(&holder, "https://ada.social.example/edit/88"));
+        assert!(hinting(&runs, &holder));
+        assert!(!runs.opened_draft(&holder, "https://ada.social.example/edit/99"), "another draft");
+    }
+
+    /// Taking the page as its own draft's editor asks the network once, since a press made before
+    /// that was heard by no one; its Draft answer uses up none of the later presses' looks.
+    #[test]
+    fn taking_the_page_as_its_own_draft_asks_once_and_costs_a_later_press_nothing() {
+        let (runs, holder, held, _dir) = unfilled_runs();
+        assert!(runs.opened_draft(&holder, "https://ada.social.example/edit/88"));
+        let hint = runs.with_copy(&holder, |c| c.hint.clone()).flatten().expect("a hint when taken");
+        assert_eq!(hint.how, Hinted::Opened);
+        for _ in 0..5 {
+            held.asked(&hint, None);
+            runs.opened_draft(&holder, "https://ada.social.example/edit/88");
+        }
+        assert_eq!(runs.with_copy(&holder, |c| c.drafted), Some(0));
+        assert!(hinting(&runs, &holder), "a press 20 s later still asks");
+    }
+
+    /// A press that comes while the opening's looks run is kept for its own ask.
+    #[test]
+    fn a_press_during_the_opening_ask_is_kept() {
+        let (runs, holder, held, _dir) = unfilled_runs();
+        assert!(runs.opened_draft(&holder, "https://ada.social.example/edit/88"));
+        let opening = runs.with_copy(&holder, |c| c.hint.take()).flatten().unwrap();
+        runs.hinted(&holder, Hinted::Word);
+        held.asked(&opening, None);
+        assert_eq!(runs.with_copy(&holder, |c| c.hint.as_ref().map(|h| h.how)).flatten(), Some(Hinted::Word));
+    }
+
+    #[test]
+    fn a_page_where_a_fill_has_begun_is_not_taken_as_opened_with_none() {
+        let (runs, holder, _held, _dir) = unfilled_runs();
+        runs.begin_fill(&holder).unwrap();
+        assert!(!runs.opened_draft(&holder, "https://ada.social.example/edit/88"));
+        assert!(!runs.opened_draft(&holder, "https://elsewhere.example/edit/88"));
     }
 }

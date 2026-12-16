@@ -268,7 +268,8 @@ impl PluginManager {
             }
             super::copies::Account::SignedOut => bound.map_or(AccountState::NoAccount, |b| AccountState::SignedOut { name: b.name }),
             super::copies::Account::Unknown(why) => account_unread(&self.project_path, plugin, Some(why)),
-            super::copies::Account::Unsaid => bound.map_or(AccountState::NoAccount, |b| AccountState::SignedIn { name: b.name, verified_id: None }),
+            super::copies::Account::Unnamed => AccountState::SignedIn { name: None, verified_id: None },
+            super::copies::Account::NoExport => bound.map_or(AccountState::NoAccount, |b| AccountState::SignedIn { name: b.name, verified_id: None }),
         }
     }
 
@@ -801,6 +802,19 @@ mod tests {
         let (_dir, project) = folder_with_hooks("");
         bind_account(&project, "social", &AccountBinding { id: "acct:1".into(), name: Some("acct:1".into()), host: None }).unwrap();
         assert_eq!(manager(&project).0.account_state("social").await, AccountState::SignedIn { name: None, verified_id: None }, "a binding whose name is its id");
+    }
+
+    #[tokio::test]
+    async fn a_session_that_names_no_account_is_signed_in() {
+        let unnamed = r#"{ success: true, copy: {} }"#;
+        let signed_in = AccountState::SignedIn { name: None, verified_id: None };
+        assert_eq!(state_with(unnamed, None).await, signed_in);
+        assert_eq!(state_with(unnamed, ID_ONLY).await, signed_in, "a binding's id never stands for an unnamed session");
+        assert_eq!(state_with("{ success: true }", None).await, signed_in, "an answer with no copy at all");
+        let signed_out = r#"{ success: true, copy: { signed_out: true } }"#;
+        assert_eq!(state_with(signed_out, None).await, AccountState::NoAccount);
+        let (_dir, project) = folder_with_hooks("");
+        assert_eq!(manager(&project).0.account_state("social").await, AccountState::NoAccount, "no copy_account and no binding");
     }
 
     /// The desktop as a sign-in page sees it: one browser panel, and an event

@@ -1,21 +1,21 @@
 // moss's one script in the page's own world, put in at document start on the
-// domains of the folder's channels (`load.rs`). With one wrapper it reads what
-// the page is answered for two readers: `loading`, how a draft moss knows stands
-// as it opens in its declared editor, and `watching`, the shapes of the answers
-// that could say so, never their content (`write.rs`). Nothing it does may change
-// a request: the page's own call runs first and its own answer is what the page gets.
+// domains of the folder's channels (`load.rs`). In the panel it reads the shapes
+// of the answers that could say how a draft stands, never their content
+// (`write.rs`). In the page opened out of sight to read a draft's load, which has
+// a declared `editor`, it reads that load's answers alone.
+// Nothing it does may change a request: the page's own call runs first and its
+// own answer is what the page gets.
 (function (job) {
   "use strict";
   var MAX_NAMES = 64, MAX_NAME = 40, MAX_STATE = 8, MAX_NODES = 5000, MAX_DEPTH = 8;
   var MAX_FIELDS = 8, MAX_CANDIDATES = 200, MAX_PATH = 200;
   var MAX_LINES = 20, MAX_WORD = 60, MAX_ADDRESS = 512;
-  var MAX_OTHERS = 12, MAX_OTHER_PATHS = 3, READ_MAX = 512 * 1024;
-  // How long a loading page is read when moss never says whether it holds the draft.
-  var HOLD_MS = 10000;
-  // How long shapes are held when moss never says that it watches the page.
+  var READ_MAX = 512 * 1024;
+  // How long shapes are held when moss never says that it watches the page; the declared
+  // answers (at most MAX_LINES) are held for as long as the page lives, to be given at a take.
   var WATCH_HOLD_MS = 40000, MAX_HELD = 80, MAX_LOOKS = 3;
   var METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
-  var W = window, readers = [];
+  var W = window, reader = null;
 
   var onDomain = function (domains, host) {
     return domains.some(function (d) { return host === d || host.slice(-d.length - 1) === "." + d; });
@@ -27,13 +27,7 @@
   var quiet = function (f) { try { return f(); } catch (e) { return undefined; } };
 
   if (W.top !== W || W.opener || location.protocol !== "https:" || location.port || !onDomain(job.domains, location.hostname)) return;
-  readers = [loading(), watching()].filter(Boolean);
-
-  // The wrapper goes with its last reader.
-  function drop(reader) {
-    readers = readers.filter(function (r) { return r !== reader; });
-    if (!readers.length) unwrap();
-  }
+  reader = job.editor ? loading() : watching();
 
   // Whether `path` is `template`: `{id}` is a run of digits, `*` any one segment.
   function matches(template, path) {
@@ -126,31 +120,19 @@
     return found.length ? found : [lineOf(undefined)];
   }
 
-  // The declared answers of a draft's load, as the engine's `Seen`.
+  // The declared answers of a draft's load, as the engine's `Seen`, kept for
+  // `fill_editor.js` to read.
   function loading() {
-    var editor = job.editors.find(function (e) { return e.host === location.hostname && matches(e.path, location.pathname); });
-    if (!editor) return null;
-    var lines = [], others = [], held = {}, me, timer = setTimeout(stop, HOLD_MS);
-    var heard = {
-      "-hold": function () { clearTimeout(timer); },
-      "-read": function () { carried(); tell(job.panel + "-lines", JSON.stringify({ lines: lines, others: others.map(shown) })); },
-      "-stop": stop,
-    };
-    var listen = function (e) {
-      e.preventDefault();
-      heard[e.type.slice(job.panel.length)](e.detail);
-    };
-    Object.keys(heard).forEach(function (kind) { document.addEventListener(job.panel + kind, listen); });
-    function stop() {
-      clearTimeout(timer);
-      Object.keys(heard).forEach(function (kind) { document.removeEventListener(job.panel + kind, listen); });
-      document.removeEventListener("DOMContentLoaded", carried);
-      drop(me);
-    }
+    var editor = job.editor;
+    if (editor.host !== location.hostname || !matches(editor.path, location.pathname)) return null;
+    var lines = [], me, taken = {};
+    // The draft's id as the editor's address names it.
+    var want = editor.path.replace(/^\/+|\/+$/g, "").split("/"), has = location.pathname.replace(/^\/+|\/+$/g, "").split("/");
+    var draftId = has[want.indexOf("{id}")];
+    var holds = function (v) { return hasId(String(v), draftId); };
     // A page may carry an answer in its own HTML and never fetch it: LinkedIn's
     // editor puts its draft in a hidden <code id="datalet-X"> naming the request,
     // with the body in <code id="X">. Each is read once, as if it had been fetched.
-    var taken = {};
     function carried() {
       document.querySelectorAll('code[id^="datalet-"]').forEach(function (named) {
         quiet(function () {
@@ -159,66 +141,27 @@
           var said = JSON.parse(named.textContent), body = document.getElementById(said.body), to = new URL(said.request, location.href);
           if (!body || !editor.answers.some(function (a) { return matches(a.path, to.pathname); })) return;
           var call = me.begin(String(said.method || "GET").toUpperCase(), to);
-          if (call && call.answer) me.end(call, said.status, body.textContent);
+          if (call) me.end(call, said.status, body.textContent);
         });
       });
     }
     document.addEventListener("DOMContentLoaded", carried);
-
-    // The shape of a GET no declared answer matched, never what is in it: a
-    // segment that is not one plain word is `{id}` for a number, else `*`;
-    // the query is gone, so a log may carry it.
-    function shapeOf(to) {
-      return "GET " + to.hostname + to.pathname.split("/").map(function (s) {
-        return s === "" || /^[A-Za-z]{1,40}$/.test(s) ? s : /^\d+$/.test(s) ? "{id}" : "*";
-      }).join("/");
-    }
-    function named(shape) {
-      if (others.length < MAX_OTHERS && others.indexOf(shape) < 0) others.push(shape);
-    }
-    function other(to) {
-      var shape = shapeOf(to);
-      named(shape);
-      return others.indexOf(shape) >= 0 && !held[shape] ? { other: shape, max: READ_MAX } : null;
-    }
-    // The draft's id as the editor's address names it.
-    var draftId = (function () {
-      var want = editor.path.replace(/^\/+|\/+$/g, "").split("/"), has = location.pathname.replace(/^\/+|\/+$/g, "").split("/");
-      return has[want.indexOf("{id}")];
-    })();
-    var holds = function (v) { return hasId(String(v), draftId); };
-    // Field paths as the watch names them, a key that is not one plain word `?`,
-    // so a log may carry them.
-    var plain = function (path) {
-      return path.split(".").map(function (k) { return /^\*?[A-Za-z_$]{1,40}(\[\])*$/.test(k) ? k : "?"; }).join(".");
-    };
-    var shown = function (shape) {
-      return (held[shape] || []).reduce(function (named, path, i) { return named + (i ? "," : "#") + path; }, shape);
-    };
+    document.addEventListener(job.panel + "-read", function (e) {
+      e.preventDefault();
+      carried();
+      tell(job.panel + "-lines", JSON.stringify(lines));
+    });
     return me = {
       max: 4 * 1024 * 1024,
       call: function () {},
       begin: function (method, to) {
         if (to.pathname.length > MAX_ADDRESS || !onDomain(editor.domains, to.hostname)) return null;
         var answer = editor.answers.find(function (a) { return a.method.toUpperCase() === method && matches(a.path, to.pathname); });
-        if (!answer) return method === "GET" ? other(to) : null;
-        return { answer: answer, line: { method: method, path: to.pathname }, other: method === "GET" ? shapeOf(to) : null };
+        return answer ? { answer: answer, line: { method: method, path: to.pathname } } : null;
       },
       end: function (call, status, text) {
-        var value = text === null ? null : quiet(function () { return JSON.parse(text); }), answer = call.answer;
-        if (call.other) {
-          var write = { n: [], v: [], f: [] }, at = [];
-          if (draftId && !held[call.other] && value) shape(write, value, [draftId]);
-          write.f.forEach(function (f) { if (f[2] && at.indexOf(plain(f[0])) < 0) at.push(plain(f[0])); });
-          if (!answer) { if (at.length) held[call.other] = at.slice(0, MAX_OTHER_PATHS); return; }
-        }
-        var read = seenOf(answer, call.line, status, value, holds);
-        read.forEach(function (line) { if (lines.length < MAX_LINES) lines.push(line); });
-        // A declared answer that names no draft says where its reply holds the id, as another GET does.
-        if (at && at.length && !read.some(function (line) { return holds(line.id) || holds(line.draft); }) && !held[call.other]) {
-          named(call.other);
-          if (others.indexOf(call.other) >= 0) held[call.other] = at.slice(0, MAX_OTHER_PATHS);
-        }
+        var value = text === null ? null : quiet(function () { return JSON.parse(text); });
+        seenOf(call.answer, call.line, status, value, holds).forEach(function (line) { if (lines.length < MAX_LINES) lines.push(line); });
       },
     };
   }
@@ -226,13 +169,21 @@
   // The shapes of the page's requests. They are held here until moss's world,
   // which sees whether the document asks for a password, takes or drops them.
   // An answer a channel declares for a press on Publish is also read, as the
-  // engine's `Seen`, once moss's world has taken the page: none before.
+  // engine's `Seen`, and held on a budget of its own until moss's world takes the
+  // page, then given in order: a press made before the take is not lost, whenever
+  // the take comes. Only the shapes are dropped after WATCH_HOLD_MS.
   function watching() {
-    var channel = null, held = [], calls = 0, looks = {}, me, timer = setTimeout(stop, WATCH_HOLD_MS);
+    var channel = null, held = [], answered = [], expired = false, calls = 0, looks = {}, timer = setTimeout(expire, WATCH_HOLD_MS);
     // moss's world cancels the event when it wants what follows.
     var ask = function (what, detail) { return tell(channel + what, detail); };
     document.addEventListener(job.panel + "-take", take);
     document.addEventListener(job.panel + "-drop", stop);
+    var answer = function (line) {
+      if (channel) ask("-seen", line);
+      // The press is the last answer of all: an editor's saves before it may be many.
+      else if (answered.push(line) > MAX_LINES) answered.shift();
+    };
+    function expire() { expired = true; held = []; }
     function take(e) {
       if (channel || typeof e.detail !== "string") return;
       channel = e.detail;
@@ -242,18 +193,28 @@
       document.addEventListener(channel + "-stop", stop, { once: true });
       ask("-count", String(calls));
       held.splice(0).forEach(function (line) { ask("-write", line); });
+      answered.splice(0).forEach(function (line) { ask("-seen", line); });
     }
     function stop() {
       clearTimeout(timer);
       held = [];
+      answered = [];
       document.removeEventListener(job.panel + "-take", take);
       document.removeEventListener(job.panel + "-drop", stop);
-      drop(me);
+      unwrap();
     }
 
     // The draft's id in the page's address; `draft_id` in `write.rs` picks the same one.
     var draftId = function () {
       return (location.pathname.match(/\d{5,}/g) || []).reduce(function (a, b) { return b.length >= a.length ? b : a; }, "");
+    };
+    // Calls that share one address are told apart by the name the site's code gives
+    // each: `/graphql/<hash>/<Name>`, or `queryId` or `operationName` in the query or body.
+    var operation = function (to, sent) {
+      var at = to.pathname.split("/"), g = at.indexOf("graphql"), said = [g > 0 && at[g + 2]];
+      ["operationName", "queryId"].forEach(function (key) { said.push(to.searchParams.get(key), sent && sent[key]); });
+      return said.map(function (s) { return typeof s === "string" ? s.split(".")[0] : ""; })
+        .find(function (s) { return s.length <= MAX_WORD && /^[A-Za-z]+[a-z][A-Z][A-Za-z]*$/.test(s); }) || "";
     };
     var pressed = function (method, to) {
       var answer = null;
@@ -264,23 +225,28 @@
       });
       return answer;
     };
-    return me = {
+    return {
       max: 512 * 1024,
       call: function () { calls++; if (channel) ask("-count", "1"); },
       begin: function (method, to, body) {
-        var read = method === "GET", key = to.hostname + to.pathname.replace(/\d+/g, "#");
+        var read = method === "GET", text = !read && typeof body === "string" ? body : null;
+        var id = draftId(), sent = id && text && text.length <= READ_MAX && quiet(function () { return JSON.parse(text); }) || null, op = operation(to, sent);
+        var key = to.hostname + to.pathname.replace(/\d+/g, "#") + " " + op;
         if (METHODS.indexOf(method) < 0 || !onDomain(job.domains, to.hostname)) return null;
         var press = pressed(method, to);
         // A read is looked at until it has given a line, and a few times at most.
         if (read && !press && (looks[key] || 0) >= MAX_LOOKS) return null;
         if (channel && !ask("-ask")) return null;
         if (read) looks[key] = (looks[key] || 0) + 1;
-        var id = draftId();
+        var states = { n: [], v: [], f: [] };
+        if (sent) quiet(function () { shape(states, sent, []); });
+        // `undefined` leaves a name out of the line.
         return {
           key: key, id: id, press: press && { answer: press, method: method, path: to.pathname },
           line: {
             m: method, h: to.hostname, p: to.pathname.slice(0, 512),
-            i: [hasId(to.pathname, id), hasId(to.search, id), !read && !!id && typeof body === "string" && hasId(body, id), false], n: [], v: [], f: [],
+            i: [hasId(to.pathname, id), hasId(to.search, id), !!id && !!text && hasId(text, id), false], n: [], v: [], f: [],
+            o: op || undefined, b: states.v.length ? states.v : undefined, u: !read && !!body && text === null || undefined,
           },
         };
       },
@@ -292,14 +258,14 @@
           line.i[3] = hasId(text, call.id);
           shape(line, value, location.href.match(/\d{5,}/g) || []);
         });
-        if (call.press && channel && call.press.answer.request) {
+        if (call.press && call.press.answer.request) {
           // The reply has nothing to read: the request that names this draft, and a status, are the answer.
           if (call.id && (line.i[0] || line.i[1] || line.i[2])) {
-            ask("-seen", JSON.stringify({ method: call.press.method, path: call.press.path, status: status, draft: call.id, state: call.press.answer.state, url: location.href }));
+            answer(JSON.stringify({ method: call.press.method, path: call.press.path, status: status, draft: call.id, state: call.press.answer.state, url: location.href }));
           }
-        } else if (call.press && channel) {
+        } else if (call.press) {
           var holds = function (v) { return hasId(String(v), call.id); };
-          seenOf(call.press.answer, call.press, status, line.j ? value : null, holds).slice(0, MAX_LINES).forEach(function (seen) { ask("-seen", JSON.stringify(seen)); });
+          seenOf(call.press.answer, call.press, status, line.j ? value : null, holds).slice(0, MAX_LINES).forEach(function (seen) { answer(JSON.stringify(seen)); });
         }
         if (line.m === "GET") {
           if (!line.f.length) return;
@@ -308,7 +274,7 @@
         var said = JSON.stringify(line);
         if (channel) ask("-write", said);
         // A page makes many more reads than writes, and they leave the writes their room.
-        else if (held.length < (line.m === "GET" ? MAX_HELD - 20 : MAX_HELD)) held.push(said);
+        else if (!expired && held.length < (line.m === "GET" ? MAX_HELD - 20 : MAX_HELD)) held.push(said);
       },
     };
   }
@@ -318,20 +284,17 @@
   function begin(method, url, body) {
     var to = new URL(url, document.baseURI);
     if (to.protocol !== "https:") return null;
-    var wanted = readers.map(function (reader) {
-      return { reader: reader, call: quiet(function () { return reader.begin(String(method).toUpperCase(), to, body); }) };
-    }).filter(function (w) { return w.call; });
-    var limit = function (w) { return w.call.max || w.reader.max; };
-    return wanted.length ? {
-      max: Math.max.apply(null, wanted.map(limit)),
+    var r = reader, call = r && quiet(function () { return r.begin(String(method).toUpperCase(), to, body); });
+    if (!call) return null;
+    var limit = call.max || r.max;
+    return {
+      max: limit,
       end: function (status, text) {
-        wanted.forEach(function (w) {
-          if (readers.indexOf(w.reader) >= 0) quiet(function () { w.reader.end(w.call, status, text !== null && text.length > limit(w) ? null : text); });
-        });
+        if (reader === r) quiet(function () { r.end(call, status, text !== null && text.length > limit ? null : text); });
       },
-    } : null;
+    };
   }
-  function counted() { readers.forEach(function (reader) { reader.call(); }); }
+  function counted() { reader.call(); }
 
   var isJson = function (type) { return /\bjson\b/i.test(type || ""); };
 
@@ -350,10 +313,10 @@
   var pageFetch = W.fetch;
   function fetch(input, init) {
     var answer = pageFetch.apply(this, arguments);
-    if (readers.length) quiet(function () {
+    if (reader) quiet(function () {
       counted();
       var request = typeof Request === "function" && input instanceof Request ? input : null;
-      var call = begin((init && init.method) || (request && request.method) || "GET", request ? request.url : input, init && init.body);
+      var call = begin((init && init.method) || (request && request.method) || "GET", request ? request.url : input, (init && init.body) || (request && request.body));
       if (!call) return;
       answer.then(function (response) {
         quiet(function () {
@@ -372,13 +335,13 @@
   function open(method, url) {
     var answer = pageOpen.apply(this, arguments);
     var xhr = this;
-    if (readers.length) quiet(function () { calls.set(xhr, { method: method, url: url }); });
+    if (reader) quiet(function () { calls.set(xhr, { method: method, url: url }); });
     return answer;
   }
   function send(body) {
     var answer = pageSend.apply(this, arguments);
     var xhr = this;
-    if (readers.length) quiet(function () {
+    if (reader) quiet(function () {
       counted();
       var opened = calls.get(xhr);
       var call = opened && begin(opened.method, opened.url, body);
@@ -401,7 +364,7 @@
 
   // Put back what is still ours; what the page wrapped since just passes through.
   function unwrap() {
-    readers = [];
+    reader = null;
     if (W.fetch === fetch) W.fetch = pageFetch;
     if (proto.open === open) proto.open = pageOpen;
     if (proto.send === send) proto.send = pageSend;

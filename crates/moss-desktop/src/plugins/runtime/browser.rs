@@ -64,8 +64,6 @@ struct PanelRecord {
     watch: u64,
     /// The document the article is in, with no fill to follow: its `documentId` in `fill_editor.js`.
     filled: Option<f64>,
-    /// Its opener's page has shown to the person since that opener took the panel.
-    seen: bool,
 }
 impl PanelRecord {
     fn open(&mut self, url: Option<String>, title: Option<String>, login: Option<LoginKind>) {
@@ -98,7 +96,6 @@ static PANEL: Mutex<PanelRecord> = Mutex::new(PanelRecord {
     identity: chrome::Identity::new(),
     watch: 0,
     filled: None,
-    seen: false,
 });
 /// Source of navigation ids. A deadline or Finished for an older id is ignored.
 static NAVIGATION_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -106,7 +103,7 @@ static NAVIGATION_SEQ: AtomicU64 = AtomicU64::new(0);
 const LOAD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
 
 fn with_panel_load<T>(f: impl FnOnce(&mut PanelLoad) -> T) -> T {
-    PANEL.lock().unwrap_or_else(|e| e.into_inner()).change_load(f)
+    f(&mut PANEL.lock().unwrap_or_else(|e| e.into_inner()).load)
 }
 
 /// The page the browser panel shows now, if any.
@@ -114,9 +111,9 @@ pub(crate) fn panel_url() -> Option<String> {
     PANEL.lock().unwrap_or_else(|e| e.into_inner()).url.clone()
 }
 
-/// Whether `opener`'s page has shown to the person; see `PanelRecord::seen_of`.
-pub(crate) fn panel_seen_of(opener: &str) -> bool {
-    PANEL.lock().unwrap_or_else(|e| e.into_inner()).seen_of(opener)
+/// Whether the page last opened in the panel has yet to commit its document.
+pub(crate) fn panel_awaits_commit() -> bool {
+    PANEL.lock().unwrap_or_else(|e| e.into_inner()).identity.awaits_commit()
 }
 
 pub(crate) fn has_panel_origin(origin: &url::Origin) -> bool {
@@ -294,7 +291,6 @@ async fn open_browser_panel_as(
 ) -> Result<(), String> {
     let parsed_url = super::window::parse_browser_url(&url)?;
     let _opening = OPENING.lock().await;
-    load::end_look();
     if login != Some(LoginKind::Ghost) {
         crate::vault::ghost_browser::cancel_ghost_import(false);
     }
@@ -561,7 +557,6 @@ fn add_panel_webview(
                 }
                 popup::hide_all(webview.app_handle());
                 park::committed(webview.app_handle());
-                load::committed(webview.app_handle(), payload.url().as_str());
             }
             PageLoadEvent::Finished => {
                 {
@@ -579,7 +574,7 @@ fn add_panel_webview(
                         Some(id) => s.reveal(id, true),
                         None => false,
                     };
-                    (reveal, s.is_parked())
+                    (reveal, s.is_parked() || s.is_guarded())
                 });
                 // The loading view stays up over a parked page until its reveal.
                 if parked {
@@ -615,7 +610,6 @@ pub(crate) async fn open_loading_browser_panel(
     plugin: Option<String>,
 ) -> Result<(), String> {
     let _opening = OPENING.lock().await;
-    load::end_look();
     crate::vault::ghost_browser::cancel_ghost_import(false);
     if !panel_open(&app) {
         hide_visible_editor_for_browser(&app).await;
@@ -716,14 +710,8 @@ pub(crate) fn panel_open(app: &tauri::AppHandle) -> bool {
 /// never a broadcast: the quickjs engine bridge listens there, and moss-api's
 /// browser.ts awaits it.
 pub(crate) fn destroy_browser_panel(app: &tauri::AppHandle, reason: BrowserCloseReason, closer: Option<&str>) -> bool {
-    // The folder is being changed, or the app quit.
-    if matches!(reason, BrowserCloseReason::User) {
-        load::end_look();
-    }
     // A panel opened on a press waits with no webview until a page comes.
     let waiting = with_panel_load(|s| matches!(*s, PanelLoad::Loading { navigation: None })) | cover::drop_waiting();
-    // Ended after the webview closes, so the next channel's page never
-    // navigates the closing one in place.
     destroy_left(app, reason, change_page(None, closer, PanelRecord::close)) || (waiting && end_wait(app))
 }
 
@@ -752,15 +740,33 @@ fn destroy_left(app: &tauri::AppHandle, reason: BrowserCloseReason, leaving: Lea
     if let Some(state) = app.try_state::<DividerState>() {
         state.set_full_width_and_visible(false, false);
     }
-    // Before the webview closes: the browser-closed listeners outlive the panel.
     let payload = BrowserClosedPayload { reason };
-    {
-        use tauri::Emitter;
-        let _ = app.emit_to(tauri::EventTarget::App, "browser-closed", &payload);
-    }
-    let _ = crate::platform::close_webview(&webview);
-    leaving.end(app);
+    close_in_order(
+        leaving.ends(),
+        |plugin| crate::plugins::syndicate::shut_copy(app, plugin),
+        || {
+            use tauri::Emitter;
+            let _ = app.emit_to(tauri::EventTarget::App, "browser-closed", &payload);
+        },
+        || {
+            let _ = crate::platform::close_webview(&webview);
+        },
+        |plugin| crate::plugins::syndicate::copy_page_closed(app, plugin),
+    );
     true
+}
+
+/// The order of a close: the copy of whoever did not close its own page is shut
+/// first, so a hook answering the `announce` at once cannot win; the webview closes
+/// before `freed` lets the send open another page, so that page never navigates
+/// the closing one in place.
+fn close_in_order(ends: Option<&str>, shut: impl FnOnce(&str) -> bool, announce: impl FnOnce(), close: impl FnOnce(), freed: impl FnOnce(&str)) {
+    let ending = ends.filter(|plugin| shut(plugin));
+    announce();
+    close();
+    if let Some(plugin) = ending {
+        freed(plugin);
+    }
 }
 
 /// Programmatic close: destroy, then re-assert the preview's bounds. Returns

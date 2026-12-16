@@ -15,7 +15,6 @@ export type CopyState =
   | 'after-email'
   | 'in-editor'
   | 'draft-saved'
-  | 'left-as-it-was'
   | 'scheduled'
   | 'busy'
   | 'sending'
@@ -24,6 +23,7 @@ export type CopyState =
   | 'kept'
   | 'failed'
   | 'uncertain'
+  | 'not-confirmed'
   | 'handoff'
   | 'held'
   | 'deleted'
@@ -83,7 +83,7 @@ export type CopyAction = 'retry' | 'reconnect' | 'edit-post' | 'skip' | 'check' 
 
 /** The copy is in the author's hands, which is no trouble: it is neither counted unsent nor a reason to bring the sheet back. */
 const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft-saved']);
-const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'held', 'left-as-it-was']);
+const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'not-confirmed', 'held']);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email', 'busy']);
 
 /** Whether the copies' rows start open: something went wrong, or a copy waits in the author's hands. */
@@ -172,8 +172,8 @@ function copyMark(s: CopyState): MarkState {
       return 'done';
     case 'failed':
     case 'uncertain':
+    case 'not-confirmed':
     case 'held':
-    case 'left-as-it-was':
     case 'deleted':
       return 'attention';
     default:
@@ -211,6 +211,8 @@ function fixesFor(x: ReceiptCopy): CopyAction[] {
       return ['retry', 'skip'];
     case 'uncertain':
       return ['check', 'post-anyway', 'adopt'];
+    case 'not-confirmed':
+      return ['retry', 'adopt'];
     case 'handoff':
       return ['copy-text', 'adopt'];
     case 'held':
@@ -220,8 +222,6 @@ function fixesFor(x: ReceiptCopy): CopyAction[] {
       return x.why === 'signed_out' ? ['reconnect', 'skip'] : ['retry', 'skip'];
     case 'draft-saved':
       return ['open-draft', 'skip'];
-    case 'left-as-it-was':
-      return ['open-draft', 'retry', 'skip'];
     case 'scheduled':
       return ['open-draft', 'adopt'];
     default:
@@ -286,7 +286,6 @@ const STATUS = {
   'after-email': 'copies.state.after_email',
   'in-editor': 'copies.state.in_editor',
   'draft-saved': 'copies.state.draft_saved',
-  'left-as-it-was': 'copies.state.left_as_it_was',
   scheduled: 'copies.state.scheduled',
   busy: 'copies.state.busy',
   sending: 'copies.state.sending',
@@ -295,6 +294,7 @@ const STATUS = {
   kept: 'copies.state.kept',
   failed: 'copies.state.failed',
   uncertain: 'copies.state.uncertain',
+  'not-confirmed': 'copies.state.not_confirmed',
   handoff: 'copies.state.handoff',
   held: 'copies.state.held',
   deleted: 'copies.state.deleted',
@@ -308,7 +308,7 @@ function copyDetail(x: ReceiptCopy, deps: CopiesActions): HTMLElement {
   const line1 = document.createElement('span');
   line1.className = 'receipt-detail-line1';
   const text = document.createElement('span');
-  text.textContent = (x.state === 'failed' || x.state === 'held' || x.state === 'draft-saved') && x.message ? x.message : t(STATUS[x.state], { name: x.name });
+  text.textContent = (x.state === 'failed' || x.state === 'held' || x.state === 'draft-saved' || x.state === 'in-editor') && x.message ? x.message : t(STATUS[x.state], { name: x.name });
   if (x.unrecorded) text.textContent += ' · ' + t('copies.state.local_save_failed');
   line1.appendChild(text);
   const note = formNote(x);
@@ -394,9 +394,13 @@ export interface CopySent {
   scheduled?: boolean;
   cause?: string;
   reason?: string;
+  /** An open page whose editor took none of the text. */
+  refused?: { cause: string; reason: string } | null;
   /** A held copy's kind; `reason` is its detail, which the log keeps. */
   why?: HeldWhy;
   write_back?: string | null;
+  /** An unconfirmed copy sent through an editor, not an API. */
+  editor?: boolean;
 }
 
 /**
@@ -413,7 +417,7 @@ export function postInFolder(folder: string, source: string): string {
 
 /** A skipped place's draft, refusal or hold is nothing to act on; that it went out, or may have, still is. */
 export function withoutSkipped<T extends CopiesAnswer>(sent: T, skipped: ReadonlySet<string>): T {
-  const left = (s: Sent) => ['open', 'sending', 'refused', 'held', 'left_as_it_was'].includes(s.outcome) || (s.outcome === 'handed_off' && !s.scheduled);
+  const left = (s: Sent) => ['open', 'sending', 'refused', 'held'].includes(s.outcome) || (s.outcome === 'handed_off' && !s.scheduled);
   return (Array.isArray(sent) ? sent.filter((s) => !skipped.has(s.channel) || !left(s)) : sent) as T;
 }
 
@@ -443,7 +447,7 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
     case 'sending':
       return { state: 'sending' };
     case 'open':
-      return { state: 'in-editor' };
+      return s.refused ? { state: 'in-editor', message: refusalWords(s.refused.cause, s.refused.reason, name) } : { state: 'in-editor' };
     case 'posted':
     case 'updated':
       return { state: s.outcome, url: s.url };
@@ -457,12 +461,10 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
       return s.missing?.length
         ? { state: 'draft-saved', url: s.open_url ?? undefined, message: t('copies.state.draft_saved_missing', { name, list: s.missing.map(missingName).join(', ') }) }
         : { state: 'draft-saved', url: s.open_url ?? undefined };
-    case 'left_as_it_was':
-      return { state: 'left-as-it-was', url: s.open_url ?? undefined };
     case 'refused':
       return { state: 'failed', cause: s.cause === 'auth' || s.cause === 'content' ? s.cause : 'network', message: refusalWords(s.cause, s.reason ?? '', name) };
     case 'unconfirmed':
-      return { state: 'uncertain' };
+      return { state: s.editor ? 'not-confirmed' : 'uncertain' };
     case 'held':
       return { state: 'held', why: s.why, message: heldWords(s.why, name) };
     case 'deleted':
@@ -629,7 +631,7 @@ function resend(channel: string, retry: string[], ctx: CopyFixContext): void {
 export function channelOutcome(sent: Sent[], stands = false): "sent" | "failed" | "skipped" {
   // `stands`: no answer because the copy is already up, which counts as sent.
   const states = sent.length === 0 && stands ? ["posted"] : sent.map((s) => copyState(s, s.channel).state);
-  if (states.some((x) => x === "failed" || x === "uncertain")) return "failed";
+  if (states.some((x) => x === "failed" || x === "uncertain" || x === "not-confirmed")) return "failed";
   if (states.some((x) => x === "posted" || x === "updated")) return "sent";
   return "skipped";
 }

@@ -61,7 +61,9 @@ pub async fn call_onload<'js>(ctx: &Ctx<'js>, project_path: &str, stopped: &std:
     }
 }
 
-/// Set window/globalThis.__MOSS_INTERNAL_CONTEXT__ before a hook; clear after.
+/// Set window/globalThis.__MOSS_INTERNAL_CONTEXT__ before a hook. Never cleared: an
+/// engine serves one folder and a Context one plugin, so every hook sets the same
+/// values, and another hook of the plugin may still be reading them.
 pub fn set_internal_context(
     ctx: &Ctx<'_>,
     plugin_name: &str,
@@ -73,14 +75,6 @@ pub fn set_internal_context(
     obj.set("project_path", project_path)?;
     obj.set("moss_dir", moss_dir)?;
     ctx.globals().set("__MOSS_INTERNAL_CONTEXT__", obj)?;
-    Ok(())
-}
-
-pub fn clear_internal_context(ctx: &Ctx<'_>) -> Result<()> {
-    // Set the global back to `undefined`. NOTE: bare `rquickjs::Undefined` is a
-    // '_js-bearing handle TYPE, not a unit value — `set("..", rquickjs::Undefined)`
-    // does NOT compile. The robust, zero-fuss primary form is a one-line eval:
-    ctx.eval::<(), _>("globalThis.__MOSS_INTERNAL_CONTEXT__ = undefined")?;
     Ok(())
 }
 

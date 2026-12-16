@@ -965,8 +965,6 @@ async fn run_hook(
             };
             let json = self::marshal::js_to_json(&ctx, resolved)
                 .map_err(|e| format!("{e}"))?;
-            self::loader::clear_internal_context(&ctx)
-                .map_err(|e| format!("{e}"))?;
             Ok(json.to_string())
         }
         .await;

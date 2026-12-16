@@ -50,7 +50,7 @@
 fn login_owner_survives_retry_and_resets_on_replacement_and_teardown() {
     let mut record = PanelRecord {
         load: PanelLoad::Absent, url: None, title: None, login: None, identity: chrome::Identity::new(), watch: 0,
-        filled: None, seen: false,
+        filled: None,
     };
     record.open(Some("https://writer.example/ghost/".into()), None, Some(LoginKind::Ghost));
     let (title, login) = record.chrome();
@@ -146,7 +146,7 @@ fn moss_api_s_fill_reads_as_typed_and_goes_to_the_script_as_it_came() {
 }
 
 fn shown_for(plugin: &str, instance: u64) -> PanelRecord {
-    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: None, seen: false };
+    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: None };
     let _ = record.hand_to(Some(plugin.into()), Some(plugin), |r| r.open(Some("https://example.social/editor".into()), None, None));
     record.identity.instance = instance;
     record
@@ -185,3 +185,29 @@ fn the_sign_in_countdown_keeps_its_plugins_copy() {
     assert_eq!(shown_for("x", 8).opener_at(7), None, "a panel opened during the count is another one");
 }
 
+
+fn closing(ends: Option<&str>, live: bool) -> Vec<String> {
+    let log = std::cell::RefCell::new(Vec::new());
+    let note = |what: &str| log.borrow_mut().push(what.to_string());
+    close_in_order(
+        ends,
+        |p| { note(&format!("shut {p}")); live },
+        || note("hears"),
+        || note("webview closed"),
+        |p| note(&format!("freed {p}")),
+    );
+    log.into_inner()
+}
+
+/// A person's close shuts the copy before its plugin hears it, and frees the send only once the webview is gone: the walk of `destroy_left`, driven through the helper it calls (no window is made here).
+#[test]
+fn a_close_by_anyone_shuts_the_copy_first_and_frees_the_send_last() {
+    assert_eq!(closing(Some("x"), true), ["shut x", "hears", "webview closed", "freed x"]);
+}
+
+/// The opener closing its own page, as the send does after a post, shuts and frees nothing; a copy already over is not freed twice.
+#[test]
+fn the_openers_own_close_and_a_finished_copy_leave_the_send_alone() {
+    assert_eq!(closing(None, true), ["hears", "webview closed"]);
+    assert_eq!(closing(Some("x"), false), ["shut x", "hears", "webview closed"]);
+}

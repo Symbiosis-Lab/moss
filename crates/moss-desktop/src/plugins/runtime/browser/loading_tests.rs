@@ -317,3 +317,70 @@ fn only_a_parked_panel_is_parked() {
     assert!(!PanelLoad::Loading { navigation: Some(1) }.is_parked());
     assert!(!PanelLoad::Shown { finished: true }.is_parked());
 }
+
+/// A parked page whose fill was refused as a paste that changed nothing.
+fn refused_once() -> PanelLoad {
+    let mut s = parked_after_load();
+    s.fill_started();
+    assert!(s.fill_refused(9), "the page shows");
+    s
+}
+
+#[test]
+fn a_refused_page_shows_with_its_input_guard_still_on() {
+    let s = refused_once();
+    assert!(s.is_guarded() && s.is_shown() && !s.is_parked(), "{s:?}");
+}
+
+#[test]
+fn the_second_fill_hands_the_page_over_whatever_it_ends_in() {
+    let mut s = refused_once();
+    s.fill_started();
+    assert!(s.is_guarded(), "the guard holds while the second fill runs");
+    assert!(s.fill_ended(None), "its end hands the page over, filled or refused");
+    assert!(!s.is_guarded() && s.is_shown());
+}
+
+#[test]
+fn only_one_refusal_keeps_the_guard() {
+    let mut s = refused_once();
+    s.fill_started();
+    assert!(!s.fill_refused(10), "a second refusal does not hold again");
+    assert!(s.fill_ended(None));
+    assert!(!s.is_guarded());
+}
+
+#[test]
+fn the_guard_deadline_hands_over_when_no_second_fill_comes() {
+    let mut s = refused_once();
+    assert!(!s.park_deadline(8), "another page's deadline leaves it");
+    assert!(s.park_deadline(9));
+    assert!(!s.is_guarded() && s.is_shown());
+    let mut s = refused_once();
+    s.fill_started();
+    assert!(!s.park_deadline(9), "a running second fill ends it instead");
+}
+
+#[test]
+fn a_sign_in_prompt_hands_a_refused_page_over() {
+    let mut s = refused_once();
+    assert!(s.sign_in_seen());
+    assert!(!s.is_guarded());
+}
+
+#[test]
+fn closing_a_refused_page_leaves_nothing_to_hand_over() {
+    let mut s = refused_once();
+    s.closed();
+    assert_eq!(s, PanelLoad::Absent);
+    assert!(!s.fill_ended(None));
+}
+
+#[test]
+fn a_second_fill_that_never_answers_still_ends_at_the_limit() {
+    let mut s = refused_once();
+    s.fill_started();
+    assert!(s.guard_limit(9));
+    assert!(!s.is_guarded() && s.is_shown());
+    assert!(!s.guard_limit(9), "a limit that fires after the end does nothing");
+}

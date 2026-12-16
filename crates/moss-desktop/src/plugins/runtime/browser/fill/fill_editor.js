@@ -128,10 +128,11 @@ function select(el, range) {
   document.dispatchEvent(new Event("selectionchange"));
 }
 
-function caret(el) {
+// `all`: the whole body is selected, so the paste replaces whatever the page drew there.
+function caret(el, all) {
   var range = document.createRange();
   range.selectNodeContents(el);
-  range.collapse(false);
+  if (!all) range.collapse(false);
   select(el, range);
 }
 
@@ -209,26 +210,70 @@ async function stillFor(el, quiet, ms) {
   }
 }
 
-// Empty rich editors can contain a paragraph and a trailing break. Treat
-// unfamiliar elements as content, even when they have no text.
+// Empty rich editors can contain a paragraph, a trailing break and the separator
+// or cursor nodes ProseMirror keeps there. Treat any other element as content, even
+// when it has no text; a non-editable node counts only when it shows text or a picture.
+var HOLLOW = "p,div,span,br,.ProseMirror-separator,.ProseMirror-trailingBreak,.ProseMirror-gapcursor";
+var REAL_PICTURE = "img:not(.ProseMirror-separator), picture, video, canvas";
+// The draft this send made, whose page the person has not been shown: nothing in its body is theirs.
+var FRESH = false;
+function norm(s) {
+  return String(s).normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").trim();
+}
+// `el` as its author sees it: a non-editable node (a placeholder, a widget) is the page's own,
+// unless it shows a picture.
+function cleaned(el) {
+  var c = el.cloneNode(true);
+  Array.prototype.forEach.call(c.querySelectorAll("[contenteditable=false]"), function (n) {
+    if (!n.querySelector(REAL_PICTURE) && !n.matches(REAL_PICTURE)) n.remove();
+  });
+  return c;
+}
 function fieldHolds(el, value) {
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value === value;
-  return text(el) === value.trim() && !el.querySelector(":not(p,div,span,br), [contenteditable=false], [role=img]");
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return norm(el.value) === norm(value);
+  var c = cleaned(el);
+  return norm(c.textContent) === norm(value) && !c.querySelector(":not(" + HOLLOW + "), [role=img]");
+}
+
+// A title the page keeps is the one moss typed, though the page may have cut it or
+// changed its spacing.
+function titleHolds(el, value) {
+  if (!el || fieldHolds(el, value)) return !!el;
+  var shown = norm(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : text(el)).replace(/(\.\.\.|\u2026)$/, "");
+  return shown.length > 0 && norm(value).startsWith(shown);
 }
 
 function occupied(el) { return el && !fieldHolds(el, ""); }
+function bodyHeld(el) { return !FRESH && occupied(el); }
+
+// What the body holds, as tag names only, `!` for a non-editable one, and its text length.
+function shapeOf(el) {
+  if (!el) return "";
+  var tags = Array.prototype.slice.call(el.children, 0, 8).map(function (n) { return n.tagName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10) + (n.getAttribute("contenteditable") === "false" ? "!" : ""); });
+  return tags.join(",") + "/" + Math.min(99999, el.textContent.length);
+}
+
+// The fixed word for what keeps an editor from being filled.
+function heldBy(editor, titled) {
+  var body = control(editor.body), title = editor.title && control(editor.title);
+  if (!body) return "page-changed";
+  if (bodyHeld(body)) return text(body).trim() ? "body-text" : "body-node";
+  if (occupied(title) && !(titled && titleHolds(title, titled))) return "title";
+  return "page-changed";
+}
 
 // Some pages draw the editor only after the first upload. A cover, on the
 // other hand, needs an editor whose contents we can check before opening it.
-function emptyEditor(editor, upload) {
-  var body = control(editor.body);
-  return !outside() && (body || upload) && !occupied(body) && !occupied(editor.title && control(editor.title));
+function emptyEditor(editor, upload, titled) {
+  var body = control(editor.body), title = editor.title && control(editor.title);
+  // A title is empty, or the one moss itself put there (`titled`) before the body's fill.
+  return !outside() && (body || upload) && !bodyHeld(body) && (!occupied(title) || (titled && titleHolds(title, titled)));
 }
 
-async function beforeMedia(editor, upload) {
-  if (!emptyEditor(editor, upload)) return false;
+async function beforeMedia(editor, upload, titled) {
+  if (!emptyEditor(editor, upload, titled)) return false;
   await sleep(1500);
-  return !!emptyEditor(editor, upload);
+  return !!emptyEditor(editor, upload, titled);
 }
 
 // Only an identical article needs no write. A picture count cannot establish
@@ -244,7 +289,8 @@ function identical(el, html) {
 function matchesPaste(el, html) {
   var bare = function (node) { return (node.textContent || "").replace(/\s+/g, ""); };
   var want = parse(html);
-  var media = "img,video,audio,iframe,object,embed,svg,canvas,hr";
+  el = cleaned(el);
+  var media = "img:not(.ProseMirror-separator),video,audio,iframe,object,embed,svg,canvas,hr";
   return bare(el) === bare(want) && el.querySelectorAll(media).length <= want.querySelectorAll(media).length;
 }
 
@@ -380,14 +426,17 @@ function upload(field, pictures, missing) {
 }
 
 async function fill(job) {
+  FRESH = job.fresh === true;
   // `pastes`: how each picture's paste ended, in the log's fixed words.
   var answer = { result: "filled", placed: 0, missing: [], left: [], pastes: [], url: location.href, page: documentId() };
   var body = null, pictures = [], wait = job.timeout_ms || 20000;
   // With a file field the pictures go there and the editor gets only the text.
   var shots = [], pasted = [], ownMarks = false;
   var title = function () { return job.editor.title && document.querySelector(job.editor.title); };
-  var refuse = function (why) {
+  var refuse = function (why, held) {
     answer.result = "refused";
+    answer.held = held || heldBy(job.editor, job.titled);
+    if (body) answer.shape = shapeOf(body);
     answer.why = why || "not-cleared";
     answer.left = [];
     return answer;
@@ -397,7 +446,7 @@ async function fill(job) {
     if (job.editor.upload) {
       var field = await waitFor(job.editor.upload, wait);
       if (!field) { answer.result = "no-editor"; return answer; }
-      if (!(await beforeMedia(job.editor, true)) || control(job.editor.upload) !== field || field.files.length) return refuse();
+      if (!(await beforeMedia(job.editor, true, job.titled)) || control(job.editor.upload) !== field || field.files.length) return refuse(undefined, "body-node");
       answer.placed = upload(field, shots, answer.missing);
       // Nothing was chosen, so the page has no reason to draw its editor.
       if (!answer.placed) return refuse("no-upload");
@@ -419,19 +468,22 @@ async function fill(job) {
     await stillFor(body, 1500, wait);
     var titleEl = title();
     var current = function () { return control(job.editor.body) === body && title() === titleEl; };
-    var same = function () { return titleEl && job.title && fieldHolds(titleEl, job.title); };
+    var same = function () { return titleEl && (job.title || job.titled) && titleHolds(titleEl, job.title || job.titled); };
     var titleTaken = function () { return occupied(titleEl) && !same(); };
-    if (!current() || titleTaken()) return refuse();
-    if (occupied(body)) {
-      if (pictures.length || (job.title && job.editor.title && !same()) || !identical(body, shaped.html)) return refuse();
+    if (!current()) return refuse(undefined, "page-changed");
+    if (titleTaken()) return refuse(undefined, "title");
+    if (bodyHeld(body)) {
+      if (pictures.length || (job.title && job.editor.title && !same()) || !identical(body, shaped.html)) return refuse(undefined, text(body).trim() ? "body-text" : "body-node");
       await pastedPictures(job.editor, shaped.html, answer);
       return answer;
     }
     var hasBody = shaped.text || /<img/i.test(shaped.html);
     if (hasBody) {
-      caret(body);
+      caret(body, FRESH);
       await sleep(SELECT_MS);
-      if (!current() || occupied(body) || titleTaken()) return refuse();
+      if (!current()) return refuse(undefined, "page-changed");
+      if (bodyHeld(body)) return refuse(undefined, text(body).trim() ? "body-text" : "body-node");
+      if (titleTaken()) return refuse(undefined, "title");
       var before = body.innerHTML;
       paste(body, shaped);
       if (!(await changed(body, before, 3000))) return refuse("no-change");
@@ -440,7 +492,7 @@ async function fill(job) {
     }
     // Leave the title alone until the body has settled, then check both
     // again after a contenteditable title has taken the selection.
-    var safe = function () { return body && current() && (hasBody ? matchesPaste(body, shaped.html) : !occupied(body)); };
+    var safe = function () { return body && current() && (hasBody ? matchesPaste(body, shaped.html) : !bodyHeld(body)); };
     if (!safe() || titleTaken()) return refuse("differs");
     if (job.title && job.editor.title && !same()) {
       if (!titleEl || !(await setTitle(titleEl, job.title, safe))) {
@@ -529,7 +581,21 @@ function reached(el) {
 var POINTER = ["mousedown", "mouseup", "pointerdown", "pointerup", "click", "dragenter", "dragover", "drop"];
 var PASS_MS = 5000;
 var GUARDED = POINTER.concat(["keydown", "keypress", "keyup", "beforeinput", "compositionstart", "wheel"]);
-function guard(on) {
+// The line over a visible page whose guard stays on: dims it and tells a screen reader.
+function sign(text) {
+  var old = document.getElementById("moss-guard-sign");
+  if (old) old.remove();
+  if (!text) return;
+  var veil = document.createElement("div");
+  veil.id = "moss-guard-sign";
+  veil.setAttribute("role", "status");
+  veil.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center;font:600 16px system-ui,sans-serif;color:#222";
+  document.documentElement.appendChild(veil);
+  requestAnimationFrame(function () { veil.textContent = text; });
+}
+
+function guard(on, text) {
+  sign(on ? text : "");
   var g = window.__mossGuard;
   if (!g) {
     g = window.__mossGuard = { on: false, pass: null };
@@ -645,7 +711,7 @@ async function watchStart(job) {
   var until = Date.now() + job.ms, say = function (what, detail) {
     return !document.dispatchEvent(new CustomEvent(job.panel + what, { detail: detail, cancelable: true }));
   };
-  while (document.readyState !== "complete") {
+  while (document.readyState === "loading") {
     if (Date.now() > until) return { open: false };
     await sleep(200);
   }
@@ -669,32 +735,34 @@ async function watchTake(job) {
   return { writes: w.held.splice(0), seen: w.seen.splice(0), signIn: w.signIn, gone: !w.on, url: location.href, page: documentId(), missed: Math.max(0, w.timed - w.counted) };
 }
 
-// What `watch_page.js` kept of this page's load: its matched lines and the
-// shapes of its other GETs; null where it is not in.
+// What `watch_page.js` kept of the load in the page opened to read it: its
+// matched lines, or none where the reader is not in.
 function loadLines(panel) {
-  var lines = null;
+  var lines = [];
   var hear = function (e) {
     try { if (typeof e.detail === "string" && e.detail.length <= 65536) lines = JSON.parse(e.detail); } catch (_) { /* the page's own event */ }
   };
   document.addEventListener(panel + "-lines", hear);
   document.dispatchEvent(new CustomEvent(panel + "-read", { cancelable: true }));
   document.removeEventListener(panel + "-lines", hear);
-  if (Array.isArray(lines)) return { lines: lines, others: [] };
-  return lines && Array.isArray(lines.lines) ? { lines: lines.lines, others: Array.isArray(lines.others) ? lines.others : [] } : null;
+  return Array.isArray(lines) ? lines : [];
 }
 
-// What the page was answered as it loaded the draft `id`, once its editor
-// `target` is there: an answer still under way then gets `LOADED_MS` more. With
-// no `target`, the answers alone are waited for.
-var LOADED_MS = 3000;
+// What the page was answered as it loaded the draft `job.id`: read as soon as an
+// answer names it, else when `job.ms` is up or the page asks for a password.
 async function loadRead(job) {
-  var editor = !job.target || !!(await waitFor(job.target, job.ms)), lines = [], others = [];
-  var named = function (l) { return l.id === job.id || l.draft === job.id || String(l.path).split("/").indexOf(job.id) >= 0; };
-  for (var until = Date.now() + (job.target ? LOADED_MS : job.ms); ; await sleep(200)) {
-    var read = loadLines(job.panel) || { lines: [], others: [] };
-    lines = read.lines;
-    others = read.others;
-    if (!editor || lines.some(named) || Date.now() > until) return { editor: editor, seen: lines, others: others, url: location.href };
+  // An id may come wrapped, as in `urn:li:fsd_firstPartyArticle:{id}`: the id is there when no digit touches it.
+  var holds = function (v) {
+    var text = String(v);
+    for (var at = job.id ? text.indexOf(job.id) : -1; at >= 0; at = text.indexOf(job.id, at + 1)) {
+      if (!/\d/.test(text.charAt(at - 1)) && !/\d/.test(text.charAt(at + job.id.length))) return true;
+    }
+    return false;
+  };
+  var named = function (l) { return holds(l.id) || holds(l.draft) || String(l.path).split("/").indexOf(job.id) >= 0; };
+  for (var until = Date.now() + job.ms; ; await sleep(200)) {
+    var lines = loadLines(job.panel);
+    if (lines.some(named) || signIn() || Date.now() > until) return { seen: lines, url: location.href };
   }
 }
 
@@ -704,17 +772,10 @@ function matches(target) {
   return outside() ? 0 : document.querySelectorAll(target).length;
 }
 
-// Say `what` to the load reader in the page at `job.url`. The host's word for
-// one document can arrive in the next, which it is not about.
-function loadSay(job, what) {
-  var at = new URL(job.url);
-  if (at.origin !== location.origin || at.pathname !== location.pathname) return { heard: false };
-  return { heard: !document.dispatchEvent(new CustomEvent(job.panel + what, { cancelable: true })) };
-}
-
 // One host step around the fill (the host clicks natively between steps).
 async function step(job) {
-  if (job.step === "guard") return guard(job.on);
+  if (job.step === "first" || job.step === "file") FRESH = job.fresh === true;
+  if (job.step === "guard") return guard(job.on, job.sign);
   if (job.step === "spot") return spot(job);
   if (job.step === "took") return took(job);
   if (job.step === "unmark") {
@@ -727,8 +788,6 @@ async function step(job) {
     for (var until = Date.now() + (job.ms || 0); !signIn(); await sleep(200)) if (Date.now() > until) return { signIn: false };
     return { signIn: true };
   }
-  if (job.step === "load-hold") return loadSay(job, "-hold");
-  if (job.step === "load-stop") return loadSay(job, "-stop");
   if (job.step === "load-read") return loadRead(job);
   if (job.step === "watch-start") return watchStart(job);
   if (job.step === "watch") return watchTake(job);
@@ -737,8 +796,10 @@ async function step(job) {
     for (var end = Date.now() + job.ms; ; await sleep(200)) {
       var first = job.targets.findIndex(control);
       if (first === 1 && job.editor) {
-        var safe = await beforeMedia(job.editor);
-        return { first: job.targets.findIndex(control), safe: safe };
+        var safe = await beforeMedia(job.editor, false, job.titled);
+        var seen = { first: job.targets.findIndex(control), safe: safe };
+        if (!safe) { seen.held = heldBy(job.editor, job.titled); seen.shape = shapeOf(control(job.editor.body)); }
+        return seen;
       }
       if (first >= 0 || Date.now() > end || signIn()) return { first: first };
     }
@@ -764,7 +825,7 @@ async function step(job) {
   }
   if (job.step === "click") { el.click(); return { clicked: true }; }
   if (job.step === "file") {
-    if (job.editor && (!emptyEditor(job.editor) || el.files.length || (job.done && control(job.done)))) return { blocked: true };
+    if (job.editor && (!emptyEditor(job.editor, false, job.titled) || el.files.length || (job.done && control(job.done)))) return { blocked: true, held: heldBy(job.editor, job.titled), shape: shapeOf(control(job.editor.body)) };
     var dt = new DataTransfer();
     dt.items.add(toFile(job.picture));
     el.files = dt.files;

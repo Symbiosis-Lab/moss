@@ -36,7 +36,6 @@
         "apps/desktop/app/settings/sections/geo-paths.ts": 1200,
         "apps/desktop/app/workflows/deploy/deploy-handler.ts": 1400,
         "apps/desktop/app/editor/email-composer-surface.ts": 900,
-        "apps/desktop/app/workflows/publication/publication-manager.ts": 900,
         "crates/moss-core/src/ast/render.rs": 900
       },
       "oversized": {
@@ -108,7 +107,8 @@
         "apps/desktop/app": 23,
         "apps/desktop/app/platform": 23,
         "apps/desktop/app/settings/sections": 22,
-        "apps/desktop/app/workflows/deploy": 23
+        "apps/desktop/app/workflows/deploy": 23,
+        "crates/moss-build/src/syndication": 16
       },
       "oversized": {
         "crates/moss-core/src": "Flat by charter: pure, zero-I/O leaf modules (parse, schema, contract, resolve) that are named-scanned, not navigated. ast/ and resolve/ are the two clusters that earned subdirectories. (carried over from the desktop baseline's open/crates/moss-core/src entry, dated pre-2026-09-16.)",

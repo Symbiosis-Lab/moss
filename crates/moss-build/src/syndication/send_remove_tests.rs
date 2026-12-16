@@ -102,9 +102,9 @@ async fn a_link_deleted_from_the_page_is_not_taken_back_by_an_unconfirmed_send()
 }
 
 #[tokio::test]
-async fn a_link_deleted_from_the_page_is_not_taken_back_by_a_handed_off_send() {
-    let handoff = Handoff { id: Some("77".into()), open_url: Some("https://social.example.net/draft/77".into()), ..Default::default() };
-    a_link_deleted_from_the_page_forgets_its_copy(State::HandedOff, Some(handoff)).await;
+async fn a_link_deleted_from_the_page_is_not_taken_back_by_a_scheduled_send() {
+    let handoff = Handoff { id: Some("77".into()), open_url: Some("https://social.example.net/draft/77".into()), scheduled: true, ..Default::default() };
+    a_link_deleted_from_the_page_forgets_its_copy(State::Scheduled, Some(handoff)).await;
 }
 
 #[tokio::test]

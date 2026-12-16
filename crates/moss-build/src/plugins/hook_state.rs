@@ -133,9 +133,7 @@ pub struct PluginHookState {
     ///
     /// Key format: "{plugin_name}::{hook_name}"
     ///
-    /// This solves the __MOSS_INTERNAL_CONTEXT__ clobbering bug: the JS runtime
-    /// has a single shared context global, so only one hook execution per plugin
-    /// can safely run at a time.
+    /// One execution of a hook per plugin at a time; different hooks of a plugin may overlap.
     pub in_flight_hooks: Arc<Singleflight<Result<(Option<crate::plugins::types::HookResult>, Option<serde_json::Value>), String>>>,
     /// Each plugin's hook runs under way: who asked for them, and how many.
     /// A host call carries only the plugin's name, so a plugin never runs a

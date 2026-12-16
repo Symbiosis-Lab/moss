@@ -741,7 +741,6 @@ export interface PublishScope {
   readonly asking?: ReadonlyArray<{ channel: string; signedOut: boolean }>;
   /** Some channel is on, even with nothing to send. */
   readonly anyOn?: boolean;
-  readonly resumeDraft?: import('@symbiosis-lab/moss-ui/ui/context/event-bus').SyndicationStateChangedEvent['resumeDraft'];
   /** The run goes on after a stop, with only these channels. */
   readonly left?: boolean;
   /** Send to each channel by name: another one the post is set for waits for the author. */

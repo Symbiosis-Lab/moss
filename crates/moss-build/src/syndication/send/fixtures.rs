@@ -30,6 +30,8 @@ pub(super) fn site(root: &Path, channels: &[&str]) -> ArticleMap {
 pub(super) struct PanelDesk {
     turn: crate::engine::app_host::PanelTurn,
     pub(super) log: std::sync::Mutex<Vec<String>>,
+    /// Each page's html, `plugin: html`, for tests that read what a hook asked.
+    pub(super) pages: std::sync::Mutex<Vec<String>>,
     shown: tokio::sync::Notify,
     pub(super) hooks: crate::plugins::hook_state::PluginHookState,
 }
@@ -40,7 +42,8 @@ impl crate::engine::app_host::AppHost for PanelDesk {
     async fn set_plugin_cookies(&self, _: &str, _: &str, _: serde_json::Value) -> Result<(), String> { unreachable!() }
     async fn clear_plugin_cookies(&self, _: &str, _: &str) -> Result<(), String> { unreachable!() }
     async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: crate::engine::app_host::PanelReveal, _: Option<String>) -> Result<(), String> { unreachable!() }
-    async fn set_action_panel_html(&self, _: String, _: Option<String>, plugin: Option<String>) -> Result<(), String> {
+    async fn set_action_panel_html(&self, html: String, _: Option<String>, plugin: Option<String>) -> Result<(), String> {
+        self.pages.lock().unwrap().push(format!("{}: {html}", plugin.clone().unwrap_or_default()));
         self.log.lock().unwrap().push(format!("page {}", plugin.unwrap_or_default()));
         self.shown.notify_one();
         Ok(())
@@ -54,25 +57,9 @@ impl crate::engine::app_host::AppHost for PanelDesk {
         self.shown.notified().await;
         Ok(())
     }
-    /// Answers with the fill's own `answer`, or fails as its `fails` says; `loaded` is what
-    /// the editor page got as it loaded: keys only these tests send.
-    async fn fill_browser_panel(&self, plugin: &str, folder: &str, fill: serde_json::Value) -> Result<serde_json::Value, crate::engine::app_host::FillError> {
+    /// Answers with the fill's own `answer`, or fails as its `fails` says.
+    async fn fill_browser_panel(&self, plugin: &str, _: &str, fill: serde_json::Value) -> Result<serde_json::Value, crate::engine::app_host::FillError> {
         self.log.lock().unwrap().push(format!("fill {plugin}"));
-        // The editor's answers said the draft is gone, as `Standing::Gone` reads them.
-        if fill["loaded"] == "gone" {
-            let me = crate::engine::app_host::Holder { folder: folder.to_string(), plugin: plugin.to_string() };
-            self.hooks.copies.waiting_draft(&me).expect("a draft waits here");
-            return Err(crate::engine::app_host::FillError::Found(crate::syndication::signals::Standing::Gone));
-        }
-        if !fill["loaded"].is_null() {
-            let seen: Vec<crate::syndication::signals::Seen> = serde_json::from_value(fill["loaded"].clone()).unwrap();
-            let me = crate::engine::app_host::Holder { folder: folder.to_string(), plugin: plugin.to_string() };
-            match self.hooks.copies.waiting_draft(&me).map(|d| d.standing(&seen)) {
-                None | Some(crate::syndication::signals::Standing::Draft) => {}
-                Some(found) => return Err(crate::engine::app_host::FillError::Found(found)),
-            }
-            self.log.lock().unwrap().push(format!("filled {plugin}"));
-        }
         match fill["fails"].as_str() {
             Some("not-run") => Err(crate::engine::app_host::FillError::NotRun("no fill here".into())),
             Some(_) => Err(crate::engine::app_host::FillError::CutOff("the panel closed".into())),
@@ -98,6 +85,14 @@ pub(super) fn manager_at(root: &Path, desk: &std::sync::Arc<PanelDesk>) -> std::
     }).get_or_create(&root.to_string_lossy()).unwrap()
 }
 
+/// The hidden page's stand-in: opens nothing and answers `seen`.
+pub(super) fn looks(seen: Vec<Seen>) -> impl Fn(String, crate::syndication::signals::DraftCheck) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<Seen>> + Send>> + Sync {
+    move |_, _| {
+        let seen = seen.clone();
+        Box::pin(async move { seen })
+    }
+}
+
 /// LinkedIn's own signals and recordings, as its plugin ships them.
 const LINKEDIN: &str = include_str!("../../../tests/fixtures/plugins/linkedin-signals.json");
 
@@ -112,7 +107,7 @@ pub struct LinkedinSend {
     pub draft: &'static str,
     /// The page's answers that show the press ending in a published article.
     pub publish: Vec<Seen>,
-    /// Where the article is once published.
+    /// Where the article is once published: its press says the editor's own address.
     pub live: &'static str,
     root: std::path::PathBuf,
     send: tokio::task::JoinHandle<Vec<Sent>>,
@@ -154,13 +149,6 @@ impl LinkedinSend {
         std::fs::write(plugin.join("config.json"), r#"{"host": "www.linkedin.com"}"#).unwrap(); // allow:raw_write test fixture site
         std::fs::write(plugin.join("recordings.json"), fixture["recordings"].to_string()).unwrap(); // allow:raw_write test fixture site
         let articles = site(&root, &["social"]);
-        let records = Records::in_vault(&crate::moss_paths::MossPaths::new(&root));
-        let mut record = records.get(UID, "social").unwrap();
-        record.state = State::HandedOff;
-        record.update_due = true;
-        (record.form, record.hash) = (Some(crate::syndication::channel::Form::Short), Some("the post before its last edit".into()));
-        record.handoff = Some(super::super::record::Handoff { id: Some("77".into()), open_url: Some(draft.into()), ..Default::default() });
-        records.save(&record).unwrap();
 
         let desk: std::sync::Arc<PanelDesk> = Default::default();
         let manager = manager_at(&root, &desk);
@@ -174,7 +162,11 @@ impl LinkedinSend {
         tokio::time::timeout(std::time::Duration::from_secs(10), filled).await.expect("the draft is filled");
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         let publish = fixture["recordings"]["publish"].as_array().unwrap().iter().map(|a| serde_json::from_value(a.clone()).unwrap()).collect();
-        Self { _dir: dir, manager, channel: "social", draft, publish, live: "https://www.linkedin.com/pulse/an-article-abcde/", root, send }
+        Self { _dir: dir, manager, channel: "social", draft, publish, live: draft, root, send }
+    }
+
+    pub fn root(&self) -> std::path::PathBuf {
+        self.root.clone()
     }
 
     /// Wait for the send to end, then the copy's record and its article's source.

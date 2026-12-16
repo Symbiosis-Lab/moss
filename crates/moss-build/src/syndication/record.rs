@@ -28,11 +28,12 @@ pub enum State {
     Refused,
     /// The latest published page cannot be copied; a fitting edit can resume it.
     Unavailable,
-    /// The author was given the copy to post themselves; a lookup adopts it
-    /// once it is published.
-    HandedOff,
-    /// A send stopped mid-call on a network that cannot retry safely. Not
-    /// retried until the author says so.
+    /// The author set the network to publish the copy later, by itself. Written
+    /// as `handed_off`, which an older moss reads with `scheduled: true`.
+    #[serde(rename = "handed_off")]
+    Scheduled,
+    /// A send stopped mid-call, or ended with no answer to read, on a copy that
+    /// may be out. Not retried until the author says so; an API copy is looked up.
     Unconfirmed,
     /// The author asked to delete the posted copy. Saved before the network
     /// is called; the next send that reaches it deletes it and forgets it.
@@ -46,8 +47,8 @@ pub struct RemoteRef {
     pub url: String,
 }
 
-/// A copy the author posts by hand: the text to paste and where, or a draft
-/// the network holds for the author to finish there.
+/// A copy the author posts by hand: the text to paste and where, or the
+/// editor's page for the author to finish it there.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Handoff {
     /// Empty for a draft on the network, which already holds the copy.
@@ -61,17 +62,10 @@ pub struct Handoff {
     /// What the network's editor did not take: picture addresses, and "title".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
-    /// The author set the network to publish it later, so no send opens it.
+    /// The plugin's word that the network publishes it later. Read only at
+    /// the file's edge: in the code the state says it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scheduled: bool,
-    /// moss could not tell whether it is still a draft, so it was left as it
-    /// was. moss's word: a plugin's is dropped.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unread: bool,
-    /// moss filled it and its page was shut before the person saw it, so a
-    /// later send fills it again where nothing can read it. moss's word too.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unseen: bool,
 }
 
 /// A copy hook's answer, carried in `HookResult.copy`.
@@ -87,9 +81,8 @@ pub struct CopyOutcome {
     pub parts: Vec<RemoteRef>,
     #[serde(default)]
     pub handoff: Option<Handoff>,
-    /// `find_copy` only: the network was asked for the draft by its id, and
-    /// said that it is one, neither published nor scheduled. The answer that
-    /// lets moss write into it, from a channel that declares `finds_drafts`.
+    /// `find_copy` only: whether the network called the waiting draft still a draft.
+    /// It is used to learn that the author published or scheduled it, never to write into it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub draft: bool,
     /// `find_copy` or `update_copy`: the network says there is no such copy.
@@ -311,8 +304,7 @@ impl CopyRecord {
             State::Sending if !idempotent => Some(Op::Find),
             State::Due | State::Sending => Some(Op::Publish),
             State::Posted => (self.edit(can_update) == Edit::Due).then_some(Op::Update),
-            State::HandedOff => Some(Op::Find),
-            State::Refused | State::Unavailable => None,
+            State::Scheduled | State::Refused | State::Unavailable => None,
             State::Removing => Some(Op::Delete),
         }
     }
@@ -370,9 +362,9 @@ impl CopyRecord {
     }
 
     /// A definitive refusal or absent lookup leaves no submitted copy to
-    /// preserve, unless the network holds one by id (a copy or a draft).
+    /// preserve, unless the network holds one by id.
     pub(super) fn discard_attempt(&mut self) {
-        if self.remote.is_none() && self.draft().is_none() {
+        if self.remote.is_none() {
             self.form = None;
             self.part_count = None;
             self.hash = None;
@@ -385,16 +377,6 @@ impl CopyRecord {
     pub fn draft(&self) -> Option<RemoteRef> {
         let h = self.handoff.as_ref()?;
         Some(RemoteRef { id: h.id.clone()?, url: h.open_url.clone().unwrap_or_default() })
-    }
-
-    /// Leave the draft as it waits: moss could not tell where it stands.
-    pub(super) fn leave_unread(&mut self) -> Handoff {
-        self.state = State::HandedOff;
-        self.update_due = false;
-        let draft = self.handoff.get_or_insert_default();
-        draft.unread = !draft.scheduled;
-        draft.unseen = false;
-        draft.clone()
     }
 
     /// The site address the copy links to: the one planned, else `reported`.
@@ -536,16 +518,8 @@ impl PublishedPost {
         BodiedArticle::new(&self.article, &self.content, self.html_content.as_deref())
     }
 
-    /// Whether a copy shaped from `other` would be this one's. The
-    /// markdown is compared and not its rendering, which a new moss may change
-    /// under an unchanged page; `syndicated:` and `uid:`, which a send writes,
-    /// and a date read from the file are left out.
-    pub(super) fn makes_the_same_copy(&self, other: &Self) -> bool {
-        self.same_but_text(&other.article, other.lang.as_deref()) && self.content == other.content
-    }
-
-    /// [`makes_the_same_copy`](Self::makes_the_same_copy) for the page `now`
-    /// of `map`: its text is compared by digest, so no shard is read when the
+    /// Whether a copy shaped from the page `now` of `map` would be this one's:
+    /// the markdown is compared, not its rendering, and its text by digest, so no shard is read when the
     /// map records one.
     pub(crate) fn is_copy_of_now(&self, now: &ArticleInfo, map: &ArticleMap) -> Result<bool, String> {
         let lang = effective_language(now, Some(map), None);
@@ -694,6 +668,7 @@ impl Records {
     /// Settled copies need neither a publication snapshot nor an attempted count.
     pub fn save(&self, record: &CopyRecord) -> Result<(), String> {
         let mut saved = record.clone();
+        if saved.state == State::Scheduled { saved.handoff.get_or_insert_default().scheduled = true; }
         if saved.state != State::Refused && saved.next_op(false, true).is_none() { saved.post = None; }
         if saved.remote.is_some() { saved.part_count = None; }
         if saved.state == State::Posted { saved.before = None; }
@@ -739,48 +714,10 @@ impl CopyRecord {
                 if !stays && (self.update_due || edited) { return goes; }
                 Rest::Out { url: self.remote.as_ref().map(|r| r.url.clone()), since: Some(self.updated_at.clone()), scheduled: false }
             }
-            State::HandedOff => {
-                let (scheduled, unread) = self.handoff.as_ref().map_or((false, false), |h| (h.scheduled, h.unread));
-                let readable = !channel.waits_in_editor(self.form) || channel.reads_drafts();
-                if scheduled {
-                    Rest::Out { url: open_url, since: Some(self.updated_at.clone()), scheduled }
-                } else if self.draft().is_some() && readable && !unread {
-                    goes
-                } else {
-                    needs(false)
-                }
-            }
+            State::Scheduled => Rest::Out { url: open_url, since: Some(self.updated_at.clone()), scheduled: true },
             State::Removing => Rest::Removing { url: self.remote.as_ref().map(|r| r.url.clone()).unwrap_or_default() },
         }
     }
-}
-
-/// How long after it was handed off a copy is looked up on its own; later, it
-/// is adopted when the author lists its address.
-pub(super) const HANDOFF_LOOKUP_DAYS: i64 = 30;
-
-/// The handed-off copies this run looks up: per channel, the `cap` newest
-/// handed off within [`HANDOFF_LOOKUP_DAYS`]. A lookup that changes nothing
-/// does not rewrite the record, so `updated_at` is when it was handed off, and
-/// older ones age out rather than crowd the newest.
-pub(super) fn handoffs_to_look_up(records: &[CopyRecord], cap: usize) -> std::collections::HashSet<(String, String)> {
-    let since = chrono::Utc::now() - chrono::Duration::days(HANDOFF_LOOKUP_DAYS);
-    let mut recent: Vec<(&CopyRecord, chrono::DateTime<chrono::FixedOffset>)> = records
-        .iter()
-        .filter(|r| r.state == State::HandedOff)
-        .filter_map(|r| Some((r, chrono::DateTime::parse_from_rfc3339(&r.updated_at).ok().filter(|at| *at > since)?)))
-        .collect();
-    recent.sort_by(|a, b| b.1.cmp(&a.1));
-    let mut per_channel: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    recent
-        .into_iter()
-        .filter(|(r, _)| {
-            let n = per_channel.entry(r.channel.as_str()).or_default();
-            *n += 1;
-            *n <= cap
-        })
-        .map(|(r, _)| (r.uid.clone(), r.channel.clone()))
-        .collect()
 }
 
 pub(super) fn plain_id(s: &str) -> bool {
@@ -801,8 +738,20 @@ fn lock(path: &Path) -> Result<SendTurn, std::fs::TryLockError> {
 
 fn read(path: &Path) -> Option<CopyRecord> {
     let text = std::fs::read_to_string(path).ok()?;
-    match serde_json::from_str(&text) {
-        Ok(r) => Some(r),
+    match serde_json::from_str::<CopyRecord>(&text) {
+        // A hand-off moss no longer watches may have been published by hand. One kept over a posted copy
+        // (an older update's answer) is that copy still.
+        Ok(mut r) => {
+            if r.state == State::Scheduled && !r.handoff.as_ref().is_some_and(|h| h.scheduled) {
+                if r.remote.is_some() {
+                    (r.state, r.handoff) = (State::Posted, None);
+                } else {
+                    r.state = State::Due;
+                    r.discard_attempt();
+                }
+            }
+            Some(r)
+        }
         Err(e) => {
             log::warn!(target: "syndication", "copy record {} is unreadable ({e}); its post is not sent again until it is fixed or removed", path.display());
             None
@@ -861,7 +810,7 @@ mod tests {
         assert_eq!(at(State::Refused, false, false), None, "only a retry sends it");
         assert_eq!(at(State::Posted, true, false), Some(Op::Update));
         assert_eq!(at(State::Posted, false, false), None);
-        assert_eq!(at(State::HandedOff, false, false), Some(Op::Find), "a handed-off copy is looked up, draft id or not");
+        assert_eq!(at(State::Scheduled, false, false), None, "a scheduled copy is left to its network");
     }
 
     /// Planning the same unavailable copy again leaves its record, and its
@@ -947,14 +896,14 @@ mod tests {
     }
 
     #[test]
-    fn an_attempt_holding_an_id_is_never_discarded() {
+    fn an_attempt_holding_a_remote_is_never_discarded() {
         let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
-        r.state = State::HandedOff;
-        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false, unseen: false });
+        r.hash = Some("h".into());
         r.discard_attempt();
-        assert!(r.draft().is_some());
-        r.handoff.as_mut().unwrap().id = None;
+        assert!(r.hash.is_none());
+        r.remote = Some(RemoteRef { id: "1".into(), url: "u".into() });
+        r.hash = Some("h".into());
         r.discard_attempt();
-        assert!(r.handoff.is_none());
+        assert!(r.hash.is_some());
     }
 }

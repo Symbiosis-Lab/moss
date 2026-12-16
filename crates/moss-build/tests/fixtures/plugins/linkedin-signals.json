@@ -14,13 +14,10 @@
       },
       {
         "on": "publish",
-        "method": "GET",
-        "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
-        "id": "included.*.entityUrn",
-        "id_as": "urn:li:fsd_firstPartyArticle:{id}",
-        "state": "included.*.state",
-        "url": "included.*.permalink",
-        "url_as": "https://www.linkedin.com/pulse/{url}/"
+        "method": "POST",
+        "path": "/voyager/api/graphql",
+        "request": true,
+        "state": "PUBLISHED"
       }
     ],
     "states": {
@@ -40,7 +37,7 @@
     "id": "7000000000000000001",
     "draft_load": [
       {
-        "source": "Put together from public code, not recorded. latestDraftById answers DRAFT, SCHEDULED and PUBLISHED by the article's id, and a permalink for a published one only. The id and the permalink are made up.",
+        "source": "Put together, not recorded by us. gtm-api/linkedin-mcp @b5ebe42b (2026-11-21) measured that latestDraftById answers DRAFT, SCHEDULED and PUBLISHED by the article's id, and a permalink for a published one only; daigotanaka/social-blog-skills @b8f704e has the answer's shape (included, entityUrn, state); LinkedIn's own editor script names the request and permalink. The id and the permalink are made up.",
         "method": "GET",
         "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
         "status": 200,
@@ -61,13 +58,13 @@
     ],
     "publish": [
       {
-        "source": "Derived from public code, not recorded; the first real sample replaces it.",
-        "method": "GET",
-        "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+        "source": "A real press of Publish in the editor panel, 2026-12-15: the one POST to /voyager/api/graphql that carried the draft's id in its body, answered 200 with no JSON. The editor's own address stands for the article's, as the page showed at the press.",
+        "method": "POST",
+        "path": "/voyager/api/graphql",
         "status": 200,
-        "id": "urn:li:fsd_firstPartyArticle:7000000000000000001",
+        "draft": "7000000000000000001",
         "state": "PUBLISHED",
-        "url": "an-article-abcde"
+        "url": "https://www.linkedin.com/article/edit/7000000000000000001/"
       }
     ],
     "schedule": [

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::channel::{ChannelSpec, Form};
+use super::channel::ChannelSpec;
 use super::plan::on_host;
 use super::record::{CopyOutcome, CopyRecord, Records, State};
 use super::send::{adopt, settle, Outcome, Sent};
@@ -22,7 +22,10 @@ pub struct Signals {
     /// The editor's address with the draft's id in it as `{id}`, and the
     /// author's own host as `{host}`: `https://social.example/edit/{id}`.
     pub address: String,
+    /// What the page's answers say; none where the address alone tells which draft was filled.
+    #[serde(default)]
     pub answers: Vec<Answer>,
+    #[serde(default)]
     pub states: States,
 }
 
@@ -30,7 +33,7 @@ pub struct Signals {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum On {
-    /// As the editor opens a draft.
+    /// As the editor opens a draft, read in a page opened out of sight and only read.
     Load,
     /// After the author presses Publish.
     Publish,
@@ -139,9 +142,6 @@ pub enum Standing {
     Draft,
     Scheduled,
     Published { url: String },
-    /// The editor asked its network for the draft and every answer to that was
-    /// well-formed and did not name it: the draft no longer exists there.
-    Gone,
     /// Never "not published": how many answers were read, how many named the
     /// draft, and what the nearest one lacked.
     NotSeen { read: usize, named: usize, missing: &'static str },
@@ -162,7 +162,6 @@ impl std::fmt::Display for Standing {
             Self::Draft => write!(f, "draft"),
             Self::Scheduled => write!(f, "scheduled"),
             Self::Published { .. } => write!(f, "published"),
-            Self::Gone => write!(f, "gone"),
             Self::NotSeen { read, named, missing } => write!(f, "not-seen read={read} named={named} missing={missing}"),
         }
     }
@@ -182,13 +181,15 @@ impl Signals {
         if !is_bare_host(host) || !on_host(&self.address, domains) || path.split('/').filter(|s| *s == "{id}").count() != 1 {
             return None;
         }
-        let recordings: Recordings = serde_json::from_slice(&std::fs::read(plugin.join(RECORDINGS)).ok()?).ok()?;
-        let load = self.proven(On::Load, &recordings, domains);
+        // The address stands by itself; an answer stays only where the recordings prove it.
+        let recordings: Option<Recordings> = std::fs::read(plugin.join(RECORDINGS)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let load = recordings.as_ref().is_some_and(|r| self.proven(On::Load, r, domains));
         // An editor saves a live article by itself with a word for published, so an
         // answer to a press is read only where such an article is never filled.
-        let publish = load && self.proven(On::Publish, &recordings, domains);
-        self.answers.retain(|a| match a.on { On::Load => load, On::Publish => publish });
-        (!self.answers.is_empty()).then_some(self)
+        let publish = load && recordings.as_ref().is_some_and(|r| self.proven(On::Publish, r, domains));
+        // A declared request is a hint that a press may have happened, never proof of one.
+        self.answers.retain(|a| match a.on { On::Load => load, On::Publish => publish || a.request });
+        Some(self)
     }
 
     fn proven(&self, on: On, r: &Recordings, domains: &[String]) -> bool {
@@ -205,6 +206,11 @@ impl Signals {
                 matches!(reads(&r.publish), Some(Standing::Published { .. })) && schedule && not_seen(&r.refused) && (!by(true) || not_seen(&r.save))
             }
         }
+    }
+
+    /// A press is hinted by a request the manifest declares, not by words in the page's operations.
+    pub fn hints_by_request(&self) -> bool {
+        self.answers.iter().any(|a| a.on == On::Publish && a.request)
     }
 
     pub fn reads(&self, on: On) -> bool {
@@ -227,8 +233,6 @@ impl Signals {
     /// whole; two answers that disagree say nothing.
     fn standing(&self, on: On, seen: &[Seen], id: &str, domains: &[String]) -> Standing {
         let (mut read, mut named, mut lacks) = (0, 0, 0);
-        // Reads that asked for this draft and got a clean answer that left it out.
-        let mut left_out = 0;
         let mut said: Option<Standing> = None;
         for s in seen {
             let Some((answer, in_path)) = self.answers.iter().filter(|a| a.on == on && a.method.eq_ignore_ascii_case(&s.method)).find_map(|a| Some((a, id_in(&a.path, &s.path)?))) else { continue };
@@ -241,8 +245,6 @@ impl Signals {
             };
             if !answer.names(names, id) {
                 lacks = lacks.max(1);
-                // A 5xx or an auth refusal says nothing of the draft; a read of another draft's address is not about this one.
-                left_out += usize::from((in_path.is_empty() || in_path == id) && matches!(s.status, 200..=299 | 404 | 410));
                 continue;
             }
             named += 1;
@@ -251,9 +253,6 @@ impl Signals {
                 Ok(standing) if said.as_ref().is_some_and(|was| *was != standing) => return Standing::NotSeen { read, named, missing: "agreement" },
                 Ok(standing) => said = Some(standing),
             }
-        }
-        if on == On::Load && said.is_none() && read > 0 && left_out == read {
-            return Standing::Gone;
         }
         said.unwrap_or(Standing::NotSeen { read, named, missing: LACKS[lacks] })
     }
@@ -301,7 +300,7 @@ fn is_bare_host(host: &str) -> bool {
     host.contains('.') && !host.contains('*') && matches!(url::Host::parse(host), Ok(url::Host::Domain(d)) if d == host)
 }
 
-/// A waiting draft whose network tells where it stands as the editor opens it.
+/// A draft whose network tells where it stands as its editor loads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftCheck {
     pub id: String,
@@ -309,33 +308,6 @@ pub struct DraftCheck {
     pub url: String,
     signals: Signals,
     domains: Vec<String>,
-}
-
-/// The recorded article and account selected for one page's next publish.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-pub struct ResumeDraft {
-    pub uid: String,
-    pub channel: String,
-    pub id: String,
-    pub account: String,
-}
-
-impl ResumeDraft {
-    pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
-        let article_editor = record.form == Some(Form::Long)
-            && channel.spec.takes(Form::Long) && channel.spec.waits_in_editor(record.form);
-        if !article_editor || record.state != State::HandedOff || record.remote.is_some()
-            || record.stays.is_some() || record.handoff.as_ref()?.scheduled {
-            return None;
-        }
-        let account = record.account.as_ref().filter(|s| !s.trim().is_empty())?;
-        let check = DraftCheck::of(record, channel)?;
-        let url = url::Url::parse(&check.url).ok()?;
-        if check.id.is_empty() || !check.is_at(&check.url) || !url.username().is_empty() || url.password().is_some() {
-            return None;
-        }
-        Some(Self { uid: record.uid.clone(), channel: record.channel.clone(), id: check.id, account: account.clone() })
-    }
 }
 
 impl DraftCheck {
@@ -350,21 +322,9 @@ impl DraftCheck {
         self.signals.draft_at(url).as_ref() == Some(&self.id)
     }
 
-    /// What the answers the editor got as it loaded say.
+    /// What the answers the editor got as it loaded say. Only one that names the draft says it is a draft.
     pub fn standing(&self, seen: &[Seen]) -> Standing {
         self.signals.standing(On::Load, seen, &self.id, &self.domains)
-    }
-}
-
-/// That the network, asked in this run, called the recorded draft one. Only
-/// [`StillDraft::said`] makes it.
-pub(super) struct StillDraft(());
-
-impl StillDraft {
-    /// What `find_copy`'s answer `found` says of the draft `record` waits in.
-    pub(super) fn said(found: &CopyOutcome, record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
-        let draft = found.handoff.as_ref().filter(|_| found.draft && channel.spec.finds_drafts)?;
-        (draft.id == Some(record.draft()?.id)).then_some(Self(()))
     }
 }
 
@@ -404,8 +364,32 @@ impl PressCheck {
         }
     }
 
+    /// The id of the draft whose editor is at `url`.
+    pub fn draft_of(&self, url: &str) -> Option<String> {
+        self.signals.draft_at(url)
+    }
+
+    #[cfg(test)]
+    pub fn reset(&mut self) {
+        (self.draft, self.two) = (None, true);
+    }
+
     pub fn draft(&self) -> Option<&(String, String)> {
         self.draft.as_ref()
+    }
+
+    /// Whether the editor at `url` is the filled draft's; `None` where no draft is known to be filled.
+    pub fn at_draft(&self, url: &str) -> Option<bool> {
+        let (id, _) = self.draft.as_ref()?;
+        Some(self.signals.draft_at(url).as_ref() == Some(id))
+    }
+
+    /// Whether `seen` is the declared request for the filled draft, answered 2xx:
+    /// a press may have happened, which only the network can say.
+    pub fn hints(&self, seen: &Seen) -> bool {
+        let Some((id, _)) = &self.draft else { return false };
+        (200..300).contains(&seen.status)
+            && self.signals.answers.iter().any(|a| a.on == On::Publish && a.request && a.method.eq_ignore_ascii_case(&seen.method) && id_in(&a.path, &seen.path).is_some() && a.names(seen.draft.as_deref(), id))
     }
 
     /// Where one answer says the filled draft stands, if it is out. Each is read by
@@ -416,27 +400,20 @@ impl PressCheck {
     }
 }
 
-/// Record a draft as the network said it stands: one opened and not filled, or
-/// one the author then published or scheduled. `filled`: this run put some of
-/// the post into it.
-pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSpec, mut record: CopyRecord, standing: Standing, filled: bool) -> Sent {
-    match standing {
-        Standing::Published { url } => return adopt(folder, records, channel, record, CopyOutcome::listed(&url)),
-        Standing::Scheduled => {
-            let draft = record.handoff.get_or_insert_default();
-            (draft.scheduled, draft.unread) = (true, false);
-            record.state = State::HandedOff;
-            record.update_due = false;
-        }
-        Standing::Draft => record.handoff.get_or_insert_default().unread = false,
-        Standing::NotSeen { .. } | Standing::Gone => {
-            let outcome = Outcome::left_unread(&mut record, filled);
-            return settle(records, record, outcome);
-        }
+/// Record a draft the network says is out, in the author's hands.
+pub(super) fn settle_out(folder: &Path, records: &Records, channel: &ChannelSpec, mut record: CopyRecord, standing: Standing) -> Sent {
+    if let Standing::Published { url } = standing {
+        return adopt(folder, records, channel, record, CopyOutcome::listed(&url));
     }
+    record.handoff.get_or_insert_default().scheduled = true;
+    record.state = State::Scheduled;
+    record.update_due = false;
     let draft = record.handoff.clone().unwrap_or_default();
     settle(records, record, Outcome::handed_off(draft))
 }
+
+pub(super) const NOT_POSTED: &str = "not posted: the page was closed before it was published";
+pub(super) const UNREAD: &str = "the page was closed and its network did not say whether it was published";
 
 #[cfg(test)]
 #[path = "signals_tests.rs"]

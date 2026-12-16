@@ -2,21 +2,22 @@
 //! here never touches the publish: it is already live, and a copy left due is
 //! sent by the next run.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use serde::Serialize;
 
 use super::job::{site_icon, CopyJob, Op, PostRef, Previous, SiteRef};
 use super::channel::ChannelSpec;
-use super::record::{handoffs_to_look_up, Cause, CopyOutcome, CopyRecord, Edit, PublishedPost, Records, State, Stays};
-use super::found::{reconcile, Ask, Next};
+use super::record::{Cause, CopyOutcome, CopyRecord, Edit, PublishedPost, Records, State, Stays};
+use super::found::{next, reconcile, Next};
 pub use lines::{render, render_for_app};
 use lines::{job_summary, outcome_summary};
 use page::Pages;
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
 use super::sign_ins::SignIns;
-use super::signals::{DraftCheck, PressCheck, ResumeDraft, Standing, StillDraft};
+use super::copy_run::{CopyHeld, Facts};
+use super::signals::{PressCheck, Standing};
 use crate::build::scan::article_bodies::BodiedArticle;
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 use crate::build::scan::path_collision::{logical_path, on_disk};
@@ -32,6 +33,8 @@ pub mod fixtures;
 /// At most this many new copies per channel per run; the rest stay due. A
 /// burst of old posts on someone's timeline cannot be taken back.
 pub const PER_RUN: usize = 10;
+
+const PRESSED: &str = "Publish was pressed and the network did not confirm it; check there, then try again";
 
 pub(super) const INTERRUPTED: &str = "the last send stopped before the network answered";
 
@@ -75,7 +78,7 @@ struct Accounts<'a> {
 
 impl Accounts<'_> {
     /// `record` tied to its channel's account, or why it waits; see [`bind`].
-    async fn check(&mut self, manager: &PluginManager, record: &mut CopyRecord, resume: Option<&ResumeDraft>) -> Result<(), Outcome> {
+    async fn check(&mut self, manager: &PluginManager, record: &mut CopyRecord) -> Result<(), Outcome> {
         if !self.seen.contains_key(&record.channel) {
             let account = manager.copy_account(&record.channel).await;
             if let Some(Err(e)) = self.sign_ins.map(|s| s.record(&record.channel, &account)) {
@@ -84,13 +87,6 @@ impl Accounts<'_> {
             self.seen.insert(record.channel.clone(), account);
         }
         let account = &self.seen[&record.channel];
-        if let Some(selected) = resume {
-            match account {
-                Account::Unsaid => return Err(Outcome::Held { why: HeldWhy::Failed, reason: "the account for this draft could not be verified".into() }),
-                Account::Known { id, .. } if id != &selected.account => return Err(Outcome::Held { why: HeldWhy::OtherAccount, reason: OTHER_ACCOUNT.into() }),
-                _ => {}
-            }
-        }
         bind(record, account)
     }
 }
@@ -101,7 +97,7 @@ impl Accounts<'_> {
 /// refused outright, has nothing on the network and goes with the new one.
 fn bind(record: &mut CopyRecord, account: &Account) -> Result<(), Outcome> {
     match (account, &record.account) {
-        (Account::Unsaid, _) => Ok(()),
+        (Account::NoExport | Account::Unnamed, _) => Ok(()),
         (Account::Unknown(why), _) => Err(Outcome::Held { why: HeldWhy::Failed, reason: format!("which {} account is signed in is unknown ({why})", record.channel) }),
         (Account::SignedOut, _) => Err(Outcome::Held { why: HeldWhy::SignedOut, reason: format!("signed out of {}", record.channel) }),
         (Account::Known { id: now, .. }, Some(sent_from)) if sent_from != now && !record.definite_first() => Err(Outcome::Held { why: HeldWhy::OtherAccount, reason: OTHER_ACCOUNT.into() }),
@@ -122,18 +118,15 @@ impl Outcome {
     }
 
     pub(super) fn handed_off(h: super::record::Handoff) -> Self {
-        if h.unread {
-            return Outcome::LeftAsItWas { open_url: h.open_url };
-        }
         Outcome::HandedOff { text: h.text, open_url: h.open_url, missing: h.missing, scheduled: h.scheduled }
     }
+}
 
-    /// Leave `record`'s draft unread. What this run `filled` is still in it, so
-    /// such a draft is said as saved.
-    pub(super) fn left_unread(record: &mut super::record::CopyRecord, filled: bool) -> Self {
-        let draft = record.leave_unread();
-        Self::handed_off(super::record::Handoff { unread: draft.unread && !filled, ..draft })
-    }
+/// What held a copy back, and the words for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct EditorRefusal {
+    pub cause: Cause,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -141,8 +134,12 @@ impl Outcome {
 pub enum Outcome {
     /// About to call the network.
     Sending,
-    /// Its page is in the panel, for the author to finish there.
-    Open,
+    /// Its page is in the panel, for the author to finish there. `refused`: the
+    /// network's editor took none of the text, said while the page stays open.
+    Open {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refused: Option<EditorRefusal>,
+    },
     Posted { url: String },
     Updated { url: String },
     /// The page changed but its copy would not.
@@ -162,13 +159,11 @@ pub enum Outcome {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         scheduled: bool,
     },
-    /// A waiting draft moss could not tell was still one, so this run put
-    /// nothing in it.
-    LeftAsItWas { open_url: Option<String> },
     /// Nothing was posted, or no edit made; a refused first copy waits for a retry of its channel.
     Refused { cause: Cause, reason: String },
     /// Whether a copy exists is unknown; not retried until the author says so.
-    Unconfirmed { reason: String },
+    /// `editor`: the copy waits in its network's editor, where moss cannot look it up.
+    Unconfirmed { reason: String, editor: bool },
     /// Left due and sent by a later run. `why` is what a person is told;
     /// `reason` is the detail, for the log and the command line.
     Held { why: HeldWhy, reason: String },
@@ -208,10 +203,6 @@ pub struct Sent {
     /// A local write to the copy record or page failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub write_back: Option<String>,
-    /// The draft is in its network's editor and no press was seen: worth one
-    /// look now that its page is shut.
-    #[serde(skip)]
-    pub left: Option<super::found::Left>,
 }
 
 pub struct SendOptions<'a> {
@@ -219,7 +210,6 @@ pub struct SendOptions<'a> {
     pub site_url: &'a str,
     /// Channels whose refused and unconfirmed copies the author asked to try again.
     pub retry: &'a [String],
-    pub resume_draft: Option<&'a ResumeDraft>,
     /// Told about each copy as it starts and as it ends, each channel's in order.
     pub emit: &'a (dyn Fn(&Sent) + Sync),
     /// Only this post's copies (by its source file), and only on this channel.
@@ -235,16 +225,14 @@ pub struct SendOptions<'a> {
     /// This computer's sign-in records, updated from each channel's answer;
     /// `None` leaves them alone.
     pub sign_ins: Option<&'a SignIns>,
+    /// Reads a draft's load, for a network that tells there how the draft stands.
+    pub look: Option<super::hint::Look<'a>>,
 }
 
 impl SendOptions<'_> {
-    fn resume_for(&self, record: &CopyRecord) -> Option<&ResumeDraft> {
-        self.resume_draft.filter(|r| self.only_source.is_some() && r.channel == record.channel)
-    }
-
     /// The author pressed retry on one post's copy.
     fn pressed(&self, record: &CopyRecord) -> bool {
-        self.resume_for(record).is_none() && self.only_source.is_some() && self.retry.contains(&record.channel)
+        self.only_source.is_some() && self.retry.contains(&record.channel)
     }
 
     /// The author pressed retry on one post's posted copy.
@@ -254,12 +242,16 @@ impl SendOptions<'_> {
 
     /// What a send does with `record` now. The press rewrites a posted copy
     /// in place, or posts it again where it stays as it is.
-    fn op_for(&self, record: &CopyRecord, idempotent: bool, can_update: bool) -> Option<Op> {
+    fn op_for(&self, record: &CopyRecord, spec: &ChannelSpec, can_update: bool) -> Option<Op> {
+        // A send that ended unanswered on an editor copy rests until Try again,
+        // which makes a new draft; a lookup could only clear it wrongly.
+        let rests = matches!(record.state, State::Sending | State::Unconfirmed) && spec.waits_in_editor(record.form);
         match (self.presses(record), record.stays()) {
             (true, Some(_)) => Some(Op::Publish),
             (true, None) => Some(Op::Update),
-            (false, _) if record.state == State::Refused && self.retry.contains(&record.channel) => Some(Op::Publish),
-            (false, _) => record.next_op(idempotent, can_update),
+            (false, _) if (record.state == State::Refused || rests) && self.retry.contains(&record.channel) => Some(Op::Publish),
+            (false, _) if rests => None,
+            (false, _) => record.next_op(spec.idempotent, can_update),
         }
     }
 }
@@ -268,7 +260,7 @@ impl SendOptions<'_> {
 impl<'a> SendOptions<'a> {
     /// Every copy due, none retried, no page check and no sign-in record.
     pub(crate) fn test(site_url: &'a str, emit: &'a (dyn Fn(&Sent) + Sync)) -> Self {
-        Self { site_url, retry: &[], resume_draft: None, emit, only_source: None, only_channel: None, cap: PER_RUN, check_pages: false, sign_ins: None }
+        Self { site_url, retry: &[], emit, only_source: None, only_channel: None, cap: PER_RUN, check_pages: false, sign_ins: None, look: None }
     }
 }
 
@@ -282,7 +274,7 @@ pub async fn after_publish(
     emit: &(dyn Fn(&Sent) + Sync),
 ) -> Vec<Sent> {
     let sign_ins = SignIns::app_default();
-    let opts = SendOptions { site_url, retry, resume_draft: None, emit, only_source, only_channel: None, cap: PER_RUN, check_pages: true, sign_ins: sign_ins.as_ref() };
+    let opts = SendOptions { site_url, retry, emit, only_source, only_channel: None, cap: PER_RUN, check_pages: true, sign_ins: sign_ins.as_ref(), look: None };
     let folder_str = folder.to_string_lossy();
     // Only the host's plugin manager is wanted, so a standalone session will do.
     after_live(folder, &opts, || host_ports(&crate::system::folder_session::FolderSession::new(folder.to_path_buf())).plugins.get_or_create(&folder_str)).await
@@ -361,12 +353,11 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
         Ok(config) => config,
         Err(e) => { log::warn!(target: "syndication", "copies not sent: {e}"); return Vec::new(); }
     };
-    let handoffs = handoffs_to_look_up(&due, opts.cap);
     // A channel with nothing to do takes no turn, so it never waits on another send.
     let mut queues: BTreeMap<String, Vec<(usize, CopyRecord)>> = BTreeMap::new();
     for (place, record) in due.into_iter().enumerate() {
         let work = channels.get(&record.channel).is_some_and(|c| {
-            opts.op_for(&record, c.spec.idempotent, true).is_some() || matches!(record.edit(true), Edit::Stays(_)) && record.update_due
+            opts.op_for(&record, &c.spec, true).is_some() || record.state == State::Sending && c.spec.waits_in_editor(record.form) || matches!(record.edit(true), Edit::Stays(_)) && record.update_due
         });
         if work && asked_for(&record, post_now(&record, &by_uid), opts) {
             queues.entry(record.channel.clone()).or_default().push((place, record));
@@ -379,7 +370,7 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
     }
     let pages = Pages::read(folder, articles, &by_uid);
     let send = manager.begin_send();
-    let run = Run { stop: &send.stop, folder, manager, records: &records, choices: &choices, channels: &channels, by_uid: &by_uid, pages: &pages, config: &config, handoffs: &handoffs, opts, icon };
+    let run = Run { stop: &send.stop, folder, manager, records: &records, choices: &choices, channels: &channels, by_uid: &by_uid, pages: &pages, config: &config, opts, icon };
     let out = std::sync::Mutex::new(Vec::new());
     let push = |place: usize, s: Sent| {
         (opts.emit)(&s);
@@ -410,7 +401,6 @@ struct Run<'a> {
     by_uid: &'a HashMap<String, &'a ArticleInfo>,
     pages: &'a Pages<'a>,
     config: &'a crate::config::ConfigFile,
-    handoffs: &'a HashSet<(String, String)>,
     opts: &'a SendOptions<'a>,
     /// The site's own icon, offered to every channel's jobs.
     icon: Option<String>,
@@ -421,7 +411,7 @@ impl Run<'_> {
     /// place in the whole send. Under the channel's turn, each record is
     /// read again: another send may have settled it meanwhile.
     async fn channel(&self, channel_id: String, queue: Vec<(usize, CopyRecord)>, push: &(dyn Fn(usize, Sent) + Sync)) {
-        let Run { folder, manager, records, choices, channels, by_uid, pages, config, handoffs, opts, .. } = *self;
+        let Run { folder, manager, records, choices, channels, by_uid, pages, config, opts, .. } = *self;
         let _turn = match records.channel_turn(&channel_id).await {
             Ok(turn) => turn,
             Err(e) => {
@@ -463,19 +453,16 @@ impl Run<'_> {
                 continue;
             }
             let Some(channel) = channels.get(&record.channel) else { continue };
-            let resume = opts.resume_for(&record);
-            let op = if let Some(selected) = resume {
-                // Reread under this channel's turn. A changed copy must never fall
-                // through to ordinary dispatch, which could create a replacement.
-                if ResumeDraft::of(&record, channel).as_ref() != Some(selected) {
-                    push(sent(&record, Outcome::Held { why: HeldWhy::Failed, reason: "the selected draft has changed".into() }));
+            let op = opts.op_for(&record, &channel.spec, can_update);
+            let Some(op) = op else {
+                // A send cut off on an editor copy may have been pressed: it rests until Try again.
+                if record.state == State::Sending {
+                    record.state = State::Unconfirmed;
+                    record.reason = Some(INTERRUPTED.into());
+                    let editor = channel.spec.waits_in_editor(record.form);
+                    push(settle(&records, record, Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor }));
                     continue;
                 }
-                Some(Op::Update)
-            } else {
-                opts.op_for(&record, channel.spec.idempotent, can_update)
-            };
-            let Some(op) = op else {
                 // The page changed under a copy that stays as posted: said on
                 // the run that meets the change, and again only after the next.
                 if let (Edit::Stays(_), true) = (record.edit(can_update), record.update_due) {
@@ -501,26 +488,15 @@ impl Run<'_> {
             if op == Op::Publish && record.state == State::Posted {
                 record.start_over();
             }
-            // A handed-off copy rests there until the author retries its channel
-            // for this one post. A publish of its page (this one post, or a deploy
-            // that changed it: `update_due`) rewrites the draft with the page as it
-            // is now where it still is one, never through `opts.retry`.
-            let retry = opts.retry.contains(&record.channel) && (record.state != State::HandedOff || opts.only_source.is_some());
-            let asked = record.update_due || opts.only_source.is_some();
-            let reopen = record.state == State::HandedOff && asked;
-            let rests = record.state == State::HandedOff && !retry;
-            if rests && !reopen && !handoffs.contains(&(record.uid.clone(), record.channel.clone())) {
-                continue;
-            }
             let stopped = || self.stop.is_cancelled() && !channel.spec.editor.is_empty();
             if stopped() {
                 push(sent(&record, Outcome::not_opened(true)));
                 continue;
             }
-            let account = accounts.check(manager, &mut record, resume).await;
+            let account = accounts.check(manager, &mut record).await;
             let other = matches!(account, Err(Outcome::Held { why: HeldWhy::OtherAccount, .. }));
-            // An account read error leaves a mismatch alone. Report it once unless resuming a draft.
-            if other && record.held_for_account && resume.is_none() { continue; }
+            // An account read error leaves a mismatch alone. Report it once.
+            if other && record.held_for_account { continue; }
             if (other || account.is_ok()) && other != record.held_for_account {
                 record.held_for_account = other;
                 if let Err(held) = save_before_send(records, &record) {
@@ -529,7 +505,7 @@ impl Run<'_> {
                 }
             }
             if let Err(held) = account {
-                if other || !rests || reopen { push(sent(&record, held)); }
+                push(sent(&record, held));
                 continue;
             }
             let page_of = |record: &CopyRecord, op: Op| pages.of(record, record.site(opts.site_url), op == Op::Update || record.definite_first());
@@ -539,7 +515,8 @@ impl Run<'_> {
                 if record.state == State::Sending {
                     record.state = State::Unconfirmed;
                     record.reason = Some(INTERRUPTED.into());
-                    push(settle(&records, record, Outcome::Unconfirmed { reason: INTERRUPTED.into() }));
+                    let editor = channel.spec.waits_in_editor(record.form);
+                    push(settle(&records, record, Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor }));
                     continue;
                 }
                 if op == Op::Publish || opts.only_source.is_some() {
@@ -549,11 +526,11 @@ impl Run<'_> {
             };
             let mut shape = page.shape(config, folder, &record.channel);
             // An uncertain copy is looked up before anything is sent again.
-            let (op, still_draft) = if op == Op::Find {
+            let op = if op == Op::Find {
                 let found = reconcile(manager, &record, channel, &page.published.bodied(), &shape, opts.site_url).await;
-                let ask = Ask { retry, asked, rests, pressed: opts.pressed(&record) };
-                match ask.next(&mut record, found, &channel.spec) {
-                    Next::Send(op, still_draft) => {
+                let retry = opts.retry.contains(&record.channel);
+                match next(&mut record, found, retry) {
+                    Next::Send(op) => {
                         // The lookup asks about the copy as it was sent; what goes now is the page's own say.
                         let now = match page_of(&record, op) {
                             Ok(Some(now)) => now,
@@ -562,7 +539,7 @@ impl Run<'_> {
                         };
                         page = now;
                         shape = page.shape(config, folder, &record.channel);
-                        (op, still_draft)
+                        op
                     }
                     Next::Adopt(outcome) => {
                         push(adopt(folder, &records, &channel.spec, record, outcome));
@@ -576,16 +553,10 @@ impl Run<'_> {
                         push(sent(&record, outcome));
                         continue;
                     }
-                    Next::Rest => continue,
                 }
             } else {
-                (op, None)
+                op
             };
-            if let (Op::Update, Some(h)) = (op, record.handoff.clone().filter(|h| h.scheduled)) {
-                record.update_due = false;
-                push(settle(&records, record, Outcome::handed_off(h)));
-                continue;
-            }
             if stopped() {
                 push(sent(&record, Outcome::not_opened(true)));
                 continue;
@@ -609,16 +580,15 @@ impl Run<'_> {
             log::info!(target: "copy", "{} page from {}", listed_name(&record.channel), page.from);
             let published = &page.published;
             let (uid, mark) = (record.uid.clone(), manager.copy_mark());
-            let mut step = send_one(folder, manager, &records, record, channel, published, &shape, op, still_draft, opts, icon).await;
-            // Again comes only from an Update, and a HandedOff Update only under the
-            // per-post retry: one copy the author pressed for, on a page that already
-            // answered, so the new-copy cap and the page check do not apply.
+            let mut step = send_one(folder, manager, &records, record, channel, published, &shape, op, opts, icon).await;
+            // Again comes only from an Update the author pressed for, on a page that
+            // already answered, so the new-copy cap and the page check do not apply.
             if let Step::Again(fresh) = step {
                 manager.page_done(&channel_id, mark);
-                step = send_one(folder, manager, &records, fresh, channel, published, &shape, Op::Publish, None, opts, icon).await;
+                step = send_one(folder, manager, &records, fresh, channel, published, &shape, Op::Publish, opts, icon).await;
             }
             // A draft left in the editor keeps it: the next editor opens once the person is done there.
-            if records.get(&uid, &channel_id).is_none_or(|r| r.state != State::HandedOff) { manager.page_done(&channel_id, mark) }
+            if records.get(&uid, &channel_id).is_none_or(|r| r.state != State::Unconfirmed) { manager.page_done(&channel_id, mark) }
             can_update &= !matches!(step, Step::NoUpdate(_));
             if let Step::Done(Some(s)) | Step::NoUpdate(Some(s)) = step {
                 log::info!(target: "copy", "{} outcome {}", listed_name(&s.channel), outcome_summary(&s.outcome));
@@ -647,9 +617,6 @@ pub fn is_a_page(folder: &Path, source: &str) -> bool {
 /// A host may hand over the disk's spelling of the source; pages are keyed by
 /// its logical path.
 fn asked_for(record: &CopyRecord, now: Option<&ArticleInfo>, opts: &SendOptions<'_>) -> bool {
-    if opts.only_source.is_none() && opts.resume_draft.is_some_and(|draft| draft.channel == record.channel) {
-        return false;
-    }
     opts.only_source.is_none_or(|s| now.is_some_and(|p| p.source_path == logical_path(s))) && opts.only_channel.is_none_or(|c| c == record.channel)
 }
 
@@ -663,24 +630,12 @@ async fn send_one(
     published: &PublishedPost,
     shape: &ShapeOptions,
     op: Op,
-    still_draft: Option<StillDraft>,
     opts: &SendOptions<'_>,
     icon: Option<&str>,
 ) -> Step {
     let post = &published.bodied();
     record.source_path.clone_from(&post.source_path);
     record.url_path.clone_from(&post.url_path);
-    let check = if op == Op::Update { DraftCheck::of(&record, channel) } else { None };
-    // The author may have published what waits in an editor. So moss writes into it
-    // only where this run reads it as a draft (the lookup has, or its page will),
-    // or where the author never saw it.
-    if op == Op::Update && record.state != State::Posted && channel.spec.waits_in_editor(record.form) {
-        let opens = record.handoff.as_ref().is_some_and(|h| h.unseen) || (check.is_some() && (opts.resume_for(&record).is_some() || opts.pressed(&record) || !record.handoff.as_ref().is_some_and(|h| h.unread)));
-        if !opens && still_draft.is_none() {
-            let outcome = Outcome::left_unread(&mut record, false);
-            return Step::Done(Some(settle(records, record, outcome)));
-        }
-    }
     let (job, hash) = match build_job(&record, channel, post, shape, op, record.site(opts.site_url), icon.map(str::to_string)) {
         Ok(j) => j,
         // A copy already on the network keeps its saved record as it is.
@@ -711,7 +666,7 @@ async fn send_one(
     (opts.emit)(&sent(&record, Outcome::Sending));
     // The record keeps the post the network was last given, not one that never reached it.
     let kept = || Some(Box::new(published.clone()));
-    let copying = manager.begin_copy(&record.channel, check, PressCheck::of(&record, channel));
+    let copying = manager.begin_copy(&record.channel, PressCheck::of(&record, channel));
     if op == Op::Publish {
         record.post = kept();
         record.state = State::Sending;
@@ -728,66 +683,85 @@ async fn send_one(
         let outcome = if channel.spec.idempotent {
             Outcome::Held { why: HeldWhy::Failed, reason: format!("{reason}; sent again next run with the same key") }
         } else {
-            Outcome::Unconfirmed { reason }
+            Outcome::Unconfirmed { reason, editor: channel.spec.waits_in_editor(record.form) }
         };
         settle(records, record, outcome)
     };
 
+    let asker = super::hint::Asker { manager, copying: &copying, record: record.clone(), channel, post, site_url: opts.site_url, look: opts.look, gate: Default::default() }; // asks on a hint, in both waits
+    let mut asking = std::pin::pin!(asker.run());
     let call = {
         let mut call = std::pin::pin!(manager.send_copy(&job));
         loop {
             tokio::select! {
                 biased;
                 answer = &mut call => break answer,
+                never = &mut asking => match never {},
                 _ = copying.news() => if copying.found().is_some_and(|s| s.is_out()) {
                     manager.end_hook(&record.channel);
                 } else {
-                    (opts.emit)(&sent(&record, Outcome::Open));
+                    (opts.emit)(&sent(&record, Outcome::Open { refused: None }));
                 },
             }
         }
     };
     // A refused fill leaves the editor with the person, who may still publish what
     // is there: the copy waits on its page, so a press is read and the next one waits.
-    if editor && matches!(&call, CopyCall::Answered(r) if !r.success) { copying.page_gone().await }
+    if let (true, CopyCall::Answered(r)) = (editor, &call) {
+        if !r.success && copying.page_open() {
+            let (cause, reason) = refusal_of(r);
+            (opts.emit)(&sent(&record, Outcome::Open { refused: Some(EditorRefusal { cause, reason }) }));
+            tokio::select! { () = copying.page_gone() => {}, never = &mut asking => match never {} }
+        }
+    }
     let facts = copying.facts();
     copying.missing_into(&mut record);
-    // The editor was asked for the recorded draft and the network did not name it:
-    // that draft is gone, so this send makes a new one.
-    if copying.found() == Some(Standing::Gone) { return again(before); }
-    if let Some(standing) = copying.found() {
-        let mut found = if facts.filled { CopyRecord { post: kept(), ..record } } else { before };
-        if copying.filled_draft().is_some() { found.handoff = Some(copying.name_draft(found.handoff.take().unwrap_or_default())); }
-        // The author may publish a draft that stays open unread.
-        let left = (facts.shown && !standing.is_out()).then(|| super::found::Left::of(&found)).flatten();
-        return Step::Done(Some(Sent { left, ..super::signals::settle_found(folder, records, &channel.spec, found, standing, facts.filled) }));
+    // The draft this run made, named by its page or by the plugin's answer.
+    let draft = copying.filled_draft().or_else(|| match &call {
+        CopyCall::Answered(r) => r.copy.as_ref()?.handoff.as_ref().and_then(|h| Some((h.id.clone()?, h.open_url.clone()?))),
+        _ => None,
+    });
+    // Whatever the hints saw, a closed page is asked about once more by the run's own draft id,
+    // at the end of the run: a hint dropped because the page was shut must not lose a post.
+    let mut standing = copying.found();
+    // An editor that kept its own draft was neither filled nor written to by this run, yet its network can still be asked.
+    let asks = facts.filled || facts.wrote || (facts.shown && draft.is_some() && asker.can_ask());
+    if standing.is_none() && facts.shut && facts.shown && asks {
+        // The page is shut: the row stops saying it is open while the network is asked.
+        (opts.emit)(&sent(&record, Outcome::Sending));
+        if let Some((id, url)) = &draft {
+            // The ask under way finishes first: it is polled here, and holds the gate.
+            standing = tokio::select! { biased; never = &mut asking => match never {}, last = asker.last(id, url) => last };
+        }
     }
-    let left = |record: &CopyRecord, s: Sent| Sent { left: facts.holds_article().then(|| super::found::Left::of(record)).flatten(), ..s };
+    if let Some(standing) = standing.clone().filter(super::signals::Standing::is_out) {
+        let mut found = if facts.filled { CopyRecord { post: kept(), ..record } } else { before };
+        if let Some((id, url)) = draft {
+            let named = found.handoff.take().unwrap_or_default();
+            found.handoff = Some(super::record::Handoff { id: Some(id), open_url: Some(url), ..named });
+        }
+        return Step::Done(Some(super::signals::settle_out(folder, records, &channel.spec, found, standing)));
+    }
     // A plugin refused its page may still name the editor as where its draft waits.
     let answered = matches!(&call, CopyCall::Answered(r) if r.success && r.copy.as_ref().is_some_and(|c| c.handoff.is_none() || !facts.never_opened()));
     if !answered && facts.untouched(editor) {
         return Step::Done(Some(settle(records, before, Outcome::not_opened(copying.stopped()))));
     }
     // Whatever the author left in the editor is a draft, named or not.
-    if !answered && facts.shut && facts.filled && record.state != State::Posted {
-        let draft = copying.name_draft(super::record::Handoff { unread: false, unseen: facts.unseen, ..record.handoff.clone().unwrap_or_default() });
+    // A plugin that answered that the article was not put in has no draft to name: the title it left is not one.
+    let refused_by_plugin = matches!(&call, CopyCall::Answered(r) if !r.success);
+    // A hook that answers the close with a plain hand-off says nothing the final ask and the press do not.
+    let plain_hand_off = matches!(&call, CopyCall::Answered(r) if r.copy.as_ref().is_some_and(|c| c.id.is_none() && c.handoff.as_ref().is_some_and(|h| !h.scheduled)));
+    if (!answered || plain_hand_off) && !refused_by_plugin && facts.shut && asks && record.state != State::Posted {
         record.update_due = false;
-        record.state = State::HandedOff;
         record.post = kept();
-        record.hash = Some(hash);
-        record.handoff = Some(draft.clone());
-        record.reason = None;
-        return Step::Done(Some(left(&record.clone(), settle(records, record, Outcome::handed_off(draft)))));
+        let outcome = shut_outcome(&mut record, &facts, standing.as_ref(), &copying, hash);
+        return Step::Done(Some(settle(records, record, outcome)));
     }
 
     Step::Done(Some(match call {
         CopyCall::Answered(result) if !result.success => {
-            let refusal = result.copy.and_then(|c| c.refused);
-            let cause = refusal.as_ref().map(|r| r.cause).unwrap_or_default();
-            let reason = refusal
-                .and_then(|r| r.message)
-                .or(result.message)
-                .unwrap_or_else(|| "the network refused the copy".into());
+            let (cause, reason) = refusal_of(&result);
             if op == Op::Update && cause == Cause::Locked && record.state == State::Posted {
                 if press { return again(record); }
                 record.stays = Some(Stays::Locked);
@@ -808,21 +782,24 @@ async fn send_one(
             // The network no longer has the copy: its link and channel go, unless the author pressed to post it again.
             Some(CopyOutcome { absent: true, .. }) if op == Op::Update => {
                 if opts.pressed(&record) { return again(record); }
-                if record.state == State::HandedOff {
-                    let outcome = Outcome::left_unread(&mut record, facts.filled);
-                    return Step::Done(Some(settle(records, record, outcome)));
-                }
                 super::found::forget(folder, records, record, true)
+            }
+            // A posted copy is out whatever draft an update's answer names: Try again, not a lookup, makes the next.
+            Some(CopyOutcome { handoff: Some(_), .. }) if op == Op::Update && record.state == State::Posted => {
+                record.update_due = false;
+                let outcome = stays_posted(&record);
+                settle(records, record, outcome)
             }
             Some(CopyOutcome { handoff: Some(handoff), .. }) => {
                 let handoff = if handoff.id.is_none() { copying.name_draft(handoff) } else { handoff };
                 record.update_due = false;
-                record.state = State::HandedOff;
+                // Where no answer is watched, a missing one proves nothing.
+                record.state = if handoff.scheduled { State::Scheduled } else { State::Unconfirmed };
                 record.post = kept();
                 record.hash = Some(hash);
                 record.handoff = Some(handoff.clone());
                 record.reason = None;
-                left(&record.clone(), settle(records, record, Outcome::handed_off(handoff)))
+                settle(records, record, Outcome::handed_off(handoff))
             }
             Some(CopyOutcome { id: Some(id), url: Some(url), parts, verify, .. }) => {
                 record.state = State::Posted;
@@ -841,12 +818,6 @@ async fn send_one(
             }
             _ => unknown(record, format!("{} answered without the copy's id and address", op.hook())),
         },
-        CopyCall::NoExport if op == Op::Update && record.state == State::HandedOff => {
-            let said = opts.only_source.is_some() || record.update_due;
-            let outcome = Outcome::left_unread(&mut record, false);
-            let s = settle(records, record, outcome);
-            return Step::NoUpdate((said || s.write_back.is_some()).then_some(s));
-        }
         CopyCall::NoExport if op == Op::Update => {
             if press { return again(record); }
             let news = record.reason.is_none();
@@ -862,6 +833,28 @@ async fn send_one(
         }
         CopyCall::Unknown(reason) => unknown(record, reason),
     }))
+}
+
+/// What a copy whose filled page was shut becomes, given the network's last answer. Only a draft
+/// it names as still one, with no press seen, proves nothing was posted: the copy is due again and
+/// the row says why. An answer that is missing or names no draft proves nothing either way.
+fn shut_outcome(record: &mut CopyRecord, facts: &Facts, standing: Option<&Standing>, copying: &CopyHeld, hash: String) -> Outcome {
+    if !facts.shown || (standing == Some(&Standing::Draft) && !facts.pressed) {
+        record.state = State::Due;
+        record.reason = None;
+        record.discard_attempt();
+        // The editor holds a title and none of the text: the row says so. A draft nobody published is no refusal.
+        if facts.bare {
+            return Outcome::Refused { cause: Cause::Unknown, reason: "the editor took none of the text".into() };
+        }
+        return Outcome::Held { why: HeldWhy::Stopped, reason: super::signals::NOT_POSTED.into() };
+    }
+    let reason = if facts.pressed { PRESSED } else { super::signals::UNREAD };
+    record.state = State::Unconfirmed;
+    record.hash = Some(hash);
+    record.handoff = Some(copying.name_draft(record.handoff.take().unwrap_or_default()));
+    record.reason = Some(reason.into());
+    Outcome::Unconfirmed { reason: reason.into(), editor: true }
 }
 
 /// Replace the copy on the network: the loop sends the record as new.
@@ -941,7 +934,7 @@ pub(super) fn build_job(record: &CopyRecord, channel: &CopyChannel, post: &Bodie
             tags: post.tags.clone(),
         },
         copy,
-        previous: record.remote.clone().or_else(|| record.draft()).map(|copy| Previous { copy, parts: record.parts.clone() }),
+        previous: record.remote.clone().or_else(|| record.draft().filter(|_| op != Op::Publish)).map(|copy| Previous { copy, parts: record.parts.clone() }),
         config: HashMap::new(),
     };
     Ok((job, hash))
@@ -977,8 +970,18 @@ pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome
     s
 }
 
+/// What a plugin that answered `success: false` said held the copy back.
+fn refusal_of(result: &crate::plugins::types::HookResult) -> (Cause, String) {
+    let refusal = result.copy.as_ref().and_then(|c| c.refused.as_ref());
+    let reason = refusal
+        .and_then(|r| r.message.clone())
+        .or_else(|| result.message.clone())
+        .unwrap_or_else(|| "the network refused the copy".into());
+    (refusal.map(|r| r.cause).unwrap_or_default(), reason)
+}
+
 fn sent(record: &CopyRecord, outcome: Outcome) -> Sent {
-    Sent { source_path: record.source_path.clone(), channel: record.channel.clone(), outcome, write_back: None, left: None }
+    Sent { source_path: record.source_path.clone(), channel: record.channel.clone(), outcome, write_back: None }
 }
 
 fn held(record: &CopyRecord, reason: String) -> Sent {
@@ -1016,9 +1019,6 @@ pub(super) fn write_back(folder: &Path, source_path: &str, url: &str, listed: bo
 mod account_tests;
 
 #[cfg(test)]
-#[path = "send_read_tests.rs"]
-mod read_tests;
-#[cfg(test)]
 #[path = "send_retry_tests.rs"]
 mod retry_tests;
 
@@ -1034,18 +1034,39 @@ mod remove_tests;
 mod turn_tests;
 
 #[cfg(test)]
-#[path = "send_load_tests.rs"]
-mod load_tests;
-#[cfg(test)]
 #[path = "send_press_tests.rs"]
 mod press_tests;
+
+#[cfg(test)]
+#[path = "send_hint_tests.rs"]
+mod hint_tests;
+
+#[cfg(test)]
+#[path = "send_watch_tests.rs"]
+mod watch_tests;
+
+#[cfg(test)]
+#[path = "send_look_tests.rs"]
+mod look_tests;
+
 #[cfg(test)]
 #[path = "send_stop_tests.rs"]
 mod stop_tests;
 
 #[cfg(test)]
+#[path = "send_new_draft_tests.rs"]
+mod new_draft_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_that_names_no_account_may_send() {
+        let mut record = CopyRecord::due("u", "one", "page.md", "page/");
+        assert!(bind(&mut record, &Account::Unnamed).is_ok());
+        assert!(bind(&mut record, &Account::NoExport).is_ok());
+    }
 
     #[tokio::test]
     async fn planning_and_send_share_emitted_formula_assets() {
@@ -1166,7 +1187,7 @@ mod tests {
             let post = PublishedPost::fixture(serde_json::json!({"source_path": "page.md", "title": "", "content": "Hello.", "url_path": "page/"}));
             let emit = |_: &Sent| {};
             let opts = SendOptions::test("https://example.org", &emit);
-            send_one(root, &manager, &records, record, &channel, &post, &ShapeOptions::default(), op, None, &opts, None).await.sent().unwrap();
+            send_one(root, &manager, &records, record, &channel, &post, &ShapeOptions::default(), op, &opts, None).await.sent().unwrap();
             let saved = records.get("u", "one").unwrap();
             assert_eq!(saved.state, expected_state, "{name}");
             assert_eq!(saved.form, expected_form, "{name}");
@@ -1191,7 +1212,7 @@ mod tests {
         let channel = CopyChannel { spec: super::super::channel::ChannelSpec { forms: vec![super::super::channel::Form::Long], ..Default::default() }, ..Default::default() };
         let emit = |_: &Sent| panic!("a frozen copy cannot send");
         let opts = SendOptions::test("https://example.org", &emit);
-        let result = send_one(root, &manager, &records, record, &channel, &post, &ShapeOptions::default(), Op::Update, None, &opts, None).await.sent().unwrap();
+        let result = send_one(root, &manager, &records, record, &channel, &post, &ShapeOptions::default(), Op::Update, &opts, None).await.sent().unwrap();
         assert!(matches!(result.outcome, Outcome::Refused { reason, .. } if reason.contains("retaining the prior version")));
         assert_eq!(records.get("u", "one").unwrap(), before);
     }
@@ -1228,8 +1249,8 @@ mod tests {
 
     #[test]
     fn the_desktop_log_never_tells_a_person_to_run_a_command() {
-        let sent = [Sent { source_path: "a.md".into(), channel: "linkedin".into(), outcome: Outcome::Refused { cause: Cause::Content, reason: "the draft could not be filled again".into() }, write_back: None, left: None },
-            Sent { source_path: "a.md".into(), channel: "bluesky".into(), outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into() }, write_back: None, left: None }];
+        let sent = [Sent { source_path: "a.md".into(), channel: "linkedin".into(), outcome: Outcome::Refused { cause: Cause::Content, reason: "the draft could not be filled again".into() }, write_back: None },
+            Sent { source_path: "a.md".into(), channel: "bluesky".into(), outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor: false }, write_back: None }];
         let line = render_for_app(&sent);
         assert!(line.contains("the draft could not be filled again") && !line.contains("moss publish"), "{line}");
         assert!(render(&sent).contains("moss publish --retry-copies=linkedin"));
@@ -1240,9 +1261,8 @@ mod tests {
         let line = render(&[Sent {
             source_path: "a.md".into(),
             channel: "bluesky".into(),
-            outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into() },
+            outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor: false },
             write_back: None,
-            left: None,
         }]);
         assert!(line.contains("syndicated: (for a thread, the first post's"), "{line}");
         assert!(line.contains("--retry-copies=bluesky; any part of a thread that did get through is posted a second time"), "{line}");
@@ -1588,9 +1608,6 @@ mod tests {
             let mut r = CopyRecord::due(&uid, "social", &source, &url);
             r.state = *state;
             r.form = Some(super::super::channel::Form::Short);
-            if *state == State::HandedOff {
-                r.handoff = Some(super::super::record::Handoff { text: "Body".into(), open_url: Some("https://social.example.net/new".into()), id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
-            }
             r.updated_at = (chrono::Utc::now() - chrono::Duration::days(i as i64)).to_rfc3339();
             records.save(&r).unwrap();
             let post = PublishedPost::fixture(serde_json::json!({
@@ -1620,223 +1637,6 @@ mod tests {
         assert!(serde_json::to_value(Outcome::handed_off(older)).unwrap().get("missing").is_none(), "a plugin that names nothing adds nothing");
     }
 
-    /// A handed-off copy is looked up whether or not the network keeps a
-    /// draft id; only a published copy changes it, and silence, an empty
-    /// answer or absence leaves it waiting for the author.
-    #[tokio::test]
-    async fn a_handed_off_copy_is_adopted_once_found_and_otherwise_waits_quietly() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let (records, articles) = lookup_site(root, &[State::HandedOff]);
-        for state in ["unknown", "absent", "waiting"] {
-            lookup_channel(root, state);
-            let before = records.get("aaaa0000", "social").unwrap();
-            let out = run_lookups(root, &articles, &[], None, PER_RUN).await;
-            let after = records.get("aaaa0000", "social").unwrap();
-            assert_eq!(after.state, State::HandedOff, "{state}");
-            if state == "waiting" {
-                assert!(matches!(&out[..], [Sent { outcome: Outcome::HandedOff { .. }, .. }]), "a new draft is said once: {out:?}");
-            } else {
-                assert!(out.is_empty(), "{state}: {out:?}");
-                assert_eq!(after, before, "{state}");
-            }
-        }
-        assert!(run_lookups(root, &articles, &[], None, PER_RUN).await.is_empty(), "the same draft is not said again");
-        let asked = run_lookups(root, &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(matches!(&asked[..], [Sent { outcome: Outcome::LeftAsItWas { .. }, .. }]), "unless its post is asked about: {asked:?}");
-        lookup_channel(root, "found");
-        let out = run_lookups(root, &articles, &[], None, PER_RUN).await;
-        assert_eq!(out[0].outcome, Outcome::Posted { url: "https://social.example.net/f-a0.md".into() });
-        assert!(std::fs::read_to_string(root.join("a0.md")).unwrap().contains("f-a0.md"));
-    }
-
-    /// Two waiting drafts with ids on one channel whose `find_copy` answers
-    /// `find`; `a0.md`'s record is flagged when `a0_changed` (a deploy changed
-    /// its page). `publish_copy` throws: a new draft is never made.
-    fn waiting_drafts(root: &Path, find: &str, update_copy: bool, a0_changed: bool) -> (Records, ArticleMap) {
-        let (records, articles) = lookup_site(root, &[State::HandedOff, State::HandedOff]);
-        lookup_channel(root, "waiting");
-        let update = if update_copy {
-            ", update_copy: async function () { return { success: true, copy: { handoff: { text: 'Updated', open_url: 'https://social.example.net/new', id: 'd-1' } } }; }"
-        } else { "" };
-        let js = format!("{{ publish_copy: async function () {{ throw new Error('a second draft'); }}, find_copy: async function () {{ return {find}; }}{update} }}");
-        std::fs::write(root.join(".moss/plugins/social/main.bundle.js"), format!("window.SOCIALPlugin = {js};")).unwrap();
-        for uid in ["aaaa0000", "aaaa0001"] {
-            let mut r = records.get(uid, "social").unwrap();
-            r.handoff.as_mut().unwrap().id = Some("d-1".into());
-            r.update_due = a0_changed && uid == "aaaa0000";
-            records.save(&r).unwrap();
-        }
-        (records, articles)
-    }
-
-    /// `waiting_drafts` from before drafts had ids: no handoff carries one, and
-    /// `publish_copy` makes the new draft `d-new`.
-    fn waiting_without_ids(root: &Path, find: &str) -> (Records, ArticleMap) {
-        let (records, articles) = waiting_drafts(root, find, true, false);
-        let bundle = root.join(".moss/plugins/social/main.bundle.js");
-        let js = std::fs::read_to_string(&bundle).unwrap().replace(
-            "throw new Error('a second draft');",
-            "return { success: true, copy: { handoff: { text: 'New', open_url: 'https://social.example.net/new', id: 'd-new' } } };",
-        );
-        std::fs::write(&bundle, js).unwrap();
-        for uid in ["aaaa0000", "aaaa0001"] {
-            let mut r = records.get(uid, "social").unwrap();
-            r.handoff.as_mut().unwrap().id = None;
-            records.save(&r).unwrap();
-        }
-        (records, articles)
-    }
-
-    /// A copy handed off with no draft id may be published, so a publish makes
-    /// no second one, whether the lookup answers or fails. The author's press
-    /// does, and its id is what the next publish rewrites.
-    #[tokio::test]
-    async fn a_draft_without_an_id_is_made_again_only_by_the_press() {
-        for find in [WAITING_NO_ID, "null"] {
-            let dir = tempfile::tempdir().unwrap();
-            let (records, articles) = waiting_without_ids(dir.path(), find);
-            let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-            assert!(matches!(&out[..], [Sent { source_path, outcome: Outcome::LeftAsItWas { open_url: Some(_) }, .. }] if source_path == "a0.md"), "{find}: {out:?}");
-            assert!(records.get("aaaa0000", "social").unwrap().draft().is_none(), "{find}");
-            let out = run_lookups(dir.path(), &articles, &["social".into()], Some("a0.md"), PER_RUN).await;
-            assert!(only_a0_said(&out, "New"), "{find}: {out:?}");
-            let a = records.get("aaaa0000", "social").unwrap();
-            assert_eq!(a.draft().map(|d| d.id), Some("d-new".into()), "{find}");
-            assert!(records.get("aaaa0001", "social").unwrap().draft().is_none(), "{find}: the other draft is left");
-            let again = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-            assert!(only_a0_said(&again, "Updated"), "{find}: the next publish rewrites: {again:?}");
-        }
-    }
-
-    /// A draft the network says is gone, with no id, is not made again.
-    #[tokio::test]
-    async fn a_page_publish_of_an_idless_absent_draft_makes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let (records, articles) = waiting_without_ids(dir.path(), "{ success: true, copy: { absent: true } }");
-        let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(matches!(&out[..], [Sent { outcome: Outcome::LeftAsItWas { .. }, .. }]), "still waiting, and said: {out:?}");
-        let a = records.get("aaaa0000", "social").unwrap();
-        assert!(a.state == State::HandedOff && a.draft().is_none());
-    }
-
-    const WAITING_NO_ID: &str = "{ success: true, copy: { handoff: { text: 'Body', open_url: 'https://social.example.net/new' } } }";
-    const WAITING: &str = "{ success: true, copy: { handoff: { text: 'Body', open_url: 'https://social.example.net/new', id: 'd-1' } } }";
-
-    fn only_a0_said(out: &[Sent], text: &str) -> bool {
-        matches!(out, [Sent { source_path, outcome: Outcome::HandedOff { text: t, open_url: Some(_), .. }, .. }] if source_path == "a0.md" && t == text)
-    }
-
-    /// A one-page publish rewrites that post's waiting draft with the page as
-    /// it is now, and leaves the other waiting draft alone.
-    #[tokio::test]
-    async fn a_page_publish_rewrites_its_waiting_draft() {
-        let dir = tempfile::tempdir().unwrap();
-        let (records, articles) = waiting_drafts(dir.path(), WAITING, true, false);
-        let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(only_a0_said(&out, "Updated"), "{out:?}");
-        let (a, b) = (records.get("aaaa0000", "social").unwrap(), records.get("aaaa0001", "social").unwrap());
-        assert!(a.state == State::HandedOff && a.handoff.as_ref().is_some_and(|h| h.text == "Updated" && h.id.as_deref() == Some("d-1")));
-        assert_eq!(b.handoff.as_ref().unwrap().text, "Body");
-    }
-
-    /// `waiting_drafts` on a channel that is signed out, and that fails the
-    /// test if a copy is made or rewritten.
-    fn signed_out_drafts(root: &Path, a0_changed: bool) -> ArticleMap {
-        let (_, articles) = waiting_drafts(root, WAITING, true, a0_changed);
-        let bundle = root.join(".moss/plugins/social/main.bundle.js");
-        let js = std::fs::read_to_string(&bundle).unwrap()
-            .replace("return { success: true, copy: { handoff: { text: 'Updated'", "throw new Error('rewritten'); return { success: true, copy: { handoff: { text: 'Updated'")
-            .replace("{ publish_copy:", "{ copy_account: async function () { return { success: true, copy: { signed_out: true } }; }, publish_copy:");
-        std::fs::write(&bundle, js).unwrap();
-        articles
-    }
-
-    /// A signed-out channel says so for the draft a page publish would
-    /// rewrite, and neither makes nor rewrites a copy.
-    #[tokio::test]
-    async fn a_page_publish_of_a_draft_on_a_signed_out_channel_says_signed_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let articles = signed_out_drafts(dir.path(), false);
-        let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(matches!(&out[..], [Sent { source_path, outcome: Outcome::Held { why: HeldWhy::SignedOut, .. }, .. }] if source_path == "a0.md"), "{out:?}");
-    }
-
-    /// A draft nothing is rewriting rests without a word, signed out or not.
-    #[tokio::test]
-    async fn a_resting_draft_on_a_signed_out_channel_stays_silent() {
-        let dir = tempfile::tempdir().unwrap();
-        let articles = signed_out_drafts(dir.path(), false);
-        assert!(run_lookups(dir.path(), &articles, &[], None, PER_RUN).await.is_empty());
-    }
-
-    /// A deploy rewrites the drafts of the pages it changed once; pages it did
-    /// not change rest, and the same deploy's second send says nothing.
-    #[tokio::test]
-    async fn a_deploy_rewrites_only_the_drafts_of_changed_pages() {
-        let dir = tempfile::tempdir().unwrap();
-        let (records, articles) = waiting_drafts(dir.path(), WAITING, true, true);
-        let out = run_lookups(dir.path(), &articles, &[], None, PER_RUN).await;
-        assert!(only_a0_said(&out, "Updated"), "{out:?}");
-        assert!(!records.get("aaaa0000", "social").unwrap().update_due);
-        let (_, articles) = waiting_drafts(dir.path(), WAITING, true, false);
-        assert!(run_lookups(dir.path(), &articles, &[], None, PER_RUN).await.is_empty(), "no page changed: neither update nor publish");
-    }
-
-    /// A failed lookup does not leave the draft stale: it is rewritten.
-    #[tokio::test]
-    async fn a_page_publish_rewrites_a_draft_whose_lookup_failed() {
-        let dir = tempfile::tempdir().unwrap();
-        let (records, articles) = waiting_drafts(dir.path(), "null", true, false);
-        let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(only_a0_said(&out, "Updated"), "{out:?}");
-        assert_eq!(records.get("aaaa0000", "social").unwrap().handoff.unwrap().text, "Updated");
-    }
-
-    /// A channel installed before `update_copy` existed says the stored draft
-    /// again, once and as left, whether its lookup answers or fails; it makes no new one.
-    #[tokio::test]
-    async fn a_channel_without_update_copy_says_its_draft_again() {
-        for find in [WAITING, "null"] {
-            let dir = tempfile::tempdir().unwrap();
-            let (records, articles) = waiting_drafts(dir.path(), find, false, true);
-            let out = run_lookups(dir.path(), &articles, &[], None, PER_RUN).await;
-            assert!(matches!(&out[..], [Sent { source_path, outcome: Outcome::LeftAsItWas { open_url: Some(_) }, .. }] if source_path == "a0.md"), "{find}: {out:?}");
-            let r = records.get("aaaa0000", "social").unwrap();
-            assert!(!r.update_due && r.handoff.unwrap().unread, "{find}");
-            assert!(run_lookups(dir.path(), &articles, &[], None, PER_RUN).await.is_empty(), "{find}");
-        }
-    }
-
-    /// A channel with no `find_copy` at all (LinkedIn) still has its draft
-    /// rewritten by a page publish: `update_copy` runs, `publish_copy` never.
-    #[tokio::test]
-    async fn a_channel_without_find_copy_has_its_draft_rewritten() {
-        let dir = tempfile::tempdir().unwrap();
-        let (records, articles) = waiting_drafts(dir.path(), "null", true, false);
-        let bundle = dir.path().join(".moss/plugins/social/main.bundle.js");
-        let js = std::fs::read_to_string(&bundle).unwrap().replace("find_copy: async function () { return null; }, ", "");
-        assert!(!js.contains("find_copy"), "{js}");
-        std::fs::write(&bundle, js).unwrap();
-        let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(only_a0_said(&out, "Updated"), "{out:?}");
-        assert_eq!(records.get("aaaa0000", "social").unwrap().handoff.unwrap().text, "Updated");
-    }
-
-    /// A draft the author already published is adopted, never overwritten; one
-    /// the author deleted is left, and no new one is made.
-    #[tokio::test]
-    async fn a_page_publish_never_overwrites_a_published_draft_or_remakes_a_deleted_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let (records, articles) = waiting_drafts(dir.path(), "{ success: true, copy: { absent: true } }", true, true);
-        let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(matches!(&out[..], [Sent { outcome: Outcome::LeftAsItWas { .. }, .. }]), "still waiting, and said: {out:?}");
-        assert_eq!(records.get("aaaa0000", "social").unwrap().state, State::HandedOff);
-        let (records, articles) = waiting_drafts(dir.path(), "{ success: true, copy: { id: 'f', url: 'https://social.example.net/f' } }", true, true);
-        let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert_eq!(out[0].outcome, Outcome::Posted { url: "https://social.example.net/f".into() });
-        assert_eq!(records.get("aaaa0000", "social").unwrap().state, State::Posted);
-    }
 
     /// Only an explicit absence lets an interrupted send go again: an empty
     /// answer, which an earlier plugin gave for "not found", leaves it held.
@@ -1852,47 +1652,6 @@ mod tests {
         lookup_channel(root, "absent");
         let out = run_lookups(root, &articles, &[], None, PER_RUN).await;
         assert_eq!(out[0].outcome, Outcome::Posted { url: "https://social.example.net/p-a0.md".into() });
-    }
-
-    /// One run asks about at most `cap` handed-off copies per channel, the
-    /// newest, and none handed off longer ago than the lookup window.
-    #[tokio::test]
-    async fn a_run_looks_up_a_bounded_number_of_handoffs_newest_first() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let (records, articles) = lookup_site(root, &[State::HandedOff; 6]);
-        // Ages run against the order the run walks the records in.
-        for i in 0..6 {
-            let mut r = records.get(&format!("aaaa000{i}"), "social").unwrap();
-            let days = if i == 0 { super::super::record::HANDOFF_LOOKUP_DAYS + 1 } else { 6 - i as i64 };
-            r.updated_at = (chrono::Utc::now() - chrono::Duration::days(days)).to_rfc3339();
-            records.save(&r).unwrap();
-        }
-        lookup_channel(root, "found");
-        let adopted = |out: Vec<Sent>| out.into_iter().map(|s| s.source_path).collect::<Vec<_>>();
-        assert_eq!(adopted(run_lookups(root, &articles, &[], None, 3).await), ["a3.md", "a4.md", "a5.md"], "the three newest");
-        assert_eq!(adopted(run_lookups(root, &articles, &[], None, 3).await), ["a1.md", "a2.md"], "the rest inside the window");
-        assert_eq!(records.get("aaaa0000", "social").unwrap().state, State::HandedOff, "never one handed off before the window");
-    }
-
-    /// Retrying a channel sends its uncertain copies again and leaves its
-    /// handed-off ones as they are; a retry for one post hands that post's
-    /// copy off again.
-    #[tokio::test]
-    async fn a_retry_hands_off_again_only_the_post_it_names() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let (records, articles) = lookup_site(root, &[State::Unconfirmed, State::HandedOff, State::HandedOff]);
-        lookup_channel(root, "unknown");
-        let handed = [records.get("aaaa0001", "social").unwrap(), records.get("aaaa0002", "social").unwrap()];
-        let retry = ["social".to_string()];
-        let out = run_lookups(root, &articles, &retry, None, PER_RUN).await;
-        assert_eq!(out.iter().map(|s| (s.source_path.as_str(), &s.outcome)).collect::<Vec<_>>(), [("a0.md", &Outcome::Posted { url: "https://social.example.net/p-a0.md".into() })]);
-        assert_eq!([records.get("aaaa0001", "social").unwrap(), records.get("aaaa0002", "social").unwrap()], handed);
-
-        let out = run_lookups(root, &articles, &retry, Some("a2.md"), PER_RUN).await;
-        assert_eq!(out.iter().map(|s| (s.source_path.as_str(), &s.outcome)).collect::<Vec<_>>(), [("a2.md", &Outcome::Posted { url: "https://social.example.net/p-a2.md".into() })]);
-        assert_eq!(records.get("aaaa0001", "social").unwrap(), handed[0]);
     }
 
     #[test]
@@ -1927,7 +1686,6 @@ mod tests {
             channel: "substack".into(),
             outcome: Outcome::HandedOff { text: "Autumn\n\nhttps://example.org/a/".into(), open_url: Some("https://example.substack.com/publish".into()), missing: vec![], scheduled: false },
             write_back: None,
-            left: None,
         };
         let text = render(&[s]);
         assert!(text.contains("ready to paste into substack (https://example.substack.com/publish)"));
@@ -1941,11 +1699,7 @@ mod tests {
             channel: "matters".into(),
             outcome: Outcome::HandedOff { text: String::new(), open_url: Some("https://articles.example.net/draft/d-1".into()), missing: vec![], scheduled: false },
             write_back: None,
-            left: None,
         };
         assert_eq!(render(std::slice::from_ref(&s)), "essays/a.md — waiting for you to publish it on matters: https://articles.example.net/draft/d-1\n");
-        let Outcome::HandedOff { open_url, .. } = s.outcome.clone() else { unreachable!() };
-        let unread = Sent { outcome: Outcome::LeftAsItWas { open_url }, ..s };
-        assert_eq!(render(&[unread]), "essays/a.md — left as it is on matters, as moss couldn't tell if it's published: https://articles.example.net/draft/d-1\n");
     }
 }

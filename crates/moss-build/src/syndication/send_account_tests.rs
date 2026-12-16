@@ -90,7 +90,7 @@ async fn a_send_cut_off_under_one_account_waits_for_that_account() {
     // said to be held again the next time the other account is signed in.
     channel(root, Some("did:a"), "find_copy: async function () { return { success: true, copy: null }; }");
     let back = run(root, &articles).await;
-    assert!(matches!(&back[..], [Outcome::Unconfirmed { reason }] if !reason.contains(OTHER_ACCOUNT)), "{back:?}");
+    assert!(matches!(&back[..], [Outcome::Unconfirmed { reason, .. }] if !reason.contains(OTHER_ACCOUNT)), "{back:?}");
     switch_to_b().await;
 
     channel(root, Some("did:a"), "find_copy: async function () { return { success: true, copy: { absent: true } }; }, \
@@ -102,11 +102,11 @@ async fn a_send_cut_off_under_one_account_waits_for_that_account() {
 /// Every piece of pending work on a copy sent from one account waits while
 /// the channel is signed in to another: a resend of an interrupted send (the
 /// same key would not stop a second copy on another account), a lookup, an
-/// update, a handed-off copy. Work with nothing on the network goes ahead
+/// update. Work with nothing on the network goes ahead
 /// under the new account.
 #[tokio::test]
 async fn pending_work_on_another_accounts_copy_waits() {
-    for state in [State::Sending, State::Unconfirmed, State::Posted, State::HandedOff] {
+    for state in [State::Sending, State::Unconfirmed, State::Posted] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (records, articles) = site(root, state, Some("did:a"));
@@ -125,14 +125,13 @@ async fn pending_work_on_another_accounts_copy_waits() {
     assert_eq!(records.get(UID, "acct").unwrap().account.as_deref(), Some("did:b"));
 }
 
-/// Pressing Try again on a draft another account made waits for that
-/// account without looking the draft up: the other account cannot see it,
-/// so the answer would be "gone" and a second draft would follow.
+/// Pressing Try again on a copy another account made waits for that account:
+/// a new draft there would be a second copy on the wrong account.
 #[tokio::test]
-async fn a_press_on_another_accounts_draft_waits() {
+async fn a_press_on_another_accounts_copy_waits() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let (records, articles) = site(root, State::HandedOff, Some("did:a"));
+    let (records, articles) = site(root, State::Unconfirmed, Some("did:a"));
     let before = records.get(UID, "acct").unwrap();
     channel(root, Some("did:b"), REFUSE_ALL);
     let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
@@ -168,13 +167,13 @@ async fn nothing_is_sent_while_the_signed_in_account_is_unknown() {
     assert_eq!(records.get(UID, "acct").unwrap().state, State::Due);
 }
 
-/// A handed-off copy has nothing to send, so an account that cannot be asked
+/// A scheduled copy has nothing to send, so an account that cannot be asked
 /// holds it without a word.
 #[tokio::test]
-async fn a_resting_handoff_says_nothing_while_the_account_is_unknown() {
+async fn a_scheduled_copy_says_nothing_while_the_account_is_unknown() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let (records, articles) = site(root, State::HandedOff, Some("did:a"));
+    let (records, articles) = site(root, State::Scheduled, Some("did:a"));
     let before = records.get(UID, "acct").unwrap();
     channel(root, None, REFUSE_ALL);
     assert_eq!(run(root, &articles).await, []);

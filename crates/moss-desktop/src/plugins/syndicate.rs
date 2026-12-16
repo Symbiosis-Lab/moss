@@ -42,8 +42,6 @@ pub struct SendRequest {
     /// even where it may already stand.
     #[serde(default)]
     pub retry: Vec<String>,
-    #[serde(default)]
-    pub resume_draft: Option<moss_build::syndication::signals::ResumeDraft>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
@@ -80,6 +78,7 @@ async fn send_in_turn(
     request: &SendRequest,
     emit: &(dyn Fn(&Sent) + Sync),
     stopping: bool,
+    look: Option<moss_build::syndication::hint::Look<'_>>,
     manager: impl FnOnce() -> Result<Arc<super::PluginManager>, String>,
 ) -> Result<SendAnswer, String> {
     crate::build::site_config::ensure_config_current(folder_path)?;
@@ -90,13 +89,13 @@ async fn send_in_turn(
     let opts = send::SendOptions {
         site_url: &site_url,
         retry: &request.retry,
-        resume_draft: request.resume_draft.as_ref(),
         emit,
         only_source: Some(&request.only_source),
         only_channel: request.only_channel.as_deref(),
         cap: send::PER_RUN,
         check_pages,
         sign_ins: sign_ins.as_ref(),
+        look,
     };
     Ok(SendAnswer::Sent { copies: send::after_live(Path::new(folder_path), &opts, manager).await })
 }
@@ -110,6 +109,7 @@ async fn send_due(
     emit: &(dyn Fn(&Sent) + Sync),
     record: &(dyn Fn(perf::Line) + Sync),
     stopping: bool,
+    look: Option<moss_build::syndication::hint::Look<'_>>,
     manager: impl FnOnce() -> Result<Arc<super::PluginManager>, String>,
 ) -> Result<SendAnswer, String> {
     let started = std::time::Instant::now();
@@ -118,7 +118,7 @@ async fn send_due(
         record(perf::format_copy(s));
         emit(s);
     };
-    let answer = send_in_turn(folder_path, reported_url, check_pages, request, &emit, stopping, manager).await;
+    let answer = send_in_turn(folder_path, reported_url, check_pages, request, &emit, stopping, look, manager).await;
     let (outcome, copies) = match &answer {
         Err(_) => ("refused", 0),
         Ok(SendAnswer::Busy) => ("busy", 0),
@@ -136,10 +136,17 @@ pub(crate) fn ends_copy<'a>(opener: Option<&'a str>, by: Option<&str>) -> Option
     opener.filter(|o| Some(*o) != by)
 }
 
-/// End `plugin`'s running copy and stop its send: no other editor opens.
-pub(crate) fn end_copy(app: &tauri::AppHandle, plugin: Option<&str>, seen: bool) {
-    let (Some(plugin), Some(manager)) = (plugin, open_manager(app)) else { return };
-    manager.cancel_copy(plugin, seen);
+/// Stop `plugin`'s send and shut its copy to writes, its page still in the panel.
+/// True when there was a copy to end: [`copy_page_closed`] finishes it.
+pub(crate) fn shut_copy(app: &tauri::AppHandle, plugin: &str) -> bool {
+    open_manager(app).is_some_and(|manager| manager.shut_copy(plugin))
+}
+
+/// Finish [`shut_copy`] once the page is gone.
+pub(crate) fn copy_page_closed(app: &tauri::AppHandle, plugin: &str) {
+    if let Some(manager) = open_manager(app) {
+        manager.page_closed(plugin);
+    }
 }
 
 /// The open folder's manager, if it has loaded.
@@ -157,7 +164,7 @@ pub(crate) fn open_manager(app: &tauri::AppHandle) -> Option<Arc<super::PluginMa
 pub async fn skip_copy(app: tauri::AppHandle, folder_path: String, source: String, channel: String) -> Result<Vec<ChannelChoice>, String> {
     let choices = set_post_channel(folder_path, source, channel.clone(), false).await?;
     if let Some(manager) = open_manager(&app) {
-        manager.skip_copy(&channel, super::runtime::browser::panel_seen_of(&channel));
+        manager.skip_copy(&channel);
     }
     super::runtime::browser::close_panel_of(&app, &channel);
     Ok(choices)
@@ -189,20 +196,18 @@ pub async fn send_copies(
     let emit = |s: &Sent| {
         let _ = on_copy.send(s.clone());
     };
-    if let Some(look) = super::runtime::browser::load::end_look() {
-        let _ = look.await;
-    }
     let stopping = super::tauri_app_host::managers(&app).get_existing(&folder_path).is_some_and(|m| m.send_stopping());
-    let answer = send_due(&folder_path, &site_url, check_pages, &request, &emit, &crate::log_report::stream::record, stopping, || super::tauri_app_host::managers(&app).get_or_create(&folder_path)).await;
+    let look = |channel: String, draft| -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<moss_build::syndication::signals::Seen>> + Send>> {
+        let app = app.clone();
+        Box::pin(async move { super::runtime::browser::load::load_aside(&app, &channel, draft).await.unwrap_or_default() })
+    };
+    let answer = Box::pin(send_due(&folder_path, &site_url, check_pages, &request, &emit, &crate::log_report::stream::record, stopping, Some(&look), || super::tauri_app_host::managers(&app).get_or_create(&folder_path))).await;
     // A row reads a plain kind; the detail behind it is kept here. Only the
     // copies that did not go: a hand-off's line carries the post's whole text.
     if let Ok(SendAnswer::Sent { copies }) = &answer {
         if let Some(line) = stuck_log(copies) {
             log::info!(target: "syndication", "{line}");
         }
-        let left = copies.iter().filter_map(|s| s.left.clone()).collect();
-        let site_url = copy_site_url(&folder_path, &site_url);
-        super::runtime::browser::load::look_after_send(&app, folder_path, site_url, left, on_copy);
     }
     answer
 }
@@ -288,7 +293,6 @@ mod tests {
             channel: "linkedin".into(),
             outcome: Outcome::Refused { cause: moss_build::syndication::record::Cause::Content, reason: "the draft could not be filled again".into() },
             write_back: None,
-            left: None,
         };
         let line = stuck_log(&[refused]).unwrap();
         assert!(line.contains("the draft could not be filled again") && !line.contains("moss publish"), "{line}");
@@ -305,7 +309,7 @@ mod tests {
         let future = moss_build::config::migrations::CURRENT_VERSION + 1;
         fs::write(dir.path().join(".moss/config.toml"), format!("schema_version = {future}\n")).unwrap();
 
-        let err = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &essay(), &|_| {}, &|_| {}, false, || panic!("no channel may load")).await.unwrap_err();
+        let err = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &essay(), &|_| {}, &|_| {}, false, None, || panic!("no channel may load")).await.unwrap_err();
         assert!(err.contains("schema_version") && err.contains("newer"), "got: {err}");
     }
 
@@ -357,7 +361,7 @@ mod tests {
         let _held = running.lock().await;
 
         let lines = Recorded::default();
-        let answer = send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|l| lines.add(l), false, || panic!("no channel may load")).await.unwrap();
+        let answer = send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|l| lines.add(l), false, None, || panic!("no channel may load")).await.unwrap();
         assert_eq!(answer, SendAnswer::Busy);
         assert_eq!(lines.untimed(), ["syndication.send start channel=all check_pages=false", "syndication.send end outcome=busy copies=0"]);
     }
@@ -399,7 +403,7 @@ mod tests {
         due_long_copy(dir.path());
         let request = SendRequest { only_source: "posts/other.md".into(), ..Default::default() };
 
-        let answer = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &request, &|_| {}, &|_| {}, false, || panic!("no channel may load")).await.unwrap();
+        let answer = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &request, &|_| {}, &|_| {}, false, None, || panic!("no channel may load")).await.unwrap();
         assert_eq!(answer, SendAnswer::Sent { copies: vec![] });
     }
 
@@ -423,7 +427,7 @@ mod tests {
         let told = Mutex::new(Vec::new());
         let emit = |s: &Sent| told.lock().unwrap().push(s.outcome.clone());
         let lines = Recorded::default();
-        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &emit, &|l| lines.add(l), false, || cache.get_or_create(folder)).await.unwrap());
+        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &emit, &|l| lines.add(l), false, None, || cache.get_or_create(folder)).await.unwrap());
 
         assert_eq!(sent.len(), 1, "{sent:?}");
         let posted = Outcome::Posted { url: "long https://example.org/posts/essay/".into() };
@@ -451,7 +455,7 @@ mod tests {
         due_posts(root, &["essay", "older"]);
 
         let cache = moss_build::plugins::manager::ManagerCache::headless(moss_build::build::ports::reporter::discard_owned());
-        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|_| {}, false, || cache.get_or_create(folder)).await.unwrap());
+        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|_| {}, false, None, || cache.get_or_create(folder)).await.unwrap());
 
         assert_eq!(sent.iter().map(|s| s.source_path.as_str()).collect::<Vec<_>>(), ["posts/essay.md"]);
     }
