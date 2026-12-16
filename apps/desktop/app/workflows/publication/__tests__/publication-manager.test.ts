@@ -1196,8 +1196,23 @@ describe("PublicationManager", () => {
           expect(document.querySelector('.moss-modal--confirm')).toBeNull();
         });
 
-        test("with no network on, it is disabled", async () => {
+        test("with every network on already posted, it is disabled and says nothing is waiting", async () => {
+          await open(true, { at: 'out', url: 'https://substack.example/p/1', since: null, scheduled: false });
+          await vi.waitFor(() => expect(manager.getEnabledPlatforms()).toEqual(['website', 'substack']));
+          expect(publish().disabled).toBe(true);
+          expect(publish().getAttribute('data-tooltip')).toBe('Nothing to publish');
+        });
+
+        test("with only the website on, it is disabled and says nothing is waiting", async () => {
           await open(false);
+          expect(publish().disabled).toBe(true);
+          expect(publish().getAttribute('data-tooltip')).toBe('Nothing to publish');
+        });
+
+        test("with the website off too, it says no channel is selected", async () => {
+          await open(false, undefined, 1);
+          manager.togglePlatform('website');
+          expect(manager.getEnabledPlatforms()).toEqual([]);
           expect(publish().disabled).toBe(true);
           expect(publish().getAttribute('data-tooltip')).toBe('No publish channel selected');
         });

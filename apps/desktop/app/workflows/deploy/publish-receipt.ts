@@ -738,6 +738,8 @@ export interface PublishScope {
   readonly editors?: readonly string[];
   /** The channels that are on and wait for the author, signed out or failed, none of them in `platforms`. */
   readonly asking?: ReadonlyArray<{ channel: string; signedOut: boolean }>;
+  /** Some channel is on, even with nothing to send. */
+  readonly anyOn?: boolean;
   readonly resumeDraft?: import('@symbiosis-lab/moss-ui/ui/context/event-bus').SyndicationStateChangedEvent['resumeDraft'];
   /** The run goes on after a stop, with only these channels. */
   readonly left?: boolean;

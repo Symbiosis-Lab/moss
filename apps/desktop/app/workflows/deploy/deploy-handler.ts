@@ -612,7 +612,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], asking: data.asking ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], asking: data.asking ?? [], anyOn: data.anyOn, byName: data.byName, resumeDraft: data.resumeDraft };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -2220,7 +2220,7 @@ export class DeployHandler {
 
     if (!platforms.length && !asking.length) {
       this.button.disabled = true;
-      this.button.setAttribute('data-tooltip', t('deploy_toast.no_channel_selected'));
+      this.button.setAttribute('data-tooltip', t(this.page.anyOn ? 'changeset.nothing' : 'deploy_toast.no_channel_selected'));
       return;
     }
 

@@ -1018,6 +1018,7 @@ export class PublicationManager {
       copiesDue: due,
       editors: due.filter((p) => this.choices.of(p)?.opens_editor),
       asking,
+      anyOn: this.getEnabledPlatforms().length > 0,
       ...(resume?.kind === 'resume' ? { resumeDraft: resume.draft } : {}),
       // A channel the post is set for that this publish won't send waits for the author, so the send names its channels.
       byName: asking.some((a) => a.signedOut) || copies.some(([p, d]) => d.target?.kind === 'resume'
