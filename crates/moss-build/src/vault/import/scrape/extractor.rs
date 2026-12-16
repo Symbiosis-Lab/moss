@@ -64,11 +64,16 @@ pub fn extract_main_content(html: &str, page: &Url) -> String {
     // Read while a post's own title still stands in its `<header>`.
     let elsewhere = cards_of_other_pages(&doc, page);
     let card_around = |el: ElementRef| std::iter::once(el.id()).chain(el.ancestors().map(|n| n.id())).find(|id| elsewhere.contains(id));
+    let own = own_post(&doc, page, &elsewhere);
     unwrap_headers(&mut doc, page);
+    // However short a post is, the posts shown under it are not the page.
+    let of_this_page = |el: &ElementRef| own.is_none_or(|own| {
+        el.id() == own || card_around(*el).is_none() && !el.descendants().any(|n| elsewhere.contains(&n.id()))
+    });
     // Candidate scoring runs on the untouched tree — an anchor's own text is
     // never enough to swing which container wins, and this keeps scoring
     // identical to before anchor resolution existed.
-    let Some(best) = best_candidate(&doc, |_| true) else {
+    let Some(best) = best_candidate(&doc, of_this_page) else {
         return doc.html();
     };
     // One part of a page of post cards is not the page: the element around the parts is.
@@ -96,10 +101,25 @@ pub fn extract_main_content(html: &str, page: &Url) -> String {
         .collect()
 }
 
+static CARD: LazyLock<Selector> = LazyLock::new(|| Selector::parse("article, .post").expect("static selector"));
+
+/// The post `page` is the page of: an article under the page's title, with a body
+/// besides its `<header>`. A front page has none, whatever introduces it.
+fn own_post(doc: &Html, page: &Url, elsewhere: &HashSet<NodeId>) -> Option<NodeId> {
+    static TITLE: LazyLock<Selector> = LazyLock::new(|| Selector::parse("h1").expect("static selector"));
+    static BODY: LazyLock<Selector> = LazyLock::new(|| Selector::parse("p, figure, img, video, audio, iframe").expect("static selector"));
+    let of_card = |el: ElementRef| el.ancestors().any(|n| elsewhere.contains(&n.id()));
+    let in_header = |el: ElementRef| el.ancestors().filter_map(ElementRef::wrap).any(|around| around.value().name() == "header");
+    if is_root(page) { return None; }
+    doc.select(&CARD)
+        .filter(|post| !elsewhere.contains(&post.id()) && !of_card(*post))
+        .find(|post| post.select(&TITLE).any(|h| !of_card(h)) && post.select(&BODY).any(|el| !of_card(el) && !in_header(el)))
+        .map(|post| post.id())
+}
+
 /// The post cards of `doc` that lead to another page of the site: those whose
 /// first heading links there. A link to the front page is a masthead's, not a post's.
 fn cards_of_other_pages(doc: &Html, page: &Url) -> HashSet<NodeId> {
-    static CARD: LazyLock<Selector> = LazyLock::new(|| Selector::parse("article, .post").expect("static selector"));
     let leads_elsewhere = |a: ElementRef| page_on_site(a, page).is_some_and(|link| {
         let own = path_key(&link) == path_key(page) && (link.query().is_none() || link.query() == page.query());
         !own && !is_root(&link)
@@ -1239,6 +1259,31 @@ mod tests {
             <section><h2>More</h2>{RELATED}</section><aside><h2>Popular</h2>{RELATED}</aside></main></body></html>"#);
         let inner = extract_main_content(&html);
         assert!(inner.contains("The prose of this post") && !inner.contains("Market days"), "got: {inner}");
+    }
+
+    #[test]
+    fn a_one_sentence_post_is_not_outweighed_by_the_related_posts_under_it() {
+        let card = |slug: &str, words: &str| format!(r#"<article class="card post"><a href="/{slug}/"><figure><img src="/{slug}.png"></figure><header><h3>{slug}</h3></header><div>{words}</div></a></article>"#);
+        let long = "The harbour clock ran slow, the baker opened at the second bell, the ferry waited for the third, ".repeat(6);
+        let related = format!("<div><section><h4>Read next</h4></section><div>{}{}{}</div></div>", card("bridges", "Related words."), card("lamps", "Related words."), card("streets", &long));
+        for class in ["story post", "story"] {
+            for (inside, beside) in [("", related.as_str()), (related.as_str(), "")] {
+                let html = format!(r#"<html><body><main><article class="{class}"><header><h1>Tea</h1><p>An excerpt.</p></header><section><p>The clock ran four minutes slow.</p></section>{inside}</article>{beside}</main></body></html>"#);
+                let out = super::extract_main_content(&html, &Url::parse("https://notes.example.test/tea/").unwrap());
+                assert!(out.contains("four minutes slow"), "{class}: {out}");
+                assert!(beside.is_empty() || !out.contains("Related words"), "{class}: {out}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_introduction_in_an_article_does_not_hide_the_posts_of_a_list_page() {
+        let card = |slug: &str| format!(r#"<article class="post"><h2><a href="/{slug}/">{slug}</a></h2><p>Words about {slug}, with some more of them, so that it weighs enough.</p></article>"#);
+        for (page, intro) in [("", "<h1>Welcome</h1><p>Hello.</p>"), ("tag/notes/", "<header><h1>Notes</h1><p>Short pieces.</p></header>")] {
+            let html = format!("<html><body><main><article>{intro}</article><div>{}{}{}</div></main></body></html>", card("bridges"), card("lamps"), card("streets"));
+            let out = super::extract_main_content(&html, &Url::parse(&format!("https://notes.example.test/{page}")).unwrap());
+            assert!(["bridges", "lamps", "streets"].iter().all(|slug| out.contains(&format!("about {slug}"))), "{page}: {out}");
+        }
     }
 
     #[test]
