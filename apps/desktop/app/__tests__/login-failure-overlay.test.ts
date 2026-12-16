@@ -177,7 +177,7 @@ describe('reason message mapping (en)', () => {
     ['likely_restricted', "Can't reach matters.town"],
     ['unreachable', "Can't reach matters.town."],
     ['tls_error', "Connection to matters.town couldn't be secured."],
-    ['loaded_blank', 'The page loaded but looks empty.'],
+    ['not_loaded', "The page didn't load."],
   ];
 
   for (const [reason, expected] of cases) {
@@ -269,7 +269,7 @@ describe('login nav watchdog', () => {
 // The host drops a failure report for a page that already rendered, so the
 // overlay trusts each LoginBrowserFailed it receives.
 describe('showLoginFailureOverlay on every LoginBrowserFailed', () => {
-  test.each(['offline', 'unreachable', 'likely_restricted', 'tls_error', 'loaded_blank'] as const)(
+  test.each(['offline', 'unreachable', 'likely_restricted', 'tls_error', 'not_loaded'] as const)(
     '%s shows the overlay',
     async (reason) => {
       await showLoginFailureOverlay(reason);

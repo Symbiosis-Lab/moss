@@ -22,8 +22,8 @@ pub enum LoginFailureReason {
     Unreachable,
     /// Controls reachable; TCP connected but TLS handshake failed.
     TlsError,
-    /// Network appears fine, but the webview page loaded with an empty body.
-    LoadedBlank,
+    /// Network appears fine, but no page arrived in time.
+    NotLoaded,
 }
 
 /// Payload for `MossEvent::ActionPanelOpened`. The constructors that derive

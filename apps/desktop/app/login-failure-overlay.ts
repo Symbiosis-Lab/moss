@@ -39,8 +39,8 @@ function reasonMessage(reason: LoginFailureReason): string {
       return t('login.failure.unreachable');
     case 'tls_error':
       return t('login.failure.tls_error');
-    case 'loaded_blank':
-      return t('login.failure.loaded_blank');
+    case 'not_loaded':
+      return t('login.failure.not_loaded');
     default:
       // Exhaustiveness guard — unknown future variant.
       return t('login.failure.unreachable');

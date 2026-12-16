@@ -93,14 +93,14 @@ fn deadline_after_finished_does_not_show_again() {
 fn failed_hides_a_loading_panel() {
     let mut s = PanelLoad::Absent;
     s.begin_navigation(1);
-    assert!(s.fail(false));
+    assert!(s.fail());
     assert_eq!(s, PanelLoad::Failed);
 }
 
 #[test]
 fn failed_with_no_panel_changes_nothing() {
     let mut s = PanelLoad::Absent;
-    assert!(!s.fail(false));
+    assert!(!s.fail());
     assert_eq!(s, PanelLoad::Absent);
 }
 
@@ -115,7 +115,7 @@ fn finished_while_failed_does_not_show() {
 fn deadline_while_failed_does_not_show() {
     let mut s = PanelLoad::Absent;
     s.begin_navigation(1);
-    s.fail(false);
+    s.fail();
     assert!(!s.reveal(1, false));
     assert_eq!(s, PanelLoad::Failed);
 }
@@ -124,7 +124,7 @@ fn deadline_while_failed_does_not_show() {
 fn retry_then_finished_shows() {
     let mut s = PanelLoad::Absent;
     s.begin_navigation(1);
-    s.fail(false);
+    s.fail();
     s.begin_navigation(2);
     assert_eq!(s, PanelLoad::Loading { navigation: Some(2) });
     assert!(s.reveal(2, true));
@@ -149,7 +149,7 @@ fn closed_returns_to_absent_from_any_state() {
 #[test]
 fn failed_while_finished_is_ignored() {
     let mut s = PanelLoad::Shown { finished: true };
-    assert!(!s.fail(false));
+    assert!(!s.fail());
     assert_eq!(s, PanelLoad::Shown { finished: true });
 }
 
@@ -158,24 +158,7 @@ fn deadline_then_failed_fails_the_page() {
     let mut s = PanelLoad::Absent;
     s.begin_navigation(1);
     assert!(s.reveal(1, false));
-    assert!(s.fail(false));
-    assert_eq!(s, PanelLoad::Failed);
-}
-
-#[test]
-fn failed_blank_while_finished_fails_the_page() {
-    let mut s = PanelLoad::Shown { finished: true };
-    assert!(s.fail(true));
-    assert_eq!(s, PanelLoad::Failed);
-}
-
-#[test]
-fn failed_blank_without_a_shown_page_matches_failed() {
-    let mut s = PanelLoad::Absent;
-    assert!(!s.fail(true));
-    assert_eq!(s, PanelLoad::Absent);
-    let mut s = PanelLoad::Loading { navigation: Some(4) };
-    assert!(s.fail(true));
+    assert!(s.fail());
     assert_eq!(s, PanelLoad::Failed);
 }
 
@@ -186,8 +169,7 @@ fn a_held_page_ignores_finished_the_deadline_and_failure() {
     assert!(s.hold());
     assert!(!s.reveal(1, true));
     assert!(!s.reveal(1, false));
-    assert!(!s.fail(false));
-    assert!(!s.fail(true));
+    assert!(!s.fail());
     assert_eq!(s, PanelLoad::Held);
 }
 
@@ -319,11 +301,11 @@ fn fill_steps_leave_a_panel_that_is_not_parked_alone() {
 #[test]
 fn a_parked_page_that_fails_is_hidden_under_the_failure_view() {
     let mut s = parked_after_load();
-    assert!(s.fail(false));
+    assert!(s.fail());
     assert_eq!(s, PanelLoad::Failed);
     let mut loading = PanelLoad::Absent;
     loading.begin_parked_navigation(2);
-    assert!(loading.fail(false));
+    assert!(loading.fail());
 }
 
 #[test]

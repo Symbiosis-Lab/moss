@@ -11,7 +11,7 @@
 //! | Controls ok, target fast RST < 1 s | `LikelyRestricted` |
 //! | Controls ok, target timeout (≥ 5 s) | `Unreachable` |
 //! | Controls ok, TLS handshake error | `TlsError` |
-//! | All ok but webview blank | `LoadedBlank` |
+//! | All ok but no page arrived | `NotLoaded` |
 
 use std::time::Duration;
 use tokio::net::TcpStream;
@@ -65,8 +65,8 @@ pub fn classify(results: &ProbeResults) -> LoginFailureReason {
         // TCP connection; if the caller passes TlsError the target actually
         // completed TCP but failed TLS.
         TcpProbeResult::Error => LoginFailureReason::Unreachable,
-        // Connected → TLS check passed → the page appeared blank.
-        TcpProbeResult::Connected => LoginFailureReason::LoadedBlank,
+        // Connected → TLS check passed → the page itself never arrived.
+        TcpProbeResult::Connected => LoginFailureReason::NotLoaded,
     }
 }
 
@@ -198,13 +198,13 @@ mod tests {
         assert_eq!(result, LoginFailureReason::Unreachable);
     }
 
-    // ── Loaded-blank detection ───────────────────────────────────────
+    // ── Not-loaded detection ────────────────────────────────────────
 
     #[test]
-    fn controls_ok_target_connected_is_loaded_blank() {
-        // All probes fine but webview blank ⇒ LoadedBlank.
+    fn controls_ok_target_connected_is_not_loaded() {
+        // All probes fine but no page ⇒ NotLoaded.
         let result = classify(&controls_ok(TcpProbeResult::Connected));
-        assert_eq!(result, LoginFailureReason::LoadedBlank);
+        assert_eq!(result, LoginFailureReason::NotLoaded);
     }
 
     // ── TLS error (separate path) ────────────────────────────────────
@@ -231,12 +231,12 @@ mod tests {
         let restricted = classify(&controls_ok(TcpProbeResult::FastRst));
         let unreachable = classify(&controls_ok(TcpProbeResult::TimedOut));
         let tls = classify_tls_error(&controls_ok(TcpProbeResult::Error));
-        let blank = classify(&controls_ok(TcpProbeResult::Connected));
+        let not_loaded = classify(&controls_ok(TcpProbeResult::Connected));
 
         assert_eq!(offline, LoginFailureReason::Offline);
         assert_eq!(restricted, LoginFailureReason::LikelyRestricted);
         assert_eq!(unreachable, LoginFailureReason::Unreachable);
         assert_eq!(tls, LoginFailureReason::TlsError);
-        assert_eq!(blank, LoginFailureReason::LoadedBlank);
+        assert_eq!(not_loaded, LoginFailureReason::NotLoaded);
     }
 }

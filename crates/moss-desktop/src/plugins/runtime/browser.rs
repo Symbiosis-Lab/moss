@@ -641,11 +641,11 @@ pub(crate) async fn open_loading_browser_panel(
 
 /// The browser panel failed to load. Returns whether to report it as
 /// `LoginBrowserFailed`. A failed load hides the webview so the shell's failure
-/// view shows. A shown page is left alone unless it rendered blank; a held page always.
-pub(crate) fn fail_browser_panel(app: &tauri::AppHandle, blank: bool) -> bool {
+/// view shows. A loaded page and a held page are left alone.
+pub(crate) fn fail_browser_panel(app: &tauri::AppHandle) -> bool {
     let (hide, kept) = with_panel_load(|s| {
         let kept = s.is_shown() || *s == PanelLoad::Held;
-        (s.fail(blank), kept)
+        (s.fail(), kept)
     });
     if kept && !hide {
         log::info!(target: "plugin", "[browser-panel] failure report ignored: page already shown or held");

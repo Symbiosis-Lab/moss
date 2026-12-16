@@ -1413,9 +1413,9 @@ export type LoginFailureReason =
  */
 "tls_error" | 
 /**
- * Network appears fine, but the webview page loaded with an empty body.
+ * Network appears fine, but no page arrived in time.
  */
-"loaded_blank"
+"not_loaded"
 
 /**
  * A login the browser-panel can show; the shell draws each in its own words.

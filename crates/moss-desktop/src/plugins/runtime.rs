@@ -504,8 +504,7 @@ pub async fn probe_login_reachability(app: tauri::AppHandle) -> Result<(), Strin
 
     // The panel hides before the shell learns of the failure, so no reveal can
     // show the page over the failure view.
-    let blank = matches!(reason, crate::plugins::login_probe::LoginFailureReason::LoadedBlank);
-    if !browser::fail_browser_panel(&app, blank) {
+    if !browser::fail_browser_panel(&app) {
         return Ok(());
     }
 

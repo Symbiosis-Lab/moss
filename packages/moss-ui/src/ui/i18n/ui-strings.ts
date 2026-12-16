@@ -2123,15 +2123,15 @@ const EN = {
   'matters.login_success': 'Connected to Matters',
 
   // [login browser failure overlay]
-  // Shown in the shell-owned failure overlay when the login webview renders blank
-  // or the navigation times out.  Retry is the only action (no domain-switch in v1).
+  // Shown in the shell-owned failure overlay when no login page arrives
+  // in time.  Retry is the only action (no domain-switch in v1).
   // "matters.town" is a brand token, allowlisted in no-untranslated-leakage.test.ts.
   // NEVER names the GFW; "restricted on your network" only on the strong fast-RST signal.
   'login.failure.offline': 'No internet connection.',          // Both control hosts fail → no internet
   'login.failure.likely_restricted': "Can't reach matters.town — it may be restricted on your network.", // Controls ok, fast RST < 1s → probably blocked
   'login.failure.unreachable': "Can't reach matters.town.",       // Controls ok, target timeout → can't reach
   'login.failure.tls_error': "Connection to matters.town couldn't be secured.",         // Controls ok, TLS error → encryption failed
-  'login.failure.loaded_blank': 'The page loaded but looks empty.',      // All ok but page body empty
+  'login.failure.not_loaded': "The page didn't load.",      // Network ok, but no page arrived
   'login.failure.retry': 'Retry',             // Retry button label
   'login.closing.in': 'Signed in · closing in {n}',
   'login.closing.said': 'Signed in. Closing in {n} seconds.',
@@ -4129,7 +4129,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'login.failure.likely_restricted': 'matters.town ist nicht erreichbar — möglicherweise ist es in deinem Netzwerk gesperrt.',
     'login.failure.unreachable': 'matters.town ist nicht erreichbar.',
     'login.failure.tls_error': 'Die Verbindung zu matters.town konnte nicht gesichert werden.',
-    'login.failure.loaded_blank': 'Die Seite wurde geladen, wirkt aber leer.',
+    'login.failure.not_loaded': 'Die Seite wurde nicht geladen.',
     'login.failure.retry': 'Erneut versuchen',
     'login.closing.in': 'Angemeldet · schließt in {n}',
     'login.closing.said': 'Angemeldet. Schließt in {n} Sekunden.',
@@ -6206,7 +6206,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'login.failure.likely_restricted': '无法连接 matters.town —— 可能是网络访问受限。',
     'login.failure.unreachable': '无法连接 matters.town。',
     'login.failure.tls_error': '与 matters.town 的连接无法建立加密。',
-    'login.failure.loaded_blank': '页面已加载但似乎为空。',
+    'login.failure.not_loaded': '页面未能加载。',
     'login.failure.retry': '重试',
     'login.closing.in': '已登录 · {n} 秒后关闭',
     'login.closing.said': '已登录。{n} 秒后关闭。',
@@ -8243,7 +8243,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'login.failure.likely_restricted': '無法連線 matters.town —— 可能是網路存取受限。',
     'login.failure.unreachable': '無法連線 matters.town。',
     'login.failure.tls_error': '與 matters.town 的連線無法建立加密。',
-    'login.failure.loaded_blank': '頁面已載入但似乎為空。',
+    'login.failure.not_loaded': '頁面未能載入。',
     'login.failure.retry': '重試',
     'login.closing.in': '已登入 · {n} 秒後關閉',
     'login.closing.said': '已登入。{n} 秒後關閉。',
