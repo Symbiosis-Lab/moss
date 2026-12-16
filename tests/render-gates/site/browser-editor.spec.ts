@@ -956,7 +956,9 @@ async function paintOf(line: Locator) {
 }
 
 /** The page `look.md` open in the editor, and what each of its lines measures: where its text starts, its marks, its rails and its shading. */
-async function openLook(page: Page) {
+async function openLook(page: Page, width: number) {
+  // Every line is measured, and CodeMirror keeps only the lines near the pane in the page: a window as tall as the page holds them all.
+  await page.setViewportSize({ width, height: 2600 });
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
@@ -1005,8 +1007,7 @@ async function openLook(page: Page) {
 }
 
 for (const width of [1280, 830, 800, 601, 390, 320]) test(`no block indents and every mark hangs in one column at ${width}px; rails run straight, distinct up to the cap and clear of every mark`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 });
-  const { model } = await openLook(page);
+  const { model } = await openLook(page, width);
   const { lines, paneLeft, paneRight, overflow } = await model();
   const blocks = lines.filter((l) => l.blockLine);
   console.log(`block look: viewport ${width}px, cap ${blocks[0].cap}, gap ${blocks[0].gap}px, ${blocks.length} block lines, deepest ${Math.max(...blocks.map((l) => l.depth))}`);
@@ -1044,8 +1045,7 @@ for (const width of [1280, 830, 800, 601, 390, 320]) test(`no block indents and 
 });
 
 for (const width of [1280, 830, 601, 390, 320]) test(`the margin lines up at ${width}px: marks end at one x by their ink, rails are one group clear of the marks, every mark sits on its text's first line`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 });
-  const { model } = await openLook(page);
+  const { model } = await openLook(page, width);
   const { lines } = await model();
   const plain = lines.find((l) => l.text === 'Opening line.')!;
   const marked = lines.filter((l) => l.ink.length);
@@ -1065,8 +1065,7 @@ for (const width of [1280, 830, 601, 390, 320]) test(`the margin lines up at ${w
 });
 
 for (const width of [1280, 390, 320]) test(`a named block is shaded whole, fences and divider lines too, a named block inside it a step darker, a nameless one not at all, at ${width}px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 });
-  const { model } = await openLook(page);
+  const { model } = await openLook(page, width);
   const { lines, paneLeft } = await model();
   const plain = lines.find((l) => l.text === 'Opening line.')!;
   const inset = plain.textLeft - paneLeft;
