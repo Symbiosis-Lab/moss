@@ -445,6 +445,8 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    border-light→medium change is invisible (same failure as the catalog chips,
    editor.css .insert-bar-pill note). States stay ordered: rest < hover < on. */
 .chip:hover { border-color: var(--moss-border-medium); background: var(--moss-hover-overlay); }
+/* Drawn inside the chip: the track clips anything outside it. At once, or the chip's transition fades it in from the browser's own ring. */
+.chip:focus-visible, .chip-unified-btn:focus-visible { outline: 2px solid var(--moss-color-accent); outline-offset: -2px; transition: none; }
 .chip.on { border-color: var(--moss-border-medium); background: var(--moss-active-overlay); }
 /* Read-only chip for a slot file (`footer.md`), whose frontmatter is inert —
    nothing in the bar is editable, so the pill must not look clickable. Keeps

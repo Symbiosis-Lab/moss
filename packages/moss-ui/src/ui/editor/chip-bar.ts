@@ -594,10 +594,10 @@ export class ChipBar {
     (this.container?.querySelector<HTMLElement>(`.chip[data-key="${CSS.escape(fieldName)}"]`) ?? this.unifiedBtn)?.focus();
   }
 
-  /** Let `el` hold focus and answer Enter and Space as a click. */
-  private actAsButton(el: HTMLElement, tabIndex: number, signal?: AbortSignal): void {
+  /** Make `el` a Tab stop that answers Enter and Space as a click. */
+  private actAsButton(el: HTMLElement, signal?: AbortSignal): void {
     el.setAttribute('role', 'button');
-    el.tabIndex = tabIndex;
+    el.tabIndex = 0;
     el.addEventListener('keydown', (e) => {
       if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
       e.preventDefault();
@@ -891,7 +891,7 @@ export class ChipBar {
     // A real tab stop, not just a click target: the menu it opens hands focus
     // BACK here on Escape, and a control that cannot hold focus makes that
     // restoration a no-op that drops the user at <body>.
-    this.actAsButton(btn, 0, signal);
+    this.actAsButton(btn, signal);
     btn.setAttribute('aria-label', t('chip.add_property'));
     btn.setAttribute('aria-haspopup', 'listbox');
     btn.addEventListener('click', (e) => {
@@ -1037,7 +1037,7 @@ export class ChipBar {
     const c = document.createElement('span');
     c.className = 'chip';
     c.dataset.key = key;
-    this.actAsButton(c, -1, signal);
+    this.actAsButton(c, signal);
     if (provisional) c.classList.add('chip--provisional');
     else if (this.pageFacts.unread.includes(key)) c.classList.add('chip--unread');
     const widget = provisional

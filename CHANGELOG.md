@@ -68,6 +68,7 @@ All notable changes to moss will be documented here.
 - A sign-in page that takes longer than 12 seconds to load is no longer called empty. When no page arrives, the panel says that the page didn't load, or names the site it can't reach.
 - The progress panel that opens when you hover the line under the address bar stays open while the pointer rests on it. It closed after a moment, and a click meant for it went to the page behind.
 - Words typed in the editor while a save is still running are kept when you then open a page that has no source file. Before, they could be lost.
+- Tab reaches each property above the page in the editor, and Enter or Space opens it. Before, Tab skipped them, so they could not be opened without a mouse.
 
 ## [0.15.34] - 2026-12-13
 
