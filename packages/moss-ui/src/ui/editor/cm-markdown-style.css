@@ -19,15 +19,16 @@
  * line. Done with a border/pseudo-element-style absolute position, never
  * negative `text-indent` — negative indent breaks CodeMirror's selection
  * rectangle after a scroll (see the spec's "How each construct looks"). */
-.cm-hung { position: relative; }
 /* A line whose only content is a hung prefix (a closing fence, a lone `$$`, an
    empty `>`) holds nothing but an absolutely positioned child, so it
    collapses to zero height and Home/End/ArrowUp/ArrowDown skip it. Keep one
    line box.
    `lh` needs Safari 16.4 but tauri.conf.json allows macOS 12, so older WebKit
    gets the same height spelled out (a heading line, whose own line-height
-   differs from the body's, is a little taller there until it updates). */
-.cm-line.cm-hung {
+   differs from the body's, is a little taller there until it updates).
+   One class, so the heading floor below is the later rule of equal weight and wins. */
+.cm-hung {
+  position: relative;
   min-height: calc(var(--moss-editor-line-height) * 1em);
   min-height: 1lh;
 }
