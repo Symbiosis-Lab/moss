@@ -50,6 +50,9 @@ function lastCharacter(doc) {
 const OLDER_VERSION_NAMES = ['Before the first verse', '寫第一段之前', '写第一段之前'];
 
 const TARGETS = {
+  'page.new': doc => doc.querySelector('#editor-create-btn'),
+  'page.title': doc => doc.querySelector('#editor-heading'),
+  'completion.existing': doc => doc.querySelector('.cm-tooltip-autocomplete li:first-child:nth-last-child(n+3)'),
   // The + of the empty line the caret is in.
   'insert.plus': (doc) => doc.querySelector('.cm-plus'),
   'insert.callout': (doc) => doc.querySelector('.cm-slash-menu [data-name="callout"]'),

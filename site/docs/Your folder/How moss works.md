@@ -36,11 +36,11 @@ moss opens your site as readers will see it. The phone button at the top shows i
 
 ## Write beside the preview
 
-The editor opens on the left and the preview stays on the right. What you type shows in the preview as you type it. [▶](#scene=write-and-preview)
+The editor opens on the left and the preview stays on the right. What you type shows in the preview as you type it.
+
+Click the page with a plus at the top right of the editor and give the new page a title. Back on the first page, type `[[` and choose that title. Hold ⌘ on Mac or Ctrl on Windows and Linux and click the link to keep writing on the new page. [▶](#scene=write-and-preview)
 
 ![[write-and-preview.png|The moss window. The editor on the left holds a poem, and the page preview on the right shows the same page.||wide]]
-
-Press the page with a plus at the top right of the editor to add a page beside the one you're on.
 
 ## The channel bar
 

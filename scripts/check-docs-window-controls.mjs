@@ -19,6 +19,20 @@ async function checkWindow(page, figure, shell, name) {
         previewFrame.contentDocument.documentElement.dataset.theme].every(t => t === expected);
     }, expected, { timeout: 5000 });
   }
+  const preview = shell.frameLocator('#moss-preview-iframe').locator('body');
+  await preview.evaluate(el => el.ownerDocument.defaultView.scrollBy(0, 250));
+  await page.waitForFunction(() => {
+    const doc = document.querySelector('figure[data-phase] iframe').contentDocument;
+    const bar = doc.getElementById('moss-fake-scrollbar');
+    const thumb = bar.firstElementChild;
+    return +getComputedStyle(bar).opacity > 0 && bar.offsetWidth <= 6 && thumb.offsetHeight > 0 &&
+      parseFloat(getComputedStyle(thumb).borderRadius) >= thumb.offsetWidth / 2;
+  }, null, { timeout: 3000 });
+  await page.waitForFunction(() => {
+    const doc = document.querySelector('figure[data-phase] iframe').contentDocument;
+    return +getComputedStyle(doc.getElementById('moss-fake-scrollbar')).opacity === 0;
+  }, null, { timeout: 3000 });
+  await preview.evaluate(el => el.ownerDocument.defaultView.scrollTo(0, 0));
   const device = shell.locator('.moss-device-toggle');
   await device.click();
   for (const height of [900, 1200]) {
@@ -69,6 +83,12 @@ async function checkControls(name) {
       return dot && getComputedStyle(dot).borderStyle === 'dotted' && getComputedStyle(dot).backgroundColor === 'rgba(0, 0, 0, 0)';
     });
     if (process.env.DOCS_SHOTS) await page.screenshot({ path: process.env.DOCS_SHOTS + '/right-' + name + '.png' });
+    // Exercise a preview where the site's inline click handler is unavailable.
+    await page.addInitScript(() => {
+      if (location.pathname.includes('/playground/demo/')) {
+        document.addEventListener('DOMContentLoaded', () => document.querySelector('.nav-theme-btn')?.removeAttribute('onclick'));
+      }
+    });
     await goto('/docs/your-folder/how-moss-works/');
     const figure = page.locator('figure[data-phase]');
     const shell = figure.frameLocator('iframe');
@@ -76,7 +96,7 @@ async function checkControls(name) {
     await marker.click();
     const mid = () => page.waitForFunction(() => {
       const el = document.querySelector('figure[data-phase="playing"] iframe');
-      return el?.contentWindow.__docsWindow?.editorFrame.contentWindow.__editor?.text.includes('## Pr');
+      return el?.contentWindow.__docsWindow?.editorFrame.contentDocument.activeElement?.id === 'editor-heading';
     }, null, { timeout: 60000 });
     await mid();
     await marker.click();

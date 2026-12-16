@@ -7,23 +7,30 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 // A scripted pointer cannot set :hover. Use the editor’s equivalent open and selected
 // states, leaving any existing keyboard selection or open menu alone.
 function pointerFeedback(signal) {
-  let current, added, pressed;
+  let current, added, pressed, tint;
   function up() {
     if (pressed) pressed.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'mouse' }));
     pressed = null;
   }
   function clear() {
     up();
+    tint?.cancel();
+    tint = null;
     if (added) current.classList.remove(added);
     current = added = null;
   }
   signal.addEventListener('abort', clear, { once: true });
   function hover(element) {
-    const hit = element?.closest('.cm-plus, .moss-menu-row');
+    const hit = element?.closest('.cm-plus, .moss-menu-row, .editor-create-btn, a.site-name');
     if (current === hit) return;
     clear();
     if (!hit) return;
     current = hit;
+    if (hit.matches('.editor-create-btn, a.site-name')) {
+      tint = hit.animate({ backgroundColor: 'var(--moss-hover-overlay, color-mix(in srgb, currentColor 9%, transparent))' },
+        { duration: 120, fill: 'forwards' });
+      return;
+    }
     const active = hit.matches('.cm-plus') ? 'cm-plus--open' : 'is-active';
     if (!hit.classList.contains(active)) {
       added = active;
@@ -34,7 +41,7 @@ function pointerFeedback(signal) {
     if (!current) return false;
     pressed = current;
     pressed.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', buttons: 1 }));
-    if (pressed.matches('.moss-menu-row')) {
+    if (tint || pressed.matches('.moss-menu-row')) {
       pressed.animate([{ backgroundColor: 'var(--moss-color-accent-quiet)' }, {}], { duration });
     }
     return true;
@@ -85,10 +92,25 @@ export async function runScene({ shell, frame, preview, api, built, until }, poi
     return { startContainer: doc.querySelector('.cm-content'), getBoundingClientRect: caret };
   }
   const driver = createDriver({ frame, frameWrap: shell.parentElement, pointerEl, findTarget: target, feedback: pointerFeedback(signal) });
+  const home = createDriver({ frame: preview, frameWrap: shell.parentElement, pointerEl,
+    findTarget: doc => doc.querySelector('a.site-name'), feedback: pointerFeedback(signal) });
+  const original = api.path;
   const instant = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const showEnd = () => preview.contentWindow.scrollTo(0, preview.contentDocument.documentElement.scrollHeight);
   // Creating the page can finish after the press returns. The scene already knows the title.
   let title;
+  const typeInto = async (name, text) => {
+    const doc = frame.contentDocument;
+    const heading = findTarget(doc, name);
+    for (const ch of text) {
+      signal.throwIfAborted();
+      doc.execCommand('insertText', false, ch);
+      if (!instant) await delay(74);
+    }
+    heading.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await until('named preview', () => built() >= 2 && preview.contentDocument.querySelector('h1')?.textContent.trim() === text);
+    return true;
+  };
   const write = async (name, text) => {
     const doc = frame.contentDocument;
     if (name === 'text.end') {
@@ -126,8 +148,13 @@ export async function runScene({ shell, frame, preview, api, built, until }, poi
     return true;
   };
   const click = async (name, options) => {
-    if (!await (instant ? driver.clickInstant : driver.click)(name, options)) return false;
-    if (name === 'completion.createPage') {
+    const pane = name === 'preview.home' ? home : driver;
+    if (!await (instant ? pane.clickInstant : pane.click)(name, options)) return false;
+    if (name === 'page.new') {
+      await until('new title', () => api.path !== original && frame.contentDocument.activeElement.id === 'editor-heading');
+    } else if (name === 'preview.home') {
+      await until('original page', () => api.path === original);
+    } else if (name.startsWith('completion.')) {
       await until('new page', () => api.text.trimEnd().endsWith(`[[${title}]]`) && built() >= 2 &&
         [...preview.contentDocument.links].some(a => a.textContent === title));
       showEnd();
@@ -139,5 +166,5 @@ export async function runScene({ shell, frame, preview, api, built, until }, poi
     await until('linked page', () => api.path.endsWith(title + '.md'));
     return true;
   };
-  await play(scene, { ...driver, click, clickInstant: click, follow, write, writeInstant: write }, { locale, signal, instant });
+  await play(scene, { ...driver, typeInto, setTextInto: typeInto, click, clickInstant: click, follow, write, writeInstant: write }, { locale, signal, instant });
 }

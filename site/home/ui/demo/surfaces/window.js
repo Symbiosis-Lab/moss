@@ -4,8 +4,9 @@
 import * as editor from './editor.js';
 import * as preview from './preview.js';
 
-export const { findTarget, TARGET_NAMES, setTheme, frameUrl, waitForReady } = editor;
+export const { findTarget, setTheme, frameUrl, waitForReady } = editor;
 export { preview };
+export const TARGET_NAMES = new Set([...editor.TARGET_NAMES, 'preview.home']);
 
 /** The folder's texts and the page the editor has open, from the editor's document. */
 export function folderOf(editorDoc) {
