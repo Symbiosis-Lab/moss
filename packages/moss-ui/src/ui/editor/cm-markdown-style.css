@@ -131,7 +131,7 @@
 .cm-grip-dragging { cursor: grabbing; user-select: none; }
 .cm-grip-lifted { opacity: 0.4; }
 .cm-grip-insertion { position: absolute; height: 2px; margin-top: -1px; background: var(--moss-color-accent); pointer-events: none; z-index: 10; }
-/* Rails. No block indents its contents: every line's text starts at the page's text edge and every hung mark sits in the one margin column left of it. Nesting shows as rails left of that column, outermost first. A line holds `--sc-depth` (the blocks around it, a fence counting its own) and paints that many rails, at most `--sc-cap`: deeper blocks share the last one. Rail k stands at the same x on every line, so it runs straight from fence to fence; the rails end `--sc-room` left of the text edge, clear of the widest mark (`###`, a 24px tile). The cap is 5 in a pane of 829px or more, where the margin grows to hold five, and 3 below it: the margin is 41.5px until about 797px.
+/* Rails. No block indents its contents: every line's text starts at the page's text edge and every hung mark sits in the one margin column left of it. Nesting shows as rails left of that column, outermost first. A line holds `--sc-depth` (the blocks around it, a fence counting its own) and paints that many rails, at most `--sc-cap`: deeper blocks share the last one. Rail k stands at the same x on every line, so it runs straight from fence to fence; the rails end `--sc-room` left of the text edge, clear of the widest marks (`###`, a 24px tile, and the one width of `####` to `######`, set below to clear the last rail of a five-rail pane). The cap is 5 in a pane of 829px or more, where the margin grows to hold five, and 3 below it: the margin is 41.5px until about 797px.
    The rails, the shade (`--sc-fill` from `--sc-shade-left`, cm-shortcode-block.css) and the rail of the block around the caret (`--sc-here-colour`) are layers of the line's own background, so no pseudo-element is taken from the quote bar, the list guide or the hairline of a `---` inside the block. */
 .moss-editor-cm .cm-line.cm-sc-rail {
   --sc-cap: 5;
@@ -188,14 +188,10 @@
 .cm-lp-h1 { --moss-hang-scale: calc(0.8 / 1.75); }
 .cm-lp-h2 { --moss-hang-scale: calc(0.8 / 1.45); }
 .cm-lp-h3 { --moss-hang-scale: calc(0.8 / 1.25); }
-/* The margin left of the text column is a fixed ~41px on a narrow pane, and
-   the marker is as wide as it is long (`#### ` .. `###### `). From h4 down the
-   marker shrinks with its length, so the longest still fits that margin at
-   320px instead of being clipped by the scroller. Sizes are in reading-size
-   units (0.8 = a bullet's), divided by the heading's own ratio like above. */
-.cm-lp-h4 { --moss-hang-scale: calc(0.7 / 1.1); }
-.cm-lp-h5 { --moss-hang-scale: calc(0.58 / 1); }
-.cm-lp-h6 { --moss-hang-scale: calc(0.5 / 0.9); }
+/* From h4 down a mark is as wide as it is long. The three get one width (scale x length is constant), the largest that clears the last rail of a five-rail pane, so none is clipped at 320px either. Units as above. */
+.cm-lp-h4 { --moss-hang-scale: calc(0.56 / 1.1); }
+.cm-lp-h5 { --moss-hang-scale: calc(0.45 / 1); }
+.cm-lp-h6 { --moss-hang-scale: calc(0.375 / 0.9); }
 
 /* ── Headings ─────────────────────────────────────────────────────────── */
 
