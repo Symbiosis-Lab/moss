@@ -60,6 +60,7 @@ import { initEdgeRestore } from './edge-restore';
 import { getInternalToggleState } from './internal-toggle';
 import { initTooltips } from "../components/tooltip";
 import { initEditHistoryMenu } from "../utils/edit-history";
+import { selectWholePage } from './cm/select-all';
 import { toggleEmbedPopover } from './cm/embed/popover/embed-popover';
 import { toggleInsertMenu } from "./cm-slash-menu";
 import { initLocale } from "../i18n/locale-detect";
@@ -767,6 +768,8 @@ async function init(): Promise<void> {
   const inFocus = (act: typeof toggleInsertMenu) => () => { const view = document.hasFocus() && !listPane ? cmEditor?.getView() : undefined; if (view) { view.focus(); act(view); } };
   void onMossSignal('menu:edit-insert', inFocus(toggleInsertMenu));
   void onMossSignal('menu:edit-embed', inFocus(toggleEmbedPopover));
+  // The system's select-all has already run; the body widens it to the whole page.
+  void onMossSignal('menu:edit-select-all', () => { if (document.hasFocus() && !listPane) selectWholePage(cmEditor?.getView()); });
 
   // Mount the Inline renderer here. It MUST live in the action-panel
   // webview because its primary anchor — the titlebar's `#moss-save-status`

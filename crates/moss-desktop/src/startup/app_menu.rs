@@ -25,7 +25,7 @@ fn emit_once<R: tauri::Runtime>(app: &tauri::AppHandle<R>, signal: &str) {
     let _ = app.emit(signal, ());
 }
 
-/// Deliver an Edit ▸ Undo/Redo/Insert/Show Embed click (or its accelerator) to the
+/// Deliver an Edit ▸ Undo/Redo/Insert/Show Embed/Select All click (or its accelerator) to the
 /// webview the author is looking at. Returns true if `id` was one of ours.
 ///
 /// Broadcast once, not once per webview: `emit_to(label)` reaches every webview
@@ -40,6 +40,13 @@ pub fn route_edit_history<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: &tau
         "edit_redo" => "menu:edit-redo",
         "edit_insert" => "menu:edit-insert",
         "edit_embed" => "menu:edit-embed",
+        "edit_select_all" => {
+            // What the system's item does, so every other surface (preview, outside
+            // sites, native fields, sheets) acts as before; the editor then widens
+            // its own selection to the whole page when its text has the focus.
+            crate::platform::send_select_all_to_first_responder();
+            "menu:edit-select-all"
+        }
         _ => return false,
     };
     emit_once(app, signal);
@@ -158,8 +165,15 @@ pub fn build_app_menu(app: &tauri::AppHandle, lang: AppLanguage) -> tauri::Resul
     // system's item could not serve both. Reach them by injecting a shim
     // through `initialization_script` if it ever matters.
     //
+    // Select All is custom too, so the editor can answer it (`cm/select-all.ts`):
+    // the system's item makes WebKit select the DOM it can see, and the editor
+    // draws only the lines near the screen, so ⌘A took a part of a long page. The
+    // handler still sends the system's own `selectAll:` first.
+    //
     // Cut / Copy / Paste stay predefined: they act on a selection, which the
     // system can see, so they were never broken.
+    let select_all_item =
+        MenuItem::with_id(app, "edit_select_all", t("menu_select_all"), true, Some("CmdOrCtrl+A"))?;
     let undo_item = MenuItem::with_id(app, "edit_undo", t("menu_undo"), true, Some("CmdOrCtrl+Z"))?;
     let redo_item =
         MenuItem::with_id(app, "edit_redo", t("menu_redo"), true, Some("Shift+CmdOrCtrl+Z"))?;
@@ -181,7 +195,7 @@ pub fn build_app_menu(app: &tauri::AppHandle, lang: AppLanguage) -> tauri::Resul
         .item(&PredefinedMenuItem::cut(app, Some(t("menu_cut")))?)
         .item(&PredefinedMenuItem::copy(app, Some(t("menu_copy")))?)
         .item(&PredefinedMenuItem::paste(app, Some(t("menu_paste")))?)
-        .item(&PredefinedMenuItem::select_all(app, Some(t("menu_select_all")))?)
+        .item(&select_all_item)
         .build()?;
 
     // View ▸ Zoom In / Zoom Out / Actual Size act on the PREVIEW — a viewing

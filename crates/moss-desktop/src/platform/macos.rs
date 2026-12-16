@@ -42,6 +42,18 @@ pub(crate) mod traffic_light_inset;
 
 use std::path::Path;
 
+/// Send `selectAll:` down the responder chain from the key window, as the system's
+/// Select All item does: a web view, a native text field or a sheet answers it.
+/// False off the main thread or when nothing answered.
+pub fn send_select_all_to_first_responder() -> bool {
+    use objc2::sel;
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::MainThreadMarker;
+    let Some(mtm) = MainThreadMarker::new() else { return false };
+    // SAFETY: a nil target and sender are the documented way to reach the first responder.
+    unsafe { NSApplication::sharedApplication(mtm).sendAction_to_from(sel!(selectAll:), None, None) }
+}
+
 /// Apply only real native policy transitions. Must run on the main thread.
 pub fn apply_dock_visibility(visible: bool) -> Result<bool, String> {
     use objc2_foundation::MainThreadMarker;
