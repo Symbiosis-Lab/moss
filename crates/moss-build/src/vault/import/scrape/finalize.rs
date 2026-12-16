@@ -44,17 +44,26 @@ struct Page {
     title: Option<String>,
 }
 
+/// The home page's feed gave way to moss's own list of the posts, which would
+/// otherwise show these pages among them.
+pub(crate) struct HomeList {
+    /// The list is the folder's own, after the page, and not one inside it.
+    pub follows_the_page: bool,
+    /// Tag and author pages.
+    pub archives: HashSet<String>,
+    /// Pages that are no posts; one in the menu stays listed.
+    pub standing: HashSet<String>,
+}
+
 /// Finish the pages in `written` (paths relative to `out_dir`); `home` is the
-/// home page's file. `archives` is given when the home page's feed gave way to
-/// moss's own list of the posts: the tag and author pages, which that list
-/// would otherwise show after them.
+/// home page's file. Names the standing pages it left out of `lists`.
 pub(crate) fn finalize_written_pages(
     out_dir: &Path,
     written: &[String],
     listings: &HashSet<String>,
     home: Option<&str>,
-    archives: Option<&HashSet<String>>,
-) -> Result<(), String> {
+    lists: Option<&HomeList>,
+) -> Result<Vec<String>, String> {
     let mut pages = Vec::with_capacity(written.len());
     for relative in written {
         // allow:raw_read the importer's own output, written moments ago in this run — not a cloud-evictable vault input
@@ -68,14 +77,16 @@ pub(crate) fn finalize_written_pages(
     let site_name = shared_site_name(&pages, home);
     let tag_pages = tags_carried(&pages);
     let mut claimed_tags: HashSet<String> = HashSet::new();
+    let mut unlisted = Vec::new();
 
     for page in &pages {
         // allow:raw_read the importer's own output; retain only one body while finishing pages
         let content = fs::read_to_string(out_dir.join(&page.relative))
             .map_err(|e| format!("Failed to read {}: {e}", page.relative))?;
         let mut updated = content.clone();
+        let is_home = Some(page.relative.as_str()) == home;
         if is_folder_index(written, &page.relative) {
-            let lists_posts = archives.is_some() && Some(page.relative.as_str()) == home;
+            let lists_posts = lists.is_some_and(|lists| lists.follows_the_page) && is_home;
             if let Some(next) = (!lists_posts).then(|| with_children_off(&updated)).flatten() {
                 updated = next;
             }
@@ -83,7 +94,10 @@ pub(crate) fn finalize_written_pages(
                 updated = next;
             }
         }
-        if archives.is_some_and(|archives| archives.contains(&page.relative)) {
+        let standing = !is_home && lists.is_some_and(|lists| lists.standing.contains(&page.relative))
+            && frontmatter_text(&updated, "nav").as_deref() != Some("true");
+        if standing || lists.is_some_and(|lists| lists.archives.contains(&page.relative)) {
+            if standing { unlisted.push(page.relative.clone()); }
             if let Some(next) = with_fields_absent(&updated, &FrontMatter { listed: Some(false), ..Default::default() }) {
                 updated = next;
             }
@@ -140,7 +154,7 @@ pub(crate) fn finalize_written_pages(
                 .map_err(|e| format!("Failed to write {}: {e}", page.relative))?;
         }
     }
-    Ok(())
+    Ok(unlisted)
 }
 
 /// Which pages carry each tag in `tags:`.

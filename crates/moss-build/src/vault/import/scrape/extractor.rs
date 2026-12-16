@@ -71,6 +71,12 @@ pub fn extract_main_content(html: &str, page: &Url) -> String {
     let Some(best) = best_candidate(&doc, |_| true) else {
         return doc.html();
     };
+    // One part of a page of post cards is not the page: the element around the parts is.
+    let best = if is_part_of_card_page(best) {
+        best_candidate(&doc, |el| best.ancestors().any(|around| around.id() == el.id())).unwrap_or(best)
+    } else {
+        best
+    };
     let card = card_around(best);
     let cards = sibling_cards(&doc, card.unwrap_or(best.id()));
     // One card that leads to another page is never this page's content.
@@ -152,6 +158,12 @@ fn sibling_cards(doc: &Html, candidate_id: NodeId) -> Vec<NodeId> {
     if wrapped.len() > 1 { wrapped } else { Vec::new() }
 }
 
+/// Whether `el` is a `<section>` beside others alike, with post cards in any of them.
+fn is_part_of_card_page(el: ElementRef<'_>) -> bool {
+    el.value().name() == "section" && alike_beside(el).count() > 1
+        && alike_beside(el).any(|part| part.select(&post_groups::POST_CARD).next().is_some())
+}
+
 /// `el` and its siblings of the same kind, in order.
 fn alike_beside(el: ElementRef<'_>) -> impl Iterator<Item = ElementRef<'_>> {
     el.parent().into_iter().flat_map(|parent| parent.children()).filter_map(ElementRef::wrap).filter(move |other| alike(el, *other))
@@ -171,78 +183,12 @@ fn sole_child(el: ElementRef<'_>) -> Option<ElementRef<'_>> {
     held.next().is_none().then_some(only)
 }
 
-/// A post in a list: the class `post` is printed on it by Ghost and WordPress.
-static POST_CARD: LazyLock<Selector> = LazyLock::new(|| Selector::parse("article.post, figure.post").expect("static selector"));
-
-/// The post feed in extracted content: `html` without its cards, and the
-/// pages of the site at `base` the cards link to. `None` with fewer than two, or when a card links nowhere
-/// on the site, so removing it would lose it.
-pub(super) fn without_feed(html: &str, base: &Url) -> Option<(String, Vec<String>)> {
-    let mut doc = Html::parse_fragment(html);
-    let cards: Vec<ElementRef> = doc.select(&POST_CARD)
-        .filter(|el| !el.ancestors().filter_map(ElementRef::wrap).any(|outer| POST_CARD.matches(&outer)))
-        .collect();
-    if cards.len() < 2 { return None; }
-    let links: Vec<Vec<String>> = cards.iter().map(|el| card_links(*el, base)).collect();
-    if links.iter().any(Vec::is_empty) { return None; }
-    let emptied = headings_over_cards_alone(&doc);
-    detach_cards(&mut doc);
-    for id in emptied {
-        if let Some(mut node) = doc.tree.get_mut(id) { node.detach(); }
-    }
-    Some((doc.root_element().inner_html(), links.concat()))
-}
-
-/// Headings with nothing under them but cards, which the folder's one list of
-/// posts replaces. A heading that names that list stays: its part runs to the
-/// end of the page, where the list follows, and no card stood above it.
-fn headings_over_cards_alone(doc: &Html) -> Vec<NodeId> {
-    enum Part { Heading(NodeId, u8), Card, Other }
-    let parts: Vec<Part> = doc.root_element().descendants().filter_map(|node| {
-        let within = |sel: &Selector| node.ancestors().filter_map(ElementRef::wrap).any(|el| sel.matches(&el));
-        let part = match ElementRef::wrap(node) {
-            Some(el) if POST_CARD.matches(&el) => Part::Card,
-            Some(el) if HEADING.matches(&el) => Part::Heading(el.id(), el.value().name().as_bytes()[1]),
-            Some(el) if CONTENT_WITHOUT_TEXT.matches(&el) => Part::Other,
-            None if node.value().as_text().is_some_and(|t| !t.trim().is_empty()) => Part::Other,
-            _ => return None,
-        };
-        (!within(&POST_CARD) && !within(&HEADING)).then_some(part)
-    }).collect();
-    let mut emptied = Vec::new();
-    for (at, part) in parts.iter().enumerate() {
-        let Part::Heading(id, level) = part else { continue };
-        let rest = &parts[at + 1..];
-        let end = rest.iter().position(|p| matches!(p, Part::Heading(_, next) if next <= level)).unwrap_or(rest.len());
-        let holds_card = |parts: &[Part]| parts.iter().any(|p| matches!(p, Part::Card));
-        let under = &rest[..end];
-        let names_the_list = end == rest.len() && !holds_card(&parts[..at]);
-        if holds_card(under) && !under.iter().any(|p| matches!(p, Part::Other)) && !names_the_list { emptied.push(*id); }
-    }
-    emptied
-}
-
-/// The whole page without any post card, in the feed or outside it.
-pub(super) fn without_cards(html: &str) -> String {
-    let mut doc = Html::parse_document(html);
-    detach_cards(&mut doc);
-    doc.html()
-}
-
-fn detach_cards(doc: &mut Html) {
-    let ids: Vec<NodeId> = doc.select(&POST_CARD).map(|el| el.id()).collect();
-    for id in ids {
-        if let Some(mut node) = doc.tree.get_mut(id) { node.detach(); }
-    }
-}
-
 /// Every page of the site the content of `html` links to, its chrome left out.
 pub(super) fn content_links(html: &str, base: &Url) -> Vec<String> {
     let mut doc = Html::parse_document(&strip_clutter(html));
     unwrap_headers(&mut doc, base);
-    let Ok(link) = Selector::parse("a[href]") else { return Vec::new() };
     let mut seen = HashSet::new();
-    doc.select(&link).filter_map(|a| page_on_site(a, base)).map(|url| url.to_string()).filter(|url| seen.insert(url.clone())).collect()
+    doc.select(&LINK).filter_map(|a| page_on_site(a, base)).map(|url| url.to_string()).filter(|url| seen.insert(url.clone())).collect()
 }
 
 /// The page a link leads to, without its fragment, when that is on the site at
@@ -251,22 +197,6 @@ fn page_on_site(a: ElementRef, base: &Url) -> Option<Url> {
     let mut url = base.join(a.value().attr("href")?).ok()?;
     url.set_fragment(None);
     (url.origin() == base.origin() && !super::crawler::is_non_page_file_url(url.as_str())).then_some(url)
-}
-
-/// Where a card leads: the link on its heading, else every link it has into
-/// the site, since nothing says which of those is the post.
-fn card_links(card: ElementRef, base: &Url) -> Vec<String> {
-    let heading = |el: &ElementRef| matches!(el.value().name(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
-    let around_or_in_heading = |a: &ElementRef| {
-        a.ancestors().filter_map(ElementRef::wrap).any(|el| heading(&el))
-            || a.descendants().filter_map(ElementRef::wrap).any(|el| heading(&el))
-    };
-    let target = |a: &ElementRef| page_on_site(*a, base).map(|url| url.to_string());
-    let Ok(link) = Selector::parse("a[href]") else { return Vec::new() };
-    card.select(&link).filter(around_or_in_heading).find_map(|a| target(&a)).map_or_else(
-        || card.select(&link).filter_map(|a| target(&a)).collect(),
-        |url| vec![url],
-    )
 }
 
 // ---------------------------------------------------------------------------
@@ -524,14 +454,37 @@ pub(crate) mod email_protection {
 }
 
 /// Drop every `<header>`, but for the headings of one that titles a section or a card.
+/// The links beside those headings ("View all") go after the post cards they stood over.
 fn unwrap_headers(doc: &mut Html, page: &Url) {
     let header = Selector::parse("header").expect("static selector");
-    let headers: Vec<(NodeId, Vec<NodeId>)> = doc.select(&header).map(|el| (el.id(), section_headings(el, page))).collect();
-    for (header, headings) in headers {
+    let headers: Vec<(NodeId, Vec<NodeId>, Option<(NodeId, Vec<NodeId>)>)> = doc.select(&header).map(|el| {
+        let headings = section_headings(el, page);
+        let links = if headings.is_empty() { None } else { links_over_cards(el, page) };
+        (el.id(), headings, links)
+    }).collect();
+    for (header, headings, links) in headers {
+        if let Some((cards, links)) = links {
+            let Some(mut cards) = doc.tree.get_mut(cards) else { continue };
+            for link in links.into_iter().rev() {
+                cards.insert_id_after(link);
+                cards.insert_after(Node::Text(Text { text: " ".into() }));
+            }
+        }
         let Some(mut node) = doc.tree.get_mut(header) else { continue };
         for heading in headings { node.insert_id_before(heading); }
         node.detach();
     }
+}
+
+/// The links of `header` to the site's other pages, its headings' own left
+/// out, and the last element after it that holds post cards.
+fn links_over_cards(header: ElementRef, page: &Url) -> Option<(NodeId, Vec<NodeId>)> {
+    let holds_card = |el: &ElementRef| post_groups::POST_CARD.matches(el) || el.select(&post_groups::POST_CARD).next().is_some();
+    let cards = header.next_siblings().filter_map(ElementRef::wrap).filter(holds_card).last()?;
+    let in_heading = |a: &ElementRef| a.ancestors().filter_map(ElementRef::wrap).any(|el| HEADING.matches(&el)) || a.select(&HEADING).next().is_some();
+    let links = header.select(&LINK).filter(|a| !in_heading(a))
+        .filter(|a| page_on_site(*a, page).is_some_and(|url| !is_root(&url) && path_key(&url) != path_key(page)));
+    Some((cards.id(), links.map(|a| a.id()).collect()))
 }
 
 /// The headings of a `<header>` inside the page's content. None when it holds
@@ -1089,27 +1042,6 @@ mod tests {
         assert!(inner.contains("Second paragraph"));
         assert!(!inner.contains("page header"));
         assert!(!inner.contains("page footer"));
-    }
-
-    #[test]
-    fn a_feed_takes_the_headings_that_stood_only_over_it() {
-        let base = Url::parse("https://notes.example.test/").unwrap();
-        let card = |slug: &str| format!(r#"<article class="post"><h3><a href="/{slug}/">{slug}</a></h3></article>"#);
-        let (one, two) = (card("ferry"), card("tides"));
-        for (html, kept, gone) in [
-            (format!("<h2>Essays</h2>{one}<h2>Notes</h2>{two}<h2>Write to us</h2><p>By post.</p>"), vec!["Write to us", "By post"], vec!["Essays", "Notes"]),
-            (format!("<h2>Topics</h2><section><h3>Essays</h3>{one}</section><section><h3>Notes</h3>{two}</section>"), vec!["Topics"], vec!["Essays", "Notes"]),
-            (format!("<p>Welcome.</p><h2>Latest</h2>{one}{two}"), vec!["Welcome", "Latest"], vec![]),
-            (format!("<h2>Latest</h2>{one}{two}<h2>About</h2><p>A press.</p>"), vec!["About"], vec!["Latest"]),
-            (format!("<h2>Posts</h2><section><h3>Latest</h3>{one}{two}</section>"), vec!["Posts", "Latest"], vec![]),
-            (format!("{one}<h2>More issues</h2>{two}"), vec![], vec!["More issues"]),
-            (format!("<h2>Posts</h2>{one}<h3>Older</h3>{two}"), vec!["Posts"], vec!["Older"]),
-            (format!("<h2>Essays</h2><p>Long ones.</p>{one}<h2>Notes</h2>{two}<a href=\"/tag/notes/\">More notes</a>"), vec!["Essays", "Long ones", "Notes", "More notes"], vec![]),
-        ] {
-            let (rest, _) = super::without_feed(&html, &base).unwrap();
-            for text in kept { assert!(rest.contains(text), "{text} lost: {rest}"); }
-            for text in gone.into_iter().chain(["ferry", "tides"]) { assert!(!rest.contains(text), "{text} kept: {rest}"); }
-        }
     }
 
     #[test]

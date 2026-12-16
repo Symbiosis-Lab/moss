@@ -273,7 +273,7 @@ fn picked_groups_stay_where_they_stood_and_the_feed_is_listed_in_its_place() {
     let report = site.import();
     let out = site.folder();
     let home = read(&out, "index.md");
-    in_order(&home, &["## Latest", "![[/|limit:2,sort:date,style:grid]]", "[View all](", "## Most read", ":::grid 3", "[Boats at low water](", "+++",
+    in_order(&home, &["## Latest", "![[/|depth:all,limit:2,sort:date,style:grid]]", "[View all](", "## Most read", ":::grid 3", "[Boats at low water](", "+++",
         "[Tides by heart](", "+++", "[Ropes and knots](", ":::", "## For beginners", ":::grid 2", "[Ropes and knots](", "[Kites over the harbour](", ":::", "[View all](", "## Come sailing"]);
     assert!(home.contains("children: false"), "{home}");
     assert!(read(&out, "farewell.md").contains("listed: false"), "a standing page in no menu is not a post");
@@ -284,7 +284,7 @@ fn picked_groups_stay_where_they_stood_and_the_feed_is_listed_in_its_place() {
     in_order(main, &["Latest", "Kites over the harbour", "Lamps in the window", "Most read", "Boats at low water", "Tides by heart", "Ropes and knots", "For beginners", "Come sailing"]);
     let latest = &main[..main.find("Most read").unwrap()];
     assert!(!latest.contains("The end of the season") && !latest.contains("Boats at low water"), "{latest}");
-    assert_eq!(main.matches("class=\"moss-card").count(), 7, "every picked post is a card: {main}");
+    assert_eq!(main.matches("class=\"moss-card\"").count(), 7, "every picked post is a card: {main}");
 }
 
 #[test]

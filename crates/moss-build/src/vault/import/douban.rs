@@ -474,7 +474,7 @@ fn reshared_block(r: &Value) -> String {
         .join("\n>\n")
 }
 
-fn escape_link_text(s: &str) -> String {
+pub(super) fn escape_link_text(s: &str) -> String {
     s.replace('[', "\\[").replace(']', "\\]")
 }
 

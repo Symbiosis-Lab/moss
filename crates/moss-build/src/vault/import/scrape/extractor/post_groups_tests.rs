@@ -49,3 +49,58 @@ fn only_the_newest_posts_in_date_order_are_the_feed() {
         assert_eq!(feed_of(&html), run, "{html}");
     }
 }
+
+/// `html` without its cards, a place written `<n>` and a heading's mark `n:`.
+fn marked(html: &str) -> String {
+    let (rest, _) = without_feed(html, &Url::parse("https://notes.example.test/").unwrap()).unwrap();
+    rest.chars().map(|c| match u32::from(c) {
+        n if n >= OVER && is_mark(c) => format!("{}:", n - OVER),
+        n if is_mark(c) => format!("<{}>", n - PLACE),
+        _ => c.to_string(),
+    }).collect::<String>().replace("<html>", "").replace("</html>", "")
+}
+
+#[test]
+fn a_mark_stands_where_each_group_and_its_headings_did() {
+    let (one, two) = (cards(&["kites"]), cards(&["boats", "tides"]));
+    let listed = format!("<ul><li>{}</li><li>{}</li></ul>", cards(&["boats"]), cards(&["tides"]));
+    for (html, seen) in [
+        (format!("<p>Hello.</p><h2>Latest</h2>{one}{two}<p>Bye.</p>"), "<p>Hello.</p><h2>0:Latest</h2><p><0></p><p>Bye.</p>"),
+        (format!("{one}<h2><a href=\"/blog/\">More</a></h2>{two}"), "<p><0></p><h2>1:<a href=\"/blog/\">More</a></h2><p><1></p>"),
+        (format!("<h2>Old</h2>{listed}"), "<h2>0:Old</h2><p><0></p><ul><li></li><li></li></ul>"),
+        (format!("<ul><li><h2>Old</h2>{listed}</li></ul>"), "<ul><li><h2>0:Old</h2><p><0></p><ul><li></li><li></li></ul></li></ul>"),
+    ] {
+        assert_eq!(marked(&html), seen);
+    }
+}
+
+#[test]
+fn a_page_whose_cards_cannot_be_put_back_keeps_them() {
+    let base = Url::parse("https://notes.example.test/").unwrap();
+    let nowhere = r#"<article class="post"><h3>Unlinked</h3></article>"#;
+    for html in [cards(&["kites"]), format!("{}{nowhere}", cards(&["kites", "boats"])), format!("{}{}", mark(PLACE, 3), cards(&["kites", "boats"]))] {
+        assert!(without_feed(&html, &base).is_none(), "{html}");
+    }
+}
+
+#[test]
+fn a_card_without_a_heading_is_named_by_its_link_or_its_picture() {
+    for (inside, title) in [
+        (r#"<a href="/kites/" aria-label="On  kites"><img src="/k.png" alt="Red"></a>"#, "On kites"),
+        (r#"<a href="/kites/"><img src="/k.png" alt="Red kites"></a>"#, "Red kites"),
+    ] {
+        assert_eq!(groups(&format!(r#"<article class="post">{inside}</article>"#))[0].cards[0].title, title);
+    }
+}
+
+#[test]
+fn a_link_beside_a_sections_heading_goes_after_its_posts() {
+    let html = format!(r##"<html><body><main><section><header><h2>Most read</h2><a href="#next">Next</a><a href="/blog/"><span>View all</span></a></header><div>{}</div></section></main></body></html>"##, cards(&["tides", "boats"]));
+    let page = Url::parse("https://notes.example.test/").unwrap();
+    let mut doc = Html::parse_document(&html);
+    super::super::unwrap_headers(&mut doc, &page);
+    let out = doc.html();
+    let at = |text: &str| out.find(text).unwrap_or_else(|| panic!("{text}: {out}"));
+    assert!(at("Most read") < at("On tides") && at("On boats") < at("View all") && !out.contains("Next"), "{out}");
+    assert_eq!(groups(&out)[0].leads_to, ["https://notes.example.test/blog/"]);
+}

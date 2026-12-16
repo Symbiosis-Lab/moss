@@ -19,6 +19,7 @@ use url::Url;
 use super::extractor::extract_main_content;
 use crate::vault::import::media::{is_image_url, is_linked_content_file_url};
 use super::metadata::{derive, ArticleMetadata};
+use super::extractor::post_groups::{self, PostGroup};
 use super::scope::{is_same_origin, UrlScope};
 use super::design::{read_sized_headings, SizedHeading};
 use crate::vault::import::widgets::{carry_widgets, html_to_markdown, WidgetCount};
@@ -40,9 +41,9 @@ pub struct Article {
     /// Blocks the page draws as headings by font size alone, and whether each
     /// was written as one.
     pub sized_headings: Vec<SizedHeading>,
-    /// The pages the post feed linked to, when the feed was left out of the
-    /// markdown (see [`extract_article_without_feed`]).
-    pub cards: Vec<String>,
+    /// The groups of post cards left out of the markdown, which holds a mark
+    /// where each stood (see [`extract_article_without_feed`]).
+    pub(super) groups: Vec<PostGroup>,
 }
 
 /// What a per-site adapter can supply. Body may be pre-converted markdown
@@ -139,10 +140,10 @@ pub fn extract_article_with_snapshot(
     extract(html, snapshot, own, base_url, true)
 }
 
-/// The same page with its post feed left out, for a home page whose posts
-/// moss can list itself; `None` when it has no feed.
+/// The same page with its post cards left out, for a home page whose posts
+/// moss can show itself; `None` when it has none.
 pub(crate) fn extract_article_without_feed(html: &str, base_url: &str) -> Option<Article> {
-    Some(extract(html, None, None, base_url, false)).filter(|article| !article.cards.is_empty())
+    Some(extract(html, None, None, base_url, false)).filter(|article| !article.groups.is_empty())
 }
 
 fn extract(html: &str, snapshot: Option<&str>, own: Option<&str>, base_url: &str, keep_feed: bool) -> Article {
@@ -158,7 +159,7 @@ fn extract(html: &str, snapshot: Option<&str>, own: Option<&str>, base_url: &str
     let (snapshot, own) = if members_only { (None, None) } else { (snapshot, own) };
     let mut widgets = WidgetCount::default();
     let mut sized_headings = Vec::new();
-    let mut cards = Vec::new();
+    let mut groups = Vec::new();
 
     // Main content as markdown. Known sites whose DOM defeats the generic
     // scorer get an explicit adapter first (which may hand back ready
@@ -199,8 +200,8 @@ fn extract(html: &str, snapshot: Option<&str>, own: Option<&str>, base_url: &str
                 sized_headings = read;
                 let carried = promoted.unwrap_or(carried);
                 let mut h = extract_main_content(&carried, &page_url);
-                if let Some((rest, links)) = (!keep_feed).then(|| super::extractor::without_feed(&h, &page_url)).flatten() {
-                    (h, cards) = (rest, links);
+                if let Some((rest, found)) = (!keep_feed).then(|| post_groups::without_feed(&h, &page_url)).flatten() {
+                    (h, groups) = (rest, found);
                 }
                 html_to_markdown(&h).unwrap_or_else(|_| h.clone())
             }
@@ -215,7 +216,7 @@ fn extract(html: &str, snapshot: Option<&str>, own: Option<&str>, base_url: &str
         metadata.og_image = Some(crate::vault::import::media::original_media_url(&abs).unwrap_or(abs));
     }
     // Without its feed, a page's own picture is not one of the cards'.
-    let cardless = (!cards.is_empty()).then(|| super::extractor::without_cards(html));
+    let cardless = (!groups.is_empty()).then(|| post_groups::without_cards(html));
     let html = cardless.as_deref().unwrap_or(html);
     let markdown = match (&metadata.og_image, own) {
         (Some(cover), None) if !metadata.listing => match super::metadata::feature_picture::above_the_text(html, cover, &markdown, base_url) {
@@ -271,7 +272,7 @@ fn extract(html: &str, snapshot: Option<&str>, own: Option<&str>, base_url: &str
         metadata,
         widgets,
         sized_headings,
-        cards,
+        groups,
     }
 }
 

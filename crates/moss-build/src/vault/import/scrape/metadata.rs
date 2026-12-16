@@ -66,6 +66,9 @@ pub struct ArticleMetadata {
     /// The page is a platform's tag, category or author archive. Never
     /// written to YAML.
     pub archive: bool,
+    /// The page is one the platform keeps apart from its posts, dated or not.
+    /// Never written to YAML.
+    pub standing: bool,
 }
 
 const ARTICLE_TYPES: &[&str] = &[
@@ -120,6 +123,7 @@ pub fn derive(html: &str) -> ArticleMetadata {
         event: derive_event(&entries),
         listing: tag_archive || entries.iter().any(|e| has_type(e, LISTING_TYPES)),
         archive: tag_archive || body_has_class(&doc, AUTHOR_BODY_CLASSES),
+        standing: body_has_class(&doc, STANDING_BODY_CLASSES),
     }
 }
 
@@ -132,6 +136,9 @@ const TAG_BODY_CLASSES: &[&str] = &["tag-template", "tag", "category"];
 
 /// The same for an author archive, on Ghost and on WordPress.
 const AUTHOR_BODY_CLASSES: &[&str] = &["author-template", "author"];
+
+/// And for a page that is no post, on Ghost and on WordPress.
+const STANDING_BODY_CLASSES: &[&str] = &["page-template", "page-template-default"];
 
 fn body_has_class(doc: &Html, classes: &[&str]) -> bool {
     Selector::parse("body")
