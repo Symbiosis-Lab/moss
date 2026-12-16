@@ -1553,10 +1553,11 @@ fn a_link_to_a_translated_home_follows_that_translation() {
         (".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\n"),
         ("docs/index.md", "# Docs\n"),
         ("docs/index.zh-hans.md", "# Docs in Chinese\n"),
-        ("index.md", "[d](/docs/) [z](/zh-hans/docs/)\n"),
+        ("docs/index.fr.md", "# Docs in French\n"),
+        ("index.md", "[d](/docs/) [z](/zh-hans/docs/) [f](/fr/docs/)\n"),
     ]);
     do_move(&root, "docs", "guide");
-    assert_eq!(r(&root, "index.md"), "[d](/guide/) [z](/zh-hans/guide/)\n");
+    assert_eq!(r(&root, "index.md"), "[d](/guide/) [z](/zh-hans/guide/) [f](/fr/guide/)\n");
 }
 
 // A link written as a published address cannot follow a page to a name the

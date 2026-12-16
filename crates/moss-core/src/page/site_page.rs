@@ -412,10 +412,10 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
 
     let slug_entries: Vec<super::page_map::SlugEntry<'_>> = pages.iter().zip(&paths)
         .map(|(p, path)| super::page_map::SlugEntry {
-            url_path: &p.url_path, is_folder: p.is_folder_index, lang: p.lang, slot_only: p.slot_only, source_path: Some(path), plain: bundle.plain.is_plain(path),
+            url_path: &p.url_path, is_folder: p.is_folder_index && winners.contains(*path), lang_tag: &p.content_lang, slot_only: p.slot_only, source_path: Some(path), plain: bundle.plain.is_plain(path),
         })
         .collect();
-    let (moved, _) = super::page_map::resolve_duplicate_slugs(&slug_entries, site_lang);
+    let (moved, _) = super::page_map::resolve_duplicate_slugs(&slug_entries, &bundle.lang);
     for (i, url_path) in moved {
         pages[i].url_path = url_path;
     }

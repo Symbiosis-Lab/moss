@@ -338,11 +338,11 @@ pub(crate) fn pages_before_dedup(
         let stem = Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("untitled");
         let slot_only = moss_core::page::nav::slot::SourceRole::of(&path, scan.is_partial(&path), None).slot_only;
         let folder = crate::i18n::folder_language(&path, folder_langs.get(&folder_of(&path)).copied(), slot_only);
-        let (lang, _) = crate::i18n::resolve_document_language(scan.declared_lang(&path), stem, site.language(), folder);
+        let lang_tag = crate::i18n::declared_lang_tag(scan.declared_lang(&path), stem, &path, folder);
         let page = crate::build::types::ParsedDocument {
             url_path,
             kind: if is_index { moss_core::PageKind::Folder } else { moss_core::PageKind::Article },
-            lang,
+            lang_tag,
             slot_only,
             source_path: Some(path),
             ..Default::default()

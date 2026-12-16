@@ -110,6 +110,7 @@ mod inventory_pictures_test;
 mod frame_shapes_test;
 mod gallery_viewer_test;
 mod german_edition_test;
+mod language_home_test;
 mod guide_content_selectors_test;
 mod folder_index_test;
 mod hardlink_invariant_test;

@@ -1216,7 +1216,7 @@ pub fn generate_blocking_content_for_build(
         // none of it is skippable by the parse cache — this is the floor on
         // a warm content-only rebuild once Loop A is a cache hit.
         let reduce_start = std::time::Instant::now();
-        url_collisions = resolve_duplicate_slugs_with_lang(&mut documents, site_lang);
+        url_collisions = resolve_duplicate_slugs_with_lang(&mut documents, &site_config.lang);
         pending.record_output_collisions(crate::build::scan::slug::collision_messages(&url_collisions));
         // Sync permalink with updated url_path (dedup may have changed it)
         for doc in &mut documents {

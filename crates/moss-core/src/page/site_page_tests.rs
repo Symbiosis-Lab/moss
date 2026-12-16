@@ -145,3 +145,25 @@ fn a_markdown_file_named_in_passthrough_is_in_no_page() {
     urls.sort_unstable();
     assert_eq!(urls, ["index.html", "notes/index.html"]);
 }
+
+#[test]
+fn a_home_in_any_recognized_language_gets_that_language_s_address() {
+    let at: Vec<String> = pages(
+        &[("index.md", "Home."), ("index.de.md", "Start."), ("index.fr.md", "Accueil."), ("index.ja.md", "Example.")],
+        &[],
+        SiteBundle::default(),
+    )
+    .into_iter()
+    .map(|p| p.url_path)
+    .collect();
+    for url in ["index.html", "de/index.html", "fr/index.html", "ja/index.html"] {
+        assert!(at.iter().any(|u| u == url), "{url} is missing from {at:?}");
+    }
+}
+
+#[test]
+fn an_unrecognized_lang_leaves_the_file_name_to_say_the_language() {
+    let pages = pages(&[("index.md", "Home."), ("index.fr.md", "---\nlang: french\n---\nAccueil.")], &[], SiteBundle::default());
+    let french = pages.iter().find(|p| p.source_path.as_deref() == Some("index.fr.md")).unwrap();
+    assert_eq!((french.content_lang.as_str(), french.url_path.as_str()), ("fr", "fr/index.html"));
+}
