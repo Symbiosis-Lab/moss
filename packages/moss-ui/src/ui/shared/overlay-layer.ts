@@ -117,7 +117,7 @@ const GAP = 8;
  * Kept clear at every window edge. `offsetWidth` and `offsetHeight` leave out
  * the shadow and the arrow, which paint a few px past the measured box.
  */
-const EDGE_MARGIN = 8;
+export const EDGE_MARGIN = 8;
 
 /**
  * How close an arrow may come to a corner of the box: its half-width (4px) plus

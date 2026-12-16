@@ -44,7 +44,7 @@ import { t } from '../../i18n';
 import { kbdChipText } from '../../utils/kbd-label';
 import { uiEvent } from './toast/toast-runtime';
 import { armOutsideDismiss } from './dismiss-outside';
-import { elementAnchor, mountOverlay, placeOverlay, pointAnchor } from '../overlay-layer';
+import { EDGE_MARGIN, elementAnchor, mountOverlay, placeOverlay, pointAnchor } from '../overlay-layer';
 import {
   buildEmptyHint, buildFilterField, buildQueryLine, createComboboxCursor, filterMatch, firstMatch, nextQuery,
   type Cursor, type FilterSpec, type FilterState,
@@ -567,6 +567,10 @@ export function openCtxMenu(opts: OpenCtxMenuOptions): CtxMenuHandle {
   renderLevel();
   mountOverlay(menu);
   const at = opts.position;
+  if (at.kind === 'below' && at.align === 'right') {
+    // The menu grows leftward from its button. Capped there, a long label is cut short and the menu stays under the button.
+    menu.style.maxWidth = `min(100% - ${2 * EDGE_MARGIN}px, ${at.anchor.getBoundingClientRect().right - EDGE_MARGIN}px)`;
+  }
   const placement = at.kind === 'point'
     ? placeOverlay(menu, pointAnchor(at.x, at.y), 'bottom', { align: 'start', gap: 0 })
     : placeOverlay(menu, elementAnchor(at.anchor), 'bottom', { align: at.align === 'right' ? 'end' : 'start', gap: MENU_ANCHOR_GAP });
