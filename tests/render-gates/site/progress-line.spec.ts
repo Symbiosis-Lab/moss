@@ -51,27 +51,55 @@ async function record(shell: Frame): Promise<void> {
   });
 }
 
+type Hold = { armed: boolean; release: () => void };
+
+/**
+ * While armed, the shell hears of a save up to its first progress tick and no
+ * further until released, so a build of any length stays open while the panel
+ * is pinned. Runs in the page.
+ */
+function holdableEvents(): void {
+  const hold: Hold = { armed: false, release: () => {} };
+  (window as unknown as { __hold: Hold }).__hold = hold;
+  const fetched = window.fetch;
+  window.fetch = async (input, init) => {
+    const res = await fetched(input, init);
+    if (input !== '/__moss/events' || !res.body) return res;
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    let rest = '';
+    const records = new TransformStream<Uint8Array, Uint8Array>({
+      async transform(chunk, out) {
+        const parts = (rest + decoder.decode(chunk, { stream: true })).split('\n\n');
+        rest = parts.pop()!;
+        for (const record of parts) {
+          out.enqueue(encoder.encode(`${record}\n\n`));
+          if (hold.armed && record.includes('"BackgroundProgress"') && record.includes('"completed":false')) {
+            hold.armed = false;
+            await new Promise<void>((release) => (hold.release = release));
+          }
+        }
+      },
+    });
+    return new Response(res.body.pipeThrough(records), res);
+  };
+}
+
+test.beforeEach(({ page }) => page.addInitScript(holdableEvents));
+
 /**
  * Opens and pins the panel the way a person does: hover the seam while a
  * save is in flight, then keep the panel open with its handle. The line is
  * drawn only in an open panel; a minimized one shows the hairline alone.
  */
 async function pinPanel(shell: Frame, site: string): Promise<void> {
-  const hit = shell.locator('.moss-seam-hit:not(.is-hidden)');
   const handle = shell.locator('.moss-surface-handle');
-  // The peek closes when the save's build ends, which can beat the pin; save again.
-  for (let attempt = 1; ; attempt++) {
-    writeFileSync(join(site, 'beds.md'), `---\ntitle: Beds\n---\nBeds are dug in March, by hand (${attempt}).\n`);
-    try {
-      await hit.waitFor({ timeout: 30_000 });
-      await hit.hover({ timeout: 5_000 });
-      await handle.click({ timeout: 5_000 });
-      await expect(handle).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
-      break;
-    } catch (e) {
-      if (attempt === 3) throw e;
-    }
-  }
+  await shell.evaluate(() => { (window as unknown as { __hold: Hold }).__hold.armed = true; });
+  writeFileSync(join(site, 'beds.md'), '---\ntitle: Beds\n---\nBeds are dug in March, by hand (1).\n');
+  await shell.locator('.moss-seam-hit:not(.is-hidden)').hover({ timeout: 30_000 });
+  await handle.click({ timeout: 5_000 });
+  await expect(handle).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
+  await shell.evaluate(() => (window as unknown as { __hold: Hold }).__hold.release());
   await shell.page().mouse.move(0, 0); // the pin, not the hover, keeps it open
 }
 
