@@ -6742,6 +6742,7 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 @media (max-width: 700px) {
   .moss-modal--settings {
     width: 100%;
+    max-width: 100%;
     height: calc(100% - var(--moss-modal-titlebar-height));
     max-height: calc(100% - var(--moss-modal-titlebar-height));
     border-radius: 0;
