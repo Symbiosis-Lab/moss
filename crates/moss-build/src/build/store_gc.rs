@@ -715,8 +715,8 @@ const SWEEP_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
 /// remover may work on the same tree at once, so a path already gone counts
 /// as removed. Never follows a symlink.
 pub(crate) fn remove_tree_paced(root: &Path) -> std::io::Result<()> {
-    // read_dir follows a link at the root. The standard tree remover unlinks it.
     match root.symlink_metadata() {
+        // allow:unlink only the retired store link outside staging, never its target
         Ok(meta) if meta.is_symlink() => crate::build::io_utils::remove_output_dir_all(root),
         Ok(_) => remove_paced(root, &mut 0),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
