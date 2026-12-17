@@ -33,15 +33,19 @@ pub(super) fn builder(html: &str) -> HtmlToMarkdownBuilder {
             let cells: Vec<_> = el.node.children.borrow().iter()
                 .filter_map(|node| handlers.handle(node))
                 .map(|cell| cell.content.trim().to_string()).filter(|cell| !cell.is_empty()).collect();
-            // A leading link can turn a column into a preview card and trigger a fetch.
-            let unsafe_cell = |cell: &String| cell.starts_with('[') || cell.lines().any(|line| {
-                let text = line.trim();
-                text == "+++" || text.starts_with(":::")
-            });
-            if cells.len() != widths.len() || cells.iter().any(unsafe_cell) {
-                return Some(format!("\n\n{}\n\n", cells.join("\n\n")).into());
-            }
             let ratio = widths.iter().map(u8::to_string).collect::<Vec<_>>().join(":");
-            Some(format!("\n\n:::grid {} {ratio}\n{}\n:::\n\n", widths.len(), cells.join("\n+++\n")).into())
+            let grid = format!(":::grid {} {ratio}\n{}\n:::", widths.len(), cells.join("\n+++\n"));
+            let body = if plain_grid(&grid, widths.len()) { grid } else { cells.join("\n\n") };
+            Some(format!("\n\n{body}\n\n").into())
         })
+}
+
+// A link cell would replace the source text with a card and might fetch its target.
+fn plain_grid(markdown: &str, expected: usize) -> bool {
+    use moss_core::ast::{parse, Block, Shortcode};
+    let doc = parse(markdown);
+    let [Block::Shortcode(Shortcode::Grid(grid))] = doc.blocks.as_slice() else { return false };
+    grid.cells.len() == expected && grid.cells.iter().all(|cell| {
+        !cell.is_empty() && crate::build::render::grid_cells::link_cell(cell).is_none()
+    })
 }

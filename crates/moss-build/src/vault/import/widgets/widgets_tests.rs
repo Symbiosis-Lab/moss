@@ -699,6 +699,8 @@ fn a_complete_row_keeps_column_proportions_and_links() {
     let link = r#"<p>Visit <a href="/studio">The studio</a></p>"#;
     let md = run(&page("", &row("5", link))).0;
     assert!(md.contains(":::grid 2 7:5\nIntroduction\n+++\nVisit [The studio](/studio)\n:::"), "{md}");
+    let sentence = row("5", r#"<p><a href="https://project.example/">Read</a> the study.</p>"#);
+    assert!(run(&page("", &sentence)).0.contains(":::grid 2 7:5"));
     for partial in [row("2", link), row("5", ""), row("bad", link), row("5", r#"<a href="https://other.example/">Elsewhere</a>"#)] {
         let md = run(&page("", &partial)).0;
         assert!(md.contains("Introduction") && !md.contains(":::grid"), "{md}");
