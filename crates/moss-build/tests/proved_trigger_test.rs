@@ -263,14 +263,20 @@ fn a_full_trigger_still_renders_everything() {
 #[test]
 fn one_markdown_edit_renders_that_page_and_not_the_site() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let site = Site::new();
-    site.sealed();
-    site.write("about.md", "---\ntitle: About\n---\n\nAbout us, at length.\n");
-    let record = build(site.root(), BuildTrigger::Unobserved);
-    assert_eq!(count(&record, "proved_from_seal"), 1, "{record}");
-    assert_eq!(count(&record, "since_seal_walks"), 1, "the entry check and the proof share one walk: {record}");
-    assert!(count(&record, "pages_rendered") >= 1, "{record}");
-    assert!(count(&record, "pages_carried") > 0, "{record}");
+    use moss_build::build::PluginMode::{Blocking, NonBlocking, Skip};
+    for mode in [Skip, NonBlocking, Blocking] {
+        let site = Site::new();
+        let build_once = || build_with(site.root(), BuildTrigger::Unobserved, mode, None);
+        build_once();
+        build_once();
+        site.write("about.md", "---\ntitle: About\n---\n\nAbout us, at length.\n");
+        let record = build_once();
+        assert_eq!(count(&record, "proved_from_seal"), 1, "{record}");
+        assert!(record["counts"]["process_hook_tasks"].is_null(), "{mode:?} spawned an empty task: {record}");
+        assert_eq!(count(&record, "since_seal_walks"), 1, "{mode:?} should share the entry walk: {record}");
+        assert!(count(&record, "pages_rendered") >= 1, "{record}");
+        assert!(count(&record, "pages_carried") > 0, "{record}");
+    }
 }
 
 /// A first build's sharing cards are new beside an empty last seal, but a page
@@ -392,6 +398,7 @@ fn a_process_hook_that_rewrites_its_state_every_build_keeps_the_build_full() {
     let first = fs::read_to_string(site.root().join(STATE)).expect("the hook ran");
     assert!(recorded_moss_input(&site, STATE).is_some(), "the first build measured after its hook wrote");
     let record = build_with(site.root(), BuildTrigger::Unobserved, PluginMode::Blocking, None);
+    assert_eq!(count(&record, "process_hook_tasks"), 1, "{record}");
     let second = fs::read_to_string(site.root().join(STATE)).unwrap();
     assert_ne!(first, second, "the hook writes new bytes every build");
     let recorded = recorded_moss_input(&site, STATE);

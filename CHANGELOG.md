@@ -29,6 +29,7 @@ All notable changes to moss will be documented here.
 - The link-preview card moss draws for a page with no picture takes the site's own background, text and muted colours (`--moss-color-bg`, `--moss-color-text`, `--moss-color-muted` in the theme's `:root`) when the theme sets no `--moss-share-card-*` colour, so a themed site's previews no longer come out on moss's paper.
 - A misspelt `[site]` key and a `[site]` value of the wrong kind are now build problems, counted and failing `--strict`: `publish_sourse = true` names `publish_source`, and `ai_answers = "yes"` says it takes true or false. A key near no setting, and a retired one, stay notes. `moss build --json` lists each problem the build printed under `problems`.
 - Every build and publish from the command line names the folders ordered by hand whose pages don't link to the previous and next page, until the folder's home page says `series: true` (show the links) or `series: false` (go without them). Since 0.15.30 only the first build after an older moss said it, and a folder opened on a new computer never did. A new folder is named too, until it answers. The app asks before a publish, with Show links and No links for each folder, and Publish goes on without an answer.
+- After a page edit, `moss build` checks for changed sources once when no process plugin can write to the site.
 
 ### Removed
 

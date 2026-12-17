@@ -69,7 +69,7 @@ impl IncrementalGates {
 /// link cards a build fetches before rendering and the comments an exiting
 /// build refreshes before its slots. Each lands after this measurement, so the
 /// next build renders in full once. A blocking process hook's writes are
-/// measured again after it ([`LastSeal::remeasure`]).
+/// measured again after it.
 /// A move the build makes itself and renders from (an older link card taken
 /// into the site folder, the redirect history) is recorded at its seal
 /// instead; see [`crate::build::inputs::restamp`].
@@ -80,7 +80,7 @@ pub struct LastSeal {
     completes: bool,
     problems_at_entry: crate::build::cli_output::ProblemMark,
     /// The page tree against the manifest, walked once for the entry check
-    /// and the proof; [`LastSeal::remeasure`] clears it.
+    /// and the proof. A possible source write invalidates it.
     since_seal: std::sync::OnceLock<Option<SinceSeal>>,
 }
 
@@ -93,15 +93,16 @@ impl LastSeal {
         let manifest = crate::ops::watch::sweep::walk::read_baseline_from_disk(folder);
         let problems_at_entry = crate::build::cli_output::problem_mark();
         let mut seal = Self { manifest, moss: Default::default(), completes, problems_at_entry, since_seal: Default::default() };
-        seal.remeasure(folder, options);
+        seal.measure_moss(folder, options);
         seal
     }
 
-    /// Measure `.moss/` again, against the same record, after something wrote
-    /// to it; whether it still holds. A build proves from one measurement,
-    /// taken after the last such write.
-    pub(super) fn remeasure(&mut self, folder: &Path, options: std::collections::BTreeMap<String, String>) -> bool {
+    /// A process hook can write page sources as well as its own state.
+    pub(super) fn invalidate_sources(&mut self) {
         self.since_seal = Default::default();
+    }
+
+    pub(super) fn measure_moss(&mut self, folder: &Path, options: std::collections::BTreeMap<String, String>) -> bool {
         self.moss = crate::build::inputs::measure(folder, self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()), self.generation_id().as_deref(), options);
         self.moss.holds
     }
@@ -358,6 +359,8 @@ impl SinceSeal {
 /// What a one-shot build with no events does at its entry, before it scans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AtEntry {
+    /// The pass was ineligible for the check. Process hooks may still need to run.
+    Bypassed,
     /// Nothing the last seal read has moved, and the generation it sealed is
     /// what `current` names, whole, with the evidence the seal left: that
     /// generation is this build's output.
@@ -386,7 +389,8 @@ impl AtEntry {
             return Self::Build { comments_refreshed: false };
         }
         let fetched = fetch();
-        match (fetched, seal.remeasure(folder, options)) {
+        seal.invalidate_sources();
+        match (fetched, seal.measure_moss(folder, options)) {
             (Some(_), true) => {
                 if let Some(generation) = seal.generation_id() {
                     crate::build::parse_cache::note_proven_seal(folder, generation);
@@ -404,7 +408,7 @@ impl AtEntry {
 /// for a build that renders.
 pub(super) async fn stop_at_entry(config: &PipelineConfig, pass: Pass, seal: &mut LastSeal, options: std::collections::BTreeMap<String, String>, port: Option<u16>) -> Result<PassOutcome, AtEntry> {
     if !config.may_stop_at_entry(pass) {
-        return Err(AtEntry::Build { comments_refreshed: false });
+        return Err(AtEntry::Bypassed);
     }
     let paths = crate::moss_paths::MossPaths::new(config.source());
     let at_entry = AtEntry::check(config.source(), &crate::plugins::fingerprint::builder_fingerprint(), seal, options, || match config.start_server {
@@ -526,7 +530,7 @@ impl PipelineConfig {
         matches!(self.trigger, BuildTrigger::Unobserved)
             && (self.start_server || (self.exits_after_build && !self.defers_image_placeholders() && self.host.shell.is_none()))
             && !pass.repeat
-            && (matches!(pass.plugins, PluginMode::Skip | PluginMode::SlotsOnly) || !self.host.plugins.get_or_create(self.root.as_str()).is_ok_and(|m| m.has_process_hooks()))
+            && (matches!(pass.plugins, PluginMode::Skip | PluginMode::SlotsOnly) || self.host.plugins.get_or_create(self.root.as_str()).is_ok_and(|m| !m.has_process_hooks()))
     }
 }
 

@@ -990,6 +990,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
     // Below the server launch: a serving build that stops has already put the
     // sealed generation on screen.
+    use incremental_gates::AtEntry;
     let at_entry = match incremental_gates::stop_at_entry(config, pass, &mut last_seal, options.clone(), port_now()).await {
         Ok(outcome) => return Ok(outcome),
         Err(at_entry) => at_entry,
@@ -1039,75 +1040,33 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
     drop(_scan_trace);
 
-    // Derive plugin wait behavior from PluginMode
     let skip_plugins = matches!(pass.plugins, PluginMode::Skip);
     let skip_process = matches!(pass.plugins, PluginMode::SlotsOnly);
-
-    // Honor PluginMode::NonBlocking's contract ("Fire process hooks, don't wait
-    // — preview mode") on the LIVE-PREVIEW path (NonBlocking + a running server).
-    // There the process hook (e.g. the whole Matters sync, minutes long) runs
-    // DETACHED: the first build below paints immediately on pre-hook content and
-    // the file watcher fills articles in progressively as the download lands —
-    // instead of the preview sitting blank until the entire sync finishes and
-    // then dumping every article at once.
-    //
-    // Everything else still AWAITS inline:
-    //  - Blocking (moss build / publish): derivations and the enhance hook
-    //    must read complete process output
-    //    (e.g. comment.json). The detached path preserves this via the file
-    //    watcher — its final debounce batch re-runs the pipeline (enhance
-    //    included) on the complete on-disk output (see the detached branch below).
-    //  - A NonBlocking build with no server (rare, non-preview) stays one-shot.
-    let detach_process =
-        matches!(pass.plugins, PluginMode::NonBlocking) && config.start_server;
-    let wait_process = !detach_process;
-
-    // Execute process hooks (unless plugins are skipped or SlotsOnly).
-    // SlotsOnly skips process hooks — they fetch external data (e.g., Matters sync)
-    // and should only run on the initial build, not on every file-edit rebuild.
-    // Whether plugins run is a Config decision, never a routing fork:
-    // a missing `AppHandle` is not a licence to build a plugin-less site behind
-    // the user's back. The process path needs no app.
-    let process_hooks_handle: Option<crate::build::ports::spawner::Joining> =
-        if !skip_plugins && !skip_process {
-            Some(spawn_process_hooks(
-                &folder_path,
-                config.host.plugins.clone(),
-                &*config.host.spawner,
-                project_info.clone(),
-                if detach_process { crate::plugins::hook_state::AskedBy::Person } else { crate::plugins::hook_state::AskedBy::Build },
-            ))
-        } else { None };
-
-    if let Some(handle) = process_hooks_handle {
-        if wait_process {
-            let _trace = PhaseTrace::start("process_hooks_await");
-            // Blocking build: wait for the hook, so derivations and the enhance
-            // hook read its complete output under `.moss/`.
-            let await_start = std::time::Instant::now();
-            progress::announce_process_hook_wait(&config.progress, port_now());
-            if let Err(e) = handle.await {
-                log::info!("process hook task failed: {}", e);
-            }
-            let waited_ms = await_start.elapsed().as_millis();
-            progress::announce_process_hook_done(&config.progress, waited_ms, port_now());
-            // This build renders what the hook wrote under `.moss/`, so it
-            // proves from a measurement taken after it.
-            last_seal.remeasure(config.source(), options);
-        } else {
-            // Live preview (NonBlocking + running server): honor the contract —
-            // do NOT await. `spawn_process_hooks` already runs the hook in its
-            // own detached task, and dropping a `Spawner::spawn` handle detaches
-            // rather than aborts (the underlying runtime aborts only via an
-            // explicit `.abort()`), so dropping it here lets the run complete. The first build below paints the
-            // shell immediately; the file watcher then rebuilds as the hook's
-            // output lands, and its FINAL batch re-runs the enhance hook on the
-            // COMPLETE process output — the watcher watches `.moss/data/social/`,
-            // where a build-started hook writes its comment data.
-            // This preserves the invariant that made Blocking await, without
-            // blocking the preview on the entire sync.
+    if !skip_plugins && !skip_process {
+        use crate::plugins::hook_state::AskedBy;
+        // Only live preview can let the watcher pick up a hook's writes later.
+        let detach = matches!(pass.plugins, PluginMode::NonBlocking) && config.start_server;
+        // An admitted one-shot entry check already established there are no process hooks.
+        let handle = (config.start_server || at_entry == AtEntry::Bypassed).then(|| spawn_process_hooks(
+            &folder_path, config.host.plugins.clone(), &*config.host.spawner, project_info.clone(),
+            if detach { AskedBy::Person } else { AskedBy::Build },
+        ));
+        if detach {
             log::info!("[diag] preview-wait: process hooks detached — preview paints now, watcher fills as sync lands");
             drop(handle);
+        } else {
+            let _trace = PhaseTrace::start("process_hooks_await");
+            let await_start = std::time::Instant::now();
+            progress::announce_process_hook_wait(&config.progress, port_now());
+            if let Some(handle) = handle {
+                last_seal.invalidate_sources();
+                if let Err(e) = handle.await {
+                    log::info!("process hook task failed: {}", e);
+                }
+            }
+            progress::announce_process_hook_done(&config.progress, await_start.elapsed().as_millis(), port_now());
+            // Discovery can change .moss even without a hook.
+            last_seal.measure_moss(config.source(), options);
         }
     }
 
@@ -1219,7 +1178,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // having gone three months with no implementation in any plugin, bundled
     // or WIP.
     let listing_host = (!skip_plugins).then(|| crate::build::emit::listing_style::ListingHost::new(&config.host.plugins, &folder_path));
-    let refresh_comments_first = config.exits_after_build && !skip_process && at_entry == incremental_gates::AtEntry::Build { comments_refreshed: false };
+    let refresh_comments_first = config.exits_after_build && !skip_process && at_entry != AtEntry::Build { comments_refreshed: true };
     let make_slot_resolver = |folder_path_for_slots: String,
                               cached_domain_config_for_slots: crate::config::deployment::DomainDeploymentConfig,
                               project_structure_for_slots: ProjectStructure|
