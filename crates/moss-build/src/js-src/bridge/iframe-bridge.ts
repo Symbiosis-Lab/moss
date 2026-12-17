@@ -12,9 +12,11 @@
  * page navigations within the iframe.
  */
 
-import { Idiomorph } from "idiomorph";
 import { pickThemeFromMessage, startPageColor } from "./iframe-bridge-theme";
-import { activeAuthorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing, carryCacheBusts, swapStylesheet } from "./morph-guard";
+import { activeAuthorScriptKeys, authorScriptKeys, describeScriptChange, captureServerBody, forceRepaint, swapStylesheet } from "./morph-guard";
+import { mergePage, takeBase, type Scripted } from "./scripted/morph-merge";
+import { disposeScripted, loadScripted, whenQuiet, CAP_MS, QUIET_MS, SCRIPTED_ATTR, type Loaded } from "./scripted/scripted-load";
+import type { Watch } from "./scripted/morph-watcher";
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
 import { readScrollPosition, scrollToSourceLine, trackReaderInput } from "./scroll-interpolate";
@@ -31,8 +33,14 @@ import { installPlainTabReload } from "./plain-tab-reload";
 import { installSelectionSync, queryIn, resolveSourceTarget } from "./source-target";
 import { installCaptureResponder } from "./capture/responder";
 
+const RULED_UNSETTLED = "never-settled";
+const RULED_OBSERVER = "mutation-observer";
+
 (function () {
   "use strict";
+
+  // The hidden copy of a page being merged (scripted-load.ts) runs the site's script and nothing of the shell's.
+  if (window.frameElement?.hasAttribute(SCRIPTED_ATTR)) return;
 
   // G3 probe (morph keystone): the bridge IIFE must run EXACTLY ONCE per loaded
   // document. A morph must NOT re-execute this <script> — idiomorph reuses the
@@ -975,244 +983,107 @@ import { installCaptureResponder } from "./capture/responder";
   // `fetch`es its own `location.href` and idiomorphs the live document
   // (full <head>+<body>, restore focus). Scope is REFRESH only (same
   // URL), not morph-driven navigation.
+  // The live page waits to be quiet before its base is taken (morph-merge.ts): an edit before that has
+  // nothing to keep the reader's changes against.
+  const watch = (window as unknown as { __mossWatch?: Watch }).__mossWatch ?? null;
+  let baseScroll: number | null = null;
+  if (authorScriptKeys(document).length > 0) {
+    const settle = () => void whenQuiet(document, QUIET_MS, CAP_MS).then((quiet) => {
+      if (quiet) { takeBase(); baseScroll = window.scrollY; } else rule(RULED_UNSETTLED);
+    });
+    if (document.readyState === "complete") settle(); else window.addEventListener("load", settle, { once: true });
+  }
+  // A page that cannot be merged is tried again each edit, and only a reload says so; the session
+  // remembers it by its scripts' addresses (content-hashed, so a changed script is tried again).
+  const ruledKey = () => `moss-morph-ruled:${authorScriptKeys(document).join(",")}`;
+  const ruled = (): string | null => { try { return sessionStorage.getItem(ruledKey()); } catch { return null; } };
+  function rule(cause: string): void { try { sessionStorage.setItem(ruledKey(), cause); } catch { /* storage refused */ } }
+
+  let latestMorph: number | undefined;
   window.addEventListener("message", (e: MessageEvent) => {
-    if (e.data?.type !== "moss-morph") return;
+    if (e.data?.type !== "moss-morph" || e.source !== window.parent) return;
     const { gen } = e.data as { gen?: number };
+    latestMorph = gen;
     const url = location.href; // same-origin; carries ?__moss_shell=1
-    // What the author's own scripts built would not survive a morph: decline, and the shell reloads.
-    activeAuthorScriptKeys(document).then((scripts) => {
-      if (scripts.length > 0) {
-        window.parent.postMessage({ type: "moss-morph-declined", gen, url, scripts }, "*");
+    const initCount = (window as unknown as { __bridgeInitCount?: number }).__bridgeInitCount;
+    const tell = (message: Record<string, unknown>) => window.parent.postMessage({ gen, url, initCount, ...message }, "*");
+    // The page cannot be merged: the shell reloads it, and the log says why.
+    const decline = (cause: string, scripts: string[]) => tell({ type: "moss-morph-declined", detail: [cause, ...scripts].join(" ") });
+
+    const rebuilt = async (): Promise<{ doc: Document; scripted: Scripted | null; loaded: Loaded | null } | null> => {
+      const scripts = await activeAuthorScriptKeys(document);
+      if (latestMorph !== gen) return null;
+      if (scripts.length === 0) {
+        // `cache: "reload"` forces a fresh fetch of the just-rebuilt page.
+        const r = await fetch(url, { cache: "reload" });
+        if (!r.ok) throw new Error(`morph fetch ${r.status}`);
+        return { doc: new DOMParser().parseFromString(await r.text(), "text/html"), scripted: null, loaded: null };
+      }
+      const cause = ruled() ?? (baseScroll === null ? "not-settled" : (watch?.mutationObservers ?? 0) > 0 ? RULED_OBSERVER : !watch ? "not-watched" : null);
+      if (cause) {
+        if (cause === RULED_OBSERVER) rule(cause);
+        decline(cause, scripts);
         return null;
       }
-      // `cache: "reload"` forces a fresh fetch of the just-rebuilt page.
-      return fetch(url, { cache: "reload" });
-    })
-      .then((r) => {
-        if (!r) return null;
-        if (!r.ok) throw new Error(`morph fetch ${r.status}`);
-        return r.text();
-      })
-      .then((html) => {
-        if (html === null) return;
-        const doc = new DOMParser().parseFromString(html, "text/html");
-        // A morph REUSES matched <script> nodes and never re-executes them (the
-        // keystone above). So if the rebuild changed a site script — the author
-        // edited the theme/custom JS, so its content-hashed src changed, or a
-        // script was added/removed — a morph would silently NOT pick it up.
-        // Bail to a full reload (via the same failed→reload path as a real
-        // error) so every script re-runs. Permanent scripts (the bridge) are
-        // excluded, so this never false-fires on the injected bridge itself.
-        const changedScripts = describeScriptChange(document, doc);
-        if (changedScripts) {
-          window.parent.postMessage(
-            {
-              type: "moss-morph-failed",
-              gen,
-              url,
-              error: "script-changed",
-              changedScripts,
-              initCount: (window as unknown as { __bridgeInitCount?: number })
-                .__bridgeInitCount,
-            },
-            "*"
-          );
-          return;
-        }
-        // NOTE: the morph calls below (veto + head/body innerHTML) are mirrored
-        // by a jsdom local harness in
-        // __tests__/iframe-bridge-morph.test.ts — keep that
-        // `applyMorph()` in sync if you change this block (the shipped bundle is
-        // also embedded and morphed there).
-        // Escape hatch: never reconcile a JS-managed / third-party subtree
-        // (anything under [data-moss-permanent]).
-        const beforeNodeMorphed = (oldNode: Node) =>
-          !(
-            oldNode instanceof Element &&
-            oldNode.closest("[data-moss-permanent]")
-          );
-        // Same escape hatch for REMOVAL. beforeNodeMorphed only guards nodes
-        // that MATCH a served counterpart; a JS-appended [data-moss-permanent]
-        // node (e.g. a theme's sunlight leaf overlay) has no counterpart in the
-        // served bytes, so idiomorph treats it as surplus and removes it —
-        // removal is gated ONLY here. Without this veto such overlays vanish on
-        // the first content morph while data-theme survives on <html>, leaving
-        // "theme on, effect gone."
-        // `querySelector` as well as `closest`: idiomorph fires this only on the
-        // OUTERMOST surplus node, then removeChild()s its whole subtree without
-        // per-descendant callbacks — so a permanent node wrapped in an unmarked
-        // surplus container is only protected if we also look downward.
-        const beforeNodeRemoved = (node: Node) =>
-          !(
-            node instanceof Element &&
-            (node.closest("[data-moss-permanent]") ||
-              node.querySelector("[data-moss-permanent]"))
-          );
-        // Preserve user-toggled attributes that the baked HTML never carries.
-        // idiomorph 0.7.4's morphAttributes removes any attribute absent from
-        // the served bytes (it treats the served snapshot as ground truth).
-        // `<details open>` is the canonical case: the baked page never has the
-        // `open` attr, so idiomorph would remove it on every watch-rebuild
-        // morph — slamming the user-opened comments panel shut the moment new
-        // comments arrived. Veto the remove so user state survives morphs.
-        const beforeAttributeUpdated = (
-          name: string,
-          node: Node,
-          _type: "update" | "remove",
-        ) => !(name === "open" && (node as Element).tagName === "DETAILS");
-        // Morph <head> and <body> SEPARATELY — NOT an outerHTML morph of
-        // `document.documentElement`, which makes idiomorph manage `document`'s
-        // own child list and WebKit forbids (`NotSupportedError`). Per-region
-        // keeps every mutation inside <head>/<body>. Unchanged nodes — the
-        // injected bridge <script>, every <link>/<style> — are matched and
-        // REUSED (no script re-exec, no CSS reflash); a renamed stylesheet is
-        // held until its successor loads (holdOutgoingSheets). See idiomorph's
-        // morphOuterHTML + normalizeParent.
-        //
-        // Hand over a DocumentFragment, NOT an innerHTML STRING.
-        // idiomorph sniffs a string for a literal `</html>|</head>|</body>` and
-        // on a hit parses it as a WHOLE DOCUMENT. `doc.body` always hit: Rust
-        // injects this bundle inline before `</body>` and the bundle contains
-        // idiomorph, whose fallback parse path holds `"</template></body>"` as
-        // a string literal. Every morph therefore re-wrapped the page as
-        // `<body><head></head><body>…`, falsifying every `body[...]` descendant
-        // rule — loudest the one hiding `[data-moss-
-        // pending]`. A fragment has no text to sniff and, unlike `doc.body`
-        // itself, no element for `normalizeParent` to wrap. Import into the
-        // template's own INERT contents document, not `document`: the live
-        // registry would upgrade every matching custom element on a detached
-        // clone that is then discarded — a constructor run per morph with no
-        // matching `disconnectedCallback` — and it saves one full-tree adoption.
-        const fragmentOf = (source: HTMLElement): DocumentFragment => {
-          const holder = document.createElement("template");
-          const inert = holder.content.ownerDocument;
-          for (const node of Array.from(source.childNodes)) {
-            holder.content.appendChild(inert.importNode(node, true));
+      const loaded = await loadScripted(url, baseScroll!);
+      if (latestMorph !== gen) {
+        if (typeof loaded !== "string") disposeScripted(loaded);
+        return null;
+      }
+      if (loaded === "superseded") return null;
+      if (loaded === "never-settled") { rule(RULED_UNSETTLED); decline(RULED_UNSETTLED, scripts); return null; }
+      const next = (loaded.frame.contentWindow as unknown as { __mossWatch?: Watch }).__mossWatch ?? null;
+      if (!next) { disposeScripted(loaded); decline("not-watched", scripts); return null; }
+      if (next.mutationObservers > 0) { disposeScripted(loaded); rule(RULED_OBSERVER); decline(RULED_OBSERVER, scripts); return null; }
+      next.releaseInert?.();
+      return { doc: loaded.doc, scripted: { next, live: watch }, loaded };
+    };
+
+    rebuilt()
+      .then((page) => {
+        if (!page) return;
+        const { doc, scripted, loaded } = page;
+        try {
+          if (latestMorph !== gen) return;
+          // A morph REUSES matched <script> nodes and never re-executes them, so a rebuild that changed a site
+          // script (the theme author edited it, its content-hashed src changed) would silently not take
+          // effect: bail to a full reload so every script re-runs. Permanent scripts (the bridge) are excluded.
+          const changedScripts = describeScriptChange(document, doc);
+          if (changedScripts) return tell({ type: "moss-morph-failed", error: "script-changed", changedScripts });
+          const merged = mergePage(doc, scripted);
+          if (merged.risk) return decline(merged.risk, []);
+          // Re-assert the shell-driven theme (the fetched HTML may carry another; fixed sites keep their own
+          // policy), the shell chrome class and the device mode, none of which the served bytes carry. Only on a
+          // real difference, since a same-value write still queues a mutation record (reporters re-fire).
+          if (currentShellTheme && !document.documentElement.hasAttribute("data-moss-color-scheme") && document.documentElement.getAttribute("data-theme") !== currentShellTheme) {
+            document.documentElement.setAttribute("data-theme", currentShellTheme);
           }
-          return holder.content;
-        };
-        const tally = morphCounter();
-        const callbacks = { beforeNodeMorphed, beforeNodeRemoved, beforeAttributeUpdated, ...tally.callbacks };
-        carryCacheBusts(document, doc);
-        holdOutgoingSheets(doc.head);
-        Idiomorph.morph(document.head, fragmentOf(doc.head), {
-          morphStyle: "innerHTML",
-          ignoreActiveValue: true,
-          callbacks,
-        });
-        releaseOutgoing();
-        // idiomorph leaves the focused element's children unmorphed under
-        // ignoreActiveValue; a click focuses <main tabindex="-1">, so keep it for typing only.
-        const active = document.activeElement as HTMLElement | null;
-        Idiomorph.morph(document.body, fragmentOf(doc.body), {
-          morphStyle: "innerHTML",
-          ignoreActiveValue: !!active && (active.matches("input, textarea, select") || active.isContentEditable),
-          callbacks,
-        });
-        // Sync <body>'s OWN attributes: `morphStyle: "innerHTML"` reconciles a
-        // target's children and never its attributes, so the body attribute set
-        // was frozen at page load. shell.html emits `data-content-width` /
-        // `data-typesetting` there from frontmatter (the editor's Width and
-        // Typesetting chips), so a chip changed the content and not the layout
-        // until a manual reload.
-        syncBodyAttributes(doc.body);
-        // Sync <html> attributes (lang, data-theme, class) — the separate
-        // head/body morphs don't touch the root element itself.
-        const newRoot = doc.documentElement;
-        // A rebuild can return a fixed site to auto. Remove only the policy's
-        // own attributes; unrelated runtime root styles still belong to the page.
-        if (document.documentElement.hasAttribute("data-moss-color-scheme") && !newRoot.hasAttribute("data-moss-color-scheme")) {
-          document.documentElement.removeAttribute("data-moss-color-scheme");
-          document.documentElement.style.removeProperty("color-scheme");
-        }
-        for (const attr of Array.from(newRoot.attributes)) {
-          if (document.documentElement.getAttribute(attr.name) !== attr.value) document.documentElement.setAttribute(attr.name, attr.value);
-        }
-        // Re-assert the shell-driven theme: the fetched HTML may carry a
-        // different (or no) data-theme; fixed sites keep their own policy.
-        // No-op when not shell-mounted; only on a real difference, since a
-        // same-value write still queues a mutation record (reporters re-fire).
-        if (currentShellTheme && !document.documentElement.hasAttribute("data-moss-color-scheme") && document.documentElement.getAttribute("data-theme") !== currentShellTheme) {
-          document.documentElement.setAttribute("data-theme", currentShellTheme);
-        }
-        // Re-assert shell chrome. The fetched HTML carries `moss-shell-frame`
-        // via the ?__moss_shell=1 marker, but re-apply defensively (case 2a).
-        if (isShellMounted) document.documentElement.classList.add("moss-shell-frame");
-        // Re-assert device mode: the fetched HTML never carries
-        // `moss-mobile-frame` (it's runtime-only), and the root-attribute sync
-        // above clobbered it from the fetched <html class>. No-op (removes the
-        // class) when not in mobile / not shell-mounted.
-        applyDeviceMode(currentDeviceMobile);
-        // Announce to SITE SCRIPTS (theme.ts et al.) — running in this same
-        // iframe document — that the DOM was just patched, so anything that
-        // binds listeners once at script-init time can re-scan for elements
-        // that only now exist. This closes a real gap: an id-bearing subtree
-        // with no prior counterpart (e.g. `.font-anchor`/`.font-trigger`/
-        // `#fontPill` appearing for the first time because `date:`
-        // frontmatter was just added) is CREATED fresh by idiomorph above —
-        // these nodes have never been seen by any init routine, so they
-        // start with zero listeners bound. `moss-morph-patched` is a plain
-        // in-document CustomEvent (distinct from the cross-frame
-        // `moss-morph`/`moss-morph-applied`/`moss-morph-failed` postMessage
-        // protocol below, which talks to the PARENT shell, not to sibling
-        // site scripts). Listeners are expected to be idempotent per-element
-        // (see theme.ts's `initFontPanel`) since this can fire on every morph.
-        document.dispatchEvent(new CustomEvent("moss-morph-patched"));
-        // A morph is a PURE in-place content update: idiomorph reconciles the
-        // DOM without destroying the Window, so scroll, focus and undo survive
-        // on their own. Emit NO navigation or scroll signal — a morph is not a
-        // navigation and must not move the editor or the preview. Re-emitting
-        // notifyNavigation()/reportScrollPosition() here made the shell treat a
-        // same-URL re-notify as a reload, run scroll-restore, and yank the
-        // editor. The ResizeObserver above refreshes the scrollbar thumb if the
-        // height changed. _scrollGen is NOT bumped: same page version/URL.
-        //
-        // A morph swaps content in place: the page repaints, but `data-theme`
-        // is untouched, so the reporters' observer never fires. This is the
-        // one path that must ask for a re-read explicitly.
-        pageColor?.fire();
-        chromeAmbient?.fire();
-        forceRepaint();
-        window.parent.postMessage(
-          {
+          if (isShellMounted) document.documentElement.classList.add("moss-shell-frame");
+          applyDeviceMode(currentDeviceMobile);
+          // Tell site scripts (theme.ts et al.) the DOM was patched, so what binds once at script-init time can
+          // re-scan for elements that only now exist; listeners are expected to be idempotent per element.
+          document.dispatchEvent(new CustomEvent("moss-morph-patched"));
+          // A merge is a pure in-place update: no navigation or scroll signal (a same-URL re-notify made the
+          // shell run scroll-restore and yank the editor). `data-theme` is untouched, so the reporters'
+          // observer never fires; this path asks for a re-read explicitly.
+          pageColor?.fire();
+          chromeAmbient?.fire();
+          forceRepaint();
+          tell({
             type: "moss-morph-applied",
-            url,
-            gen,
-            // Post-morph title so the shell's nav pill can recover when a morph
-            // changed it. A morph is deliberately NOT a navigation (no
-            // moss-navigation event), so without this the pill keeps whatever
-            // title the last real navigation captured — e.g. it stays stuck on
-            // "Not Found" after a refresh heals a transient 404. The shell
-            // applies this to the pill only (no scroll/history side effects).
+            // The title, so the shell's nav pill recovers when a merge changed it (a merge is not a navigation).
             title: document.title,
-            // G3 keystone: the IIFE run-count (must stay 1). Cross-origin, so
-            // this ack is the only way to read it from outside — diagnostic
-            // only; navigation-manager receives and drops it.
-            initCount: (window as unknown as { __bridgeInitCount?: number })
-              .__bridgeInitCount,
-            added: tally.counts.added,
-            removed: tally.counts.removed,
-          },
-          "*"
-        );
+            added: merged.added,
+            removed: merged.removed,
+          });
+        } finally {
+          if (loaded) disposeScripted(loaded);
+        }
       })
       .catch((err: unknown) => {
         // Bridge stays alive; parent falls back to location.reload().
         const eo = err as { name?: string; message?: string };
-        const detail = eo?.name
-          ? `${eo.name}: ${eo.message ?? ""}`
-          : String(err);
-        window.parent.postMessage(
-          {
-            type: "moss-morph-failed",
-            gen,
-            url,
-            error: detail,
-            initCount: (window as unknown as { __bridgeInitCount?: number })
-              .__bridgeInitCount,
-          },
-          "*"
-        );
+        tell({ type: "moss-morph-failed", error: eo?.name ? `${eo.name}: ${eo.message ?? ""}` : String(err) });
       });
   });
 })();

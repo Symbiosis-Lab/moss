@@ -2105,6 +2105,22 @@ describe('PreviewManager', () => {
       expect(refresh).not.toHaveBeenCalled();
     });
 
+    test('a discarded frame timing out cannot reload over the next edit', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      let expire!: () => void;
+      vi.spyOn(nav, 'morph').mockImplementationOnce(() => new Promise(resolve => {
+        expire = () => resolve({ applied: false, reason: 'morph-timeout' });
+      })).mockResolvedValue({ applied: true });
+      const reload = vi.spyOn(nav, 'reload');
+      const earlier = previewManager.refresh('file-changed');
+      await previewManager.refresh('file-changed');
+      expire();
+      await earlier;
+      expect(reload).not.toHaveBeenCalled();
+    });
+
     test('a change skipped while the page on screen is being fetched again is applied once when that fetch lands', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };

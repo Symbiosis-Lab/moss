@@ -76,7 +76,7 @@
         "crates/moss-build/src/build": 83,
         "crates/moss-build/src/build/media": 22,
         "crates/moss-build/src/deploy": 25,
-        "crates/moss-build/src/js-src/bridge": 20,
+        "crates/moss-build/src/js-src/bridge": 21,
         "crates/moss-build/src/js-src/site": 28,
         "crates/moss-build/src/plugins": 19,
         "crates/moss-core/src": 52,
@@ -123,7 +123,7 @@
       "letter": "e",
       "disposition": "permanent",
       "armed": true,
-      "value": 53
+      "value": 51
     },
     "direct_deps_per_crate": {
       "letter": "f",
@@ -135,7 +135,7 @@
         "crates/moss-core/Cargo.toml": 8,
         "crates/moss-bindings/Cargo.toml": 5,
         "crates/moss-server/Cargo.toml": 2,
-        "crates/moss-desktop/Cargo.toml": 63
+        "crates/moss-desktop/Cargo.toml": 62
       }
     },
     "lines_per_function": {
@@ -235,7 +235,7 @@
       "letter": "d",
       "disposition": "permanent-tripwire",
       "armed": true,
-      "value": 105
+      "value": 104
     },
     "host_fn_parity": {
       "letter": "m",
@@ -393,7 +393,7 @@
       "letter": "ai",
       "disposition": "permanent",
       "armed": true,
-      "value": 15
+      "value": 14
     },
     "duplicated_selectors": {
       "letter": "aj",

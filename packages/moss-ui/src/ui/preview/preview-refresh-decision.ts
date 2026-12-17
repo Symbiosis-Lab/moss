@@ -37,7 +37,7 @@ export type RefreshOutcome =
  * first, with the reason a morph cannot do it.
  */
 export const RELOAD_REASONS = {
-  'author-script': { fault: false, why: 'the page runs a script of the site\'s own that does something, and a morph would erase what it drew' },
+  'author-script': { fault: false, why: 'the page runs a script of the site\'s own that does something, and the page could not be merged in place; the detail names the cause (not-settled, never-settled, mutation-observer, listener, observer, shadow-root, canvas, script-wrote)' },
   'script-changed': { fault: false, why: 'the rebuilt page runs a script the shown page never ran, which a morph would not execute' },
   'linked-file-changed': { fault: false, why: 'a file the page loads (a script, a video, a font) changed under the same address, and a morph keeps the element that loaded the old bytes' },
   'morph-disabled': { fault: false, why: 'the morph kill-switch is set' },

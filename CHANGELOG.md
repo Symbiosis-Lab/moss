@@ -103,6 +103,8 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
+- In the editor, a page whose site runs its own script now updates in place as you type, instead of reloading and flashing a page without the script's work. The page's script runs once more in a hidden copy and what changed is merged in, keeping the place you scrolled to and what you opened or typed on the page. A page the merge cannot keep whole (a script that listens for changes, a drawing the script made, a card with its own click handler that your edit adds) still reloads, and the log says which.
+
 - The menu a word in the path opens hangs from the line it stands on, with no gap, square on top. A folder of folders opens across the page's frame, its own page heading the columns over a rule and each folder's name in bold over its pages; a folder of pages opens with its rows' text under the word. The menu fits in the window and scrolls inside, opening at the top and scrolling only to show the current page; it fades in from the word, and not at all with reduced motion.
 - Sites with `archival` lose the edition line at the update, without the usual year of notice.
 - `[site] archival` is now `[site] publish_source`: it still publishes the site's source under `_moss/source/` at the same addresses, and `archival` keeps working with a note. Pages no longer show an edition line or a citation, and carry no `dcterms.modified` or `moss:edition` meta tags. The source README no longer names an edition. `moss migrate` rewrites the key. The published source now also leaves out pages out of search (by themselves or their folder), guests' pages, HTML comments and every front matter field no page shows, and a page's markdown copy ends with a link to its source file.

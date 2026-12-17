@@ -10,8 +10,9 @@
  * ordinary text, a heading, a `:::` block added and removed, an embed line,
  * a frontmatter change to this page, a change to another page that the home
  * page's navigation shows, and a new stylesheet (its fingerprint changes).
- * A page whose own script draws into it is the one case that reloads, and
- * says why in the log.
+ * A page whose own script draws into it is updated in place too: its script runs in a hidden
+ * frame and what it drew is merged, except where the merge could not keep a script's work
+ * (a node with a listener, a canvas, an observer), which reloads and says why in the log.
  *
  * Ports: playwright/gate-ports.ts, keys `preview-morph:ui` / `preview-morph:preview`.
  */
@@ -28,12 +29,43 @@ let SCROLL = 0;
 
 test.afterEach(async ({}, testInfo) => { writeFileSync(testInfo.outputPath('server.log'), serve.output); });
 
+const caseOf = (title: string) => title.match(/\[(\w+)\]/)?.[1] ?? '';
+const MAIN = "document.querySelector('main')";
+const WAV = `data:audio/wav;base64,${Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x24, 0x1f, 0, 0]), Buffer.from('WAVEfmt '), Buffer.from([16, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1f, 0, 0, 0x40, 0x1f, 0, 0, 1, 0, 8, 0]), Buffer.from('data'), Buffer.from([0, 0x1f, 0, 0]), Buffer.alloc(0x1f00, 128)]).toString('base64')}`;
+/** What the theme's script.js does, by the case's tag in its title: a page the preview used to reload on every save. */
+const SCRIPTS: Record<string, string> = {
+  draws: `${MAIN}.append(Object.assign(document.createElement('figure'), { className: 'drawn' }));\n`,
+  jump: `customElements.define('reading-place', class extends HTMLElement {
+    static observedAttributes = ['data-length'];
+    attributeChangedCallback(_, old) { if (old !== null) window.scrollTo(0, document.body.scrollHeight); }
+  });
+  const mark = document.createElement('reading-place');
+  mark.dataset.length = String(${MAIN}.textContent.length);
+  ${MAIN}.append(mark);\n`,
+  counts: `window.__runs = (window.__runs || 0) + 1; const b = document.createElement('button'); b.id = 'toggle'; b.textContent = 'Toggle'; b.addEventListener('click', () => { window.__toggles = (window.__toggles || 0) + 1; b.classList.toggle('on'); }); ${MAIN}.append(b);\n`,
+  forever: `setInterval(() => { const d = document.createElement('i'); d.className = 'tick'; ${MAIN}.append(d); setTimeout(() => d.remove(), 20); }, 50);\n`,
+  cards: "document.querySelectorAll('main li').forEach((li) => { li.style.cursor = 'pointer'; li.addEventListener('click', () => li.classList.toggle('picked')); });\n",
+  filter: "const cards = [...document.querySelectorAll('main li')]; cards.forEach((c) => { c.classList.add('card-ready'); c.style.cursor = 'pointer'; }); document.addEventListener('click', (e) => { const c = e.target.closest && e.target.closest('li'); if (c && cards.includes(c)) c.classList.toggle('picked'); });\n",
+  canvas: "document.querySelectorAll('main h1, main h2').forEach((h) => { const c = document.createElement('canvas'); c.width = 40; c.height = 20; c.className = 'mark'; const x = c.getContext('2d'); x.fillStyle = '#c00'; x.fillRect(0, 0, 40, 20); h.append(c); });\n",
+  focus: `const i = document.createElement('input'); i.id = 'q'; ${MAIN}.prepend(i); i.focus();\n`,
+  sound: `const a = document.createElement('audio'); a.loop = true; a.autoplay = true; a.src = '${WAV}'; a.addEventListener('playing', () => { try { window.parent.__played = (window.parent.__played || 0) + 1; } catch (e) {} }); document.body.append(a);\n`,
+  disclosure: "document.querySelectorAll('main li').forEach((li) => { const a = document.createElement('div'); a.className = 'a'; a.hidden = true; a.textContent = 'Answer for ' + li.textContent; const b = document.createElement('button'); b.className = 'q'; b.setAttribute('aria-expanded', 'false'); b.textContent = 'Ask'; b.addEventListener('click', () => { const o = b.getAttribute('aria-expanded') === 'true'; b.setAttribute('aria-expanded', String(!o)); a.hidden = o; }); li.append(b, a); });\n",
+  carousel: "const sl = [...document.querySelector('main ul').children]; window.__idx = 0; const show = (i) => { window.__idx = (i + sl.length) % sl.length; sl.forEach((s, j) => { s.classList.toggle('active', j === window.__idx); s.style.display = j === window.__idx ? '' : 'none'; }); }; for (const [id, d] of [['prev', -1], ['next', 1]]) { const b = document.createElement('button'); b.id = id; b.textContent = id; b.addEventListener('click', () => show(window.__idx + d)); document.querySelector('main ul').after(b); } show(0);\n",
+  timer: "const sl = [...document.querySelector('main ul').children]; window.__idx = 0; const show = (i) => { window.__idx = i % sl.length; sl.forEach((s, j) => { s.classList.toggle('active', j === window.__idx); s.style.display = j === window.__idx ? '' : 'none'; }); }; show(0); setTimeout(() => show(1), 4000);\n",
+  reveal: "const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) e.target.classList.add('seen'); })); document.querySelectorAll('main p').forEach((p) => io.observe(p));\n",
+  field: `const i = document.createElement('input'); i.id = 'note'; ${MAIN}.append(i); i.addEventListener('input', () => {});\n`,
+  details: "document.title += '';\n",
+  late: "const src = [...document.querySelectorAll('main p')].find((p) => p.textContent.includes('Row 30 of')); window.addEventListener('scroll', () => { if (!document.querySelector('.late-block') && window.scrollY + window.innerHeight > src.getBoundingClientRect().top + window.scrollY + 40) { const a = document.createElement('aside'); a.className = 'late-block'; a.textContent = src.textContent; src.after(a); } });\n",
+};
+const WIDGETS = '\n- Card one\n- Card two\n- Card three\n\n<details open><summary>More</summary>Detail words.</details>\n';
+
 const serve = useEditServe('preview-morph', (site, testInfo) => {
   mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
   writeFileSync(join(site, '.moss', 'config.toml'), '[site]\nurl = "https://garden.example.org"\n');
   writeFileSync(join(site, '.moss', 'theme', 'style.css'), THEME('#c00'));
   // The theme's script is a comment: it draws nothing, so a morph loses nothing.
-  writeFileSync(join(site, '.moss', 'theme', 'script.js'), testInfo.title.includes('draws') ? "document.querySelector('main').append(Object.assign(document.createElement('figure'), { className: 'drawn' }));\n" : '/* This site needs no script. */\n');
+  const tag = caseOf(testInfo.title);
+  writeFileSync(join(site, '.moss', 'theme', 'script.js'), tag ? SCRIPTS[tag] : testInfo.title.includes('draws') ? SCRIPTS.draws : '/* This site needs no script. */\n');
   writeFileSync(join(site, 'pic-a.png'), png(1200, 500, [150, 110, 90]));
   writeFileSync(join(site, 'pic-b.png'), png(1200, 500, [90, 120, 150]));
   writeFileSync(join(site, 'pic-c.png'), png(1200, 500, [120, 150, 90]));
@@ -41,9 +73,12 @@ const serve = useEditServe('preview-morph', (site, testInfo) => {
   writeFileSync(join(site, 'other.md'), '---\ntitle: Other\n---\nAnother page.\n');
   mkdirSync(join(site, 'notes'));
   writeFileSync(join(site, 'notes', 'frost.md'), '---\ntitle: First frost\ndate: 2026-10-01\n---\nThe beds are covered.\n');
+  // CodeMirror mounts only nearby lines. Keep the editable cards beside the typing row.
+  const cards = ['cards', 'filter', 'disclosure', 'carousel', 'timer'].includes(tag);
   writeFileSync(join(site, 'index.md'), '---\ntitle: Garden\n---\n# Garden\n\nHello garden.\n\n![One](pic-a.png)\n\n![Two](pic-b.png)\n\n' +
-    Array.from({ length: 40 }, (_, i) => `Row ${i} of the long home page, long enough to scroll.\n\n`).join('') +
-    ':::grid\nA block that stays.\n:::\n\nThe last paragraph.\n\n[Other](other.md)\n' +
+    Array.from({ length: 40 }, (_, i) => `Row ${i} of the long home page, long enough to scroll.\n\n` + (cards && i === 8 ? WIDGETS : '')).join('') +
+    ':::grid\nA block that stays.\n:::\n\nThe last paragraph.\n\n[Other](other.md)\n' + (tag && !cards ? WIDGETS : '') +
+    (tag === 'reveal' ? '\n<p id="observed" class="before">A marked paragraph.</p>\n' : '') +
     (testInfo.title.includes('tall last part') ? '\n![Tail](pic-tall.png)\n\nThe end.\n' : ''));
 }, { MOSS_LOG_LEVEL: 'info' });
 
@@ -109,10 +144,23 @@ const topOf = (preview: Frame, text: string) => preview.evaluate((t) => {
   return el ? Math.round(el.getBoundingClientRect().top) : null;
 }, text);
 
+/** The shell's refresh decisions, as it logs them, since the case began. */
+let LOG: string[] = [];
+
 async function ready(page: Page): Promise<{ editor: Frame; preview: Frame }> {
+  LOG = [];
+  page.on('console', (m) => { if (m.text().includes('[preview-refresh]')) LOG.push(m.text()); });
   const { editor, preview } = await openEditor(page, serve, 'Hello garden');
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await expect.poll(() => serve.output, { timeout: 90_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
+  // Only cases measuring picture requests need the converted images to settle.
+  const tag = caseOf(test.info().title);
+  if (tag && tag !== 'counts' && tag !== 'draws') {
+    await preview.waitForLoadState('load');
+    await moveCaret(page, editor, preview, 'Row 8 of');
+    await recordFrames(preview);
+    return { editor, preview };
+  }
   // The pictures' converted copies land in a later build; the recorder starts after it.
   await preview.waitForTimeout(8_000);
   // The first save after opening settles the pictures' readiness (a converted copy that was missing is
@@ -194,13 +242,19 @@ test('a frontmatter change to this page never reloads, shifts or restyles the pr
   expect(await preview.evaluate(() => document.querySelector('header')?.textContent ?? ''), 'the new title is in the page header').toContain('Garden Notes');
 });
 
-test('a page whose theme script draws into it reloads, says why, and keeps the scroll', async ({ page }) => {
-  const { editor, preview } = await ready(page);
+test('a page whose theme script draws into it is updated in place, never reloaded, and never drawn without that work', async ({ page }) => {
+  const { preview } = await ready(page);
+  await preview.evaluate(() => {
+    const w = window as unknown as { __drawn: number[] };
+    w.__drawn = [];
+    const tick = () => { w.__drawn.push(document.querySelectorAll('figure.drawn').length); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
   await page.keyboard.type(' The beds are dug.', { delay: 45 });
-  await preview.waitForFunction(() => document.body?.innerText.includes('The beds are dug.') && document.querySelector('figure.drawn'), null, { timeout: 40_000 });
-  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the page was reloaded').toBeUndefined();
-  expect(await preview.locator('figure.drawn').count()).toBe(1);
-  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { message: 'the scroll was kept' }).toBe(SCROLL);
+  await settle(preview, 'The beds are dug.');
+  await verdict(preview, 'a page whose script draws into it');
+  const drawn = await preview.evaluate(() => [...new Set((window as unknown as { __drawn: number[] }).__drawn)]);
+  expect(drawn, 'every sampled frame held the drawn figure once').toEqual([1]);
 });
 
 /** A picture above the typed line that takes a second to arrive, so the page is still short when the reload starts. */
@@ -230,7 +284,7 @@ async function wheelThenType(page: Page, slow: boolean): Promise<void> {
 
   await page.keyboard.type(' The beds are dug.', { delay: 45 });
   await preview.waitForFunction(() => document.body?.innerText.includes('The beds are dug.') && document.querySelector('figure.drawn'), null, { timeout: 40_000 });
-  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the page was reloaded').toBeUndefined();
+  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the preview document was reloaded').toBe(true);
   await preview.waitForTimeout(2_000);
   expect(await preview.evaluate(() => Math.round(window.scrollY)), 'the place the person scrolled to was kept').toBe(placed);
 }
@@ -257,7 +311,7 @@ test('a page whose theme script draws into it keeps the place the person scrolle
   await page.keyboard.type(' The beds are dug.', { delay: 45 });
   expect(await preview.evaluate(() => Math.round(window.scrollY)), 'typing alone left the place the person scrolled to').toBe(placed);
   await preview.waitForFunction(() => document.body?.innerText.includes('The beds are dug.') && document.querySelector('figure.drawn'), null, { timeout: 40_000 });
-  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the page was reloaded').toBeUndefined();
+  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the preview document was reloaded').toBe(true);
   await preview.waitForTimeout(2_000);
   expect(await preview.evaluate(() => Math.round(window.scrollY)), 'the place the person scrolled to was kept').toBe(placed);
 });
@@ -299,7 +353,7 @@ test('a page whose theme script draws into it, with a tall last part, keeps the 
   const before = await preview.evaluate(() => Math.round(window.scrollY));
   await page.keyboard.type(' The beds are dug.', { delay: 45 });
   await preview.waitForFunction(() => document.body?.innerText.includes('The beds are dug.') && document.querySelector('figure.drawn'), null, { timeout: 40_000 });
-  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the page was reloaded').toBeUndefined();
+  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the preview document was reloaded').toBe(true);
   await preview.waitForTimeout(3_000);
   expect(await preview.evaluate(() => Math.round(window.scrollY)), 'the preview did not move up').toBeGreaterThanOrEqual(before - 1);
   const words = await preview.evaluate(() => {
@@ -384,7 +438,7 @@ test('a page whose theme script draws into it keeps the place the person scrolle
   await page.keyboard.press('Enter');
   await page.keyboard.type('Sprouts appeared today.', { delay: 45 });
   await preview.waitForFunction(() => document.body?.innerText.includes('Sprouts appeared today.') && document.querySelector('figure.drawn'), null, { timeout: 40_000 });
-  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the page was reloaded').toBeUndefined();
+  expect(await preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept), 'the preview document was reloaded').toBe(true);
   await preview.waitForTimeout(2_500);
   expect(Math.abs((await preview.evaluate(() => Math.round(window.scrollY))) - placed), 'the place the person scrolled to was kept').toBeLessThanOrEqual(A_FEW_LINES);
 });
@@ -429,4 +483,238 @@ test('a click on the same spot again, after the person scrolled the preview away
   await handScroll(page, preview, 1.2, 'Row 20 of');
   await row.click({ position: { x: 40, y: 8 } });
   await expect.poll(async () => { const top = await topOf(preview, 'Row 20 of'); return top !== null && top >= 0 && top < height; }, { timeout: 10_000, message: 'the second click brought the line in' }).toBe(true);
+});
+
+// A page whose own script runs is updated in place too: the new page loads in a hidden frame, the
+// script runs there, and the result is merged, keeping what the reader did to the live page.
+
+/** A click on the first element matching `selector` (holding `text`), made in the page: the frame sits under the editor's own pointer handling. */
+const tap = (preview: Frame, selector: string, text = '') => preview.evaluate(([sel, t]) => { (([...document.querySelectorAll<HTMLElement>(sel)].find((e) => e.textContent!.includes(t)))!).click(); }, [selector, text]);
+const kept = (preview: Frame) => preview.evaluate(() => (window as unknown as { __kept?: boolean }).__kept === true);
+const win = <T>(preview: Frame, read: string) => preview.evaluate((r) => new Function(`return (${r})`)() as T, read);
+const reloadedFor = (detail: RegExp) => LOG.filter((l) => /outcome=reload reason=author-script/.test(l) && detail.test(l));
+
+/** Type at the end of the editor's line holding `line`, after the preview has followed the caret there. */
+async function typeAt(page: Page, editor: Frame, preview: Frame, line: string, text: string, waitFor: string | null = text.trim()): Promise<void> {
+  await moveCaret(page, editor, preview, line);
+  await page.keyboard.type(text, { delay: 45 });
+  await settle(preview, waitFor);
+}
+
+test('[jump] a scripted update leaves the preview where the reader scrolled', async ({ page }) => {
+  const { preview } = await ready(page);
+  const placed = await handScroll(page, preview, 1);
+  const mark = preview.locator('reading-place');
+  const length = await mark.getAttribute('data-length');
+  await page.keyboard.type(' Edited.', { delay: 45 });
+  await settle(preview, 'Edited.');
+  expect(await mark.getAttribute('data-length')).not.toBe(length);
+  expect(await kept(preview)).toBe(true);
+  expect(await preview.evaluate(() => Math.round(scrollY))).toBe(placed);
+  await stayedAt(preview, placed, 'scripted edit');
+});
+
+test('[counts] a script that counts its runs runs once in the live page, whatever the edits, and its listener answers once', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  expect(readFileSync(join(serve.buildDir, 'staging', 'index.html'), 'utf8')).not.toContain('moss-morph-watcher');
+  await expect(preview.locator('#moss-morph-watcher')).toHaveCount(1);
+  for (const word of [' one.', ' two.', ' three.']) { await page.keyboard.type(word, { delay: 45 }); await settle(preview, word.trim()); }
+  await verdict(preview, 'three edits');
+  expect(await win<number>(preview, 'window.__runs'), 'the script ran once in the live page').toBe(1);
+  await tap(preview, '#toggle');
+  expect(await win<number>(preview, 'window.__toggles'), 'one click toggled once').toBe(1);
+  expect(await preview.locator('#toggle.on').count()).toBe(1);
+});
+
+test('[forever] a page that never settles reloads after the cap, says so, keeps the place, and is not tried again', async ({ page }) => {
+  const { preview } = await ready(page);
+  await page.keyboard.type(' The beds are dug.', { delay: 45 });
+  await preview.waitForFunction(() => document.body?.innerText.includes('The beds are dug.') && !(window as unknown as { __kept?: boolean }).__kept, null, { timeout: 40_000 });
+  expect(reloadedFor(/detail=never-settled/).length, 'the log names the cause').toBeGreaterThanOrEqual(1);
+  const first = reloadedFor(/detail=never-settled/).length;
+  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { message: 'the scroll was kept' }).toBe(SCROLL);
+  // The next edit goes straight to the reload: no hidden frame is made.
+  await preview.evaluate(() => {
+    const w = window as unknown as { __hidden: number };
+    w.__hidden = 0;
+    new MutationObserver((rs) => rs.forEach((r) => r.addedNodes.forEach((n) => { if (n instanceof HTMLIFrameElement) w.__hidden++; }))).observe(document.documentElement, { childList: true });
+  });
+  await page.keyboard.type(' More.', { delay: 45 });
+  await expect.poll(() => reloadedFor(/detail=never-settled/).length, { timeout: 40_000 }).toBeGreaterThan(first);
+  expect(await win<number>(preview, 'window.__hidden || 0'), 'no hidden frame for a page already ruled').toBe(0);
+});
+
+test('[draws] ten seconds of typing leave at most one hidden frame, the history as it was, and the last words', async ({ page }) => {
+  const { preview } = await ready(page);
+  await preview.evaluate(() => {
+    const w = window as unknown as { __most: number; __history: number };
+    w.__most = 0; w.__history = history.length;
+    const tick = () => { w.__most = Math.max(w.__most, document.querySelectorAll('iframe[data-moss-scripted-load]').length); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+  for (let n = 0; n < 40; n++) await page.keyboard.type('word ', { delay: 45 });
+  await page.keyboard.type('final.', { delay: 45 });
+  await settle(preview, 'final.');
+  expect(await win<number>(preview, 'window.__most'), 'hidden frames at once').toBeLessThanOrEqual(1);
+  expect(await win<number>(preview, 'history.length === window.__history ? 1 : 0'), 'the history grew').toBe(1);
+  await verdict(preview, 'rapid typing');
+});
+
+test('[cards] a card keeps what a click did, and a card added by an edit answers a click', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  await tap(preview, 'main li', 'Card two');
+  await typeAt(page, editor, preview, 'Card three', ' edited.');
+  expect(await kept(preview), 'an edit of a card merged').toBe(true);
+  expect(await preview.locator('main li.picked', { hasText: 'Card two' }).count(), 'the click was kept').toBe(1);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Card four', { delay: 45 });
+  await settle(preview, 'Card four');
+  expect(reloadedFor(/detail=listener/).length, 'a new card with a handler reloads, saying why').toBe(1);
+  await tap(preview, 'main li', 'Card four');
+  expect(await preview.locator('main li.picked', { hasText: 'Card four' }).count(), 'the new card answers a click').toBe(1);
+});
+
+test('[filter] a card the script never saw reloads, and a plain paragraph merges', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  await page.keyboard.type(' A plain word.', { delay: 45 });
+  await settle(preview, 'A plain word.');
+  expect(await kept(preview), 'a paragraph merged').toBe(true);
+  await typeAt(page, editor, preview, 'Card three', '\nCard four', 'Card four');
+  expect(reloadedFor(/detail=script-wrote/).length, 'a card of the stored list reloads').toBe(1);
+  await tap(preview, 'main li', 'Card four');
+  expect(await preview.locator('main li.picked', { hasText: 'Card four' }).count(), 'the new card answers a click').toBe(1);
+});
+
+test('[canvas] a canvas the script drew is never blank, and a new heading with one reloads', async ({ page }) => {
+  const { preview } = await ready(page);
+  const inked = () => preview.evaluate(() => [...document.querySelectorAll('canvas.mark')].map((c) => (c as HTMLCanvasElement).getContext('2d')!.getImageData(5, 5, 1, 1).data[3]));
+  await page.keyboard.type(' The beds are dug.', { delay: 45 });
+  await settle(preview, 'The beds are dug.');
+  expect(await kept(preview), 'an edit elsewhere merged').toBe(true);
+  expect(await inked(), 'the canvas kept its drawing').toEqual([255]);
+  await page.keyboard.type('\n\n## Seeds', { delay: 45 });
+  await settle(preview, 'Seeds');
+  expect(reloadedFor(/detail=canvas/).length, 'a heading with a canvas reloads').toBe(1);
+  expect(await inked(), 'both canvases drawn').toEqual([255, 255]);
+});
+
+test('[focus] a script that takes the focus does not take it from the editor', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  await page.keyboard.type(' The beds are dug.', { delay: 45 });
+  await settle(preview, 'The beds are dug.');
+  await page.keyboard.type(' More.', { delay: 45 });
+  await settle(preview, 'More.');
+  await expect(editor.locator('.cm-content')).toContainText('The beds are dug. More.');
+  expect(await page.evaluate(() => document.activeElement?.id), 'the editor kept the keyboard').toBe('moss-editor-frame');
+});
+
+test('[sound] the hidden frame plays no sound', async ({ page }) => {
+  const { preview } = await ready(page);
+  await page.keyboard.type(' The beds are dug.', { delay: 45 });
+  await settle(preview, 'The beds are dug.');
+  expect(await win<number>(preview, 'window.__played || 0'), 'media played in the hidden frame').toBe(0);
+  expect(await kept(preview)).toBe(true);
+});
+
+test('[disclosure] an answer the reader opened stays open while its text is edited', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  await tap(preview, '.q');
+  const open = () => preview.evaluate(() => ({ expanded: document.querySelector('.q')!.getAttribute('aria-expanded'), shown: !(document.querySelector('.a') as HTMLElement).hidden, answer: document.querySelector('.a')!.textContent }));
+  await page.keyboard.type(' Elsewhere.', { delay: 45 });
+  await settle(preview, 'Elsewhere.');
+  expect(await open()).toMatchObject({ expanded: 'true', shown: true });
+  await typeAt(page, editor, preview, 'Card one', ' edited.');
+  expect(await open(), 'the edit landed in the answer and it stayed open').toMatchObject({ expanded: 'true', shown: true, answer: expect.stringContaining('Card one edited.') });
+  expect(await kept(preview)).toBe(true);
+  await tap(preview, '.q');
+  expect((await open()).shown, 'the control still answers').toBe(false);
+});
+
+test('[carousel] a carousel stays on its slide through edits, answers its controls, and reloads for a new slide', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  const at = () => preview.evaluate(() => ({ idx: (window as unknown as { __idx: number }).__idx, dom: [...document.querySelectorAll('main ul > li')].findIndex((s) => s.classList.contains('active')) }));
+  await tap(preview, '#next'); await tap(preview, '#next');
+  await page.keyboard.type(' Elsewhere.', { delay: 45 });
+  await settle(preview, 'Elsewhere.');
+  expect(await at()).toEqual({ idx: 2, dom: 2 });
+  await typeAt(page, editor, preview, 'Card three', ' edited.');
+  expect(await at()).toEqual({ idx: 2, dom: 2 });
+  await tap(preview, '#prev');
+  expect(await at(), 'the control moves from the slide it was on').toEqual({ idx: 1, dom: 1 });
+  expect(await kept(preview)).toBe(true);
+  // A fresh carousel shows only its first slide. The fourth is present but hidden.
+  await typeAt(page, editor, preview, 'Card three', '\nCard four', null);
+  await expect(preview.locator('main ul > li')).toHaveCount(4, { timeout: 40_000 });
+  expect(reloadedFor(/detail=script-wrote/).length, 'a new slide reloads').toBe(1);
+  await tap(preview, '#prev');
+  await expect(preview.locator('main ul > li.active')).toHaveText('Card four');
+});
+
+test('[timer] a carousel that advances by a timer keeps the slide it is on', async ({ page }) => {
+  const { preview } = await ready(page);
+  await preview.waitForFunction(() => (window as unknown as { __idx: number }).__idx >= 1, null, { timeout: 20_000 });
+  await page.keyboard.type(' The beds are dug.', { delay: 45 });
+  await settle(preview, 'The beds are dug.');
+  const now = await preview.evaluate(() => ({ idx: (window as unknown as { __idx: number }).__idx, dom: [...document.querySelectorAll('main ul > li')].findIndex((s) => s.classList.contains('active')) }));
+  expect(now.idx, 'the script and the page agree').toBe(now.dom);
+  expect(now.idx, 'it did not start again').toBeGreaterThanOrEqual(1);
+  expect(await kept(preview)).toBe(true);
+});
+
+test('[reveal] what scrolling marked stays marked through an edit, and after a reload that restored the scroll', async ({ page }) => {
+  const { preview } = await ready(page);
+  const seen = () => preview.evaluate(() => [...document.querySelectorAll('main p')].flatMap((p, i) => (p.classList.contains('seen') ? [i] : [])));
+  for (const round of ['before', 'after a reload']) {
+    await handScroll(page, preview, 2);
+    await preview.waitForTimeout(800);
+    const marked = await seen();
+    expect(marked.length, `${round}: scrolling marked paragraphs`).toBeGreaterThan(3);
+    await page.keyboard.type(' x', { delay: 45 });
+    await settle(preview, null);
+    expect(await kept(preview), `${round}: merged`).toBe(true);
+    const after = await seen();
+    expect(marked.filter((i) => !after.includes(i)), `${round}: marks were lost`).toEqual([]);
+    if (round === 'before') {
+      await preview.evaluate(() => location.reload());
+      await preview.waitForTimeout(4_000);
+      await recordFrames(preview);
+    }
+  }
+  expect(reloadedFor(/detail=observed-style/)).toHaveLength(0);
+  const file = join(serve.site, 'index.md');
+  await expect(preview.locator('#observed.before')).toHaveCount(1);
+  writeFileSync(file, readFileSync(file, 'utf8').replace('class="before"', 'class="after"'));
+  await expect(preview.locator('#observed.after')).toHaveCount(1, { timeout: 40_000 });
+  expect(reloadedFor(/detail=observed-style/)).toHaveLength(1);
+});
+
+test('[field] what the reader typed into a field the script made stays', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  await preview.locator('#note').fill('hello');
+  await typeAt(page, editor, preview, 'Row 8 of', ' The beds are dug.');
+  expect(await preview.locator('#note').inputValue()).toBe('hello');
+  expect(await kept(preview)).toBe(true);
+});
+
+test('[details] a disclosure the reader closed stays closed', async ({ page }) => {
+  const { preview } = await ready(page);
+  await tap(preview, 'summary', 'More');
+  expect(await preview.locator('details[open]').count()).toBe(0);
+  await page.keyboard.type(' The beds are dug.', { delay: 45 });
+  await settle(preview, 'The beds are dug.');
+  expect(await preview.locator('details[open]').count(), 'it stayed closed').toBe(0);
+  expect(await kept(preview)).toBe(true);
+});
+
+test('[late] a block the script draws once scrolled to shows an edit of its source, or the page reloads', async ({ page }) => {
+  const { editor, preview } = await ready(page);
+  await handScroll(page, preview, 3, 'Row 8 of');
+  await preview.waitForFunction(() => !!document.querySelector('.late-block'), null, { timeout: 15_000 });
+  // The editor draws only the lines near its view: walk the caret down to the line instead of clicking it.
+  await moveCaret(page, editor, preview, 'Row 8 of');
+  for (let n = 0; n < 44; n++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await preview.waitForTimeout(2_500);
+  await page.keyboard.type(' EDITED.', { delay: 45 });
+  await preview.waitForFunction(() => /EDITED\./.test(document.querySelector('.late-block')?.textContent ?? '') && /EDITED\./.test(document.body.innerText), null, { timeout: 20_000 });
 });

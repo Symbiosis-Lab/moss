@@ -113,7 +113,7 @@ export class IframeRPC {
         const type = e.data?.type;
         if ((type !== "moss-morph-applied" && type !== "moss-morph-failed" && type !== "moss-morph-declined") || e.source !== target || e.data?.gen !== gen) return;
         if (type === "moss-morph-applied") return done({ applied: true, title: e.data?.title });
-        if (type === "moss-morph-declined") return done({ applied: false, reason: "author-script", detail: (e.data?.scripts as string[] | undefined)?.join(", ") });
+        if (type === "moss-morph-declined") return done({ applied: false, reason: "author-script", detail: e.data?.detail as string | undefined });
         // `changedScripts` names the scripts behind a `script-changed` verdict.
         if (e.data?.error === "script-changed") return done({ applied: false, reason: "script-changed", detail: (e.data?.changedScripts as string[] | undefined)?.join(", ") });
         done({ applied: false, reason: "morph-error", detail: String(e.data?.error ?? "unknown") });
