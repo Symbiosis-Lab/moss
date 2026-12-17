@@ -47,7 +47,7 @@ export interface OpsHost {
   /** May a refresh-shaped purge run now, or is an inline edit open? */
   readonly gate: { admit(work: 'refresh'): boolean };
   /** The refresh cycle: `forget` unlinks a deleted subtree, `refreshTree` re-lists after a move or duplicate. */
-  readonly refresh: Pick<TreeRefresh, 'forget' | 'refreshTree'>;
+  readonly refresh: Pick<TreeRefresh, 'forget' | 'refreshTree' | 'refreshAndRender'>;
   /** The rename-complete broadcast a move of the ACTIVE file ends with (moveEntriesTo). */
   readonly editSession: Pick<TreeEditSession, 'broadcastRenameComplete'>;
   render(): void;
@@ -226,16 +226,10 @@ export class TreeOps {
       // Trash stops at the first refusal. A fresh listing, never the error text,
       // tells us which rows are gone, even if the watcher hasn't fired.
       const { host } = this;
-      if (paths.length > 1 && host.gate.admit('refresh')) {
+      if (paths.length > 1) {
         const registry = host.registry();
-        const active = registry.pathOf(registry.activeEntryId);
-        if (await host.refresh.refreshTree()) {
-          host.render();
-          if (active && registry.activeEntryId === null && !registry.recordAt(active)) {
-            const folder = this.deletedParent(paths, active);
-            if (folder !== null) host.showFolder(folder);
-          }
-        }
+        const folder = this.deletedParent(paths, registry.pathOf(registry.activeEntryId));
+        await host.refresh.refreshAndRender(folder === null ? undefined : () => host.showFolder(folder));
       }
       throw error;
     } finally {
