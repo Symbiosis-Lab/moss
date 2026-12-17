@@ -396,16 +396,19 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
     columns::builder(html)
         .skip_tags(vec!["script", "style"])
         .add_handler(vec!["img"], |handlers: &dyn Handlers, el: htmd::Element| {
-            let alt = el.attrs.iter().find(|a| &*a.name.local == "alt").map_or("", |a| &*a.value);
-            let class = el.attrs.iter().find(|a| &*a.name.local == "class").map_or("", |a| &*a.value);
-            if is_emoji_picture(class, alt) {
+            let value = |name: &str| el.attrs.iter().find(|a| &*a.name.local == name).map(|a| a.value.trim()).filter(|s| !s.is_empty());
+            let alt = value("alt").unwrap_or("");
+            if is_emoji_picture(value("class").unwrap_or(""), alt) {
                 return Some(alt.to_string().into());
             }
-            let src = el.attrs.iter().find(|a| &*a.name.local == "src");
-            match src {
-                Some(src) => Some(image_line(&src.value, alt).into()),
-                None => handlers.fallback(el),
-            }
+            // An empty address resolves to the page itself.
+            let src = value("src")
+                .or_else(|| LAZY_SRC_ATTRS.iter().find_map(|attr| value(attr)))
+                .or_else(|| {
+                    let set = value("srcset").or_else(|| value("data-srcset"))?;
+                    set.split(',').next()?.split_whitespace().next()
+                })?;
+            Some(image_line(src, alt).into())
         })
         .add_handler(vec!["a"], |handlers: &dyn Handlers, el: htmd::Element| {
             let href = el.attrs.iter().find(|a| &*a.name.local == "href").map_or("", |a| a.value.trim());

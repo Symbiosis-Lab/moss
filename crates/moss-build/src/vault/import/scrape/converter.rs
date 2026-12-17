@@ -958,6 +958,15 @@ mod tests {
 
     // ---- wechat article selector row ------------------------------------
 
+    #[test]
+    fn a_crawl_skips_empty_images_without_losing_lazy_images() {
+        let html = r#"<main><article><h1>Morning</h1><p>Listen to the bells.</p>
+            <img src="  " alt="absent"><img src="" data-src="lazy.jpg" alt="lazy">
+            <img src="" srcset="wide.jpg 2x" alt="wide"></article></main>"#;
+        let md = extract_article(html, "https://publication.example/reading/").markdown;
+        assert!(!md.contains("absent") && md.contains("lazy.jpg") && md.contains("wide.jpg"), "{md}");
+    }
+
     const WECHAT_ARTICLE: &str = r##"<html><head><title>Invented Post</title></head><body>
         <div id="page-content"><div id="js_content" style="visibility: hidden; opacity: 0;">
           <mp-common-profile data-pluginname="mpprofile"><div>Invented Account Card</div><div>Follow</div></mp-common-profile>

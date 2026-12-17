@@ -69,7 +69,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             frontmatter: FrontMatter {
                 uid: text(&post, "uuid").map(str::to_string),
                 title: text(&post, "title").map(str::to_string),
-                date: text(&post, "published_at").or_else(|| text(&post, "created_at")).map(str::to_string),
+                date: text(post, "published_at").or_else(|| text(post, "created_at")).map(post_date),
                 description: text(&post, "custom_excerpt").map(str::to_string),
                 cover: text(&post, "feature_image").map(|s| absolute(s, &base)),
                 origin: site.as_ref().map(|_| source.to_string()),
@@ -185,6 +185,15 @@ fn relations(post: &Value, joins: &[Value], foreign: &str, table: &[Value], fiel
         .map(str::to_string)
         .collect()
 }
+// Database exports use a space. Keep the clock without inventing a time zone.
+fn post_date(value: &str) -> String {
+    if value.len() >= 19 && value.as_bytes().get(10) == Some(&b' ') && value.as_bytes().get(19).is_none_or(|b| *b == b'.')
+        && chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f").is_ok() {
+        return value.replacen(' ', "T", 1);
+    }
+    value.to_string()
+}
+
 fn absolute(value: &str, base: &url::Url) -> String {
     let value = value.replace("__GHOST_URL__", base.as_str().trim_end_matches('/'));
     base.join(&value).map(|u| u.to_string()).unwrap_or(value)
@@ -269,6 +278,38 @@ async fn localize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn ghost_sql_dates_keep_the_clock_in_iso_format() {
+        let src = tempfile::tempdir().unwrap();
+        let data = serde_json::json!({"posts":[
+            {"id":"1","slug":"published","title":"Published","status":"published","published_at":"2026-11-22 22:21:16"},
+            {"id":"2","slug":"created","title":"Created","status":"draft","created_at":"2026-11-22 22:21:16.123"},
+            {"id":"4","slug":"unknown","title":"Unknown","status":"published","published_at":"unreadable date"},
+            {"id":"5","slug":"utc","title":"UTC","status":"published","published_at":"2026-11-22T22:21:16.005Z"},
+            {"id":"3","slug":"offset","title":"Offset","status":"published","published_at":"2026-11-22T22:21:16-05:00"}
+        ]});
+        std::fs::write(src.path().join("export.json"), serde_json::json!({"db":[{"data":data}]}).to_string()).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        super::super::source::import_source(src.path().to_str().unwrap(), out.path(), ImportOptions::default(), |_| {}).await.unwrap();
+        assert!(std::fs::read_to_string(out.path().join("unknown.md")).unwrap().contains("unreadable date"));
+        for (slug, time) in [("utc", "22:21:16.005Z"), ("published", "22:21:16"), ("created", "22:21:16.123"), ("offset", "22:21:16-05:00")] {
+            let note = std::fs::read_to_string(out.path().join(format!("{slug}.md"))).unwrap();
+            assert!(note.contains(&format!("date: \"2026-11-22T{time}\"")), "{note}");
+        }
+    }
+
+    #[test]
+    fn empty_audio_thumbnails_do_not_embed_the_post_in_itself() {
+        let html = r#"<div class="kg-audio-card"><img src="" alt="audio-thumbnail" class="kg-audio-thumbnail kg-audio-hide"><audio src="/content/media/tone.wav"></audio><p>Morning bells</p></div>"#;
+        let base = url::Url::parse("https://publication.example/").unwrap();
+        let body = convert(html, &base).unwrap();
+        assert!(body.contains("tone.wav") && body.contains("Morning bells") && !body.contains("audio-thumbnail"), "{body}");
+        let visible = html.replace("src=\"\"", "src=\"/content/images/picture.png\"").replace(" kg-audio-hide", "");
+        assert!(convert(&visible, &base).unwrap().contains("picture.png"));
+        let lazy = convert(r#"<img src=" " data-src="lazy.jpg"><img src="" srcset="wide.jpg 2x">"#, &base).unwrap();
+        assert!(lazy.contains("lazy.jpg") && lazy.contains("wide.jpg"), "{lazy}");
+    }
 
     #[tokio::test]
     async fn oversized_media_keeps_its_link_and_the_following_page() {
