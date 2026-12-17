@@ -2152,9 +2152,9 @@ fn test_css_nav_width_not_aliased_in_root() {
 }
 
 #[test]
-fn test_css_main_nav_falls_back_to_site_width() {
+fn test_css_main_nav_follows_the_reading_column_by_default() {
     let rule = get_css_rule(DEFAULT_CSS, ".main-nav").expect(".main-nav CSS rule should exist");
-    assert!(rule.contains("var(--moss-nav-width, var(--moss-site-max-width))"));
+    assert!(rule.contains("var(--moss-nav-width, var(--moss-content-width))"));
 }
 
 #[test]

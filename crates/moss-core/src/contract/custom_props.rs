@@ -691,8 +691,8 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp {
         name: "--moss-nav-width",
         owner: ".main-nav",
-        default: "var(--moss-site-max-width)",
-        description: "Width of the header and floating navigation, including the gutters. Defaults to the site maximum. To align navigation with each page's reading column, use `body { --moss-nav-width: var(--moss-content-width); }` in the theme.",
+        default: "var(--moss-content-width)",
+        description: "Width of the header and floating navigation, including the gutters. Defaults to the page's reading column. With a sidebar, it spans both columns. For a consistent width across pages, set `body { --moss-nav-width: var(--moss-site-max-width); }` in the theme.",
     },
     CustomProp {
         name: "--moss-escape",

@@ -1114,11 +1114,6 @@ body > header[data-header="none"] {
   padding: 0;
   z-index: 100;
 }
-/* At the top the controls stand beside the title, so they end where its
-   column ends, not at the header's wider frame. */
-header[data-header="none"]:not([data-row]) > .main-nav {
-  max-inline-size: var(--moss-nav-width, var(--moss-content-width));
-}
 header[data-header="none"]:not([data-row]) .nav-content {
   border: 0;
   padding: 0;
@@ -2530,11 +2525,15 @@ footer.container hr {
    5. Navigation
    ========================================================================== */
 
-/* Keep the masthead in the same place on pages with different reading widths. */
 .main-nav {
-  max-inline-size: var(--moss-nav-width, var(--moss-site-max-width));
+  max-inline-size: var(--moss-nav-width, var(--moss-content-width));
   margin-inline: auto;
   margin-block: 0 var(--moss-space-sm);
+}
+
+/* A sidebar shares the page frame with the article. */
+body:has(> main.has-sidebar) .main-nav {
+  max-inline-size: var(--moss-nav-width, var(--moss-site-max-width));
 }
 
 .main-nav a {
