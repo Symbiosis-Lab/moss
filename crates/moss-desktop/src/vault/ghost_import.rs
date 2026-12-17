@@ -58,7 +58,7 @@ where F: FnOnce(Option<std::path::PathBuf>, ImportOptions, bool) -> Fut,
                 Ok(readers) => readers,
                 Err(error) => return (Err(error.into()), false),
             };
-            let options = ImportOptions { private_members_dir: Some(readers.directory().to_owned()), own_site, ..Default::default() };
+            let options = ImportOptions { private_members_dir: Some(readers.directory().to_owned()), capture_ghost_design: true, own_site, ..Default::default() };
             let result = import(Some(bundle.path().to_owned()), options, !bundle.missing.is_empty()).await;
             let kept = readers.settle(&result);
             match bundle.remove() {

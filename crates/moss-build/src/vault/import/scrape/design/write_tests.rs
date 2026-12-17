@@ -48,7 +48,7 @@ async fn run(root: &Path, written: &HashMap<String, String>, facts: &Facts) -> C
 
 async fn run_as(root: &Path, written: &HashMap<String, String>, facts: &Facts, client: &Client) -> ChromeSummary {
     let home = HomePage { url: BASE.to_string(), html: String::new(), is_start: true };
-    let capture = Capture { out_dir: root, client, home: &home, post: None, written, menu: &[] };
+    let capture = Capture { out_dir: root, client, home: &home, keep_title: false, post: None, written, menu: &[] };
     apply(&capture, facts, &mut HostPacer::default()).await.unwrap()
 }
 

@@ -21,6 +21,7 @@ All notable changes to moss will be documented here.
 - The guide says where a folder's pictures and files go: in its own `assets/` subfolder, so the folder shows its pages.
 - Buy or choose a domain before your first publish. moss saves the choice in your folder and connects it when you publish.
 - Ghost imports bring over the site logo, site and tag covers and photo galleries. Semplice image marquees become scrolling galleries. Repeated pictures alone stay still.
+- After you sign in to Ghost, moss reads the public homepage and a public post for the navigation, colours and typography. Importing an export from disk skips this step.
 
 ### Changed
 

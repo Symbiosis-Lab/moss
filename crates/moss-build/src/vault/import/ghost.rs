@@ -9,6 +9,9 @@ use super::source::{ImportOptions, ImportResult};
 use super::scrape::{crawl_state::{AssetMap, HostPacer}, fetch::{Client, FileProgress}, run::{ScrapeProgress, ScrapeResult, ASSETS_PREFIX, ASSETS_SUBDIR}, writer::PendingPage};
 pub(crate) mod bundle;
 mod handoff;
+mod design;
+#[cfg(test)]
+mod design_tests;
 mod metadata;
 mod paid;
 
@@ -41,11 +44,15 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     let mut pacer = HostPacer::default();
     let mut restricted = 0;
     let mut cover_only = 0;
+    let mut sample = None;
     for post in &posts {
         let slug = text(&post, "slug").unwrap_or_else(|| text(&post, "id").unwrap_or("post"));
         let source = base.join(&format!("{slug}/")).map_err(|e| e.to_string())?;
         if source.origin() != base.origin() { return Err("Post slug leaves the site's origin".into()); }
         let visibility = text(&post, "visibility").unwrap_or("public");
+        if sample.is_none() && post["type"] == "post" && post["status"] == "published" && post["visibility"] == "public" {
+            sample = Some(source.clone());
+        }
         let access = (visibility == "members").then_some(Members::Subscribers);
         // Any other restricted visibility is gated by the paying members' list.
         let list = (!matches!(visibility, "public" | "members")).then(|| gates.gate(slug, &post, &post_tiers, &tiers, &mut report));
@@ -117,7 +124,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         report.push("The folder's home page stays as it is; the export's title and description were not added.".into());
     } else {
         localize(&mut home, &mut bundle, folder, &base, client, site.is_some(), &mut assets, &mut pacer, &mut report).await?;
-    pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
+        pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
     }
     let subscribers = handoff::retain(&mut bundle, folder, options.private_members_dir.as_deref())?;
     let rows = metadata::rows(&mut bundle, &users, &mut report)?;
@@ -143,6 +150,17 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     report.push("Newsletter settings, tiers and comments are not imported into pages.".into());
     let (mut result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, ScrapeResult::default(), progress)?;
     metadata::ledger(folder, &paths, &ids)?;
+    if options.capture_ghost_design && site.is_some() && !options.cancel.is_cancelled() {
+        let written = paths.fresh(&pages);
+        if paths.get(base.as_str()).is_some_and(|path| !paths.kept(path)) {
+            match design::capture(folder, &base, sample.as_ref(), &written, client, &mut pacer).await {
+                Ok(summary) => result.scrape.chrome = summary,
+                Err(_) => result.report.push("The public site design could not be read. Your pages were saved.".into()),
+            }
+            if let Some(line) = result.scrape.chrome.line() { result.report.push(line); }
+            super::items::write_report(folder, &result.report, &result.scrape)?;
+        }
+    }
     result.subscribers = subscribers;
     Ok(result)
 }

@@ -837,12 +837,7 @@ pub(crate) async fn scrape_into(
     crate::vault::import::items::add_changed_address_redirects(out_dir, url::Url::parse(&config.start_url).ok().as_ref(), &paths, &pending)?;
     let kept_pages = held.note(&pending, &paths);
     let kept_stubs = held.kept_stubs(&pending);
-    // Only the pages this run wrote: a page the folder already had keeps its chrome.
-    let fresh: std::collections::HashSet<&String> = written.iter().collect();
-    let written_urls: HashMap<String, String> = pending.iter()
-        .filter_map(|page| Some((norm_url(&page.source)?, paths.get(&page.source)?.clone())))
-        .filter(|(_, path)| fresh.contains(path))
-        .collect();
+    let written_urls = paths.fresh(&pending);
     drop(pending);
 
     // The site's chrome is written first: the home note's title becomes the
@@ -853,6 +848,7 @@ pub(crate) async fn scrape_into(
                 out_dir,
                 client: &config.client,
                 home,
+                keep_title: false,
                 post: post_html.as_deref(),
                 written: &written_urls,
                 menu: &config.menu,

@@ -329,6 +329,14 @@ impl OutputPaths {
         self.pages.get(&source_key(source)?)
     }
 
+    /// Only pages created by this run can receive the site's navigation and design.
+    pub fn fresh(&self, pages: &[PendingPage]) -> HashMap<String, String> {
+        pages.iter()
+            .filter_map(|page| Some((norm_url(&page.source)?, self.get(&page.source)?.clone())))
+            .filter(|(_, path)| !self.kept(path))
+            .collect()
+    }
+
     /// The home page's file, when the crawl reached the scope root.
     pub fn home(&self) -> Option<&str> {
         self.home.as_deref()

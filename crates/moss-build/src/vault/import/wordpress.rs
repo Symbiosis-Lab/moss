@@ -10,7 +10,7 @@ use super::items::{base_of, write_items, ImportedPages, Progress};
 use super::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 use super::source::ImportResult;
 use super::scrape::{
-    converter::rewrite_file_links, crawl_state::{AssetMap, HostPacer}, design::{self, norm_url, NavEntry},
+    converter::rewrite_file_links, crawl_state::{AssetMap, HostPacer}, design::{self, NavEntry},
     fetch::{Client, Downloaded, FileProgress, LINKED_FILE_MAX_BYTES},
     run::{scrape_into, ScrapeProgress, ScrapeResult, ASSETS_PREFIX, ASSETS_SUBDIR}, scope::{bare_host, UrlScope},
     service::ScrapeConfig, writer::PendingPage,
@@ -128,9 +128,7 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
     report.extend(super::page::cover_only_line("Featured images", cover_only));
     let (result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, scrape, progress)?;
     if !crawled && !menu.is_empty() {
-        let written: HashMap<String, String> = pages.iter()
-            .filter_map(|p| Some((norm_url(&p.source)?, paths.get(&p.source)?.clone())))
-            .filter(|(_, path)| !paths.kept(path)).collect();
+        let written = paths.fresh(&pages);
         design::place_menu(folder, &written, &menu)?;
     }
     Ok(result)

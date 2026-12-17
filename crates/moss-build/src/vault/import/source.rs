@@ -16,6 +16,8 @@ pub struct ImportOptions {
     /// private network, that site is fetched and no other private address is.
     /// Fill it only from what the person gave, never from a file or a page.
     pub own_site: Option<String>,
+    /// Only after a Ghost sign-in, read the public site once the session has ended.
+    pub capture_ghost_design: bool,
     /// For a table: the columns that give each row's title and key.
     pub table: super::table::TableColumns,
     /// Cancelling it stops a crawl between pages and during the crawl-delay

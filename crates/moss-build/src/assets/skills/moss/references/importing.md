@@ -87,6 +87,8 @@ moss import ghost-export.zip my-journal
 moss import saved-export-folder my-journal
 ```
 
+After a Ghost sign-in in the app, moss closes the session and reads the public homepage and one published public post for navigation and styles. If the homepage requires a password, the pages from the export still import. Opening an export file skips this design step.
+
 Keep the export outside the destination folder. moss recognises the database by its contents. Posts and pages become Markdown, with titles, authors, dates, tags, covers and original addresses when known. Tags get pages under `tag/`. Drafts keep `draft: true`: they can be previewed but are excluded from publishing and feeds. Images present in the bundle are copied; missing images are fetched from their public addresses. Existing files keep their contents, and links follow the new files when a name collides.
 
 The export's members line, `<!--members-only-->`, survives conversion. `members` visibility becomes `members: subscribers`; `paid` and `tiers` remain `members: paid`. Only the part before the line is public. Without a line, none of the body is public. The full text remains in your source Markdown. Paid access and reader sign-in are not available yet; moss writes no gated files. A public crawl that encounters Ghost's lock box creates an empty restricted page and asks for the export.

@@ -138,6 +138,7 @@ pub(crate) struct Capture<'a> {
     pub out_dir: &'a Path,
     pub client: &'a Client,
     pub home: &'a HomePage,
+    pub keep_title: bool,
     /// A page whose text holds a link, for the reading styles.
     pub post: Option<&'a str>,
     /// Normalised URL ([`norm_url`]) → the note written for it, relative to
@@ -157,7 +158,7 @@ pub(crate) fn nav_bar(home: &HomePage, menu: &[NavEntry], written: &HashMap<Stri
 /// was read for.
 pub(crate) fn place_menu(out_dir: &Path, written: &HashMap<String, String>, menu: &[NavEntry]) -> Result<(), String> {
     let home = HomePage { url: String::new(), html: String::new(), is_start: false };
-    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, post: None, written, menu })
+    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, keep_title: false, post: None, written, menu })
 }
 
 /// Read the home page's chrome and write it into the crawl's output folder.

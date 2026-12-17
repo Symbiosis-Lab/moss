@@ -185,7 +185,7 @@ async fn write_home_note(
         .and_then(moss_core::frontmatter::value_as_string)
         .map(|t| t.trim().to_string())
         .unwrap_or_default();
-    if let Some(name) = facts.site_name.as_deref().filter(|n| !n.is_empty() && *n != former) {
+    if let Some(name) = facts.site_name.as_deref().filter(|n| !capture.keep_title && !n.is_empty() && *n != former) {
         if let Some(next) = with_title(&content, name) {
             content = next;
             if !is_generic_title(&former, name) {
