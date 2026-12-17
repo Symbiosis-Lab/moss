@@ -24,6 +24,7 @@ All notable changes to moss will be documented here.
 - Imported themes use the reading column and article title sizes for phones and larger screens. A homepage can keep its recent posts in a grid independently of featured posts.
 - A homepage cover shown together with a tagline can become a hero using the saved picture.
 - Ghost imports bring over site logos, site and tag covers, photo galleries, audio, video and linked attachments in supported formats. The import report names attachments left on the old site. Semplice image marquees become scrolling galleries and complete rows keep their column proportions. Repeated pictures alone stay still.
+- Split introductions keep their picture on the indicated side. Fluid portfolio homepages can use the full page width and separate heading sizes for phones and larger screens.
 
 ### Changed
 

@@ -90,6 +90,7 @@ pub(crate) struct StyleFacts {
     pub grid_feed: bool,
     /// Explicit page title sizes at phone and desktop widths.
     pub title_px: [Option<f32>; 2],
+    pub home_heading_px: [Option<f32>; 2],
     pub font_faces: Vec<FontFace>,
 }
 
@@ -135,6 +136,12 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Opt
     let date = first(text, "time");
 
     let light = Cascade { rules: &rules, dark: false, width: None };
+    let home_heading = first(&doc, "smp-section[data-layout=fluid] smp-content h1[data-font-size-xl]");
+    let home_heading_px = ["data-font-size-xs", "data-font-size-xl"].map(|attr| {
+        let heading = home_heading?;
+        let size = heading.value().attr(attr)?;
+        length_px(size, None, light.style(heading).root_px).filter(|px| (10.0..=200.0).contains(px))
+    });
     let body_chain = light.chain(body);
     let body_style = body_chain.last().expect("a chain ends at its element");
     let heading = title.map(|t| light.style(t));
@@ -185,6 +192,7 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Opt
         line_height,
         heading_weight: heading.as_ref().and_then(|h| h.inherited.get("font-weight")).and_then(|w| weight_of(w)),
         title_px,
+        home_heading_px,
         grid_feed: listed.is_some_and(|(url, links)| grid_feed(&doc, &Cascade { width: Some(super::headings::WIDTHS[1]), ..light }, url, links)),
         content_width_px: measure.unwrap_or_default(),
         unknown_track: measure.is_err(),

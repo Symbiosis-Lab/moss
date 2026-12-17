@@ -25,6 +25,8 @@ pub(crate) struct Overrides {
     /// `:root[data-theme="dark"]` declarations.
     pub dark: Vec<(String, String)>,
     pub phone: Vec<(String, String)>,
+    pub home: Vec<(String, String)>,
+    pub home_phone: Vec<(String, String)>,
     /// Declarations for a Chinese, Japanese or Korean page ([`HAN_PAGES`]).
     pub han: Vec<(String, String)>,
     /// The source's own families a font token names, for the font copy.
@@ -92,10 +94,15 @@ pub(crate) fn map(facts: &StyleFacts, tokens: &Tokens) -> Overrides {
     if facts.unknown_track {
         out.residuals.push("Reading column: could not determine the width of its grid track.".into());
     }
-    if let [Some(phone), Some(desktop)] = facts.title_px {
-        let size = |px| ("--moss-title-size".to_string(), format!("{}rem", number(px / ROOT_PX)));
-        out.light.push(size(desktop));
-        if phone != desktop { out.phone.push(size(phone)); }
+    for (sizes, token, normal, narrow) in [
+        (facts.title_px, "--moss-title-size", &mut out.light, &mut out.phone),
+        (facts.home_heading_px, "--moss-read-h1", &mut out.home, &mut out.home_phone),
+    ] {
+        if let [Some(phone), Some(desktop)] = sizes {
+            let size = |px| (token.to_string(), format!("{}rem", number(px / ROOT_PX)));
+            normal.push(size(desktop));
+            if phone != desktop { narrow.push(size(phone)); }
+        }
     }
     // The measure is written as moss writes its own, a multiple of the reading
     // size, so it widens with the reader's text-size choice.
@@ -174,7 +181,7 @@ fn number(n: f32) -> String {
 
 impl Overrides {
     pub(crate) fn is_empty(&self) -> bool {
-        self.light.is_empty() && self.dark.is_empty()
+        self.light.is_empty() && self.dark.is_empty() && self.home.is_empty()
     }
 
     /// The `:root` block, the Han pages' font block and the dark one, each when it has declarations.
@@ -187,9 +194,14 @@ impl Overrides {
         if !self.light.is_empty() {
             css.push_str(&block(":root", &self.light));
         }
-        if !self.phone.is_empty() {
+        let home = r#"body[data-page="home"]"#;
+        if !self.home.is_empty() { css.push_str(&block(home, &self.home)); }
+        if !self.phone.is_empty() || !self.home_phone.is_empty() {
             css.push_str("@media (max-width: 48rem) {\n");
-            for line in block(":root", &self.phone).lines() { css.push_str(&format!("  {line}\n")); }
+            for (selector, declarations) in [(":root", &self.phone), (home, &self.home_phone)] {
+                if declarations.is_empty() { continue; }
+                for line in block(selector, declarations).lines() { css.push_str(&format!("  {line}\n")); }
+            }
             css.push_str("}\n");
         }
         if !self.han.is_empty() {

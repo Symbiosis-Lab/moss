@@ -135,7 +135,7 @@ fn is_spacer(line: &str) -> bool {
 static PICTURE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new(r"!\[[^\]]*\]\([^)\s]*\)").expect("picture regex"));
 
-fn is_picture_line(line: &str) -> bool {
+pub(super) fn is_picture_line(line: &str) -> bool {
     PICTURE.is_match(line) && PICTURE.replace_all(line, "").trim().is_empty()
 }
 

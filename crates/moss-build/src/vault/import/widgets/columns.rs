@@ -25,8 +25,24 @@ fn column_ratios(html: &str) -> std::collections::HashMap<String, Vec<u8>> {
 pub(super) fn builder(html: &str) -> HtmlToMarkdownBuilder {
     let rows = column_ratios(html);
     let builder = HtmlToMarkdown::builder();
-    if rows.is_empty() { return builder; }
+    if rows.is_empty() && !contains_ci(html, "hero-grid") { return builder; }
     builder
+        .add_handler(vec!["div"], |handlers: &dyn Handlers, el: htmd::Element| {
+            let class = el.attrs.iter().find(|a| &*a.name.local == "class").map_or("", |a| &*a.value);
+            let has = |name| class.split_ascii_whitespace().any(|c| c == name);
+            if !has("hero-grid") || has("is-hero-image-right") == has("is-hero-image-left") {
+                return handlers.fallback(el);
+            }
+            let content = handlers.walk_children(el.node).content;
+            let split = content.trim().split_once('\n').filter(|(image, words)| {
+                super::super::emit::is_picture_line(image.trim()) && words.trim_start().starts_with("# ")
+            });
+            let Some((image, words)) = split else { return Some(content.into()) };
+            let (first, second) = if has("is-hero-image-right") { (words, image) } else { (image, words) };
+            let grid = format!(":::grid 2 {{page}}\n{}\n+++\n{}\n:::", first.trim(), second.trim());
+            if !plain_grid(&grid, 2) { return Some(content.into()); }
+            Some(format!("\n\n{grid}\n\n").into())
+        })
         .add_handler(vec!["smp-row"], move |handlers: &dyn Handlers, el: htmd::Element| {
             let widths = el.attrs.iter().find(|a| &*a.name.local == "id").and_then(|a| rows.get(a.value.trim()));
             let Some(widths) = widths else { return handlers.fallback(el) };

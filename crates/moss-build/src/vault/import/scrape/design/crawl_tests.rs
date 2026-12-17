@@ -525,3 +525,37 @@ async fn a_hero_needs_a_visible_tagline_and_the_matching_saved_cover() {
         }
     }
 }
+
+#[tokio::test]
+async fn fluid_columns_share_the_home_page_width_and_heading_scale() {
+    let html = r#"<html><head><title>Portfolio</title><style>html {font-size:16px}</style></head>
+      <body><main><smp-section data-layout="fluid"><smp-content><h1 data-font-size-xl="5rem" data-font-size-xs="2rem">Design practice</h1></smp-content>
+      <smp-row id="intro"><smp-column data-xl-width="7"><p>Introduction to our small design practice.</p></smp-column>
+      <smp-column data-xl-width="5"><p>Plans for our next studio show.</p></smp-column></smp-row></smp-section></main></body></html>"#;
+    let site = site(&[("/", html.into())], &[]).await;
+    let out = tempfile::tempdir().unwrap();
+    crawl(&site, out.path()).await;
+    let saved = read(out.path(), "index.md");
+    assert!(saved.contains("content_width: \"full\"") && saved.contains(":::grid 2 7:5"), "{saved}");
+    let css = read(out.path(), ".moss/theme/style.css");
+    assert!(css.contains("body[data-page=\"home\"]") && css.contains("--moss-read-h1: 5rem") && css.contains("--moss-read-h1: 2rem"), "{css}");
+}
+
+#[tokio::test]
+async fn a_split_intro_keeps_the_picture_on_the_side_the_page_specifies() {
+    for side in ["right", "left", "unknown"] {
+        let html = format!(r#"<html><head><title>Journal</title></head><body><main>
+            <div class="hero-grid is-hero-image-{side}"><figure class="hero-image"><img src="/intro.svg"></figure>
+            <div class="hero-content"><h1>Dispatches</h1><p>Our latest work from the harbour, with a monthly letter.</p></div></div>
+            <h2>Recent news</h2><p>More reports and interviews.</p></main></body></html>"#);
+        let site = site(&[("/", html)], &[("/intro.svg", SVG)]).await;
+        let out = tempfile::tempdir().unwrap();
+        crawl(&site, out.path()).await;
+        let saved = read(out.path(), "index.md");
+        assert_eq!(saved.contains(":::grid 2 {page}"), side != "unknown", "{saved}");
+        if side != "unknown" {
+            assert_eq!(saved.find("# Dispatches").unwrap() < saved.find("![").unwrap(), side == "right", "{saved}");
+            assert!(saved.contains(":::\n\n## Recent news"), "{saved}");
+        }
+    }
+}

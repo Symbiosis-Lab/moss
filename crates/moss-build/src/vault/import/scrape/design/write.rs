@@ -179,6 +179,9 @@ async fn write_home_note(
     let mut content = original.clone();
     let mut fields = FrontMatter::default();
 
+    if facts.fluid_columns && moss_core::frontmatter::body(&original).lines().any(|line| line.starts_with(":::grid ")) {
+        fields.content_width = Some("full".into());
+    }
     if grid_feed && !has_key(&original, "children") {
         fields.children_style = Some("grid".into());
     }

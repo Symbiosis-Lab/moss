@@ -55,7 +55,7 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
 }
 
 fn token_count(overrides: &Overrides) -> usize {
-    overrides.light.iter().chain(&overrides.dark).map(|(t, _)| t).collect::<HashSet<_>>().len()
+    overrides.light.iter().chain(&overrides.dark).chain(&overrides.home).map(|(t, _)| t).collect::<HashSet<_>>().len()
 }
 
 /// Whether a stylesheet declares a `--moss-*` property of its own, outside comments.

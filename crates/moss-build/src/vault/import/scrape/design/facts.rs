@@ -57,6 +57,7 @@ pub(super) struct Icon {
 pub(super) struct Facts {
     pub site_name: Option<String>,
     pub hero: Option<(String, String)>,
+    pub fluid_columns: bool,
     pub nav: Vec<NavEntry>,
     pub logo: Option<String>,
     /// The footer as markdown, links absolute.
@@ -83,6 +84,7 @@ pub(super) fn read(html: &str, page_url: &str) -> Facts {
     Facts {
         site_name: read_site_name(&doc),
         hero: read_hero(&doc, &base),
+        fluid_columns: doc.select(&sel("smp-section[data-layout=fluid] smp-column + smp-column")).next().is_some(),
         logo: read_logo(&doc, &base),
         footer: super::footer::read(&doc, &base, &nav_urls),
         favicon: read_favicon(&doc, &base),
