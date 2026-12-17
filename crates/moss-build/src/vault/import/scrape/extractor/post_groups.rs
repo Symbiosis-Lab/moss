@@ -116,7 +116,7 @@ pub(in crate::vault::import::scrape) fn feed(groups: &[PostGroup], posts: &HashM
 
 /// Where a card leads: the link on its heading, else every link it has into
 /// the site, since nothing says which of those is the post.
-fn card_links(card: ElementRef, base: &Url) -> Vec<String> {
+pub(in crate::vault::import::scrape) fn card_links(card: ElementRef, base: &Url) -> Vec<String> {
     let around_or_in_heading = |a: &ElementRef| {
         a.ancestors().filter_map(ElementRef::wrap).any(|el| HEADING.matches(&el)) || a.select(&HEADING).next().is_some()
     };
@@ -190,7 +190,7 @@ fn outside_its_list(doc: &Html, group: &PostGroup) -> NodeId {
 }
 
 /// What became of a home page's groups of posts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(in crate::vault::import::scrape) enum HomePosts {
     /// The page keeps the cards it had.
     AsItWas,
@@ -202,7 +202,7 @@ pub(in crate::vault::import::scrape) enum HomePosts {
     /// The page lists its feed where that stood.
     Embedded,
     /// The page ended with its feed, so the folder's own list follows it.
-    Listed,
+    Listed(HashSet<String>),
 }
 
 /// `note` with each group put back where its mark stands: the feed as a list
@@ -211,19 +211,20 @@ pub(in crate::vault::import::scrape) enum HomePosts {
 /// reads them; `in_menu` is the day of the newest page in the menu that is no post.
 pub(in crate::vault::import::scrape) fn put_back(note: &str, groups: &[PostGroup], posts: &HashMap<String, String>, archives: &HashSet<String>, in_menu: Option<&str>) -> Option<(String, HomePosts)> {
     let mut run = feed(groups, posts, archives).unwrap_or(0..0);
+    let shown: HashSet<String> = groups[run.clone()].iter().flat_map(|group| &group.cards).map(|card| address(card, posts)).collect();
+    let count = shown.len();
     let mut outcome = match groups.get(..run.end).and_then(|upto| upto.last()) {
         None => HomePosts::Picked,
         Some(last) if last.followed => HomePosts::Embedded,
-        Some(_) => HomePosts::Listed,
+        Some(_) => HomePosts::Listed(shown),
     };
     let oldest = groups[run.clone()].iter().flat_map(|group| &group.cards).filter_map(|card| posts.get(&norm_url(&address(card, posts))?)).min();
     if outcome == HomePosts::Embedded && in_menu.zip(oldest).is_some_and(|(page, post)| page >= post.as_str()) {
         (run, outcome) = (0..0, HomePosts::Kept);
     }
     let listed_at = run.clone().rev().max_by_key(|&at| groups[at].cards.len()).filter(|_| outcome == HomePosts::Embedded);
-    let shown: HashSet<String> = groups[run.clone()].iter().flat_map(|group| &group.cards).map(|card| address(card, posts)).collect();
     let in_place_of = |at: usize| if Some(at) == listed_at {
-        format!("![[/|depth:all,limit:{},sort:date,style:grid]]", shown.len())
+        format!("![[/|depth:all,limit:{count},sort:date,style:grid]]")
     } else if run.contains(&at) {
         String::new()
     } else {

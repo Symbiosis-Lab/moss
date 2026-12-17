@@ -849,6 +849,7 @@ pub(crate) async fn scrape_into(
                 client: &config.client,
                 home,
                 keep_title: false,
+                listed: match &home_posts { HomePosts::Listed(links) => Some(links), _ => None },
                 post: post_html.as_deref(),
                 written: &written_urls,
                 menu: &config.menu,
@@ -866,8 +867,8 @@ pub(crate) async fn scrape_into(
     };
     let home_written = written.iter().any(|path| Some(path.as_str()) == paths.home());
     let home_missing = if home_posts != HomePosts::AsItWas || !home_written { 0 } else { kinds.posts_the_home_page_lost() };
-    let lists = (home_written && matches!(home_posts, HomePosts::Embedded | HomePosts::Listed)).then(|| super::finalize::HomeList {
-        follows_the_page: home_posts == HomePosts::Listed,
+    let lists = (home_written && matches!(home_posts, HomePosts::Embedded | HomePosts::Listed(_))).then(|| super::finalize::HomeList {
+        follows_the_page: matches!(home_posts, HomePosts::Listed(_)),
         archives: files_of(&kinds.archives),
         standing: files_of(&kinds.standing),
     });

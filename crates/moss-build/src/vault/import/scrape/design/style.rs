@@ -16,7 +16,7 @@
 //! document order decides (no specificity, no `!important`), and the only
 //! shorthands read are `font` and a single-colour `background`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use scraper::{ElementRef, Html, Selector};
 use url::Url;
@@ -113,7 +113,7 @@ pub(super) enum Gate {
 
 /// `post` is a page of the same site whose text holds a link, where a theme's
 /// reading styles (the measure, link colour, headings in the text) show.
-pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFacts {
+pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Option<(&str, &HashSet<String>)>) -> StyleFacts {
     let (mut author, font_faces) = collect(sheets.iter());
     author.retain(|r| !matches!(r.gate, Gate::Opaque));
     // A page with no stylesheet of its own shows the browser's look, not a design.
@@ -185,7 +185,7 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
         line_height,
         heading_weight: heading.as_ref().and_then(|h| h.inherited.get("font-weight")).and_then(|w| weight_of(w)),
         title_px,
-        grid_feed: grid_feed(&doc, &Cascade { width: Some(super::headings::WIDTHS[1]), ..light }),
+        grid_feed: listed.is_some_and(|(url, links)| grid_feed(&doc, &Cascade { width: Some(super::headings::WIDTHS[1]), ..light }, url, links)),
         content_width_px: measure.unwrap_or_default(),
         unknown_track: measure.is_err(),
         dark: (dark_colours != light_colours).then_some(dark_colours),
@@ -194,25 +194,32 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
     }
 }
 
-/// Read the largest set of sibling cards, so a row of recommendations
-/// inside a single card cannot determine the layout of the page.
-fn grid_feed(doc: &Html, desktop: &Cascade) -> bool {
-    let cards = &super::super::extractor::post_groups::POST_CARD;
-    let mut counts = HashMap::new();
-    let (mut feed, mut largest) = (None, 1);
-    for parent in doc.select(cards).filter_map(|card| card.parent().and_then(ElementRef::wrap)) {
-        let count = counts.entry(parent.id()).or_insert(0);
-        *count += 1;
-        if *count > largest { (feed, largest) = (Some(parent), *count); }
+/// Follow the cards selected for the list. Another section can have its
+/// own layout, and a multi-track canvas can stack every post in one track.
+fn grid_feed(doc: &Html, desktop: &Cascade, url: &str, links: &HashSet<String>) -> bool {
+    use super::super::extractor::post_groups::{card_links, POST_CARD};
+    let Ok(base) = Url::parse(url) else { return false };
+    let mut feed = None;
+    let mut found = HashSet::new();
+    for card in doc.select(&POST_CARD) {
+        let Some(link) = card_links(card, &base).into_iter().find(|link| links.contains(link)) else { continue };
+        let Some(parent) = card.parent().and_then(ElementRef::wrap) else { return false };
+        if feed.is_some_and(|other| other != parent) || desktop.style(card).own.contains_key("grid-column") { return false; }
+        feed = Some(parent);
+        found.insert(link);
     }
-    let Some(feed) = feed else { return false };
+    let Some(feed) = feed.filter(|_| found.len() == links.len()) else { return false };
     let style = desktop.style(feed);
-    if style.own.get("display").is_none_or(|d| d != "grid" && d != "inline-grid") { return false; }
-    let Some(columns) = style.own.get("grid-template-columns") else { return false };
-    if let Some(repeat) = columns.strip_prefix("repeat(") {
-        return repeat.split_once(',').is_some_and(|(n, _)| matches!(n.trim(), "auto-fill" | "auto-fit") || n.trim().parse::<u32>().is_ok_and(|count| count > 1));
-    }
-    split_top_level(columns, ' ').iter().filter(|c| !c.is_empty() && !c.starts_with('[')).count() > 1
+    matches!(style.own.get("display").map(String::as_str), Some("grid" | "inline-grid"))
+        && style.own.get("grid-template-columns").is_some_and(|columns| several_tracks(columns))
+}
+
+fn several_tracks(columns: &str) -> bool {
+    let mut tracks = split_top_level(columns, ' ').into_iter().filter(|c| !c.is_empty() && !c.starts_with('['));
+    let Some(first) = tracks.next() else { return false };
+    if tracks.next().is_some() { return true; }
+    first.strip_prefix("repeat(").and_then(|r| r.split_once(',')).is_some_and(|(n, _)|
+        matches!(n.trim(), "auto-fill" | "auto-fit") || n.trim().parse::<u32>().is_ok_and(|count| count > 1))
 }
 
 /// A grid's outer maximum can include sidebars. Only the track bounded by
@@ -220,7 +227,7 @@ fn grid_feed(doc: &Html, desktop: &Cascade) -> bool {
 fn reading_width(path: &[Computed], has_paragraph: bool) -> Result<Option<f32>, ()> {
     for (at, parent) in path.iter().enumerate().rev() {
         let px = |v: &str| length_px(v, parent.font_px, parent.root_px).filter(|n| n.is_finite() && *n > 0.0);
-        if let Some(columns) = parent.own.get("grid-template-columns").filter(|_| has_paragraph && at + 1 < path.len()) {
+        if let Some(columns) = parent.own.get("grid-template-columns").filter(|columns| has_paragraph && at + 1 < path.len() && several_tracks(columns)) {
             let column = path[at + 1].own.get("grid-column").ok_or(())?.trim();
             let (start, end) = match column.split_once('/') {
                 Some((a, b)) => (format!("[{}]", a.trim()), format!("[{}]", b.trim())),

@@ -56,7 +56,6 @@ pub(super) struct Icon {
 #[derive(Debug, Default)]
 pub(super) struct Facts {
     pub site_name: Option<String>,
-    pub grid_feed: bool,
     pub nav: Vec<NavEntry>,
     pub logo: Option<String>,
     /// The footer as markdown, links absolute.
@@ -82,7 +81,6 @@ pub(super) fn read(html: &str, page_url: &str) -> Facts {
     let nav_urls: HashSet<String> = nav.iter().filter_map(|e| norm_url(&e.url)).collect();
     Facts {
         site_name: read_site_name(&doc),
-        grid_feed: false,
         logo: read_logo(&doc, &base),
         footer: super::footer::read(&doc, &base, &nav_urls),
         favicon: read_favicon(&doc, &base),

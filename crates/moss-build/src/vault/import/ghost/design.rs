@@ -35,6 +35,6 @@ pub(super) async fn capture(
         None => None,
     };
     capture_site_chrome(&Capture {
-        out_dir, client, home: &home, keep_title: true, post: post.as_deref(), written, menu: &[],
+        out_dir, client, home: &home, keep_title: true, listed: None, post: post.as_deref(), written, menu: &[],
     }, pacer).await
 }

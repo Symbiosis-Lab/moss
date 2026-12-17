@@ -32,6 +32,7 @@ const LOGO_EXTENSIONS: &[&str] = &["svg", "png", "jpg", "gif", "webp"];
 pub(super) async fn apply(
     capture: &Capture<'_>,
     facts: &Facts,
+    grid_feed: bool,
     pacer: &mut HostPacer,
 ) -> Result<ChromeSummary, String> {
     let mut summary = ChromeSummary { ran: true, ..Default::default() };
@@ -42,7 +43,7 @@ pub(super) async fn apply(
     let targets = menu_targets(capture.written, &facts.nav, capture.menu, home);
     write_nav(capture, &targets, home, &mut summary)?;
     if let (true, Some(rel)) = (capture.home.is_start, home_note) {
-        write_home_note(capture, facts, rel, pacer, &mut summary).await?;
+        write_home_note(capture, facts, grid_feed, rel, pacer, &mut summary).await?;
     }
     write_footer(capture, facts, &mut summary)?;
     write_favicon(capture, facts, pacer, &mut summary).await;
@@ -169,6 +170,7 @@ fn opt_out_of_auto_nav(
 async fn write_home_note(
     capture: &Capture<'_>,
     facts: &Facts,
+    grid_feed: bool,
     rel: &str,
     pacer: &mut HostPacer,
     summary: &mut ChromeSummary,
@@ -177,7 +179,7 @@ async fn write_home_note(
     let mut content = original.clone();
     let mut fields = FrontMatter::default();
 
-    if facts.grid_feed && !has_key(&original, "children") {
+    if grid_feed && !has_key(&original, "children") {
         fields.children_style = Some("grid".into());
     }
     let former = moss_core::frontmatter::frontmatter_map(&original)

@@ -22,6 +22,7 @@ All notable changes to moss will be documented here.
 - Buy or choose a domain before your first publish. moss saves the choice in your folder and connects it when you publish.
 - Ghost imports bring over the site logo, site and tag covers and photo galleries. Semplice image marquees become scrolling galleries. Repeated pictures alone stay still.
 - After you sign in to Ghost, moss reads the public homepage and a public post for the navigation, colours and typography. Importing an export from disk skips this step.
+- Imported themes use the reading column and article title sizes for phones and larger screens. A homepage can keep its recent posts in a grid independently of featured posts.
 
 ### Changed
 

@@ -139,6 +139,8 @@ pub(crate) struct Capture<'a> {
     pub client: &'a Client,
     pub home: &'a HomePage,
     pub keep_title: bool,
+    /// Addresses of the dated feed that became the home page's own list.
+    pub listed: Option<&'a HashSet<String>>,
     /// A page whose text holds a link, for the reading styles.
     pub post: Option<&'a str>,
     /// Normalised URL ([`norm_url`]) → the note written for it, relative to
@@ -158,7 +160,7 @@ pub(crate) fn nav_bar(home: &HomePage, menu: &[NavEntry], written: &HashMap<Stri
 /// was read for.
 pub(crate) fn place_menu(out_dir: &Path, written: &HashMap<String, String>, menu: &[NavEntry]) -> Result<(), String> {
     let home = HomePage { url: String::new(), html: String::new(), is_start: false };
-    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, keep_title: false, post: None, written, menu })
+    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, keep_title: false, listed: None, post: None, written, menu })
 }
 
 /// Read the home page's chrome and write it into the crawl's output folder.
@@ -166,12 +168,12 @@ pub(crate) async fn capture_site_chrome(
     capture: &Capture<'_>,
     pacer: &mut HostPacer,
 ) -> Result<ChromeSummary, String> {
-    let mut facts = facts::read(&capture.home.html, &capture.home.url);
+    let facts = facts::read(&capture.home.html, &capture.home.url);
     let mut notes = Vec::new();
     let sheets = theme::fetch_sheets(&capture.home.html, &capture.home.url, capture.client, pacer, &mut notes).await;
-    let style = style::read(&capture.home.html, capture.post, &sheets);
-    facts.grid_feed = style.grid_feed;
-    let mut summary = write::apply(capture, &facts, pacer).await?;
+    let listed = capture.listed.map(|links| (capture.home.url.as_str(), links));
+    let style = style::read(&capture.home.html, capture.post, &sheets, listed);
+    let mut summary = write::apply(capture, &facts, style.grid_feed, pacer).await?;
     summary.residuals = notes;
     theme::apply(capture, pacer, &mut summary, &style).await?;
     Ok(summary)

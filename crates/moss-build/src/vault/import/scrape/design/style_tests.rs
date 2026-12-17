@@ -37,7 +37,7 @@ fn casper_with(html_attr: &str, body_class: &str, post: bool) -> StyleFacts {
     let values = [("html_class", html_attr), ("body_class", body_class)];
     let home = fill(CASPER_HOME, &values);
     let post = post.then(|| fill(CASPER_POST, &values));
-    read(&home, post.as_deref(), &sheets(&home, CASPER_CSS))
+    read(&home, post.as_deref(), &sheets(&home, CASPER_CSS), None)
 }
 
 fn casper(html_attr: &str) -> StyleFacts {
@@ -46,7 +46,7 @@ fn casper(html_attr: &str) -> StyleFacts {
 
 fn source(title_font: &str) -> StyleFacts {
     let home = fill(SOURCE_HOME, &[("title_font", title_font), ("serif_fonts", "")]);
-    read(&home, None, &sheets(&home, SOURCE_CSS))
+    read(&home, None, &sheets(&home, SOURCE_CSS), None)
 }
 
 fn some(s: &str) -> Option<String> {
@@ -106,7 +106,7 @@ fn source_s_serif_title_setting_reaches_the_entry_titles() {
 
 fn one(html_body: &str, css: &str) -> StyleFacts {
     let html = format!("<html><head></head><body>{html_body}</body></html>");
-    read(&html, None, &[Sheet { css: css.to_string(), base: Url::parse(SITE).unwrap() }])
+    read(&html, None, &[Sheet { css: css.to_string(), base: Url::parse(SITE).unwrap() }], None)
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn the_reading_track_and_the_titles_two_sizes_reach_the_theme() {
         grid-template-columns:[edge] var(--gap) [text-start] min(100%,var(--measure)) [text-end] 1fr }
         main > p { grid-column:text } h1 {font-size: 3rem} @media (max-width:600px) {h1 {font-size: 2rem}}";
     let post = r#"<main><h1>Wind</h1><p><a href="/sky">Sky</a></p></main>"#;
-    let read_post = |css: &str| read("<body></body>", Some(post), &[Sheet {css: css.into(), base: Url::parse(SITE).unwrap()}]);
+    let read_post = |css: &str| read("<body></body>", Some(post), &[Sheet {css: css.into(), base: Url::parse(SITE).unwrap()}], None);
     let mapped = |facts| super::super::mapping::map(&facts, &moss_core::contract::tokens::load_tokens().unwrap());
     let facts = read_post(css);
     assert_eq!(facts.content_width_px, Some(656.0));
@@ -186,8 +186,19 @@ fn a_post_gives_the_reading_styles_the_home_page_lacks() {
     assert_eq!(name(&facts.body_family), some("-apple-system"), "the body is still the home page's");
     let home = Html::parse_document(&fill(SOURCE_HOME, &[("title_font", "serif"), ("serif_fonts", "")]));
     let post = fill(SOURCE_POST, &[("title_font", "serif"), ("serif_fonts", "")]);
-    let facts = read(&home.html(), Some(&post), &sheets(&home.html(), SOURCE_CSS));
+    let facts = read(&home.html(), Some(&post), &sheets(&home.html(), SOURCE_CSS), None);
     assert_eq!((name(&facts.heading_family), facts.heading_weight), (some("EB Garamond"), Some(550)));
     assert_eq!(facts.light.link, c("#ff1a75"));
     assert_eq!((facts.base_size_px, facts.line_height), (Some(17.0), Some(1.6)));
+}
+
+#[test]
+fn one_track_keeps_its_containers_measure() {
+    let post = "<article><p>Reading <a href='/go'>here</a>.</p></article>";
+    for tracks in ["1fr", "minmax(0, 1fr)", "repeat(1, 1fr)"] {
+        let css = format!("article {{display:grid;max-width:700px;grid-template-columns:{tracks}}}");
+        let facts = read("<body></body>", Some(post), &[Sheet { css, base: Url::parse(SITE).unwrap() }], None);
+        assert_eq!(facts.content_width_px, Some(700.0), "{tracks}");
+        assert!(!facts.unknown_track);
+    }
 }

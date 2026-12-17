@@ -478,18 +478,29 @@ async fn a_menu_item_worded_unlike_its_page_title_keeps_its_words_as_the_nav_lab
 }
 
 #[tokio::test]
-async fn a_grid_of_posts_keeps_its_layout_until_the_author_changes_it() {
-    let html = r#"<style>.row {display:grid; grid-template-columns: repeat(3, 1fr)}
-        @media (max-width:600px) {.row {grid-template-columns:1fr}}</style>
-        <main class="row"><article class="post"><h2><a href="/one">One</a></h2></article>
-        <article class="post"><h2><a href="/two">Two</a></h2></article></main>"#;
-    let site = site(&[("/",html.into()), ("/one",page("One")), ("/two",page("Two"))], &[]).await;
-    let out = tempfile::tempdir().unwrap();
-    crawl(&site, out.path()).await;
-    let saved = read(out.path(), "index.md");
-    assert!(saved.contains("children_style: \"grid\""), "{saved}");
-    std::fs::write(out.path().join("index.md"), saved.replace("grid", "summary")).unwrap();
-    crawl(&site, out.path()).await;
-    let kept = read(out.path(), "index.md");
-    assert!(kept.contains("children_style: \"summary\"") && !kept.contains("children_style: \"grid\""), "{kept}");
+async fn only_the_dated_feed_sets_the_folders_grid() {
+    let cards = |names: &[&str]| names.iter().map(|name| format!(r#"<article class="post"><h2><a href="/{name}/">{name}</a></h2></article>"#)).collect::<String>();
+    let pages = ["one", "two", "three", "four", "five"].map(|name| format!("/{name}/"));
+    for (grid, placement, expected) in [("picks", "", false), ("feed", "", true), ("feed", ".feed > * {grid-column:2}", false)] {
+        let html = format!(r#"<html><head><title>Journal</title><style>.{grid} {{display:grid;grid-template-columns:repeat(3, 1fr)}}
+            {placement} @media (max-width:600px) {{.{grid} {{grid-template-columns:1fr}}}}</style></head>
+            <body class="home-template"><main><h2>Selected</h2><section class="picks">{}</section>
+            <h2>Latest</h2><section class="feed">{}</section></main></body></html>"#,
+            cards(&["three", "five", "four"]), cards(&["one", "two"]));
+        let mut routes = vec![("/", html)];
+        for (day, path) in (1..=5).rev().zip(&pages) {
+            routes.push((path.as_str(), format!(r#"<html><head><title>{path}</title><meta property="article:published_time" content="2026-01-0{day}T08:00:00Z"></head><body class="post-template">{}</body></html>"#, article(path))));
+        }
+        let site = site(&routes, &[]).await;
+        let out = tempfile::tempdir().unwrap();
+        crawl(&site, out.path()).await;
+        let saved = read(out.path(), "index.md");
+        assert!(saved.contains(":::grid 3"), "{saved}");
+        assert_eq!(saved.contains("children_style: \"grid\""), expected, "{grid} {placement}: {saved}");
+        if expected {
+            std::fs::write(out.path().join("index.md"), saved.replace("children_style: \"grid\"", "children_style: \"summary\"")).unwrap();
+            crawl(&site, out.path()).await;
+            assert!(read(out.path(), "index.md").contains("children_style: \"summary\""));
+        }
+    }
 }
