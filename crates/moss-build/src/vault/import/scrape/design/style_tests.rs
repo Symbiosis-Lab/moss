@@ -202,3 +202,13 @@ fn one_track_keeps_its_containers_measure() {
         assert!(!facts.unknown_track);
     }
 }
+
+#[test]
+fn a_large_opening_card_does_not_hide_the_grid_below_it() {
+    let home = fill(CASPER_HOME, &[("html_class", ""), ("body_class", "")]);
+    let links = HashSet::from([format!("{SITE}first-light/"), format!("{SITE}river-count/")]);
+    let grid = |html: &str| read(html, None, &sheets(html, CASPER_CSS), Some((SITE, &links))).grid_feed;
+    assert!(grid(&home));
+    assert!(grid(&home.replace("post dynamic", "post")));
+    assert!(!grid(&home.replace("post dynamic", "post post-card-large")));
+}

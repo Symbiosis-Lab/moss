@@ -200,26 +200,37 @@ fn grid_feed(doc: &Html, desktop: &Cascade, url: &str, links: &HashSet<String>) 
     use super::super::extractor::post_groups::{card_links, POST_CARD};
     let Ok(base) = Url::parse(url) else { return false };
     let mut feed = None;
+    let mut narrowest = usize::MAX;
     let mut found = HashSet::new();
     for card in doc.select(&POST_CARD) {
         let Some(link) = card_links(card, &base).into_iter().find(|link| links.contains(link)) else { continue };
         let Some(parent) = card.parent().and_then(ElementRef::wrap) else { return false };
-        if feed.is_some_and(|other| other != parent) || desktop.style(card).own.contains_key("grid-column") { return false; }
+        if feed.is_some_and(|other| other != parent) { return false; }
+        // A full-width lead can precede narrower cards. A named track,
+        // unlike a span, fixes the card in one column.
+        let span = match desktop.style(card).own.get("grid-column").map(|v| v.trim()) {
+            None | Some("auto") => Some(1),
+            Some(value) => value.strip_prefix("span ").and_then(|n| n.trim().parse().ok()),
+        };
+        if let Some(n) = span.filter(|n| *n > 0) { narrowest = narrowest.min(n); }
         feed = Some(parent);
         found.insert(link);
     }
     let Some(feed) = feed.filter(|_| found.len() == links.len()) else { return false };
     let style = desktop.style(feed);
     matches!(style.own.get("display").map(String::as_str), Some("grid" | "inline-grid"))
-        && style.own.get("grid-template-columns").is_some_and(|columns| several_tracks(columns))
+        && style.own.get("grid-template-columns").is_some_and(|columns| track_count(columns) > narrowest)
 }
 
-fn several_tracks(columns: &str) -> bool {
-    let mut tracks = split_top_level(columns, ' ').into_iter().filter(|c| !c.is_empty() && !c.starts_with('['));
-    let Some(first) = tracks.next() else { return false };
-    if tracks.next().is_some() { return true; }
-    first.strip_prefix("repeat(").and_then(|r| r.split_once(',')).is_some_and(|(n, _)|
-        matches!(n.trim(), "auto-fill" | "auto-fit") || n.trim().parse::<u32>().is_ok_and(|count| count > 1))
+fn track_count(columns: &str) -> usize {
+    split_top_level(columns, ' ').into_iter()
+        .filter(|word| !word.is_empty() && !word.starts_with('['))
+        .map(|word| match word.strip_prefix("repeat(").and_then(|r| r.split_once(',')) {
+            Some((n, _)) if matches!(n.trim(), "auto-fill" | "auto-fit") => usize::MAX,
+            Some((n, _)) => n.trim().parse().unwrap_or(1),
+            None => 1,
+        })
+        .fold(0, usize::saturating_add)
 }
 
 /// A grid's outer maximum can include sidebars. Only the track bounded by
@@ -227,7 +238,7 @@ fn several_tracks(columns: &str) -> bool {
 fn reading_width(path: &[Computed], has_paragraph: bool) -> Result<Option<f32>, ()> {
     for (at, parent) in path.iter().enumerate().rev() {
         let px = |v: &str| length_px(v, parent.font_px, parent.root_px).filter(|n| n.is_finite() && *n > 0.0);
-        if let Some(columns) = parent.own.get("grid-template-columns").filter(|columns| has_paragraph && at + 1 < path.len() && several_tracks(columns)) {
+        if let Some(columns) = parent.own.get("grid-template-columns").filter(|columns| has_paragraph && at + 1 < path.len() && track_count(columns) > 1) {
             let column = path[at + 1].own.get("grid-column").ok_or(())?.trim();
             let (start, end) = match column.split_once('/') {
                 Some((a, b)) => (format!("[{}]", a.trim()), format!("[{}]", b.trim())),
