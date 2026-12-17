@@ -84,12 +84,25 @@ pub(super) fn read(html: &str, page_url: &str) -> Facts {
     Facts {
         site_name: read_site_name(&doc),
         hero: read_hero(&doc, &base),
-        fluid_columns: doc.select(&sel("smp-section[data-layout=fluid] smp-column + smp-column")).next().is_some(),
+        fluid_columns: fluid_columns(&doc),
         logo: read_logo(&doc, &base),
         footer: super::footer::read(&doc, &base, &nav_urls),
         favicon: read_favicon(&doc, &base),
         nav,
     }
+}
+
+// A page width applies to every row. A fixed multi-column section vetoes it.
+fn fluid_columns(doc: &Html) -> bool {
+    let mut found = false;
+    for cell in doc.select(&sel("main smp-row > smp-column + smp-column")) {
+        let ancestors = || cell.ancestors().filter_map(ElementRef::wrap);
+        if ancestors().any(|a| matches!(a.value().name(), "header" | "footer")) { continue; }
+        let section = ancestors().find(|a| a.value().name() == "smp-section");
+        if section.and_then(|a| a.value().attr("data-layout")) != Some("fluid") { return false; }
+        found = true;
+    }
+    found
 }
 
 pub(super) fn sel(css: &str) -> Selector {

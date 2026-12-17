@@ -27,6 +27,8 @@ pub(crate) struct Overrides {
     pub phone: Vec<(String, String)>,
     pub home: Vec<(String, String)>,
     pub home_phone: Vec<(String, String)>,
+    pub heading: Vec<(String, String)>,
+    pub heading_phone: Vec<(String, String)>,
     /// Declarations for a Chinese, Japanese or Korean page ([`HAN_PAGES`]).
     pub han: Vec<(String, String)>,
     /// The source's own families a font token names, for the font copy.
@@ -103,6 +105,10 @@ pub(crate) fn map(facts: &StyleFacts, tokens: &Tokens) -> Overrides {
             normal.push(size(desktop));
             if phone != desktop { narrow.push(size(phone)); }
         }
+    }
+    if let Some([phone, desktop]) = facts.home_leading {
+        out.heading.push(("line-height".into(), number(desktop)));
+        if phone != desktop { out.heading_phone.push(("line-height".into(), number(phone))); }
     }
     // The measure is written as moss writes its own, a multiple of the reading
     // size, so it widens with the reader's text-size choice.
@@ -195,10 +201,12 @@ impl Overrides {
             css.push_str(&block(":root", &self.light));
         }
         let home = r#"body[data-page="home"]"#;
+        let heading = r#"body[data-page="home"] article h1:not(.moss-article-title, .moss-card-title)"#;
         if !self.home.is_empty() { css.push_str(&block(home, &self.home)); }
-        if !self.phone.is_empty() || !self.home_phone.is_empty() {
+        if !self.heading.is_empty() { css.push_str(&block(heading, &self.heading)); }
+        if !self.phone.is_empty() || !self.home_phone.is_empty() || !self.heading_phone.is_empty() {
             css.push_str("@media (max-width: 48rem) {\n");
-            for (selector, declarations) in [(":root", &self.phone), (home, &self.home_phone)] {
+            for (selector, declarations) in [(":root", &self.phone), (home, &self.home_phone), (heading, &self.heading_phone)] {
                 if declarations.is_empty() { continue; }
                 for line in block(selector, declarations).lines() { css.push_str(&format!("  {line}\n")); }
             }

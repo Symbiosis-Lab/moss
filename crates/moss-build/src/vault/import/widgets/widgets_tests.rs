@@ -706,3 +706,9 @@ fn a_complete_row_keeps_column_proportions_and_links() {
         assert!(md.contains("Introduction") && !md.contains(":::grid"), "{md}");
     }
 }
+
+#[test]
+fn unrecognised_split_introductions_stay_separate_paragraphs() {
+    let md = super::html_to_markdown(r#"Before<div class="hero-grid is-hero-image-right">In between</div>After"#).unwrap();
+    assert_eq!(md.trim(), "Before\n\nIn between\n\nAfter");
+}

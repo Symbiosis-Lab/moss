@@ -37,10 +37,10 @@ pub(super) fn builder(html: &str) -> HtmlToMarkdownBuilder {
             let split = content.trim().split_once('\n').filter(|(image, words)| {
                 super::super::emit::is_picture_line(image.trim()) && words.trim_start().starts_with("# ")
             });
-            let Some((image, words)) = split else { return Some(content.into()) };
+            let Some((image, words)) = split else { return handlers.fallback(el) };
             let (first, second) = if has("is-hero-image-right") { (words, image) } else { (image, words) };
             let grid = format!(":::grid 2 {{page}}\n{}\n+++\n{}\n:::", first.trim(), second.trim());
-            if !plain_grid(&grid, 2) { return Some(content.into()); }
+            if !plain_grid(&grid, 2) { return handlers.fallback(el); }
             Some(format!("\n\n{grid}\n\n").into())
         })
         .add_handler(vec!["smp-row"], move |handlers: &dyn Handlers, el: htmd::Element| {
