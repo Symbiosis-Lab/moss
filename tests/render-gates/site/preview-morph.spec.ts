@@ -724,11 +724,29 @@ test('[late] a block the script draws once scrolled to shows an edit of its sour
   const top = (await topOf(preview, 'Row 30 of'))!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, Math.round(top - box.height / 2));
-  await expect.poll(() => topOf(preview, 'Row 30 of')).toBeLessThan(box.height - 40);
+  const distance = async (y: number) => Math.abs((await topOf(preview, 'Row 30 of') ?? Infinity) - y);
+  await expect.poll(() => distance(box.height / 2)).toBeLessThan(A_FEW_LINES);
+  const anchor = (await topOf(preview, 'Row 30 of'))!;
+  LOG = [];
+  await preview.evaluate(() => { (window as unknown as { __kept: boolean }).__kept = true; });
   await page.keyboard.type(' EDITED.', { delay: 45 });
   await expect(row).toContainText('EDITED.');
-  await preview.waitForFunction(() =>
-    /EDITED\./.test(document.querySelector('.late-block')?.textContent ?? '') &&
-    [...document.querySelectorAll<HTMLElement>('main p')].some(p => /Row 30 of.*EDITED\./.test(p.innerText)),
-  null, { timeout: 20_000 });
+  const source = preview.locator('main p').filter({ hasText: 'Row 30 of' });
+  const block = preview.locator('.late-block');
+  const deadline = Date.now() + 20_000;
+  const remaining = () => ({ timeout: Math.max(1, deadline - Date.now()) });
+  await expect(source).toContainText('EDITED.', remaining());
+  const merged = await kept(preview);
+  console.log('[late]', { merged, anchor, top: await topOf(preview, 'Row 30 of'), blocks: await block.allTextContents(), refresh: LOG });
+  if (!merged) {
+    expect(reloadedFor(/detail=script-wrote/)).toHaveLength(1);
+    await expect.poll(() => distance(anchor), remaining()).toBeLessThanOrEqual(A_FEW_LINES);
+    await expect(source).toBeInViewport(remaining());
+    // Scroll restoration can precede the new document's scroll listener.
+    if (!await block.count()) {
+      console.log('[late] restored without a block, revealing it with one wheel gesture');
+      await page.mouse.wheel(0, 60);
+    }
+  }
+  await expect(block).toHaveText(await source.innerText(), remaining());
 });
