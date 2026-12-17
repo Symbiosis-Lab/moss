@@ -10,6 +10,9 @@ const site = await resolveBaseURL(process.argv[2], { root: process.env.DOCS_BUIL
 async function followPlay(page, poster, lang, name) {
   const marker = page.locator(`moss-demo-marker[name="${name}"] button`);
   const button = await marker.boundingBox();
+  const em = await marker.evaluate(el => parseFloat(getComputedStyle(el.closest('p')).fontSize));
+  assert(Math.abs(button.width - em * .85) < .1 && button.width === button.height, 'Play scales with the sentence');
+  assert.equal(await marker.locator('svg[aria-hidden="true"]').count(), 1);
   await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
   await page.waitForSelector('figure[data-phase="playing"]', { timeout: 3000 });
   assert.equal(page.context().pages().length, 1);
