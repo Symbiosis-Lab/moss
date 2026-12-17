@@ -61,3 +61,6 @@ __pycache__/
 apps/desktop/tests/fixtures/**/.moss/build/
 apps/desktop/tests/fixtures/**/.moss/build.nosync/
 apps/desktop/tests/fixtures/*/input/.claude/
+
+# A killed test leaves its tempfile folder beside the source.
+.tmp??????/
