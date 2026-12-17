@@ -29,6 +29,7 @@ All notable changes to moss will be documented here.
 - Imported fonts prefer a supported web font when a stylesheet lists a legacy format first.
 - Imported article titles keep their alignment, line height and letter spacing, including sizes that scale with the screen width. Responsive portfolio headings keep their letter spacing and can supply the heading font when the sampled article has no title.
 - Theme import respects `!important` when a phone style overrides a later default.
+- An imported article keeps its cover picture and caption when the header opens with a short introduction.
 
 ### Changed
 

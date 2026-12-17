@@ -44,10 +44,10 @@ pub(crate) fn above_the_text(html: &str, cover: &str, body: &str, base_url: &str
     let doc = Html::parse_document(html);
     let containers = Selector::parse("article, main").expect("static selector");
     let container = doc.select(&containers).next()?;
-    let (img, target) = match first_before_text(container, |img| renditions(img).any(|src| same_picture(src, &base).as_deref() == Some(&wanted))) {
+    let (img, target) = match first_before_text(container, true, |img| renditions(img).any(|src| same_picture(src, &base).as_deref() == Some(&wanted))) {
         Some(img) => (img, cover.to_string()),
         None => {
-            let img = first_before_text(container, |img| img.ancestors().filter_map(ElementRef::wrap).any(|a| a.value().name() == "figure"))?;
+            let img = first_before_text(container, false, |img| img.ancestors().filter_map(ElementRef::wrap).any(|a| a.value().name() == "figure"))?;
             let src = img.value().attr("src").or_else(|| renditions(img).last())?;
             let own = same_picture(src, &base)?;
             if extract_image_urls_in_markdown(body).iter().any(|b| same_picture(b, &base).as_deref() == Some(&own)) {
@@ -107,9 +107,9 @@ fn renditions<'a>(img: ElementRef<'a>) -> impl Iterator<Item = &'a str> {
     single.chain(set)
 }
 
-/// The first `<img>` in `root` that `is_it` accepts, if it comes before any
-/// paragraph text: a picture lower down is the body's, not the post's own.
-fn first_before_text<'a>(root: ElementRef<'a>, is_it: impl Fn(ElementRef<'a>) -> bool) -> Option<ElementRef<'a>> {
+/// A paragraph normally ends the search. A title header may put its excerpt
+/// first, but only the known cover can follow it, never a byline portrait.
+fn first_before_text<'a>(root: ElementRef<'a>, matching_cover: bool, is_it: impl Fn(ElementRef<'a>) -> bool) -> Option<ElementRef<'a>> {
     for node in root.descendants() {
         match node.value() {
             Node::Element(e) if e.name() == "img" => {
@@ -118,8 +118,13 @@ fn first_before_text<'a>(root: ElementRef<'a>, is_it: impl Fn(ElementRef<'a>) ->
                     return Some(img);
                 }
             }
-            Node::Text(t) if !t.trim().is_empty() && node.ancestors().filter_map(ElementRef::wrap).any(|a| a.value().name() == "p") => {
-                return None;
+            Node::Text(t) if !t.trim().is_empty() => {
+                let Some(p) = node.ancestors().filter_map(ElementRef::wrap).find(|a| a.value().name() == "p") else { continue };
+                if !matching_cover { return None; }
+                static HEADER: LazyLock<Selector> = LazyLock::new(|| Selector::parse("article > header").expect("static selector"));
+                static PICTURE: LazyLock<Selector> = LazyLock::new(|| Selector::parse("h1 ~ figure img").expect("static selector"));
+                let header = p.ancestors().filter_map(ElementRef::wrap).find(|el| HEADER.matches(el))?;
+                return header.select(&PICTURE).find(|img| is_it(*img));
             }
             _ => {}
         }
@@ -184,6 +189,24 @@ mod tests {
         assert!(md.find("![A grey interface").is_some_and(|i| i < md.find("If you build").unwrap_or(0)), "{md}");
         assert!(md.contains("2025/07/issue-one.jpg"), "{md}");
         assert_eq!(images(md), 1, "{md}");
+    }
+
+    #[test]
+    fn the_post_header_excerpt_does_not_hide_the_cover_or_promote_a_portrait() {
+        let cover = format!("{BASE}/2025/09/ui.jpg");
+        let excerpt = r#"<p class="gh-article-excerpt">A short introduction.</p>"#;
+        let byline = format!(r#"<figure><img src="{BASE}/author.jpg" alt="Writer"></figure>"#);
+        let picture = figure(&format!("{BASE}/size/w600/2025/09/ui.jpg"), "<figcaption>Opening scene</figcaption>");
+        for (lead, count) in [(format!("{excerpt}{byline}{picture}"), 1), (format!("{excerpt}{byline}"), 0)] {
+            let art = extract_article(&post(&cover, &lead, TEXT), "https://journal.example/gallery-style/");
+            assert_eq!(images(&art.markdown), count, "{}", art.markdown);
+            assert!(!art.markdown.contains("author.jpg"));
+            if count == 1 {
+                assert!(art.markdown.starts_with("![A grey interface]") && art.markdown.contains("*Opening scene*"), "{}", art.markdown);
+            }
+        }
+        let body = format!("{TEXT}{picture}");
+        assert!(super::above_the_text(&post(&cover, excerpt, &body), &cover, "Words", "https://journal.example/gallery-style/").is_none());
     }
 
     #[test]
