@@ -20,9 +20,10 @@ All notable changes to moss will be documented here.
 - Publishing an article to a network is steadier: a picture that does not land says which step failed, a failed channel asks you to sign in before anything else and sends nothing from its icon, a failed icon turns green without opening a window and says why on hover, X's own answer to Publish settles its copy within a second, the panel offers "I published it" for the open editor, and a run in which something was posted always ends with the summary.
 - The guide says where a folder's pictures and files go: in its own `assets/` subfolder, so the folder shows its pages.
 - Buy or choose a domain before your first publish. moss saves the choice in your folder and connects it when you publish.
-- Ghost imports bring over the site logo, site and tag covers and photo galleries. Semplice image marquees become scrolling galleries. Repeated pictures alone stay still.
 - After you sign in to Ghost, moss reads the public homepage and a public post for the navigation, colours and typography. Importing an export from disk skips this step.
 - Imported themes use the reading column and article title sizes for phones and larger screens. A homepage can keep its recent posts in a grid independently of featured posts.
+- A homepage cover shown together with a tagline can become a hero using the saved picture.
+- Ghost imports bring over site logos, site and tag covers, photo galleries, audio, video and linked attachments in supported formats. Semplice image marquees become scrolling galleries and complete rows keep their column proportions. Repeated pictures alone stay still.
 
 ### Changed
 
