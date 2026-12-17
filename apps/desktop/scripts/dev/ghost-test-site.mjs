@@ -358,8 +358,8 @@ async function everyCardDocument({ pics, call, withVideo, clipData }) {
     card("product", { productImageSrc: product.url, productImageWidth: product.width, productImageHeight: product.height, productImageAlt: "A product", productTitle: "An invented product", productDescription: "<p>A product card with a rating and a button.</p>", productRatingEnabled: true, productStarRating: 4, productButtonEnabled: true, productButton: "Buy now", productUrl: "https://example.com/buy" }),
     card("header", { version: 2, size: "small", style: "image", layout: "full", header: "A header card", subheader: "With a subheading and a button", buttonEnabled: true, buttonText: "Read on", buttonUrl: "https://example.com/", backgroundImageSrc: headerBackground.url, backgroundImageWidth: headerBackground.width, backgroundImageHeight: headerBackground.height, alignment: "center", textColor: "#FFFFFF", backgroundColor: "#000000", buttonColor: "#ffffff", buttonTextColor: "#000000", accentColor: "#FF1A75", backgroundSize: "cover", swapped: false }),
     card("call-to-action", { layout: "minimal", textValue: "<p>A call to action card.</p>", showButton: true, buttonText: "Learn more", buttonUrl: "https://example.com/", hasSponsorLabel: true, backgroundColor: "grey" }),
-    card("audio", { src: sound.media[0].media_url, title: "A tone", duration: 1, mimeType: "audio/wav", thumbnailSrc: "" }),
-    ...(video ? [card("video", { src: video.media[0].media_url, fileName: "clip.mp4", mimeType: "video/mp4", width: 640, height: 360, duration: 2, thumbnailSrc: gallery[1].url, customThumbnailSrc: "", cardWidth: "regular", caption: "A video card", loop: false })] : []),
+    card("audio", { src: sound.media[0].url, title: "A tone", duration: 1, mimeType: "audio/wav", thumbnailSrc: "" }),
+    ...(video ? [card("video", { src: video.media[0].url, fileName: "clip.mp4", mimeType: "video/mp4", width: 640, height: 360, duration: 2, thumbnailSrc: gallery[1].url, customThumbnailSrc: "", cardWidth: "regular", caption: "A video card", loop: false })] : []),
     card("file", { src: file.files[0].url, fileTitle: "A file card", fileCaption: "A small text file", fileName: "field-notes.txt", fileSize: 38 }),
     card("signup", { header: "A signup card", subheader: "Join the newsletter", disclaimer: "No spam, ever.", buttonText: "Subscribe", layout: "wide", backgroundColor: "#F0F0F0", buttonColor: "accent", buttonTextColor: "#FFFFFF", alignment: "left", successMessage: "Email sent! Check your inbox to complete your signup.", swapped: false, backgroundImageSrc: "", backgroundSize: "cover", textColor: "" }),
   ];
@@ -480,6 +480,7 @@ async function seed(call, { dbFile, tmp }) {
     const { members } = await call("GET", `members/?filter=email:'${member.email}'`);
     if (!members.length) await call("POST", "members/?send_email=false", { members: [member] });
   }
+  return Boolean(clipData);
 }
 
 // ---- themes --------------------------------------------------------------------
@@ -542,7 +543,7 @@ async function verifyAdminRedirect(base, adminBase, expect) {
 const expectation = (ok, what) => { if (!ok) throw new Error(`check failed: ${what}`); say(`  ok  ${what}`); };
 
 /** What the desktop's sign-in fetches, checked against what was seeded. */
-async function verify(call) {
+async function verify(call, withVideo) {
   const { posts } = await call("GET", "posts/?formats=html&filter=status:[published,draft]&limit=all");
   const byTitle = Object.fromEntries(posts.map((p) => [p.title, p]));
   const expect = expectation;
@@ -556,6 +557,8 @@ async function verify(call) {
   expect(byTitle["An unfinished draft"]?.status === "draft", "the draft is a draft");
   expect(byTitle["For subscribers"].tags.length === 2, "tags are attached");
   const cards = byTitle["Every editor card in one post"]?.html ?? "";
+  expect(cards.includes("<audio") && cards.includes("tone.wav"), "the audio card has a playable source");
+  if (withVideo) expect(cards.includes("<video") && cards.includes("clip.mp4"), "the video card has a playable source");
   expect(cards.includes("kg-signup-card"), "the signup form is rendered");
   expect((cards.match(/class="kg-gallery-image"/g) ?? []).length === 4, "the gallery shows all four pictures");
   expect(cards.includes("An invented article") && cards.includes("bookmark-thumb"), "the bookmark has its title and thumbnail");
@@ -611,11 +614,11 @@ async function main() {
       throw new Error(`Ghost did not start.\n${log.split("\n").slice(-30).join("\n")}`);
     }
     const call = admin(adminBase);
-    await seed(call, { dbFile: join(content, "data", "ghost-test.db"), tmp: content });
+    const withVideo = await seed(call, { dbFile: join(content, "data", "ghost-test.db"), tmp: content });
     if (THEME.theme) say(`Activated ${await applyTheme(call, THEME, content)}`);
     if (CHECK) {
       if (ADMIN_ELSEWHERE) await verifyAdminRedirect(base, adminBase, expectation);
-      await verify(call);
+      await verify(call, withVideo);
       if ((await smoke(base)).length) throw new Error("a sample page failed to load");
       await cleanup();
       say("Ghost test site checked, stopped and deleted.");
