@@ -690,3 +690,17 @@ fn only_an_image_marquee_moves() {
         assert!(!md.contains("marquee"), "{md}");
     }
 }
+
+#[test]
+fn a_complete_row_keeps_column_proportions_and_links() {
+    let row = |width: &str, right: &str| format!(r#"<smp-row id="row_a">
+        <smp-column data-xl-width="7"><p>Introduction</p></smp-column>
+        <smp-column data-xl-width="{width}">{right}</smp-column></smp-row>"#);
+    let link = r#"<p>Visit <a href="/studio">The studio</a></p>"#;
+    let md = run(&page("", &row("5", link))).0;
+    assert!(md.contains(":::grid 2 7:5\nIntroduction\n+++\nVisit [The studio](/studio)\n:::"), "{md}");
+    for partial in [row("2", link), row("5", ""), row("bad", link), row("5", r#"<a href="https://other.example/">Elsewhere</a>"#)] {
+        let md = run(&page("", &partial)).0;
+        assert!(md.contains("Introduction") && !md.contains(":::grid"), "{md}");
+    }
+}

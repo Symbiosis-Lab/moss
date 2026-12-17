@@ -6,6 +6,7 @@ use moss_core::{frontmatter_typed::FrontMatter, frontmatter::members::Members, t
 use super::items::{base_of, write_items, ImportedPages, Progress};
 use super::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 use super::source::{ImportOptions, ImportResult};
+use super::scrape::{converter::{embed_urls, extract_images_in_markdown, linked_file_urls, rewrite_file_links}, fetch::{Downloaded, LINKED_FILE_MAX_BYTES}, scope::UrlScope};
 use super::scrape::{crawl_state::{AssetMap, HostPacer}, fetch::{Client, FileProgress}, run::{ScrapeProgress, ScrapeResult, ASSETS_PREFIX, ASSETS_SUBDIR}, writer::PendingPage};
 pub(crate) mod bundle;
 mod handoff;
@@ -192,7 +193,7 @@ async fn localize(
     page: &mut ImportedPage, bundle: &mut bundle::Bundle, folder: &Path, base: &url::Url, client: &Client,
     fetch: bool, assets: &mut AssetMap, pacer: &mut HostPacer, report: &mut Vec<String>,
 ) -> Result<(), String> {
-    let mut images: Vec<Picture> = super::scrape::converter::extract_images_in_markdown(&page.body)
+    let mut images: Vec<Picture> = extract_images_in_markdown(&page.body)
         .into_iter()
         .map(|(raw, alt)| Picture { url: absolute(&raw, base), raw, alt })
         .collect();
@@ -200,7 +201,7 @@ async fn localize(
         images.push(Picture::at(image));
     }
     let dir = folder.join(ASSETS_SUBDIR);
-    let prefix = ASSETS_PREFIX;
+    let downloads = MediaWriter { directory: &dir, prefix: ASSETS_PREFIX, client, referer: Some(base.as_str()) };
     let mut remote = Vec::new();
     for picture in images {
         let (raw, address) = (picture.raw.clone(), picture.url.clone());
@@ -213,7 +214,7 @@ async fn localize(
         let bytes = match local { Some(name) => bundle.read(name)?, None => None };
         if let Some(bytes) = bytes {
             let extension = Path::new(local.unwrap()).extension().and_then(|e| e.to_str()).unwrap_or("bin");
-            let local = MediaWriter { directory: &dir, prefix, client, referer: None }.bytes(&address, extension, &bytes)?;
+            let local = downloads.bytes(&address, extension, &bytes)?;
             assets.insert(raw, local);
         } else if fetch {
             remote.push(picture);
@@ -221,12 +222,56 @@ async fn localize(
             report.push("An image was absent from the export and its source address is unknown.".into());
         }
     }
-    let downloads = MediaWriter { directory: &dir, prefix, client, referer: Some(base.as_str()) };
     let mut files = FileProgress::new(remote.len());
     let result = downloads.download(&remote, assets, Some((pacer, &mut files))).await;
     if result.media_failed > 0 {
         report.push(format!("{} images could not be downloaded; their remote links remain.", result.media_failed));
     }
-    page.localize(&assets.local_map());
+    let scope = UrlScope::new(base.as_str()).map_err(|e| e.to_string())?;
+    for address in linked_file_urls(&page.body, base.as_str(), &scope).into_iter().chain(embed_urls(&page.body)) {
+        if assets.is_settled(&address) || !super::media::is_linked_content_file_url(&address) { continue; }
+        let Ok(url) = url::Url::parse(&address) else { continue };
+        let name = url.path().trim_start_matches('/');
+        if url.origin() != base.origin() || !(name.starts_with("content/files/") || name.starts_with("content/media/")) { continue; }
+        if let Some(bytes) = bundle.read(name)? {
+            let extension = Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or("bin");
+            let local = downloads.bytes(&address, extension, &bytes)?;
+            assets.insert(address, local);
+        } else if !fetch || !matches!(downloads.linked(&address, assets, pacer, LINKED_FILE_MAX_BYTES).await, Ok(Downloaded::Saved(_))) {
+            report.push(format!("Could not copy {name}. The original link remains."));
+        }
+    }
+    let map = assets.local_map();
+    page.localize(&map);
+    page.body = rewrite_file_links(&page.body, base.as_str(), &scope, &map);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn media_and_file_cards_use_the_export_without_a_site_address() {
+        let src = tempfile::tempdir().unwrap();
+        let root = src.path();
+        for file in ["media/tone.wav", "media/clip.mp4", "files/notes.txt", "files/manual.pdf", "files/code.js"] {
+            let path = root.join("content").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file).unwrap();
+        }
+        let html = r#"<audio src="__GHOST_URL__/content/media/tone.wav"></audio><div class="kg-audio-player">0:00</div><video><source src="/content/media/clip.mp4"></video><p><a href="/content/files/notes.txt">Notes</a> <a href="/content/files/manual.pdf#page=2">Manual</a> <a href="/content/files/code.js">Script</a></p>"#;
+        let data = serde_json::json!({"posts":[{"id":"1","slug":"cards","html":html,"title":"Cards","status":"published"}]});
+        std::fs::write(root.join("export.json"), serde_json::json!({"db":[{"data":data}]}).to_string()).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        super::super::source::import_source(root.to_str().unwrap(), out.path(), ImportOptions::default(), |_| {}).await.unwrap();
+        let note = std::fs::read_to_string(out.path().join("cards.md")).unwrap();
+        assert_eq!(note.matches("](./assets/imported/").count(), 4, "{note}");
+        assert!(!note.contains("0:00"), "{note}");
+        assert!(note.contains(".pdf#page=2)") && note.contains("/content/files/code.js"), "{note}");
+        let mut contents: Vec<_> = std::fs::read_dir(out.path().join(ASSETS_SUBDIR)).unwrap()
+            .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap()).collect();
+        contents.sort();
+        assert_eq!(contents, ["files/manual.pdf", "files/notes.txt", "media/clip.mp4", "media/tone.wav"]);
+    }
 }

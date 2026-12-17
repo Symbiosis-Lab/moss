@@ -210,6 +210,7 @@ pub(crate) fn is_image_url(url: &str) -> bool {
 /// site (see [`CONTENT_FILE_EXTENSION_GROUPS`]).
 pub(crate) fn is_linked_content_file_url(url: &str) -> bool {
     path_has_extension(url, CONTENT_FILE_EXTENSION_GROUPS)
+        || (path_has_extension(url, &[&["txt"]]) && Url::parse(url).is_ok_and(|u| u.path().starts_with("/content/files/")))
 }
 
 /// Whether a remote URL names a downloadable FILE that the import should

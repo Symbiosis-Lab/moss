@@ -1294,3 +1294,18 @@ fn a_link_cards_fetched_picture_leaves_the_title_to_its_link() {
     assert!(html.contains(r#"alt="""#), "got: {html}");
     assert!(!html.contains(r#"alt="Lantern Notes""#), "got: {html}");
 }
+
+#[test]
+fn imported_columns_preserve_a_link_without_requesting_a_preview() {
+    let html = r#"<smp-row id="project"><smp-column data-xl-width="7"><p>Portfolio</p></smp-column>
+        <smp-column data-xl-width="5"><a href="https://project.example/work">Read case study</a></smp-column></smp-row>"#;
+    let md = crate::vault::import::widgets::html_to_markdown(html).unwrap();
+    let plan = plan_of(&md);
+    assert!(external_urls_needing_fetch(&plan).is_empty(), "{md}");
+    let page = Page::new("index.html", &[]);
+    let rendered = both_passes(&md, &page, None);
+    assert!(rendered.contains("Read case study") && rendered.contains("href=\"https://project.example/work\""), "{rendered}");
+    assert!(!rendered.contains("moss-card"), "{rendered}");
+    let intentional = plan_of(":::grid 2\n[Episode one](https://podcast.example/one)\n+++\nEpisode notes\n:::\n");
+    assert_eq!(external_urls_needing_fetch(&intentional), ["https://podcast.example/one"]);
+}

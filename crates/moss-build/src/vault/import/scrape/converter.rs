@@ -308,11 +308,13 @@ fn site_specific_content(html: &str, url: &str) -> Option<SiteContent> {
 /// FILES the import should localize — Drive direct-downloads and bare
 /// file-extension URLs. Provider embeds are excluded.
 fn extract_localizable_embed_urls(md: &str) -> Vec<String> {
-    WIKILINK_EMBED_PATTERN
-        .captures_iter(md)
-        .map(|c| c[1].to_string())
+    embed_urls(md)
         .filter(|u| crate::vault::import::media::is_localizable_file_url(u))
         .collect()
+}
+
+pub(crate) fn embed_urls(md: &str) -> impl Iterator<Item = String> + '_ {
+    WIKILINK_EMBED_PATTERN.captures_iter(md).map(|c| c[1].to_string())
 }
 
 /// Rewrite `![[URL]]` embeds through the same `remote → local` map the

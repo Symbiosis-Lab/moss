@@ -27,7 +27,6 @@
 use ego_tree::{NodeId, NodeRef};
 use scraper::node::{Element, Text};
 use htmd::element_handler::Handlers;
-use htmd::HtmlToMarkdown;
 use scraper::{ElementRef, Html, Node, Selector};
 use std::borrow::Cow;
 use url::Url;
@@ -228,6 +227,7 @@ fn contains_ci(html: &str, needle: &str) -> bool {
 fn may_hold_widget(html: &str) -> bool {
     contains_ci(html, "<iframe")
         || contains_ci(html, "<video")
+        || contains_ci(html, "<audio")
         || contains_ci(html, "semplice-marquee-inner")
         || GALLERY_CONTAINER_CLASSES.iter().any(|t| contains_ci(html, t))
         || LINK_CARD_CLASSES.iter().any(|r| contains_ci(html, r.card))
@@ -254,7 +254,8 @@ enum Kind {
     Code,
     Custom,
     Iframe,
-    Video,
+    Media,
+    PlayerControls,
     Form,
     Token(&'static Row),
 }
@@ -294,6 +295,9 @@ fn kind_of(el: &Element) -> Option<Kind> {
     if el.classes().any(|c| GALLERY_CONTAINER_CLASSES.contains(&c)) {
         return Some(Kind::Gallery(GALLERY_TAG));
     }
+    if el.classes().any(|c| matches!(c, "kg-audio-player" | "kg-video-player")) {
+        return Some(Kind::PlayerControls);
+    }
     if el.classes().any(|c| c == "semplice-marquee-inner") {
         return Some(Kind::Gallery(MARQUEE_TAG));
     }
@@ -308,7 +312,7 @@ fn kind_of(el: &Element) -> Option<Kind> {
     }
     match el.name() {
         "iframe" => return Some(Kind::Iframe),
-        "video" => return Some(Kind::Video),
+        "video" | "audio" => return Some(Kind::Media),
         "form" => return Some(Kind::Form),
         _ => {}
     }
@@ -378,6 +382,8 @@ fn link_html(href: &str, label: &str) -> String {
 /// (Plain text `![[url]]` would be escaped by the converter.)
 const EMBED_TAG: &str = "moss-embed";
 
+mod columns;
+
 /// htmd with these changes: a heading (h2 to h6) that is plainly a paragraph
 /// is written as one (see `is_paragraph_text`), a heading with a line break
 /// stays one line with `<br>` for the break, `<moss-embed data-url="…">` becomes the
@@ -387,7 +393,7 @@ const EMBED_TAG: &str = "moss-embed";
 /// paragraphs, a marquee's repeated pictures) is tidied (see `emit::tidy`).
 /// A link around several blocks becomes links inside them (see `link_blocks`).
 pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
-    HtmlToMarkdown::builder()
+    columns::builder(html)
         .skip_tags(vec!["script", "style"])
         .add_handler(vec!["img"], |handlers: &dyn Handlers, el: htmd::Element| {
             let alt = el.attrs.iter().find(|a| &*a.name.local == "alt").map_or("", |a| &*a.value);
@@ -685,9 +691,9 @@ fn embed_html(url: &str) -> String {
     format!("<{EMBED_TAG} data-url=\"{}\"></{EMBED_TAG}>", moss_core::media::html_escape_attr(url))
 }
 
-/// A video file becomes moss's embed of that file, which the import downloads.
+/// Audio and video files become playable embeds.
 /// Its address may be on the element, lazy, or on its first `<source>`.
-fn video_outcome(node: NodeRef<Node>, el: &Element, base: &Url) -> Outcome {
+fn media_outcome(node: NodeRef<Node>, el: &Element, base: &Url) -> Outcome {
     let sources = node.children().filter_map(|c| match c.value() {
         Node::Element(s) if s.name() == "source" => Some(attr(s, "src")),
         _ => None,
@@ -699,7 +705,7 @@ fn video_outcome(node: NodeRef<Node>, el: &Element, base: &Url) -> Outcome {
         .find(|v| !v.is_empty() && !v.starts_with("data:"));
     match raw.and_then(|raw| http_url(base, raw)) {
         Some(url) => Outcome::Replace(embed_html(url.as_str())),
-        None => Outcome::Dropped(vec!["video".into()]),
+        None => Outcome::Dropped(vec![el.name().into()]),
     }
 }
 
@@ -1010,7 +1016,8 @@ pub fn carry_widgets(html: &str, base_url: &Url) -> (String, WidgetCount) {
             Kind::Code => code_outcome(node, base_url),
             Kind::Custom => custom_outcome(node, el),
             Kind::Iframe => iframe_outcome(el, base_url),
-            Kind::Video => video_outcome(node, el, base_url),
+            Kind::PlayerControls => Outcome::Replace(String::new()),
+            Kind::Media => media_outcome(node, el, base_url),
             Kind::Form => form_outcome(node, el, base_url, &doc, &found),
             Kind::Token(row) => token_outcome(el, row, base_url),
         };
