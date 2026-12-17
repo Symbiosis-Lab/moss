@@ -51,8 +51,8 @@ impl IncrementalGates {
             ChangeProof::for_build(trigger, folder, builder, seal)
         };
         crate::build::phase::record_value("proved_from_seal", usize::from(matches!(proof, ChangeProof::Manifest | ChangeProof::ImagesSettled)));
-        if let (ChangeProof::Manifest, Some(generation)) = (&proof, seal.generation_id()) {
-            crate::build::parse_cache::note_proven_seal(folder, generation);
+        if let (ChangeProof::Manifest, Some(generation)) = (&proof, seal.generation.as_ref()) {
+            crate::build::parse_cache::note_proven_seal(folder, generation.clone());
         }
         let defer_image_placeholders =
             matches!(trigger, BuildTrigger::ContentOnly(_)) && crate::ops::watch::worker::get(&folder.to_string_lossy()).is_some();
@@ -76,6 +76,7 @@ impl IncrementalGates {
 #[derive(Debug, Default)]
 pub struct LastSeal {
     manifest: Option<crate::types::content::SiteHashes>,
+    generation: Option<String>,
     moss: crate::build::inputs::Measured,
     completes: bool,
     problems_at_entry: crate::build::cli_output::ProblemMark,
@@ -91,8 +92,9 @@ impl LastSeal {
     pub fn read(folder: &Path, options: std::collections::BTreeMap<String, String>, completes: bool) -> Self {
         let _trace = crate::build::phase::PhaseTrace::start("seal_read");
         let manifest = crate::ops::watch::sweep::walk::read_baseline_from_disk(folder);
+        let generation = manifest.as_ref().map(|m| crate::build::assets::paths::compute_manifest_generation_id(&m.files));
         let problems_at_entry = crate::build::cli_output::problem_mark();
-        let mut seal = Self { manifest, moss: Default::default(), completes, problems_at_entry, since_seal: Default::default() };
+        let mut seal = Self { manifest, generation, moss: Default::default(), completes, problems_at_entry, since_seal: Default::default() };
         seal.measure_moss(folder, options);
         seal
     }
@@ -103,7 +105,7 @@ impl LastSeal {
     }
 
     pub(super) fn measure_moss(&mut self, folder: &Path, options: std::collections::BTreeMap<String, String>) -> bool {
-        self.moss = crate::build::inputs::measure(folder, self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()), self.generation_id().as_deref(), options);
+        self.moss = crate::build::inputs::measure(folder, self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()), self.generation.as_deref(), options);
         self.moss.holds
     }
 
@@ -134,25 +136,18 @@ impl LastSeal {
         self.completes && !self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()).is_some_and(|r| r.complete)
     }
 
-    /// Whether the generation this manifest describes is the one `current`
-    /// names, and is on disk. The manifest is written before the generation
-    /// is promoted, so its presence alone proves neither.
-    fn sealed_generation_is_current(&self, folder: &Path) -> bool {
-        let Some(id) = self.generation_id() else { return false };
-        let paths = crate::moss_paths::MossPaths::new(folder);
-        paths.current_generation_id().is_ok_and(|current| current == id) && paths.sealed_generation_dir(&id).is_some()
-    }
-
-    /// Whether a build that ends at its entry can hand this seal over: it left
-    /// its evidence, and every file it names is in the generation on disk.
+    /// The manifest is written before promotion. An unchanged build can hand
+    /// it over only if it is current and every output it names is present.
     fn hands_over(&self, folder: &Path) -> bool {
         let Some(manifest) = self.manifest.as_ref().filter(|m| m.build_inputs.as_ref().is_some_and(|r| r.evidence.is_some())) else { return false };
-        let Some(dir) = self.generation_id().and_then(|id| crate::moss_paths::MossPaths::new(folder).sealed_generation_dir(&id)) else { return false };
+        let Some(id) = self.generation.as_deref() else { return false };
+        let paths = crate::moss_paths::MossPaths::new(folder);
+        if paths.current_generation_id().as_deref().ok() != Some(id) {
+            return false;
+        }
+        let Some(dir) = paths.sealed_generation_dir(id) else { return false };
+        crate::build::phase::record_count("entry_output_checks", 1);
         manifest.files.keys().all(|key| crate::build::io_utils::output_present(&dir.join(key)))
-    }
-
-    fn generation_id(&self) -> Option<String> {
-        self.manifest.as_ref().map(|manifest| crate::build::assets::paths::compute_manifest_generation_id(&manifest.files))
     }
 
     /// The manifest as read, before key migration; `build_inner` migrates its
@@ -385,15 +380,17 @@ impl AtEntry {
         }
         let Ok(_lock) = crate::infra::folder_lock::acquire(folder) else { return Self::Build { comments_refreshed: false } };
         let Some(recorded) = seal.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()) else { return Self::Build { comments_refreshed: false } };
-        if recorded.warned || !recorded.day.as_ref().is_some_and(|d| d.is_today()) || !seal.media_settled() || !seal.sealed_generation_is_current(folder) || !seal.hands_over(folder) || SinceSeal::walk(folder, builder, seal) != Some(SinceSeal::Nothing) {
+        // An edit already requires a build, which checks the files it carries.
+        if recorded.warned || !recorded.day.as_ref().is_some_and(|d| d.is_today()) || !seal.media_settled()
+            || SinceSeal::walk(folder, builder, seal) != Some(SinceSeal::Nothing) || !seal.hands_over(folder) {
             return Self::Build { comments_refreshed: false };
         }
         let fetched = fetch();
         seal.invalidate_sources();
         match (fetched, seal.measure_moss(folder, options)) {
             (Some(_), true) => {
-                if let Some(generation) = seal.generation_id() {
-                    crate::build::parse_cache::note_proven_seal(folder, generation);
+                if let Some(generation) = seal.generation.as_ref() {
+                    crate::build::parse_cache::note_proven_seal(folder, generation.clone());
                 }
                 Self::Unchanged
             }

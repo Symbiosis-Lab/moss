@@ -134,6 +134,7 @@ fn a_stop_needs_the_sealed_generation_current_and_its_media_settled() {
     }
     let moves: &[(&str, Move)] = &[
         ("current names another generation", |s| s.write(MossPaths::new(s.root()).current_generation_marker(), "0123456789abcdef")),
+        ("one output is missing", |s| fs::remove_file(generation(s).join("about/index.html")).unwrap()),
         ("the generation is gone", |s| fs::remove_dir_all(generation(s)).unwrap()),
         ("the seal left work to later passes", |s| rewrite_manifest(s, |m| m["build_inputs"]["complete"] = false.into())),
         ("media settled after the render", |s| rewrite_manifest(s, |m| m["build_inputs"]["media_settled"] = false.into())),
@@ -256,6 +257,7 @@ fn a_build_after_a_cold_build_with_nothing_changed_ends_at_its_entry() {
     build(site.root(), BuildTrigger::Unobserved);
     let record = build(site.root(), BuildTrigger::Unobserved);
     assert!(unchanged(&record), "{record}");
+    assert_eq!(count(&record, "entry_output_checks"), 1, "{record}");
 }
 
 /// A first one-shot build's pictures are new against no seal, but its render
@@ -313,6 +315,7 @@ fn one_markdown_edit_renders_that_page_and_not_the_site() {
         site.write("about.md", "---\ntitle: About\n---\n\nAbout us, at length.\n");
         let record = build_once();
         assert_eq!(count(&record, "proved_from_seal"), 1, "{record}");
+        assert!(record["counts"]["entry_output_checks"].is_null(), "an edit cannot stop at entry: {record}");
         assert!(record["counts"]["process_hook_tasks"].is_null(), "{mode:?} spawned an empty task: {record}");
         assert_eq!(count(&record, "since_seal_walks"), 1, "{mode:?} should share the entry walk: {record}");
         assert!(count(&record, "pages_rendered") >= 1, "{record}");
