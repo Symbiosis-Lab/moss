@@ -91,6 +91,7 @@ All notable changes to moss will be documented here.
 - A home page named for its language, such as `index.fr.md`, is published at that language's address (`/fr/`) in every language moss recognizes. Before, only English, German and Chinese worked, and a French home got `/index-2/` with a warning that two files publish to the same address. The same goes for a page with `lang: fr` whose `url:` another page also has: it moves from `/about-2/` to `/fr/about/`. If your site was published with such a numbered address (moss 0.15.20 or earlier; later versions refused to publish it), the old address forwards to the new one.
 - Select All in the editor (⌘A, or Edit > Select All) takes the whole page on a long page, wherever the caret is and however it is scrolled, so cutting, copying or typing after it acts on everything instead of the part on screen.
 - After you scroll the preview yourself, typing, pressing Return, deleting or undoing in the editor no longer pulls the preview back to the line you are editing. Your place holds, through the save, the rebuild and a reload, until you click in the text, scroll the editor, move the caret or open another page.
+- On case-sensitive disks, importing a website keeps your existing page and numbers the incoming page when their filenames differ only in case or Unicode normalization.
 
 ## [0.15.34] - 2026-12-13
 
