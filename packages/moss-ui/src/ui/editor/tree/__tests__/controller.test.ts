@@ -1,7 +1,7 @@
 /**
  * What tree/controller.ts itself owns, driven through a mounted FileTree:
  * mount/unmount and listener composition, breadcrumb rendering and the layout
- * invariants, the anchor policy (highlight / forceAnchor / revealNewFile), the
+ * invariants, the anchor policy (highlight / forceAnchor), the
  * sash machine and its floor, the gesture policy (folder select, chevron
  * toggle, keyboard activate, the double-click over reconciled rows), the
  * queries `os-drag-in` and `editor-main` call, and `setSealed`.
@@ -313,7 +313,7 @@ describe('FileTree', () => {
     });
   });
 
-  describe('revealNewFile (create-reveal)', () => {
+  describe('anchoring a newly opened file', () => {
     function treeWithCollapsibleFolder() {
       return dir(PROJECT_ROOT, [
           dir(`${PROJECT_ROOT}/works`, [
@@ -327,7 +327,7 @@ describe('FileTree', () => {
         ], { name: 'my-blog' });
     }
 
-    test('reveals a row without redirecting the open document or expanding the folder', async () => {
+    test('anchors the opened page without expanding the folder', async () => {
       mockListTree.mockResolvedValue({ status: 'ok', data: treeWithCollapsibleFolder() });
       await fileTree.mount(container, PROJECT_ROOT, false);
 
@@ -341,9 +341,9 @@ describe('FileTree', () => {
       expect(registry.getById(fileTree.getActiveEntryId()!)?.path).toBe('index.md');
 
       // Reveal the "just created" home file inside the collapsed folder.
-      fileTree.revealNewFile('works/draft.md');
+      fileTree.highlight('works/draft.md', { forceAnchor: true });
 
-      expect(registry.getById(fileTree.getActiveEntryId()!)?.path).toBe('index.md');
+      expect(registry.getById(fileTree.getActiveEntryId()!)?.path).toBe('works/draft.md');
       // The new file is the trailing breadcrumb crumb (aria-current="page").
       const current = container.querySelector<HTMLElement>('.nav-bc-strip .seg.bc-current');
       expect(current?.dataset.path).toBe('works/draft.md');
@@ -371,7 +371,7 @@ describe('FileTree', () => {
       await vi.waitFor(() => expect(container.textContent).toContain('post'));
 
       // Reveal a file inside the STILL-collapsed 'works'.
-      fileTree.revealNewFile('works/draft.md');
+      fileTree.highlight('works/draft.md', { forceAnchor: true });
 
       // overrides untouched: 'blog' stays OPEN (its child still renders) while
       // 'works' stays CLOSED (its child never renders).
