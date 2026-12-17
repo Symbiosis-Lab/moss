@@ -28,6 +28,7 @@ All notable changes to moss will be documented here.
 - Ghost database exports keep their publication times in ISO format. Empty image placeholders no longer embed their own page.
 - Imported fonts prefer a supported web font when a stylesheet lists a legacy format first.
 - Imported article titles keep their alignment, line height and letter spacing, including sizes that scale with the screen width. Responsive portfolio headings keep their letter spacing and can supply the heading font when the sampled article has no title.
+- Theme import respects `!important` when a phone style overrides a later default.
 
 ### Changed
 

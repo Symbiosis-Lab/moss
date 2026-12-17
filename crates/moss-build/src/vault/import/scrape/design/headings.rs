@@ -92,7 +92,7 @@ impl fmt::Display for SizedHeading {
 }
 
 fn declares_size(rule: &Rule) -> bool {
-    rule.declarations.iter().any(|(p, _)| p == "font-size" || p == "font")
+    rule.declarations.iter().any(|(p, _, _)| p == "font-size" || p == "font")
 }
 
 impl HeadingScale {

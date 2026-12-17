@@ -275,3 +275,16 @@ fn the_title_multiplier_applies_after_the_viewport_size_is_clamped() {
     assert_eq!(fluid_size("calc(clamp(4rem,2vw + 1em,7rem) * 2)", Some(10.0), 390.0), None);
     assert_eq!(fluid_size("calc(clamp(4rem,2vw + 1rem,7rem) * 2px)", Some(10.0), 390.0), None);
 }
+
+#[test]
+fn important_phone_sizes_survive_later_defaults_but_yield_to_important_inline_styles() {
+    let css = "@media(max-width:767px){:root{--size:32px !important}}
+        :root {--size:48px} h1 {font-size:var(--size) !important; text-align:left !important}
+        h1 {font-size:60px; text-align:center !important}";
+    let sheets = [Sheet { css: css.into(), base: Url::parse(SITE).unwrap() }];
+    let post = |style| read("", Some(&format!("<h1 style='{style}'>An article</h1>")), &sheets, None);
+    let facts = post("font-size:24px");
+    assert_eq!(facts.title.map(|t| t.size), [Some(32.0), Some(48.0)]);
+    assert_eq!(facts.title[0].align, Some("center"));
+    assert_eq!(post("font-size:24px !important").title[0].size, Some(24.0));
+}

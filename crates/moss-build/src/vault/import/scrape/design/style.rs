@@ -13,7 +13,7 @@
 //! a rule under a px `min-width`/`max-width` query applies only where the
 //! cascade is given a width (the title is read at two widths), and a rule under any
 //! other condition is kept apart, as opaque, and never applies. Three limits are deliberate:
-//! document order decides (no specificity, no `!important`), and the only
+//! document order decides within each priority (no specificity), and the only
 //! shorthands read are `font` and a single-colour `background`.
 
 use std::collections::{HashMap, HashSet};
@@ -23,7 +23,7 @@ use url::Url;
 
 use super::facts::sel;
 use crate::build::components::color_extract::{colour, Rgba};
-use moss_core::css::{declarations, split_top_level, strip_comments, style_rules};
+use moss_core::css::{declarations_with_priority, split_top_level, strip_comments, style_rules};
 use crate::build::theme_lint::{weight_of, ROOT_PX};
 
 /// The browser's own defaults that change a fact when a site leaves them alone.
@@ -104,7 +104,7 @@ pub(crate) struct Title {
 
 pub(super) struct Rule {
     pub(super) selectors: Vec<Selector>,
-    pub(super) declarations: Vec<(String, String)>,
+    pub(super) declarations: Vec<(String, String, bool)>,
     pub(super) gate: Gate,
 }
 
@@ -186,7 +186,7 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Opt
         let text = body.inherited.get("color").and_then(|c| colour(c));
         let background = [body, root].into_iter().find_map(|s| s.own.get("background-color").and_then(|c| colour(c)).filter(|c| c.alpha > 0.0));
         // Of the root properties a site names its accent, the one its rules use most.
-        let uses = |name: &str| rules.iter().flat_map(|r| &r.declarations).filter(|(_, v)| v.contains(&format!("var({name}"))).count();
+        let uses = |name: &str| rules.iter().flat_map(|r| &r.declarations).filter(|(_, v, _)| v.contains(&format!("var({name}"))).count();
         let mut names: Vec<(usize, &String)> = root.inherited.keys().filter(|k| k.starts_with("--") && k.contains("accent")).map(|k| (uses(k), k)).collect();
         names.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
         let accent = names.into_iter().find_map(|(_, k)| colour(&root.inherited[k]));
@@ -335,14 +335,14 @@ pub(super) fn collect<'s>(sheets: impl Iterator<Item = &'s Sheet>) -> (Vec<Rule>
     for sheet in sheets {
         let css = strip_comments(&sheet.css);
         for rule in style_rules(&css) {
-            let declarations = rule.declarations();
             if rule.prelude.eq_ignore_ascii_case("@font-face") {
-                faces.extend(font_face(&declarations, &sheet.base));
+                faces.extend(font_face(&rule.declarations(), &sheet.base));
                 continue;
             }
             let Some(gate) = gate_of(&rule.conditions) else { continue };
             let selectors: Vec<Selector> = split_top_level(&rule.prelude, ',').into_iter().filter_map(|s| Selector::parse(s).ok()).collect();
             if !selectors.is_empty() {
+                let declarations = declarations_with_priority(&rule.declaration_block()).collect();
                 rules.push(Rule { selectors, declarations, gate });
             }
         }
@@ -510,13 +510,14 @@ impl Cascade<'_> {
         out
     }
 
-    /// The declarations matching `el`, the last of each property winning, with
-    /// `font` and `background` expanded.
+    /// Expand shorthands before merging priorities so a later normal shorthand
+    /// cannot erase an important longhand.
     pub(super) fn declared(&self, el: ElementRef) -> HashMap<String, String> {
-        let mut out = HashMap::new();
-        let style = el.value().attr("style").map(declarations).unwrap_or_default();
+        let (mut normal, mut important) = (HashMap::new(), HashMap::new());
+        let style: Vec<_> = el.value().attr("style").into_iter().flat_map(declarations_with_priority).collect();
         let matching = self.rules.iter().filter(|r| self.applies(r.gate) && r.selectors.iter().any(|s| s.matches(&el)));
-        for (p, v) in matching.flat_map(|r| r.declarations.iter()).chain(style.iter()) {
+        for (p, v, priority) in matching.flat_map(|r| r.declarations.iter()).chain(&style) {
+            let out = if *priority { &mut important } else { &mut normal };
             match p.as_str() {
                 "font" => out.extend(font_shorthand(v)),
                 "background" => {
@@ -527,7 +528,8 @@ impl Cascade<'_> {
                 }
             }
         }
-        out
+        normal.extend(important);
+        normal
     }
 
     fn step(&self, parent: &Computed, el: ElementRef) -> Computed {
