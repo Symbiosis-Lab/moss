@@ -430,6 +430,7 @@ const EN = {
 
   // First-publish flow (modal + target cards)
   'publish.setup_title': "Publish {folder} to {host}",
+  'publish.folder_title': "Publish {folder}",
   'publish.server_instead': "Publish to your own server instead",
   'publish.host_instead': "Publish to {host} instead",
   'publish.setup_title_domain': "Publish to {domain}",     // {domain} placeholder
@@ -501,7 +502,6 @@ const EN = {
   'publish.setup_failed': "Couldn't set up your site: {error}",    // {error} placeholder
   // [first-publish morphing surface] — one form that grows, not four pages.
   'publish.email_caption': "We'll email you a sign-in link.",
-  'publish.send_link': "Sign in {folder} to {host}",
   'publish.awaiting_status': "Open the link in your email.",
   'publish.awaiting_hint': "Didn't get it?",
   'publish.awaiting_advice': "Check spam for a message from moss.",
@@ -2647,6 +2647,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'appsettings.language_switch_failed': 'Sprache konnte nicht umgestellt werden. Versuche es bitte erneut.',
     'appsettings.save_failed': 'Diese Einstellung konnte nicht gespeichert werden. Versuche es bitte erneut.',
     'publish.setup_title': "{folder} auf {host} veröffentlichen",
+    'publish.folder_title': "{folder} veröffentlichen",
     'publish.server_instead': "Stattdessen auf deinem eigenen Server veröffentlichen",
     'publish.host_instead': "Stattdessen auf {host} veröffentlichen",
     'publish.setup_title_domain': "Auf {domain} veröffentlichen",
@@ -2698,7 +2699,6 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'publish.live_toast': 'Deine Website ist online unter {url}',
     'publish.setup_failed': 'Deine Website konnte nicht eingerichtet werden: {error}',
     'publish.email_caption': "Wir schicken dir einen Anmeldelink per E-Mail.",
-    'publish.send_link': "{folder} bei {host} anmelden",
     'publish.awaiting_status': "Öffne den Link in deiner E-Mail.",
     'publish.awaiting_hint': 'Nichts angekommen?',
     'publish.awaiting_advice': "Sieh im Spam-Ordner nach einer Nachricht von moss.",
@@ -4635,6 +4635,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'appsettings.save_failed': '设置保存失败，请重试。',
 
     'publish.setup_title': "将 {folder} 发布到{host}",
+    'publish.folder_title': "发布 {folder}",
     'publish.server_instead': "改为发布到你自己的服务器",
     'publish.host_instead': "改为发布到{host}",
     'publish.setup_title_domain': "发布到 {domain}",
@@ -4686,7 +4687,6 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'publish.live_toast': '你的站点已上线：{url}',
     'publish.setup_failed': '无法设置你的站点：{error}',
     'publish.email_caption': "我们会通过邮件发送登录链接。",
-    'publish.send_link': "将 {folder} 登录到{host}",
     'publish.awaiting_status': "请打开邮件中的链接。",
     'publish.awaiting_hint': '没收到？',
     'publish.awaiting_advice': "请在垃圾邮件中查找来自 moss 的邮件。",
@@ -6682,6 +6682,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'appsettings.save_failed': '設定儲存失敗，請重試。',
 
     'publish.setup_title': "將 {folder} 發佈到{host}",
+    'publish.folder_title': "發佈 {folder}",
     'publish.server_instead': "改為發佈到你自己的伺服器",
     'publish.host_instead': "改為發佈到{host}",
     'publish.setup_title_domain': "發佈到 {domain}",
@@ -6733,7 +6734,6 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'publish.live_toast': '你的網站已上線：{url}',
     'publish.setup_failed': '無法設定你的網站：{error}',
     'publish.email_caption': "我們會透過電子郵件傳送登入連結。",
-    'publish.send_link': "將 {folder} 登入{host}",
     'publish.awaiting_status': "請開啟電子郵件中的連結。",
     'publish.awaiting_hint': '沒收到？',
     'publish.awaiting_advice': "請在垃圾郵件中尋找來自 moss 的郵件。",

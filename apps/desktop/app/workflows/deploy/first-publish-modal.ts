@@ -341,11 +341,6 @@ export class FirstPublishModal extends BaseModal {
     }
     form.setHost(this.host, this.subdomainSuffix);
     form.setDomain(this.domain);
-    form.setTitle(
-      this.domain
-        ? t('publish.setup_title_domain', { domain: this.domain })
-        : t('publish.setup_title', { folder: folderName(this.folderPath), host: this.host }),
-    );
 
     // THE FAST PATH. Both guards are load-bearing. Without them a reconcile
     // resolving LATE — after the user typed an address and sent a link —

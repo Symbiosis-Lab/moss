@@ -480,7 +480,8 @@ describe("FirstPublishModal", () => {
   it("settles into email: CTA appears and the email input takes focus", async () => {
     await openSettled();
     expect(primary().hidden).toBe(false);
-    expect(primary().textContent).toBe("Sign in my-blog to moss hosting");
+    expect(form().textContent).toContain("We'll email you a sign-in link.");
+    expect(primary().textContent).toBe("Sign in");
     expect(document.activeElement).toBe(emailInput());
   });
 
@@ -496,44 +497,31 @@ describe("FirstPublishModal", () => {
   // Strings come from the app-shell i18n registry (set via initLocale() from
   // window.__MOSS_LOCALE__ in production), not from documentElement.lang.
 
-  it("zh-hans locale renders Simplified copy", async () => {
-    setLocale("zh-hans");
+  it.each([
+    ["en", "Publish my-blog", "Sign in", "Open the link in your email."],
+    ["de", "my-blog veröffentlichen", "Anmelden", "Öffne den Link in deiner E-Mail."],
+    ["zh-hans", "发布 my-blog", "登录", "请打开邮件中的链接。"],
+    ["zh-hant", "發佈 my-blog", "登入", "請開啟電子郵件中的連結。"],
+  ] as const)("%s names the dialog by folder and the button by action", async (locale, title, action, awaiting) => {
+    setLocale(locale);
     await openSettled();
-    // 设置你的站点 (Simplified setup title)
-    expect(form().textContent).toContain("将 my-blog 发布到moss hosting");
-    expect(form().textContent).toContain("将 my-blog 登录到moss hosting");
+    const heading = form().querySelector(".fp-title")!;
+    expect(heading.textContent).toBe(title);
+    expect(form().closest('[role="dialog"]')?.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(primary().textContent).toBe(action);
+    expect(primary().hasAttribute("aria-label")).toBe(false);
+    expect(primary().hasAttribute("aria-labelledby")).toBe(false);
     await sendLink();
-    expect(form().textContent).toContain("请打开邮件中的链接。");
+    expect(form().textContent).toContain(awaiting);
   });
 
-  it("zh-hant locale renders Traditional copy", async () => {
-    setLocale("zh-hant");
-    await openSettled();
-    // 設定你的網站 — regression guard: zh-hant must not get the Simplified
-    // branch via a startsWith("zh") bucket. (Site=網站 per glossary; was 站點.)
-    expect(form().textContent).toContain("將 my-blog 發佈到moss hosting");
-    expect(form().textContent).toContain("將 my-blog 登入moss hosting");
-    await sendLink();
-    expect(form().textContent).toContain("請開啟電子郵件中的連結。");
-  });
-
-  it("en locale renders English copy", async () => {
-    setLocale("en");
-    await openSettled();
-    expect(form().textContent).toContain("Publish my-blog to moss hosting");
-    expect(form().textContent).toContain("We'll email you a sign-in link.");
-    await sendLink();
-    expect(form().textContent).toContain("Open the link in your email.");
-  });
-
-  // ---- The host it names is the folder's environment ----
-
-  it("on a local server, nothing in the window says mosspub.com: the title, the button and the domain label name localhost", async () => {
+  it("keeps the local host in the address field", async () => {
     const local = { site_suffix: ".localhost", host: "localhost", is_production: false, environment: "local", site_name: null, default_site_id: "my-blog" };
     (commands.getHostingEnvironment as Mock).mockResolvedValue(local);
     await openSettled();
-    expect(document.querySelector(".fp-title")?.textContent).toContain("localhost");
-    expect(primary().textContent).toContain("localhost");
+    expect(document.querySelector(".fp-title")?.textContent).toBe("Publish my-blog");
+    expect(primary().textContent).toBe("Sign in");
+    expect(document.querySelector(".moss-inline-edit__suffix")?.textContent).toBe(".localhost");
     expect(form().textContent).not.toContain("mosspub.com");
     modal.destroy();
     document.body.innerHTML = "";
@@ -690,10 +678,10 @@ describe("FirstPublishModal", () => {
     expect(label?.textContent).toContain("Your moss hosting address");
   });
 
-  it("no domain: title shows 'Publish {folder} to moss hosting' immediately and no field label", () => {
+  it("no domain: title shows 'Publish {folder}' immediately and no field label", () => {
     modal = new FirstPublishModal("/path/to/folder");
     modal.open();
-    expect(document.querySelector(".fp-title")?.textContent).toBe("Publish folder to moss hosting");
+    expect(document.querySelector(".fp-title")?.textContent).toBe("Publish folder");
     expect(document.querySelector(".fp-subdomain-field .moss-label")).toBeNull();
   });
 
@@ -866,6 +854,7 @@ describe("FirstPublishModal", () => {
     primary().click();
 
     await vi.waitFor(() => expect(phase()).toBe("email"));
+    expect(primary().textContent).toBe("Sign in");
     expect(notice().textContent).toBe(t("publish.sign_in_again"));
     expect(emailInput().value).toBe("user@example.com");
     expect(form().textContent).not.toContain("moss publish");
@@ -1171,7 +1160,7 @@ describe("FirstPublishModal", () => {
 
       await vi.waitFor(() => expect(primary().getAttribute("aria-disabled")).toBeNull());
       expect(primary().getAttribute("aria-busy")).toBeNull();
-      expect(primary().textContent).toBe("Sign in folder to moss hosting");
+      expect(primary().textContent).toBe("Sign in");
     });
 
     it("ignores clicks while busy (no duplicate magic links)", async () => {
