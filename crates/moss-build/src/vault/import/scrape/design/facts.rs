@@ -99,8 +99,11 @@ fn fluid_columns(doc: &Html) -> bool {
         let ancestors = || cell.ancestors().filter_map(ElementRef::wrap);
         if ancestors().any(|a| matches!(a.value().name(), "header" | "footer")) { continue; }
         let section = ancestors().find(|a| a.value().name() == "smp-section");
-        if section.and_then(|a| a.value().attr("data-layout")) != Some("fluid") { return false; }
-        found = true;
+        match section.and_then(|a| a.value().attr("data-layout")) {
+            Some("fluid") => found = true,
+            Some(_) => return false,
+            None => continue,
+        }
     }
     found
 }
