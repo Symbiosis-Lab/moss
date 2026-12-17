@@ -590,7 +590,7 @@ fn a_page_builders_spacers_marquee_copies_and_file_name_alts_are_tidied() {
 <p>&nbsp;</p><p><br></p>"#;
     let md = extract_article(&page("", main), PAGE).markdown;
     assert!(!md.contains("\n\n\n") && !md.contains('\u{a0}') && !md.contains('\u{200b}'), "{md:?}");
-    assert!(md.contains(":::gallery marquee"), "{md}");
+    assert!(!md.contains(":::gallery"), "{md}");
     assert_eq!(md.matches("kiln").count(), 1, "{md}");
     assert_eq!(md.matches("glaze_02").count(), 1, "{md}");
     assert!(md.contains("![](https://site.example/u/kiln-1024x683.jpg)"), "{md}");
@@ -675,4 +675,18 @@ fn an_emoji_drawn_as_a_picture_comes_back_as_its_character() {
     let (md, _) = run(&page("", &body));
     assert!(md.contains("North Press ▪/ River Archive ▪/ Fern Camp"), "{md}");
     assert!(md.contains("![team badge|](https://cdn.example.test/svg/25aa.svg) hand ℹ\u{fe0f}"), "a picture with a worded alt stays a picture: {md}");
+}
+
+#[test]
+fn only_an_image_marquee_moves() {
+    let pictures = r#"<img src="/one.jpg" alt="One" caption=""/><img src="/two.jpg" alt="Two" caption=""/>"#;
+    let strip = format!(r#"<smp-content data-module="marquee"><div class="is-content semplice-marquee"><div class="semplice-marquee-inner" data-direction="ltr" data-options='{{"direction":"ltr","speed":{{"xl":"60"}},"mode":"image"}}'><span class="semplice-marquee-content semplice-marquee-image">{pictures}</span></div></div></smp-content>"#);
+    let md = run(&page("", &strip)).0;
+    assert!(md.contains(":::gallery marquee"), "{md}");
+    for class in ["kg-gallery-container", "gallery-grid"] {
+        let gallery = format!(r#"<div class="{class}">{pictures}{pictures}</div>"#);
+        let md = run(&page("", &gallery)).0;
+        assert_eq!(md.matches(":::gallery").count(), 1, "{md}");
+        assert!(!md.contains("marquee"), "{md}");
+    }
 }

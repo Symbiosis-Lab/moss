@@ -112,6 +112,7 @@ use Role::{Carry, Chrome, Embed};
 /// the images are read from inside it, so the lightbox copies the builder
 /// keeps beside the gallery are never picked up.
 pub(crate) const GALLERY_CONTAINER_CLASSES: &[&str] = &[
+    "kg-gallery-container",
     "gallery-strips",
     "gallery-grid",
     "gallery-masonry",
@@ -227,6 +228,7 @@ fn contains_ci(html: &str, needle: &str) -> bool {
 fn may_hold_widget(html: &str) -> bool {
     contains_ci(html, "<iframe")
         || contains_ci(html, "<video")
+        || contains_ci(html, "semplice-marquee-inner")
         || GALLERY_CONTAINER_CLASSES.iter().any(|t| contains_ci(html, t))
         || LINK_CARD_CLASSES.iter().any(|r| contains_ci(html, r.card))
         || MAP_BLOCK_CLASSES.iter().any(|t| contains_ci(html, t))
@@ -246,7 +248,7 @@ fn has_hyphenated_tag(html: &str) -> bool {
 }
 
 enum Kind {
-    Gallery,
+    Gallery(&'static str),
     LinkCard(&'static LinkCardClasses),
     Map,
     Code,
@@ -290,7 +292,10 @@ fn mailto_address(href: &str) -> Option<String> {
 
 fn kind_of(el: &Element) -> Option<Kind> {
     if el.classes().any(|c| GALLERY_CONTAINER_CLASSES.contains(&c)) {
-        return Some(Kind::Gallery);
+        return Some(Kind::Gallery(GALLERY_TAG));
+    }
+    if el.classes().any(|c| c == "semplice-marquee-inner") {
+        return Some(Kind::Gallery(MARQUEE_TAG));
     }
     if let Some(row) = LINK_CARD_CLASSES.iter().find(|r| el.classes().any(|c| c == r.card)) {
         return Some(Kind::LinkCard(row));
@@ -420,8 +425,8 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
             }
             handlers.fallback(el)
         })
-        .add_handler(vec![GALLERY_TAG, BUTTONS_TAG], |handlers: &dyn Handlers, el: htmd::Element| {
-            let name = el.tag.trim_start_matches("moss-");
+        .add_handler(vec![GALLERY_TAG, MARQUEE_TAG, BUTTONS_TAG], |handlers: &dyn Handlers, el: htmd::Element| {
+            let name = if el.tag == MARQUEE_TAG { "gallery marquee" } else { el.tag.trim_start_matches("moss-") };
             let inner = handlers.walk_children(el.node).content;
             let lines: Vec<&str> = inner.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
             (!lines.is_empty()).then(|| format!("\n\n:::{name}\n{}\n:::\n\n", lines.join("\n")).into())
@@ -722,6 +727,7 @@ fn iframe_outcome(el: &Element, base: &Url) -> Outcome {
 /// row of buttons (a paragraph per link); [`html_to_markdown`] folds each
 /// into the fence its name after `moss-` gives.
 const GALLERY_TAG: &str = "moss-gallery";
+const MARQUEE_TAG: &str = "moss-marquee";
 const BUTTONS_TAG: &str = "moss-buttons";
 
 /// Longest run of text a caption or a stray text node may hold inside a
@@ -771,9 +777,9 @@ fn holds_only_pictures(container: ElementRef) -> bool {
 /// image), so the picture is the `<img>`; a lazy-load attribute names the
 /// real file when `src` is absent or a placeholder. A container with prose
 /// or links of its own is a listing, and is left for the converter.
-fn gallery_outcome(node: NodeRef<Node>) -> Outcome {
+fn gallery_outcome(node: NodeRef<Node>, tag: &str) -> Outcome {
     let container = ElementRef::wrap(node).expect("an element node");
-    if !holds_only_pictures(container) {
+    if !holds_only_pictures(container) || (tag == MARQUEE_TAG && container.text().any(|t| !t.trim().is_empty())) {
         return Outcome::Leave;
     }
     let mut seen = std::collections::HashSet::new();
@@ -787,7 +793,7 @@ fn gallery_outcome(node: NodeRef<Node>) -> Outcome {
     if items.is_empty() {
         Outcome::Leave
     } else {
-        Outcome::Replace(format!("<{GALLERY_TAG}>{items}</{GALLERY_TAG}>"))
+        Outcome::Replace(format!("<{tag}>{items}</{tag}>"))
     }
 }
 
@@ -998,7 +1004,7 @@ pub fn carry_widgets(html: &str, base_url: &Url) -> (String, WidgetCount) {
         let node = doc.tree.get(*id).expect("scanned node");
         let Node::Element(el) = node.value() else { continue };
         let outcome = match kind {
-            Kind::Gallery => gallery_outcome(node),
+            Kind::Gallery(tag) => gallery_outcome(node, tag),
             Kind::LinkCard(row) => link_card_outcome(node, row),
             Kind::Map => map_outcome(node),
             Kind::Code => code_outcome(node, base_url),

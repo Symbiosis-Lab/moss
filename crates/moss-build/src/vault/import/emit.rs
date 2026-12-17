@@ -152,10 +152,16 @@ fn flush(strip: &mut Vec<&str>, out: &mut Vec<String>) {
     let run = &strip[..strip.len() - usize::from(trailing)];
     let tokens: Vec<&str> = run.iter().flat_map(|l| pictures(l)).collect();
     let period = (1..=tokens.len() / 2).find(|&p| tokens.len() % p == 0 && (p..tokens.len()).all(|i| tokens[i] == tokens[i % p]));
-    match period {
-        Some(1) => out.push(tokens[0].to_string()),
-        Some(n) => out.push(format!(":::gallery marquee\n{}\n:::", tokens[..n].join("\n"))),
-        None => out.extend(run.iter().map(|line| line.to_string())),
+    let mut kept = 0;
+    for line in run {
+        let found = pictures(line);
+        match period {
+            Some(p) if kept >= p => break,
+            // The first copy ends inside this line: keep its first pictures.
+            Some(p) if kept + found.len() > p => out.push(found[..p - kept].join(" ")),
+            _ => out.push(line.to_string()),
+        }
+        kept += found.len();
     }
     if trailing && out.last().is_some_and(|l| !l.is_empty()) { out.push(String::new()); }
     strip.clear();
@@ -246,8 +252,8 @@ mod tests {
     #[test]
     fn a_marquees_repeated_pictures_are_written_once() {
         let strip = "![](a.jpg)\n\n![](b.jpg)\n\n![](a.jpg)\n\n![](b.jpg)\n\n![](a.jpg)\n\n![](b.jpg)";
-        assert_eq!(tidy(&format!("Intro.\n\n{strip}\n\nAfter.")), "Intro.\n\n:::gallery marquee\n![](a.jpg)\n![](b.jpg)\n:::\n\nAfter.");
-        assert_eq!(tidy("![](a.jpg)![](b.jpg)![](a.jpg)![](b.jpg)"), ":::gallery marquee\n![](a.jpg)\n![](b.jpg)\n:::");
+        assert_eq!(tidy(&format!("Intro.\n\n{strip}\n\nAfter.")), "Intro.\n\n![](a.jpg)\n\n![](b.jpg)\n\nAfter.");
+        assert_eq!(tidy("![](a.jpg)![](b.jpg)![](a.jpg)![](b.jpg)"), "![](a.jpg) ![](b.jpg)");
         assert_eq!(tidy("![A kiln](a.jpg)\n\n![A kiln](a.jpg)"), "![A kiln](a.jpg)");
         // Not a whole repetition: every picture stays.
         for kept in ["![](a.jpg)\n\n![](b.jpg)\n\n![](a.jpg)", "![](a.jpg)\n\n![](b.jpg)\n\nText\n\n![](a.jpg)\n\n![](b.jpg)"] {
