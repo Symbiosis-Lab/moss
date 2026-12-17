@@ -25,25 +25,32 @@ const sceneLinks = [...document.querySelectorAll('article a[href^="#scene="]')];
 if (sceneLinks.length > 0) {
   const demo = (file) => new URL(`../../home/ui/demo/${file}`, window.mossTheme.base).href;
   const sceneOf = (link) => decodeURIComponent(link.getAttribute('href').slice('#scene='.length));
-  const first = sceneOf(sceneLinks[0]);
   async function mountDemo() {
-    if (sceneLinks[0].closest('p')?.nextElementSibling?.matches('figure:has(img[src*="/write-and-preview."])')) {
-      const { mountWindow } = await import(demo('moss-window-demo.js'));
-      mountWindow(sceneLinks[0]);
-      return;
+    const inline = sceneLinks.find(link => link.closest('p')?.nextElementSibling?.matches('figure:has(img[src*="/write-and-preview."])'));
+    const panels = sceneLinks.filter(link => !inline || link.parentElement !== inline.parentElement);
+    if (inline) {
+      const { mountWindow, activateWorker } = await import(demo('moss-window-demo.js'));
+      mountWindow(inline);
+      // An isolated article needs an isolated document for its separate Versions frame too.
+      if (panels.length && crossOriginIsolated) {
+        await activateWorker('/demo-isolation.js', { scope: demo('../app-editor.html') });
+      }
     }
-    const response = await fetch(demo(`scenes/${first}.json`));
+    if (!panels.length) return;
+    const paragraph = panels[0].closest('p');
+    const response = await fetch(demo(`scenes/${sceneOf(panels[0])}.json`));
     if (!response.ok) throw new Error(response.statusText);
     const kind = (await response.json()).surface ?? 'editor';
     await import(demo(`moss-${kind}-demo.js`));
     await import(demo('moss-demo-marker.js'));
     const article = document.querySelector('article');
     const frame = document.createElement(`moss-${kind}-demo`);
-    for (const link of sceneLinks) {
+    for (const link of panels) {
       const marker = document.createElement('moss-demo-marker');
       marker.setAttribute('name', sceneOf(link));
       link.replaceWith(marker);
     }
+    if (inline) return paragraph.after(frame);
     const beside = matchMedia('(min-width: 1100px)').matches;
     article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
   }

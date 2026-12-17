@@ -56,7 +56,8 @@ function loadSceneData(name) {
  * composition (the module table in docs/reference/docs-demo.md); running the resolved chain is
  * player.js's job. Throws loudly if a name repeats: an `after` cycle would otherwise fetch forever.
  */
-async function resolveChain(name, scene) {
+export async function resolveChain(name) {
+  const scene = await loadSceneData(name);
   const ancestors = [];
   const seen = new Set([name]);
   let current = scene;
@@ -186,7 +187,7 @@ export class DemoFrameElement extends HTMLElement {
     this.frame.loading = 'eager';
 
     try {
-      load.chain = await resolveChain(name, await loadSceneData(name));
+      load.chain = await resolveChain(name);
       await this.loadFrame(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;

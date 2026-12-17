@@ -1,6 +1,6 @@
 import { string } from './strings.js';
 import './moss-demo-marker.js';
-import { pointerMarkup } from './demo-frame.js';
+import { pointerMarkup, resolveChain } from './demo-frame.js';
 import { waitForWindow, runScene } from './window-player.js';
 
 const labels = {
@@ -18,6 +18,20 @@ const labels = {
   },
 };
 
+export async function activateWorker(url, options) {
+  const registration = await navigator.serviceWorker.register(url, options);
+  const worker = registration.installing ?? registration.waiting;
+  if (!worker) return;
+  await new Promise((resolve, reject) => {
+    const check = () => {
+      if (worker.state === 'activated') resolve();
+      else if (worker.state === 'redundant') reject(new Error('Demo worker failed'));
+      else worker.addEventListener('statechange', check, { once: true });
+    };
+    check();
+  });
+}
+
 export function mountWindow(marker) {
   const paragraph = marker.closest('p');
   const figure = paragraph?.nextElementSibling;
@@ -31,15 +45,29 @@ export function mountWindow(marker) {
   const tooNarrow = () => figure.getBoundingClientRect().width < 782;
   let narrow = tooNarrow();
   const url = new URL('/docs/playground/', location.href);
-  const name = marker.hash.slice('#scene='.length);
-  url.searchParams.set('sample', '1');
+  let name = marker.hash.slice('#scene='.length);
+  url.searchParams.set('sample', name === 'write-and-preview' ? 'folder' : '1');
   url.searchParams.set('lang', lang);
   const caption = document.createElement('figcaption');
   caption.setAttribute('aria-live', 'polite');
   figure.append(caption);
-  const trigger = document.createElement('moss-demo-marker');
-  trigger.setAttribute('name', name);
-  marker.replaceWith(trigger);
+  const links = [...paragraph.querySelectorAll('a[href^="#scene="]')];
+  const triggers = links.map(link => {
+    // Give each Play button its own sentence as an accessible description.
+    if (links.length > 1) {
+      const sentence = document.createElement('span');
+      while (link.previousSibling && !link.previousSibling.matches?.('[data-demo-sentence]')) {
+        sentence.prepend(link.previousSibling);
+      }
+      sentence.dataset.demoSentence = '';
+      link.before(sentence);
+      sentence.append(link);
+    }
+    const trigger = document.createElement('moss-demo-marker');
+    trigger.setAttribute('name', link.hash.slice('#scene='.length));
+    link.replaceWith(trigger);
+    return trigger;
+  });
   figure.insertAdjacentHTML('beforeend', pointerMarkup);
   const pointer = figure.querySelector('.moss-demo__pointer');
   let frame, controller;
@@ -76,13 +104,14 @@ export function mountWindow(marker) {
   }
 
   function layout(saved) {
-    trigger.hidden = phone.matches || narrow;
+    const hidden = phone.matches || narrow;
+    for (const trigger of triggers) trigger.hidden = hidden;
     figure.toggleAttribute('data-phone', phone.matches);
     figure.toggleAttribute('data-narrow', narrow);
-    caption.hidden = !trigger.hidden;
+    caption.hidden = !hidden;
     if (phone.matches) caption.replaceChildren(text.phone, button(text.share, share));
     else caption.replaceChildren(narrow ? text.wider : '');
-    if (trigger.hidden) {
+    if (hidden) {
       stop();
       frame?.remove();
     } else if (saved) {
@@ -94,6 +123,7 @@ export function mountWindow(marker) {
 
   async function start(play, resuming = false) {
     stop();
+    if (play) name = play;
     frame?.remove();
     frame = null;
     controller = new AbortController();
@@ -109,14 +139,7 @@ export function mountWindow(marker) {
         location.reload();
         return;
       }
-      const worker = await navigator.serviceWorker.register('/docs/playground/sw.js');
-      const installing = worker.installing ?? worker.waiting;
-      if (installing) await new Promise((resolve, reject) => {
-        installing.addEventListener('statechange', () => {
-          if (installing.state === 'activated') resolve();
-          if (installing.state === 'redundant') reject(new Error('Window worker failed'));
-        }, { signal });
-      });
+      await activateWorker('/docs/playground/sw.js');
       signal.throwIfAborted();
       frame = document.createElement('iframe');
       frame.title = string(lang, 'window');
@@ -125,10 +148,11 @@ export function mountWindow(marker) {
       picture.after(frame);
       const ready = await waitForWindow(frame, signal);
       if (!play) return state('ready');
-      const response = await fetch(new URL('scenes/' + name + '.json', import.meta.url), { signal });
-      const scene = await response.json();
-      signal.throwIfAborted();
-      await runScene(ready, pointer, scene, lang, signal, stop);
+      for (const step of await resolveChain(name)) {
+        signal.throwIfAborted();
+        const instant = step.name !== name || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        await runScene(ready, pointer, step.scene, lang, signal, stop, instant);
+      }
       if (!signal.aborted) {
         stop();
         state('ended');
@@ -141,8 +165,13 @@ export function mountWindow(marker) {
     }
   }
 
-  trigger.addEventListener('moss-demo-play', () => start(true));
-  trigger.addEventListener('moss-demo-stop', () => {
+  // Window markers control only their adjacent figure, even beside another demo.
+  paragraph.addEventListener('moss-demo-play', event => {
+    event.stopPropagation();
+    start(event.detail.name);
+  });
+  paragraph.addEventListener('moss-demo-stop', event => {
+    event.stopPropagation();
     if (frame) stop();
     else start(false);
   });

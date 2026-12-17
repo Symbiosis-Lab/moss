@@ -8,18 +8,29 @@ const base = site.baseURL;
 
 async function checkWindow(page, figure, shell, name) {
   await page.waitForSelector('figure[data-phase="ready"] iframe', { timeout: 60000 });
-  const theme = shell.frameLocator('#moss-preview-iframe').locator('.nav-theme-btn');
-  for (const expected of ['dark', 'light']) {
-    await theme.click();
-    await page.waitForFunction(expected => {
-      const win = document.querySelector('figure[data-phase] iframe').contentWindow;
-      const { editorFrame, previewFrame } = win.__docsWindow;
-      const editor = editorFrame.contentDocument.documentElement.dataset;
-      return [win.document.documentElement.dataset.theme, editor.theme, editor.chromeTheme,
-        previewFrame.contentDocument.documentElement.dataset.theme].every(t => t === expected);
-    }, expected, { timeout: 5000 });
-  }
   const preview = shell.frameLocator('#moss-preview-iframe').locator('body');
+  const appearance = () => figure.evaluate(el => {
+    const win = el.querySelector('iframe').contentWindow;
+    const { editorFrame, previewFrame } = win.__docsWindow;
+    const editor = editorFrame.contentDocument.documentElement.dataset;
+    return {
+      themes: [win.document.documentElement.dataset.theme, editor.theme, editor.chromeTheme,
+        previewFrame.contentDocument.documentElement.dataset.theme],
+      colors: [editorFrame, previewFrame].map(frame => getComputedStyle(frame.contentDocument.body).backgroundColor),
+    };
+  });
+  const initial = await appearance();
+  for (const changed of [true, false]) {
+    await preview.locator('.nav-theme-btn svg').click();
+    // A nested frame can report a color-scheme change a few frames after the click.
+    await page.waitForTimeout(500);
+    const current = await appearance();
+    const expected = changed ? (initial.themes[0] === 'dark' ? 'light' : 'dark') : initial.themes[0];
+    assert(current.themes.every(theme => theme === expected), name + ' theme did not stick ' + current.themes);
+    for (const [i, pane] of ['editor', 'preview'].entries()) {
+      assert.equal(current.colors[i] !== initial.colors[i], changed, name + ' ' + pane + ' theme did not stick');
+    }
+  }
   await preview.evaluate(el => el.ownerDocument.defaultView.scrollBy(0, 250));
   await page.waitForFunction(() => {
     const doc = document.querySelector('figure[data-phase] iframe').contentDocument;
@@ -68,14 +79,16 @@ async function checkWindow(page, figure, shell, name) {
 async function checkControls(name) {
   const browser = await engines[name].launch();
   try {
-    const page = await browser.newPage({ hasTouch: true, viewport: { width: 1440, height: 900 } });
+    // Emulation masks the color scheme inherited from the surrounding frame in Chromium.
+    const page = await browser.newPage({ colorScheme: null, hasTouch: true, viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(30000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const goto = path => page.goto(new URL(path, base).href, { waitUntil: 'domcontentloaded' });
-    const marker = page.locator('moss-demo-marker button').first();
+    const marker = page.locator('moss-demo-marker[name=arrange] button');
     await goto('/docs/write/editor/');
-    await marker.click();
+    await page.waitForSelector('figure[data-phase="ready"] iframe', { timeout: 60000 });
+    await page.locator('moss-demo-marker[name=versions] button').click();
     const right = page.locator('.moss-demo__pointer[data-button="right"]:visible .moss-demo__pointer-dot').first();
     await right.waitFor();
     await page.waitForFunction(() => {
@@ -89,15 +102,12 @@ async function checkControls(name) {
         document.addEventListener('DOMContentLoaded', () => document.querySelector('.nav-theme-btn')?.removeAttribute('onclick'));
       }
     });
-    await goto('/docs/your-folder/how-moss-works/');
+    await goto('/docs/write/editor/');
     const figure = page.locator('figure[data-phase]');
     const shell = figure.frameLocator('iframe');
     await checkWindow(page, figure, shell, name);
     await marker.click();
-    const mid = () => page.waitForFunction(() => {
-      const el = document.querySelector('figure[data-phase="playing"] iframe');
-      return el?.contentWindow.__docsWindow?.editorFrame.contentDocument.activeElement?.id === 'editor-heading';
-    }, null, { timeout: 60000 });
+    const mid = () => shell.frameLocator('#moss-docs-editor').locator('.cm-grip-lifted').first().waitFor({ timeout: 60000 });
     await mid();
     await marker.click();
     assert.equal(await figure.getAttribute('data-phase'), 'stopped');

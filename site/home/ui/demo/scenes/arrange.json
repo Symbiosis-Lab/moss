@@ -1,0 +1,7 @@
+{
+  "surface": "window",
+  "steps": [
+    {"write": {"target": "text.end", "text": {"en": "\n## More\n\n## Date\n**1794**\n\n", "zh-hans": "\n## 另见\n\n## 年代\n**1674**\n\n", "zh-hant": "\n## 另見\n\n## 年代\n**1674**\n\n"}}, "reveals": 0},
+    {"drag": {"from": "heading.last", "to": "heading.previous"}, "reveals": 0}
+  ]
+}

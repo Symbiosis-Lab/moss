@@ -7,7 +7,7 @@
 //   1. every `#scene=<name>` link in the site's Markdown names a scene file that exists
 //   2. every scene file is linked by at least one page (nothing orphaned)
 //   3. every step's target name is one its scene's surface adapter actually has
-//   4. a page never mixes surfaces across its own markers (docs/reference/docs-demo.md, "Surfaces")
+//   4. markers sharing a frame use the same surface (docs/reference/docs-demo.md, "Surfaces")
 //   5. a scene's own `after` name resolves to a real scene, and the `after` graph has no cycle
 //   6. a scene stays inside the spec's bound: about four steps, about ten seconds
 //      (docs/reference/docs-demo.md, "Layout of an illustrated section")
@@ -122,8 +122,12 @@ export async function findSceneLinks(files) {
   const links = []; // { page, name }
   for (const file of files) {
     const text = await readFile(file, 'utf8');
-    for (const match of text.matchAll(SCENE_LINK_RE)) {
-      links.push({ page: relative(ROOT, file), name: decodeURIComponent(match[1]) });
+    const paragraphs = text.split(/\n\s*\n/);
+    for (const [i, paragraph] of paragraphs.entries()) {
+      const inline = paragraphs[i + 1]?.startsWith('![[write-and-preview.') ?? false;
+      for (const match of paragraph.matchAll(SCENE_LINK_RE)) {
+        links.push({ page: relative(ROOT, file), name: decodeURIComponent(match[1]), inline });
+      }
     }
   }
   return links;
@@ -230,7 +234,7 @@ async function main() {
   }
   for (const name of sceneFileNames) visit(name, []);
 
-  // Rule 4: a page never mixes surfaces across its own markers.
+  // Rule 4: markers sharing a frame use the same surface.
   const linksByPage = new Map();
   for (const link of links) {
     if (!linksByPage.has(link.page)) linksByPage.set(link.page, []);
@@ -238,13 +242,14 @@ async function main() {
   }
   for (const [page, pageLinks] of linksByPage) {
     const surfacesOnPage = new Set();
-    for (const { name } of pageLinks) {
+    for (const { name, inline } of pageLinks) {
       const scene = scenes.get(name);
       if (!scene) continue; // rule 1 already reported the missing file
-      surfacesOnPage.add(scene.surface ?? DEFAULT_SURFACE);
+      if (inline !== (scene.surface === 'window')) errors.push(`${page} needs a window figure immediately after the window controls for "${name}"`);
+      if (!inline) surfacesOnPage.add(scene.surface ?? DEFAULT_SURFACE);
     }
     if (surfacesOnPage.size > 1) {
-      errors.push(`${page} mixes demo surfaces (${[...surfacesOnPage].join(', ')}) — one surface per page today (docs/reference/docs-demo.md, "Surfaces")`);
+      errors.push(`${page} mixes demo surfaces (${[...surfacesOnPage].join(', ')}) — one surface per panel (docs/reference/docs-demo.md, "Surfaces")`);
     }
     // Rule 7: one ▶ per scene on a page.
     const seen = new Set();

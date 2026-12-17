@@ -6,7 +6,15 @@ import * as preview from './preview.js';
 
 export const { findTarget, setTheme, frameUrl, waitForReady } = editor;
 export { preview };
-export const TARGET_NAMES = new Set([...editor.TARGET_NAMES, 'preview.home']);
+
+const controls = {
+  'window.edit': doc => doc.querySelector('#moss-edit-button'),
+  'window.phone': doc => doc.querySelector('.moss-device-toggle'),
+  'window.divider': doc => doc.querySelector('.moss-webview-divider'),
+  'window.left': doc => ({ getBoundingClientRect: () => new DOMRect(30, doc.defaultView.innerHeight / 2, 0, 0) }),
+};
+export const findControl = (doc, name) => controls[name](doc);
+export const TARGET_NAMES = new Set([...editor.TARGET_NAMES, ...Object.keys(controls)]);
 
 /** The folder's texts and the page the editor has open, from the editor's document. */
 export function folderOf(editorDoc) {

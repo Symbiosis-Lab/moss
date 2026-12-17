@@ -1,12 +1,11 @@
 {
   "surface": "window",
   "steps": [
-    {"click": "page.new"},
-    {"typeInto": {"target": "page.title", "text": {"en": "The Lamb", "zh-hans": "题跋", "zh-hant": "題跋"}}},
-    {"click": "preview.home"},
-    {"write": {"target": "text.end", "text": {"en": "\n\nSee [[The Lamb", "zh-hans": "\n\n另见[[题跋", "zh-hant": "\n\n另見[[題跋"}}, "reveals": 0},
-    {"click": "completion.existing", "reveals": 1},
-    {"follow": "link.destination"},
-    {"write": {"target": "text.end", "text": {"en": "Little Lamb, who made thee?", "zh-hans": "个山小像", "zh-hant": "個山小像"}}, "reveals": 0}
+    {"click": "window.edit"},
+    {"write": {"target": "text.end", "text": {"en": "  \nCould frame thy fearful symmetry?", "zh-hans": "时年四十有九。", "zh-hant": "時年四十有九。"}}, "reveals": 0},
+    {"click": "folder.open"},
+    {"click": "folder.second"},
+    {"click": "window.phone", "reveals": 4},
+    {"drag": {"from": "window.divider", "to": "window.left"}, "reveals": 0}
   ]
 }

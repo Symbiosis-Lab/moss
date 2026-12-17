@@ -203,13 +203,15 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }
 
-  function hover() {
-    const dot = pointerEl.getBoundingClientRect();
+  function pointerPosition() {
+    const dot = centerOf(pointerEl);
     const pane = rectOnPage(frame);
-    feedback.hover(frame.contentDocument.elementFromPoint(
-      dot.left + dot.width / 2 - pane.left - frame.clientLeft,
-      dot.top + dot.height / 2 - pane.top - frame.clientTop,
-    ));
+    return { x: dot.x - pane.left - frame.clientLeft, y: dot.y - pane.top - frame.clientTop };
+  }
+
+  function hover() {
+    const { x, y } = pointerPosition();
+    feedback.hover(frame.contentDocument.elementFromPoint(x, y));
   }
 
   function hidePointer() {
@@ -231,7 +233,7 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
    * one owner of how long that takes: the click below awaits the animation's own `.finished`
    * instead of racing a separately-tracked duration. Resolves false, without moving the pointer to
    * its target position, if `signal` aborts mid-glide. */
-  async function glideTo(el, signal) {
+  async function glideTo(el, signal, move) {
     // Un-hide before measuring the target (pointerTargetXY's own comment): reading
     // pointerEl.offsetWidth while still `hidden` (display:none) would read 0.
     pointerEl.hidden = false;
@@ -244,10 +246,11 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
     );
     let tick;
     function track() {
-      hover();
+      if (move) move();
+      else hover();
       tick = requestAnimationFrame(track);
     }
-    if (feedback) track();
+    if (feedback || move) track();
     const onAbort = () => animation.cancel();
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
@@ -256,7 +259,7 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
       return false; // cancelled mid-glide
     } finally {
       signal?.removeEventListener('abort', onAbort);
-      if (feedback) cancelAnimationFrame(tick);
+      if (tick) cancelAnimationFrame(tick);
     }
     animation.commitStyles();
     animation.cancel(); // release the effect now that the inline style carries the final position
@@ -562,6 +565,39 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget, feedback
     },
     dblclickInstant(name, opts = {}) {
       return pressSequence(name, { ...opts, dispatch: dispatchDblClick, instant: true });
+    },
+    // The editor captures pointer events on its grips. The divider tracks the mouse on the document.
+    async dragHandle(from, to, { signal, reveals, instant, mouse = false }) {
+      const doc = frame.contentDocument;
+      const source = await awaitTarget(findTarget, doc, from, signal);
+      const target = source && await awaitTarget(findTarget, doc, to, signal);
+      if (!target) return false;
+      const receiver = mouse ? doc : source.closest('.cm-editor');
+      const EventClass = mouse ? frame.contentWindow.MouseEvent : frame.contentWindow.PointerEvent;
+      const send = (type, { x, y }) => {
+        const receiverForEvent = type === 'down' ? source : receiver;
+        receiverForEvent.dispatchEvent(new EventClass((mouse ? 'mouse' : 'pointer') + type, {
+          bubbles: true, cancelable: true, isPrimary: true, pointerType: 'mouse',
+          screenX: x, screenY: y, clientX: x, clientY: y, buttons: type === 'up' ? 0 : 1,
+        }));
+      };
+      const start = centerOf(source);
+      let dropped = false;
+      try {
+        if (!instant && (!await glideTo(source, signal) || !await dwell('left', signal))) return false;
+        send('down', start);
+        if (!instant && !await press('left', signal)) return false;
+        const move = () => send('move', pointerPosition());
+        if (!instant && !await glideTo(target, signal, move)) return false;
+        send('move', centerOf(target));
+        if (!instant && !await dwell('left', signal)) return false;
+        send('up', centerOf(target));
+        dropped = true;
+        return instant || hold(reveals, signal);
+      } finally {
+        if (!dropped) send(mouse ? 'up' : 'cancel', start);
+        hidePointer();
+      }
     },
     async drag(from, to, { signal, reveals } = {}) {
       const source = await awaitTarget(findTarget, frame.contentDocument, from, signal);

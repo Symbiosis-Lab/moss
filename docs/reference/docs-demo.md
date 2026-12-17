@@ -1,4 +1,4 @@
-# The demo: one moss interface per page, many scenes
+# Interactive demos in the documentation
 
 A Play marker immediately follows the sentence it illustrates. It runs a *scene* on the page’s real moss interface. The reader can take over at any moment. Small panels can sit beside the text. The [full window](docs-demo-interactions.md) stays inside the article, with its editor and preview side by side. The article owns the markers, scripts and pointer. Opening the playground directly never starts a scene.
 
@@ -21,7 +21,7 @@ Click the site root in the breadcrumb to expand the file tree. Click a page to o
 
 A page may have scene links and never mention the demo frame at all: the theme loader inserts it automatically, once (where: "Fitting the page"), the moment it finds any `#scene=` link anywhere on the page. A page with no `#scene=` link anywhere gets no demo frame — a page about, say, publishing that never demonstrates the editor doesn't pay for one.
 
-A marker always sits inline at the END of the paragraph or list item whose gestures it performs, one per paragraph or item, and the prose is written for it: the paragraph names the gestures in the order the scene performs them, in the words the UI uses. There is no other form of marker. Once upgraded it is a filled round button the height of the text, centred on the line's middle, carrying ▶ (■ while playing) — prominent enough to be found when skimming, since it is the only control the demonstration has. Its accessible name is the verb plus its heading by reference, and it is described by its own paragraph (`aria-describedby`), so several markers under one heading stay distinguishable. Where a guide used a screenshot or a recording to show a gesture, the sentence and its marker replace it; a static image stays only as the `<noscript>` fallback, written as an ordinary sibling of the link (not nested inside it — a plain Markdown link has no room for a block child).
+Put Play directly after the sentence that describes the gesture. Two scenes can share a paragraph just above a window figure. The player groups each sentence with its button so assistive technology can distinguish the two actions.
 
 Without JavaScript a `#scene=` link renders as nothing visible: `demo.css` hides `a[href^="#scene="]` outright, and the only thing that ever un-hides it is the upgrade replacing the anchor with a `<moss-demo-marker>` — there is no second toggle for a script failure to leave stuck. A page's `<noscript>` fallback, if it has one, is unaffected either way.
 
@@ -43,9 +43,7 @@ A **surface** is one framed interface: what document it opens, what its named cl
   - `waitForReady(doc) -> Promise<void>` — resolves once the framed document is interactive.
 - `moss-<name>-demo.js` — the element: `class extends DemoFrameElement { get surface() { return <the adapter's exports>; } }`, then `customElements.define('moss-<name>-demo', ...)`. That is the whole file — everything else lives in the base or the adapter.
 
-`surfaces/editor.js` is today's only surface, and `moss-editor-demo.js` is its element. Adding a second surface — a `<moss-preview-demo>`, say, framing the publish preview instead of the editor — means a new `surfaces/preview.js` and an element file this size; `demo-frame.js` does not change, because it never imported a surface directly. `driver.js` takes `findTarget` as a constructor dependency for the same reason, rather than importing a surface's adapter itself.
-
-**One surface per page.** The theme upgrades the first marker to choose the surface. The writing and link scenes use the embedded browser window. Other scenes use the editor or Analytics surface.
+**One surface per frame.** A paragraph directly above the wide `write-and-preview` figure controls that window. Other markers on the page share one panel. On The editor, the two writing scenes share a window under Write and the separate Versions panel sits beside its own instructions.
 
 ## Modules
 
@@ -61,7 +59,7 @@ Each module has one reason to change. Nothing imports upward.
 | `surfaces/editor.js` | Everything known about the framed `app-editor.html`: named click targets, its theme attributes, its URL per locale, its ready check | Everything else |
 | `strings.js` | The few UI strings per locale: Play, Stop, the frame's accessible title, the load-failure line | Everything else |
 | `scenes/<name>.json` | One scene as data | Code |
-| `../../.moss/theme/script.js` | Upgrading `a[href^="#scene="]` links into markers, and inserting the one surface element a page's scenes need | How a scene runs, layout |
+| `../../.moss/theme/script.js` | Upgrading `a[href^="#scene="]` links into markers, and placing each frame beside its instructions | How a scene runs, layout |
 | `../../.moss/theme/style.css` | Page layout on pages with a demo frame: where the frame stands, and the text's width beside it | Component internals |
 
 `player.js` takes its driver as an argument and touches no globals, so the same scene files can later drive Playwright checks and recordings against the real app — one scenario format, several consumers (`scripts/check-docs-demo.mjs` and `scripts/record-scene.mjs` both do). Keep it importable from Node.

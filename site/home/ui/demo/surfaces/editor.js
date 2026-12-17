@@ -49,13 +49,17 @@ function lastCharacter(doc) {
 // The sample projects' name for that older version (packages/moss-ui/src/demo/fixtures.ts).
 const OLDER_VERSION_NAMES = ['Before the first verse', '寫第一段之前', '写第一段之前'];
 
+const headingGrips = doc => [...doc.querySelectorAll('.cm-hang[data-indicator="heading"][data-grip]')];
+
 const TARGETS = {
-  'page.new': doc => doc.querySelector('#editor-create-btn'),
-  'page.title': doc => doc.querySelector('#editor-heading'),
-  'completion.existing': doc => doc.querySelector('.cm-tooltip-autocomplete li:first-child:nth-last-child(n+3)'),
+  'heading.last': doc => headingGrips(doc).at(-1),
+  'heading.previous': doc => headingGrips(doc).at(-2),
+  'insert.page': doc => doc.querySelector('.cm-slash-menu [data-name="page"]'),
+  'link.title': doc => doc.querySelector('.cm-content'),
   // The + of the empty line the caret is in.
   'insert.plus': (doc) => doc.querySelector('.cm-plus'),
-  'insert.callout': (doc) => doc.querySelector('.cm-slash-menu [data-name="callout"]'),
+  'folder.open': doc => doc.querySelector('.seg.bc[data-path=""]'),
+  'folder.second': doc => doc.querySelector('.seg:not(.bc)[data-path$=".md"]:not([data-path="index.md"])'),
   // The `[[` completion's "Create page" row. The completion appends its Create rows last, page then
   // folder, so it is the next-to-last row in every locale.
   'completion.createPage': (doc) => doc.querySelector('.cm-tooltip-autocomplete li:nth-last-child(2)'),

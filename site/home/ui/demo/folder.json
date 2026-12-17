@@ -1,0 +1,14 @@
+{
+  "en": {
+    "index.md": "---\ntitle: The Tyger\ndate: \"1794-06\"\n---\n\nTyger Tyger, burning bright,  \nIn the forests of the night;  \nWhat immortal hand or eye,",
+    "The Lamb.md": "---\ntitle: The Lamb\n---\n\nLittle Lamb, who made thee?  \nDost thou know who made thee?  \nGave thee life, and bid thee feed  \nBy the stream and o’er the mead;\n"
+  },
+  "zh-hans": {
+    "index.md": "---\ntitle: 个山小像\ndate: \"1674-06-10\"\n---\n\n个山小像。甲寅蒲节后二日，遇老友黄安平，为余写此。",
+    "题跋.md": "---\ntitle: 题跋\n---\n\n生在曹洞临济有，穿过临济曹洞有。洞曹临济两俱非，羸羸然若丧家之狗。还识得此人么？罗汉道底。个山自题。\n"
+  },
+  "zh-hant": {
+    "index.md": "---\ntitle: 個山小像\ndate: \"1674-06-10\"\n---\n\n个山小像。甲寅蒲節後二日，遇老友黃安平，為余寫此。",
+    "題跋.md": "---\ntitle: 題跋\n---\n\n生在曹洞臨濟有，穿過臨濟曹洞有。洞曹臨濟兩俱非，羸羸然若喪家之狗。還識得此人麼？羅漢道底。个山自題。\n"
+  }
+}

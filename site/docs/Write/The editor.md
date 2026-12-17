@@ -16,6 +16,14 @@ Open a page and type. The preview follows, and what you write is saved as a [[Ma
 
 ## Write
 
+Type `##` and a space to make a heading. Wrap a word in `**` to make it bold.
+
+Drag `##` to move a section. [▶](#scene=arrange) Link a new page with **+**. [▶](#scene=insert-page)
+
+![[write-and-preview.png|Move a section in the editor and follow a link to a new page.||wide]]
+
+On a blank line, click **+** in the left margin. Choose **Page or folder**, type a name and click **Create page**. Hold ⌘ on Mac or Ctrl on Windows or Linux and click the link to keep writing on the new page.
+
 Double-click a word and press **Bold** in the bar at the bottom.
 
 The other buttons work the same way, on any words you select. **Comment** leaves a note that isn't published.
