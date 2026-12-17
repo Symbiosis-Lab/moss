@@ -71,8 +71,8 @@ impl ImportedPage {
     pub fn localize(&mut self, local: &HashMap<String, String>) {
         self.body = super::scrape::converter::rewrite_image_links(&self.body, local);
         self.body = super::scrape::converter::rewrite_embed_links(&self.body, local);
-        if let Some(path) = self.frontmatter.cover.as_ref().and_then(|u| local.get(u)) {
-            self.frontmatter.cover = Some(path.clone());
+        for image in self.frontmatter.cover.iter_mut().chain(&mut self.frontmatter.logo) {
+            if let Some(path) = local.get(image) { image.clone_from(path); }
         }
     }
 

@@ -85,10 +85,11 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         let (Some(slug), Some(name)) = (text(tag, "slug"), text(tag, "name")) else { continue };
         let source = base.join(&format!("tag/{slug}/")).map_err(|e| e.to_string())?;
         let description = text(tag, "description");
-        let page = ImportedPage {
+        let mut page = ImportedPage {
             frontmatter: FrontMatter {
                 title: Some(name.into()),
                 tag_page: Some(TermClaim::Name(name.into())),
+                cover: text(tag, "feature_image").map(|s| absolute(s, &base)),
                 description: description.map(str::to_string),
                 origin: site.as_ref().map(|_| source.to_string()),
                 ..Default::default()
@@ -96,11 +97,15 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             body: description.unwrap_or("").into(),
         };
         held.recognise(source.as_str(), None, Some(name));
+        localize(&mut page, &mut bundle, folder, &base, client, site.is_some(), &mut assets, &mut pacer, &mut report).await?;
         pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html))?);
     }
-    let home = ImportedPage {
+    let picture = |key| bundle.setting(key).filter(|s| !s.trim().is_empty()).map(|s| absolute(&s, &base));
+    let mut home = ImportedPage {
         frontmatter: FrontMatter {
             title: bundle.setting("title"),
+            logo: picture("logo"),
+            cover: picture("cover_image"),
             description: bundle.setting("description"),
             origin: site.as_ref().map(|_| base.to_string()),
             ..Default::default()
@@ -111,7 +116,8 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     if site.is_none() && folder.join("index.md").exists() {
         report.push("The folder's home page stays as it is; the export's title and description were not added.".into());
     } else {
-        pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
+        localize(&mut home, &mut bundle, folder, &base, client, site.is_some(), &mut assets, &mut pacer, &mut report).await?;
+    pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
     }
     let subscribers = handoff::retain(&mut bundle, folder, options.private_members_dir.as_deref())?;
     let rows = metadata::rows(&mut bundle, &users, &mut report)?;
@@ -172,8 +178,8 @@ async fn localize(
         .into_iter()
         .map(|(raw, alt)| Picture { url: absolute(&raw, base), raw, alt })
         .collect();
-    if let Some(cover) = &page.frontmatter.cover {
-        images.push(Picture::at(cover));
+    for image in page.frontmatter.cover.iter().chain(&page.frontmatter.logo) {
+        images.push(Picture::at(image));
     }
     let dir = folder.join(ASSETS_SUBDIR);
     let prefix = ASSETS_PREFIX;

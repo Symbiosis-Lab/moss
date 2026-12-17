@@ -590,6 +590,7 @@ fn a_page_builders_spacers_marquee_copies_and_file_name_alts_are_tidied() {
 <p>&nbsp;</p><p><br></p>"#;
     let md = extract_article(&page("", main), PAGE).markdown;
     assert!(!md.contains("\n\n\n") && !md.contains('\u{a0}') && !md.contains('\u{200b}'), "{md:?}");
+    assert!(md.contains(":::gallery marquee"), "{md}");
     assert_eq!(md.matches("kiln").count(), 1, "{md}");
     assert_eq!(md.matches("glaze_02").count(), 1, "{md}");
     assert!(md.contains("![](https://site.example/u/kiln-1024x683.jpg)"), "{md}");
