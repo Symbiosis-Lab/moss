@@ -338,8 +338,12 @@ async fn ghost_live_journey() {
     assert!(reader_files(&folder).is_empty());
     assert!(reader_files(&cache).is_empty() && files_under(&cache).is_empty(), "staging is gone: {:?}", files_under(&cache));
     let handoff = bundle::pending_members(&data, &folder).unwrap().expect("readers waiting");
-    assert_eq!(handoff.readers, 2, "the test Ghost seeds two members");
-    assert_eq!(reader_files(&data).len(), 1);
+    let exports = reader_files(&data);
+    assert_eq!(exports.len(), 1);
+    let archive = std::fs::read_to_string(&exports[0]).unwrap();
+    assert!(archive.contains("reader@example.com") && archive.contains("quiet@example.com"));
+    assert_eq!(handoff.readers, 1, "only the subscribed reader can join the mailing list");
+    assert_eq!(bundle::pending_emails(&data, &folder, &handoff.id).unwrap(), ["reader@example.com"]);
     let kept = files_under(&data);
     println!("handoff: {} readers in {}: {}", handoff.readers, handoff.directory.display(), kept.join(", "));
     assert!(!handoff.directory.starts_with(&folder));
