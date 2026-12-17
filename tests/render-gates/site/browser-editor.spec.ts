@@ -2094,18 +2094,27 @@ test('an edit to a page in the feed updates it in place, not by a reload', async
   expect(await preview.evaluate(() => (window as unknown as { kept?: boolean }).kept), 'the page was reloaded').toBe(true);
 });
 
-test("an edit to a page whose own script draws into it reloads it, keeping the drawing and the scroll", async ({ page }) => {
+test("an external edit keeps the scripted page, its drawing and its scroll in place", async ({ page }) => {
   const { preview } = await openEditor(page);
   await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
   await preview.evaluate(() => location.assign('/notes/drawn/'));
   await preview.waitForFunction(() => location.pathname === '/notes/drawn/' && document.readyState === 'complete' && document.querySelector('figure.drawn'), null, { timeout: 30_000 });
-  await preview.evaluate(() => { window.scrollTo(0, 900); (window as unknown as { kept: boolean }).kept = true; });
+  // The bridge takes its baseline after the page script has gone quiet.
+  await preview.waitForTimeout(500);
+  await preview.evaluate(() => { window.scrollTo(0, 900); Object.assign(window, { kept: true }); });
+  const state = () => preview.evaluate(() => ({
+    path: location.pathname,
+    kept: (window as unknown as { kept?: boolean }).kept,
+    drawings: document.querySelectorAll('figure.drawn').length,
+    scroll: Math.round(window.scrollY),
+  }));
+  const expected = { path: '/notes/drawn/', kept: true, drawings: 1, scroll: 900 };
+  await expect.poll(state).toEqual(expected);
 
-  writeFileSync(join(serve.site, 'notes', 'drawn.md'), readFileSync(join(serve.site, 'notes', 'drawn.md'), 'utf8') + '\nA line added.\n');
-  await preview.waitForFunction(() => document.body?.innerText.includes('A line added') && document.querySelector('figure.drawn'), null, { timeout: 30_000 });
-  expect(await preview.evaluate(() => (window as unknown as { kept?: boolean }).kept), 'the page was morphed, not reloaded').toBeUndefined();
-  expect(await preview.locator('figure.drawn').count()).toBe(1);
-  await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { message: 'the scroll was kept' }).toBe(900);
+  const note = join(serve.site, 'notes', 'drawn.md');
+  writeFileSync(note, readFileSync(note, 'utf8') + '\nA line added.\n');
+  await expect(preview.locator('body')).toContainText('A line added.', { timeout: 30_000 });
+  await expect.poll(state).toEqual(expected);
 });
 
 // Red only in WebKit without the fix: Chromium's in-place refresh succeeds mid-navigation, WebKit's fails and falls back to a reload.
