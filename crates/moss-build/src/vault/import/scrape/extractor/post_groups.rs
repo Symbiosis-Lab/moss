@@ -205,13 +205,18 @@ pub(in crate::vault::import::scrape) enum HomePosts {
     Listed(HashSet<String>),
 }
 
+pub(in crate::vault::import::scrape) fn selected(groups: &[PostGroup], posts: &HashMap<String, String>, archives: &HashSet<String>) -> Option<(Range<usize>, HashSet<String>)> {
+    let run = feed(groups, posts, archives)?;
+    let shown = groups[run.clone()].iter().flat_map(|group| &group.cards).map(|card| address(card, posts)).collect();
+    Some((run, shown))
+}
+
 /// `note` with each group put back where its mark stands: the feed as a list
 /// moss keeps up, any other group as a row of cards. `None` when a mark has no
 /// line to itself, where neither could stand. `posts` and `archives` as [`feed`]
 /// reads them; `in_menu` is the day of the newest page in the menu that is no post.
 pub(in crate::vault::import::scrape) fn put_back(note: &str, groups: &[PostGroup], posts: &HashMap<String, String>, archives: &HashSet<String>, in_menu: Option<&str>) -> Option<(String, HomePosts)> {
-    let mut run = feed(groups, posts, archives).unwrap_or(0..0);
-    let shown: HashSet<String> = groups[run.clone()].iter().flat_map(|group| &group.cards).map(|card| address(card, posts)).collect();
+    let (mut run, shown) = selected(groups, posts, archives).unwrap_or_default();
     let count = shown.len();
     let mut outcome = match groups.get(..run.end).and_then(|upto| upto.last()) {
         None => HomePosts::Picked,

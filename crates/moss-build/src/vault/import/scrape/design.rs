@@ -216,3 +216,12 @@ mod tests {
         assert_eq!(ChromeSummary::default().line(), None);
     }
 }
+
+/// An export already has all the posts. Use the same chronology as a crawl
+/// to identify their layout, without importing a second copy of the cards.
+pub(in crate::vault::import) fn export_feed(html: &str, base: &url::Url, posts: &HashMap<String, String>, archives: &HashSet<String>) -> Option<HashSet<String>> {
+    use super::extractor::post_groups;
+    if posts.len() < 2 { return None; }
+    let groups = post_groups::read(&scraper::Html::parse_document(html), base);
+    post_groups::selected(&groups, posts, archives).map(|(_, links)| links)
+}

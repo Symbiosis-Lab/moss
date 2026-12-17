@@ -45,14 +45,19 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     let mut pacer = HostPacer::default();
     let mut restricted = 0;
     let mut cover_only = 0;
-    let mut sample = None;
+    let mut publication = design::Publication::default();
     for post in &posts {
         let slug = text(&post, "slug").unwrap_or_else(|| text(&post, "id").unwrap_or("post"));
         let source = base.join(&format!("{slug}/")).map_err(|e| e.to_string())?;
         if source.origin() != base.origin() { return Err("Post slug leaves the site's origin".into()); }
         let visibility = text(&post, "visibility").unwrap_or("public");
-        if sample.is_none() && post["type"] == "post" && post["status"] == "published" && post["visibility"] == "public" {
-            sample = Some(source.clone());
+        if options.capture_ghost_design && post["type"] == "post" && post["status"] == "published" {
+            if publication.sample.is_none() && post["visibility"] == "public" {
+                publication.sample = Some(source.clone());
+            }
+            if let (Some(key), Some(day)) = (super::scrape::design::norm_url(source.as_str()), text(post, "published_at").and_then(|date| date.get(..10))) {
+                publication.posts.insert(key, day.to_string());
+            }
         }
         let access = (visibility == "members").then_some(Members::Subscribers);
         // Any other restricted visibility is gated by the paying members' list.
@@ -92,6 +97,9 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     for tag in tags.iter().filter(|v| text(v, "visibility") != Some("internal") && in_use(v)) {
         let (Some(slug), Some(name)) = (text(tag, "slug"), text(tag, "name")) else { continue };
         let source = base.join(&format!("tag/{slug}/")).map_err(|e| e.to_string())?;
+        if options.capture_ghost_design {
+            publication.archives.extend(super::scrape::design::norm_url(source.as_str()));
+        }
         let description = text(tag, "description");
         let mut page = ImportedPage {
             frontmatter: FrontMatter {
@@ -154,9 +162,9 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     if options.capture_ghost_design && site.is_some() && !options.cancel.is_cancelled() {
         let written = paths.fresh(&pages);
         if paths.get(base.as_str()).is_some_and(|path| !paths.kept(path)) {
-            match design::capture(folder, &base, sample.as_ref(), &written, client, &mut pacer, &assets).await {
+            match design::capture(folder, &base, &publication, &written, client, &mut pacer, &assets).await {
                 Ok(summary) => result.scrape.chrome = summary,
-                Err(_) => result.report.push("The public site design could not be read. Your pages were saved.".into()),
+                Err(_) => result.report.push("The public site design could not be imported. Your pages were saved.".into()),
             }
             if let Some(line) = result.scrape.chrome.line() { result.report.push(line); }
             super::items::write_report(folder, &result.report, &result.scrape)?;

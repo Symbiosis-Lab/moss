@@ -13,6 +13,7 @@ async fn run(url: &str, out: &Path, signed_in: bool) -> ImportResult {
         ("first", "post", "published", "public"),
         ("second", "post", "published", "public"),
     ].into_iter().map(|(slug, kind, status, visibility)| json!({
+        "published_at": if slug == "first" { "2026-05-02T12:00:00Z" } else { "2026-05-01T12:00:00Z" },
         "id":slug, "type":kind, "slug":slug, "title":slug, "status":status, "visibility":visibility, "html":"<p>Saved words.</p>"
     })).collect();
     let data = json!({"posts":posts, "settings":[
@@ -68,5 +69,23 @@ async fn a_ghost_password_page_or_another_site_cannot_supply_the_design() {
         assert!(!result.scrape.chrome.ran && !out.path().join(".moss/theme/style.css").exists());
         assert!(fs::read_to_string(out.path().join("first.md")).unwrap().contains("Saved words."));
         assert!(result.report.iter().any(|line| line.contains("public site design")));
+    }
+}
+
+#[tokio::test]
+async fn signed_in_home_uses_the_export_chronology_for_its_grid() {
+    let mut server = test_server().await;
+    for (first, second, grid) in [("first", "second", true), ("second", "first", false), ("draft", "about", false)] {
+        let html = format!(r#"<html><head><style>.feed {{ display:grid; grid-template-columns:1fr 1fr }}</style></head>
+            <body><main class="feed"><article class="post"><h2><a href="/{first}/">First</a></h2></article>
+            <article class="post"><h2><a href="/{second}/">Second</a></h2></article></main></body></html>"#);
+        let root = server.mock("GET", "/").with_header("content-type", "text/html").with_body(html).expect(1).create_async().await;
+        let post = server.mock("GET", "/first/").with_status(404).expect(1).create_async().await;
+        let out = tempfile::tempdir().unwrap();
+        run(&server.url(), out.path(), true).await;
+        let home = fs::read_to_string(out.path().join("index.md")).unwrap();
+        assert_eq!(home.contains("children_style: \"grid\""), grid, "{home}");
+        root.assert_async().await;
+        post.assert_async().await;
     }
 }
