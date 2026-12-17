@@ -7,8 +7,8 @@ const emit = vi.fn();
 host.bus = { ...host.bus, emit };
 
 describe('sourceTargetPosition', () => {
-  it('maps a nav frontmatter target to no position: nav membership is the file tree\'s', () => {
-    expect(sourceTargetPosition({ kind: 'frontmatter', field: 'nav' })).toBeNull();
+  it('addresses the navigation checkbox on the opened page', () => {
+    expect(sourceTargetPosition({ kind: 'frontmatter', field: 'nav' })).toEqual({ kind: 'field', field: 'nav' });
   });
 
   it('maps a style target to its rule, with the token the line is found by', () => {

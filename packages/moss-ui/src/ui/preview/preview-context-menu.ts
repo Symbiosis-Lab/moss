@@ -241,13 +241,11 @@ function editEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): EditGroups {
     const file = target.path ?? deps.pageFile;
     const name = fileName(file);
     const kind = sourceKind(target);
-    // Nav membership is the file tree's: the row shows the page there.
-    const row = kind === 'nav' && file ? { kind: 'tree', reveal: file } : target;
     const group = kind === 'nav' ? groups.order : kind === 'field' || kind === 'page' ? groups.page : groups.words;
     group.push({
       label: rowLabel(target),
       ...(name ? { detail: name } : {}),
-      action: () => deps.openTarget(row),
+      action: () => deps.openTarget(target),
     });
     const path = target.path;
     if (!path) return;

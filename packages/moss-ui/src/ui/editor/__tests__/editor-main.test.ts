@@ -3425,6 +3425,30 @@ describe('editor-main when another writer changes the open file', () => {
   const openFile = (filePath: string) => listenCallbacks.get('editor:load-file')!({ filePath });
   const notices = () => document.getElementById('moss-toast-container')?.textContent ?? '';
 
+  test('typing while the next page loads is saved with the outgoing page', async () => {
+    await boot();
+    let finish!: (value: ReturnType<typeof disk>) => void;
+    mockCommands.parseFrontmatter.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const opening = openFile(OTHER);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    type('last edit');
+    finish(disk('next page'));
+    await opening;
+    expect(shown()).toBe('next page');
+    expect(saves().map(([path, , body]) => [path, body])).toEqual([[FILE, 'last edit']]);
+  });
+
+  test('a failed switch never announces the requested file as ready', async () => {
+    await boot();
+    mockEmit.mockClear();
+    mockCommands.parseFrontmatter.mockResolvedValueOnce({ status: 'error', error: 'unreadable' });
+    await openFile(OTHER);
+    expect(mockEmit.mock.calls.filter(([name]) => name === 'editor:file-ready')).toEqual([]);
+    type('still here');
+    await flush();
+    expect(saves().at(-1)?.[0]).toBe(FILE);
+  });
+
   test('text a save could not keep over an outside write survives a switch to another file and back, still keeping it', async () => {
     await boot();
     type('one typed\ntwo\nthree\n');

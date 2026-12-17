@@ -24,8 +24,7 @@ export function sourceTargetPosition(target: { kind: string; line?: number; star
   const line = target.kind === 'body-line' ? target.line : target.kind === 'body-range' ? target.startLine : undefined;
   const keep = target.focus === false ? { focus: false as const } : {};
   if (typeof line === 'number') return { kind: 'line', line, ...(target.act ? { act: target.act } : {}), ...keep };
-  // Nav membership lives in the file tree, not in a chip.
-  if (target.kind === 'frontmatter' && typeof target.field === 'string' && target.field !== 'nav') return { kind: 'field', field: target.field, ...keep };
+  if (target.kind === 'frontmatter' && typeof target.field === 'string') return { kind: 'field', field: target.field, ...keep };
   if (target.kind === 'style' && target.selector) return { kind: 'rule', selector: target.selector, ...(target.token ? { token: target.token } : {}) };
   if (target.kind === 'tree' && target.reveal) return { kind: 'tree', path: target.reveal };
   return null;

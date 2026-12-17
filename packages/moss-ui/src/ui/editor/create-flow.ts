@@ -144,15 +144,7 @@ export interface CreateFlowTree {
   startCreate(folderPath: string, type: 'file' | 'folder', opts?: { templateId?: string }): Promise<void>;
 }
 
-/**
- * The one owner of the reveal-then-open sequence every "a new entry now exists
- * at `rel`" flow needs: rebuild tree rows from disk, re-anchor the breadcrumb +
- * select the new row (revealNewFile, NOT highlight — see its doc comment), then
- * await the same open action the file-tree inline create enters. Completion
- * means the editor has opened the file, rather than an event merely dispatched. Shared by `newPage`, the create-home
- * flow in editor-main, and template instantiation — previously independent
- * copies of this exact three-call sequence.
- */
+/** Refresh and anchor without expanding folders. Only a successful open selects the new file. */
 export async function revealAndOpenNewEntry(
   tree: Pick<CreateFlowTree, 'refreshAndRender' | 'revealNewFile'> | null | undefined,
   rel: string,

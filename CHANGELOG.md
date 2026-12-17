@@ -92,6 +92,7 @@ All notable changes to moss will be documented here.
 - After you scroll the preview yourself, typing, pressing Return, deleting or undoing in the editor no longer pulls the preview back to the line you are editing. Your place holds, through the save, the rebuild and a reload, until you click in the text, scroll the editor, move the caret or open another page.
 - On case-sensitive disks, importing a website keeps your existing page and numbers the incoming page when their filenames differ only in case or Unicode normalization.
 - Select All in the editor (⌘A, or Edit > Select All) takes the whole page on a long page, wherever the caret is and however it is scrolled, so cutting, copying or typing after it acts on everything instead of the part on screen. A list or a CSV file is taken whole for copying too, in its table as in its text.
+- Nav settings opens the linked page and shows its navigation checkbox. Revealing a file in the tree keeps pending edits with the document they came from.
 
 ## [0.15.34] - 2026-12-13
 

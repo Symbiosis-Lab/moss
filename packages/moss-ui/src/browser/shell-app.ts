@@ -46,6 +46,7 @@ export async function startShell(
   };
 
   const handshake = new EditorHandshake((path) => toRelative(path, folder.path));
+  host.bus.on('editor:load-failed', () => handshake.expect(null, null));
   host.bus.on<{ path: string }>('editor:file-ready', (payload) => handshake.ready(payload.path));
 
   /** Open the editor on `path` (null: the previewed page) with the caret at `at`. */

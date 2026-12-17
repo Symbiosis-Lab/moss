@@ -972,9 +972,8 @@ export class MossApp {
         const hasEvidence = data.sourceRevision && data.sourceSpan && data.buildGeneration !== undefined;
         this.openEditorAt(data.path, hasEvidence ? { kind: 'preflight', open: data } : null);
       });
-      uiHost.bus.on<{ path: string }>('editor:file-ready', (payload) => {
-        this.editorHandshake.ready(payload.path);
-      });
+      uiHost.bus.on<{ path: string }>('editor:file-ready', ({ path }) => this.editorHandshake.ready(path));
+      uiHost.bus.on('editor:load-failed', () => this.editorHandshake.expect(null, null));
     } catch (err) {
       error(`Failed to initialize settings modal: ${err instanceof Error ? err.message : String(err)}`);
       // Non-fatal - app can still work without settings modal
