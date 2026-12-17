@@ -23,7 +23,7 @@ All notable changes to moss will be documented here.
 - After you sign in to Ghost, moss reads the public homepage and a public post for the navigation, colours and typography. Importing an export from disk skips this step.
 - Imported themes use the reading column and article title sizes for phones and larger screens. A homepage can keep its recent posts in a grid independently of featured posts.
 - A homepage cover shown together with a tagline can become a hero using the saved picture.
-- Ghost imports bring over site logos, site and tag covers, photo galleries, audio, video and linked attachments in supported formats. Semplice image marquees become scrolling galleries and complete rows keep their column proportions. Repeated pictures alone stay still.
+- Ghost imports bring over site logos, site and tag covers, photo galleries, audio, video and linked attachments in supported formats. The import report names attachments left on the old site. Semplice image marquees become scrolling galleries and complete rows keep their column proportions. Repeated pictures alone stay still.
 
 ### Changed
 

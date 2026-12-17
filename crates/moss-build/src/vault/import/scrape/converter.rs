@@ -364,15 +364,11 @@ fn link_dest<'a>(caps: &regex::Captures<'a>) -> &'a str {
     caps.get(1).or_else(|| caps.get(2)).map_or("", |m| m.as_str())
 }
 
-/// A markdown link destination that names a content file on the page's own
-/// site: its absolute URL without the fragment (the download and dedupe key)
-/// and the fragment to put back (`#page=2`). `None` for anything else — a
-/// page, another host, a stylesheet.
-fn linked_file_target(dest: &str, base: &Option<Url>, scope: &UrlScope) -> Option<(String, String)> {
+/// A same-site link, split into its download key and the fragment to put back.
+fn site_target(dest: &str, base: &Option<Url>, scope: &UrlScope) -> Option<(String, String)> {
     let mut url = Url::parse(&resolve_url(dest, base)?).ok()?;
     if !matches!(url.scheme(), "http" | "https")
         || !is_same_origin(scope, url.as_str())
-        || !is_linked_content_file_url(url.as_str())
     {
         return None;
     }
@@ -392,14 +388,17 @@ fn linked_file_target(dest: &str, base: &Option<Url>, scope: &UrlScope) -> Optio
 /// (`https://host/s/x.pdf`) or root-relative (`/s/x.pdf`) in the source, they
 /// resolve to the same URL.
 pub(crate) fn linked_file_urls(markdown: &str, page_url: &str, scope: &UrlScope) -> Vec<String> {
+    site_link_urls(markdown, page_url, scope).filter(|url| is_linked_content_file_url(url)).collect()
+}
+
+pub(crate) fn site_link_urls<'a>(markdown: &'a str, page_url: &str, scope: &'a UrlScope) -> impl Iterator<Item = String> + 'a {
     let base = Url::parse(page_url).ok();
     let mut seen = HashSet::new();
     LINK_DEST_PATTERN
         .captures_iter(markdown)
-        .filter_map(|c| linked_file_target(link_dest(&c), &base, scope))
-        .filter(|(url, _)| seen.insert(url.clone()))
+        .filter_map(move |c| site_target(link_dest(&c), &base, scope))
+        .filter(move |(url, _)| seen.insert(url.clone()))
         .map(|(url, _)| url)
-        .collect()
 }
 
 /// The pages of the site the content of `html` links to and its `markdown` does not.
@@ -428,7 +427,8 @@ pub(crate) fn rewrite_file_links(
     let base = Url::parse(page_url).ok();
     LINK_DEST_PATTERN
         .replace_all(markdown, |caps: &regex::Captures| {
-            let local = linked_file_target(link_dest(caps), &base, scope)
+            let local = site_target(link_dest(caps), &base, scope)
+                .filter(|(url, _)| is_linked_content_file_url(url))
                 .and_then(|(url, fragment)| Some((remote_to_local.get(&url)?, fragment)));
             match local {
                 Some((path, fragment)) => format!(

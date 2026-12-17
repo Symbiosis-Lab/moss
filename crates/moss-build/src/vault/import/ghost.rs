@@ -6,7 +6,7 @@ use moss_core::{frontmatter_typed::FrontMatter, frontmatter::members::Members, t
 use super::items::{base_of, write_items, ImportedPages, Progress};
 use super::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 use super::source::{ImportOptions, ImportResult};
-use super::scrape::{converter::{embed_urls, extract_images_in_markdown, linked_file_urls, rewrite_file_links}, fetch::{Downloaded, LINKED_FILE_MAX_BYTES}, scope::UrlScope};
+use super::scrape::{converter::{embed_urls, extract_images_in_markdown, site_link_urls, rewrite_file_links}, fetch::{Downloaded, LINKED_FILE_MAX_BYTES}, scope::UrlScope};
 use super::scrape::{crawl_state::{AssetMap, HostPacer}, fetch::{Client, FileProgress}, run::{ScrapeProgress, ScrapeResult, ASSETS_PREFIX, ASSETS_SUBDIR}, writer::PendingPage};
 pub(crate) mod bundle;
 mod handoff;
@@ -228,18 +228,27 @@ async fn localize(
         report.push(format!("{} images could not be downloaded; their remote links remain.", result.media_failed));
     }
     let scope = UrlScope::new(base.as_str()).map_err(|e| e.to_string())?;
-    for address in linked_file_urls(&page.body, base.as_str(), &scope).into_iter().chain(embed_urls(&page.body)) {
-        if assets.is_settled(&address) || !super::media::is_linked_content_file_url(&address) { continue; }
+    for address in site_link_urls(&page.body, base.as_str(), &scope).chain(embed_urls(&page.body)) {
+        if assets.is_settled(&address) { continue; }
         let Ok(url) = url::Url::parse(&address) else { continue };
         let name = url.path().trim_start_matches('/');
         if url.origin() != base.origin() || !(name.starts_with("content/files/") || name.starts_with("content/media/")) { continue; }
-        if let Some(bytes) = bundle.read(name)? {
-            let extension = Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or("bin");
-            let local = downloads.bytes(&address, extension, &bytes)?;
-            assets.insert(address, local);
-        } else if !fetch || !matches!(downloads.linked(&address, assets, pacer, LINKED_FILE_MAX_BYTES).await, Ok(Downloaded::Saved(_))) {
-            report.push(format!("Could not copy {name}. The original link remains."));
+        if !super::media::is_linked_content_file_url(&address) {
+            report.push(format!("{name} is an unsupported file type. The original link remains."));
+            continue;
         }
+        match bundle.read(name) {
+            Ok(Some(bytes)) => {
+                let extension = Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or("bin");
+                if let Ok(local) = downloads.bytes(&address, extension, &bytes) {
+                    assets.insert(address, local);
+                    continue;
+                }
+            }
+            Ok(None) if fetch && matches!(downloads.linked(&address, assets, pacer, LINKED_FILE_MAX_BYTES).await, Ok(Downloaded::Saved(_))) => continue,
+            _ => {}
+        }
+        report.push(format!("Could not copy {name}. The original link remains."));
     }
     let map = assets.local_map();
     page.localize(&map);
@@ -250,6 +259,24 @@ async fn localize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn oversized_media_keeps_its_link_and_the_following_page() {
+        let src = tempfile::tempdir().unwrap();
+        let root = src.path();
+        std::fs::create_dir_all(root.join("content/media")).unwrap();
+        std::fs::File::create(root.join("content/media/long.mp4")).unwrap().set_len(129 * 1024 * 1024).unwrap();
+        let data = serde_json::json!({"posts":[
+            {"id":"1","slug":"film","html":"<video src=\"/content/media/long.mp4\"></video>","title":"Film","status":"published"},
+            {"id":"2","slug":"later","html":"<p>After the film.</p>","title":"Later","status":"published"}
+        ]});
+        std::fs::write(root.join("export.json"), serde_json::json!({"db":[{"data":data}]}).to_string()).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let result = super::super::source::import_source(root.to_str().unwrap(), out.path(), ImportOptions::default(), |_| {}).await.unwrap();
+        assert!(result.report.iter().any(|line| line.contains("long.mp4")), "{:?}", result.report);
+        assert!(std::fs::read_to_string(out.path().join("film.md")).unwrap().contains("/content/media/long.mp4"));
+        assert!(std::fs::read_to_string(out.path().join("later.md")).unwrap().contains("After the film."));
+    }
 
     #[tokio::test]
     async fn media_and_file_cards_use_the_export_without_a_site_address() {
@@ -264,7 +291,8 @@ mod tests {
         let data = serde_json::json!({"posts":[{"id":"1","slug":"cards","html":html,"title":"Cards","status":"published"}]});
         std::fs::write(root.join("export.json"), serde_json::json!({"db":[{"data":data}]}).to_string()).unwrap();
         let out = tempfile::tempdir().unwrap();
-        super::super::source::import_source(root.to_str().unwrap(), out.path(), ImportOptions::default(), |_| {}).await.unwrap();
+        let result = super::super::source::import_source(root.to_str().unwrap(), out.path(), ImportOptions::default(), |_| {}).await.unwrap();
+        assert!(result.report.iter().any(|line| line.contains("code.js")), "{:?}", result.report);
         let note = std::fs::read_to_string(out.path().join("cards.md")).unwrap();
         assert_eq!(note.matches("](./assets/imported/").count(), 4, "{note}");
         assert!(!note.contains("0:00"), "{note}");
