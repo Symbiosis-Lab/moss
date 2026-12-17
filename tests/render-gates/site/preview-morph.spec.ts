@@ -710,11 +710,25 @@ test('[late] a block the script draws once scrolled to shows an edit of its sour
   const { editor, preview } = await ready(page);
   await handScroll(page, preview, 3, 'Row 8 of');
   await preview.waitForFunction(() => !!document.querySelector('.late-block'), null, { timeout: 15_000 });
-  // The editor draws only the lines near its view: walk the caret down to the line instead of clicking it.
+  // CodeMirror mounts only nearby lines. Wrapped rows take more than one ArrowDown.
   await moveCaret(page, editor, preview, 'Row 8 of');
-  for (let n = 0; n < 44; n++) await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('End');
-  await preview.waitForTimeout(2_500);
+  const row = editor.locator('.cm-line', { hasText: 'Row 30 of' });
+  await expect.poll(async () => {
+    if (await row.count()) return true;
+    await page.keyboard.press('PageDown');
+    return false;
+  }).toBe(true);
+  await moveCaret(page, editor, preview, 'Row 30 of');
+  // The script only redraws after a reload if its source is still in view.
+  const box = await previewBox(preview);
+  const top = (await topOf(preview, 'Row 30 of'))!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, Math.round(top - box.height / 2));
+  await expect.poll(() => topOf(preview, 'Row 30 of')).toBeLessThan(box.height - 40);
   await page.keyboard.type(' EDITED.', { delay: 45 });
-  await preview.waitForFunction(() => /EDITED\./.test(document.querySelector('.late-block')?.textContent ?? '') && /EDITED\./.test(document.body.innerText), null, { timeout: 20_000 });
+  await expect(row).toContainText('EDITED.');
+  await preview.waitForFunction(() =>
+    /EDITED\./.test(document.querySelector('.late-block')?.textContent ?? '') &&
+    [...document.querySelectorAll<HTMLElement>('main p')].some(p => /Row 30 of.*EDITED\./.test(p.innerText)),
+  null, { timeout: 20_000 });
 });
