@@ -308,7 +308,7 @@ Files over 1000 code lines:
 | File | Code lines | Disposition |
 |---|---:|---|
 | `crates/moss-build/src/build/render/blocking.rs` | 2107 | The blocking build coordinates source readiness, parsing, typed document preparation, and distinct authored, term, and place bodies. Folder planning and common page chrome now have single owners; further reduction should give document preparation an explicit result consumed by those body renderers. |
-| `packages/moss-ui/src/ui/editor/editor-main.ts` | 1974 | The editor entry coordinates document loading, focus, history and host events. Give the document session one explicit state record before separating its event wiring. |
+| `packages/moss-ui/src/ui/editor/editor-main.ts` | 1982 | The editor entry coordinates document loading, focus, history and host events. Give the document session one explicit state record before separating its event wiring. |
 | `packages/moss-ui/src/ui/editor/chip-bar.ts` | 1700 | The chip bar combines field rendering, parsing, dropdown state and keyboard handling. Separate the field state from its renderers before splitting the controller. |
 | `crates/moss-build/src/build/media/image.rs` | 1654 | The image half of media conversion: WebP encode, EXIF, resize, CAS store, dispatched on threads under a megapixel budget. It shares output registration and the coherence summary with video through output_emit; its dispatch, concurrency and state model differ on purpose, so no further shared skeleton is planned. |
 | `crates/moss-core/src/ast/parser.rs` | 1420 | The one function that walks every pulldown_cmark::Event variant into the typed AST, including heading-ID assignment; retires only if event handling splits by node kind, which would scatter a single parse pass across several files for no behavior change. |
@@ -324,7 +324,7 @@ Files over 1000 code lines:
 | `apps/desktop/app/settings/sections/deployment.ts` | 1191 | Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function. |
 | `apps/desktop/app/app.ts` | 1138 | Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function. |
 | `apps/desktop/app/settings/sections/geo-paths.ts` | 1136 | Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function. |
-| `packages/moss-ui/src/ui/editor/tree/controller.ts` | 1085 | The tree controller coordinates selection, refresh, edit sessions and host actions. Reduce its shared mutable state before separating the remaining coordination methods. |
+| `packages/moss-ui/src/ui/editor/tree/controller.ts` | 1079 | The tree controller coordinates selection, refresh, edit sessions and host actions. Reduce its shared mutable state before separating the remaining coordination methods. |
 <!-- ratchet:known-debt:end -->
 
 </details>

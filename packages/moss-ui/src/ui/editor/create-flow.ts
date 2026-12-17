@@ -140,18 +140,16 @@ interface CreateSession {
 export interface CreateFlowTree {
   createAnchor: { path: string; isDir: boolean } | null;
   refreshAndRender(): Promise<void>;
-  revealNewFile(filePath: string): void;
   startCreate(folderPath: string, type: 'file' | 'folder', opts?: { templateId?: string }): Promise<void>;
 }
 
 /** Refresh and anchor without expanding folders. Only a successful open selects the new file. */
 export async function revealAndOpenNewEntry(
-  tree: Pick<CreateFlowTree, 'refreshAndRender' | 'revealNewFile'> | null | undefined,
+  tree: Pick<CreateFlowTree, 'refreshAndRender'> | null | undefined,
   rel: string,
   open: (relativePath: string) => Promise<void>,
 ): Promise<void> {
   await tree?.refreshAndRender();
-  tree?.revealNewFile(rel);
   await open(rel);
 }
 

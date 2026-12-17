@@ -235,7 +235,6 @@ const { mockListen, mockEmit, mockCommands, listenCallbacks, listenCallbacksArra
     unmount: vi.fn(),
     setupDragHandle: vi.fn(),
     highlight: vi.fn(),
-    revealNewFile: vi.fn(),
     getFirstFile: mockGetFirstFile,
     refreshAndRender: mockRefreshAndRender,
     deepestVisibleContainerFor: mockDeepestVisibleContainerFor,
@@ -424,7 +423,6 @@ function resetMocks(): void {
     unmount: vi.fn(),
     setupDragHandle: vi.fn(),
     highlight: vi.fn(),
-    revealNewFile: vi.fn(),
     getFirstFile: mockGetFirstFile,
     refreshAndRender: mockRefreshAndRender,
     deepestVisibleContainerFor: mockDeepestVisibleContainerFor,
@@ -600,7 +598,7 @@ describe('editor-main folder surface request ownership', () => {
     await vi.waitFor(() => expect(mockCommands.createFiles).toHaveBeenCalledWith(recipe.files));
     await vi.waitFor(() => expect(mockCommands.parseFrontmatter).toHaveBeenCalledWith(`${root}/posts/posts.md`));
     await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/posts/', awaitingBuild: true }));
-    expect(MockFileTree.mock.results[0].value.revealNewFile).toHaveBeenCalledWith('posts/posts.md');
+    expect(MockFileTree.mock.results[0].value.highlight).toHaveBeenCalledWith('posts/posts.md', { forceAnchor: true });
     expect(mockStartWriting).not.toHaveBeenCalled();
   });
 });
@@ -982,7 +980,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     expect(mockStartWriting).toHaveBeenCalledWith('/Users/test/blog');
     expect(mockCommands.createFiles).not.toHaveBeenCalled();
     expect(mockRefreshAndRender).toHaveBeenCalled();
-    expect(MockFileTree.mock.results[0].value.revealNewFile).toHaveBeenCalledWith('blog.md');
+    expect(MockFileTree.mock.results[0].value.highlight).toHaveBeenCalledWith('blog.md', { forceAnchor: true });
     expect(focus).toHaveBeenCalled();
     expect(document.querySelector('[data-folder-mode-card="start-writing"]')).toBeNull();
     // A warm reopen at the canonical home route retains the editable document.
@@ -1118,7 +1116,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     await vi.waitFor(() => expect(focusSpy).toHaveBeenCalled());
     // Breadcrumb re-anchor is preserved (create-reveal, relative path).
     const treeInstance = MockFileTree.mock.results[0]?.value;
-    expect(treeInstance.revealNewFile).toHaveBeenCalledWith('Essays/Essays.md');
+    expect(treeInstance.highlight).toHaveBeenCalledWith('Essays/Essays.md', { forceAnchor: true });
     // And the immediate build-independent preview navigate fired — proof the
     // open went through the shared isNewFile channel, not a bespoke loadFile.
     await vi.waitFor(() => {
@@ -3463,6 +3461,59 @@ describe('editor-main when another writer changes the open file', () => {
     expect(saves().at(-1)?.[0]).toBe(FILE);
   });
 
+  test('a position on the same mounted page supersedes a slow switch without reloading', async () => {
+    await boot();
+    let finish!: (value: ReturnType<typeof disk>) => void;
+    mockCommands.parseFrontmatter.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const opening = openFile(OTHER);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    type('keep this');
+    mockEmit.mockClear();
+    await openFile(FILE);
+    finish(disk('late page'));
+    await opening;
+    expect(editors).toHaveLength(1);
+    expect(shown()).toBe('keep this');
+    expect(mockEmit).toHaveBeenCalledWith('editor:file-ready', { path: FILE_REL });
+    await flush();
+  });
+
+  test('a failed write stays with the parked page', async () => {
+    await boot();
+    mockCommands.saveEditorContent.mockResolvedValueOnce({ status: 'error', error: 'full' });
+    type('unsaved');
+    await openFile(OTHER);
+    await openFile(FILE);
+    expect(shown()).toBe('unsaved');
+    await flush();
+    expect(saves().at(-1)?.[2]).toBe('unsaved');
+  });
+
+  test('a download pane keeps the outgoing page even if saving fails', async () => {
+    await boot();
+    mockCommands.saveEditorContent.mockResolvedValue({ status: 'ok', data: { status: 'not-kept' } });
+    mockCommands.parseFrontmatter.mockResolvedValueOnce({ status: 'ok', data: { ...disk('').data, still_arriving: true } });
+    type('held');
+    await openFile(OTHER);
+    await openFile(FILE);
+    expect(shown()).toBe('held');
+  });
+
+  test('typing during a write survives its acknowledgement and the next switch', async () => {
+    await boot();
+    let finish!: () => void;
+    mockCommands.saveEditorContent.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ status: 'ok', data: { status: 'saved', hash: 'updated' } });
+    }));
+    type('first');
+    const writing = flush();
+    type('second');
+    finish();
+    await writing;
+    await openFile(OTHER);
+    expect(saves().map(([path, , body]) => [path, body])).toEqual([[FILE, 'first'], [FILE, 'second']]);
+  });
+
   test('text a save could not keep over an outside write survives a switch to another file and back, still keeping it', async () => {
     await boot();
     type('one typed\ntwo\nthree\n');
@@ -5377,7 +5428,7 @@ describe('editor-main publish-preflight evidence lifecycle', () => {
     const delayedMount = new Promise<void>((resolve) => { releaseMount = resolve; });
     MockFileTree.mockImplementation(() => ({
       mount: vi.fn().mockReturnValue(delayedMount),
-      unmount: vi.fn(), setupDragHandle: vi.fn(), highlight: vi.fn(), revealNewFile: vi.fn(),
+      unmount: vi.fn(), setupDragHandle: vi.fn(), highlight: vi.fn(),
       getFirstFile: mockGetFirstFile, refreshAndRender: mockRefreshAndRender,
       deepestVisibleContainerFor: mockDeepestVisibleContainerFor, flashRow: mockFlashRow,
       parkAtMinHeight: vi.fn(), collapseForReopen: vi.fn(), clearSelection: vi.fn(),

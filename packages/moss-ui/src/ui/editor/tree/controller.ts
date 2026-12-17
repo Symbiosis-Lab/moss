@@ -1001,13 +1001,6 @@ export class FileTree {
     return this.render.surfaceHeight() <= navH(0);
   }
 
-  /** Browsing a row must never retarget the mounted document or its pending writes. */
-  public revealNewFile(filePath: string): void {
-    this.update(v => anchorAt(v, toRelative(filePath, this.projectRoot)));
-    this.render.render();
-    this.render.applyWrapperHeight();
-  }
-
   /**
    * Park the sash at its minimum height (breadcrumb-only) — WITHOUT touching
    * `overrides`. Every gesture that closes the tree ends here: the divider
@@ -2145,9 +2138,6 @@ export class FileTree {
    */
   private revealCreated(createdPath: string, opensFile: boolean): void {
     if (opensFile) {
-      // The new file is the leaf (createdPath is registry-domain, as
-      // buildActivePath expects). A folder gets the same from showFolder.
-      this.update(v => anchorAt(v, createdPath));
       // Open the new file in the editor (preview follows). isNewFile tells
       // the editor:file-selected handler this is a fresh creation, not a
       // tree click on an existing file, so it focuses the CM6 body once
