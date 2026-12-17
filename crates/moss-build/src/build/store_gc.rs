@@ -609,7 +609,10 @@ pub fn gc_old_generations(
     let gone = gone_dir(generations_dir);
     // Back-pressure: while a sweep is still emptying `gone`, removal happens
     // in place, so at most one generation ever waits for the sweep.
-    let mut may_rename = std::fs::read_dir(&gone).map_or(true, |mut d| d.next().is_none());
+    let mut may_rename = match gone.symlink_metadata() {
+        Ok(meta) => meta.is_dir() && std::fs::read_dir(&gone).is_ok_and(|mut d| d.next().is_none()),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
 
     let mut removed: Vec<String> = Vec::new();
     for (idx, (_, path)) in entries.iter().enumerate() {
@@ -712,7 +715,13 @@ const SWEEP_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
 /// remover may work on the same tree at once, so a path already gone counts
 /// as removed. Never follows a symlink.
 pub(crate) fn remove_tree_paced(root: &Path) -> std::io::Result<()> {
-    remove_paced(root, &mut 0)
+    match root.symlink_metadata() {
+        // allow:unlink only the retired store link outside staging, never its target
+        Ok(meta) if meta.is_symlink() => crate::build::io_utils::remove_output_dir_all(root),
+        Ok(_) => remove_paced(root, &mut 0),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 fn remove_paced(dir: &Path, removed: &mut usize) -> std::io::Result<()> {

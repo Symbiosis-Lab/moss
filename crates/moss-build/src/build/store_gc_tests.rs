@@ -690,10 +690,52 @@ fn two_removers_on_one_tree_both_succeed() {
 fn a_background_sweep_empties_what_the_gc_moved_aside() {
     let (_tmp, gens) = make_generations(&["old", "new"]);
     gc(&gens, &roots_of(&["new"]), 1).unwrap();
-    sweep_in_background(gone_dir(&gens));
+    sweep_and_wait(gone_dir(&gens));
+}
+
+fn sweep_and_wait(root: std::path::PathBuf) {
+    sweep_in_background(root.clone());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while gone_dir(&gens).exists() && std::time::Instant::now() < deadline {
+    while root.symlink_metadata().is_ok() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert!(!gone_dir(&gens).exists());
+    assert_eq!(root.symlink_metadata().unwrap_err().kind(), std::io::ErrorKind::NotFound);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_background_sweep_preserves_files_outside_the_store() {
+    let (tmp, gens) = make_generations(&["live"]);
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("keep"), b"keep").unwrap();
+    std::os::unix::fs::symlink(&outside, gone_dir(&gens)).unwrap();
+    sweep_and_wait(gone_dir(&gens));
+    assert_eq!(std::fs::read(outside.join("keep")).unwrap(), b"keep");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_trim_preserves_current_and_deployed_generations_through_a_linked_sweep_root() {
+    let (tmp, gens) = make_generations(&["deployed", "old", "live"]);
+    std::fs::write(current_marker(&gens), "live").unwrap();
+    let gone = gone_dir(&gens);
+    std::os::unix::fs::symlink(&gens, &gone).unwrap();
+    trim_to_current(tmp.path(), Some("deployed")).unwrap();
+    assert_eq!(surviving(&gens), vec!["deployed", "live"]);
+    assert!(gens.join("live/index.html").is_file());
+    assert!(gens.join("deployed/index.html").is_file());
+    assert!(gone.symlink_metadata().is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_gc_never_moves_a_generation_through_a_link() {
+    let (tmp, gens) = make_generations(&["old", "new"]);
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, gone_dir(&gens)).unwrap();
+    gc(&gens, &roots_of(&["new"]), 1).unwrap();
+    assert_eq!(surviving(&gens), vec!["new"]);
+    assert!(names_in(&outside).is_empty(), "moved a generation through the root link");
 }

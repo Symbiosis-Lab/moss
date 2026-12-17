@@ -185,6 +185,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- Cleanup leaves unrelated files alone when the retired builds folder is a symbolic link.
 - On case-sensitive disks, importing a website keeps your existing page and numbers the incoming page when their filenames differ only in case or Unicode normalization.
 - Select All in the editor (⌘A, or Edit > Select All) takes the whole page on a long page, wherever the caret is and however it is scrolled, so cutting, copying or typing after it acts on everything instead of the part on screen. A list or a CSV file is taken whole for copying too, in its table as in its text.
 - Closing the file tree puts the page you have open in the path above the text, so Rename and Delete there act on that page and not on one opened before it.
