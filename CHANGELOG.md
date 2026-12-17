@@ -96,6 +96,7 @@ All notable changes to moss will be documented here.
 - Select All in the editor (⌘A, or Edit > Select All) takes the whole page on a long page, wherever the caret is and however it is scrolled, so cutting, copying or typing after it acts on everything instead of the part on screen. A list or a CSV file is taken whole for copying too, in its table as in its text.
 - Nav settings opens the linked page and shows its navigation checkbox. Revealing a file in the tree keeps pending edits with the document they came from.
 - If a move to Trash stops partway through a selection, the file tree refreshes and the message tells you which item failed, how many moved and how many were left to try.
+- Cleanup leaves unrelated files alone when the retired builds folder is a symbolic link.
 
 ## [0.15.34] - 2026-12-13
 
