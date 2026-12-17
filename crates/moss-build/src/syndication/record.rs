@@ -309,6 +309,11 @@ impl CopyRecord {
         }
     }
 
+    /// Handed over as text or to a composer, outside an editor, and waiting for the author.
+    pub(super) fn rests_handed_over(&self, spec: &super::channel::ChannelSpec) -> bool {
+        self.state == State::Unconfirmed && self.handoff.is_some() && !spec.waits_in_editor(self.form)
+    }
+
     /// Leave the copy on the network, so the next send posts a new one.
     pub(super) fn start_over(&mut self) {
         let first = self.before.take().unwrap_or_else(|| Box::new(self.clone()));
@@ -792,21 +797,20 @@ mod tests {
         assert_eq!(read("\"deleted\""), None);
     }
 
-    /// As the previous release saved them: a copy handed over as text or to a composer, with no draft id,
-    /// loads as resting, looked up; one with a draft id loads as due and gets a new draft.
+    /// As the previous release wrote them, field for field: a copy handed over as text or to a composer,
+    /// with no draft id, loads as resting; one with a draft id loads as due and gets a new draft.
     #[test]
     fn a_record_saved_as_handed_off_reads_as_resting_unless_a_draft_stands_behind_it() {
-        let saved = |handoff: serde_json::Value| {
-            let mut v = serde_json::to_value(CopyRecord::due("ab12cd34", "c", "a.md", "a/")).unwrap();
-            v["state"] = "handed_off".into();
-            v["handoff"] = handoff;
-            v
-        };
+        let saved = |handoff: serde_json::Value| serde_json::json!({
+            "uid": "ab12cd34", "channel": "social", "state": "handed_off", "form": "short", "source_path": "a.md", "url_path": "a/",
+            "site_url": "https://example.org", "hash": "h1", "update_due": false, "redrafted": false, "handoff": handoff,
+            "held_for_account": false, "updated_at": "2026-01-01T00:00:00+00:00"
+        });
         let read = |v: serde_json::Value| {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("copy.json");
             std::fs::write(&path, v.to_string()).unwrap();
-            read(&path).unwrap()
+            read(&path).expect("a record the previous release wrote still loads")
         };
         let pasted = read(saved(serde_json::json!({ "text": "paste me", "open_url": "https://social.example/new" })));
         assert_eq!((pasted.state, pasted.handoff.is_some(), pasted.next_op(false, true)), (State::Unconfirmed, true, Some(Op::Find)));

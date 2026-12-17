@@ -493,7 +493,8 @@ impl Run<'_> {
                 push(sent(&record, Outcome::not_opened(true)));
                 continue;
             }
-            let account = accounts.check(manager, &mut record).await;
+            // A hand-over waiting for the author is looked up quietly, whichever account is signed in.
+            let account = if record.rests_handed_over(&channel.spec) && !opts.pressed(&record) { Ok(()) } else { accounts.check(manager, &mut record).await };
             let other = matches!(account, Err(Outcome::Held { why: HeldWhy::OtherAccount, .. }));
             // An account read error leaves a mismatch alone. Report it once.
             if other && record.held_for_account { continue; }
@@ -529,9 +530,9 @@ impl Run<'_> {
             let op = if op == Op::Find {
                 let found = reconcile(manager, &record, channel, &page.published.bodied(), &shape, opts.site_url).await;
                 // A copy handed over outside an editor is handed over again only for the page the author names.
-                let handed = record.state == State::Unconfirmed && record.handoff.is_some() && !channel.spec.waits_in_editor(record.form);
+                let handed = record.rests_handed_over(&channel.spec);
                 let retry = if handed { opts.pressed(&record) } else { opts.retry.contains(&record.channel) };
-                match next(&mut record, found, retry, handed && !retry) {
+                match next(&mut record, found, retry, handed && !retry, opts.only_source.is_some()) {
                     Next::Send(op) => {
                         // The lookup asks about the copy as it was sent; what goes now is the page's own say.
                         let now = match page_of(&record, op) {
@@ -1632,6 +1633,42 @@ mod tests {
         let emit = |_: &Sent| {};
         let opts = SendOptions { retry, only_source, cap, ..SendOptions::test("https://example.org", &emit) };
         send_due(root, &manager, articles, &opts).await.into_iter().filter(|s| s.outcome != Outcome::Sending).collect()
+    }
+
+    /// Copies handed over as text, newest first by `lookup_site`: each with its hand-off kept.
+    fn pasted(root: &Path, n: usize) -> (Records, ArticleMap) {
+        let (records, articles) = lookup_site(root, &vec![State::Unconfirmed; n]);
+        for r in records.all() {
+            let mut r = r;
+            r.handoff = Some(super::super::record::Handoff { text: "paste me".into(), open_url: Some("https://social.example.net/new".into()), ..Default::default() });
+            records.save(&r).unwrap();
+        }
+        (records, articles)
+    }
+
+    /// A resting hand-over says nothing and is left untouched while the account is unknown or signed out;
+    /// naming its page says where it waits, as it stands.
+    #[tokio::test]
+    async fn a_resting_hand_over_stays_silent_and_untouched_whichever_account_is_signed_in() {
+        let finds = [
+            ("absent", "find_copy: async function () { return { success: true, copy: { absent: true } }; },"),
+            ("a hand-off answer", "find_copy: async function () { return { success: true, copy: { handoff: { text: '', open_url: 'https://social.example.net/compose?text=hi' } } }; },"),
+            ("no find_copy", ""),
+        ];
+        for account in ["return { success: false, message: 'no answer' };", "return { success: true, copy: { signed_out: true } };", "return { success: true };"] {
+            for (what, find) in &finds {
+                let dir = tempfile::tempdir().unwrap();
+                let root = dir.path();
+                let (records, articles) = pasted(root, 1);
+                super::super::test_channel(root, "social", &format!("({{ copy_account: async function () {{ {account} }}, publish_copy: async function () {{ throw new Error('must not be called'); }}, {find} }})"));
+                let before = records.get("aaaa0000", "social").unwrap();
+                assert!(run_lookups(root, &articles, &[], None, PER_RUN).await.is_empty(), "{account} {what}");
+                assert_eq!(records.get("aaaa0000", "social").unwrap(), before, "{account} {what}");
+                let named = run_lookups(root, &articles, &[], Some("a0.md"), PER_RUN).await;
+                assert!(matches!(&named[..], [Sent { outcome: Outcome::HandedOff { .. }, .. }]), "{account} {what}: {named:?}");
+                assert_eq!(records.get("aaaa0000", "social").unwrap(), before, "{account} {what}");
+            }
+        }
     }
 
     #[test]
