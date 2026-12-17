@@ -264,3 +264,14 @@ fn the_first_legacy_font_does_not_hide_a_web_font() {
         assert_eq!(one("", &css).font_faces[0].source, format!("{SITE}{expected}"));
     }
 }
+
+#[test]
+fn the_title_multiplier_applies_after_the_viewport_size_is_clamped() {
+    let css = "html {font-size:62.5%} h1 {--factor:1.25; font-size:calc(clamp(3.2rem,1.59vw + 2.56rem,4.6rem) * var(--factor,1))}";
+    let sheets = [Sheet { css: css.into(), base: Url::parse(SITE).unwrap() }];
+    let facts = read("", Some("<article><h1>Long title</h1></article>"), &sheets, None);
+    assert_eq!(facts.title.map(|t| t.size.map(|px| (px * 100.0).round() as i32)), [Some(4000), Some(5744)]);
+    assert_eq!(fluid_size("calc(clamp(4rem,2.86vw + 2.63rem,7.2rem))", Some(10.0), 2000.0), Some(72.0));
+    assert_eq!(fluid_size("calc(clamp(4rem,2vw + 1em,7rem) * 2)", Some(10.0), 390.0), None);
+    assert_eq!(fluid_size("calc(clamp(4rem,2vw + 1rem,7rem) * 2px)", Some(10.0), 390.0), None);
+}

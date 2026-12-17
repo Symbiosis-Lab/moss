@@ -290,15 +290,25 @@ fn reading_width(path: &[Computed], has_paragraph: bool) -> Result<Option<f32>, 
 }
 
 fn fluid_size(size: &str, root: Option<f32>, width: f32) -> Option<f32> {
-    let size = size.strip_prefix("calc(").and_then(|v| v.strip_suffix(')')).unwrap_or(size);
+    let (size, factor) = match size.strip_prefix("calc(").and_then(|v| v.strip_suffix(')')) {
+        Some(expr) => match expr.rsplit_once('*') {
+            Some((value, scale)) => (value.trim(), scale.trim().parse::<f32>().ok()?),
+            None => (expr.trim(), 1.0),
+        },
+        None => (size, 1.0),
+    };
     let px = |v: &str| {
         let v = v.trim();
         length_px(v, None, root).or_else(|| Some(v.strip_suffix("vw")?.parse::<f32>().ok()? * width / 100.0))
     };
-    let Some(args) = size.strip_prefix("clamp(").and_then(|v| v.strip_suffix(')')) else { return px(size) };
+    let Some(args) = size.strip_prefix("clamp(").and_then(|v| v.strip_suffix(')')) else { return Some(px(size)? * factor) };
     let parts = split_top_level(args, ',');
     let [low, value, high] = parts.as_slice() else { return None };
-    Some(px(value)?.min(px(high)?).max(px(low)?))
+    let preferred = match value.split_once('+') {
+        Some((a, b)) => px(a)? + px(b)?,
+        None => px(value)?,
+    };
+    Some(preferred.min(px(high)?).max(px(low)?) * factor)
 }
 
 /// A link inside a paragraph or list item: one in a page's running text.
