@@ -139,6 +139,7 @@ pub(crate) struct Capture<'a> {
     pub client: &'a Client,
     pub home: &'a HomePage,
     pub keep_title: bool,
+    pub assets: Option<&'a super::crawl_state::AssetMap>,
     /// Addresses of the dated feed that became the home page's own list.
     pub listed: Option<&'a HashSet<String>>,
     /// A page whose text holds a link, for the reading styles.
@@ -160,7 +161,7 @@ pub(crate) fn nav_bar(home: &HomePage, menu: &[NavEntry], written: &HashMap<Stri
 /// was read for.
 pub(crate) fn place_menu(out_dir: &Path, written: &HashMap<String, String>, menu: &[NavEntry]) -> Result<(), String> {
     let home = HomePage { url: String::new(), html: String::new(), is_start: false };
-    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, keep_title: false, listed: None, post: None, written, menu })
+    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, keep_title: false, assets: None, listed: None, post: None, written, menu })
 }
 
 /// Read the home page's chrome and write it into the crawl's output folder.

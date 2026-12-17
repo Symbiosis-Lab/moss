@@ -849,6 +849,7 @@ pub(crate) async fn scrape_into(
                 client: &config.client,
                 home,
                 keep_title: false,
+                assets: Some(&state.assets),
                 listed: match &home_posts { HomePosts::Listed(links) => Some(links), _ => None },
                 post: post_html.as_deref(),
                 written: &written_urls,

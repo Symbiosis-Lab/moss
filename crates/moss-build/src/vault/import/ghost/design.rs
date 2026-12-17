@@ -25,7 +25,7 @@ async fn public_page(url: &Url, scope: &UrlScope, client: &Client, pacer: &mut H
 
 pub(super) async fn capture(
     out_dir: &Path, base: &Url, sample: Option<&Url>, written: &HashMap<String, String>,
-    client: &Client, pacer: &mut HostPacer,
+    client: &Client, pacer: &mut HostPacer, assets: &super::AssetMap,
 ) -> Result<ChromeSummary, String> {
     let scope = UrlScope::new(base.as_str()).map_err(|e| e.to_string())?;
     let html = public_page(base, &scope, client, pacer).await.ok_or("Home page unavailable")?;
@@ -35,6 +35,6 @@ pub(super) async fn capture(
         None => None,
     };
     capture_site_chrome(&Capture {
-        out_dir, client, home: &home, keep_title: true, listed: None, post: post.as_deref(), written, menu: &[],
+        out_dir, client, home: &home, keep_title: true, assets: Some(assets), listed: None, post: post.as_deref(), written, menu: &[],
     }, pacer).await
 }

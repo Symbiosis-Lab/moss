@@ -210,10 +210,34 @@ async fn write_home_note(
     if let Some(next) = with_fields_absent(&content, &fields) {
         content = next;
     }
+    if let Some(with_hero) = opening_hero(capture, facts, &content) {
+        content = with_hero;
+    }
     if content != original {
         rewrite_note(capture.out_dir, rel, &content)?;
     }
     Ok(())
+}
+
+/// Reuse only the file saved for this cover. A different sharing image,
+/// a failed download or an introduction already in the body stays as it is.
+fn opening_hero(capture: &Capture<'_>, facts: &Facts, note: &str) -> Option<String> {
+    let (src, text) = facts.hero.as_ref()?;
+    let assets = capture.assets?;
+    let file = assets.local(src).or_else(|| assets.local(&crate::vault::import::media::original_media_url(src)?))?;
+    let cover = moss_core::frontmatter::frontmatter_map(note).get("cover").and_then(moss_core::frontmatter::value_as_string)?;
+    let body = moss_core::frontmatter::body(note);
+    if cover.trim_start_matches("./") != file.trim_start_matches("./") || body.contains(text) || body.contains(&cover) || body.contains(":::hero") {
+        return None;
+    }
+    let head = note.strip_suffix(body)?;
+    let image = moss_core::resolve::fuzzy_path::escape_md_destination(&cover, false);
+    let mut title = String::new();
+    for c in text.chars() {
+        if matches!(c, '\\' | '[' | ']' | '*' | '_' | '`' | '<' | '>' | '#') { title.push('\\'); }
+        title.push(c);
+    }
+    Some(format!("{head}\n:::hero {{mobile=overlay}}\n![]({image})\n# {title}\n:::\n\n{}", body.trim_start()))
 }
 
 async fn download_logo(url: &str, capture: &Capture<'_>, pacer: &mut HostPacer) -> Option<String> {

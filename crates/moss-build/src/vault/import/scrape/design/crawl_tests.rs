@@ -504,3 +504,24 @@ async fn only_the_dated_feed_sets_the_folders_grid() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_hero_needs_a_visible_tagline_and_the_matching_saved_cover() {
+    for (image, words, expected) in [("cover.svg", "Studio stories", true), ("other.svg", "Studio stories", false), ("cover.svg", "", false)] {
+        let html = format!(r#"<html><head><title>Studio</title><meta property="og:image" content="/cover.svg"></head>
+            <body class="home-template"><header class="site-cover"><img class="cover-image" src="/{image}">
+            <div class="cover-description">{words}</div></header><main>{}</main></body></html>"#, article("From the studio."));
+        let site = site(&[("/", html)], &[("/cover.svg", SVG), ("/other.svg", SVG)]).await;
+        let out = tempfile::tempdir().unwrap();
+        crawl(&site, out.path()).await;
+        let saved = read(out.path(), "index.md");
+        assert_eq!(saved.contains(":::hero"), expected, "{saved}");
+        if expected {
+            assert!(saved.contains("# Studio stories\n:::") && saved.contains("From the studio."), "{saved}");
+            std::fs::write(out.path().join("index.md"), saved.replace("Studio stories", "Edited")).unwrap();
+            crawl(&site, out.path()).await;
+            let kept = read(out.path(), "index.md");
+            assert!(kept.contains("# Edited") && kept.matches(":::hero").count() == 1, "{kept}");
+        }
+    }
+}

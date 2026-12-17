@@ -153,7 +153,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     if options.capture_ghost_design && site.is_some() && !options.cancel.is_cancelled() {
         let written = paths.fresh(&pages);
         if paths.get(base.as_str()).is_some_and(|path| !paths.kept(path)) {
-            match design::capture(folder, &base, sample.as_ref(), &written, client, &mut pacer).await {
+            match design::capture(folder, &base, sample.as_ref(), &written, client, &mut pacer, &assets).await {
                 Ok(summary) => result.scrape.chrome = summary,
                 Err(_) => result.report.push("The public site design could not be read. Your pages were saved.".into()),
             }
