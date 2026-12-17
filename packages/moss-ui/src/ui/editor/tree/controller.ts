@@ -1001,31 +1001,9 @@ export class FileTree {
     return this.render.surfaceHeight() <= navH(0);
   }
 
-  /**
-   * Reveal a JUST-CREATED file by making it the breadcrumb ANCHOR + selection —
-   * WITHOUT expanding the tree body.
-   *
-   * This is the create-time counterpart to `highlight()`. `highlight()` honors
-   * the FROZEN BREADCRUMB ANCHOR: while the window is open it repaints the
-   * selection in place but deliberately does NOT move the anchor, so browsing/
-   * opening an EXISTING file never reshuffles the layout. A fresh "Create folder
-   * page" CTA is different — the newly created home IS the thing the user just
-   * asked for, so it SHOULD become the breadcrumb anchor (its folder + home file
-   * surface in the breadcrumb spine, and the editor opens the file). But creating
-   * a folder page must NOT force the tree body open: we re-point the anchor and
-   * select, and leave `overrides` (the expansion state) exactly as the user left
-   * it . With the target folder collapsed the tree body
-   * stays collapsed; the folder just becomes the anchor.
-   *
-   * `overrides` is untouched here — no `openAncestors`, no expansion.
-   * Only `activePath` (the breadcrumb anchor) and the selection move.
-   */
+  /** Browsing a row must never retarget the mounted document or its pending writes. */
   public revealNewFile(filePath: string): void {
-    const rel = toRelative(filePath, this.projectRoot);
-    // Re-point the breadcrumb anchor at the new file and select it — but do NOT
-    // expand the tree body (overrides stays as-is).
-    this.update(v => anchorAt(v, rel));
-    this.activeEntryId = this.registry.upsert(rel, false);
+    this.update(v => anchorAt(v, toRelative(filePath, this.projectRoot)));
     this.render.render();
     this.render.applyWrapperHeight();
   }

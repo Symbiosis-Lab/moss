@@ -1250,7 +1250,8 @@ async function init(): Promise<void> {
   // Listen for direct file load events
   pendingListeners.push(
     uiHost.bus.on<{ filePath: string; from?: 'point' }>('editor:load-file', async (payload) => {
-      await (payload.from === 'point' && previewFollower ? previewFollower.opening(payload.filePath, () => loadFile(payload.filePath)) : loadFile(payload.filePath));
+      const load = () => loadFile(payload.filePath, undefined, { forceAnchor: true });
+      await (payload.from === 'point' && previewFollower ? previewFollower.opening(payload.filePath, load) : load());
     }),
   );
 
@@ -1386,10 +1387,11 @@ async function init(): Promise<void> {
   // editor, exactly as clicking the chip itself would — keyboard included.
   pendingListeners.push(
     uiHost.bus.on<{ field: string }>(EDITOR_OPEN_FIELD, async (payload) => {
-      if (!await leaveList() || !chipBar) return;
+      const bar = chipBar;
+      if (!bar || !await leaveList() || chipBar !== bar) return;
       followPreview();
       uiHost.focusView?.();
-      chipBar.openField(payload.field);
+      bar.openField(payload.field);
     }),
   );
 
@@ -2582,25 +2584,20 @@ const loadGeneration = createGenerationToken();
  *  that starts mid-load waits on this to read the anchor it means. */
 let inFlightLoad: Promise<unknown> = Promise.resolve();
 
-/**
- * Load `filePath`, then say so (`editor:file-ready`) on every exit unless a
- * newer load took over: the shell delivers a pending caret position on it.
- */
 async function loadFile(
   filePath: string,
   preParsed?: ParsedFrontmatter,
   opts?: { forceAnchor?: boolean },
 ): Promise<LoadOutcome> {
   const thisLoad = loadGeneration.bump();
-  const run = (async () => {
-    try {
-      return await loadFileBody(filePath, thisLoad, preParsed, opts);
-    } finally {
-      if (!loadGeneration.isStale(thisLoad)) {
-        uiHost.bus.emit('editor:file-ready', { path: toRelative(filePath, projectRoot ?? '') });
-      }
+  const run = loadFileBody(filePath, thisLoad, preParsed, opts).then(outcome => {
+    if (!loadGeneration.isStale(thisLoad)) {
+      const path = currentFilePath();
+      if (outcome === 'opened' && path) uiHost.bus.emit('editor:file-ready', { path });
+      else uiHost.bus.emit('editor:load-failed', {});
     }
-  })();
+    return outcome;
+  });
   inFlightLoad = run;
   return run;
 }
@@ -2611,21 +2608,20 @@ async function loadFileBody(
   preParsed?: ParsedFrontmatter,
   opts?: { forceAnchor?: boolean },
 ): Promise<LoadOutcome> {
-  // A document whose file left outside moss keeps its text when the author moves on.
-  outsideFile.leaving();
+  // Only a winning load may retire the mounted editor and change its write target.
+  const activate = () => {
+    parkActiveDocument();
+    outsideFile.leaving();
+    otherWriters.leaving();
+    teardownEmptyStateSurfaces();
+    destroyOpenFile();
+    const id = registry?.upsert(filePath, false) ?? null;
+    registry?.setActive(id);
+    return id;
+  };
   await flushLeavingFile();
   if (loadGeneration.isStale(thisLoad)) return 'superseded';
-  // Its text is nowhere else, so the list stays open until it can be written.
   if (listPane) { reassertOpenDocument(); return 'failed'; }
-  parkActiveDocument();
-  otherWriters.leaving();
-
-  // Forget what the heading knows — the new file's state hasn't resolved yet,
-  // and any heading commit dispatched before applyHeadingState resolves must be
-  // refused rather than routed against the previous file. Text, source and
-  // "loaded" go together because they are one record; keeping them as separate
-  // variables in lockstep was a paired invariant nothing enforced.
-  headingController?.clear();
 
   // Normalize to the registry domain (project-root-relative) at the entry
   // point. Tauri wire events may carry absolute paths; all registry/event-bus
@@ -2633,13 +2629,12 @@ async function loadFileBody(
   // call sites wrap with `toAbsolute()`.
   filePath = toRelative(filePath, projectRoot ?? '');
 
+  headingController?.clear();
   const category = detectFileCategory(filePath);
 
   // Non-text files → native viewer (image, video, audio, PDF, font, binary)
   if (category !== 'text') {
-    // Synchronous from here to showFileViewer — no white-pane gap.
-    teardownEmptyStateSurfaces();
-    destroyOpenFile();
+    activate();
 
     // Hide editor-only UI. Chip bar off (empties it too) via the single owner so
     // its border-bottom doesn't paint as a stray hairline over the viewer (#4).
@@ -2652,10 +2647,6 @@ async function loadFileBody(
     cmContainer.innerHTML = '';
     showFileViewer(cmContainer, toAbsolute(filePath, projectRoot ?? ''), projectRoot ?? '', category);
 
-    {
-      const id = registry?.upsert(filePath, false) ?? null;
-      registry?.setActive(id);
-    }
     setSaveState('clean');
     documentBase = null;
 
@@ -2669,7 +2660,7 @@ async function loadFileBody(
   }
 
   // Text files → existing CodeMirror flow
-  destroyFileViewer();
+
 
   // Parse frontmatter and body — don't update currentFilePath until success
   // so we stay on the last file if this fails. Tauri command boundary:
@@ -2759,26 +2750,14 @@ async function loadFileBody(
   // the winner had just armed: two rapid tree clicks, the slower one landing
   // last, leave a pending pane's shell no longer watching.
   if (loadGeneration.isStale(thisLoad)) return 'superseded';
-  // The previous surface stays painted through the read above, and a failed
-  // read returns without touching it.
-  teardownEmptyStateSurfaces();
-
-  const id = registry?.upsert(filePath, false) ?? null;
-  registry?.setActive(id);
-
-  // Clear the outgoing file's banner now; this file's renders after the CM mount,
-  // beside its final anchor rather than inside a scroller about to be destroyed.
-  renderFrontmatterErrorBanner(null);
-
-  // Tear down the previous store, chip bar and history: flushPendingSave (top of
-  // loadFile) already flushed the store's write, and ChipBar.destroy closes any open
-  // popover, a close that must not record an entry under the incoming document.
-  resetDocumentHistory();
-  if (frontmatterStore) {
-    frontmatterStore.destroy();
-    frontmatterStore = null;
+  // The outgoing editor stayed live during the read. Drain any later edits
+  // before taking its history snapshot and changing the write destination.
+  if (saveInFlight || saveTimeout || frontmatterStore?.hasPendingWrite()) {
+    await flushLeavingFile();
+    if (loadGeneration.isStale(thisLoad)) return 'superseded';
   }
-  if (chipBar) chipBar.destroy();
+  const id = activate();
+  renderFrontmatterErrorBanner(null);
 
   const initial = (frontmatter && typeof frontmatter === 'object' && !Array.isArray(frontmatter))
     ? frontmatter as Record<string, unknown>
@@ -2837,15 +2816,6 @@ async function loadFileBody(
     setChipBarVisible(false);
   }
 
-  // Mount CM6.
-  //
-  // Order matters: the heading element has been re-parented INTO the
-  // previous CM6 scroller (see scrollDOM.prepend below). We must rescue
-  // it BEFORE EditorView.destroy() destroys that scroller, or the heading
-  // goes with it. The rescue runs via the `onBeforeDestroy` callback,
-  // installed when we construct the editor below.
-  dropList();
-  if (cmEditor) cmEditor.destroy();
   const cmContainer = document.getElementById('moss-editor-cm')!;
   cmContainer.innerHTML = '';
   cmEditor = new CmEditor({
@@ -3042,18 +3012,8 @@ async function loadFileBody(
   // Attach scroll listener for scroll sync (must be after CM6 mount)
   attachEditorScrollListener();
 
-  // Highlight in file tree and update breadcrumb
-  if (fileTree) {
-    fileTree.highlight(filePath, opts);
-  }
-
-  // Apply heading state — fetches the canonical {visible, text} from Rust
-  // (`compute_heading_state`), shared source of truth with the build pipeline.
-  const fm = (frontmatter && typeof frontmatter === 'object' && !Array.isArray(frontmatter))
-    ? frontmatter as Record<string, unknown>
-    : {};
-
-  await applyHeadingState(filePath, unsavedResume ? resumed.fm : fm);
+  fileTree?.highlight(filePath, opts);
+  await applyHeadingState(filePath, unsavedResume ? resumed.fm : initial);
   // The LAST await before 'opened' needs the same guard as every earlier one —
   // a caller (editor:file-selected's own previewFollower.navigate) gates on
   // this outcome and would drag the preview back to a superseded file.
@@ -3085,8 +3045,7 @@ function scheduleSave(): void {
   setSaveState('dirty');
 
   saveTimeout = setTimeout(() => {
-    // Route through the single writer — it reads the live path plus
-    // body+frontmatter fresh at write time.
+    saveTimeout = null;
     void saveActiveDocument();
   }, AUTOSAVE_DEBOUNCE_MS);
 }

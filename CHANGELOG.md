@@ -199,6 +199,8 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- Nav settings opens the linked page and shows its navigation checkbox. Revealing a file in the tree keeps pending edits with the document they came from.
+
 - Back and Forward in the preview keep the editor on the same page after you open an image or page from the file tree.
 - Clicking preview text moves the editor caret without covering the page with a label or border. Option-click (Alt-click on Windows and Linux) still shows the source and style.
 - Hovering over a site no longer covers other sites with the full folder path.

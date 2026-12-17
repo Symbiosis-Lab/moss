@@ -277,7 +277,7 @@ describe('buildPreviewCtxEntries', () => {
     expect(item(entries, 'Nav settings').detail).toBe('About.md');
     expect(item(entries, 'Edit About page').detail).toBe('About.md');
     item(entries, 'Nav settings').action(click);
-    expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'tree', reveal: 'About.md' });
+    expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' });
     item(entries, 'Edit About page').action(click);
     expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'page', path: 'About.md' });
   });

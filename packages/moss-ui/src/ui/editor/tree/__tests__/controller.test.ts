@@ -313,12 +313,6 @@ describe('FileTree', () => {
     });
   });
 
-  // ── revealNewFile (create-reveal for the "Create home page" CTA) ─────
-  // BUG 10 + CHANGE A: createHomeNoteAndReveal calls revealNewFile, which makes
-  // the just-created file the breadcrumb ANCHOR + selection (so the editor
-  // opens/anchors it) WITHOUT expanding the tree body — creating a folder page
-  // must not force the tree open. `overrides` (expansion state) is untouched
-  // (the frozen anchor).
   describe('revealNewFile (create-reveal)', () => {
     function treeWithCollapsibleFolder() {
       return dir(PROJECT_ROOT, [
@@ -333,7 +327,7 @@ describe('FileTree', () => {
         ], { name: 'my-blog' });
     }
 
-    test('re-anchors the breadcrumb + sets selection WITHOUT expanding the target (collapsed folder stays collapsed)', async () => {
+    test('reveals a row without redirecting the open document or expanding the folder', async () => {
       mockListTree.mockResolvedValue({ status: 'ok', data: treeWithCollapsibleFolder() });
       await fileTree.mount(container, PROJECT_ROOT, false);
 
@@ -349,8 +343,7 @@ describe('FileTree', () => {
       // Reveal the "just created" home file inside the collapsed folder.
       fileTree.revealNewFile('works/draft.md');
 
-      // Breadcrumb re-anchored + selection set: the active entry is the new file.
-      expect(registry.getById(fileTree.getActiveEntryId()!)?.path).toBe('works/draft.md');
+      expect(registry.getById(fileTree.getActiveEntryId()!)?.path).toBe('index.md');
       // The new file is the trailing breadcrumb crumb (aria-current="page").
       const current = container.querySelector<HTMLElement>('.nav-bc-strip .seg.bc-current');
       expect(current?.dataset.path).toBe('works/draft.md');
