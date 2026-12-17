@@ -1,6 +1,6 @@
 //! What a send does with a copy in each state, whatever its channel answers.
 
-use super::retry_tests::{channel, declare, drafted, ops, posted, publishes, run, site, DRAFT, NEVER, SOURCE, THROWS, UID, URL};
+use super::retry_tests::{channel, declare, ops, posted, publishes, run, site, NEVER, SOURCE, THROWS, UID, URL};
 use super::*;
 use crate::syndication::record::{Rest, Stays};
 
@@ -71,19 +71,6 @@ async fn an_interrupted_send_whose_lookup_fails_stays_unconfirmed_and_sends_noth
 }
 
 #[tokio::test]
-async fn an_unconfirmed_copy_found_waiting_as_a_draft_is_handed_off_and_not_published() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let (records, articles) = site(root, State::Unconfirmed, |_| {});
-    let draft = "{ success: true, copy: { handoff: { text: 'Body', open_url: 'https://social.example.net/draft', id: 'd-1' } } }";
-    channel(root, &format!("{}, {}", publishes("p"), finds(draft)));
-    let out = run(root, &articles, false, None).await;
-    assert_eq!(out, [Outcome::HandedOff { text: "Body".into(), open_url: Some("https://social.example.net/draft".into()), missing: vec![], scheduled: false }]);
-    let r = records.get(UID, "social").unwrap();
-    assert_eq!((r.state, r.remote, r.handoff.unwrap().id), (State::HandedOff, None, Some("d-1".into())));
-}
-
-#[tokio::test]
 async fn an_edit_that_leaves_the_copy_unchanged_sends_nothing_and_clears_the_pending_update() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -142,7 +129,6 @@ async fn a_refused_copy_is_sent_again_only_by_a_retry_of_its_channel() {
 /// nothing else is.
 #[tokio::test]
 async fn what_reads_as_going_is_what_a_publish_sends() {
-    const DRAFTS: &str = "return { success: true, copy: { draft: true, handoff: { text: '', open_url: 'https://social.example.net/draft', id: 'd-1' } } };";
     const REWRITES: &str = "return { success: true, copy: { handoff: { text: 'sent', open_url: 'https://social.example.net/draft', id: 'd-1' } } };";
     const EDITS: &str = "return { success: true, copy: { id: '1', url: 'https://social.example.net/sent' } };";
     type Tweak = fn(&mut CopyRecord);
@@ -160,12 +146,9 @@ async fn what_reads_as_going_is_what_a_publish_sends() {
         ("posted", State::Posted, current, EDITS, THROWS, &[], Out),
         ("posted, its page edited", State::Posted, posted, EDITS, THROWS, &[], Goes),
         ("posted and locked, its page edited", State::Posted, |r| { posted(r); r.stays = Some(Stays::Locked); }, EDITS, THROWS, &[], Out),
-        ("a draft", State::HandedOff, drafted, REWRITES, DRAFTS, &[], Goes),
-        ("a draft in an editor moss reads", State::HandedOff, drafted, REWRITES, DRAFTS, &["editor", "finds_drafts"], Goes),
-        ("a draft in an editor moss can't read", State::HandedOff, drafted, REWRITES, DRAFTS, &["editor"], Unsure),
-        ("a draft moss could not read", State::HandedOff, |r| { drafted(r); r.handoff.as_mut().unwrap().unread = true; }, REWRITES, THROWS, &["editor", "finds_drafts"], Unsure),
-        ("a scheduled draft", State::HandedOff, |r| { drafted(r); r.handoff.as_mut().unwrap().scheduled = true; }, REWRITES, THROWS, &["editor", "finds_drafts"], Out),
-        ("handed off with no draft", State::HandedOff, |r| { drafted(r); r.handoff.as_mut().unwrap().id = None; }, REWRITES, THROWS, &[], Unsure),
+        ("cut off in an editor", State::Sending, |_| {}, THROWS, THROWS, &["editor"], Unsure),
+        ("unconfirmed in an editor", State::Unconfirmed, |_| {}, THROWS, THROWS, &["editor"], Unsure),
+        ("scheduled", State::Scheduled, |_| {}, REWRITES, THROWS, &["editor", "finds_drafts"], Out),
     ];
     for (case, state, tweak, update, find, declares, reads) in cases {
         let dir = tempfile::tempdir().unwrap();
@@ -327,7 +310,7 @@ fn save_failure_before_a_send_holds_it_but_a_lost_answer_stays_uncertain() {
     let mut record = CopyRecord::due(UID, "social", SOURCE, "a/");
     assert!(matches!(save_before_send(&records, &record), Err(Outcome::Held { why: HeldWhy::NotRecorded, .. })));
     record.state = State::Unconfirmed;
-    let outcome = Outcome::Unconfirmed { reason: INTERRUPTED.into() };
+    let outcome = Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor: false };
     let sent = settle(&records, record, outcome.clone());
     assert_eq!(sent.outcome, outcome);
     assert!(sent.write_back.is_some());

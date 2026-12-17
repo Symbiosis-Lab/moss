@@ -147,3 +147,84 @@ test.describe('Select All on a page longer than the screen', () => {
     expect(s.to - s.from).toBe(0);
   });
 });
+
+// A list (or any CSV) longer than the screen: the table draws only the rows in view and the
+// text view only the lines near the screen, yet Select All and then copy hold every row.
+const ROWS = Array.from({ length: 300 }, (_, i) => `person${i + 1}@example.org`);
+const CSV = ['address', ...ROWS].join('\n') + '\n';
+const copied = (page: Page, target: string) => page.evaluate((sel) => {
+  const data = new DataTransfer();
+  document.querySelector(sel)!.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+  return data.getData('text/plain');
+}, target);
+
+test.describe('Select All in a CSV longer than the screen', () => {
+  const mountCsv = async (page: Page, view: 'table' | 'text') => {
+    await page.addInitScript(() => { window.__editorPath = 'people.csv'; });
+    await mountCaretMotion(page, CSV, SCREEN);
+    await page.locator(`.moss-csv-switch [data-mode="${view}"]`).click();
+    await page.waitForTimeout(300);
+  };
+
+  test('the table view draws only part of the rows', async ({ page }) => {
+    await mountCsv(page, 'table');
+    expect(await page.locator('td[data-r]').count()).toBeLessThan(CSV.split('\n').length * 2);
+    expect(await page.locator('.moss-csv-grid td[data-r="250"]').count()).toBe(0);
+  });
+
+  test('table: copy after the menu\'s select-all holds every row', async ({ page }) => {
+    await mountCsv(page, 'table');
+    await page.locator('td[data-r="2"][data-c="0"]').click();
+    await nativeSelectAll(page);
+    expect(await signal(page)).toBe(true);
+    await expect(page.locator('.moss-csv-grid')).toHaveClass(/csv-all/);
+    expect(await copied(page, '.moss-csv-grid table')).toBe(CSV);
+  });
+
+  test('table: a cell is copied alone again once the person moves', async ({ page }) => {
+    await mountCsv(page, 'table');
+    await page.locator('td[data-r="2"][data-c="0"]').click();
+    await signal(page);
+    await page.keyboard.press('ArrowDown');
+    expect(await copied(page, '.moss-csv-grid table')).toBe(ROWS[2]);
+  });
+
+  test('table: Delete on the whole table empties no single cell; on one cell it does', async ({ page }) => {
+    await mountCsv(page, 'table');
+    await page.locator('td[data-r="2"][data-c="0"]').click();
+    await signal(page);
+    await page.keyboard.press('Backspace');
+    expect(await doc(page)).toBe(CSV);
+    await expect(page.locator('.moss-csv-grid')).not.toHaveClass(/csv-all/);
+    await page.keyboard.press('Backspace');
+    expect(await doc(page)).not.toBe(CSV);
+  });
+
+  test('table: a paste on the whole table changes nothing; on one cell it writes', async ({ page }) => {
+    await mountCsv(page, 'table');
+    await page.locator('td[data-r="2"][data-c="0"]').click();
+    await signal(page);
+    const paste = () => page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'new1@example.org\nnew2@example.org');
+      document.querySelector('.moss-csv-grid table')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await paste();
+    expect(await doc(page)).toBe(CSV);
+    await expect(page.locator('.moss-csv-grid')).not.toHaveClass(/csv-all/);
+    await paste();
+    expect(await doc(page)).toBe(CSV.replace(`${ROWS[1]}\n${ROWS[2]}\n`, 'new1@example.org\nnew2@example.org\n'));
+  });
+
+  test('text: the menu\'s select-all takes every row; copy holds them; cut and one Undo', async ({ page }) => {
+    await mountCsv(page, 'text');
+    await page.evaluate(() => window.__view.focus());
+    await menuSelectAll(page, 'native-first');
+    await whole(page);
+    expect(await copied(page, '.cm-content')).toBe(CSV);
+    await page.keyboard.press('ControlOrMeta+x');
+    expect(await doc(page)).toBe('');
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await doc(page)).toBe(CSV);
+  });
+});

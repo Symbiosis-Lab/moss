@@ -25,7 +25,7 @@ import { reportPublishProgress, resetPublishProgress } from "../../shared/publis
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
 import { checkedScope, runPrePublishGates, removalGateDeps, unlinkedGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
-import { lampTooltip } from '../publication/channel-badge';
+import { failedTooltip, lampTooltip } from '../publication/channel-badge';
 import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 import { addressToastActions, showPublishedAddresses } from "./deploy-addresses";
@@ -41,7 +41,7 @@ import { openEmailComposerPanel } from "../../editor/email-composer-panel-view";
 import { getEmailIconState, hasEmailIconState } from "../email/channel-icon-state";
 import { setPanelSkip } from "../../action-panel-titlebar";
 import { ShipRing, announceStep, announceCopy, dropLeftNotice, noticeLeft, placeName, type SegmentOutcome } from "./ship-ring";
-import { sendCopies, sendLeft, skipCopy, type CopiesAnswer } from "../../platform/copies";
+import { confirmCopy, sendCopies, sendLeft, skipCopy, type CopiesAnswer } from "../../platform/copies";
 import { DEPLOY_TARGET_CHANGED } from "../../settings/sections/deployment/host-row";
 import { startStackDownload } from "../../settings/sections/stack-download";
 import { ReverifyConfirmModal, siteAddress } from "../../settings/sections/deployment/reverify-modal";
@@ -612,7 +612,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], asking: data.asking ?? [], anyOn: data.anyOn, byName: data.byName, resumeDraft: data.resumeDraft };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], asking: data.asking ?? [], anyOn: data.anyOn, byName: data.byName };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -694,10 +694,8 @@ export class DeployHandler {
   public sendOnly(...targets: Array<{ channel: string } & Target>): void {
     if (this.publishBusy()) return this.clickHandler();
     const channels = targets.map((target) => target.channel);
-    const resume = targets.find((target) => target.kind === 'resume');
     void this.handleDeployClick({
       ...this.page, platforms: channels, copiesDue: channels, editors: this.page.editors?.filter((c) => channels.includes(c)), byName: true,
-      resumeDraft: resume?.kind === 'resume' ? resume.draft : undefined,
       retry: targets.some((target) => target.kind === 'retry') ? targets.filter((target) => target.kind === 'retry').map((target) => target.channel) : undefined,
     });
   }
@@ -1700,7 +1698,7 @@ export class DeployHandler {
     };
     const told: Sent[] = [];
     const send = scope?.left || scope?.byName ? sendLeft(platforms, this.skipped, () => seq === this.deploySeq && this.shipInProgress) : sendCopies;
-    void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [...(scope?.retry ?? [])], ...(scope?.resumeDraft && platforms.includes(scope.resumeDraft.channel) ? { resume_draft: scope.resumeDraft } : {}) }, (s) => {
+    void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [...(scope?.retry ?? [])] }, (s) => {
       told.push(s);
       note(withoutSkipped(told, this.skipped), (c) => (this.skipped.has(c) || noRecord(c) === 'posted' ? noRecord(c) : 'waiting'));
       if (seq !== this.deploySeq) return;
@@ -1727,7 +1725,7 @@ export class DeployHandler {
         announceCopy(platform, terminal);
       }
       this.finishShipIfComplete();
-      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => returnRunSheet(tookPanel, panelOpen));
+      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => { if (!this.destroyed) returnRunSheet(tookPanel, panelOpen, true); });
     });
   }
 
@@ -1749,7 +1747,7 @@ export class DeployHandler {
   }
 
   private noteNetworks(platforms: string[], sent: CopiesAnswer, source: string, noRecord: (c: string) => NoAnswer = () => 'skipped'): void {
-    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => copyFromSent(c, n, sent, source, noRecord(c))) });
+    if (platforms.length > 0) noteCopies({ kind: 'new', post: source, copies: this.placeNames(platforms).map(([c, n]) => ({ ...copyFromSent(c, n, sent, source, noRecord(c)), ...(this.page.asking?.some((a) => a.channel === c && a.signedOut) ? { signedOut: true } : {}) })) });
   }
 
   private skipSegment(place: string): void {
@@ -1760,7 +1758,7 @@ export class DeployHandler {
   private turnOf(place: string | undefined, source: string | null): void {
     const changed = this.openPlace !== place;
     this.openPlace = place;
-    setPanelSkip(place && source ? { name: placeName(place), skip: () => this.skipPlace(source, place) } : null);
+    setPanelSkip(place && source ? { name: placeName(place), skip: () => this.skipPlace(source, place), published: () => this.publishedPlace(source, place) } : null);
     if (changed) this.updateDisabledState();
   }
 
@@ -1772,6 +1770,12 @@ export class DeployHandler {
       UIUtils.showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' });
     };
     skipCopy(this.folderPath, source, place).then((r) => { if (r.status === 'ok') window.mossPublicationManager?.refreshChannels(); else failed(); }, failed);
+  }
+
+  /** The author says the page open for `place` is published: its copy is recorded as posted and the send goes on. */
+  private publishedPlace(source: string, place: string): void {
+    const failed = () => { if (this.openPlace === place) this.turnOf(place, source); UIUtils.showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' }); };
+    confirmCopy(place).then((r) => { if (r.status !== 'ok') failed(); }, failed);
   }
 
   /** The newsletter's composer was shut unsent: the run ends before the networks. */
@@ -1929,7 +1933,6 @@ export class DeployHandler {
     // is shipping").
     this.shipSyndicators = this.enabledSyndicators(scope);
     this.runScope = scope;
-    if (scope.resumeDraft) window.mossPublicationManager?.consumeDraft(scope.sourcePath, scope.resumeDraft);
     this.emailAsked = false;
     const steps = [
       ...(this.syndicatorsOnly(scope) ? [] : ["site"]),
@@ -2262,7 +2265,7 @@ export class DeployHandler {
       const signedOut = asking.filter((a) => a.signedOut).map((a) => placeName(a.channel));
       this.button.setAttribute('data-tooltip', [
         ...(signedOut.length ? [t('copies.held.signed_out', { name: andList(signedOut) })] : []),
-        ...asking.filter((a) => !a.signedOut).map((a) => lampTooltip(placeName(a.channel), 'attention')),
+        ...asking.filter((a) => !a.signedOut).map((a) => a.failed ? failedTooltip(placeName(a.channel), a.failed) : lampTooltip(placeName(a.channel), 'attention')),
       ].join(' · '));
     } else if (this.changeSet) {
       // `cachedHasDeployment` is the only signal that separates "never

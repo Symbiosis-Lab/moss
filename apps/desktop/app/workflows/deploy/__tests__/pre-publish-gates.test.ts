@@ -368,25 +368,24 @@ describe('removalGateDeps', () => {
 });
 
 describe('checkedScope', () => {
-  const draft = { uid: 'page-a', channel: 'linkedin', id: '12345', account: 'synthetic' };
   const press = (visit: number, more: Partial<PublishScope> = {}): PublishScope => ({
     platforms: ['website', 'linkedin'], onArticle: true, sourcePath: '/site/posts/a.md',
-    copiesDue: ['linkedin'], editors: ['linkedin'], resumeDraft: draft, visit, ...more,
+    copiesDue: ['linkedin'], editors: ['linkedin'], visit, ...more,
   });
 
   it('lets a retry through as it was pressed', () => {
     const pressed = press(1, { retry: ['linkedin'] });
-    expect(checkedScope(pressed, press(3, { platforms: ['website'], copiesDue: [], resumeDraft: undefined }))).toBe(pressed);
+    expect(checkedScope(pressed, press(3, { platforms: ['website'], copiesDue: [] }))).toBe(pressed);
   });
 
   it('keeps what was pressed on a page that was left and opened again, and sends by name', () => {
     const pressed = press(1);
-    const now = press(3, { platforms: ['website'], copiesDue: [], editors: [], resumeDraft: undefined });
+    const now = press(3, { platforms: ['website'], copiesDue: [], editors: [] });
     expect(checkedScope(pressed, now)).toEqual({ ...pressed, byName: true });
   });
 
   it('withdraws a target the same visit no longer has', () => {
-    const now = press(1, { platforms: ['website'], copiesDue: [], editors: [], resumeDraft: undefined });
-    expect(checkedScope(press(1), now)).toMatchObject({ platforms: ['website'], copiesDue: [], resumeDraft: undefined, byName: true });
+    const now = press(1, { platforms: ['website'], copiesDue: [], editors: [] });
+    expect(checkedScope(press(1), now)).toMatchObject({ platforms: ['website'], copiesDue: [], byName: true });
   });
 });

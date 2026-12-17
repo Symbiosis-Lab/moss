@@ -15,7 +15,8 @@ export interface PanelChromeView {
 const svg = (body: string) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const PLUGIN = svg('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>');
 
-export interface PanelSkip { name: string; skip(): void }
+/** `published`: the author says it is out on this place, and the send goes on. */
+export interface PanelSkip { name: string; skip(): void; published(): void }
 
 /** The toolbar persists across updates so navigation never steals button focus. */
 export function mountPanelChrome(section: HTMLElement, name: string, login: LoginKind | null,
@@ -81,6 +82,7 @@ export function mountPanelChrome(section: HTMLElement, name: string, login: Logi
   shelf?.addEventListener('pointerover', nameCutToast);
   shelf?.addEventListener('click', showWholeToast);
   let skip: HTMLButtonElement | null = null;
+  let published: HTMLButtonElement | null = null;
   toolbar.append(reserve, identity, controls);
   section.append(toolbar);
 
@@ -153,16 +155,24 @@ export function mountPanelChrome(section: HTMLElement, name: string, login: Logi
     /** The place open here in a publish, which Skip passes over; null outside one. */
     setSkip(place: PanelSkip | null) {
       skip?.remove();
-      skip = null;
+      published?.remove();
+      skip = published = null;
       if (!place) return;
       const el = button(t('publish_run.skip_place', { name: place.name }), '', () => {
-        el.disabled = true;
+        el.disabled = done.disabled = true;
         place.skip();
       });
       el.className = 'moss-link moss-panel-chrome__skip';
       el.textContent = t('copies.action.skip');
-      controls.prepend(el);
+      const done = button(t('copies.action.published_place', { name: place.name }), '', () => {
+        el.disabled = done.disabled = true;
+        place.published();
+      });
+      done.className = 'moss-link moss-panel-chrome__skip-like moss-panel-chrome__published';
+      done.textContent = t('copies.action.published');
+      controls.prepend(done, el);
       skip = el;
+      published = done;
     },
     dispose() {
       disposed = true;

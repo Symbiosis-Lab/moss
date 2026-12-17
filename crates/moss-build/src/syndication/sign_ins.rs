@@ -66,8 +66,8 @@ impl SignIns {
     }
 
     /// Record what `channel` answered. Only a definite answer writes:
-    /// `Unknown` (a failed or unavailable read) and `Unsaid` leave the record
-    /// as it was.
+    /// `Unknown` (a failed or unavailable read), `NoExport` and `Unnamed`
+    /// leave the record as it was.
     pub fn record(&self, channel: &str, account: &Account) -> Result<(), String> {
         let previous = self.get(channel);
         let next = match account {
@@ -78,7 +78,7 @@ impl SignIns {
                 state: SignInState::NeedsSignIn,
                 at: now(),
             },
-            Account::Unsaid | Account::Unknown(_) => return Ok(()),
+            Account::NoExport | Account::Unnamed | Account::Unknown(_) => return Ok(()),
         };
         if previous.as_ref().is_some_and(|p| p.account == next.account && p.name == next.name && p.state == next.state) {
             return Ok(());
@@ -140,7 +140,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = SignIns::in_app_data(dir.path());
         store.record("acct", &Account::Unknown("offline".into())).unwrap();
-        store.record("acct", &Account::Unsaid).unwrap();
+        store.record("acct", &Account::Unnamed).unwrap();
         assert!(store.get("acct").is_none());
         store.record("acct", &known("acct:1", None)).unwrap();
         store.record("acct", &Account::Unknown("no cookie jar here".into())).unwrap();

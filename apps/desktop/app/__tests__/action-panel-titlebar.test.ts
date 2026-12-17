@@ -10,6 +10,7 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 vi.mock('../platform/invoke', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
 import { invoke } from '../platform/invoke';
 import { showActionPanelTitlebar, hideActionPanelTitlebar, setPanelSkip } from '../action-panel-titlebar';
@@ -99,7 +100,7 @@ describe('showActionPanelTitlebar / hideActionPanelTitlebar', () => {
     test.each(['page first', 'place first'])('names its place once and is pressed once (%s)', (order) => {
       const skip = vi.fn();
       if (order === 'page first') showActionPanelTitlebar('Substack');
-      setPanelSkip({ name: 'Substack', skip });
+      setPanelSkip({ name: 'Substack', skip, published: () => {} });
       if (order === 'place first') showActionPanelTitlebar('Substack');
       expect(skips()).toHaveLength(1);
       expect(skips()[0].getAttribute('aria-label')).toContain('Substack');
@@ -108,9 +109,21 @@ describe('showActionPanelTitlebar / hideActionPanelTitlebar', () => {
       expect(skip).toHaveBeenCalledTimes(1);
     });
 
+    test('Published sits before Skip, says the draft is out and leaves the place in the run', () => {
+      const published = vi.fn(), skip = vi.fn();
+      showActionPanelTitlebar('Substack');
+      setPanelSkip({ name: 'Substack', skip, published });
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>('.moss-panel-chrome__published, .moss-panel-chrome__skip')];
+      expect(buttons.map((b) => b.textContent)).toEqual([t('copies.action.published'), t('copies.action.skip')]);
+      expect(buttons[0].getAttribute('aria-label')).toBe(t('copies.action.published_place', { name: 'Substack' }));
+      buttons[0].click();
+      expect([published.mock.calls.length, skip.mock.calls.length]).toEqual([1, 0]);
+      expect(buttons.every((b) => b.disabled)).toBe(true);
+    });
+
     test('goes when no place is open', () => {
       showActionPanelTitlebar('Substack');
-      setPanelSkip({ name: 'Substack', skip: () => {} });
+      setPanelSkip({ name: 'Substack', skip: () => {}, published: () => {} });
       setPanelSkip(null);
       expect(skips()).toHaveLength(0);
     });

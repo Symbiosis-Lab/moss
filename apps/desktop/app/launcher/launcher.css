@@ -21,6 +21,7 @@
 @import "@symbiosis-lab/moss-ui/ui/styles/shared/primitives.css";
 @import "@symbiosis-lab/moss-ui/ui/styles/shared/progress.css";
 @import "@symbiosis-lab/moss-ui/ui/styles/shared/toast.css";
+@import "@symbiosis-lab/moss-ui/ui/styles/shared/tooltip.css";
 @import "@symbiosis-lab/moss-ui/ui/styles/shared/ctx-menu.css";
 @import "@symbiosis-lab/moss-ui/ui/styles/shared/modal.css";
 /* The mark and the name beside it — ink colour, the green drop's dark lift,

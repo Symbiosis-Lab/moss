@@ -4,7 +4,7 @@ use super::*;
 use crate::build::manifest::{hold_back_for_tests, keep_articles_for_tests};
 use crate::config::deployment::DomainDeploymentConfig;
 use crate::syndication::channel::Form;
-use crate::syndication::record::{Handoff, Records, RemoteRef, State, Stays};
+use crate::syndication::record::{Records, RemoteRef, State, Stays};
 use crate::syndication::send::{after_live, send_due, HeldWhy, Outcome, SendOptions, Sent};
 
 const UID: &str = "aaaa0001";
@@ -126,25 +126,18 @@ impl Site {
     }
 }
 
-fn draft(r: &mut CopyRecord) {
-    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://network.example/d-1".into()), id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false, unseen: false });
-}
-
 fn posted(r: &mut CopyRecord) {
     r.remote = Some(RemoteRef { id: "1".into(), url: "https://network.example/1".into() });
     r.form = Some(if r.channel == "long" { Form::Long } else { Form::Short });
 }
 
-/// A draft made from a page that had no description and no cover is sent again,
-/// to its channel alone, after the site was published with both. The folder is
-/// ahead of the site.
+/// A refused copy sent again to its channel alone, after the site was published
+/// with a description and a cover, carries the live page. The folder is ahead of the site.
 #[tokio::test]
-async fn a_draft_sent_again_to_one_channel_alone_carries_the_live_page() {
+async fn a_copy_sent_again_to_one_channel_alone_carries_the_live_page() {
     let site = Site::new(false);
-    site.record(State::HandedOff, draft);
-    site.each_sends("Live", false).await;
-    let kept = site.records().get(UID, "long").unwrap();
-    assert_eq!(kept.post.unwrap().article.title, "Live", "the draft is compared with the next publish as it stands now");
+    site.record(State::Refused, |_| {});
+    site.each_sends("Live", true).await;
 }
 
 #[tokio::test]
@@ -243,18 +236,6 @@ async fn an_attempt_records_the_post_it_gave_the_network() {
     assert!(!cut.definite_first() && cut.post.as_ref().unwrap().article.title == "Live", "{cut:?}");
 }
 
-/// An update that failed leaves the draft's own post in its record, so the next publish still sees that it is behind.
-#[tokio::test]
-async fn a_draft_the_network_refused_to_rewrite_keeps_its_own_post() {
-    let site = Site::new(false);
-    site.record(State::HandedOff, draft);
-    let bundle = site.root().join(".moss/plugins/long/main.bundle.js");
-    let js = std::fs::read_to_string(&bundle).unwrap();
-    std::fs::write(&bundle, js.replace("update_copy: ", "update_copy: async function () { return { success: false, message: 'no' }; }, unused: ")).unwrap();
-    assert!(matches!(site.send("long", false).await.0, Some(Outcome::Refused { .. })));
-    assert_eq!(site.records().get(UID, "long").unwrap().post.unwrap().article.title, "Old");
-}
-
 /// The press would give the network the words it has: what changed is only in the folder.
 #[tokio::test]
 async fn a_press_on_a_copy_that_already_says_what_the_site_says_waits_for_a_publish() {
@@ -276,7 +257,7 @@ async fn a_press_on_a_copy_that_already_says_what_the_site_says_waits_for_a_publ
 
 #[tokio::test]
 async fn a_page_the_last_publish_does_not_serve_is_not_sent() {
-    for (state, tweak) in [(State::Due, (|_| {}) as fn(&mut CopyRecord)), (State::HandedOff, draft), (State::Posted, posted)] {
+    for (state, tweak) in [(State::Due, (|_| {}) as fn(&mut CopyRecord)), (State::Posted, posted)] {
         let site = Site::new(false);
         site.record(state, tweak);
         hold_back_for_tests(site.root(), "g2", &["a/index.html"]).unwrap();

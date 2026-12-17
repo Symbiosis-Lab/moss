@@ -88,6 +88,11 @@ describe("copyFromSent: one place's row from what its send did", () => {
     expect(held("other_account").message).toBe("Posted from another Bluesky account · sign in to that account");
   });
 
+  it("an editor copy closed unpublished reads Not sent, not a refusal", () => {
+    const c = copyFromSent("x", "X", [sent("x", { outcome: "held", why: "stopped", reason: "not posted: the page was closed before it was published" } as never)], POST);
+    expect(c).toMatchObject({ state: "held", why: "stopped", message: "Not sent" });
+  });
+
   it("a refusal with no cause, or a rate limit, reads in plain words, never the plugin's detail", () => {
     const refused = (cause: string) => copyFromSent("x", "X", [sent("x", { outcome: "refused", cause, reason: "Hook failed: hook update_copy error: TypeError: y" } as never)], POST).message;
     expect(refused("unknown")).toBe("X didn’t take this post · try again, or skip it");
@@ -198,6 +203,17 @@ describe("the run sheet follows the run", () => {
     noteCopies({ kind: "new", copies: [{ channel: "bluesky", name: "Bluesky", state: "failed", cause: "auth" }] });
     returnRunSheet(false, true);
     expect(PublishReceiptModal.getOpen()).toBeNull();
+  });
+
+  it("when the last network's turn is over the sheet shows what was sent, though every copy went well or was left unconfirmed", () => {
+    for (const state of ["posted", "not-confirmed"] as const) {
+      openSheetWithEmail();
+      PublishReceiptModal.getOpen()!.close();
+      noteCopies({ kind: "new", copies: [{ channel: "xcom", name: "X", state }] });
+      returnRunSheet(false, false, true);
+      expect(PublishReceiptModal.getOpen(), state).not.toBeNull();
+      PublishReceiptModal.getOpen()!.close();
+    }
   });
 
   it("a copy waiting on the author is neither counted unsent nor a reason to open the sheet", () => {

@@ -448,6 +448,18 @@ async skipCopy(folderPath: string, source: string, channel: string) : Promise<Re
 }
 },
 /**
+ * The panel bar's Published: the author says the draft open there is out. Its copy
+ * is recorded as posted with no address, nothing is sent again, and the send goes on.
+ */
+async confirmCopy(channel: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("confirm_copy", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Stop the send, as shutting its panel does.
  */
 async stopCopies() : Promise<Result<null, string>> {
@@ -4369,7 +4381,7 @@ rest: Rest;
 /**
  * Whether the next publish sends it once the page has been edited since.
  */
-edit_goes: boolean; resume_draft?: ResumeDraft | null; 
+edit_goes: boolean; 
 /**
  * Whether its send hands the copy to the network's editor, so the shell
  * can open that panel on the press, before the build.
@@ -4640,9 +4652,8 @@ id?: string | null; url?: string | null;
  */
 parts?: RemoteRef[]; handoff?: Handoff | null; 
 /**
- * `find_copy` only: the network was asked for the draft by its id, and
- * said that it is one, neither published nor scheduled. The answer that
- * lets moss write into it, from a channel that declares `finds_drafts`.
+ * `find_copy` only: whether the network called the waiting draft still a draft.
+ * It is used to learn that the author published or scheduled it, never to write into it.
  */
 draft: boolean; 
 /**
@@ -5484,6 +5495,10 @@ export type DropVerdict =
  */
 { kind: "DocumentInOpenSite"; name: string; site: string } | { kind: "Unsupported"; name: string } | { kind: "Several"; count: number }
 /**
+ * What held a copy back, and the words for it.
+ */
+export type EditorRefusal = { cause: Cause; reason: string }
+/**
  * One targetable email audience: a wire `scope` (top-level folder name, or `""`
  * for the root/default) and the language code `lang` used to render its label
  * in the UI (`langName()`).
@@ -5735,8 +5750,8 @@ source_span: SourceSpan }) & { status: number }
  */
 export type GuardDecision = { kind: "open_here" } | { kind: "open_nested"; abs_path: string } | { kind: "cancel" }
 /**
- * A copy the author posts by hand: the text to paste and where, or a draft
- * the network holds for the author to finish there.
+ * A copy the author posts by hand: the text to paste and where, or the
+ * editor's page for the author to finish it there.
  */
 export type Handoff = { 
 /**
@@ -5753,19 +5768,10 @@ id?: string | null;
  */
 missing: string[]; 
 /**
- * The author set the network to publish it later, so no send opens it.
+ * The plugin's word that the network publishes it later. Read only at
+ * the file's edge: in the code the state says it.
  */
-scheduled: boolean; 
-/**
- * moss could not tell whether it is still a draft, so it was left as it
- * was. moss's word: a plugin's is dropped.
- */
-unread: boolean; 
-/**
- * moss filled it and its page was shut before the person saw it, so a
- * later send fills it again where nothing can read it. moss's word too.
- */
-unseen: boolean }
+scheduled: boolean }
 /**
  * Why a copy was left for a later run.
  */
@@ -8250,10 +8256,6 @@ export type Rest =
  */
 { at: "removing"; url: string }
 /**
- * The recorded article and account selected for one page's next publish.
- */
-export type ResumeDraft = { uid: string; channel: string; id: string; account: string }
-/**
  * String-shape classification of the opened root, wire form. Mirrors
  * [`crate::nested_roots::RootClass`]; the screen renders it, it never
  * re-derives it.
@@ -8544,7 +8546,7 @@ only_source: string; only_channel: string | null;
  * Channels the author pressed Try again or Post anyway for: each is sent
  * even where it may already stand.
  */
-retry?: string[]; resume_draft?: ResumeDraft | null }
+retry?: string[] }
 export type SendResult = { recipient_count: number; send_id: string; deduped: boolean; 
 /**
  * Addresses the server actually left out (those that were in the base audience).
@@ -8581,9 +8583,10 @@ export type Sent = (
  */
 { outcome: "sending" } | 
 /**
- * Its page is in the panel, for the author to finish there.
+ * Its page is in the panel, for the author to finish there. `refused`: the
+ * network's editor took none of the text, said while the page stays open.
  */
-{ outcome: "open" } | { outcome: "posted"; url: string } | { outcome: "updated"; url: string } | 
+{ outcome: "open"; refused?: EditorRefusal | null } | { outcome: "posted"; url: string } | { outcome: "updated"; url: string } | 
 /**
  * The page changed but its copy would not.
  */
@@ -8603,18 +8606,14 @@ export type Sent = (
  */
 { outcome: "handed_off"; text: string; open_url: string | null; missing: string[]; scheduled: boolean } | 
 /**
- * A waiting draft moss could not tell was still one, so this run put
- * nothing in it.
- */
-{ outcome: "left_as_it_was"; open_url: string | null } | 
-/**
  * Nothing was posted, or no edit made; a refused first copy waits for a retry of its channel.
  */
 { outcome: "refused"; cause: Cause; reason: string } | 
 /**
  * Whether a copy exists is unknown; not retried until the author says so.
+ * `editor`: the copy waits in its network's editor, where moss cannot look it up.
  */
-{ outcome: "unconfirmed"; reason: string } | 
+{ outcome: "unconfirmed"; reason: string; editor: boolean } | 
 /**
  * Left due and sent by a later run. `why` is what a person is told;
  * `reason` is the detail, for the log and the command line.

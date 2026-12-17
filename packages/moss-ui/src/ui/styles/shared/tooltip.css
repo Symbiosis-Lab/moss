@@ -13,7 +13,10 @@
   border-radius: 4px;
   font-size: 11px;
   font-weight: 500;
-  white-space: nowrap;
+  /* One line while it fits; a text longer than the window wraps rather than leave it. */
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  overflow-wrap: anywhere;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.12s;

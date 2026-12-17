@@ -53,8 +53,6 @@ pub struct ChannelChoice {
     pub rest: Rest,
     /// Whether the next publish sends it once the page has been edited since.
     pub edit_goes: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub resume_draft: Option<super::signals::ResumeDraft>,
     /// Whether its send hands the copy to the network's editor, so the shell
     /// can open that panel on the press, before the build.
     pub opens_editor: bool,
@@ -239,7 +237,7 @@ pub fn read_post_with(folder: &Path, source: &str, channels: &BTreeMap<String, C
             return view.choice(id, info, Verdict::Unavailable { reason: reason.into() }, None);
         }
         let opts = super::shape::ShapeOptions::new(&config, folder, &map, post, id, None);
-        let verdict = plan::verdict(id, Some(info), &view.facts, &view.records, false, None);
+        let verdict = plan::verdict(id, Some(info), &view.facts, &view.records, false);
         let (verdict, form) = plan::assess_verdict(verdict, body.as_ref().map(|b| b.of(post)).map_err(String::as_str), info, &view.records, id, config.site_str("url"), &opts);
         view.choice(id, info, verdict, form)
     }).collect())
@@ -272,7 +270,7 @@ impl PostView<'_> {
         // out could never turn the chip off.
         let (on, origin) = match verdict {
             Verdict::Unavailable { reason } => {
-                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None, opens_editor: false };
+                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, opens_editor: false };
             }
             _ if !named(self.list) => (false, if named(self.folders) { ChoiceOrigin::LeftOut } else { ChoiceOrigin::NotIncluded }),
             Verdict::Settled(Some(State::Posted)) => (true, ChoiceOrigin::Copied),
@@ -282,13 +280,8 @@ impl PostView<'_> {
             Verdict::NotSetUp => (false, ChoiceOrigin::NotIncluded),
             Verdict::Due | Verdict::Update | Verdict::Adopt { .. } => (true, chosen),
         };
-        let waiting = record.as_ref().filter(|r| r.state == State::HandedOff
-            && r.form == Some(super::channel::Form::Long) && !r.handoff.as_ref().is_some_and(|h| h.scheduled)
-            && !matches!(&rest, Rest::Out { .. }));
-        let verified = waiting.and_then(|r| super::signals::ResumeDraft::of(r, info));
-        let resume_draft = verified.filter(|_| matches!(&rest, Rest::Needs { failed: false, .. }));
         let opens_editor = on && form.is_some_and(|f| info.spec.waits_in_editor(Some(f)));
-        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft, opens_editor }
+        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, opens_editor }
     }
 }
 
@@ -368,7 +361,7 @@ fn write_post(folder: &Path, source: &str, channel: &str, on: bool) -> Result<()
     record_choice(&mp, uid, channel, (!has_line && !left_to_folders(follows, on, live)).then_some(on))
 }
 
-/// Make a post's copy due a second time and turn its channel on, for the next
+/// Make a post's copy due a second time (a refused one, a first time again) and turn its channel on, for the next
 /// publish to send, or take that back while nothing has been sent. The page is
 /// written first: if preparing then fails, the copy stays uncertain and nothing
 /// sends without a fresh ask. Returns what the chips show after.
@@ -381,13 +374,19 @@ pub fn post_again(folder: &Path, source: &str, channel: &str, again: bool) -> Re
     let mut record = records.get(uid, channel).ok_or("no copy of this post is recorded there")?;
     if !again {
         records.save(&record.take_back())?;
-    } else if matches!(record.state, State::Posted | State::HandedOff | State::Unconfirmed) {
+    } else if matches!(record.state, State::Posted | State::Scheduled | State::Unconfirmed) {
         write_post(folder, source, channel, true)?;
         record.start_over();
         record.touch();
         records.save(&record)?;
+    } else if matches!(record.state, State::Refused | State::Unavailable) && record.remote.is_none() && record.handoff.is_none() {
+        // Nothing was posted, so going again cannot post twice, and there is no second copy to take back.
+        write_post(folder, source, channel, true)?;
+        record.retry();
+        record.touch();
+        records.save(&record)?;
     }
-    // Any other copy is already going, refused or being deleted: neither file is written.
+    // Any other copy is already going or being deleted: neither file is written.
     drop(turn);
     read_post(folder, source).ok_or_else(|| "the post could not be read back".to_string())
 }
@@ -463,7 +462,7 @@ pub fn adopt(folder: &Path, source: &str, channel: &str, url: &str) -> Result<Ad
             }
         }
         State::Sending | State::Removing => Err(AdoptRefusal::Busy),
-        State::Due | State::Refused | State::Unavailable | State::Unconfirmed | State::HandedOff => {
+        State::Due | State::Refused | State::Unavailable | State::Unconfirmed | State::Scheduled => {
             record.source_path = post.source_path.clone();
             record.url_path = post.url_path.clone();
             let sent = super::send::adopt(folder, &records, &info.spec, record, super::record::CopyOutcome::listed(url));

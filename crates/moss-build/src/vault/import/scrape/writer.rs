@@ -6,7 +6,7 @@
 //! On filename collisions, uses macOS-Finder-style suffix renaming
 //! (`name.md` → `name 2.md` → `name 3.md`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::io::Write;
 use moss_core::content_graph::normalize_path;
 use std::collections::{HashMap, HashSet};
@@ -240,31 +240,17 @@ pub(crate) struct OutputPaths {
 impl OutputPaths {
     #[cfg(test)]
     pub fn reserve(folder: &Path, scope: &UrlScope, pages: &[PendingPage]) -> Result<Self, String> {
-        Self::reserve_with(folder, scope, pages, &ImportedPages::scan(folder), &HashSet::new())
+        Self::reserve_with(folder, scope, pages, &ImportedPages::scan(folder), &OwnPaths::new())
     }
 
     /// One origin, one page: a page the folder already has keeps its file.
     /// `own` names this run's untouched first writes, which are placed again
     /// rather than counted as taken.
-    pub fn reserve_with(folder: &Path, scope: &UrlScope, pages: &[PendingPage], held: &ImportedPages, own: &HashSet<String>) -> Result<Self, String> {
+    pub fn reserve_with(folder: &Path, scope: &UrlScope, pages: &[PendingPage], held: &ImportedPages, own: &OwnPaths) -> Result<Self, String> {
         let desired = desired_paths(scope, pages);
-        // Only the final paths' parents can contain filename collisions. An
-        // unrelated subtree may be unreadable or expensive to enumerate.
-        let parents: HashSet<&Path> = desired.iter().filter_map(|path| Path::new(path).parent()).collect();
-        let mut occupied = HashSet::new();
-        for parent in parents {
-            let entries = match std::fs::read_dir(folder.join(parent)) {
-                Ok(entries) => entries,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(format!("Cannot inspect import destination {}: {e}", folder.join(parent).display())),
-            };
-            for entry in entries {
-                let entry = entry.map_err(|e| format!("Cannot inspect import destination {}: {e}", folder.join(parent).display()))?;
-                let path = normalize_path(&parent.join(entry.file_name()).to_string_lossy());
-                if !own.contains(&path) {
-                    occupied.insert(path);
-                }
-            }
+        let mut occupied = Occupied::default();
+        for path in &desired {
+            occupied.inspect(folder, path, own)?;
         }
         let mut reserved = HashMap::new();
         let mut kept = HashMap::new();
@@ -283,16 +269,13 @@ impl OutputPaths {
                 }
                 None => match page.identity().and_then(|key| held.stub_path(&key)) {
                     Some(stub) => stub.to_string(),
-                    None => new_page_path(scope, is_home, desired, |candidate| {
-                        let key = normalize_path(candidate);
-                        occupied.contains(&key) || (!own.contains(&key) && folder.join(candidate).exists())
-                    }),
+                    None => occupied.new_page_path(folder, scope, is_home, desired, own),
                 },
             };
             if is_home {
                 home = Some(relative.clone());
             }
-            occupied.insert(normalize_path(&relative));
+            occupied.paths.insert(normalize_path(&relative));
             if let Some(key) = source_key(&page.source) {
                 reserved.insert(key, relative);
             }
@@ -381,17 +364,58 @@ fn desired_path(proposed: &str, all: &[String]) -> String {
     }
 }
 
-/// Where a page the folder does not hold lands: its desired path, numbered
-/// past what is taken.
-fn new_page_path(scope: &UrlScope, is_home: bool, desired: &str, taken: impl Fn(&str) -> bool) -> String {
-    // Another page holds the folder's root `index.md`: this home is named
-    // after its host, not numbered.
-    let desired = if is_home && desired == "index.md" && taken(desired) {
-        format!("{}.md", moss_core::slug::generate_slug(&scope.bare_host().replace('.', " ")))
-    } else {
-        desired.to_string()
-    };
-    available_path(&desired, taken)
+/// Untouched first writes, by resolver key. A disk can list the same name
+/// in another Unicode form, but two distinct entries can also share a key.
+type OwnPaths = HashMap<String, String>;
+
+fn owns_entry(folder: &Path, written: &Path, listed: &Path) -> bool {
+    if written == listed { return true; }
+    let listed = folder.join(listed);
+    !listed.is_symlink() && listed.canonicalize().is_ok_and(|actual| {
+        folder.join(written).canonicalize().is_ok_and(|original| original == actual)
+    })
+}
+
+/// Scan only destination parents, once per pass.
+#[derive(Default)]
+struct Occupied {
+    parents: HashSet<PathBuf>,
+    paths: HashSet<String>,
+}
+
+impl Occupied {
+    fn inspect(&mut self, folder: &Path, desired: &str, own: &OwnPaths) -> Result<(), String> {
+        let Some(parent) = Path::new(desired).parent() else { return Ok(()) };
+        if !self.parents.insert(parent.to_owned()) { return Ok(()) }
+        let dir = folder.join(parent);
+        let error = |e| format!("Cannot inspect import destination {}: {e}", dir.display());
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(error(e)),
+        };
+        for entry in entries {
+            let path = parent.join(entry.map_err(error)?.file_name());
+            let key = normalize_path(&path.to_string_lossy());
+            if !own.get(&key).is_some_and(|written| owns_entry(folder, Path::new(written), &path)) {
+                self.paths.insert(key);
+            }
+        }
+        Ok(())
+    }
+
+    fn new_page_path(&self, folder: &Path, scope: &UrlScope, is_home: bool, desired: &str, own: &OwnPaths) -> String {
+        let taken = |candidate: &str| {
+            let key = normalize_path(candidate);
+            self.paths.contains(&key) || (own.get(&key).map(String::as_str) != Some(candidate) && folder.join(candidate).exists())
+        };
+        // Another page holds the root index: name this home after its host.
+        if is_home && desired == "index.md" && taken(desired) {
+            let host = moss_core::slug::generate_slug(&scope.bare_host().replace('.', " "));
+            return available_path(&format!("{host}.md"), taken);
+        }
+        available_path(desired, taken)
+    }
 }
 
 /// Pages written as they import, so the open site fills while the crawl
@@ -400,6 +424,7 @@ fn new_page_path(scope: &UrlScope, is_home: bool, desired: &str, taken: impl Fn(
 /// any page the folder had. An untouched one is placed again.
 #[derive(Default)]
 pub(crate) struct FirstWrites {
+    occupied: Occupied,
     /// By path: the page's source address, its identity and the hash of what
     /// was written.
     files: HashMap<String, (String, String, u64)>,
@@ -434,21 +459,24 @@ impl FirstWrites {
                 let is_home = scope.path_on_site(&page.source).as_deref() == Some("/");
                 let all: Vec<String> = others.iter().chain([page]).map(|p| url_to_file_path(&p.source, scope)).collect();
                 let desired = desired_path(&url_to_file_path(&page.source, scope), &all);
-                new_page_path(scope, is_home, &desired, |candidate| folder.join(candidate).exists())
+                let own = OwnPaths::new();
+                self.occupied.inspect(folder, &desired, &own)?;
+                self.occupied.new_page_path(folder, scope, is_home, &desired, &own)
             }
         };
         // allow:raw_read a temporary spool written by this import, never a cloud-backed input
         let source = std::fs::read_to_string(&page.content).map_err(|e| format!("Cannot read imported page spool: {e}"))?;
         let content = render_note(&source, &page.source, &relative, &HashMap::new(), &HashMap::new(), Some(scope));
         crate::vault::import::page::write_note(folder, &relative, &content)?;
+        self.occupied.paths.insert(normalize_path(&relative));
         self.files.insert(relative, (page.source.clone(), key, content_hash(&content)));
         Ok(())
     }
 
     /// Hold each page the person changed; return the untouched ones, to be
     /// placed again, and the held ones' paths, for the report.
-    pub fn settle(&self, folder: &Path, held: &mut ImportedPages) -> (HashSet<String>, Vec<String>) {
-        let mut own = HashSet::new();
+    pub fn settle(&self, folder: &Path, held: &mut ImportedPages) -> (OwnPaths, Vec<String>) {
+        let mut own = OwnPaths::new();
         let mut edited = Vec::new();
         for (path, (_, key, hash)) in &self.files {
             // allow:raw_read a page this import wrote moments ago
@@ -457,7 +485,7 @@ impl FirstWrites {
                     held.hold(key.clone(), path.clone());
                     edited.push(path.clone());
                 }
-                _ => { own.insert(normalize_path(path)); }
+                _ => { own.insert(normalize_path(path), path.clone()); }
             }
         }
         edited.sort();
@@ -466,10 +494,10 @@ impl FirstWrites {
 
     /// Move each untouched page to its final path, renaming so an editor
     /// showing it follows, and remove one no page lands on.
-    pub fn place(&self, folder: &Path, paths: &OutputPaths, own: &HashSet<String>) {
+    pub fn place(&self, folder: &Path, paths: &OutputPaths, own: &OwnPaths) {
         let finals: HashSet<String> = paths.pages.values().map(|p| normalize_path(p)).collect();
         for (path, (source, _, _)) in &self.files {
-            if !own.contains(&normalize_path(path)) { continue; }
+            if own.get(&normalize_path(path)) != Some(path) { continue; }
             let from = folder.join(path);
             if let Some(to) = paths.get(source).filter(|to| *to != path).map(|to| folder.join(to)) {
                 if !to.exists() {
@@ -748,6 +776,53 @@ mod tests {
         paths.write(folder.path(), &pages, &HashMap::new(), true).unwrap();
         assert_eq!(std::fs::read_to_string(folder.path().join("posts/CAFÉ.md")).unwrap(), "Existing page");
         assert_eq!(std::fs::read_to_string(folder.path().join("new/deep/post.md")).unwrap(), "Third");
+    }
+
+    #[test]
+    fn first_writes_respect_a_resolver_collision_before_the_crawl_finishes() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        std::fs::write(folder.join("CAFÉ.md"), "Author").unwrap();
+        let page = PendingPage::new("https://example.test/cafe%CC%81", "Imported").unwrap();
+        let mut first = FirstWrites::default();
+        first.write(folder, &scope("https://example.test/"), &page, &[], &ImportedPages::scan(folder)).unwrap();
+        assert!(folder.join("cafe\u{301} 2.md").is_file());
+        assert_eq!(std::fs::read_to_string(folder.join("CAFÉ.md")).unwrap(), "Author");
+    }
+
+    #[test]
+    fn an_accented_first_write_keeps_its_name_when_the_disk_decomposes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let scope = scope("https://example.test/");
+        let mut held = ImportedPages::scan(folder);
+        let page = PendingPage::new("https://example.test/caf%C3%A9", "Imported").unwrap();
+        let mut first = FirstWrites::default();
+        first.write(folder, &scope, &page, &[], &held).unwrap();
+        let (own, _) = first.settle(folder, &mut held);
+        let paths = OutputPaths::reserve_with(folder, &scope, std::slice::from_ref(&page), &held, &own).unwrap();
+        first.place(folder, &paths, &own);
+        assert_eq!(paths.get(&page.source).unwrap(), "café.md");
+        assert!(folder.join("café.md").is_file());
+    }
+
+    #[test]
+    fn an_author_page_added_during_the_crawl_is_not_a_first_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let scope = scope("https://example.test/");
+        let mut held = ImportedPages::scan(folder);
+        let page = PendingPage::new("https://example.test/post", "Imported").unwrap();
+        let mut first = FirstWrites::default();
+        first.write(folder, &scope, &page, &[], &held).unwrap();
+        // A leading space makes a distinct entry even on case-insensitive disks.
+        std::fs::write(folder.join(" POST.md"), "Author").unwrap();
+        let (own, _) = first.settle(folder, &mut held);
+        let paths = OutputPaths::reserve_with(folder, &scope, std::slice::from_ref(&page), &held, &own).unwrap();
+        assert_eq!(paths.get(&page.source).unwrap(), "post 2.md");
+        first.place(folder, &paths, &own);
+        assert_eq!(std::fs::read_to_string(folder.join(" POST.md")).unwrap(), "Author");
+        assert!(!folder.join("post.md").exists());
     }
 
     #[test]

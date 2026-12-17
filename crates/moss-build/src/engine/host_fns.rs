@@ -331,21 +331,7 @@ async fn fill_panel(host: &EngineHost<'_>, args: &serde_json::Value) -> std::res
     // A refused fill leaves its editor with the person too, who may publish what is there.
     if let (Some(me), Some(filled)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled" || a["result"] == "refused")) {
         let missing = filled["missing"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
-        copies.filled_at(me, filled["url"].as_str(), missing);
-    }
-    if let (Some(me), Err(FillError::Found(found))) = (&me, &answer) {
-        copies.found_standing(me, found.clone());
-        if *found == crate::syndication::signals::Standing::Gone {
-            // Told to the plugin as an editor that is not there, which a draft's own plugin reads as gone.
-            let url = copies.waiting_draft(me).map(|d| d.url.clone());
-            return reply_json(&serde_json::json!({ "result": "no-editor", "placed": 0, "missing": [], "url": url }));
-        }
-        if !found.is_out() {
-            // The draft is open as it was: the plugin waits for the author, as after a fill.
-            let url = copies.waiting_draft(me).map(|d| d.url.clone());
-            return reply_json(&serde_json::json!({ "result": "filled", "placed": 0, "missing": [], "url": url }));
-        }
-        app.close_action_panel(Some(plugin.to_string())).await?;
+        copies.filled_at(me, filled["url"].as_str(), missing, filled["result"] == "filled");
     }
     reply_json(&answer.map_err(FillError::why)?)
 }
@@ -484,7 +470,9 @@ async fn dispatch_fetch(host: &EngineHost<'_>, args: &serde_json::Value) -> std:
         Some("manual") => Redirect::Manual,
         Some(_) => return Err("redirect must be follow, error or manual".into()),
     };
-    if !matches!(method, FetchMethod::Get | FetchMethod::Head) {
+    // `read`: the plugin says this POST only asks (a query), so a shut copy may still send it.
+    let read = args.get("read").and_then(|v| v.as_bool()) == Some(true);
+    if !read && !matches!(method, FetchMethod::Get | FetchMethod::Head) {
         begin_write(host)?;
     }
     let r = do_http_request_full(url, method, opt_headers(args)?, Some(30_000), redirect, allowed_hosts(host)).await?;

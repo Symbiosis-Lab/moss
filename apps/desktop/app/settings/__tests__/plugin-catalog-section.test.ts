@@ -327,6 +327,26 @@ describe("PluginCatalogSection", () => {
       expect(errorEl!.textContent).toContain("Network error");
     });
 
+    it("Add a host names hosts in the empty message and preview hint", async () => {
+      mockGetAvailableChannels.mockResolvedValue({ status: "ok", data: [] });
+      mockGetAppConfig.mockResolvedValue({ status: "ok", data: { experimental: { preview_features: false } } });
+      section = new PluginCatalogSection();
+      section.show("hosts", { adoptHosts: true });
+      await section.mount(container);
+
+      const title = () => container.querySelector(".moss-state--empty .moss-state__title")?.textContent;
+      expect(title()).toBe("No hosts available");
+      const hint = container.querySelector<HTMLElement>(".moss-plugin-catalog-preview-hint")!;
+      expect(hint.hidden).toBe(false);
+      expect(hint.textContent).toContain("Turn on Preview features to see more hosts.");
+      hint.querySelector("button")!.click();
+      expect(mockOpenAppSettings).toHaveBeenCalledOnce();
+
+      section.show("channels");
+      expect(title()).toBe("No channels available");
+      expect(hint.textContent).toContain("Turn on Preview features to see more channels.");
+    });
+
     it("shows empty message when no channels available", async () => {
       mockGetAvailableChannels.mockResolvedValue({
         status: "ok",

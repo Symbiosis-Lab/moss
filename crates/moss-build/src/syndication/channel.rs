@@ -109,11 +109,6 @@ impl ChannelSpec {
         form.map_or(!self.editor.is_empty(), |f| self.editor.contains(&f))
     }
 
-    /// Whether moss can read that a draft waiting there still is one.
-    pub fn reads_drafts(&self) -> bool {
-        self.finds_drafts || self.signals.as_ref().is_some_and(|s| s.reads(super::signals::On::Load))
-    }
-
     pub fn max_images(&self) -> usize {
         self.images.as_ref().map_or(0, |i| i.max as usize)
     }

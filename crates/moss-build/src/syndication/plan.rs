@@ -117,10 +117,8 @@ pub(super) struct PostFacts<'a> {
 
 /// One channel's verdict for a post. Only meaningful for a channel the post's
 /// resolved list names.
-/// `edited`: this publish changed it. `live`: the page as it is live now, read
-/// for a waiting draft, which an earlier publish may have left behind it; `None`
-/// where that is not known.
-pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFacts<'_>, records: &Records, edited: bool, live: Option<&PublishedPost>) -> Verdict {
+/// `edited`: this publish changed it.
+pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFacts<'_>, records: &Records, edited: bool) -> Verdict {
     let Some(info) = info else { return Verdict::NotSetUp };
     let record = records.get(post.uid, channel);
     // A second post's page lists the first one's address.
@@ -129,14 +127,12 @@ pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFact
     if records.exists(post.uid, channel) {
         return match &record {
             Some(r) if r.state == State::Posted && edited => Verdict::Update,
-            // The author's waiting draft is rewritten or said again, not sent as a second copy.
-            Some(r) if r.state == State::HandedOff && (edited || live.zip(r.post.as_deref()).is_some_and(|(live, sent)| !sent.makes_the_same_copy(live))) => adopt().unwrap_or(Verdict::Update),
             Some(r) if r.definite_first() && edited => {
                 adopt().unwrap_or(Verdict::Due)
             }
             // A copy the author posted by hand, or found after an uncertain
             // send, is adopted once its address is listed.
-            Some(r) if matches!(r.state, State::HandedOff | State::Unconfirmed | State::Due | State::Refused | State::Unavailable) => {
+            Some(r) if matches!(r.state, State::Scheduled | State::Unconfirmed | State::Due | State::Refused | State::Unavailable) => {
                 adopt().unwrap_or_else(|| if r.state == State::Unavailable {
                     Verdict::Unavailable { reason: r.reason.clone().unwrap_or_else(|| "the latest page cannot be copied".into()) }
                 } else { Verdict::Settled(Some(r.state)) })
@@ -202,7 +198,7 @@ pub fn decide(inputs: &PlanInputs<'_>, records: &Records) -> Vec<PostPlan> {
             }
             let edited = inputs.edited_sources.contains(&post.source_path);
             let info = inputs.channels.get(channel);
-            let mut verdict = verdict(channel, info, &facts, records, edited, live.as_ref().ok());
+            let mut verdict = verdict(channel, info, &facts, records, edited);
             if let Some(info) = info {
                 let opts = super::shape::ShapeOptions::new(inputs.config, inputs.folder, inputs.articles, post, channel, None);
                 verdict = assess_verdict(verdict, live.as_ref().map(PublishedPost::bodied).map_err(String::as_str), info, records, channel, inputs.site_url, &opts).0;

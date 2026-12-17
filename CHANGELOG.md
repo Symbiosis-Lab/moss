@@ -8,6 +8,13 @@ All notable changes to moss will be documented here.
 
 ### New
 
+- Publish an article to LinkedIn, Substack and X from moss: moss fills the site's own editor, and you press publish there.
+- Every run in which something was posted ends with a summary. If moss misses a post, **I published it** marks it by hand.
+- A channel's icon never sends anything. It asks you to sign in when that's needed, and says why a channel failed.
+- Publish or Try again on an article copy that is not posted yet makes a new draft in the network's editor; no draft outlives its run. When the person closes the page, moss asks the network once more for that draft: found published or scheduled it is recorded, still a draft with no press seen it goes back to due, and anything it cannot tell stays unconfirmed, reading "Not confirmed · check the network, then try again" with Try again.
+- A plugin's `fetch(url, { method: 'POST', read: true })` says the call only asks, so moss still sends it from a copy whose page has been closed; a write that does not say so is refused as before.
+- Publishing an article to a network is steadier: a picture that does not land says which step failed, and X's own answer to Publish settles its copy within a second.
+- The guide says where a folder's pictures and files go: in its own `assets/` subfolder, so the folder shows its pages.
 - Each listed page is also published as plain markdown, `index.md` beside its `index.html` and named in the page's head, so a markdown browser can show your text. On by default when the site allows search engines and AI answers; `markdown = false` under `[site]` turns it off. Drafts, unlisted pages and pages out of search have no copy, and a members-only page's copy holds its public part alone.
 - A name-list field can list its allowed values with `of` under `[fields.<name>]`, as a choice does. The editor offers them in a menu by their labels, the kind's root page lists them in that order, each value's page is named by its label, and a misspelt value warns, naming the file and the allowed values.
 - A page for a list that is waiting for its sign-in link reloads by itself when the link is opened in another tab of the same browser, and shows the whole page.
@@ -178,6 +185,8 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- On case-sensitive disks, importing a website keeps your existing page and numbers the incoming page when their filenames differ only in case or Unicode normalization.
+- Select All in the editor (⌘A, or Edit > Select All) takes the whole page on a long page, wherever the caret is and however it is scrolled, so cutting, copying or typing after it acts on everything instead of the part on screen. A list or a CSV file is taken whole for copying too, in its table as in its text.
 - Closing the file tree puts the page you have open in the path above the text, so Rename and Delete there act on that page and not on one opened before it.
 - The question before a delete always names the page, also when other pages link to it.
 - In the app, a tooltip whose words change while it is showing stays inside the window, instead of running off the edge.

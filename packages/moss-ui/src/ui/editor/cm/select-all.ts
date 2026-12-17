@@ -15,3 +15,8 @@ export function selectWholePage(view: EditorView | undefined): boolean {
   selectAll(view);
   return true;
 }
+
+/** The same for a document that may be a CSV: its table view answers for itself. */
+export function selectWholeDocument(editor: { getView(): EditorView | undefined; csv: { selectAll(): boolean } | null }): boolean {
+  return editor.csv?.selectAll() || selectWholePage(editor.getView());
+}

@@ -30,12 +30,14 @@ const MARK = '⟦moss-picture-';
 // `late`: the draft arrives this many ms after the empty editor, as LinkedIn's does from its server.
 // `deaf`: the editor never takes the page's selection, so a paste lands at its own caret.
 // `blocks`: a pasted file becomes a block of its own before the paragraph it replaced the text of, which is left empty, as ProseMirror's does.
-type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean; late?: number; deaf?: boolean; blocks?: boolean };
+// `quirk`: what a real editor does to pasted text a moment after taking it.
+type Quirk = 'title-redraw' | 'widget' | 'drop-char' | 'add-char' | 'join' | 'split' | 'smart-quote';
+type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean; late?: number; deaf?: boolean; blocks?: boolean; quirk?: Quirk };
 
-async function editor(page: Page, { files, refuses = false, draft, replaces = false, late = 0, deaf = false, blocks = false }: Editor): Promise<void> {
+async function editor(page: Page, { files, refuses = false, draft, replaces = false, late = 0, deaf = false, blocks = false, quirk }: Editor): Promise<void> {
   await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
   await page.evaluate(
-    ({ files, refuses, draft, replaces, late, deaf, blocks, script }) => {
+    ({ files, refuses, draft, replaces, late, deaf, blocks, quirk, script }) => {
       const ed = document.getElementById('ed')!;
       let own: Range | null = null;
       const load = (html: string) => {
@@ -89,11 +91,46 @@ async function editor(page: Page, { files, refuses = false, draft, replaces = fa
         range.deleteContents();
         const html = range.createContextualFragment(e.clipboardData!.getData('text/html'));
         put(range, html);
+        if (quirk) setTimeout(() => reshape(quirk), 100);
       });
+      const reshape = (how: string) => {
+        const plain = (p: Element) => !p.textContent!.includes('⟦') && p.children.length === 0 && p.textContent!.length > 4;
+        const paras = Array.from(ed.querySelectorAll('p')).filter(plain);
+        if (how === 'title-redraw') {
+          const old = document.getElementById('title') as HTMLTextAreaElement;
+          const next = old.cloneNode() as HTMLTextAreaElement;
+          next.value = old.value;
+          old.replaceWith(next);
+        } else if (how === 'widget') {
+          const p = paras[0];
+          const widget = document.createElement('span');
+          widget.contentEditable = 'false';
+          widget.textContent = p.textContent!.slice(0, 5);
+          p.firstChild!.nodeValue = p.firstChild!.nodeValue!.slice(5);
+          p.prepend(widget);
+        } else if (how === 'drop-char') {
+          paras[0].firstChild!.nodeValue = paras[0].firstChild!.nodeValue!.slice(0, -1);
+        } else if (how === 'add-char') {
+          paras[0].firstChild!.nodeValue += '\u00b7';
+        } else if (how === 'smart-quote') {
+          // An editor's own typography: curly marks for straight ones, a hyphen that does not break, the same length.
+          ed.querySelectorAll('p').forEach((p) => { p.textContent = p.textContent!.replace(/'/g, '\u2019').replace(/"([^"]*)"/g, '\u201c$1\u201d').replace(/ - /g, ' \u2011 '); });
+        } else if (how === 'join') {
+          const [a, b] = paras;
+          a.append(' ', ...Array.from(b.childNodes));
+          b.remove();
+        } else if (how === 'split') {
+          const p = paras[0];
+          const rest = p.cloneNode() as Element;
+          rest.textContent = p.textContent!.slice(5);
+          p.textContent = p.textContent!.slice(0, 5);
+          p.after(rest);
+        }
+      };
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
       (window as unknown as { fill: (job: string) => Promise<string> }).fill = new AsyncFunction('job', script);
     },
-    { files, refuses, draft, replaces, late, deaf, blocks, script: SCRIPT },
+    { files, refuses, draft, replaces, late, deaf, blocks, quirk, script: SCRIPT },
   );
 }
 
@@ -249,6 +286,71 @@ test('cover preflight refuses a missing editor or a title on its own', async ({ 
   expect(await fill(page, coverStep)).toMatchObject({ safe: false });
 });
 
+test('a body fill into the title moss itself put there is accepted, a foreign title still refuses', async ({ page }) => {
+  await editor(page, { files: true });
+  const first = { editor: target, title: 'My title', parts: [], more: true };
+  expect(await fill(page, first)).toMatchObject({ result: 'filled' });
+  // The body fill has no title: it cannot tell the title is moss's own.
+  expect(await fill(page, { editor: target, parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await fill(page, { editor: target, titled: 'Another title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await page.locator('#ed').textContent()).toBe('');
+  expect(await fill(page, { editor: target, titled: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled', missing: [] });
+  expect(await page.locator('#title').inputValue()).toBe('My title');
+});
+
+test('a body fill goes into a fresh draft whose body holds only the editor\'s own placeholder nodes and whose title the page restyled', async ({ page }) => {
+  const hollow = '<p><img class="ProseMirror-separator" alt=""><br class="ProseMirror-trailingBreak"></p><div class="ProseMirror-gapcursor"></div>';
+  await editor(page, { files: true, draft: hollow });
+  await page.locator('#title').fill('  My\u00a0\u00a0 \u201ctitle\u201d  that the page\u2019s cut short');
+  expect(await fill(page, { editor: target, titled: 'My "title" that the page\'s cut short and more', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled', missing: [] });
+  await editor(page, { files: true, draft: hollow });
+  await page.locator('#title').fill('A title a person wrote');
+  expect(await fill(page, { editor: target, titled: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared', held: 'title' });
+  await editor(page, { files: true, draft: '<p>Typed by a person</p>' });
+  expect(await fill(page, { editor: target, parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared', held: 'body-text' });
+});
+
+test('a fresh draft with an empty paragraph and a non-editable placeholder takes the text, cover and picture checks', async ({ page }) => {
+  const draft = '<p></p><div class="placeholder" contenteditable="false"></div>';
+  await editor(page, { files: true, draft });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button id="open"></button><input id="file" type="file"><input class="upload" type="file">'));
+  await page.locator('#title').fill('My title');
+  expect(await fill(page, { editor: target, parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', held: 'title' });
+  expect(await fill(page, { ...coverStep, titled: 'My title' })).toMatchObject({ safe: true });
+  const file = { step: 'file', editor: target, target: '#file', picture: picture('a.png').picture };
+  expect(await fill(page, { ...file, titled: 'My title' })).not.toMatchObject({ blocked: true });
+  expect(await fill(page, { editor: target, titled: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled', missing: [] });
+});
+
+test('a draft this send made takes the text whatever its body holds, and a placeholder with text is no content before the title', async ({ page }) => {
+  const placeholder = '<div contenteditable="false" data-placeholder="Write here, or paste your article">Write here, or paste your article</div><p><br></p>';
+  // Before the title, a non-editable node never counts.
+  await editor(page, { files: true, draft: placeholder });
+  expect(await fill(page, { editor: target, title: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled' });
+  // A reopened draft with real writing still refuses, and says what held it.
+  await editor(page, { files: true, draft: '<p>Written by a person</p>' });
+  expect(await fill(page, { editor: target, titled: 'My title', parts: article, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared', held: 'body-text', shape: 'p/19' });
+  // The draft this send made is not judged by its body.
+  await editor(page, { files: true, draft: '<p>Left by the page itself</p>' });
+  await page.locator('#title').fill('My title');
+  expect(await fill(page, { editor: target, titled: 'My title', fresh: true, parts: article, timeout_ms: 1 })).toMatchObject({ result: 'filled' });
+});
+
+test('a cover and a picture are placed on a draft that holds only the title moss put there', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button id="open"></button><input id="file" type="file"><input class="upload" type="file">'));
+  await page.locator('#title').fill('My title');
+  expect(await fill(page, coverStep)).toMatchObject({ safe: false });
+  expect(await fill(page, { ...coverStep, titled: 'My title' })).toMatchObject({ first: 1, safe: true });
+  expect(await fill(page, { ...coverStep, titled: 'Another title' })).toMatchObject({ safe: false });
+  const file = { step: 'file', editor: target, target: '#file', picture: picture('a.png').picture };
+  expect(await fill(page, file)).toMatchObject({ blocked: true });
+  expect(await fill(page, { ...file, titled: 'My title' })).not.toMatchObject({ blocked: true });
+  const upload = { editor: { ...target, upload: '.upload' }, parts: [picture('a.png'), ...send.parts], timeout_ms: 1 };
+  expect(await fill(page, upload)).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await fill(page, { ...upload, titled: 'My title' })).not.toMatchObject({ why: 'not-cleared' });
+});
+
 test('cover file handoff refuses a draft restored while the dialog opened', async ({ page }) => {
   await editor(page, { files: true, draft: note });
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input id="file" type="file">'));
@@ -347,6 +449,18 @@ test('a paste the editor keeps only the first paragraph of is refused as differi
     new MutationObserver(() => ed.querySelectorAll('p + p').forEach((p) => p.remove())).observe(ed, { childList: true });
   });
   const html = opening + '<p>The last paragraph must be present.</p>';
+  expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'refused', why: 'differs' });
+});
+
+test('an editor that sets straight quotes and hyphens in its own typography still holds the text it was given', async ({ page }) => {
+  await editor(page, { files: true, quirk: 'smart-quote' });
+  const html = '<p>It\'s a "quiet" valley - water and light cross it, and it\'s wide enough to hold a long first paragraph.</p><p>Then "a second" one.</p>';
+  expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'filled' });
+});
+
+test('a different letter is still a difference after the editor\'s typography', async ({ page }) => {
+  await editor(page, { files: true, quirk: 'add-char' });
+  const html = '<p>It\'s a "quiet" valley - water and light cross it, and it\'s wide enough to hold a long first paragraph.</p>';
   expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'refused', why: 'differs' });
 });
 
@@ -879,6 +993,19 @@ test.describe('host steps', () => {
     expect(await heard(page)).toEqual(['click:ed']);
   });
 
+  test('a guarded page says it is still being filled for as long as the guard holds, and a Tab and Return get nowhere', async ({ page }) => {
+    await controls(page);
+    await step(page, { step: 'guard', on: true, sign: 'Still filling in your article\u2026' });
+    const sign = page.getByRole('status');
+    await expect(sign).toHaveText('Still filling in your article\u2026');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.locator('#next').click({ force: true });
+    expect(await heard(page)).toEqual([]);
+    await step(page, { step: 'guard', on: false });
+    await expect(page.getByRole('status')).toHaveCount(0);
+  });
+
   test('a sign-in is seen within the probe, and a page without one answers when it ends', async ({ page }) => {
     await controls(page);
     expect(await step(page, { step: 'sign-in', ms: 300 })).toEqual({ signIn: false });
@@ -946,10 +1073,47 @@ test.describe('host steps', () => {
     expect(html.indexOf('Sub')).toBeLessThan(html.indexOf('alt="b.png"'));
   });
 
+  test('a file field the page left behind from an earlier dialog is not the one a picture goes into', async ({ page }) => {
+    await editor(page, { files: 'preview' });
+    await pictureDialog(page);
+    await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<input id="picture-file" type="file" style="display:none">'));
+    await page.locator('#ed').click();
+    await page.locator('#picture-button').click();
+    expect(await step(page, { step: 'file', target: PICTURE.field, ms: 500, picture: picture('a.png').picture })).toEqual({ placed: true });
+    expect(await page.evaluate(() => (document.querySelector('[role=dialog] input') as HTMLInputElement).files!.length)).toBe(1);
+    const seen = await step(page, { step: 'probe', target: PICTURE.done, done: PICTURE.done, field: PICTURE.field, confirm: PICTURE.confirm });
+    expect(seen).toMatchObject({ figures: 0, dialog: 1, inputs: 2, files: 1, field: 2, confirms: 1, own: 1 });
+  });
+
   test('a picture control waits for one more placed picture than before, not for the first', async ({ page }) => {
     await controls(page);
     await page.evaluate(() => document.getElementById('ed')!.insertAdjacentHTML('beforeend', '<figure><img data-media-urn="u1"></figure>'));
     expect(await step(page, { step: 'wait', target: 'figure img[data-media-urn]', than: 1, ms: 300 })).toEqual({ found: false });
     expect(await step(page, { step: 'wait', target: 'figure img[data-media-urn]', than: 0, ms: 0 })).toEqual({ found: true });
+  });
+
+  // What a real editor does after a paste must not turn a fresh draft into a refusal: the marks stay
+  // in the text exactly once each and the pictures go through the control.
+  const QUIRKS: Quirk[] = ['title-redraw', 'widget', 'drop-char', 'add-char', 'join', 'split'];
+  const ENTRIES = [article[0], picture('a.png'), { html: '<p>A second paragraph of the essay.</p><p>And a third one after it.</p>' }, picture('b.png')];
+  for (const quirk of QUIRKS) {
+    test(`a fresh draft is filled, and its pictures go in, when the editor does "${quirk}" to the pasted text`, async ({ page }) => {
+      await editor(page, { files: 'preview', quirk });
+      await pictureDialog(page);
+      const answer = await fill(page, { editor: { ...target, picture: PICTURE }, title: 'My title', fresh: true, parts: ENTRIES, picture_ms: 2000 }) as Answer & { left: { picture: number; mark: string }[] };
+      expect(answer).toMatchObject({ result: 'filled', missing: [] });
+      expect(answer.left.map((l) => l.picture)).toEqual([1, 2]);
+      const text = await page.locator('#ed').textContent();
+      for (const l of answer.left) expect(text!.split(l.mark).length - 1).toBe(1);
+      expect(await page.locator('#title').inputValue()).toBe('My title');
+    });
+  }
+
+  test('a draft that may hold a person\'s words is still refused when the editor changed the pasted text, and no mark stays', async ({ page }) => {
+    await editor(page, { files: 'preview', quirk: 'widget' });
+    await pictureDialog(page);
+    const answer = await fill(page, { editor: { ...target, picture: PICTURE }, title: 'My title', parts: ENTRIES, picture_ms: 2000 }) as Answer & { diff: { half: string; node: string } };
+    expect(answer).toMatchObject({ result: 'refused', why: 'differs', diff: { half: 'text', node: 'p' }, missing: ['https://site.example/a.png', 'https://site.example/b.png'] });
+    expect(await page.locator('#ed').textContent()).not.toContain(MARK);
   });
 });

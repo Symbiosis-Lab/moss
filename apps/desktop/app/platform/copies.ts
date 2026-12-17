@@ -12,6 +12,7 @@ export const readPostChannels = (folder: string, source: string) => commands.rea
 export const setPostChannel = (folder: string, source: string, channel: string, on: boolean) => commands.setPostChannel(folder, source, channel, on);
 export const postAgain = (folder: string, source: string, channel: string, again: boolean) => commands.postAgain(folder, source, channel, again);
 export const skipCopy = (folder: string, source: string, channel: string) => commands.skipCopy(folder, source, channel);
+export const confirmCopy = (channel: string) => commands.confirmCopy(channel);
 export const stopCopies = () => commands.stopCopies();
 export const removeCopy = (folder: string, source: string, channel: string, remove: boolean) => commands.removeCopy(folder, source, channel, remove);
 export const checkCopies = (folder: string, source: string) => commands.checkCopies(folder, source);
@@ -50,12 +51,11 @@ export async function sendCopies(
  */
 export function sendLeft(channels: readonly string[], skipped: ReadonlySet<string>, goesOn: () => boolean): typeof sendCopies {
   return async (folderPath, siteUrl, checkPages, request, onCopy) => {
-    const { resume_draft, ...scope } = request;
     const sent: Sent[] = [];
     let stopped = false;
     for (const channel of channels) {
       let opened = false;
-      const answer = stopped || !goesOn() ? null : await sendCopies(folderPath, siteUrl, checkPages, { ...scope, only_channel: channel, ...(resume_draft?.channel === channel ? { resume_draft } : {}) }, (s) => {
+      const answer = stopped || !goesOn() ? null : await sendCopies(folderPath, siteUrl, checkPages, { ...request, only_channel: channel }, (s) => {
         opened ||= s.outcome === "open";
         onCopy(s);
       });

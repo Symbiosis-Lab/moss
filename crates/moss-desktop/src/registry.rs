@@ -93,6 +93,7 @@ macro_rules! command_list {
             plugins::syndicate::set_post_channel,
             plugins::syndicate::post_again,
             plugins::syndicate::skip_copy,
+            plugins::syndicate::confirm_copy,
             plugins::syndicate::stop_copies,
             plugins::syndicate::adopt_copy,
             plugins::syndicate::remove_copy,

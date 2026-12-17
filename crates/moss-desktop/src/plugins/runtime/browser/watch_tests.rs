@@ -5,9 +5,9 @@ use super::*;
 const DRAFT_PAGE: &str = "https://www.news.example/publish/post/123456789";
 
 fn record() -> PanelRecord {
-    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: None, seen: false };
+    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: None };
     record.identity.instance = 1;
-    record.hand_to(Some("substack".into()), None, |r| r.identity.reset(true));
+    let _ = record.hand_to(Some("substack".into()), None, |r| r.identity.reset(true));
     assert!(record.identity.commit(1, DRAFT_PAGE));
     record
 }
@@ -25,9 +25,9 @@ fn filled() -> Value {
 #[test]
 fn a_watch_ends_when_the_panel_changes_hands_or_closes() {
     let ends: [fn(&mut PanelRecord); 3] = [
-        |r| { r.hand_to(Some("linkedin".into()), None, |_| ()); },
-        |r| { r.hand_to(Some("substack".into()), Some("substack"), |_| ()); },
-        |r| { r.hand_to(None, None, PanelRecord::close); },
+        |r| { let _ = r.hand_to(Some("linkedin".into()), None, |_| ()); },
+        |r| { let _ = r.hand_to(Some("substack".into()), Some("substack"), |_| ()); },
+        |r| { let _ = r.hand_to(None, None, PanelRecord::close); },
     ];
     for end in ends {
         let mut record = record();
@@ -60,7 +60,7 @@ fn only_a_last_fill_that_put_something_in_or_refused_leaves_a_filled_page() {
 
     let mut answer = filled();
     answer["placed"] = json!(0);
-    assert!(!handed_over(&article, &answer));
+    assert!(handed_over(&article, &answer), "the body's fill of a draft that holds the title places none of it");
     // A re-fill refused over a draft holding other text leaves that editor to the person.
     answer["result"] = json!("refused");
     assert!(handed_over(&article, &answer));
@@ -74,6 +74,18 @@ fn an_empty_fill_leaves_no_filled_page() {
     let mut answer = filled();
     answer["placed"] = json!(0);
     assert!(!handed_over(&asks, &answer));
+}
+
+#[test]
+fn a_body_difference_is_logged_as_numbers_and_a_tag_and_never_as_text() {
+    use super::super::park::Line;
+    let diff = json!({ "result": "filled", "diff": { "half": "text", "want": 13424, "have": 13420, "at": 7, "node": "blockquote" } });
+    assert_eq!(Line::differs(&Ok(diff)).unwrap().to_string(), "fill-diff half=text want=13424 have=13420 at=7 node=blockquote");
+    let own = json!({ "diff": { "half": "My private title", "want": 1, "have": 1, "at": 1, "node": "p" } });
+    assert!(Line::differs(&Ok(own)).is_none());
+    let node = json!({ "diff": { "half": "media", "want": 1, "have": 2, "at": -1, "node": "My private title" } });
+    assert_eq!(Line::differs(&Ok(node)).unwrap().to_string(), "fill-diff half=media want=1 have=2 at=0 node=");
+    assert!(Line::differs(&Ok(json!({ "result": "filled" }))).is_none());
 }
 
 #[test]
@@ -129,10 +141,9 @@ fn a_press_is_read_in_the_document_that_was_filled_after_the_fill_only() {
 }
 
 #[test]
-fn the_watch_stops_after_a_press_ends_the_copy() {
-    assert!(ends(&json!({}), true));
-    assert!(ends(&json!({ "gone": true }), false) && ends(&json!({ "signIn": true }), false));
-    assert!(!ends(&json!({ "gone": false }), false), "a press that ended nothing leaves the watch on");
+fn the_watch_stops_when_its_document_goes_or_asks_to_sign_in() {
+    assert!(ends(&json!({ "gone": true })) && ends(&json!({ "signIn": true })));
+    assert!(!ends(&json!({ "gone": false })), "a document still there leaves the watch on");
 }
 
 #[test]
@@ -163,26 +174,53 @@ fn a_press_is_logged_once_without_its_ids_address_or_text() {
     let mut press = Press::default();
     press.add(&[line("/voyager/api/graphql", "DRAFT")]);
     press.add(&[line("/voyager/api/drafts/7401234567890123456", "My title"), line("/voyager/api/graphql", "PUBLISHED")]);
-    press.ended = true;
-    assert_eq!(press.to_string(), "press paths=GET /voyager/api/graphql,GET /voyager/api/drafts/* state=published ended=true");
+    assert_eq!(press.to_string(), "press paths=GET /voyager/api/graphql,GET /voyager/api/drafts/* state=published");
     press.add(&[line("/voyager/api/graphql", "My title")]);
-    assert!(press.to_string().contains(" state=* "), "a state that is not a fixed word is not logged");
+    assert!(press.to_string().ends_with(" state=*"), "a state that is not a fixed word is not logged");
 }
 
-/// The watch ends a copy when `look` says the author's press did: its answer is
-/// what the loop breaks on.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_look_that_reads_the_press_ends_the_copy_and_posts_it() {
-    use moss_build::syndication::send::fixtures::LinkedinSend;
-    let send = LinkedinSend::start().await;
-    let answer = json!({});
-    assert!(!look(&send.manager, send.channel, Some(send.draft), &[]), "a page with no press leaves the copy");
-    assert!(!ends(&answer, look(&send.manager, send.channel, Some(send.draft), &[])));
-    let pressed = look(&send.manager, send.channel, Some(send.draft), &send.publish);
-    assert!(pressed, "the publish answers end the copy");
-    assert!(ends(&answer, pressed));
-    let live = send.live;
-    let (record, source) = send.finish().await;
-    assert_eq!((record.state, record.remote.unwrap().url), (moss_build::syndication::record::State::Posted, live.to_string()));
-    assert!(source.contains(live));
+/// What the watch told the copy, in order; `settles` is what the copy answers to a reply.
+#[derive(Default)]
+struct Told {
+    calls: std::cell::RefCell<Vec<String>>,
+    settles: bool,
+}
+
+impl Copies for Told {
+    fn draft_at(&self, _: &str, url: &str) {
+        self.calls.borrow_mut().push(format!("draft_at {url}"));
+    }
+    fn address_at(&self, _: &str, url: &str) {
+        self.calls.borrow_mut().push(format!("address_at {url}"));
+    }
+    fn pressed(&self, _: &str, seen: &[Seen]) -> bool {
+        self.calls.borrow_mut().push(format!("pressed {}", seen.len()));
+        self.settles
+    }
+    fn hinted_by(&self, _: &str, seen: &[Seen]) {
+        self.calls.borrow_mut().push(format!("hinted_by {}", seen.len()));
+    }
+    fn hinted(&self, _: &str, _: Hinted) {
+        self.calls.borrow_mut().push("hinted".into());
+    }
+}
+
+fn looked_at(copies: &Told, filled: Option<f64>, page: f64) -> Vec<String> {
+    let reply = json!({ "method": "POST", "path": "/i/api/graphql/abc-12_x/ArticleEntityPublish", "status": 200, "draft": "1900000000000000001", "state": "Published", "url": "1900000000000000002" });
+    let answer = json!({ "url": DRAFT_PAGE, "page": page, "seen": [reply.to_string()], "writes": [] });
+    answered(copies, "xcom", &["x.com".into()], false, &answer, filled, &seen_in(&answer, filled));
+    copies.calls.take()
+}
+
+/// The reply the page got in the document that was filled (a fill, or a draft the copy made and
+/// opened) goes to the copy before anything is asked; a copy it settles hears nothing more; any other
+/// document's reply does not reach it as a press.
+#[test]
+fn a_reply_to_publish_in_the_filled_document_is_handed_to_the_copy_before_a_hint() {
+    let settled = Told { settles: true, ..Default::default() };
+    assert_eq!(looked_at(&settled, Some(1.5), 1.5), [format!("draft_at {DRAFT_PAGE}"), "pressed 1".into()], "settled: no hint, no ask");
+    let open = Told::default();
+    assert_eq!(looked_at(&open, Some(1.5), 1.5), [format!("draft_at {DRAFT_PAGE}"), "pressed 1".into(), format!("address_at {DRAFT_PAGE}"), "hinted_by 1".into()], "not settled: it stays a hint");
+    assert!(looked_at(&settled, Some(1.5), 2.5).is_empty(), "a later document");
+    assert!(looked_at(&settled, None, 1.5).is_empty(), "before any fill");
 }

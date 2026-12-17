@@ -25,6 +25,8 @@ export interface CsvEditor {
   setPlaceholder(text: string): void;
   /** Put the keyboard in the view in force. */
   focus(): void;
+  /** Edit ▸ Select All in the table view when it has the keyboard; false otherwise (Text answers for itself). */
+  selectAll(): boolean;
   setMode(mode: CsvViewMode): void;
   /** The view in force: Text whenever the table cannot draw the file. */
   mode(): CsvViewMode;
@@ -130,6 +132,7 @@ export function mountCsvEditor(options: CsvEditorOptions): CsvEditor {
     setPasteRows: (read) => { pasteRows = read; },
     setPlaceholder: grid.setPlaceholder,
     focus,
+    selectAll: () => mode() === 'table' && grid.selectAll(),
     setMode,
     mode,
     destroy: () => {

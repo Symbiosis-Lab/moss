@@ -346,13 +346,13 @@ fn syndication_fields() -> Vec<ManifestFieldInfo> {
             name: "contributes.channel.syndication.finds_drafts",
             r#type: "boolean",
             required: false,
-            description: "`find_copy` asks the network for a waiting draft by its id, and answers `draft: true` beside its `handoff` where it is still one, neither published nor scheduled. moss writes into a draft in an `editor` only after this answer, or where `signals` can tell; with neither, it leaves the draft as it is. An older moss refuses the key: set `min_moss_version`.",
+            description: "`find_copy` asks the network for a waiting draft by its id, and answers `draft: true` beside its `handoff` where it is still one, neither published nor scheduled. moss asks it while the editor waits for its author, and `signals` can tell too, so a draft the author published or scheduled is recorded as such. moss never writes into a draft. An older moss refuses the key: set `min_moss_version`.",
         },
         ManifestFieldInfo {
             name: "contributes.channel.syndication.signals",
             r#type: "object",
             required: false,
-            description: "How the network's editor page says where an article stands: `address` (the editor's, with `{id}` for the draft's id and `{host}` for the host in `host_setting`), `answers` (which of the page's own answers to read, each with `on` as \"load\" for a draft's opening or \"publish\" for the author's press, its method, its path and the JSON paths of `id`, `state` and `url`) and `states` (the network's words for draft, published and scheduled). moss reads a waiting draft before it fills it again, and leaves a published one alone; after the author's press it records the copy and goes on with the next channel. Nothing is in force until the plugin's `recordings.json` proves it can tell the cases apart.",
+            description: "How the network's editor page says where an article stands: `address` (the editor's, with `{id}` for the draft's id and `{host}` for the host in `host_setting`), and optionally `answers` (which of the page's own answers to read, each with `on` as \"load\" for a draft's opening or \"publish\" for the author's press, its method, its path and the JSON paths of `id`, `state` and `url`) and `states` (the network's words for draft, published and scheduled). The address alone tells moss which draft it filled: when the author presses Publish, or the page leaves that address, moss asks the channel's `find_copy` where the draft stands, and only an answer of published or scheduled records the copy and goes on with the next channel. A \"publish\" answer with `request` is the request the network sends for a press; it only makes moss ask. `answers` are in force only where the plugin's `recordings.json` proves it can tell the cases apart.",
         },
     ]
 }

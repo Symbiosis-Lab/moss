@@ -274,6 +274,8 @@ export function initTooltips(): void {
 
   tooltipEl = document.createElement("div");
   tooltipEl.className = "moss-tooltip";
+  // Whatever the page's styles do, a label drawn over a control never takes its clicks.
+  tooltipEl.style.pointerEvents = "none";
   // Assign a stable id so aria-describedby can reference it.
   tooltipEl.id = TOOLTIP_ID;
   mountOverlay(tooltipEl);

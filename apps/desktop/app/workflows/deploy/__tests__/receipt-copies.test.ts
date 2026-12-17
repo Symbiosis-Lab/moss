@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { adoptCopy, buildCopiesRow, copiesHeadline, copyFromSent, fixCopy, type CopyFixContext, type ReceiptCopies } from '../receipt-copies';
+import { adoptCopy, buildCopiesRow, copiesHeadline, copyFromSent, fixCopy, withoutSkipped, type CopyFixContext, type ReceiptCopies } from '../receipt-copies';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { adoptCopyAt, sendCopies, setPostChannel } from '../../../platform/copies';
 
@@ -36,10 +36,10 @@ describe('a copy row fix', () => {
     expect(copiesHeadline({ kind: 'new', post: 'notes/a.md', copies: [row] })).toBe(t('copies.sent_one'));
   });
 
-  test('Try again on a draft left as it was asks for that channel again, so a draft moss cannot find is filled anew', () => {
+  test('Try again on a copy that was not confirmed asks for that channel again, which makes a new draft', () => {
     vi.mocked(sendCopies).mockResolvedValue([]);
     const ctx = context();
-    ctx.copies = { kind: 'edit', post: 'notes/a.md', copies: [{ channel: 'linkedin', name: 'LinkedIn', state: 'left-as-it-was', url: 'https://www.linkedin.com/article/edit/1/' }] };
+    ctx.copies = { kind: 'edit', post: 'notes/a.md', copies: [{ channel: 'linkedin', name: 'LinkedIn', state: 'not-confirmed' }] };
     fixCopy('linkedin', 'retry', ctx);
     expect(sendCopies).toHaveBeenCalledWith('/site', 'https://example.org', true, { only_source: 'notes/a.md', only_channel: 'linkedin', retry: ['linkedin'] }, expect.any(Function));
   });
@@ -139,6 +139,26 @@ describe('copyFromSent outcomes', () => {
     expect(c.url).toBe('https://bsky.app/p/1');
   });
 
+  test('an open page whose editor took none of the text says so in its row, which stays open', () => {
+    const c = one({ outcome: 'open', refused: { cause: 'content', reason: 'The article was not put into Bluesky' } });
+    expect(c.state).toBe('in-editor');
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
+    expect(row.textContent).toContain('The article was not put into Bluesky');
+    expect(one({ outcome: 'open' }).message).toBeUndefined();
+  });
+
+  test('an open page whose fill was refused for no stated reason reads as open, never as advice to try again', () => {
+    const c = one({ outcome: 'open', refused: { cause: 'unknown', reason: 'the editor differs' } });
+    expect(c.state).toBe('in-editor');
+    expect(c.message).toBeUndefined();
+  });
+
+  test('a copy that failed for another reason offers the sign-in when its account is signed out now', () => {
+    const failed = { ...one({ outcome: 'refused', cause: 'unknown', reason: 'x' }), signedOut: true };
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [failed] }, { openUrl: () => {} }, true);
+    expect([...row.querySelectorAll<HTMLElement>('[data-action]')].map((b) => b.dataset.action)).toEqual(['reconnect', 'retry', 'skip']);
+  });
+
   test('an auth refusal fails with the network\'s own reason', () => {
     const c = one({ outcome: 'refused', cause: 'auth', reason: 'Token expired' });
     expect(c.state).toBe('failed');
@@ -151,16 +171,6 @@ describe('copyFromSent outcomes', () => {
     expect(c.state).toBe('draft-saved');
     const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
     expect(row.textContent).toContain('Draft saved in Bluesky · not placed: b c.png, title');
-  });
-
-  test('a draft moss left as it was says so, and offers the draft and Try again', () => {
-    const c = one({ outcome: 'left_as_it_was', open_url: 'https://social.example/edit/7' });
-    expect(c.state).toBe('left-as-it-was');
-    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
-    expect(row.textContent).toContain('Draft in Bluesky left as it was: Bluesky did not say it is still a draft, so nothing was put in');
-    expect(row.textContent).not.toContain('Draft saved');
-    expect(row.querySelector('[data-action="open-draft"]')).not.toBeNull();
-    expect(row.querySelector('[data-action="retry"]')).not.toBeNull();
   });
 
   test('a signed-out hold is held, and its row offers Reconnect', () => {
@@ -189,4 +199,38 @@ test.each(['handed_off', 'posted', 'deleted', 'unconfirmed'] as const)('a local 
   expect(message).toContain(rowText());
   expect(message).toContain('couldn’t save');
   expect(message).not.toContain('internal details');
+});
+
+describe('a skipped copy', () => {
+  const answer = (outcome: 'posted' | 'refused') => [{ channel: 'xcom', source_path: 'notes/a.md', outcome, url: 'https://x.example/1', cause: 'network' as const, reason: 'no' }];
+  const stateAfterSkip = (outcome: 'posted' | 'refused') => copyFromSent('xcom', 'X', withoutSkipped(answer(outcome), new Set(['xcom'])), 'notes/a.md').state;
+
+  test('that turns out published shows as posted, not hidden', () => {
+    expect(stateAfterSkip('posted')).toBe('posted');
+  });
+
+  test('that was refused is nothing to act on', () => {
+    expect(stateAfterSkip('refused')).toBe('skipped');
+  });
+});
+
+describe('an unconfirmed copy row', () => {
+  const rowOf = (editor: boolean) => {
+    const copy = copyFromSent('xcom', 'X', [{ channel: 'xcom', source_path: 'notes/a.md', outcome: 'unconfirmed', editor }], 'notes/a.md');
+    return buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [copy] }, { openUrl: () => {} }, true);
+  };
+  const actions = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>('[data-action]')].map((b) => b.dataset.action);
+
+  test('of an editor says to check the network, with Try again and adopt', () => {
+    const row = rowOf(true);
+    expect(row.textContent).toContain(t('copies.state.not_confirmed', { name: 'X' }));
+    expect(actions(row)).toEqual(['retry', 'adopt']);
+  });
+
+  test('of an API keeps its own words and buttons', () => {
+    const row = rowOf(false);
+    expect(row.textContent).toContain(t('copies.state.uncertain'));
+    expect(row.textContent).not.toContain(t('copies.state.not_confirmed', { name: 'X' }));
+    expect(actions(row)).toEqual(['check', 'post-anyway', 'adopt']);
+  });
 });

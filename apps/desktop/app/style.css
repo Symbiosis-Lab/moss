@@ -67,7 +67,7 @@ body.controls-trailing .moss-panel-chrome__reserve { width: 0; }
   white-space: nowrap;
 }
 .moss-panel-chrome__actions .moss-icon-button { width: 28px; height: 28px; flex-shrink: 0; }
-.moss-panel-chrome__public, .moss-panel-chrome__skip { font-size: 11px; padding: 0 4px; }
+.moss-panel-chrome__public, .moss-panel-chrome__skip, .moss-panel-chrome__published { font-size: 11px; padding: 0 4px; }
 body.moss-panel-fills .moss-panel-chrome__actions {
   padding-right: var(--moss-titlebar-height);
 }
