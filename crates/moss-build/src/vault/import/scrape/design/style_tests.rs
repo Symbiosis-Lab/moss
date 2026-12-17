@@ -235,3 +235,32 @@ fn post_title_typesetting_follows_the_heading_at_each_width() {
     let casper = written(casper_with("", "", true));
     assert!(casper.contains("line-height: 1.05;") && casper.contains("letter-spacing: -0.015em;"), "{casper}");
 }
+
+#[test]
+fn a_reading_sample_without_a_title_keeps_the_home_heading_face() {
+    let home = r#"<main><smp-section data-layout="fluid"><smp-content>
+        <h1 data-font-size-xl="5rem" data-font-size-xs="3rem">Design practice</h1>
+        </smp-content></smp-section></main>"#;
+    let css = "main h1 {font-family: Display, sans-serif; font-weight:400} article h1 {font-family: Story, serif; font-weight:600}";
+    let sheets = [Sheet { css: css.into(), base: Url::parse(SITE).unwrap() }];
+    for (title, face, weight) in [("", "Display", 400), ("<h1>Post</h1>", "Story", 600)] {
+        let post = format!("<article>{title}<p>One <a href='/link'>link</a></p></article>");
+        let facts = read(home, Some(&post), &sheets, None);
+        assert_eq!(name(&facts.heading_family), some(face));
+        assert_eq!(facts.heading_weight, Some(weight));
+        if title.is_empty() { assert_eq!(facts.title, [Title::default(); 2]); }
+    }
+}
+
+#[test]
+fn the_first_legacy_font_does_not_hide_a_web_font() {
+    for (options, expected) in [
+        ("url(display.woff) format('woff'), url(display.ttf) format('truetype')", "display.woff"),
+        ("url(display.woff?v=2), url(display.woff2?v=3)", "display.woff2?v=3"),
+        ("url(display.woff?v=2)", "display.woff?v=2"),
+        ("url(face) format('opentype')", "face"),
+    ] {
+        let css = format!("body {{font-family: Display}} @font-face {{font-family: Display; src:url(old.eot); src:url(old.eot?#iefix) format('embedded-opentype'), {options}}}");
+        assert_eq!(one("", &css).font_faces[0].source, format!("{SITE}{expected}"));
+    }
+}

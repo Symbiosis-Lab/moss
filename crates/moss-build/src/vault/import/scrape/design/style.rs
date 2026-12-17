@@ -145,6 +145,7 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Opt
 
     let light = Cascade { rules: &rules, dark: false, width: None };
     let home_heading = first(&doc, "main smp-section[data-layout=fluid] smp-content h1[data-font-size-xl]");
+    let heading = title.or(home_heading).map(|t| light.style(t));
     let home_heading = std::array::from_fn(|i| {
         let Some(h) = home_heading else { return Title::default() };
         let style = Cascade { width: Some(super::headings::WIDTHS[i]), ..light }.style(h);
@@ -156,7 +157,6 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Opt
     });
     let body_chain = light.chain(body);
     let body_style = body_chain.last().expect("a chain ends at its element");
-    let heading = title.map(|t| light.style(t));
     let titles = super::headings::WIDTHS.map(|width| {
         let Some(h) = title.filter(|t| t.value().name() == "h1" && post.is_some()) else { return Title::default() };
         let style = Cascade { width: Some(width), ..light }.style(h);
@@ -386,24 +386,31 @@ fn width_feature(feature: &str) -> Option<(bool, f32)> {
     }
 }
 
+pub(super) const FONT_FORMATS: &[(&str, &str)] = &[("woff2", "woff2"), ("woff", "woff"), ("truetype", "ttf"), ("opentype", "otf")];
+
 fn font_face(declarations: &[(String, String)], base: &Url) -> Option<FontFace> {
     let (mut family, mut chosen, mut descriptors) = (None, None, Vec::new());
     for (p, v) in declarations {
         match p.as_str() {
             "font-family" => family = Some(unquote(v)),
             "src" => {
-                let sources: Vec<(String, Option<String>)> = split_top_level(v, ',')
-                    .into_iter()
-                    .filter_map(|part| Some((base.join(&function_arg(part, "url(")?).ok()?.to_string(), function_arg(part, "format("))))
-                    .collect();
-                let woff2 = |(url, format): &&(String, Option<String>)| format.as_deref() == Some("woff2") || Url::parse(url).is_ok_and(|u| u.path().ends_with(".woff2"));
-                chosen = sources.iter().find(woff2).or(sources.first()).cloned();
+                // Legacy formats can precede the browser fonts. Request just one file.
+                chosen = split_top_level(v, ',').into_iter()
+                    .filter_map(|part| Some((base.join(&function_arg(part, "url(")?).ok()?, function_arg(part, "format("))))
+                    .min_by_key(|(url, format)| {
+                        let ext = url.path().rsplit_once('.').map(|(_, ext)| ext);
+                        match FONT_FORMATS.iter().find(|(name, suffix)| format.as_deref() == Some(*name) || ext == Some(*suffix)) {
+                            Some(("woff2", _)) => 0,
+                            Some(_) => 1,
+                            None => 2,
+                        }
+                    });
             }
             _ => descriptors.push((p.clone(), v.clone())),
         }
     }
     let (source, format) = chosen?;
-    Some(FontFace { family: family?, descriptors, source, format })
+    Some(FontFace { family: family?, descriptors, source: source.into(), format })
 }
 
 /// The unquoted argument of the first `name(` call in `s`.

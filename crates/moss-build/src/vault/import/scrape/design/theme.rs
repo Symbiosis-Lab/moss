@@ -191,7 +191,7 @@ async fn copy_fonts(
 /// The `@font-face` rule serving `face` from `fonts/<file>`, with only plain
 /// values of the descriptors and formats moss carries.
 fn face_rule(face: &FontFace, file: &str) -> String {
-    let format = face.format.as_deref().filter(|f| FORMATS.contains(f)).map(|f| format!(" format(\"{f}\")")).unwrap_or_default();
+    let format = face.format.as_deref().filter(|f| style::FONT_FORMATS.iter().any(|(name, _)| name == f)).map(|f| format!(" format(\"{f}\")")).unwrap_or_default();
     let descriptors: String = face
         .descriptors
         .iter()
@@ -203,7 +203,6 @@ fn face_rule(face: &FontFace, file: &str) -> String {
 
 /// The `@font-face` descriptors carried over; values are checked to be plain.
 const DESCRIPTORS: &[&str] = &["font-style", "font-weight", "font-stretch", "font-display", "unicode-range"];
-const FORMATS: &[&str] = &["woff2", "woff", "truetype", "opentype"];
 
 /// Whether the bytes open as a font file: an error page served with a 200 is not one.
 fn is_font(bytes: &[u8]) -> bool {
