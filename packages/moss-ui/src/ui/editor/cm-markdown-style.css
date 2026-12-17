@@ -50,7 +50,7 @@
   transform-origin: 100% 78%;
   color: var(--moss-color-muted);
   /* The margin column has a fixed width, and DejaVu Sans, a common Linux default, draws `###` too wide for it. */
-  font-family: "Liberation Sans", var(--moss-font-body);
+  font-family: "Liberation Sans", var(--moss-editor-reading-font);
   font-weight: normal;
   white-space: pre;
 }
