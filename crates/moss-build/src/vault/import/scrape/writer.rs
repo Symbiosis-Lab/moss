@@ -209,6 +209,7 @@ impl PendingPage {
         let Some((rest, groups)) = self.groups.take() else { return Ok(HomePosts::AsItWas) };
         let mut links = groups.iter().flat_map(|group| &group.cards).flat_map(|card| &card.links);
         if !held && !links.all(|link| paths.get(link).is_some()) { return Ok(HomePosts::AsItWas); }
+        // allow:raw_read a temporary spool written by this import, never a cloud-backed input
         let note = std::fs::read_to_string(&rest).map_err(|e| format!("Cannot read spooled page: {e}"))?;
         if held {
             self.content = spool(&post_groups::without_marks(&note))?;
