@@ -49,6 +49,8 @@
   transform: translateX(calc(-100% - 0.35 * var(--moss-editor-reading-size) - var(--moss-hang-lean, 0px) + var(--moss-hang-trail, 0) * 0.25em * var(--moss-hang-scale, 0.8))) scale(var(--moss-hang-scale, 0.8));
   transform-origin: 100% 78%;
   color: var(--moss-color-muted);
+  /* The margin column has a fixed width, and DejaVu Sans, a common Linux default, draws `###` too wide for it. */
+  font-family: "Liberation Sans", var(--moss-font-body);
   font-weight: normal;
   white-space: pre;
 }

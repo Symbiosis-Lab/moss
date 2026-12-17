@@ -199,7 +199,7 @@ test.describe('a pinned popover closes on any press outside it, and on Escape', 
   const pin = async (page: Page, which = '![[logo.png]]') => {
     await load(page);
     await page.locator('.cm-line', { hasText: which }).click();
-    await page.keyboard.press('ControlOrMeta+Shift+y');
+    await page.keyboard.press('Meta+Shift+y');
     await expect(page.locator('.moss-popover[data-mode="pinned"]')).toHaveCount(1);
     await armed(page);
   };
@@ -523,7 +523,7 @@ for (const width of [1280, 498, 420]) test.describe(`in a ${width} px window`, (
   test('the card begins where the text of its line begins', async ({ page }) => {
     await load(page);
     await page.locator('.cm-line', { hasText: '![[photo.svg' }).click();
-    await page.keyboard.press('ControlOrMeta+Shift+Y');
+    await page.keyboard.press('Meta+Shift+Y');
     await expect(page.locator('.moss-picture-stage')).toBeVisible();
     await page.waitForTimeout(300);
     const box = (await page.locator('.moss-popover').boundingBox())!;
