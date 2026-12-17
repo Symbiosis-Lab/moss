@@ -229,6 +229,13 @@ pub struct SendOptions<'a> {
     pub look: Option<super::hint::Look<'a>>,
 }
 
+/// A send cut off or left unanswered rests as not confirmed.
+fn interrupted(records: &Records, mut record: CopyRecord, spec: &ChannelSpec) -> Sent {
+    (record.state, record.reason) = (State::Unconfirmed, Some(INTERRUPTED.into()));
+    let editor = spec.waits_in_editor(record.form);
+    settle(records, record, Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor })
+}
+
 impl SendOptions<'_> {
     /// The author pressed retry on one post's copy.
     fn pressed(&self, record: &CopyRecord) -> bool {
@@ -456,13 +463,7 @@ impl Run<'_> {
             let op = opts.op_for(&record, &channel.spec, can_update);
             let Some(op) = op else {
                 // A send cut off on an editor copy may have been pressed: it rests until Try again.
-                if record.state == State::Sending {
-                    record.state = State::Unconfirmed;
-                    record.reason = Some(INTERRUPTED.into());
-                    let editor = channel.spec.waits_in_editor(record.form);
-                    push(settle(&records, record, Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor }));
-                    continue;
-                }
+                if record.state == State::Sending { push(interrupted(&records, record, &channel.spec)); continue; }
                 // The page changed under a copy that stays as posted: said on
                 // the run that meets the change, and again only after the next.
                 if let (Edit::Stays(_), true) = (record.edit(can_update), record.update_due) {
@@ -493,8 +494,12 @@ impl Run<'_> {
                 push(sent(&record, Outcome::not_opened(true)));
                 continue;
             }
-            // A hand-over waiting for the author is looked up quietly, whichever account is signed in.
-            let account = if record.rests_handed_over(&channel.spec) && !opts.pressed(&record) { Ok(()) } else { accounts.check(manager, &mut record).await };
+            let account = accounts.check(manager, &mut record).await;
+            // A hand-over waiting for the author says nothing of an account that cannot be read or is not its own, and is not looked up there.
+            if account.is_err() && record.rests_handed_over(&channel.spec) && !opts.pressed(&record) {
+                if opts.only_source.is_some() { push(sent(&record, Outcome::handed_off(record.handoff.clone().unwrap_or_default()))); }
+                continue;
+            }
             let other = matches!(account, Err(Outcome::Held { why: HeldWhy::OtherAccount, .. }));
             // An account read error leaves a mismatch alone. Report it once.
             if other && record.held_for_account { continue; }
@@ -513,13 +518,7 @@ impl Run<'_> {
             let not_published = |record: &CopyRecord| held(record, "its page is not in this publish".into());
             let Ok(page) = page_of(&record, op).inspect_err(|reason| push(held(&record, reason.clone()))) else { continue };
             let Some(mut page) = page else {
-                if record.state == State::Sending {
-                    record.state = State::Unconfirmed;
-                    record.reason = Some(INTERRUPTED.into());
-                    let editor = channel.spec.waits_in_editor(record.form);
-                    push(settle(&records, record, Outcome::Unconfirmed { reason: INTERRUPTED.into(), editor }));
-                    continue;
-                }
+                if record.state == State::Sending { push(interrupted(&records, record, &channel.spec)); continue; }
                 if op == Op::Publish || opts.only_source.is_some() {
                     push(not_published(&record));
                 }
@@ -1669,6 +1668,27 @@ mod tests {
                 assert_eq!(records.get("aaaa0000", "social").unwrap(), before, "{account} {what}");
             }
         }
+    }
+
+    /// A copy handed over from one account is not looked up while another is signed in, where a copy
+    /// found would be adopted wrongly; nothing is said or written, whether or not its page is named.
+    #[tokio::test]
+    async fn a_resting_hand_over_is_not_looked_up_under_another_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (records, articles) = pasted(root, 1);
+        let mut r = records.get("aaaa0000", "social").unwrap();
+        r.account = Some("account-a".into());
+        records.save(&r).unwrap();
+        super::super::test_channel(root, "social", "({ copy_account: async function () { return { success: true, copy: { account: 'account-b' } }; }, \
+            publish_copy: async function () { throw new Error('must not be called'); }, \
+            find_copy: async function () { return { success: true, copy: { id: '1', url: 'https://social.example.net/p/1' } }; } })");
+        let before = records.get("aaaa0000", "social").unwrap();
+        assert!(run_lookups(root, &articles, &[], None, PER_RUN).await.is_empty());
+        assert_eq!(records.get("aaaa0000", "social").unwrap(), before, "nothing adopted or written");
+        let named = run_lookups(root, &articles, &[], Some("a0.md"), PER_RUN).await;
+        assert!(matches!(&named[..], [Sent { outcome: Outcome::HandedOff { .. }, .. }]), "{named:?}");
+        assert_eq!(records.get("aaaa0000", "social").unwrap(), before, "still nothing adopted or written");
     }
 
     #[test]
