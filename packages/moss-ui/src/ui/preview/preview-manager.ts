@@ -166,6 +166,7 @@ export class PreviewManager {
   /** Pages a change never painted because a navigation was pending or moved. The
    *  settle refreshes the page on screen once if listed; any other page fetches fresh bytes when opened. */
   private readonly unapplied = new Set<string>();
+  private refreshRevision = 0;
   private pendingTargetFile: string | null = null;
   /** Preserve bridge navigation order across asynchronous Tauri invokes. */
   private previewRequirementDispatch: Promise<void> = Promise.resolve();
@@ -1828,6 +1829,7 @@ export class PreviewManager {
     // completes at each exit below — exactly when the morph/reload finishes, so
     // the bar reaching full length + the pill flash coincide with the on-screen
     // update.
+    const revision = ++this.refreshRevision;
     this.hairline.handOverToPaint();
 
     // Use in-place idiomorph updates by default; moss.preview.morph=0 opts out. The bridge
@@ -1840,6 +1842,8 @@ export class PreviewManager {
     if (PreviewManager.isMorphEnabled() && !reloadOnly) {
       diagCount('preview.morph');
       const morph = await this.navigationManager.morph();
+      // A newer save owns the paint. A timeout from the discarded frame must never reload over it.
+      if (revision !== this.refreshRevision) return;
       if (morph.applied) outcome = 'morph-applied';
       else why = morph;
       if (!isCurrent()) return this.navigationMoved(source, ctx);

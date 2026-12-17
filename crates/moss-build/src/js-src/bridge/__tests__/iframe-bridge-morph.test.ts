@@ -32,7 +32,15 @@ import {
   resetBodyAttributeMemory,
 } from "../morph-guard";
 
-import { applyMorph } from "./apply-morph";
+import { mergePage, resetBase } from "../scripted/morph-merge";
+import { forceRepaint } from "../morph-guard";
+
+/** The merge the bridge makes of a fetched page, as the handler calls it. */
+function applyMorph(html: string): { added: number; removed: number } {
+  const { added, removed } = mergePage(new DOMParser().parseFromString(html, "text/html"));
+  forceRepaint();
+  return { added, removed };
+}
 
 // jsdom fetches no import, and models every import rule as loaded: a test marks the styles whose import has.
 const importLoaded = vi.hoisted(() => new WeakSet<Element>());
@@ -56,6 +64,7 @@ describe("iframe-bridge morph handler (local harness)", () => {
     document.body.innerHTML = "";
     for (const a of Array.from(document.body.attributes)) document.body.removeAttribute(a.name);
     resetBodyAttributeMemory();
+    resetBase();
   });
 
   test("syncs <body>'s own attributes, which an innerHTML morph never touches", () => {
@@ -711,6 +720,49 @@ describe.runIf(bundleExists)("shipped bridge finds the shell by its preview fram
 
 // Drive the shipped handler rather than mirroring its acknowledgement logic.
 describe("shipped morph failure correlation", () => {
+  it("a slow response cannot replace a newer edit", async () => {
+    const { w, start, replies } = await framedPage("<html><body>before</body></html>");
+    let finish!: () => void;
+    const fetch = vi.fn().mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ ok: true, text: async () => "<body>older</body>" });
+    })).mockResolvedValue({ ok: true, text: async () => "<body>newer</body>" });
+    w.fetch = fetch;
+    const send = (gen: number) => w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen } }));
+    try {
+      start();
+      send(1);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+      send(2);
+      await vi.waitFor(() => expect(replies).toContainEqual(expect.objectContaining({ gen: 2, type: "moss-morph-applied" })));
+      finish();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(w.document.body.textContent).toBe("newer");
+    } finally { w.close(); }
+  });
+
+  it("ignores morph requests from another frame", async () => {
+    const { w, start } = await framedPage("<html><body></body></html>");
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 });
+    w.fetch = fetch;
+    try {
+      start();
+      w.dispatchEvent(new w.MessageEvent("message", { source: w, data: { type: "moss-morph", gen: 9 } }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fetch).not.toHaveBeenCalled();
+    } finally { w.close(); }
+  });
+
+  it("the hidden copy starts no bridge", async () => {
+    const { w, start } = await framedPage("<html><body></body></html>");
+    const frame = w.document.createElement("iframe");
+    frame.setAttribute("data-moss-scripted-load", "");
+    Object.defineProperty(w, "frameElement", { value: frame });
+    try {
+      start();
+      expect("__bridgeInitCount" in w).toBe(false);
+    } finally { w.close(); }
+  });
+
   it.each(["script-change", "fetch-error"])("echoes the request generation on %s", async (failure) => {
     const { w, replies, start } = await framedPage('<!doctype html><html><head><script src="/_moss/js/old.js"></script></head><body></body></html>');
     (w as any).fetch = async () => failure === "fetch-error"
@@ -718,7 +770,7 @@ describe("shipped morph failure correlation", () => {
       : { ok: true, text: async () => '<html><head><script src="/_moss/js/new.js"></script></head><body></body></html>' };
     try {
       start();
-      w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-morph", gen: 42 } }));
+      w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen: 42 } }));
       for (let i = 0; i < 12; i++) await Promise.resolve();
       expect(replies).toContainEqual(expect.objectContaining({ type: "moss-morph-failed", gen: 42 }));
     } finally { w.close(); }
@@ -735,10 +787,29 @@ describe("shipped morph on a page that runs the site's own script", () => {
     (w as any).fetch = async (url: string) => (/\.js$/.test(url) ? { ok: true, text: async () => body } : (fetches++, { ok: true, text: async () => page(src) }));
     start();
     w.document.querySelector("main")!.append(Object.assign(w.document.createElement("figure"), { className: "drawn" }));
-    w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-morph", gen: 9 } }));
+    w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen: 9 } }));
     await vi.waitFor(() => expect(replies.some((r) => r?.gen === 9)).toBe(true));
     return { w, fetches, reply: replies.find((r) => r?.gen === 9) };
   };
+
+  it("an old load timing out during a newer script probe cannot rule out the page", async () => {
+    const { w, replies, start } = await framedPage(page("/theme.js"));
+    Object.assign(w, { __mossWatch: { mutationObservers: 0 } });
+    w.fetch = vi.fn().mockResolvedValueOnce({ ok: true, text: async () => "draw();" })
+      .mockImplementation(() => new Promise(() => {}));
+    const send = (gen: number) => w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen } }));
+    try {
+      start();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      send(1);
+      const copy = () => w.document.querySelector("iframe[data-moss-scripted-load]");
+      await vi.waitFor(() => expect(copy()).not.toBeNull());
+      send(2);
+      await vi.waitFor(() => expect(copy()).toBeNull(), { timeout: 3500 });
+      expect(w.sessionStorage.getItem("moss-morph-ruled:src:/theme.js")).toBeNull();
+      expect(replies.some(r => r.gen === 1)).toBe(false);
+    } finally { w.close(); }
+  });
 
   it("morphs a page whose theme script is only a comment", async () => {
     const { w, reply } = await morph("/_moss/theme/script.0a1b.js", "/* This site needs no script. */\n");
@@ -751,7 +822,7 @@ describe("shipped morph on a page that runs the site's own script", () => {
     const { w, fetches, reply } = await morph(src);
     try {
       expect(fetches).toBe(0);
-      expect(reply).toEqual(expect.objectContaining({ type: "moss-morph-declined", scripts: [`src:${src}`] }));
+      expect(reply).toEqual(expect.objectContaining({ type: "moss-morph-declined", detail: `not-settled src:${src}` }));
       expect(w.document.querySelector("figure.drawn")).not.toBeNull();
       expect(w.document.querySelector(".frame")!.hasAttribute("hidden")).toBe(true);
     } finally { w.close(); }
@@ -776,7 +847,7 @@ describe("shipped morph color scheme policy", () => {
     const { w, replies, start } = await framedPage(page(fixed), { dark: opposite === "dark" });
     let next = page(fixed);
     (w as any).fetch = async () => ({ ok: true, text: async () => next });
-    const send = (data: unknown) => w.dispatchEvent(new w.MessageEvent("message", { data }));
+    const send = (data: unknown) => w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data }));
     try {
       w.localStorage.setItem("moss-theme", opposite);
       start();
@@ -812,7 +883,7 @@ describe("shipped morph with focus inside the page", () => {
     w.Element.prototype.scrollIntoView = scrolled;
     start();
     focus(w.document);
-    w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-morph", gen: 1 } }));
+    w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen: 1 } }));
     await vi.waitFor(() => expect(replies).toContainEqual(expect.objectContaining({ type: "moss-morph-applied", gen: 1 })));
     return { d: w.document, scrolled, close: () => w.close() };
   }

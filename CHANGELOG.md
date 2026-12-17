@@ -31,6 +31,7 @@ All notable changes to moss will be documented here.
 - Every build and publish from the command line names the folders ordered by hand whose pages don't link to the previous and next page, until the folder's home page says `series: true` (show the links) or `series: false` (go without them). Since 0.15.30 only the first build after an older moss said it, and a folder opened on a new computer never did. A new folder is named too, until it answers. The app asks before a publish, with Show links and No links for each folder, and Publish goes on without an answer.
 - After a page edit, `moss build` checks for changed sources once when no process plugin can write to the site.
 - When a source changes, `moss build` skips checking whether the previous output can be served unchanged.
+- In the editor, a page whose site runs its own script now updates in place as you type, instead of reloading and flashing a page without the script's work. The page's script runs once more in a hidden copy and what changed is merged in, keeping the place you scrolled to and what you opened or typed on the page. A page the merge cannot keep whole (a script that listens for changes, a drawing the script made, a card with its own click handler that your edit adds) still reloads, and the log says which.
 
 ### Removed
 

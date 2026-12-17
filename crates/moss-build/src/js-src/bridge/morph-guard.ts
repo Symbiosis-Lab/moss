@@ -8,6 +8,7 @@
  */
 import { importsLoaded, styleImport } from "./source-target";
 import { normPath, stripBust, withBust } from "./asset-urls";
+import { isAuthorAddress } from "./scripted/author-address";
 
 // A `<script>` only needs a RELOAD to take effect if the browser executes it as
 // JavaScript. `type="application/ld+json"` (moss emits it per page, carrying the
@@ -116,17 +117,9 @@ export function describeScriptChange(live: ParentNode, next: ParentNode): string
   return keys.length > 0 ? keys.map(describeScriptKey) : null;
 }
 
-/**
- * A script the author wrote and the site serves: the theme's, or one of the site's own
- * files. A morph never re-runs it, so what it built would be erased; moss's own `/_moss/`
- * scripts re-scan on `moss-morph-patched` instead. Cross-origin tags (analytics and the
- * like) draw nothing and would reload every page, and inline scripts (moss emits unmarked
- * ones) are not counted.
- */
+/** A script the author wrote and the site serves (see `isAuthorAddress`); inline scripts (moss emits unmarked ones) are not counted. */
 function isAuthorScript(key: string): boolean {
-  const src = key.startsWith("src:") ? key.slice(4) : null;
-  if (src === null || /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(src)) return false;
-  return src.startsWith("/_moss/theme/") || !src.startsWith("/_moss/");
+  return key.startsWith("src:") && isAuthorAddress(key.slice(4));
 }
 
 /** The live page's author scripts, by key; any one that does something means it reloads rather than morphs. */

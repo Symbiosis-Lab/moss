@@ -913,6 +913,17 @@ fn the_placeholder_is_injected_first_inside_head() {
     );
 }
 
+/// The watcher of what a site's script attaches wraps the browser's calls, so it stands before every
+/// other script of the page, the placeholder's included; the bridge it serves is injected at the body's end.
+#[test]
+fn the_morph_watcher_is_the_first_script_in_head() {
+    let out = inject_placeholder_into_head("<html><head><script src=\"/site.js\"></script></head><body></body></html>");
+    let watcher = out.find("moss-morph-watcher").expect("the watcher must inject");
+    assert!(watcher < out.find("moss-img-fallback").unwrap(), "before the placeholder");
+    assert!(watcher < out.find("/site.js").unwrap(), "before the site's scripts");
+    assert!(out.contains("__mossWatch"), "the injected bundle carries the record");
+}
+
 /// The waiting style rides along, because `site.css` does not carry it —
 /// styling a class that only exists in the preview would ship dead bytes to
 /// every published site. It draws the edge in the theme's own text colour and

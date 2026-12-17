@@ -986,9 +986,9 @@ describe("NavigationManager.morph()", () => {
   test("a page that declines resolves declined, not failed", async () => {
     const p = navManager.morph();
     window.dispatchEvent(
-      new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-declined", scripts: ["src:/_moss/theme/script.js"] } }),
+      new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-declined", detail: "listener src:/_moss/theme/script.js" } }),
     );
-    await expect(p).resolves.toMatchObject({ applied: false, reason: "author-script", detail: "src:/_moss/theme/script.js" });
+    await expect(p).resolves.toMatchObject({ applied: false, reason: "author-script", detail: "listener src:/_moss/theme/script.js" });
   });
 
   test("resolves failed on moss-morph-failed", async () => {
