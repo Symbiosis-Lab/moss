@@ -3,7 +3,7 @@
 import type { ListsRead, Report } from '../../../engine.generated';
 import type { CsvEditor } from '../csv-view';
 import { StateEffect } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { type EditorView, ViewPlugin } from '@codemirror/view';
 import { attachListFile } from './list-file';
 import { listKeyOfPath } from './list-path';
 
@@ -42,5 +42,8 @@ export function attachListOf(o: AttachListOptions): void {
       openPage: o.openPage,
     },
   });
-  view.dispatch({ effects: StateEffect.appendConfig.of(EditorView.updateListener.of((u) => { if (u.docChanged) file.changed(); })) });
+  view.dispatch({ effects: StateEffect.appendConfig.of(ViewPlugin.define(() => ({
+    update: (u) => { if (u.docChanged) file.changed(); },
+    destroy: file.destroy,
+  }))) });
 }
