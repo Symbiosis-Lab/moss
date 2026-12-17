@@ -165,9 +165,14 @@ pub(crate) async fn capture_site_chrome(
     capture: &Capture<'_>,
     pacer: &mut HostPacer,
 ) -> Result<ChromeSummary, String> {
-    let facts = facts::read(&capture.home.html, &capture.home.url);
+    let mut facts = facts::read(&capture.home.html, &capture.home.url);
+    let mut notes = Vec::new();
+    let sheets = theme::fetch_sheets(&capture.home.html, &capture.home.url, capture.client, pacer, &mut notes).await;
+    let style = style::read(&capture.home.html, capture.post, &sheets);
+    facts.grid_feed = style.grid_feed;
     let mut summary = write::apply(capture, &facts, pacer).await?;
-    theme::apply(capture, pacer, &mut summary).await?;
+    summary.residuals = notes;
+    theme::apply(capture, pacer, &mut summary, &style).await?;
     Ok(summary)
 }
 

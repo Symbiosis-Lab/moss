@@ -476,3 +476,20 @@ async fn a_menu_item_worded_unlike_its_page_title_keeps_its_words_as_the_nav_lab
     let contact = read(tmp.path(), "contact.md");
     assert!(!contact.contains("nav_label"), "a label equal to the title says nothing new: {contact}");
 }
+
+#[tokio::test]
+async fn a_grid_of_posts_keeps_its_layout_until_the_author_changes_it() {
+    let html = r#"<style>.row {display:grid; grid-template-columns: repeat(3, 1fr)}
+        @media (max-width:600px) {.row {grid-template-columns:1fr}}</style>
+        <main class="row"><article class="post"><h2><a href="/one">One</a></h2></article>
+        <article class="post"><h2><a href="/two">Two</a></h2></article></main>"#;
+    let site = site(&[("/",html.into()), ("/one",page("One")), ("/two",page("Two"))], &[]).await;
+    let out = tempfile::tempdir().unwrap();
+    crawl(&site, out.path()).await;
+    let saved = read(out.path(), "index.md");
+    assert!(saved.contains("children_style: \"grid\""), "{saved}");
+    std::fs::write(out.path().join("index.md"), saved.replace("grid", "summary")).unwrap();
+    crawl(&site, out.path()).await;
+    let kept = read(out.path(), "index.md");
+    assert!(kept.contains("children_style: \"summary\"") && !kept.contains("children_style: \"grid\""), "{kept}");
+}

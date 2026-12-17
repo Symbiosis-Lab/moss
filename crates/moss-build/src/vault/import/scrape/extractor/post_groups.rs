@@ -16,7 +16,7 @@ use crate::vault::import::douban::escape_link_text;
 use crate::vault::import::scrape::design::norm_url;
 
 /// A post in a list: the class `post` is printed on it by Ghost and WordPress.
-pub(super) static POST_CARD: LazyLock<Selector> = LazyLock::new(|| Selector::parse("article.post, figure.post").expect("static selector"));
+pub(in crate::vault::import::scrape) static POST_CARD: LazyLock<Selector> = LazyLock::new(|| Selector::parse("article.post, figure.post").expect("static selector"));
 
 #[derive(Debug)]
 pub(in crate::vault::import::scrape) struct PostCard {

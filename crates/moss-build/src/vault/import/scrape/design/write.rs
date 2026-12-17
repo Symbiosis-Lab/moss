@@ -177,6 +177,9 @@ async fn write_home_note(
     let mut content = original.clone();
     let mut fields = FrontMatter::default();
 
+    if facts.grid_feed && !has_key(&original, "children") {
+        fields.children_style = Some("grid".into());
+    }
     let former = moss_core::frontmatter::frontmatter_map(&original)
         .get("title")
         .and_then(moss_core::frontmatter::value_as_string)

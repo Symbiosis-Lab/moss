@@ -23,12 +23,8 @@ use super::mapping::{self, Overrides};
 use super::style::{self, FontFace, Sheet};
 use super::{Capture, ChromePart, ChromeSummary};
 
-pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary: &mut ChromeSummary) -> Result<(), String> {
-    let mut notes = Vec::new();
-    let sheets = fetch_sheets(&capture.home.html, &capture.home.url, capture.client, pacer, &mut notes).await;
-    let facts = style::read(&capture.home.html, capture.post, &sheets);
-    let overrides = mapping::map(&facts, &moss_core::contract::tokens::load_tokens()?);
-    summary.residuals = notes;
+pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary: &mut ChromeSummary, facts: &style::StyleFacts) -> Result<(), String> {
+    let overrides = mapping::map(facts, &moss_core::contract::tokens::load_tokens()?);
     summary.residuals.extend(overrides.residuals.iter().cloned());
     if overrides.is_empty() {
         return Ok(());
@@ -71,7 +67,7 @@ fn overrides_a_token(css: &str) -> bool {
 /// written after the sheets it `@import`s, each linked one fetched. A sheet
 /// that cannot be fetched, and one a fetched sheet `@import`s (not followed),
 /// leave the read incomplete; `notes` names each.
-async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut HostPacer, notes: &mut Vec<String>) -> Vec<Sheet> {
+pub(super) async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut HostPacer, notes: &mut Vec<String>) -> Vec<Sheet> {
     let Ok(base) = Url::parse(page_url) else { return Vec::new() };
     let found: Vec<Result<String, Url>> = {
         let doc = Html::parse_document(html);

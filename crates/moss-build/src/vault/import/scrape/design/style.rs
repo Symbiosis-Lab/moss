@@ -11,7 +11,7 @@
 //! element inherits, and `rem`, `em` and `%` resolve against the sizes the
 //! stylesheets set. `@media (prefers-color-scheme: dark)` is the dark variant;
 //! a rule under a px `min-width`/`max-width` query applies only where the
-//! cascade is given a width (the theme read gives none), and a rule under any
+//! cascade is given a width (the title is read at two widths), and a rule under any
 //! other condition is kept apart, as opaque, and never applies. Three limits are deliberate:
 //! document order decides (no specificity, no `!important`), and the only
 //! shorthands read are `font` and a single-colour `background`.
@@ -86,6 +86,10 @@ pub(crate) struct StyleFacts {
     pub heading_weight: Option<u16>,
     /// The nearest `max-width` around the section heading.
     pub content_width_px: Option<f32>,
+    pub unknown_track: bool,
+    pub grid_feed: bool,
+    /// Explicit page title sizes at phone and desktop widths.
+    pub title_px: [Option<f32>; 2],
     pub font_faces: Vec<FontFace>,
 }
 
@@ -107,18 +111,11 @@ pub(super) enum Gate {
     Opaque,
 }
 
-impl Rule {
-    /// Whether the theme read sees the rule: one both schemes or only dark apply.
-    fn in_theme(&self) -> bool {
-        matches!(self.gate, Gate::Always | Gate::Dark)
-    }
-}
-
 /// `post` is a page of the same site whose text holds a link, where a theme's
 /// reading styles (the measure, link colour, headings in the text) show.
 pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFacts {
     let (mut author, font_faces) = collect(sheets.iter());
-    author.retain(Rule::in_theme);
+    author.retain(|r| !matches!(r.gate, Gate::Opaque));
     // A page with no stylesheet of its own shows the browser's look, not a design.
     if author.is_empty() {
         return StyleFacts::default();
@@ -141,10 +138,19 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
     let body_chain = light.chain(body);
     let body_style = body_chain.last().expect("a chain ends at its element");
     let heading = title.map(|t| light.style(t));
+    let title_px = super::headings::WIDTHS.map(|width| {
+        let h = title.filter(|t| t.value().name() == "h1" && post.is_some())?;
+        let style = Cascade { width: Some(width), ..light }.style(h);
+        let size = style.own.get("font-size")?;
+        style.font_px.or_else(|| fluid_size(size, style.root_px, width))
+            .filter(|px| (10.0..=200.0).contains(px))
+    });
     // The reading size and leading are those of the paragraph holding the text
     // link, else the body's: a home page's card blurbs and tags are no reading text.
     let paragraph = link.and_then(|a| a.ancestors().filter_map(ElementRef::wrap).find(|e| matches!(e.value().name(), "p" | "li")));
-    let reading = paragraph.map_or_else(|| body_style.clone(), |p| light.style(p));
+    let reading_path = paragraph.or(section).map(|el| light.chain(el)).unwrap_or_default();
+    let reading = paragraph.and_then(|_| reading_path.last()).unwrap_or(body_style);
+    let measure = reading_width(&reading_path, paragraph.is_some());
     let line_height = reading.inherited.get("line-height").and_then(|v| match v.strip_suffix("px") {
         Some(px) => px.parse::<f32>().ok().zip(reading.font_px).map(|(px, size)| px / size),
         None => v.parse().ok(),
@@ -178,11 +184,78 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
         base_size_px: reading.font_px,
         line_height,
         heading_weight: heading.as_ref().and_then(|h| h.inherited.get("font-weight")).and_then(|w| weight_of(w)),
-        content_width_px: section.and_then(|s| light.chain(s).iter().rev().find_map(|c| c.own.get("max-width").and_then(|w| length_px(w, c.font_px, c.root_px)))),
+        title_px,
+        grid_feed: grid_feed(&doc, &Cascade { width: Some(super::headings::WIDTHS[1]), ..light }),
+        content_width_px: measure.unwrap_or_default(),
+        unknown_track: measure.is_err(),
         dark: (dark_colours != light_colours).then_some(dark_colours),
         light: light_colours,
         font_faces,
     }
+}
+
+/// Read the largest set of sibling cards, so a row of recommendations
+/// inside a single card cannot determine the layout of the page.
+fn grid_feed(doc: &Html, desktop: &Cascade) -> bool {
+    let cards = &super::super::extractor::post_groups::POST_CARD;
+    let mut counts = HashMap::new();
+    let (mut feed, mut largest) = (None, 1);
+    for parent in doc.select(cards).filter_map(|card| card.parent().and_then(ElementRef::wrap)) {
+        let count = counts.entry(parent.id()).or_insert(0);
+        *count += 1;
+        if *count > largest { (feed, largest) = (Some(parent), *count); }
+    }
+    let Some(feed) = feed else { return false };
+    let style = desktop.style(feed);
+    if style.own.get("display").is_none_or(|d| d != "grid" && d != "inline-grid") { return false; }
+    let Some(columns) = style.own.get("grid-template-columns") else { return false };
+    if let Some(repeat) = columns.strip_prefix("repeat(") {
+        return repeat.split_once(',').is_some_and(|(n, _)| matches!(n.trim(), "auto-fill" | "auto-fit") || n.trim().parse::<u32>().is_ok_and(|count| count > 1));
+    }
+    split_top_level(columns, ' ').iter().filter(|c| !c.is_empty() && !c.starts_with('[')).count() > 1
+}
+
+/// A grid's outer maximum can include sidebars. Only the track bounded by
+/// the reading element's own lines gives its measure.
+fn reading_width(path: &[Computed], has_paragraph: bool) -> Result<Option<f32>, ()> {
+    for (at, parent) in path.iter().enumerate().rev() {
+        let px = |v: &str| length_px(v, parent.font_px, parent.root_px).filter(|n| n.is_finite() && *n > 0.0);
+        if let Some(columns) = parent.own.get("grid-template-columns").filter(|_| has_paragraph && at + 1 < path.len()) {
+            let column = path[at + 1].own.get("grid-column").ok_or(())?.trim();
+            let (start, end) = match column.split_once('/') {
+                Some((a, b)) => (format!("[{}]", a.trim()), format!("[{}]", b.trim())),
+                None => (format!("[{column}-start]"), format!("[{column}-end]")),
+            };
+            let (_, rest) = columns.split_once(&start).ok_or(())?;
+            let (track, _) = rest.split_once(&end).ok_or(())?;
+            let track = track.trim();
+            let width = if let Some(inner) = track.strip_prefix("min(").and_then(|v| v.strip_suffix(')')) {
+                let parts = split_top_level(inner, ',');
+                match parts.as_slice() {
+                    [a, b] if b.trim().starts_with("100%") => px(a),
+                    [a, b] if a.trim().starts_with("100%") => px(b),
+                    _ => None,
+                }
+            } else { px(track) };
+            return width.map(Some).ok_or(());
+        }
+        if let Some(width) = parent.own.get("max-width").and_then(|w| px(w)) {
+            return Ok(Some(width));
+        }
+    }
+    Ok(None)
+}
+
+fn fluid_size(size: &str, root: Option<f32>, width: f32) -> Option<f32> {
+    let size = size.strip_prefix("calc(").and_then(|v| v.strip_suffix(')')).unwrap_or(size);
+    let px = |v: &str| {
+        let v = v.trim();
+        length_px(v, None, root).or_else(|| Some(v.strip_suffix("vw")?.parse::<f32>().ok()? * width / 100.0))
+    };
+    let Some(args) = size.strip_prefix("clamp(").and_then(|v| v.strip_suffix(')')) else { return px(size) };
+    let parts = split_top_level(args, ',');
+    let [low, value, high] = parts.as_slice() else { return None };
+    Some(px(value)?.min(px(high)?).max(px(low)?))
 }
 
 /// A link inside a paragraph or list item: one in a page's running text.
@@ -413,7 +486,7 @@ impl Cascade<'_> {
             None => parent.font_px,
         };
         let mut own = HashMap::new();
-        for (p, v) in values.into_iter().filter(|(p, _)| p != "font-size") {
+        for (p, v) in values {
             match p.as_str() {
                 "line-height" => match length_px(&v, font_px, parent.root_px) {
                     Some(px) if v.parse::<f32>().is_err() => inherited.insert(p, format!("{px}px")),

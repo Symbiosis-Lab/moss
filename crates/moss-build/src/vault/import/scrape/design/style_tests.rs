@@ -159,12 +159,30 @@ fn var_fallbacks_shorthands_and_relative_sizes_resolve() {
 }
 
 #[test]
+fn the_reading_track_and_the_titles_two_sizes_reach_the_theme() {
+    let css = "main { display:grid; --gap:20px; --measure:41rem; max-width:1200px;
+        grid-template-columns:[edge] var(--gap) [text-start] min(100%,var(--measure)) [text-end] 1fr }
+        main > p { grid-column:text } h1 {font-size: 3rem} @media (max-width:600px) {h1 {font-size: 2rem}}";
+    let post = r#"<main><h1>Wind</h1><p><a href="/sky">Sky</a></p></main>"#;
+    let read_post = |css: &str| read("<body></body>", Some(post), &[Sheet {css: css.into(), base: Url::parse(SITE).unwrap()}]);
+    let mapped = |facts| super::super::mapping::map(&facts, &moss_core::contract::tokens::load_tokens().unwrap());
+    let facts = read_post(css);
+    assert_eq!(facts.content_width_px, Some(656.0));
+    let written = mapped(facts).css();
+    assert!(written.contains("--moss-title-size: 3rem;") && written.contains("@media (max-width: 48rem)") && written.contains("--moss-title-size: 2rem;"), "{written}");
+    let missed = read_post(&css.replace("grid-column:text", "grid-column:other"));
+    assert_eq!(missed.content_width_px, None);
+    assert!(mapped(missed).residuals.iter().any(|line| line.contains("grid track")));
+}
+
+#[test]
 fn a_post_gives_the_reading_styles_the_home_page_lacks() {
     let facts = casper_with("", "", true);
     assert_eq!(facts.light.link, c("#ff1a75"), "Casper draws links in a post's text in the accent");
     assert_eq!((facts.base_size_px, facts.line_height), (Some(20.0), Some(1.6)), "a post paragraph's size, not the body's 16px");
     assert_eq!(facts.light.muted, c("#979797"), "the post's date");
-    assert_eq!(facts.content_width_px, None, "Casper sets its column with a grid, which the reader does not follow");
+    assert_eq!(facts.content_width_px, Some(720.0));
+    assert_eq!(facts.title_px, [Some(32.0), Some(52.0)]);
     assert_eq!(name(&facts.body_family), some("-apple-system"), "the body is still the home page's");
     let home = Html::parse_document(&fill(SOURCE_HOME, &[("title_font", "serif"), ("serif_fonts", "")]));
     let post = fill(SOURCE_POST, &[("title_font", "serif"), ("serif_fonts", "")]);

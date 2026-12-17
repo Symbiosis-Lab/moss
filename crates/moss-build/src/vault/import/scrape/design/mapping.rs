@@ -24,6 +24,7 @@ pub(crate) struct Overrides {
     pub light: Vec<(String, String)>,
     /// `:root[data-theme="dark"]` declarations.
     pub dark: Vec<(String, String)>,
+    pub phone: Vec<(String, String)>,
     /// Declarations for a Chinese, Japanese or Korean page ([`HAN_PAGES`]).
     pub han: Vec<(String, String)>,
     /// The source's own families a font token names, for the font copy.
@@ -87,6 +88,14 @@ pub(crate) fn map(facts: &StyleFacts, tokens: &Tokens) -> Overrides {
     }
     if let Some(w) = facts.heading_weight.filter(|w| Some(*w) != default("moss-font-heading-weight").0.parse().ok()) {
         out.light.push(("--moss-font-heading-weight".to_string(), w.to_string()));
+    }
+    if facts.unknown_track {
+        out.residuals.push("Reading column: could not determine the width of its grid track.".into());
+    }
+    if let [Some(phone), Some(desktop)] = facts.title_px {
+        let size = |px| ("--moss-title-size".to_string(), format!("{}rem", number(px / ROOT_PX)));
+        out.light.push(size(desktop));
+        if phone != desktop { out.phone.push(size(phone)); }
     }
     // The measure is written as moss writes its own, a multiple of the reading
     // size, so it widens with the reader's text-size choice.
@@ -177,6 +186,11 @@ impl Overrides {
         let mut css = String::new();
         if !self.light.is_empty() {
             css.push_str(&block(":root", &self.light));
+        }
+        if !self.phone.is_empty() {
+            css.push_str("@media (max-width: 48rem) {\n");
+            for line in block(":root", &self.phone).lines() { css.push_str(&format!("  {line}\n")); }
+            css.push_str("}\n");
         }
         if !self.han.is_empty() {
             css.push_str(&block(HAN_PAGES, &self.han));
