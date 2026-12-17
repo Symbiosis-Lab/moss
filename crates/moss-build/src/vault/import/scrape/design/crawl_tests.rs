@@ -528,7 +528,7 @@ async fn a_hero_needs_a_visible_tagline_and_the_matching_saved_cover() {
 
 #[tokio::test]
 async fn fluid_columns_share_the_home_page_width_and_heading_scale() {
-    let html = r#"<html><head><title>Portfolio</title><style>html {font-size:16px}</style></head>
+    let html = r#"<html><head><title>Portfolio</title><style>html {font-size:16px} main h1 {letter-spacing:-.125rem}</style></head>
       <body><main><smp-section data-layout="fluid"><smp-content><h1 data-font-size-xl="5rem" data-font-size-xs="2rem" data-line-height-xl="4rem" data-line-height-xs="2.5rem">Design practice</h1></smp-content>
       <smp-row id="intro"><smp-column data-xl-width="7"><p>Introduction to our small design practice.</p></smp-column>
       <smp-column data-xl-width="5"><p>Plans for our next studio show.</p></smp-column></smp-row></smp-section>
@@ -542,6 +542,7 @@ async fn fluid_columns_share_the_home_page_width_and_heading_scale() {
     let css = read(out.path(), ".moss/theme/style.css");
     assert!(css.contains("body[data-page=\"home\"]") && css.contains("--moss-read-h1: 5rem") && css.contains("--moss-read-h1: 2rem"), "{css}");
     assert!(css.contains("article h1:not(.moss-article-title, .moss-card-title)") && css.contains("line-height: 0.8;") && css.contains("line-height: 1.25;"), "{css}");
+    assert!(css.contains("letter-spacing: -0.025em;") && css.contains("letter-spacing: -0.0625em;"), "{css}");
 }
 
 #[tokio::test]

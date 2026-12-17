@@ -88,11 +88,18 @@ pub(crate) struct StyleFacts {
     pub content_width_px: Option<f32>,
     pub unknown_track: bool,
     pub grid_feed: bool,
-    /// Explicit page title sizes at phone and desktop widths.
-    pub title_px: [Option<f32>; 2],
-    pub home_heading_px: [Option<f32>; 2],
-    pub home_leading: Option<[f32; 2]>,
+    /// Post title styles at phone and desktop widths.
+    pub title: [Title; 2],
+    pub home_heading: [Title; 2],
     pub font_faces: Vec<FontFace>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Title {
+    pub size: Option<f32>,
+    pub leading: Option<f32>,
+    pub tracking: Option<f32>,
+    pub align: Option<&'static str>,
 }
 
 pub(super) struct Rule {
@@ -138,24 +145,29 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Opt
 
     let light = Cascade { rules: &rules, dark: false, width: None };
     let home_heading = first(&doc, "main smp-section[data-layout=fluid] smp-content h1[data-font-size-xl]");
-    let root = home_heading.and_then(|h| light.style(h).root_px);
-    let dimensions = ["xs", "xl"].map(|suffix| {
-        let length = |name| length_px(home_heading?.value().attr(&format!("data-{name}-{suffix}"))?, None, root);
+    let home_heading = std::array::from_fn(|i| {
+        let Some(h) = home_heading else { return Title::default() };
+        let style = Cascade { width: Some(super::headings::WIDTHS[i]), ..light }.style(h);
+        let suffix = ["xs", "xl"][i];
+        let length = |name| length_px(h.value().attr(&format!("data-{name}-{suffix}"))?, None, style.root_px);
         let size = length("font-size").filter(|px| (10.0..=200.0).contains(px));
         let leading = size.and_then(|px| Some(length("line-height")? / px)).filter(|n| (0.8..=2.0).contains(n));
-        (size, leading)
+        Title { size, leading, tracking: style.tracking(size), align: None }
     });
-    let home_heading_px = dimensions.map(|(px, _)| px);
-    let home_leading = dimensions[0].1.zip(dimensions[1].1).map(|(phone, desktop)| [phone, desktop]);
     let body_chain = light.chain(body);
     let body_style = body_chain.last().expect("a chain ends at its element");
     let heading = title.map(|t| light.style(t));
-    let title_px = super::headings::WIDTHS.map(|width| {
-        let h = title.filter(|t| t.value().name() == "h1" && post.is_some())?;
+    let titles = super::headings::WIDTHS.map(|width| {
+        let Some(h) = title.filter(|t| t.value().name() == "h1" && post.is_some()) else { return Title::default() };
         let style = Cascade { width: Some(width), ..light }.style(h);
-        let size = style.own.get("font-size")?;
-        style.font_px.or_else(|| fluid_size(size, style.root_px, width))
-            .filter(|px| (10.0..=200.0).contains(px))
+        let size = style.own.get("font-size").and_then(|v| style.font_px.or_else(|| fluid_size(v, style.root_px, width)))
+            .filter(|px| (10.0..=200.0).contains(px));
+        let relative = |v: &str| Some(length_px(v, size, style.root_px)? / size?);
+        let leading = style.own.get("line-height").and_then(|v| v.parse().ok().or_else(|| relative(v)))
+            .filter(|n| (0.8..=2.0).contains(n));
+        let align = ["center", "left", "right", "start", "end"].into_iter()
+            .find(|a| style.inherited.get("text-align").map(String::as_str) == Some(*a));
+        Title { size, leading, tracking: style.tracking(size), align }
     });
     // The reading size and leading are those of the paragraph holding the text
     // link, else the body's: a home page's card blurbs and tags are no reading text.
@@ -196,9 +208,8 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Opt
         base_size_px: reading.font_px,
         line_height,
         heading_weight: heading.as_ref().and_then(|h| h.inherited.get("font-weight")).and_then(|w| weight_of(w)),
-        title_px,
-        home_heading_px,
-        home_leading,
+        title: titles,
+        home_heading,
         grid_feed: listed.is_some_and(|(url, links)| grid_feed(&doc, &Cascade { width: Some(super::headings::WIDTHS[1]), ..light }, url, links)),
         content_width_px: measure.unwrap_or_default(),
         unknown_track: measure.is_err(),
@@ -441,6 +452,16 @@ pub(super) struct Cascade<'r> {
     pub(super) width: Option<f32>,
 }
 
+impl Computed {
+    fn tracking(&self, size: Option<f32>) -> Option<f32> {
+        match self.own.get("letter-spacing")?.as_str() {
+            "normal" | "0" => Some(0.0),
+            v if !v.ends_with('%') => Some(length_px(v, size, self.root_px)? / size?),
+            _ => None,
+        }.filter(|n| (-0.1..=0.3).contains(n))
+    }
+}
+
 impl Cascade<'_> {
     fn applies(&self, gate: Gate) -> bool {
         match gate {
@@ -520,11 +541,14 @@ impl Cascade<'_> {
         let mut own = HashMap::new();
         for (p, v) in values {
             match p.as_str() {
-                "line-height" => match length_px(&v, font_px, parent.root_px) {
-                    Some(px) if v.parse::<f32>().is_err() => inherited.insert(p, format!("{px}px")),
-                    _ => inherited.insert(p, v),
-                },
-                "color" | "font-family" | "font-weight" => inherited.insert(p, v),
+                "line-height" => {
+                    own.insert(p.clone(), v.clone());
+                    match length_px(&v, font_px, parent.root_px) {
+                        Some(px) => inherited.insert(p, format!("{px}px")),
+                        None => inherited.insert(p, v),
+                    }
+                }
+                "text-align" | "color" | "font-family" | "font-weight" => inherited.insert(p, v),
                 _ => own.insert(p, v),
             };
         }

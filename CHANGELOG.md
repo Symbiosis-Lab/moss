@@ -26,6 +26,7 @@ All notable changes to moss will be documented here.
 - Ghost imports bring over site logos, site and tag covers, photo galleries, audio, video and linked attachments in supported formats. The import report names attachments left on the old site. Semplice image marquees become scrolling galleries and complete rows keep their column proportions. Repeated pictures alone stay still.
 - Split introductions keep their picture on the indicated side. Fluid portfolio homepages can use the full page width and separate heading sizes for phones and larger screens.
 - Ghost database exports keep their publication times in ISO format. Empty image placeholders no longer embed their own page.
+- Imported article titles keep their alignment, line height and letter spacing when specified. Responsive portfolio headings also keep their letter spacing.
 
 ### Changed
 

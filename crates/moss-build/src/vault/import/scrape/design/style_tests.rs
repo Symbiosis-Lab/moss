@@ -182,7 +182,7 @@ fn a_post_gives_the_reading_styles_the_home_page_lacks() {
     assert_eq!((facts.base_size_px, facts.line_height), (Some(20.0), Some(1.6)), "a post paragraph's size, not the body's 16px");
     assert_eq!(facts.light.muted, c("#979797"), "the post's date");
     assert_eq!(facts.content_width_px, Some(720.0));
-    assert_eq!(facts.title_px, [Some(32.0), Some(52.0)]);
+    assert_eq!(facts.title.map(|t| t.size), [Some(32.0), Some(52.0)]);
     assert_eq!(name(&facts.body_family), some("-apple-system"), "the body is still the home page's");
     let home = Html::parse_document(&fill(SOURCE_HOME, &[("title_font", "serif"), ("serif_fonts", "")]));
     let post = fill(SOURCE_POST, &[("title_font", "serif"), ("serif_fonts", "")]);
@@ -211,4 +211,27 @@ fn a_large_opening_card_does_not_hide_the_grid_below_it() {
     assert!(grid(&home));
     assert!(grid(&home.replace("post dynamic", "post")));
     assert!(!grid(&home.replace("post dynamic", "post post-card-large")));
+}
+
+#[test]
+fn post_title_typesetting_follows_the_heading_at_each_width() {
+    let post = "<article><h1>Two lines of wind</h1></article>";
+    let css = "article {text-align:center} h1 {font-size:50px; letter-spacing:-1px; line-height:55px}
+        @media (max-width:600px) { h1 {text-align:left; font-size:30px; letter-spacing:0em; line-height:1.25} }";
+    let sheets = [Sheet { css: css.into(), base: Url::parse(SITE).unwrap() }];
+    let written = |facts: StyleFacts| {
+        super::super::mapping::map(&facts, &moss_core::contract::tokens::load_tokens().unwrap()).css()
+    };
+    let css = written(read("", Some(post), &sheets, None));
+    let (wide, phone) = css.split_once("@media").unwrap();
+    for (rules, settings) in [
+        (wide, ["letter-spacing: -0.02em", "line-height: 1.1", "text-align: center"]),
+        (phone, ["letter-spacing: 0em", "line-height: 1.25", "text-align: left"]),
+    ] {
+        assert!(rules.contains(".moss-article-title {") && settings.iter().all(|s| rules.contains(s)), "{css}");
+    }
+    let home = read(post, None, &sheets, None);
+    assert!(!written(home).contains(".moss-article-title {"));
+    let casper = written(casper_with("", "", true));
+    assert!(casper.contains("line-height: 1.05;") && casper.contains("letter-spacing: -0.015em;"), "{casper}");
 }
