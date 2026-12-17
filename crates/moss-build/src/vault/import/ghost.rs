@@ -242,6 +242,7 @@ async fn localize(
         let name = url.path().trim_start_matches('/');
         if url.origin() != base.origin() || !(name.starts_with("content/files/") || name.starts_with("content/media/")) { continue; }
         if !super::media::is_linked_content_file_url(&address) {
+            assets.keep_remote(address);
             report.push(format!("{name} is an unsupported file type. The original link remains."));
             continue;
         }
@@ -256,6 +257,7 @@ async fn localize(
             Ok(None) if fetch && matches!(downloads.linked(&address, assets, pacer, LINKED_FILE_MAX_BYTES).await, Ok(Downloaded::Saved(_))) => continue,
             _ => {}
         }
+        assets.keep_remote(address);
         report.push(format!("Could not copy {name}. The original link remains."));
     }
     let map = assets.local_map();
@@ -276,12 +278,12 @@ mod tests {
         std::fs::File::create(root.join("content/media/long.mp4")).unwrap().set_len(129 * 1024 * 1024).unwrap();
         let data = serde_json::json!({"posts":[
             {"id":"1","slug":"film","html":"<video src=\"/content/media/long.mp4\"></video>","title":"Film","status":"published"},
-            {"id":"2","slug":"later","html":"<p>After the film.</p>","title":"Later","status":"published"}
+            {"id":"2","slug":"later","html":"<p>After the film.</p><video src=\"/content/media/long.mp4\"></video>","title":"Later","status":"published"}
         ]});
         std::fs::write(root.join("export.json"), serde_json::json!({"db":[{"data":data}]}).to_string()).unwrap();
         let out = tempfile::tempdir().unwrap();
         let result = super::super::source::import_source(root.to_str().unwrap(), out.path(), ImportOptions::default(), |_| {}).await.unwrap();
-        assert!(result.report.iter().any(|line| line.contains("long.mp4")), "{:?}", result.report);
+        assert_eq!(result.report.iter().filter(|line| line.contains("long.mp4")).count(), 1, "{:?}", result.report);
         assert!(std::fs::read_to_string(out.path().join("film.md")).unwrap().contains("/content/media/long.mp4"));
         assert!(std::fs::read_to_string(out.path().join("later.md")).unwrap().contains("After the film."));
     }
