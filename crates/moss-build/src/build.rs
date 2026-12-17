@@ -1046,7 +1046,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
         use crate::plugins::hook_state::AskedBy;
         // Only live preview can let the watcher pick up a hook's writes later.
         let detach = matches!(pass.plugins, PluginMode::NonBlocking) && config.start_server;
-        // An admitted one-shot entry check already established there are no process hooks.
+        // Preview still starts the person-triggered sync. A checked one-shot pass has no hooks.
         let handle = (config.start_server || at_entry == AtEntry::Bypassed).then(|| spawn_process_hooks(
             &folder_path, config.host.plugins.clone(), &*config.host.spawner, project_info.clone(),
             if detach { AskedBy::Person } else { AskedBy::Build },

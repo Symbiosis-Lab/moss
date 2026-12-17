@@ -73,17 +73,14 @@
 //! hash only for the file's full stat record, so a same-size edit in the same
 //! second as the last one is not mistaken for no edit.
 //!
-//! # What this deliberately does NOT track
+//! # Build-wide inputs
 //!
-//! Loop A also reads per-build inputs that are not any markdown file's bytes
-//! and that no page records: `dir_overrides` (folder `url:` overrides),
-//! `external_url_map`, `event_level_image_lookup` (image dimensions), the asset
-//! snapshot, and site-level flags. The first group is folded into a single
-//! build-level [`ParseSession::begin`] fingerprint — a mismatch disables the
-//! cache for the WHOLE build (full Loop A, cache refreshed for next time),
-//! never a partial reuse.
+//! The parse fingerprint includes URL overrides, site settings and the scan's
+//! image and video metadata. A picture can move between the source walk and
+//! the scan. A cached page must agree with the scan that supplies dimensions,
+//! colours and placeholders to this build.
 //!
-//! Asset-derived inputs are covered by a coarser rule instead: the cache is
+//! For edits known before the scan the cache is also
 //! gated on `SiteConfig::incremental.parse_cache`, resolved by
 //! `ChangeProof::allows_parse_cache_reuse`, which requires every changed
 //! path in the batch to be markdown OR on a **parse-irrelevant allowlist**
@@ -979,9 +976,7 @@ pub fn site_scalars<'a>(
 /// NOT included, deliberately: the file list, the content graph built from it,
 /// `page_map` and the folder homes elected from them. A page records the questions it asked of them with their
 /// answers ([`Read`]), so a file added, removed or renamed reparses only the
-/// pages whose answers it moved. Nor the asset/media inputs
-/// (`event_level_image_lookup`, the asset snapshot) — see the module docs for
-/// why those are handled by the whole-build markdown-only gate instead.
+/// pages whose answers it moved.
 ///
 /// SEE ALSO — there are TWO whole-build bypasses, not one, and they are
 /// computed by entirely separate code paths. This one is PRE-parse and input-

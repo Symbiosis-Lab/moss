@@ -328,9 +328,9 @@ impl SinceSeal {
     /// - Anything is still in the cloud, could not be judged, or took longer
     ///   than the sweep's own pass budget.
     ///
-    /// The tree is walked once per build: a non-page edit after that walk is
-    /// left to the next build, whose own walk sees it against the capture
-    /// clock the seal records.
+    /// This verdict covers the tree at the walk, not at seal time. A hook
+    /// invalidates it. The parse cache also checks the media metadata from
+    /// the later scan, which can already see a replacement.
     fn walk(folder: &Path, builder: &str, seal: &LastSeal) -> Option<Self> {
         let baseline = seal.manifest.as_ref()?;
         (baseline.builder_fingerprint.as_deref() == Some(builder) && seal.moss.holds && !seal.completes_what_the_seal_left()).then_some(())?;

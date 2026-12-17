@@ -205,6 +205,47 @@ fn a_build_that_reused_a_serving_seal_does_not_let_the_next_one_stop() {
     assert_publishes_a_full_render(&site);
 }
 
+/// Swap the picture after the source walk, without racing a timer or adding a production hook.
+#[test]
+fn an_edit_uses_the_picture_dimensions_seen_by_the_scan() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    struct OnScan(Mutex<Option<(PathBuf, u8)>>);
+    impl log::Log for OnScan {
+        fn enabled(&self, meta: &log::Metadata) -> bool { meta.target() == "phase" }
+        fn log(&self, record: &log::Record) {
+            if self.enabled(record.metadata()) && record.args().to_string() == "scan started" {
+                if let Some((path, shade)) = self.0.lock().unwrap().take() {
+                    image::RgbImage::from_pixel(713, 451, image::Rgb([shade, 60, 90])).save(path).unwrap();
+                }
+            }
+        }
+        fn flush(&self) {}
+    }
+    static SWAP: OnScan = OnScan(Mutex::new(None));
+    let site = Site::new();
+    site.write("notes/alpha.md", "---\ntitle: Alpha\ndate: 2026-01-02\n---\n\n![A field](field.png)\n");
+    let path = site.root().join("notes/field.png");
+    image::RgbImage::new(640, 480).save(&path).unwrap();
+    let build_once = || build_with(site.root(), BuildTrigger::Unobserved, moss_build::build::PluginMode::Blocking, None);
+    build_once();
+    build_once();
+    log::set_logger(&SWAP).unwrap();
+    for shade in [20, 210] {
+        site.write("about.md", &format!("# About\n\nEdit {shade}.\n"));
+        *SWAP.0.lock().unwrap() = Some((path.clone(), shade));
+        let prior = log::max_level();
+        log::set_max_level(log::LevelFilter::Debug);
+        let record = build_once();
+        log::set_max_level(prior);
+        assert!(SWAP.0.lock().unwrap().is_none());
+        assert_eq!(count(&record, "since_seal_walks"), 1);
+        let pages = published(site.root());
+        let html = String::from_utf8_lossy(&pages["notes/alpha/index.html"]);
+        assert!(html.contains(r#"width="713" height="451""#), "stale picture dimensions");
+        assert_publishes_a_full_render(&site);
+    }
+}
+
 /// A first build's sharing cards land at its seal, but no page reads one, so
 /// the seal is settled and the build after it, with nothing changed, ends at
 /// its entry.

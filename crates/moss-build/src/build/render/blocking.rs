@@ -583,7 +583,10 @@ pub fn generate_blocking_content_for_build(
             // there, add it here. The `[site]` flags ride as one
             // `SiteMarkdown`, the same value the call takes, so a field added
             // to it needs no edit here.
-            &(crate::build::scan::members::CACHE_REVISION, source_policy, crate::build::parse_cache::site_scalars(
+            // The scan can see a replacement after the source walk. Parsed images bake in
+            // both dimensions and placeholders, including those of same-size replacements.
+            &(&project_structure.image_files, &project_structure.video_files,
+              crate::build::scan::members::CACHE_REVISION, source_policy, crate::build::parse_cache::site_scalars(
                 site_lang,
                 site_id.as_deref(),
                 seta_url_for_build.as_str(),
