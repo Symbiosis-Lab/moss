@@ -222,10 +222,32 @@ export class TreeOps {
       const result = await command(paths.map(p => toAbsolute(p, this.host.projectRoot())));
       if (result.status !== 'ok') throw new Error(String(result.error));
       this.applyDeleteLocally(paths);
+    } catch (error) {
+      // Trash stops at the first refusal. A fresh listing, never the error text,
+      // tells us which rows are gone, even if the watcher hasn't fired.
+      const { host } = this;
+      if (paths.length > 1 && host.gate.admit('refresh')) {
+        const registry = host.registry();
+        const active = registry.pathOf(registry.activeEntryId);
+        if (await host.refresh.refreshTree()) {
+          host.render();
+          if (active && registry.activeEntryId === null && !registry.recordAt(active)) {
+            const folder = this.deletedParent(paths, active);
+            if (folder !== null) host.showFolder(folder);
+          }
+        }
+      }
+      throw error;
     } finally {
       clearTimeout(slowTimer);
       removeToastById(toastId);
     }
+  }
+
+  private deletedParent(paths: string[], active: string | null): string | null {
+    if (active === null) return null;
+    const removed = paths.find(path => active === path || active.startsWith(path + '/'));
+    return removed === undefined ? null : parentDirOf(removed);
   }
 
   /**
@@ -251,19 +273,8 @@ export class TreeOps {
     const { host } = this;
     if (!host.gate.admit('refresh')) return;
 
-    // Capture fallback BEFORE purging: if the active file is being deleted,
-    // record its parent folder so we can navigate there after the purge.
     const registry = host.registry();
-    const activePath = registry.pathOf(registry.activeEntryId);
-    let fallbackFolder: string | null = null;
-    if (activePath !== null) {
-      for (const path of paths) {
-        if (activePath === path || activePath.startsWith(`${path}/`)) {
-          fallbackFolder = parentDirOf(path);
-          break;
-        }
-      }
-    }
+    const fallbackFolder = this.deletedParent(paths, registry.pathOf(registry.activeEntryId));
 
     for (const path of paths) {
       const record = registry.recordAt(path);

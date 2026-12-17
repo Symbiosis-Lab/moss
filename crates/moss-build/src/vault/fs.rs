@@ -177,85 +177,53 @@ pub fn resolves_inside(root: &Path, target: &Path) -> bool {
         && recheck_canonical_allowing_missing(root, target).is_ok()
 }
 
-/// Move one or more files/folders to the OS trash — recoverable via the file
-/// manager, never a permanent unlink. Refuses to trash the project root
-/// itself (callers should never surface Delete on the root; defend in
-/// depth). The ONE delete core: the desktop's single-entry and batch delete
-/// commands, and both HTTP mutation arms (`delete_entry`, `delete_entries`),
-/// all call here — [`delete_entry_inner`] below is this loop's one-element
-/// case, not a second copy of it.
-///
-/// Stops at the first failure. The OS trash call is not transactional: an
-/// entry already processed earlier in the same batch stays trashed even when
-/// a later one fails, and there is no multi-entry rollback — see the
-/// per-entry comment below for why a single delete can genuinely fail with
-/// nothing further to try.
+/// Stop on the first refusal. A file manager fallback can permanently unlink
+/// a synced file when the volume has no usable Trash.
 pub fn delete_entries_inner(project_root: &Path, paths: &[String]) -> Result<(), String> {
-    for path in paths {
-        // Fast pre-check: traversal guard + raw starts_with.
+    #[allow(unused_mut)]
+    let mut ctx = trash::TrashContext::default();
+    #[cfg(target_os = "macos")]
+    ctx.set_delete_method(DeleteMethod::NsFileManager);
+    trash_entries(project_root, paths, |target| ctx.delete(target))
+}
+
+fn trash_entries(
+    project_root: &Path,
+    paths: &[String],
+    mut trash: impl FnMut(&Path) -> Result<(), trash::Error>,
+) -> Result<(), String> {
+    let mut move_one = |path: &str| -> Result<bool, String> {
         let target = validate_entry_path(project_root, path)?;
-
-        // Already gone — the state the delete asked for. Without this, the
-        // canonical recheck below turns an achieved goal into "Failed to
-        // resolve … os error 2": on 2026-09-05 a Drive-synced vault trashed
-        // `untitled.md` moments before the command landed, and the author got
-        // a failure dialog for a delete that had succeeded.
-        if target.symlink_metadata().is_err() {
-            continue;
-        }
-
-        // Canonical-form recheck to defeat symlink-escape.
-        let (root_canonical, target_canonical) = recheck_canonical(project_root, &target)?;
-
-        if target_canonical == root_canonical {
+        // A vanished file needs no action. An unreadable file is not evidence of a move.
+        let gone = || matches!(target.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        if gone() { return Ok(false); }
+        let (root, entry) = recheck_canonical(project_root, &target)?;
+        if entry == root {
             return Err("Cannot delete the project root".to_string());
         }
-
-        // On macOS, trash via `NSFileManager.trashItemAtURL`, not the crate's
-        // default Finder AppleScript. The Finder route serializes through a
-        // busy Finder under the default ~60s AppleEvent ceiling, which times
-        // out on a cloud File Provider vault, and it needs the Automation
-        // permission, whose denial is a real regression. Both failure modes
-        // cease to exist on this route. Known cost: Finder may not offer "Put
-        // Back" for items trashed this way; drag-out recovery still works.
-        //
-        // Deliberately NO fallback route when this fails. On a volume whose
-        // Trash is unusable, every sanctioned API — `FileManager.trashItem`,
-        // `NSWorkspace.recycle` (the same underlying failure, not a second
-        // door) — fails the same way, and the one route that "succeeds",
-        // handing the delete to Finder via `osascript`, does so by deleting
-        // the file permanently: gone from `~/.Trash`, the volume, and —
-        // propagated by sync — every other device, with no undo.
-        //
-        // A delete door that silently becomes a shredder in its degraded
-        // case is worse than one that refuses, so it refuses. Trashing an
-        // item really can be impossible (a File Provider item whose provider
-        // does not advertise `allowsTrashing`, a volume with no Trash), and
-        // destroying it anyway is a decision only the person can make —
-        // which needs a typed error here instead of a string, and a
-        // confirmation the UI owns. Until then: say so, and stop.
-        #[allow(unused_mut)]
-        let mut ctx = trash::TrashContext::default();
-        #[cfg(target_os = "macos")]
-        ctx.set_delete_method(DeleteMethod::NsFileManager);
-        match ctx.delete(&target) {
-            Ok(()) => {}
-            // Vanished mid-flight (the pre-check's race window): goal state
-            // reached, same as the pre-check.
-            Err(_) if target.symlink_metadata().is_err() => {}
+        match trash(&target) {
+            Ok(()) => Ok(true),
+            Err(_) if gone() => Ok(false),
             Err(e) => {
-                // The raw `trash::Error` is a nested Rust Debug dump — not
-                // something to hand a user through a toast that is otherwise in
-                // their own language. Keep it in the log for support; give the
-                // user one sentence that tells them what to do next, including
-                // the part they need to weigh: Finder can remove it, but where
-                // there is no Trash to move it to, Finder removes it for good.
                 log::error!("delete_entry: couldn't move '{}' to the Trash: {}", path, e);
-                return Err(format!(
-                    "Couldn't move '{}' to the Trash. Deleting it in Finder will work, \
-                     but may remove it permanently.",
-                    path
-                ));
+                Err("Check access to its folder and try again.".to_string())
+            }
+        }
+    };
+
+    let mut moved = 0;
+    for (index, path) in paths.iter().enumerate() {
+        match move_one(path) {
+            Ok(true) => moved += 1,
+            Ok(false) => {}
+            Err(reason) => {
+                let mut message = format!("Couldn't move '{path}' to the Trash. {reason}");
+                if moved == 1 { message.push_str(" One item moved to the Trash."); }
+                if moved > 1 { message.push_str(&format!(" {moved} items moved to the Trash.")); }
+                let remaining = paths.len() - index - 1;
+                if remaining == 1 { message.push_str(" One item was not attempted."); }
+                if remaining > 1 { message.push_str(&format!(" {remaining} items were not attempted.")); }
+                return Err(message);
             }
         }
     }

@@ -265,6 +265,31 @@ describe('file-tree context menu — N-aware', () => {
 
   // ── "Delete N items" confirm flow ─────────────────────────────────────────
 
+  test('a stopped batch reconciles the moved row and keeps the refused document active without a watcher', async () => {
+    await fileTree.mount(container, PROJECT_ROOT, false);
+    fileTree.highlight('posts/beta.md');
+    enterDirMode(fileTree);
+    const active = registry.activeEntryId;
+    const alpha = findLeaf(container, 'alpha.md')!;
+    const beta = findLeaf(container, 'beta.md')!;
+    alpha.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+    beta.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+    vi.advanceTimersByTime(SETTLE_MS);
+    rightClick(alpha);
+    mockDeleteEntries.mockResolvedValueOnce({ status: 'error', error: 'beta.md refused' });
+    mockListTree.mockResolvedValueOnce({ status: 'ok', data: dir(PROJECT_ROOT, [
+      file(`${PROJECT_ROOT}/index.md`, { is_home: true }),
+      dir(`${PROJECT_ROOT}/posts`, [file(`${PROJECT_ROOT}/posts/beta.md`)]),
+    ]) });
+    findMenuItem('Delete 2 items')!.click();
+    answerDelete('trash');
+    await vi.waitFor(() => expect(registry.getByPath('posts/alpha.md')).toBeNull());
+    expect(registry.activeEntryId).toBe(active);
+    expect(registry.pathOf(active)).toBe('posts/beta.md');
+    expect(findLeaf(container, 'alpha.md')).toBeNull();
+    expect(findLeaf(container, 'beta.md')).not.toBeNull();
+  });
+
   test('"Delete N items" calls deleteEntries once the modal is answered', async () => {
     mockDeleteEntries.mockResolvedValue({ status: 'ok', data: 2 });
 
