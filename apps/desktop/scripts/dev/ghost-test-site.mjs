@@ -343,11 +343,11 @@ async function everyCardDocument({ pics, call, withVideo, clipData }) {
     image(wide, "wide", "A wide image"),
     image(full, "full", "A full-width image"),
     card("gallery", {
-      images: gallery.map((g, i) => ({ row: Math.floor(i / 3), src: g.url, width: g.width, height: g.height, alt: `Gallery ${i + 1}` })),
+      images: gallery.map((g, i) => ({ row: Math.floor(i / 3), fileName: `gallery-${i + 1}.png`, src: g.url, width: g.width, height: g.height, alt: `Gallery ${i + 1}` })),
       caption: "A gallery of four pictures",
     }),
     h("h2", "Cards"),
-    card("bookmark", { url: "https://example.com/article", title: "An invented article", description: "A bookmark card with a thumbnail, shown without a network.", author: "Ines Calder", publisher: "Example Press", icon: thumb.url, thumbnail: thumb.url, caption: "" }),
+    card("bookmark", { url: "https://example.com/article", metadata: { title: "An invented article", description: "A bookmark card with a thumbnail, shown without a network.", author: "Ines Calder", publisher: "Example Press", icon: thumb.url, thumbnail: thumb.url }, caption: "" }),
     card("callout", { calloutText: "A callout card, blue.", calloutEmoji: "💡", backgroundColor: "blue" }),
     card("callout", { calloutText: "A callout card, green.", calloutEmoji: "🌱", backgroundColor: "green" }),
     card("toggle", { heading: "A toggle card", content: "<p>The part that opens.</p>" }),
@@ -555,7 +555,10 @@ async function verify(call) {
     "the paid post is paid and has a preview");
   expect(byTitle["An unfinished draft"]?.status === "draft", "the draft is a draft");
   expect(byTitle["For subscribers"].tags.length === 2, "tags are attached");
-  expect(byTitle["Every editor card in one post"]?.html.includes("kg-signup-card"), "the all-cards post renders its cards");
+  const cards = byTitle["Every editor card in one post"]?.html ?? "";
+  expect(cards.includes("kg-signup-card"), "the signup form is rendered");
+  expect((cards.match(/class="kg-gallery-image"/g) ?? []).length === 4, "the gallery shows all four pictures");
+  expect(cards.includes("An invented article") && cards.includes("bookmark-thumb"), "the bookmark has its title and thumbnail");
   const { tags } = await call("GET", "tags/?include=count.posts&limit=all");
   expect(tags.find((t) => t.slug === "news")?.count.posts === 0, "the News tag stays unused");
   expect(tags.length === TAGS.length, `${TAGS.length} tags (found ${tags.length})`);
