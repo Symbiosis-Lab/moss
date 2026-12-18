@@ -9,7 +9,7 @@ import { extractImageTargets, inShortcodeBody, shortcodeBlockField, shortcodeBod
 import { embedAt } from '../embed-lines';
 import { buildHoverDom, type AssetReferenceEnvelope } from '../../../asset-preview';
 import { assetBustQuery } from '../../../asset-bust';
-import { closeCard, removeEmbed, replaceAsset } from '../../../cm-reference-card';
+import { closeCard, openCardAt, removeEmbed, replaceAsset } from '../../../cm-reference-card';
 import { problemAt } from '../../../cm-problems';
 import { t } from '../../../../i18n/index';
 import { closePopover, openPopover, popoverBodies, popoverShellExtension, popoverState, type PopoverBody, type PopoverTarget } from './popover-shell';
@@ -21,9 +21,9 @@ import { embedPeekExtension } from './embed-peek';
 
 /** The embed's resolution, as the reference cache holds it. */
 export interface EmbedPopoverDeps {
-  resolved: { get(text: string, isEmbed: boolean): AssetReferenceEnvelope | undefined };
+  resolved: { get(text: string, isEmbed: boolean, wiki?: boolean): AssetReferenceEnvelope | undefined };
   /** Opens the original (what Cmd-click does). */
-  open(target: string): void;
+  open(target: string, wiki?: boolean): void;
   /** Writes the width option of the embed at `from`; null resets it. */
   setWidth(view: EditorView, from: number, width: string | null): void;
   /** The open page as built, for what a page or folder embed brings in; absent where nothing builds. */
@@ -80,8 +80,13 @@ export function openEmbedPopover(view: EditorView, at: number, mode: 'peek' | 'p
   const { target } = embed;
   // A pinned open of any picture replaces one still waiting for its answer.
   if (mode === 'pinned') view.plugin(openWhenResolved)?.wait(null);
-  const missing = problemAt(view.state, embed.from, embed.to)?.consequence === 'blocks';
-  const answer = deps.resolved.get(target, true);
+  const problem = problemAt(view.state, embed.from, embed.to);
+  const missing = problem?.consequence === 'blocks';
+  const answer = deps.resolved.get(target, true, embed.wiki);
+  if (mode === 'pinned' && answer?.kind.kind === 'ambiguous-note' && problem) {
+    closePopover(view);
+    return openCardAt(view, problem.from);
+  }
   const kind = missing ? MISSING : KINDS[answer?.kind.kind ?? ''];
   if (!kind) {
     // Pinned before the resolver has answered: it opens when the answer comes, unless the document changes first.
@@ -92,7 +97,7 @@ export function openEmbedPopover(view: EditorView, at: number, mode: 'peek' | 'p
   return openPopover(view, {
     from: embed.from, to: embed.to, kind: kind.body, mode,
     title: target, label: t(kind.label),
-    open: missing ? undefined : () => deps.open(target),
+    open: missing ? undefined : () => deps.open(target, embed.wiki),
     door: (el) => !!el.closest('.cm-hang[data-grip]'),
   });
 }
@@ -112,7 +117,7 @@ export function toggleEmbedPopover(view: EditorView, at = view.state.selection.m
 /** What the resolver knows of the embed the popover is on, now. */
 function envelopeAt(view: EditorView, target: PopoverTarget): AssetReferenceEnvelope | undefined {
   const embed = pictureAt(view.state, target.from());
-  return embed ? view.state.facet(embedPopoverDeps)?.resolved.get(embed.target, true) : undefined;
+  return embed ? view.state.facet(embedPopoverDeps)?.resolved.get(embed.target, true, embed.wiki) : undefined;
 }
 
 /** Fills `into` with the file `read` finds, and again only when what is drawn changed: a build answers every reference with equal new envelopes, and a playing video must not restart. */

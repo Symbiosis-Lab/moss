@@ -49,7 +49,7 @@ describe('a picture row in the editor', () => {
     expect(replace).toHaveBeenCalledTimes(1);
     expect((replace.mock.calls[0] as unknown[])[1]).toMatchObject({ target: 'b.png' });
     row(3, 'reveal', 0);
-    expect(reveal).toHaveBeenLastCalledWith('a.png');
+    expect(reveal).toHaveBeenLastCalledWith(expect.objectContaining({ target: 'a.png', wiki: false }));
     row(3, 'replace', 2);
     row(5, 'reveal', 0);
     expect(replace).toHaveBeenCalledTimes(1);

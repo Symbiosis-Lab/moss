@@ -277,7 +277,7 @@ fn editor_names_the_file_the_build_links() {
     };
     let editor = |target: &str, page: &str| {
         let out = resolve_references_batch(
-            &[RefTarget { text: target.to_string(), is_embed: true }],
+            &[RefTarget { is_wiki: false, text: target.to_string(), is_embed: true }],
             page,
             &p,
             moss_build::editor::resolve::asset_resolver::EditorScope::Site,

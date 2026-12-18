@@ -271,13 +271,18 @@ async function searchTargets(
   opts: WikilinkCompleteOptions,
   ctx: CompletionPhase,
   syntax: LinkSyntax,
-  page: string | null,
   from: number,
   state: EditorState,
 ): Promise<CompletionResult | null> {
+  const fromFile = opts.getCurrentPath() ?? '';
+  let page: string | null = null;
+  if (ctx.phase === 'heading') {
+    if (ctx.page === null && !fromFile) return null;
+    page = ctx.page ?? (ctx.syntax === 'wikilink' ? '' : fromFile);
+  }
   let items: WikilinkCompletionItem[] = [];
   try {
-    items = await opts.complete(ctx.query, opts.getCurrentPath() ?? '', syntax, page, assetKindsFor(ctx));
+    items = await opts.complete(ctx.query, fromFile, syntax, page, assetKindsFor(ctx));
   } catch {
     items = [];
   }
@@ -391,11 +396,6 @@ export function completionSource(
     if (!syntax) return null;
     // A `per-line=`/`count=` attr, or a block body that takes no assets.
     if ((ctx.phase === 'attr-value' || ctx.phase === 'body') && !assetKindsFor(ctx)) return null;
-    let page: string | null = null;
-    if (ctx.phase === 'heading') {
-      page = ctx.page ?? opts.getCurrentPath();
-      if (!page) return null;
-    }
-    return searchTargets(opts, ctx, syntax, page, line.from + ctx.from, context.state);
+    return searchTargets(opts, ctx, syntax, line.from + ctx.from, context.state);
   };
 }

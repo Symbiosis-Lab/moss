@@ -68,17 +68,14 @@ function extractLinkTargets(state) {
 			if (targetNode) {
 				const target = state.doc.sliceString(targetNode.from, targetNode.to).trim();
 				const labelFrom = targetNode.to + 1;
-				if (closeMark != null && state.doc.sliceString(targetNode.to, labelFrom) === "|" && labelFrom < closeMark.from && closeMark) results.push({
-					target,
+				const visible = closeMark != null && state.doc.sliceString(targetNode.to, labelFrom) === "|" && labelFrom < closeMark.from && closeMark ? {
 					from: labelFrom,
-					to: closeMark.from,
-					nodeFrom: node.from,
-					nodeTo: node.to
-				});
-				else results.push({
+					to: closeMark.from
+				} : targetNode;
+				results.push({
 					target,
-					from: targetNode.from,
-					to: targetNode.to,
+					wiki: true,
+					...visible,
 					nodeFrom: node.from,
 					nodeTo: node.to
 				});
@@ -414,6 +411,7 @@ function extractImageTargets(state) {
 		const parts = embedParts(node, state.doc);
 		if (parts) out.push({
 			target: parts.target,
+			wiki: parts.syntax === "wikilink-embed",
 			from: parts.targetFrom,
 			to: parts.targetTo,
 			nodeFrom: node.from,

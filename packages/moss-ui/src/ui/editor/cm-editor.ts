@@ -472,8 +472,8 @@ export class CmEditor {
         // The classified tag, plus the resolved source URL for video/audio so the
         // widget can draw a native player. The URL is always a moss-source://
         // URL produced by sourceAssetUrl, never raw user input.
-        resolveEmbed = (target) => {
-          const env = refResolver.resolvedCache.get(target, true);
+        resolveEmbed = (target, wiki) => {
+          const env = refResolver.resolvedCache.get(target, true, wiki);
           if (!env) return undefined;
           const kind = env.kind.kind;
           if ((kind === 'video' || kind === 'audio') && env.resolved?.request_url) {
@@ -509,14 +509,13 @@ export class CmEditor {
         }));
         // Render images directly from source via moss-source:// — no preview
         // server required. Images are always available regardless of server state.
-        resolveImage = (target) => {
-          const env = refResolver.resolvedCache.get(target, true);
+        resolveImage = (target, wiki) => {
+          const env = refResolver.resolvedCache.get(target, true, wiki);
           const requestUrl = env?.resolved?.request_url ?? '';
           return resolveCachedImage(env, assetBustQuery(requestUrl));
         };
         // The reference card: dwell on a reference's destination, or ⌘K —
         // reading the SAME unified reference cache the problem marks read.
-        // Keyed (text, is_embed).
         //
         // The two link providers (page link and the last-resort link card,
         // which takes external URLs too) each gain a URL field + Open/Unlink through
@@ -528,13 +527,13 @@ export class CmEditor {
             const spec = base(state, pos);
             return spec && withLinkControls(spec, state, pos, refResolver.resolvedCache);
           };
-        const pathOpts = { fromFile: () => options.getFromFile?.() ?? '' };
-        const pickOpts = { pagePath: () => options.getFromFile?.() ?? '', projectRoot: () => options.getProjectRoot?.() ?? null };
+        const pathOpts = { fromFile: () => options.getFromFile?.() ?? '', projectRoot: () => options.getProjectRoot?.() ?? null };
+        const pickOpts = { pagePath: pathOpts.fromFile, projectRoot: pathOpts.projectRoot };
         extensions.push(
           referenceCardExtension(),
           embedPopoverExtension({
             resolved: refResolver.resolvedCache,
-            open: (target) => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true }); },
+            open: (target, wiki) => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true, wiki }); },
             setWidth: (view, from, width) => { void applyEmbedWidth(view, from, width); },
             page: builtPageSource({ file: pathOpts.fromFile, saveNow: options.saveNow, fileEvents: options.fileEvents }),
             picture: enginePictures({
@@ -551,8 +550,8 @@ export class CmEditor {
           pictureActExtension({
             host: uiHost.bus,
             replace: (view, picture) => replaceAsset(view, picture, pickOpts),
-            reveal: async (reference) => {
-              const file = followFilePath(await refResolver.resolve(reference, true));
+            reveal: async ({ target, wiki }) => {
+              const file = followFilePath(await refResolver.resolve(target, true, wiki));
               if (file) options.revealFile?.(file);
             },
           }),

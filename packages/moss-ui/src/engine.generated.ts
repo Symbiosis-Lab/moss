@@ -2457,7 +2457,7 @@ export type Reason = "not-address" |
  * embed context (`![[...]]` / `![](...)`) or a plain link (`[[...]]` / `[](...)`).
  * `is_embed` is what drives the classifier's Link-vs-embed fork.
  */
-export type RefTarget = { text: string; is_embed: boolean }
+export type RefTarget = { text: string; is_embed: boolean; is_wiki?: boolean }
 
 export type ReferenceCardArgs = { fromFile: VaultPath; target: string }
 
@@ -2469,7 +2469,7 @@ export type ReferenceKind = { kind: "link"; data: { anchor: string | null } } | 
  * lives at `canonical` (a claimed term's generated URL). `url` on the
  * resolved reference carries `canonical` so following it lands there.
  */
-{ kind: "moved"; data: { canonical: string } }
+{ kind: "moved"; data: { canonical: string } } | { kind: "ambiguous-note" }
 
 /**
  * Physical-source evidence for one authored reference: a missing asset, or a
@@ -3703,7 +3703,7 @@ detail: string | null; kind: TargetKind }
 
 export type WikilinkCompletionsArgs = { prefix: string; fromFile: VaultPath; syntax: LinkSyntax; 
 /**
- * A root-relative page: complete its headings instead of the folder's pages and files.
+ * For headings, a wiki note as written (empty for this page) or an inline link’s project-relative page. None lists files.
  */
 page: string | null; allowedKinds: ExtKind[] | null }
 

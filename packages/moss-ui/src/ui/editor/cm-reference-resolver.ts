@@ -5,12 +5,7 @@
 // command `editorResolveReferences`, which routes every reference through
 // moss-core's `classify_reference` — the same kernel the build pipeline uses.
 //
-// One target string can appear as both an embed AND a link in the same
-// document (e.g. `![[note]]` and `[[note]]`), and the SAME text classifies
-// differently by context (an embed of a folder is a folder-index-iframe; a
-// link to it is a Link). So the cache key is the (text, is_embed) PAIR, not
-// the bare text — mirroring the `RefTarget { text, is_embed }` the command
-// takes.
+// The same text may have four answers: links and embeds each have Markdown and wiki forms.
 //
 // Modeled on cm-asset-resolver.ts: a ViewPlugin (100ms debounce + batchResolve)
 // populates a shared Map; a `refsResolvedEffect` is dispatched when a batch
@@ -65,38 +60,37 @@ export const refsResolvedEffect = StateEffect.define<void>();
 export interface ReferenceResolver {
   extension: Extension[];
   /**
-   * Read-only lookup over the (text, is_embed) cache. Returns the always-filled
+   * Read-only lookup over the (text, is_embed, is_wiki) cache. Returns the always-filled
    * envelope (kind/resolved/url/…) once a batch has resolved this target in
    * this context, else undefined.
    */
   resolvedCache: {
-    get(text: string, isEmbed: boolean): EditorReferenceResolution | undefined;
+    get(text: string, isEmbed: boolean, wiki?: boolean): EditorReferenceResolution | undefined;
   };
   /**
    * One target's envelope, resolved on the spot when no batch has reached it:
    * an editor made a moment ago (every load makes one) has an empty cache.
    */
-  resolve(text: string, isEmbed: boolean): Promise<EditorReferenceResolution | undefined>;
+  resolve(text: string, isEmbed: boolean, wiki?: boolean): Promise<EditorReferenceResolution | undefined>;
 }
 
-/** Cache key for one (text, is_embed) pair — one target can be both. */
-function keyOf(text: string, isEmbed: boolean): string {
-  return `${text} ${isEmbed}`;
+function keyOf(text: string, isEmbed: boolean, wiki = false): string {
+  return `${text} ${isEmbed} ${wiki}`;
 }
 
 /**
- * Collect the (text, is_embed) targets for the whole document: every image /
+ * Collect the (text, is_embed, is_wiki) targets for the whole document: every image /
  * asset embed (is_embed:true) and every navigable link (is_embed:false).
  *
  * Pure over EditorState — exported for tests.
  */
 export function extractReferenceTargets(state: EditorState): RefTarget[] {
   const out: RefTarget[] = [];
-  for (const { target } of extractImageTargets(state)) {
-    if (target) out.push({ text: target, is_embed: true });
+  for (const { target, wiki } of extractImageTargets(state)) {
+    if (target) out.push({ text: target, is_embed: true, is_wiki: wiki });
   }
-  for (const { target } of extractLinkTargets(state)) {
-    if (target) out.push({ text: target, is_embed: false });
+  for (const { target, wiki } of extractLinkTargets(state)) {
+    if (target) out.push({ text: target, is_embed: false, is_wiki: wiki });
   }
   return out;
 }
@@ -113,12 +107,12 @@ export function createReferenceResolver(opts: ReferenceResolverOptions): Referen
   const debounceMs = opts.debounceMs ?? 100;
   const subscribe = opts.onMossEvent ?? onMossEvent;
 
-  // Shared cache keyed by (text, is_embed).
+  // Shared cache keyed by (text, is_embed, is_wiki).
   const internalCache = new Map<string, EditorReferenceResolution>();
 
   const resolvedCache = {
-    get: (text: string, isEmbed: boolean): EditorReferenceResolution | undefined =>
-      internalCache.get(keyOf(text, isEmbed)),
+    get: (text: string, isEmbed: boolean, wiki?: boolean): EditorReferenceResolution | undefined =>
+      internalCache.get(keyOf(text, isEmbed, wiki)),
   };
 
   // ── Batch-resolve ViewPlugin ───────────────────────────────────────────────
@@ -282,12 +276,10 @@ export function createReferenceResolver(opts: ReferenceResolverOptions): Referen
         revalidateAll = false;
         const busts = doRevalidate ? [...pendingBusts] : [];
         if (doRevalidate) pendingBusts.clear();
-        // A normal typing re-batch resolves only UNCACHED pairs (fast). A
-        // revalidation resolves ALL current pairs so a changed/deleted source
-        // re-resolves correctly. The same pair can recur — dedup by key.
+        // A file change can affect any answer. Typing needs only new references.
         const wanted = new Map<string, RefTarget>();
         for (const t of targets) {
-          const k = keyOf(t.text, t.is_embed);
+          const k = keyOf(t.text, t.is_embed, t.is_wiki);
           if (doRevalidate || !internalCache.has(k)) wanted.set(k, t);
         }
         if (!doRevalidate && wanted.size === 0) return;
@@ -299,27 +291,13 @@ export function createReferenceResolver(opts: ReferenceResolverOptions): Referen
           // resolving undefined in tests) must not crash the resolver — leave
           // the cache untouched and let the next batch retry.
           if (!Array.isArray(results)) return;
-          if (doRevalidate) {
-            // Build the fresh cache off to the side, then swap it in
-            // SYNCHRONOUSLY — internalCache is NEVER observed empty. The old bug
-            // cleared it BEFORE the async resolve, so a keystroke in the window
-            // rebuilt against an empty cache and dropped every image widget.
-            // Unchanged targets resolve to the same URL → their widget DOM is
-            // reused (no reload); changed/deleted ones flip correctly.
-            const next = new Map<string, EditorReferenceResolution>();
-            list.forEach((t, i) => {
-              const envelope = results[i];
-              if (envelope) next.set(keyOf(t.text, t.is_embed), envelope);
-            });
-            internalCache.clear();
-            for (const [k, v] of next) internalCache.set(k, v);
-            for (const path of busts.splice(0)) bumpAssetBust(path);
-          } else {
-            list.forEach((t, i) => {
-              const envelope = results[i];
-              if (envelope) internalCache.set(keyOf(t.text, t.is_embed), envelope);
-            });
-          }
+          // Swap only once the whole batch has arrived, so widgets never see a gap.
+          if (doRevalidate) internalCache.clear();
+          list.forEach((t, i) => {
+            const envelope = results[i];
+            if (envelope) internalCache.set(keyOf(t.text, t.is_embed, t.is_wiki), envelope);
+          });
+          if (doRevalidate) for (const path of busts.splice(0)) bumpAssetBust(path);
           view.dispatch({ effects: refsResolvedEffect.of() });
         } finally {
           inFlight = false;
@@ -338,10 +316,10 @@ export function createReferenceResolver(opts: ReferenceResolverOptions): Referen
   return {
     extension: [plugin] as Extension[],
     resolvedCache,
-    resolve: async (text, isEmbed) => {
-      const cached = internalCache.get(keyOf(text, isEmbed));
+    resolve: async (text, isEmbed, wiki) => {
+      const cached = internalCache.get(keyOf(text, isEmbed, wiki));
       if (cached) return cached;
-      const results = await batchResolve([{ text, is_embed: isEmbed }], opts.getFromFile());
+      const results = await batchResolve([{ text, is_embed: isEmbed, is_wiki: wiki }], opts.getFromFile());
       return Array.isArray(results) ? results[0] : undefined;
     },
   };

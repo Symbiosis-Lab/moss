@@ -39,11 +39,17 @@ fn editor_and_build_agree_on_a_link_to_a_url_override_folder() {
     let root = std::fs::canonicalize(&site.root).unwrap();
     for (target, label, linked) in rows {
         let anchor = format!(">{label}</a>");
+        let is_wiki = target == label;
+        let out = resolve_references_batch(&[RefTarget { is_wiki, text: target.to_string(), is_embed: false }], "index.md", &root, EditorScope::Site);
+        if is_wiki && !linked {
+            assert!(html.contains(&format!(" {label}</p>")) && !html.contains(&anchor), "missing note must remain plain text");
+            assert_eq!(out[0].kind, ReferenceKind::NotFound);
+            continue;
+        }
         let at = html.find(&anchor).unwrap_or_else(|| panic!("no link {label}: {html}"));
         let href = html[..at].rsplit("href=\"").next().unwrap().split('"').next().unwrap();
         // The page is the site root, so a relative href reads like a root one.
         let dead = !served.contains(&format!("{}/index.html", href.trim_matches('/')));
-        let out = resolve_references_batch(&[RefTarget { text: target.to_string(), is_embed: false }], "index.md", &root, EditorScope::Site);
         let is_link = matches!(out[0].kind, ReferenceKind::Link { .. });
         assert_eq!(!dead, *linked, "build, `{target}` -> {href}");
         assert_eq!(is_link, *linked, "editor, `{target}`: {:?}", out[0].kind);

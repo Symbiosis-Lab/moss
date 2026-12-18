@@ -46,7 +46,7 @@ describe('what a tile shows', () => {
   test.each([
     ['video', 'video'], ['audio', 'audio'], ['pdf', 'pdf'], ['iframe', 'app'], ['model', 'model'],
     ['folder-listing', 'folder'], ['folder-index-iframe', 'folder'], ['external', 'external'], ['link', 'page'],
-    ['not-found', 'missing'], ['ambiguous', 'missing'], ['moved', 'missing'],
+    ['not-found', 'missing'], ['moved', 'missing'],
   ] as const)('%s is the %s icon', (kind, icon) => {
     const resolveEmbed: ResolveEmbedFn = () => ({ kind });
     expect(tileFor('x', undefined, resolveEmbed)).toEqual({ kind: icon });
@@ -70,6 +70,11 @@ describe('the tile on the line', () => {
     forceParsing(view, src.length, 1e9);
   }
   const tiles = () => [...view.dom.querySelectorAll<HTMLElement>('.cm-tile')];
+
+  test('a note with several matches keeps a document icon beside its warning', () => {
+    mount('![[notes/news.md]]\n![[absent.md]]', undefined, (target) => ({ kind: target === 'absent.md' ? 'not-found' : 'ambiguous' }));
+    expect(tiles().map((t) => t.dataset.tile)).toEqual(['page', 'missing']);
+  });
 
   test('every embed alone on its line is a named button and the line\'s grip; an embed inside a paragraph or a list has none', () => {
     mount('![[a.jpg]]\n\nsee ![[b.jpg]] here\n\n- ![[c.jpg]]\n\n![[d.pdf]]', () => photo(), (t) => ({ kind: t.endsWith('pdf') ? 'pdf' : 'image' }));
@@ -100,5 +105,10 @@ describe('the tile on the line', () => {
         ['unreadable', false, ''],
       ]);
     })();
+  });
+
+  test('the tile distinguishes wiki from Markdown for identical targets', () => {
+    mount('![[note]]\n\n![](note)', undefined, (_, wiki) => ({ kind: wiki ? 'ambiguous-note' : 'not-found' }));
+    expect(tiles().map((t) => t.dataset.tile)).toEqual(['page', 'missing']);
   });
 });

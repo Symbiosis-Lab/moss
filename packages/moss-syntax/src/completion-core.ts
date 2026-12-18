@@ -60,8 +60,8 @@ export interface WikilinkCompleteOptions {
    *                 and closer-in-tree candidates (backend relativizes it).
    * @param syntax   The link syntax the caret is in — decides the insert form
    *                 and which kinds rank first.
-   * @param page     Heading target page (project-relative `.md`) for `[[Page#…`
-   *                 / `[[#…` / `[…](page#…`; null for link-target completion.
+   * @param page     Heading target as written. For a local heading, wiki uses
+   *                 the empty string and inline uses fromFile. Null requests link targets.
    * @param allowedKinds Restrict link-target results to assets of these
    *                 `ExtKind`s (only meaningful when `page` is null). Null for
    *                 the unrestricted link syntaxes; the shortcode asset phases

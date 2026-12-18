@@ -707,3 +707,24 @@ fn names_differing_only_in_case_are_shared() {
     assert_eq!(emitted, "Notes/Intro");
     assert_eq!(names.resolve_path(&emitted, "Essays/x.md").as_deref(), Some("Notes/Intro.md"));
 }
+
+#[test]
+fn wiki_notes_with_the_same_full_suffix_are_inserted_as_rooted_sources() {
+    let names = crate::content_graph::ContentGraph::from_paths(&["intro.md", "n/intro.md", "a/n/intro.md"]);
+    for source in ["intro.md", "n/intro.md"] {
+        let c = InsertCtx { syntax: Embed, prefix: "", from_rel: "x.md", names: Some(&names) };
+        assert_eq!(insert_for(&page(source), &c), format!("/{source}"));
+    }
+}
+
+#[test]
+fn a_wiki_completion_can_have_a_page_extension_inside_its_name() {
+    let names = crate::content_graph::ContentGraph::from_paths(&["report.md", "report.md.md", "else/report.md.md"]);
+    for source in ["report.md.md", "else/report.md.md"] {
+        let c = InsertCtx { syntax: Wikilink, prefix: "", from_rel: "x.md", names: Some(&names) };
+        assert_eq!(insert_for(&page(source), &c), format!("/{source}"));
+    }
+    let unique = crate::content_graph::ContentGraph::from_paths(&["report.md", "report.md.md"]);
+    let c = InsertCtx { syntax: Embed, prefix: "", from_rel: "x.md", names: Some(&unique) };
+    assert_eq!(insert_for(&page("report.md.md"), &c), "/report.md.md");
+}

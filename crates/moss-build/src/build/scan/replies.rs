@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use moss_core::content_graph::ContentGraph;
+use moss_core::resolve::fuzzy_path::{resolve_wikilink, ResolvedRef};
 use moss_core::fields::{TypedValue, IN_REPLY_TO};
 
 use crate::build::types::ParsedDocument;
@@ -42,9 +43,8 @@ impl Replies {
             let Some(from) = doc.source_path.as_deref() else { continue };
             let Some(TypedValue::Page(link)) = doc.declared.get(IN_REPLY_TO) else { continue };
             let Some(name) = link.target.page() else { continue };
-            let Some(target) = graph.resolve_path(name, from).and_then(|p| by_source.get(p.as_str()).copied()) else {
-                continue;
-            };
+            let ResolvedRef::Found(path) = resolve_wikilink(name, graph, from) else { continue };
+            let Some(&target) = by_source.get(path.as_str()) else { continue };
             if target != reader {
                 replies.parent.insert(reader, target);
                 replies.children.entry(target).or_default().push(reader);

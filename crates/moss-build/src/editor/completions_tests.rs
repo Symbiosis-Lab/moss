@@ -191,7 +191,7 @@ fn path_query_writes_the_exact_form_the_resolver_reproduces() {
 // ── headings ─────────────────────────────────────────────────────────
 
 fn headings(root: &Path, syntax: LinkSyntax, prefix: &str, page: &str) -> Vec<WikilinkCompletion> {
-    heading_completions(&root_str(root), page, syntax, prefix).unwrap()
+    heading_completions(&root_str(root), "index.md", page, syntax, prefix, EditorScope::Site).unwrap()
 }
 
 #[test]
@@ -216,7 +216,8 @@ fn heading_missing_file_is_empty_and_traversal_is_refused() {
     let project = repo_temp();
     let root = project.path();
     assert!(headings(root, LinkSyntax::Wikilink, "", "nope.md").is_empty());
-    let err = heading_completions(&root_str(root), "../escape.md", LinkSyntax::Wikilink, "").unwrap_err();
+    assert!(headings(root, LinkSyntax::Wikilink, "", "../escape.md").is_empty());
+    let err = heading_completions(&root_str(root), "index.md", "../escape.md", LinkSyntax::Inline, "", EditorScope::Site).unwrap_err();
     assert!(err.contains("traversal"), "got: {err}");
 }
 
@@ -230,7 +231,7 @@ fn headings_of_a_page_still_in_the_cloud_are_reported_not_empty() {
     fs::write(root.join("away.md"), "# Away\n").unwrap();
     let _away = pretend::evicted(&root.join("away.md"));
     crate::build::cloud_readiness::TEST_DEADLINE.with(|d| d.set(Some(std::time::Duration::from_millis(20))));
-    let err = heading_completions(&root_str(root), "away.md", LinkSyntax::Wikilink, "").unwrap_err();
+    let err = heading_completions(&root_str(root), "index.md", "away.md", LinkSyntax::Wikilink, "", EditorScope::Site).unwrap_err();
     crate::build::cloud_readiness::TEST_DEADLINE.with(|d| d.set(None));
 
     assert!(err.contains("away.md") && err.contains("still downloading"), "got: {err}");
@@ -392,4 +393,26 @@ fn a_loose_folder_offers_the_files_beside_the_document_only() {
     let mut got = inserts(&rows);
     got.sort();
     assert_eq!(got, vec!["note", "other", "shot.png"]);
+}
+
+#[test]
+fn wiki_headings_follow_the_selected_source_and_never_guess_a_tie() {
+    let project = repo_temp();
+    let root = project.path();
+    for path in ["intro.md", "n/intro.md", "a/n/intro.md", "a/one/page.md", "a/current.md"] {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, format!("# {path}\n")).unwrap();
+    }
+    let from = root_str(&root.join("a/current.md"));
+    let rows = complete(root, LinkSyntax::Wikilink, "intro", &from);
+    let rooted = find(&rows, "/n/intro.md");
+    let lookup = |page| heading_completions(&root_str(root), &from, page, LinkSyntax::Wikilink, "", EditorScope::Site).unwrap();
+    assert_eq!(inserts(&lookup(&rooted.insert)), ["n/intro.md"]);
+    assert_eq!(inserts(&lookup("../intro")), ["intro.md"]);
+    assert_eq!(inserts(&lookup("one/page")), ["a/one/page.md"]);
+    assert_eq!(inserts(&lookup("")), ["a/current.md"]);
+    assert!(lookup("intro").is_empty());
+    assert!(lookup("n/intro").is_empty());
+    assert!(lookup("../../intro").is_empty());
 }

@@ -470,12 +470,12 @@ fn batch_move_two_files_into_one_folder_keeps_every_link_resolving() {
 
     let x_out = r(root, "merged/x.md");
     let rr = extract_md_references(&x_out).into_iter().next().expect("x's own link");
-    let resolved = resolve_by_route(ref_route(&rr.syntax), &rr.text, "merged/x.md", &ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex }, &idx.graph);
+    let resolved = resolve_by_route(dest_form(&x_out, &rr) == DestForm::Wiki, ref_route(&rr.syntax), &rr.text, "merged/x.md", &ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex }, &idx.graph);
     assert_eq!(resolved.as_deref(), Some("merged/y.md"), "x's link to y must resolve to the moved y, text was {:?}", rr.text);
 
     let hub_out = r(root, "hub.md");
     for rr in extract_md_references(&hub_out) {
-        let resolved = resolve_by_route(ref_route(&rr.syntax), &rr.text, "hub.md", &ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex }, &idx.graph);
+        let resolved = resolve_by_route(dest_form(&hub_out, &rr) == DestForm::Wiki, ref_route(&rr.syntax), &rr.text, "hub.md", &ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex }, &idx.graph);
         let target = resolved.expect("hub's links must still resolve");
         assert!(target == "merged/x.md" || target == "merged/y.md", "unexpected target {target}");
     }
@@ -662,33 +662,30 @@ fn bare_wikilink_matches_an_index_stem_folder_home_unconditionally() {
     let idx = Indexes::build(&post_files);
     let rr = extract_md_references(&out).into_iter().next().expect("the wikilink");
     let ctx = ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex };
-    let resolved = resolve_by_route(ref_route(&rr.syntax), &rr.text, "index.md", &ctx, &idx.graph);
+    let resolved = resolve_by_route(true, ref_route(&rr.syntax), &rr.text, "index.md", &ctx, &idx.graph);
     assert_eq!(resolved.as_deref(), Some("articles/index.md"), "must resolve to the moved folder's home, text was {:?}", rr.text);
 }
 
 #[test]
-fn renaming_the_tiebreak_winner_of_two_same_stem_files_rewrites_the_bare_wikilink() {
+fn renaming_the_first_of_two_matching_notes_keeps_the_ambiguous_wikilink() {
     let tmp = tempfile::tempdir().unwrap();
     let root = &fs::canonicalize(tmp.path()).unwrap();
     w(root, "alpha/readme.md", "# Alpha readme\n");
     w(root, "beta/readme.md", "# Beta readme\n");
     w(root, "index.md", "[[readme]] link\n");
 
-    // ContentGraph::resolve_path's tiebreak (no shared lang tree, no common
-    // directory prefix with "index.md", so it falls to the final
-    // alphabetical rule) deterministically picks "alpha/readme.md" here —
-    // pinned so the rest of the test is not guessing which file "wins".
+    // The generic lookup picks alpha. Wiki notes must leave this tie unresolved.
     let post_files = walk_all_files(root);
     let idx = Indexes::build(&post_files);
     assert_eq!(idx.graph.resolve_path("readme", "index.md"), Some("alpha/readme.md".to_string()));
 
     do_move(root, "alpha/readme.md", "alpha/renamed.md");
 
-    assert_eq!(r(root, "index.md"), "[[renamed]] link\n", "the winner's own rename must follow the bare reference");
+    assert_eq!(r(root, "index.md"), "[[readme]] link\n");
 }
 
 #[test]
-fn renaming_the_tiebreak_loser_of_two_same_stem_files_leaves_the_bare_wikilink_untouched() {
+fn renaming_the_second_of_two_matching_notes_keeps_the_ambiguous_wikilink() {
     let tmp = tempfile::tempdir().unwrap();
     let root = &fs::canonicalize(tmp.path()).unwrap();
     w(root, "alpha/readme.md", "# Alpha readme\n");
@@ -697,7 +694,7 @@ fn renaming_the_tiebreak_loser_of_two_same_stem_files_leaves_the_bare_wikilink_u
 
     do_move(root, "beta/readme.md", "beta/renamed.md");
 
-    assert_eq!(r(root, "index.md"), "[[readme]] link\n", "the bare reference still means the untouched winner, alpha/readme.md");
+    assert_eq!(r(root, "index.md"), "[[readme]] link\n");
 }
 
 // ── plan_moves validation ────────────────────────────────────────────────
@@ -1379,8 +1376,8 @@ fn escaped_pipe_wikilink_is_read_alike_in_a_paragraph_and_a_table_cell() {
 
         let urls = NoUrlIndex;
         let ctx = ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &urls };
-        let build_sees = resolve_by_route(RefRoute::PageGraph, &parsed[0], "index.md", &ctx, &idx.graph);
-        let scanner_sees = resolve_by_route(RefRoute::PageGraph, &scanned[0].text, "index.md", &ctx, &idx.graph);
+        let build_sees = resolve_by_route(true, RefRoute::PageGraph, &parsed[0], "index.md", &ctx, &idx.graph);
+        let scanner_sees = resolve_by_route(true, RefRoute::PageGraph, &scanned[0].text, "index.md", &ctx, &idx.graph);
         assert_eq!(build_sees.as_deref(), Some("notes/alpha.md"), "{src:?}");
         assert_eq!(build_sees, scanner_sees, "{src:?}");
     }
@@ -1471,7 +1468,7 @@ fn page_graph_targets(root: &Path, page: &str) -> Vec<Option<String>> {
     let source = r(root, page);
     extract_md_references(&source)
         .iter()
-        .map(|rr| resolve_by_route(RefRoute::PageGraph, &rr.text, page, &ctx, &idx.graph))
+        .map(|rr| resolve_by_route(dest_form(&source, rr) == DestForm::Wiki, RefRoute::PageGraph, &rr.text, page, &ctx, &idx.graph))
         .collect()
 }
 

@@ -7,7 +7,7 @@ order: 23
 description: 讓 AI 助理修改網站檔案，再到青苔裡預覽。
 translationKey: docs-agents
 builds_on: ["[[青苔如何運作]]"]
-goes_on_to: ["[[插件]]"]
+goes_on_to: ["[[./插件]]"]
 ---
 
 你和 AI 助理編輯的是同一套網站檔案。用青苔開啟這個資料夾，助理一邊改，你一邊就能看到預覽。什麼時候發佈，由你決定。

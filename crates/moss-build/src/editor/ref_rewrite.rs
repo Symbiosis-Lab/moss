@@ -228,6 +228,18 @@ pub(crate) fn required_quote(container: &PathContainer, body: &str) -> Option<ch
 }
 
 
+/// A wiki note with no unique match cannot authorize removing a token.
+/// Other forms use the file classifier, since a deployed URL map is optional.
+pub(crate) fn reference_target(form: DestForm, text: &str, from: &str, ctx: &ReferenceContext<'_>) -> Option<String> {
+    if form == DestForm::Wiki {
+        let (base, _) = moss_core::resolve::fuzzy_path::split_url_path(text);
+        if let Some(mut notes) = moss_core::resolve::fuzzy_path::wiki_notes(base, ctx.assets, from) {
+            return (notes.len() == 1).then(|| notes.remove(0));
+        }
+    }
+    classify_reference(text, from, true, ctx).target_path
+}
+
 /// Rewrite source by removing (emptying) all reference tokens that resolve to `old_target_root_rel`.
 pub(crate) fn rewrite_for_removal(
     source: &str,
@@ -237,9 +249,8 @@ pub(crate) fn rewrite_for_removal(
     target_is_dir: bool,
 ) -> String {
     let mut edits: Vec<Edit> = Vec::new();
-    let hit = |text: &str| -> bool {
-        classify_reference(text, from_source, true, ctx)
-            .target_path
+    let hit = |form, text: &str| -> bool {
+        reference_target(form, text, from_source, ctx)
             .as_deref()
             .is_some_and(|p| matches_target(p, old_target_root_rel, target_is_dir))
     };
@@ -248,13 +259,13 @@ pub(crate) fn rewrite_for_removal(
     // line disappears whole instead of leaving a blank line or an orphan
     // `|attrs` behind.
     for span in extract_structural_asset_refs(source) {
-        if hit(&span.path) {
+        if hit(DestForm::Bare, &span.path) {
             edits.push(Edit { from: span.outer.start, to: span.outer.end, text: String::new() });
         }
     }
     let md_refs = extract_md_references(source);
     for rr in &md_refs {
-        if !hit(&rr.text) {
+        if !hit(dest_form(source, rr), &rr.text) {
             continue;
         }
         // A nested reference (`[![[gone.png]]](/album/)`) is removed together

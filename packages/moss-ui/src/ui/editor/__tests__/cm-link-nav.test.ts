@@ -859,6 +859,17 @@ describe('hitSiteAt: the pointer is on a reference only over its destination', (
     }
   });
 
+  test.each(['[[note]]', '![[note]]'])('following %s cannot borrow a matching Markdown destination', (doc) => {
+    const cache: ReferenceCacheRead = {
+      get: (_, embed, wiki) => ({
+        kind: { kind: wiki ? 'ambiguous-note' : 'link' },
+        resolved_path: wiki && embed === doc.startsWith('!') ? null : '/other/note.md',
+        resolved: null, url: null,
+      } as EditorReferenceResolution),
+    };
+    expect(navigateToReference(cache, follow(doc, 4)!)).toBe(false);
+  });
+
   test('a markdown link follows its URL; a wikilink follows its page, label or not', () => {
     expect(follow('[text](a.md)', 8)).toMatchObject({ text: 'a.md', isEmbed: false });
     expect(follow('[[Page|Shown]]', 3)).toMatchObject({ text: 'Page', isEmbed: false });
@@ -956,7 +967,7 @@ describe('referenceSiteAt with embeds (what Mod-Enter follows)', () => {
 
   test('followTargetAt is this resolver, strict, mapped to its own shape', () => {
     const state = siteState('x ![[pic.png]] y');
-    expect(followTargetAt(state, 6)).toEqual({ text: 'pic.png', isEmbed: true, from: 2, to: 14 });
+    expect(followTargetAt(state, 6)).toEqual({ text: 'pic.png', isEmbed: true, wiki: true, from: 2, to: 14 });
     expect(followTargetAt(state, 14)).toBeNull();
   });
 });

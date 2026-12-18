@@ -333,7 +333,7 @@ pub struct WikilinkCompletionsArgs {
     pub prefix: String,
     pub from_file: VaultPath,
     pub syntax: moss_core::link_completions::LinkSyntax,
-    /// A root-relative page: complete its headings instead of the folder's pages and files.
+    /// For headings, a wiki note as written (empty for this page) or an inline link’s project-relative page. None lists files.
     pub page: Option<String>,
     pub allowed_kinds: Option<Vec<moss_core::resolve::ext_kind::ExtKind>>,
 }
@@ -344,14 +344,13 @@ pub async fn wikilink_completions(
 ) -> Result<Vec<crate::editor::completions::WikilinkCompletion>, String> {
     use crate::editor::completions::{heading_completions, link_completions};
     let root = lossy(host.root());
+    let from_file = lossy(&resolve(host, &a.from_file)?);
+    let scope = host.scope();
     match a.page {
-        Some(page) => tokio::task::spawn_blocking(move || heading_completions(&root, &page, a.syntax, &a.prefix))
+        Some(page) => tokio::task::spawn_blocking(move || heading_completions(&root, &from_file, &page, a.syntax, &a.prefix, scope))
             .await
             .map_err(|e| format!("completion task failed: {e}"))?,
-        None => {
-            let from_file = lossy(&resolve(host, &a.from_file)?);
-            Ok(link_completions(&root, &from_file, a.syntax, &a.prefix, a.allowed_kinds.as_deref(), host.scope()))
-        }
+        None => Ok(link_completions(&root, &from_file, a.syntax, &a.prefix, a.allowed_kinds.as_deref(), scope)),
     }
 }
 

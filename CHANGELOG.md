@@ -187,6 +187,9 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- When several files match an embed, the editor shows a document icon alongside the warning instead of marking the file as missing.
+- In the editor, clicking a folder in the collapsed breadcrumb shows only that folder’s contents. Tree lines stay aligned when you resize the panel and stop when a folder’s only file already appears beside its name.
+- The editor and preview use the same note for a wikilink or embed. Paths starting with `./`, `../` or `/` point to one location. A name like `[[Status]]` or `![[Team/Status]]` must match just one note. If several match, the editor lists them and the preview leaves the reference unresolved.
 - Cleanup leaves unrelated files alone when the retired builds folder is a symbolic link.
 - On case-sensitive disks, importing a website keeps your existing page and numbers the incoming page when their filenames differ only in case or Unicode normalization.
 - Select All in the editor (⌘A, or Edit > Select All) takes the whole page on a long page, wherever the caret is and however it is scrolled, so cutting, copying or typing after it acts on everything instead of the part on screen. A list or a CSV file is taken whole for copying too, in its table as in its text.

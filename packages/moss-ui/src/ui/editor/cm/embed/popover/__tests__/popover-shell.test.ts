@@ -199,7 +199,7 @@ describe('the popover shell', () => {
     mount();
     openEmbedPopover(view, at('paper.pdf'), 'pinned');
     popovers()[0].querySelector<HTMLButtonElement>('.moss-popover-open')!.click();
-    expect(open).toHaveBeenCalledWith('paper.pdf');
+    expect(open).toHaveBeenCalledWith('paper.pdf', true);
   });
 
   test('a narrow screen shows it as a sheet, a wide one hangs it from the line', () => {

@@ -7,7 +7,7 @@ order: 23
 description: 让 AI 助手修改网站文件，再到青苔里预览。
 translationKey: docs-agents
 builds_on: ["[[青苔如何运作]]"]
-goes_on_to: ["[[插件]]"]
+goes_on_to: ["[[./插件]]"]
 ---
 
 你和 AI 助手编辑的是同一套网站文件。用青苔打开这个文件夹，助手一边改，你一边就能看到预览。什么时候发布，由你决定。

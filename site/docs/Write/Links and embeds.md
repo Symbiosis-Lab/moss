@@ -19,6 +19,8 @@ To link to a page, type `[[` and pick it from the list. The link follows the pag
 - `[[Folders and pages#The menu]]` goes to one heading on the page.
 - `[[Analytics#^skipped]]` goes to one paragraph you named.
 
+If pages share a name, include enough trailing folders to identify one page across the site, as in `[[Library/Hours]]`. To use the Hours page in this folder, write `[[./Hours]]`. Use `[[../Hours]]` for the folder above or `[[/Hours]]` for the site root. The same paths work in embeds such as `![[./Hours]]`.
+
 To link to another site, select some words and paste the address over them.
 
 ### Name a paragraph or a list

@@ -34,6 +34,7 @@ pub enum ReferenceKind {
     /// lives at `canonical` (a claimed term's generated URL). `url` on the
     /// resolved reference carries `canonical` so following it lands there.
     Moved { canonical: String },
+    AmbiguousNote,
 }
 
 /// Index handles a classify call needs. Bundled so the signature stays small

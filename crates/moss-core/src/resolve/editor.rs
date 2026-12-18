@@ -43,6 +43,30 @@ pub fn resolve_references(input: &ResolveInput) -> Vec<EditorReferenceResolution
             Some(graph) => graph,
             None => { loose = files::scope_graph(&input.files, input.scope, &input.from_source, &norm); &loose }
         };
+        if target.is_wiki {
+            let written = norm.split('|').next().unwrap_or(&norm).trim();
+            let (file, suffix) = super::fuzzy_path::split_url_path(written);
+            if let Some(mut notes) = super::fuzzy_path::wiki_notes(file, assets, &input.from_source) {
+                let suffix = crate::ast::resolve_urls::slug_wikilink_suffix(suffix);
+                let anchor = suffix.split_once('#').map(|(_, fragment)| fragment.to_owned());
+                let mut out = EditorReferenceResolution {
+                    target: target.text.clone(), is_embed: target.is_embed, kind: ReferenceKind::NotFound,
+                    resolved: None, url: None, anchor: anchor.clone(), resolved_path: None,
+                    message: None, candidates: Vec::new(),
+                };
+                if notes.len() > 1 {
+                    out.kind = ReferenceKind::AmbiguousNote;
+                    out.candidates = notes;
+                } else if let Some(path) = notes.pop() {
+                    out.kind = if target.is_embed { ReferenceKind::Transclusion } else {
+                        out.url = article_index.as_ref().and_then(|idx| idx.by_source.get(&path)).map(|url| format!("{url}{suffix}"));
+                        ReferenceKind::Link { anchor }
+                    };
+                    out.resolved_path = Some(path);
+                }
+                return out;
+            }
+        }
         let pages = FolderPages(assets);
         let urls: &dyn UrlIndex = article_index.as_ref().map_or(&pages as &dyn UrlIndex, |idx| idx);
         let resolved = classify_reference(&norm, &input.from_source, target.is_embed,

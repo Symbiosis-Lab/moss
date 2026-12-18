@@ -399,7 +399,7 @@ fn lower_transclusion_and_folder_wikilinks(
                 };
                 (format!("{dest}|{alt}"), token, remainder)
             };
-            match lower_embed(&inner, graph, source_path, derivations, diagnostics) {
+            match lower_embed(&inner, token.starts_with("![["), graph, source_path, derivations, diagnostics) {
                 // Derived text is spliced in place of a whole line, so an
                 // embed sharing its line with anything else stays as written.
                 Some(replacement) if embeds::derived::parse_marker(&replacement).is_some() && line.trim() != token => {
@@ -458,12 +458,14 @@ fn standard_embed_images(line: &str) -> HashMap<usize, (String, String, usize)> 
 /// target, or a kind the later dispatcher renders itself.
 pub(in crate::resolve) fn lower_embed(
     inner: &str,
+    wiki: bool,
     graph: &ContentGraph,
     source_path: &str,
     derivations: Option<&embeds::derived::Derivations<'_>>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<String> {
     let (file_part, anchor) = embeds::split_embed_target(inner);
+    let resolve = if wiki { fuzzy_path::resolve_wikilink } else { fuzzy_path::resolve_reference };
 
     // Folder-list embed: trailing slash dispatches to the
     // `MOSS_MARKER_FOLDER_LIST` marker that moss-build's marker
@@ -480,7 +482,7 @@ pub(in crate::resolve) fn lower_embed(
         let target = if file_part.is_empty() && anchor == Some("") {
             source_path.to_string()
         } else {
-            match fuzzy_path::resolve_reference(file_part, graph, source_path) {
+            match resolve(file_part, graph, source_path) {
                 fuzzy_path::ResolvedRef::Found(path) => path,
                 fuzzy_path::ResolvedRef::Unresolved => file_part.to_string(),
             }
@@ -505,7 +507,7 @@ pub(in crate::resolve) fn lower_embed(
     // reference doesn't resolve — the wikilink dispatcher will
     // emit the `[unresolved](moss-unresolved:…)` link form.
     let fuzzy_path::ResolvedRef::Found(target_path) =
-        fuzzy_path::resolve_reference(file_part, graph, source_path)
+        resolve(file_part, graph, source_path)
     else {
         return None;
     };
@@ -626,8 +628,8 @@ pub fn resolve_frontmatter_wikilinks(
                 let (ref_part, attrs_part) = crate::media::split_pipe(inner);
 
                 // Resolve only the path part via the content graph
-                let resolved_path = match graph.resolve_path(ref_part, source_path) {
-                    Some(mut path) => {
+                let resolved_path = match fuzzy_path::resolve_wikilink(ref_part, graph, source_path) {
+                    fuzzy_path::ResolvedRef::Found(mut path) => {
                         // Only preserve pipe attrs for embed syntax (![[...|attrs]])
                         // For regular wikilinks ([[...|alias]]), discard the alias
                         if is_embed && !attrs_part.is_empty() {
@@ -636,7 +638,7 @@ pub fn resolve_frontmatter_wikilinks(
                         }
                         path
                     }
-                    None => {
+                    fuzzy_path::ResolvedRef::Unresolved => {
                         diagnostics.push(Diagnostic {
                             message: format!("Unresolved frontmatter wikilink: [[{}]]", ref_part),
                             source_path: source_path.to_string(),

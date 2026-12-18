@@ -11,6 +11,7 @@ import { Prec, type EditorState, type Extension } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { embedAt } from './cm/embed/embed-lines';
 import { commentParsedField, openCommentPopover } from './cm-comment';
+import { problemAt } from './cm-problems';
 import { openCardAt } from './cm-reference-card';
 import { referenceSiteAt } from './cm-link-nav';
 
@@ -80,6 +81,7 @@ export function modK(view: EditorView): boolean {
   if (from === to) {
     const link = referenceSiteAt(view.state, from);
     if (link && !link.wiki) return openCardAt(view, link.from); // the link's own start, not the caret's
+    if (link?.wiki && problemAt(view.state, link.targetFrom)?.fixes.length) return openCardAt(view, link.targetFrom);
     const embed = embedAt(view.state, from);
     if (embed) return openCardAt(view, embed.parts.targetFrom); // the start of the embed's path, where the card providers look
   }

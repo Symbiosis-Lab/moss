@@ -3,16 +3,8 @@
 //! `#[tauri::command]` wrappers stay app-side in `editor/ref_scan.rs`; the
 //! bodies live here so `moss rename` answers in both binaries.
 //!
-//! ## Why is_embed:true everywhere?
-//!
-//! `classify_reference(is_embed:false)` routes through `classify_link` →
-//! ArticleMapIndex (the *deployed URL space*), which may not exist in the
-//! editor (no published site). Calling it with `is_embed:false` for a
-//! `[[note]]` or `[text](note.md)` reference returns NotFound/no target_path
-//! in the editor context. We ALWAYS call `classify_reference(is_embed:true)`,
-//! which resolves through the one resolver (`ContentGraph::resolve_path`) over
-//! the project's files read from disk, always available. This is the correct
-//! editor path for ALL reference kinds, and picks the file the build links.
+//! Scan and removal use the same source lookup even before a site is built.
+//! A wiki note without a unique target belongs to neither candidate.
 
 use crate::build::scan::article_map::ArticleMap;
 use crate::build::scan::classify::{is_page_path, left_out_of_site, LeftOut};
@@ -20,11 +12,11 @@ use crate::editor::resolve::asset_resolver::project_graph;
 use moss_core::content_graph::ContentGraph;
 use crate::editor::resolve::folder_index::EditorFolderIndex;
 use moss_core::resolve::editor::urls::ArticleMapIndex;
-use crate::editor::ref_rewrite::{matches_target, rewrite_for_removal};
+use crate::editor::ref_rewrite::{dest_form, matches_target, reference_target, rewrite_for_removal, DestForm};
 use moss_core::resolve::md_extract::{
     extract_md_references, extract_structural_asset_refs, AssetPathSpan,
 };
-use moss_core::resolve::reference::{classify_reference, ReferenceContext};
+use moss_core::resolve::reference::ReferenceContext;
 use std::path::Path;
 
 /// One reference found in a file that points to a given target.
@@ -80,8 +72,6 @@ fn site_pages(root: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
 /// Scan every page ([`site_pages`]) for references that resolve to
 /// `target_abs` (absolute path): one hit per reference found, and each page
 /// still in the cloud, which was not read.
-///
-/// ALWAYS calls `classify_reference(is_embed:true)` — see module doc.
 pub fn scan_project_references_to(
     target_abs: &Path,
     project_root: &Path,
@@ -130,25 +120,18 @@ pub fn scan_project_references_to(
         // and structural asset paths (bare gallery lines, `image=` attrs,
         // frontmatter `cover:`). Without the second, deleting an image
         // referenced only by a bare gallery line showed "no references".
-        let found: Vec<(String, usize)> = extract_md_references(&source)
+        let found = extract_md_references(&source)
             .into_iter()
-            .map(|rr| (rr.text, rr.byte_from))
+            .map(|rr| (dest_form(&source, &rr), rr.text, rr.byte_from))
             .chain(
                 extract_structural_asset_refs(&source)
                     .into_iter()
-                    .map(|sp: AssetPathSpan| (sp.path, sp.value.start)),
-            )
-            .collect();
+                    .map(|sp: AssetPathSpan| (DestForm::Bare, sp.path, sp.value.start)),
+            );
 
-        for (ref_text, byte_from) in found {
-            // ALWAYS is_embed:true — see module doc.
-            let resolved = classify_reference(&ref_text, &from_source, true, &ctx);
-            let target_path = match &resolved.target_path {
-                Some(p) => p.as_str(),
-                None => continue, // NotFound / Link / External / Anchor → skip
-            };
-
-            if !matches_target(target_path, &target_root_rel, target_is_dir) {
+        for (form, ref_text, byte_from) in found {
+            let Some(target_path) = reference_target(form, &ref_text, &from_source, &ctx) else { continue };
+            if !matches_target(&target_path, &target_root_rel, target_is_dir) {
                 continue;
             }
 

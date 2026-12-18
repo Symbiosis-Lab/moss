@@ -458,7 +458,10 @@ impl ContentGraph {
     fn stem_of_unrecorded(&self, reference: &str) -> Vec<String> {
         let stem = normalize_component(filename_stem(&normalize_path(reference)));
         let mut found: Vec<String> =
-            self.filename_index.get(&stem).into_iter().flatten().map(|&i| self.files[i].clone()).collect();
+            self.filename_index.get(&stem).into_iter().flatten().flat_map(|&i| {
+                self.case_twins.get(&self.normalized[i]).map_or_else(
+                    || std::slice::from_ref(&self.files[i]), Vec::as_slice)
+            }).cloned().collect();
         found.sort();
         found
     }

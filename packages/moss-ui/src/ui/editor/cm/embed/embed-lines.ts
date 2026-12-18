@@ -1,6 +1,7 @@
 // Where an embed sits in the text: the one enumerator of the embeds that are alone on their line,
 // read by the margin hang (cm-hangs.ts), the tiles and the click and hover paths.
 
+import type { ReferenceKind } from '@symbiosis-lab/moss-ui';
 import type { EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { embedParts, isEmbedNode, linkUnitOfEmbed, widthFromPipe, type EmbedParts } from '@symbiosis-lab/moss-syntax/cm6';
@@ -90,18 +91,12 @@ export function embedAt(state: EditorState, pos: number): { from: number; to: nu
   return null;
 }
 
-/** The discriminant tag of `ReferenceKind` (e.g. `"image"`, `"folder-index-iframe"`),
- *  spelled out as a string union. */
-type ReferenceKindTag =
-  | 'link' | 'image' | 'iframe' | 'pdf' | 'video' | 'audio' | 'model'
-  | 'folder-listing' | 'folder-index-iframe' | 'transclusion' | 'notebook' | 'table'
-  | 'external' | 'anchor' | 'ambiguous' | 'not-found' | 'moved';
-export type ResolveEmbedFn = (target: string) => {
-  kind: ReferenceKindTag;
+export type ResolveEmbedFn = (target: string, wiki?: boolean) => {
+  kind: ReferenceKind['kind'];
   src?: string;
 } | undefined;
 
-export type ResolveImageFn = (target: string) => {
+export type ResolveImageFn = (target: string, wiki?: boolean) => {
   url: string;
   srcset?: string;
   width?: number;

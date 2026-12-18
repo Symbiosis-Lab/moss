@@ -63,7 +63,7 @@
 // A PARKED SASH MUST NOT MAKE ITS OWN CONTROLS LIE. Parking leaves `overrides`
 // untouched, so "open" and "visible" may disagree. isParkedHeight() closes
 // that gap; BOTH consumers are required — chevrons paint closed while
-// parked, so handleToggleTop must open while parked.
+// parked, so handleToggleTop opens only the clicked folder.
 //
 // moss follows Zed project_panel's pattern
 // (https://github.com/zed-industries/zed/tree/main/crates/project_panel):
@@ -1087,12 +1087,6 @@ export class FileTree {
    * navigateTo call builds fresh state. (NOT from applyResolvedNode itself,
    * which is also the in-session 'editor:load-source' body.)
    *
-   * This is a genuinely different purpose than parkAtMinHeight(): it resets
-   * state for a NEW session (a different folder may now be open), not a
-   * same-session divider gesture — so, unlike ordinary gestures, it is
-   * correct for this one lifecycle boundary to wipe `overrides`.
-   *
-   * overrides mutated only via reassignment (never .set/.delete).
    * Also clears the park so a parked drag-height from the
    * previous session doesn't cap the freshly reopened (content-fit) tree.
    */
@@ -1735,32 +1729,29 @@ export class FileTree {
    */
   private handleToggleTop(index: number): void {
     const path = this.view.anchor[index];
-    // A breadcrumb chevron click, closed or open, is
-    // an ordinary click-territory toggle — no restore special case. The forest
-    // is never wiped (rule 2), so opening the root here is the SAME whether or
-    // not it was ever "closed" before; there is nothing to restore.
     const gesture = index === 0 ? 'open-root' : 'breadcrumb-toggle';
-    // PARITY WITH THE PAINTED POSE: parked → the chevron paints
-    // CLOSED, so the click must OPEN. This is what makes the chevron the
-    // one-click way back from every park gesture.
-    if (!isParkedHeight(this.view.park) && this.isOpen(path)) {
+    const parked = isParkedHeight(this.view.park);
+    if (!parked && this.isOpen(path)) {
       // CLOSE a breadcrumb folder: keep any parked drag-height intact so the
       // panel shrinks only as far as min(park, contentH). With no rows left the
       // tree is closed, and the breadcrumb takes the open page.
       this.setFolderAt(path, 'default');
       this.render.render();
-      this.render.applyWrapperHeight();
       logGesture(`gesture=${gesture} outcome=closed path=${path}`);
       if (this.isAtMinHeight()) this.parkAtMinHeight();
       return;
     }
-    // OPEN a breadcrumb folder: this is a breadcrumb expand,
-    // which always returns to content-fit GROW — clear the park. Tree-body
-    // opens (toggleFolderOpen) instead FREEZE the park to cap+scroll; the
-    // two open paths are intentionally opposite.
-    this.update(v => openFolders(parkAt(v, null), this.folderIds([path])));
+    // A parked crumb reveals one level. Keep expansion choices inside
+    // sibling branches for the next time their parent is shown.
+    this.update(v => {
+      let next = parkAt(v, null);
+      if (parked) {
+        const others = v.anchor.filter(p => p !== path && this.isOpen(p));
+        for (const id of this.folderIds(others)) next = setFolder(next, id, 'default');
+      }
+      return openFolders(next, this.folderIds([path]));
+    });
     this.render.render();
-    this.render.applyWrapperHeight();
     const rows = this.render.renderedRowCount();
     const cause = this.render.noRowsCause(path);
     if (cause !== null) {

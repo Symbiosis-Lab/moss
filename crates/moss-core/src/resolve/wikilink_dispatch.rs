@@ -34,7 +34,7 @@ use crate::media::{
 };
 
 use super::embed_renderer::{ParsedEmbed, Sizing, IMAGE_EXTENSIONS};
-use super::fuzzy_path::{resolve_reference, ResolvedRef};
+use super::fuzzy_path::{resolve_wikilink, ResolvedRef};
 use super::title_params::TitleParams;
 use super::{Diagnostic, DiagnosticKind, LinkType, OutgoingLink};
 
@@ -388,7 +388,7 @@ fn dispatch_embed_form(
     let resolved = if split.file.is_empty() {
         ResolvedRef::Found(from_path.to_string())
     } else {
-        resolve_reference(split.file, graph, from_path)
+        resolve_wikilink(split.file, graph, from_path)
     };
 
     // Derive `alias` and `placement` for ParsedEmbed from the pothole.
@@ -747,7 +747,7 @@ fn dispatch_wikilink_form(
     let resolved = if split.file.is_empty() {
         ResolvedRef::Found(from_path.to_string())
     } else {
-        resolve_reference(split.file, graph, from_path)
+        resolve_wikilink(split.file, graph, from_path)
     };
 
     match resolved {
