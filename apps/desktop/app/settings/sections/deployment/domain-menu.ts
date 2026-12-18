@@ -227,6 +227,7 @@ export interface DomainConfirm {
   /** Switching a domain away from another folder; softer wording otherwise. */
   destructive: boolean;
   onConfirm(): void;
+  onCancel?(): void;
 }
 
 /**
@@ -241,6 +242,6 @@ export function confirmEntries(c: DomainConfirm, error?: string): CtxMenuEntry[]
     note(c.message),
     { kind: 'separator' },
     { id: 'domain-reassign', label: c.primaryLabel, danger: c.destructive, action: c.onConfirm },
-    { id: 'domain-cancel', label: c.cancelLabel, action: () => {} },
+    { id: 'domain-cancel', label: c.cancelLabel, action: c.onCancel ?? (() => {}) },
   ];
 }

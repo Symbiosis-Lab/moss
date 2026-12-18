@@ -418,11 +418,7 @@ export class DeploymentSection implements SettingsSection {
     // behind the network (subscription, per-host DNS status), which the
     // background poll fills in.
     this.renderSection(container);
-    if (this.unsavedPurchase) {
-      const { host, error } = this.unsavedPurchase;
-      this.unsavedPurchase = null;
-      void this.handlePurchaseSuccess(host, error);
-    }
+    this.offerPurchaseSave();
     this.attachHostPlugin();
 
     // The poll describes moss hosting; a plugin target (onionpress, ipfs, …)
@@ -1278,19 +1274,20 @@ export class DeploymentSection implements SettingsSection {
     this.closePurchaseFlow();
     this.lockSearchForPayment(null);
     assignableDomainsCache = null;
-    if (!this.domainBodySlot && saveError != null) {
-      this.unsavedPurchase = { host, error: saveError };
-      return;
-    }
-    if (saveError != null) {
-      this.revertPendingPurchasePill();
-      this.askDomainConfirm('save', host, {
-        message: t('deployment.domain.purchased', { host }),
-        primaryLabel: t('versions.save_confirm'), cancelLabel: t('deployment.cancel'), destructive: false,
-      }, t('site.attachments.save_failed', { err: saveError }));
-      return;
-    }
-    await this.refreshDomain();
+    if (saveError == null) return this.refreshDomain();
+    this.unsavedPurchase = { host, error: saveError };
+    this.offerPurchaseSave();
+  }
+
+  private offerPurchaseSave(): void {
+    if (!this.unsavedPurchase || !this.domainBodySlot || this.domainActionInFlight) return;
+    const { host, error } = this.unsavedPurchase;
+    this.revertPendingPurchasePill();
+    this.askDomainConfirm('save', host, {
+      message: t('deployment.domain.purchased', { host }),
+      primaryLabel: t('versions.save_confirm'), cancelLabel: t('deployment.cancel'), destructive: false,
+      onCancel: () => { this.unsavedPurchase = null; },
+    }, t('site.attachments.save_failed', { err: error }));
   }
 
   private refreshDomain(): Promise<void> {
@@ -1488,6 +1485,10 @@ export class DeploymentSection implements SettingsSection {
     } finally {
       this.domainActionInFlight = false;
       input?.removeAttribute('aria-busy');
+    }
+    if (this.unsavedPurchase?.host === host) {
+      this.unsavedPurchase = error === null ? null : { host, error };
+      if (!input?.isConnected) return error === null ? this.refreshDomain() : this.offerPurchaseSave();
     }
     if (!this.container || !input?.isConnected) return;
     if (error !== null) {

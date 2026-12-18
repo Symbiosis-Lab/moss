@@ -333,7 +333,7 @@ describe('DeploymentSection — Stripe payment widget', () => {
     container.remove();
   });
 
-  it('a registered purchase with a failed write retries only the local save', async () => {
+  it.each(['save', 'cancel'])('keeps a registered purchase on reopen until %s', async action => {
     // mountDomain sets verified: true (email: 'a@b.com')
     mockGetAssignableDomains.mockResolvedValue({ status: 'ok', data: [] });
     mockSuggestDomainsFast.mockResolvedValue({
@@ -364,10 +364,18 @@ describe('DeploymentSection — Stripe payment widget', () => {
     mockPaymentWidgetCallbacks.onSuccess!('acme.com', 'read only');
     expect(document.querySelector('.ctx-menu')?.textContent).toContain('acme.com is registered');
     expect(document.querySelector('.ctx-menu')?.textContent).toContain('read only');
-    document.querySelector<HTMLElement>('[data-action="domain-reassign"]')!.click();
-    await Promise.resolve(); await Promise.resolve();
-
-    expect(mockSaveDomainSelection).toHaveBeenCalledWith(expect.any(String), 'acme.com');
+    section.unmount();
+    await section.mount(container);
+    expect(document.querySelector('.ctx-menu')?.textContent).toContain('acme.com is registered');
+    expect(mockPaymentWidgetConstructor).toHaveBeenCalledTimes(1);
+    const button = action === 'save' ? 'domain-reassign' : 'domain-cancel';
+    document.querySelector<HTMLElement>(`[data-action="${button}"]`)!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    if (action === 'save') expect(mockSaveDomainSelection).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'acme.com');
+    else expect(mockSaveDomainSelection).not.toHaveBeenCalled();
+    section.unmount();
+    await section.mount(container);
+    expect(document.querySelector('.ctx-menu')).toBeNull();
 
     vi.useRealTimers();
     section.unmount();
