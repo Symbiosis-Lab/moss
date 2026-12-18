@@ -586,3 +586,31 @@ fn an_unknown_card_value_is_a_problem_and_draws_nothing() {
     let page = fs::read_to_string(out.join("notes/index.html")).unwrap();
     assert!(!page.contains(r#"data-field="kind""#), "{page}");
 }
+
+#[test]
+fn property_groups_share_labels_and_keep_the_unassigned_pages_last() {
+    let (guard, out) = build_site("property-groups", &[
+        (".moss/config.toml", &CONFIG.replace("card = true", "card = false").replace("[fields.", "[properties.")),
+        ("index.md", "---\ntitle: Home\nchildren: false\n---\n\n![[rows/|style:grid,group:stage,limit:2,sort:date]]\n"),
+        ("rows/index.md", "---\ntitle: Rows\nchildren_style: list\nchildren_group: tags\n---\n\nRows.\n"),
+        ("rows/a.md", "---\ntitle: Missing row\ndate: 2026-05-03\n---\n\nA.\n"),
+        ("rows/b.md", "---\ntitle: Shared row\ndate: 2026-05-02\nstage: Wanted\ntags: [B, b, 'A & <D>']\n---\n\nB.\n"),
+        ("rows/c.md", "---\ntitle: Older row\ndate: 2026-05-01\nstage: Held\ntags: [B]\n---\n\nC.\n"),
+    ]);
+    let grid = fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(grid.contains("<h2>Wanted, in print</h2>"), "{grid}");
+    assert!(!grid.contains("<h2>Held</h2>"));
+    let list = fs::read_to_string(out.join("rows/index.html")).unwrap();
+    let first = list.split_once("<h2>B</h2>").unwrap().1;
+    let (b, a) = first.split_once("<h2>A &amp; &lt;D&gt;</h2>").unwrap();
+    assert_eq!(b.matches("Shared row").count(), 1);
+    assert!(b.contains("Older row"));
+    assert!(a.find("Shared row").unwrap() < a.find("Missing row").unwrap());
+
+    let path = guard.0.join("rows/b.md");
+    let changed = fs::read_to_string(&path).unwrap().replace("stage: Wanted", "stage: Held");
+    fs::write(&path, changed).unwrap();
+    crate::site::build_sync(&guard.0.to_string_lossy(), moss_build::build::BuildTrigger::ContentOnly(vec![path])).unwrap();
+    let grid = fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(grid.contains("<h2>Held</h2>") && !grid.contains("Wanted, in print"), "{grid}");
+}

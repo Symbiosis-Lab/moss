@@ -405,12 +405,8 @@
           }
         ],
         "default": null,
-        "description": "How children are grouped: year, none, or upcoming. Unset, a listing that is not summary-style and has dated pages groups by year",
-        "enum_values": [
-          "year",
-          "none",
-          "upcoming"
-        ],
+        "description": "How children are grouped: a property name, year, none, or upcoming. Unset, a listing that is not summary-style and has dated pages groups by year",
+        "enum_values": null,
         "format": null,
         "group": "Child Styles",
         "items": null,
@@ -419,7 +415,7 @@
         "priority": 80,
         "required": false,
         "type": "string",
-        "widget": "select"
+        "widget": "text-input"
       },
       "children_in": {
         "applies_when": [

@@ -6,6 +6,8 @@ All notable changes to moss will be documented here.
 
 ### New
 
+- Declare page properties under `[properties]` and share a named type across roles with `[types]`. Existing folders still build. Preview an optional configuration update with `moss migrate . --properties`.
+- Group a card listing by a property with `![[Projects/|group:stage]]` or `children_group: stage`. A choice uses its display label. Grouping creates no additional pages.
 - Each listed page is also published as plain markdown, `index.md` beside its `index.html` and named in the page's head, so a markdown browser can show your text. On by default when the site allows search engines and AI answers; `markdown = false` under `[site]` turns it off. Drafts, unlisted pages and pages out of search have no copy, and a members-only page's copy holds its public part alone.
 - A name-list field can list its allowed values with `of` under `[fields.<name>]`, as a choice does. The editor offers them in a menu by their labels, the kind's root page lists them in that order, each value's page is named by its label, and a misspelt value warns, naming the file and the allowed values.
 - A page for a list that is waiting for its sign-in link reloads by itself when the link is opened in another tab of the same browser, and shows the whole page.

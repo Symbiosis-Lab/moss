@@ -409,7 +409,7 @@ pub struct FrontMatter {
     pub sidebar: Option<String>,
     /// How child pages are rendered: "list" (default), "card"
     pub children_style: Option<String>,
-    /// How children are grouped: "year" or "none"
+    /// How children are grouped: a property name, "year", "upcoming" or "none"
     pub children_group: Option<String>,
     /// What children to include: "direct" (default), "all" descendants
     pub children_depth: Option<String>,

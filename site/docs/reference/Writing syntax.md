@@ -166,7 +166,7 @@ The cards follow the folder's own order ([[Page properties reference#Sort]]): ne
 | `style:list`, `summary`, `lead`, `grid`, `stream` | Another look, as `children_style` ([[Page properties reference#Children]]) |
 | `when:upcoming`, `when:past` | Only events still to come, or past |
 | `depth:all` | Pages in every folder beneath it, not only its own (`depth:direct` is its own only) |
-| `group:year`, `group:upcoming`, `group:none` | Headings between the cards |
+| `group:stage`, `group:year`, `group:upcoming`, `group:none` | Group cards by property, year or upcoming events, or omit headings. Use `group:property:year` for a property named `year`. |
 | `covers:only` | Only pages with a picture |
 | `pictures:3` | A strip of the page's own pictures, 2 to 12, in a `summary` row |
 | `motion:marquee` | With `pictures`, the strip slides sideways in a loop |

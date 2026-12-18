@@ -171,3 +171,71 @@ async fn a_folder_ordered_by_a_cascaded_sort_is_named_by_the_build_and_its_home_
     assert_eq!(changes.iter().map(|c| c.path.clone()).collect::<Vec<_>>(), named.iter().map(|f| f.home.clone()).collect::<Vec<_>>());
 }
 
+
+#[test]
+fn properties_only_changes_config_and_preserves_choices_and_role_order() {
+    let dir = site();
+    let old = r#"min_moss_version = "0.15.32" # floor
+[terms]
+tags = false
+# People
+[terms.people]
+fields = ["editor", "writer"] # roles
+cards = true
+[fields.writer]
+label = "Words"
+[fields."階段"]
+type = "choice"
+[fields."階段".of]
+"乙" = "Second"
+"甲" = "First"
+"#;
+    write(dir.path(), CONFIG, old);
+    write(dir.path(), "extra.md", "---\nweight: 1\n---\n");
+    let dry = migrate(dir.path(), &args(&["--properties"])).unwrap();
+    assert_eq!(dry.changes.len(), 1);
+    let config = dir.path().join(CONFIG);
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), old);
+    let applied = migrate(dir.path(), &args(&["--properties", "--apply"])).unwrap();
+    assert!(applied.saved.is_some());
+    assert_eq!(applied.changes, dry.changes);
+    let after = std::fs::read_to_string(config).unwrap();
+    assert!(after.contains("min_moss_version = \"0.15.35\" # floor"), "{after}");
+    assert!(after.contains("# People\n[types.people]\nproperties = [\"editor\", \"writer\"] # roles\ncards = true"), "{after}");
+    assert!(after.contains("\"乙\" = \"Second\"\n\"甲\" = \"First\""), "{after}");
+    let doc = after.parse::<toml::Table>().unwrap();
+    assert_eq!(doc["types"]["tags"].as_bool(), Some(false));
+    assert!(doc["properties"].get("editor").is_none());
+    assert!(doc["properties"]["writer"].get("type").is_none());
+    assert_eq!(doc["properties"]["writer"]["label"].as_str(), Some("Words"));
+    assert!(migrate(dir.path(), &args(&["--properties", "--apply"])).unwrap().changes.is_empty());
+}
+
+#[test]
+fn properties_refuses_ambiguous_files_and_respects_newer_versions() {
+    for input in [
+        "[terms.page]\nfields = ['writer']",
+        "[terms.people]\nfields = ['writer']\n[terms.artists]\nfields = ['writer']",
+        "[fields.writer]\n[properties.writer]",
+        "[fields.writer]\ntype = 'text'\n[terms.people]\nfields = ['writer']",
+    ] {
+        assert!(properties::plan(input).is_err(), "{input}");
+    }
+    let newer = "min_moss_version = '0.16.2'\n[fields.name]\ntype = 'text'\n";
+    assert_eq!(properties::plan(newer).unwrap().unwrap(), newer.replace("[fields.", "[properties."));
+    assert!(properties::plan("[terms.tags]\nline = true").unwrap().unwrap().contains("min_moss_version = \"0.15.35\""));
+    for flag in ["--list", "--lift", "--import-sources"] {
+        assert!(parse_args(&["--properties".into(), flag.into(), "foo".into()]).is_err());
+    }
+}
+
+#[test]
+fn later_rewrites_keep_the_new_sections() {
+    let types = "[types.places]\ntype = \"place\"\nweight = 4\n";
+    assert!(order::plan_config(types).unwrap().unwrap().contains("order = 4"));
+    assert!(landscape::plan(types).unwrap().unwrap().contains("landscape = \"detail\""));
+    let dir = site();
+    write(dir.path(), CONFIG, types);
+    let report = migrate(dir.path(), &args(&["--lift", "eyebrow", "--as", "stage", "--place", "eyebrow"])).unwrap();
+    assert!(report.changes.iter().any(|c| c.path == CONFIG && c.after.contains("[properties.stage]")));
+}

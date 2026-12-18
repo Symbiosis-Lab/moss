@@ -380,7 +380,7 @@ pub fn emit_marker(path: &str, from: &str, params: &FolderEmbedParams) -> String
         parts.push(format!("depth={}", d));
     }
     if let Some(ref g) = params.group {
-        parts.push(format!("group={}", g));
+        parts.push(format!("group={}", marker_encode(g)));
     }
     if let Some(ref c) = params.covers {
         parts.push(format!("covers={}", c));

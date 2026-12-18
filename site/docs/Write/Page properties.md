@@ -11,6 +11,29 @@ goes_on_to: ["[[Sites in several languages]]", "[[Templates]]"]
 
 The body is what your page says. Page properties tell moss how to show it, where to list it, and who can read it. Change them in the row of chips above the page in the editor.
 
+## Properties and values
+
+In `stage: Open`, the property is `stage` and its value is `Open`. A property’s type determines how you edit it. A date has a calendar. A choice has a menu.
+
+To offer two choices, add this to `.moss/config.toml`.
+
+```toml
+[properties.stage]
+type = "choice"
+of = ["Open", "Closed"]
+```
+
+Add `stage: Open` to a page or template. To see open and closed projects together under separate headings, write `![[Projects/|group:stage]]`. This only changes that listing.
+
+To give each person a page of their own, collect the names in `author` and `editor` under a shared type.
+
+```toml
+[types.people]
+properties = ["author", "editor"]
+```
+
+A person who wrote one article and edited another gets one page with both credits. Two people who share an identical name will also share a page. Use distinct names if they need separate pages.
+
 ## Change, add and remove
 
 Click the **Date** chip and set another day. [▶](#scene=change-date)

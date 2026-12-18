@@ -204,6 +204,104 @@ pub struct CoreConfig {
     fields_problem: Option<String>,
 }
 
+/// Lower named property types to the same ordered role lists the renderer,
+/// editor and plugins already share. Leave the source document untouched.
+fn declarations(root: &ConfigTable, warnings: &mut Vec<String>) -> (ConfigTable, ConfigTable) {
+    let mut fields = root.get("fields").and_then(ConfigValue::table).cloned().unwrap_or_default();
+    let mut kinds = read(root.get("terms"), ConfigValue::table, "[terms]", "a table", warnings)
+        .cloned().unwrap_or_default();
+    let types = read(root.get("types"), ConfigValue::table, "[types]", "a table", warnings);
+    for (name, value) in types.into_iter().flatten() {
+        if crate::fields::FieldKind::from_name(name).is_some() {
+            warnings.push(format!("[types.{name}] conflicts with a built-in property type; ignoring it"));
+            continue;
+        }
+        let mut value = value.clone();
+        if let ConfigValue::Table(def) = &mut value {
+            if def.contains_key("properties") && def.contains_key("fields") {
+                warnings.push(format!("[types.{name}] properties overrides fields"));
+                def.0.retain(|(key, _)| key != "fields");
+            }
+            if let Some((key, _)) = def.0.iter_mut().find(|(key, _)| key == "properties") {
+                *key = "fields".into();
+            }
+        } else if value.boolean().is_none() {
+            warnings.push(format!("[types.{name}] must be a table or a switch"));
+            continue;
+        }
+        kinds.override_entry(name, value, "types", "terms", warnings);
+    }
+    let properties = read(root.get("properties"), ConfigValue::table, "[properties]", "a table", warnings);
+    for (name, value) in properties.into_iter().flatten() {
+        let mut value = value.clone();
+        if let Some(ty) = value.table().and_then(|p| p.get("type")).and_then(ConfigValue::text) {
+            let role = ConfigValue::Text(name.clone());
+            let named = crate::fields::FieldKind::from_name(ty).is_none();
+            if named {
+                let Some((_, ConfigValue::Table(kind))) = kinds.0.iter_mut().find(|(key, _)| key == ty) else {
+                    warnings.push(format!("[properties.{name}] has unknown type \"{ty}\"; ignoring it"));
+                    continue;
+                };
+                if !kind.contains_key("fields") {
+                    kind.0.push(("fields".into(), ConfigValue::Array(Vec::new())));
+                }
+                let Some(roles) = kind.roles_mut() else {
+                    warnings.push(format!("[types.{ty}] properties must be an array"));
+                    continue;
+                };
+                if !roles.contains(&role) {
+                    roles.push(role.clone());
+                }
+            }
+            // Resolve the target first. A typo must not remove existing pages.
+            for (key, definition) in &mut kinds.0 {
+                let ConfigValue::Table(kind) = definition else { continue };
+                if key != ty && kind.remove_role(&role) {
+                    warnings.push(format!("[properties.{name}] type \"{ty}\" overrides membership in \"{key}\""));
+                }
+            }
+            if named {
+                let ConfigValue::Table(property) = &mut value else { unreachable!() };
+                property.0.retain(|(key, _)| key != "type");
+                if property.0.is_empty() {
+                    if fields.contains_key(name) {
+                        warnings.push(format!("[properties.{name}] overrides [fields.{name}]"));
+                        fields.0.retain(|(key, _)| key != name);
+                    }
+                    continue;
+                }
+            }
+        }
+        fields.override_entry(name, value, "properties", "fields", warnings);
+    }
+    (fields, kinds)
+}
+
+impl ConfigTable {
+    fn roles_mut(&mut self) -> Option<&mut Vec<ConfigValue>> {
+        match self.0.iter_mut().find(|(key, _)| key == "fields") {
+            Some((_, ConfigValue::Array(roles))) => Some(roles),
+            _ => None,
+        }
+    }
+
+    fn remove_role(&mut self, role: &ConfigValue) -> bool {
+        let Some(roles) = self.roles_mut() else { return false };
+        let count = roles.len();
+        roles.retain(|r| r != role);
+        count != roles.len()
+    }
+
+    fn override_entry(&mut self, name: &str, value: ConfigValue, section: &str, old: &str, warnings: &mut Vec<String>) {
+        if let Some((_, prior)) = self.0.iter_mut().find(|(key, _)| key == name) {
+            warnings.push(format!("[{section}.{name}] overrides [{old}.{name}]"));
+            *prior = value;
+        } else {
+            self.0.push((name.to_owned(), value));
+        }
+    }
+}
+
 impl CoreConfig {
     /// Read the typed keys of a parsed config, with one warning per value of
     /// the wrong type; a malformed value never erases its valid neighbours.
@@ -227,11 +325,11 @@ impl CoreConfig {
             Ok(plain) => config.plain = plain,
             Err(problem) => { warnings.push(problem.clone()); config.plain_problem = Some(problem); }
         }
-        config.fields = table.get("fields").and_then(ConfigValue::table).cloned().unwrap_or_default();
+        let (fields, terms) = declarations(table, &mut warnings);
+        config.fields = fields;
         config.fields_problem = table.get("fields").filter(|v| v.table().is_none())
             .map(|_| "[fields] must be a table of [fields.NAME] tables; ignoring it".to_string());
-        let terms = read(table.get("terms"), ConfigValue::table, "[terms]", "a table", &mut warnings);
-        for (key, value) in terms.into_iter().flatten() {
+        for (key, value) in &terms {
             match value {
                 ConfigValue::Table(kind) => {
                     // A nav entry needs no `fields`: `[terms.authors] nav = true` lists the built-in.
@@ -330,11 +428,10 @@ impl CoreConfig {
     /// The `[fields.<name>]` declarations, in the order the file writes them, and one problem for each
     /// table or key that cannot be used. `labels` are [`Self::field_labels`] of the same `raw_kinds`.
     pub fn field_decls(&self, raw_kinds: &[RawKind], labels: &crate::fields::FieldLabels) -> (Vec<crate::fields::FieldDecl>, Vec<String>) {
-        if let Some(problem) = &self.fields_problem {
-            return (Vec::new(), vec![problem.clone()]);
-        }
         let (name_lists, _) = crate::terms::config::declared_name_list_fields(raw_kinds);
-        crate::fields::config::read(&self.fields, labels, &name_lists)
+        let (fields, mut problems) = crate::fields::config::read(&self.fields, labels, &name_lists);
+        problems.extend(self.fields_problem.iter().cloned());
+        (fields, problems)
     }
 
     /// The kinds with `nav = true` and their `order`, by key, in the order the file writes them.

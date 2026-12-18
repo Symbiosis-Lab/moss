@@ -40,6 +40,7 @@ mod lift;
 mod list;
 mod old_forms;
 mod order;
+mod properties;
 mod series;
 mod stray_fences;
 mod translation_keys;
@@ -70,6 +71,7 @@ struct Args {
     apply: bool,
     json: bool,
     list: bool,
+    properties: bool,
     lift: Option<String>,
     field: Option<String>,
     place: Option<String>,
@@ -94,6 +96,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         match arg.as_str() {
             "--apply" => out.apply = true,
             "--json" => out.json = true,
+            "--properties" => out.properties = true,
             "--list" => out.list = true,
             "--lift" => out.lift = Some(value("--lift")?.trim_start_matches('.').to_string()),
             "--as" => out.field = Some(value("--as")?),
@@ -104,6 +107,9 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             folder if out.folder.is_none() => out.folder = Some(folder.to_string()),
             extra => return Err(format!("unexpected argument {extra}")),
         }
+    }
+    if out.properties && (out.list || out.lift.is_some() || out.import_sources.is_some()) {
+        return Err("--properties takes only a folder, --apply and --json".to_string());
     }
     if out.list && (out.apply || out.lift.is_some() || out.field.is_some() || out.place.is_some() || out.import_sources.is_some()) {
         return Err("--list is a run of its own, with only a folder and --json".to_string());
@@ -124,7 +130,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
 }
 
 /// The command's forms, as `moss describe` lists them and `--help` prints them.
-pub(crate) const ARGS: &str = "[<folder>] [--apply] [--json] | [<folder>] --list [--json] | [<folder>] --lift <class> --as <field> --place <place> [--apply] [--json] | [<folder>] --import-sources <list.json> [--apply] [--json]";
+pub(crate) const ARGS: &str = "[<folder>] [--apply] [--json] | [<folder>] --properties [--apply] [--json] | [<folder>] --list [--json] | [<folder>] --lift <class> --as <field> --place <place> [--apply] [--json] | [<folder>] --import-sources <list.json> [--apply] [--json]";
 
 fn usage() -> String {
     let forms: Vec<String> = ARGS.split(" | ").map(|form| format!("moss migrate {form}")).collect();
@@ -135,11 +141,14 @@ const HELP: &str = "Rewrites what `moss doctor --surface` finds. Without --apply
 change as a diff and writes nothing; with --apply it saves a version of the
 site first (undo with `moss versions --restore`), then writes.
 
+--properties converts only [fields] and [terms] in .moss/config.toml into
+[properties] and [types]. The converted site requires moss 0.15.35 or later.
+
 --list prints the retired names the folder still uses (today, in the theme's
 style.css): each with its id, how many times it appears, the release that
 retired it and what replaces it, or that nothing does. It reads files only.
 
-With no --lift, it removes a `translationKey` that the page's path already
+With no rewrite selected, it removes a `translationKey` that the page's path already
 implies, and only when building the site with and without it gives the same
 output.
 
@@ -300,16 +309,21 @@ fn migrate_with(folder: &Path, args: &Args, fetch: borders::Fetch) -> Result<Rep
 /// What a run would change, without writing anything. `fetch` is what gets a
 /// missing file of borders, when the run is to write it.
 fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Report, String> {
-    let pages: Vec<(String, String)> = super::markdown_files(folder)
-        .into_iter()
-        .filter_map(|p| Some((super::surface::site_relative(folder, &p), std::fs::read_to_string(&p).ok()?)))
-        .collect();
     let config_text = match std::fs::read_to_string(folder.join(CONFIG)) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("could not read {CONFIG}: {e}")),
     };
 
+    if args.properties {
+        let after = properties::plan(&config_text).map_err(|reason| format!("{CONFIG}: {reason} — nothing was changed"))?;
+        let changes = after.map(|after| FileChange { path: CONFIG.to_string(), before: config_text, after }).into_iter().collect();
+        return Ok(Report { changes, skipped: vec![], notes: vec![], check: Check::NotNeeded, saved: None, applied: false, pack: false, borders: vec![] });
+    }
+    let pages: Vec<(String, String)> = super::markdown_files(folder)
+        .into_iter()
+        .filter_map(|p| Some((super::surface::site_relative(folder, &p), std::fs::read_to_string(&p).ok()?)))
+        .collect();
     if let Some(list) = &args.import_sources {
         return plan_import_sources(folder, &pages, list);
     }

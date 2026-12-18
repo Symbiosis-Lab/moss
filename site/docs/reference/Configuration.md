@@ -131,6 +131,32 @@ Keep an old address answering after a move: old address = new address, both site
 - An old address with capitals or spaces in a folder name cannot be a file path, so it is reported and does not redirect.
 - No list of redirects is published: each old address answers through its own forwarding page or copy.
 
+### `[properties.stage]`
+
+Declare a property by its frontmatter key. A choice gives the editor a menu. A named type collects pages by value.
+
+```toml
+[properties.stage]
+type = "choice"
+of = ["Open", "Closed"]
+```
+
+- Use a built-in type or the key of a table under `[types]`.
+- `of` accepts a list of values or a table mapping stored values to labels.
+- Existing `[fields]` declarations still work. A property with the same key takes precedence.
+
+### `[types.people]`
+
+Collect pages by name at `/people/<name>/`. A name shared by several properties gets a single page with a section per role.
+
+```toml
+[types.people]
+properties = ["author", "editor"]
+```
+
+- `properties` gives the roles in display order. Omit it to use the order of properties with `type = "people"`.
+- The display settings below for `[terms.<key>]` also apply here. Use `properties` in place of `fields`.
+
 ### `[terms.<key>]`
 
 One term kind: a namespace of generated pages (`/<key>/<name>/`) fed by frontmatter name-list fields. `[terms.tags]` and `[terms.authors]` adjust the two built-in kinds; `[terms] tags = false` turns one off.
@@ -337,7 +363,11 @@ One table per channel, the networks each post is copied to (see Channels under P
 
 `[syndication] link_back = false` sets the same for every channel; a channel's own `link_back` wins.
 
-## `[fields.<name>]`
+## `[properties.<name>]` and `[fields.<name>]`
+
+The two spellings accept the same built-in types. A property may also name a type defined in `[types]`. For example, `[properties.editor]` with `type = "people"` adds that role to `[types.people]`. Give a named property a label or an `of` list to customize its menu. A property takes precedence over a field with the same key. A type takes precedence over a matching `[terms]` entry. Both conflicts produce a warning.
+
+Existing folders keep working. To preview a conversion, run `moss migrate . --properties`. Review the diff before adding `--apply`. The conversion updates the minimum moss version and leaves Markdown untouched. If the file mixes the two formats, resolve the declarations by hand first.
 
 Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page properties reference]]). In the app, typing a new name into the + search of a page's settings and choosing New setting writes one of these with `place = "facts"`, for a `text`, `number`, `date`, `url` or `page`.
 

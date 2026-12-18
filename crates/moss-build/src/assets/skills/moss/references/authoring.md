@@ -481,7 +481,11 @@ A picture alone in a `:::grid` cell is a figure whose caption is its alt text, a
 
 A picture that is all of a link, `[![Harbour from the east pier](harbour.jpg)](/harbour/)` or `[![[harbour.jpg|Harbour from the east pier]]](/harbour/)`, takes the bracket text, or the text after the pipe, as its alt text, never as a caption, with no trailing `|` needed. That text is the link's name for a screen reader, so a linked picture without it leaves the link unnamed, and the build notes it.
 
-A folder embed takes comma-separated options after the `|` that follows the folder name, for example `![[Opera/|style:grid,limit:6,sort:date]]`. The options are `limit:N`; `sort:` one of `date`, `date-asc`, `order`, `title`; `style:` one of `list`, `summary`, `lead`, `grid`, `poster`, `masonry`, `stream`; `group:` `year` or `none`; `depth:all` (every descendant, not just the direct children), `covers:only` (only pages that have a listing picture, below), `when:past` or `when:upcoming` (only events that have ended, or that have not; a page with no `start` or `date` counts as past, while an event whose `start` is still empty or cannot be read is in neither until it has a date, so `![[work/|style:grid,when:past,limit:3]]` shows the three latest past pieces; an upcoming-only listing reads soonest first unless a `sort:` is given, so `![[events/|when:upcoming,limit:1]]` is the next event), `repeat:none` (leave out the pages a listing higher on the same page already shows, before `limit:` counts, so under a lead `![[events/|group:upcoming,limit:1]]` the wall `![[events/|when:past,limit:12,repeat:none]]` shows twelve past events without the one the lead fell back to; without it, two listings of one folder may show the same page, as a featured-then-all page means to), `pictures:N` (on `style:summary`, each row draws up to N, from 2 to 12, of the page's own pictures as one strip in place of its single picture: the cover, then the hero picture, then the body's pictures in reading order, without repeats; a page with one picture draws that one and a page with none draws none; `children_pictures: 5` in a folder's own frontmatter does the same for its own summary listing; a work feed, one row per project with a strip of its pictures, is `![[work/|style:summary,pictures:5]]`; on a phone the strip scrolls sideways, and `--moss-card-pictures-ratio` and `--moss-card-pictures-gap` set each picture's shape and the gap), `motion:marquee` (with `pictures:N`: each row's strip slides sideways in a loop at a constant pace, rows alternating direction, so `![[work/|style:summary,pictures:5,motion:marquee]]` is a work feed whose rows drift; `children_motion: marquee` in a folder's own frontmatter does the same; the loop pauses under the pointer and while focus is inside it, and `--moss-marquee-hover: running` on the theme keeps it moving under the pointer; a "Pause motion" button (`.moss-marquee-control`, drawn by the page's script before the first strip that moves) stops and restarts every strip on the page and remembers the choice on the other pages, so a reader can stop the motion for good; a theme may restyle it but should keep it visible, and it is not shown when nothing moves; `--moss-marquee-speed` is the pace in pixels per second, 60 by default, and `--moss-marquee-item-width` each picture's width; for a reader who asks for less motion, and without scripts, the strip is the still one described above, and so is a strip whose pictures together are narrower than the strip's box, since two copies could not fill it; the pictures are drawn a second time for the loop, hidden from screen readers and the keyboard, so a row reads once; `marquee` is the only motion, and another value is reported like an unknown option), `dates:none` (the cards keep their order but show no date, in every style but `stream`, for a list read newest first where the date is not the point: `![[reading/|style:summary,sort:date,dates:none]]`; a card's kicker stays, without its year, and year headings are left out unless `group:year` asks for them) and `more:<folder>` (where the "More" link points; `more:none` draws no link, for a page that writes its own under the listing; `children_more: none` in a folder's own frontmatter does the same). A folder's own listing takes the same filter as `children_when: upcoming` or `children_when: past`. An option moss does not know (a typo such as `stlye:grid`) is ignored and the others still apply; the build warns with the page, the option and the list of known ones, and `--strict` fails. `style:list` is the compact dated index; `style:summary` is rows with covers and descriptions. A folder note can list its own folder as `![[<FolderName>/]]`: when the relative target is missing beside the note and starts with the note's own folder name, it is read from the note's parent folder, so `![[Opera/]]` in `work/Opera/Opera.md` lists `work/Opera/`. A path that starts with `/` names the folder from the site root, so it reads the same from any page: `![[/work/Opera/]]`.
+A folder embed takes comma-separated options after the `|` that follows the folder name, for example `![[Opera/|style:grid,limit:6,sort:date]]`. The options are `limit:N`; `sort:` one of `date`, `date-asc`, `order`, `title`; `style:` one of `list`, `summary`, `lead`, `grid`, `poster`, `masonry`, `stream`; `group:` a property name, `year`, `upcoming` or `none`; `depth:all` (every descendant, not just the direct children), `covers:only` (only pages that have a listing picture, below), `when:past` or `when:upcoming` (only events that have ended, or that have not; a page with no `start` or `date` counts as past, while an event whose `start` is still empty or cannot be read is in neither until it has a date, so `![[work/|style:grid,when:past,limit:3]]` shows the three latest past pieces; an upcoming-only listing reads soonest first unless a `sort:` is given, so `![[events/|when:upcoming,limit:1]]` is the next event), `repeat:none` (leave out the pages a listing higher on the same page already shows, before `limit:` counts, so under a lead `![[events/|group:upcoming,limit:1]]` the wall `![[events/|when:past,limit:12,repeat:none]]` shows twelve past events without the one the lead fell back to; without it, two listings of one folder may show the same page, as a featured-then-all page means to), `pictures:N` (on `style:summary`, each row draws up to N, from 2 to 12, of the page's own pictures as one strip in place of its single picture: the cover, then the hero picture, then the body's pictures in reading order, without repeats; a page with one picture draws that one and a page with none draws none; `children_pictures: 5` in a folder's own frontmatter does the same for its own summary listing; a work feed, one row per project with a strip of its pictures, is `![[work/|style:summary,pictures:5]]`; on a phone the strip scrolls sideways, and `--moss-card-pictures-ratio` and `--moss-card-pictures-gap` set each picture's shape and the gap), `motion:marquee` (with `pictures:N`: each row's strip slides sideways in a loop at a constant pace, rows alternating direction, so `![[work/|style:summary,pictures:5,motion:marquee]]` is a work feed whose rows drift; `children_motion: marquee` in a folder's own frontmatter does the same; the loop pauses under the pointer and while focus is inside it, and `--moss-marquee-hover: running` on the theme keeps it moving under the pointer; a "Pause motion" button (`.moss-marquee-control`, drawn by the page's script before the first strip that moves) stops and restarts every strip on the page and remembers the choice on the other pages, so a reader can stop the motion for good; a theme may restyle it but should keep it visible, and it is not shown when nothing moves; `--moss-marquee-speed` is the pace in pixels per second, 60 by default, and `--moss-marquee-item-width` each picture's width; for a reader who asks for less motion, and without scripts, the strip is the still one described above, and so is a strip whose pictures together are narrower than the strip's box, since two copies could not fill it; the pictures are drawn a second time for the loop, hidden from screen readers and the keyboard, so a row reads once; `marquee` is the only motion, and another value is reported like an unknown option), `dates:none` (the cards keep their order but show no date, in every style but `stream`, for a list read newest first where the date is not the point: `![[reading/|style:summary,sort:date,dates:none]]`; a card's kicker stays, without its year, and year headings are left out unless `group:year` asks for them) and `more:<folder>` (where the "More" link points; `more:none` draws no link, for a page that writes its own under the listing; `children_more: none` in a folder's own frontmatter does the same). A folder's own listing takes the same filter as `children_when: upcoming` or `children_when: past`. An option moss does not know (a typo such as `stlye:grid`) is ignored and the others still apply; the build warns with the page, the option and the list of known ones, and `--strict` fails. `style:list` is the compact dated index; `style:summary` is rows with covers and descriptions. A folder note can list its own folder as `![[<FolderName>/]]`: when the relative target is missing beside the note and starts with the note's own folder name, it is read from the note's parent folder, so `![[Opera/]]` in `work/Opera/Opera.md` lists `work/Opera/`. A path that starts with `/` names the folder from the site root, so it reads the same from any page: `![[/work/Opera/]]`.
+
+Group a card listing by a property with `![[Opera/|style:grid,group:tags]]`, or set `children_group: tags` on the folder page. A declared choice such as `group:stage` uses the option label as the heading. Grouping alone creates no pages. Use a declared property, a name list the site indexes, or a public built-in property. For a property named `year`, `none` or `upcoming`, write `group:property:year`, for example.
+
+Filtering, sorting and the limit apply to pages first. Groups follow the first appearance of each value. A page with a list appears once under each distinct value. Names such as tags ignore case and surrounding spaces. Choices group by their stored value. Pages without a value come last without a heading. This works with `list`, `summary`, `lead`, `grid` and `poster`.
 
 A folder embed that names no `style:` draws the folder in the `children_style` its home page declares, as it already takes the home's sort, so `![[nodes/]]` looks like the nodes page's own listing everywhere it is embedded.
 
@@ -1110,27 +1114,31 @@ Footer headings written in markdown carry no `id` and no permalink link, so a fo
 
 ### Term kinds
 
+Use `[properties.<name>]` for a page property and `[types.<name>]` for a set of values with pages of their own. Older sites use `[fields]` and `[terms]`. Keep their spelling until the owner chooses to convert with `moss migrate . --properties --apply`. Preview the changes first by leaving off `--apply`.
+
+A choice can be grouped in a listing without creating pages for the options. To publish a page per value, change the property’s type from `choice` to a declared type such as `stages` and retain the same `of` table.
+
 A grouping a folder can hold is a folder, not a term kind ("Canonical project shape" in the guide's opening); declare a kind only for what folders cannot say.
 
 Name-list fields are listable dimensions, not just metadata. Every value generates a page listing what carries it: `author: 趙雲` gives `/authors/趙雲/`, `tags: [城市]` gives `/tags/城市/`. Nothing to set up, and a link to a term page never 404s. The kind's root page draws each term as a folder card, the way a listing draws a folder: the picture is the first page's picture in the term page's own order, and the count is how many pages carry the term. A claimed term keeps its claiming page's own card, with that page's own picture or none after `cover: false`, and gains the count (`children_count` does not reach that page, since it has no frontmatter of its own). Cards do not reorder the index: terms stay in one alphabetical list.
 
-Any field a `[terms.<key>]` block names in its `fields` list is a name-list field for that site, so you can invent the dimension you need. Five built-in fields need no declaration: `author:`, `tags:`, `editor:`, `jury:`, `location:`. Out of the box `author:` feeds `/authors/` and `tags:` feeds `/tags/`; `editor:`, `jury:` and `location:` feed nothing until a site says where they go.
+Any field a `[types.<key>]` block names in its `properties` list is a name-list field for that site, so you can invent the dimension you need. Five built-in fields need no declaration: `author:`, `tags:`, `editor:`, `jury:`, `location:`. Out of the box `author:` feeds `/authors/` and `tags:` feeds `/tags/`; `editor:`, `jury:` and `location:` feed nothing until a site says where they go.
 
 A **term kind** is one namespace fed by one or more of those fields. Declare one in `.moss/config.toml`:
 
 ```toml
-[terms.people]
-fields = ["author", "editor", "jury"]
+[types.people]
+properties = ["author", "editor", "jury"]
 title = "People"
 ```
 
-Now all three fields feed one namespace: someone who wrote one piece and edited another has a single page at `/people/<name>/`, not two. That page lists their works in sections — "Author", then "Editor", then "Jury", in the order `fields` gives — so the listing says what each credit was. A person reached through only one of the fields gets a plain listing with no section headings.
+Now all three fields feed one namespace: someone who wrote one piece and edited another has a single page at `/people/<name>/`, not two. That page lists their works in sections — "Author", then "Editor", then "Jury", in the order `properties` gives — so the listing says what each credit was. A person reached through only one of the fields gets a plain listing with no section headings.
 
 A declared field takes its value the way `author:` does: one name as a string, or a list of names. For example, a concert site that credits people by role:
 
 ```toml
-[terms.performers]
-fields = ["conductor", "soloist"]
+[types.performers]
+properties = ["conductor", "soloist"]
 title = "Performers"
 ```
 
@@ -1150,17 +1158,17 @@ Add `line = true` to the kind and a page draws its names as links under the titl
 
 A declared field's role is its name as a label (`soloist` reads `Soloist`). To say it in the site's own words, give the field a label: `[fields.soloist]` with `label = "Solo"`, or one per language, `label = { de = "Solistin", en = "Soloist" }`. A field a kind lists takes only `label` and `of` under `[fields]`, with no `type`, since the kind already says what it holds. The label names the role on the card, written as given rather than lowercased, on the term line, and over the field's section on a term page.
 
-Add `nav = true` to the kind and its root page (`/performers/`) joins the nav bar after the content entries, labelled with the kind's `title` or, with none, a built-in kind's translated title or the key with each `_` as a space and its first letter capitalised; several such kinds keep the order of their blocks in the config file. The root page is headed by the same name, nav entry or not, in its `<title>` and in the breadcrumb of every term page under it: `[terms.performers]` with no `title` heads `/performers/` "Performers". Add `order = 2` (an integer) to place the entry among the pages, the way a page's own `order` does: lower first, ties alphabetical by label, and entries without one after those with one. The entry appears once the kind has at least one term, in each edition that has one: the site language's nav shows `/performers/`, a language tree's (`de/`) shows `/de/performers/`, and a page shows its own edition's entry only. A `title` can name the kind per language, the way a declared field's `label` does: with `title = { en = "Performers", de = "Mitwirkende" }` the German entry and the German root page read `Mitwirkende`, and an edition the table has no entry for reads the `en` one. A plain string is the title in every edition. A term index's cards count their pages in the wording the kind's `count` names, the way a folder listing's `children_count` words its folder cards (`count = "{n} photograph|{n} photographs"`), and `count = false` hides the count.
+Add `nav = true` to the kind and its root page (`/performers/`) joins the nav bar after the content entries, labelled with the kind's `title` or, with none, a built-in kind's translated title or the key with each `_` as a space and its first letter capitalised; several such kinds keep the order of their blocks in the config file. The root page is headed by the same name, nav entry or not, in its `<title>` and in the breadcrumb of every term page under it: `[types.performers]` with no `title` heads `/performers/` "Performers". Add `order = 2` (an integer) to place the entry among the pages, the way a page's own `order` does: lower first, ties alphabetical by label, and entries without one after those with one. The entry appears once the kind has at least one term, in each edition that has one: the site language's nav shows `/performers/`, a language tree's (`de/`) shows `/de/performers/`, and a page shows its own edition's entry only. A `title` can name the kind per language, the way a declared field's `label` does: with `title = { en = "Performers", de = "Mitwirkende" }` the German entry and the German root page read `Mitwirkende`, and an edition the table has no entry for reads the `en` one. A plain string is the title in every edition. A term index's cards count their pages in the wording the kind's `count` names, the way a folder listing's `children_count` words its folder cards (`count = "{n} photograph|{n} photographs"`), and `count = false` hides the count.
 
 A kind's root lists its names alphabetically. When the names have an order of their own (sizes, a pipeline's stages), list it as `sort = ["one region", "two regions", "nationwide"]` in the kind: the root, bars of the kind, and a `by:` naming its field follow it, matching names whatever their case; names it leaves out follow alphabetically, and a value no page uses is ignored.
 
-When a field's names are a fixed set, publish them with `of` under `[fields]`, as a choice does:
+When a field's names are a fixed set, publish them with `of` under `[properties]`, as a choice does:
 
 ```toml
-[terms.stages]
-fields = ["stage"]
+[types.stages]
 
-[fields.stage]
+[properties.stage]
+type = "stages"
 of = { Open = { en = "Open for entries", de = "Offen" }, Judging = "Judging", "一審" = "First round" }
 ```
 
@@ -1172,7 +1180,7 @@ A name only a language tree uses has its page in that tree alone, and its addres
 
 Naming a field in a declared kind takes it out of its built-in namespace: with the block above, `author:` no longer feeds `/authors/`. The old `/authors/<name>/` URLs keep working, and so does the bare `/authors/` root itself — moss emits a redirect to the new page for as long as the field belongs elsewhere. That redirect never lands on a real page: if you have hand-authored content living at the old address, moss leaves it alone rather than burying it under a meta-refresh.
 
-Any real page can take a generated one's place. A page written directly in the kind's folder does so by itself: with `[terms.people]`, `people/ada.md` titled Ada Example is the page for every page that credits `Ada Example`. Its title must be the name as the credits give it, and a page in the folder that nobody credits stays a plain page; a page naming a place credits every place it lies in. The folder is where the page is served, so `url: /people/ada/` puts a page there and a `url:` elsewhere takes it out. A claim is for a page anywhere else, or for a folder page whose title is not the name; when a claim elsewhere and a folder page stand for one name, the claim wins and the build names both pages. `author_page: 趙雲` — or `true`, meaning "the name is my title" — makes that page the author's page: its body is the bio, its `url:` is wherever you want it, and the works listing attaches below. Every field has its claim: `tag_page:`, `editor_page:`, `jury_page:`, `place_page:`. A declared field claims with `<field>_page:` the same way, so `conductor_page: true` on a page called Ada Example makes that page the page for `conductor:` names. Any of a kind's claims takes over that kind's page, so in the `people` example above a bio page claims with whichever credit fits. Mentions of the term on the pages of the claiming page's own edition then link there instead of at the generated URL, and the generated URL forwards to the claiming page, so a link someone saved before the claim still arrives. Claiming adds that listing below the body, or just above it when the body closes on a sources section (a last `## Sources` or `## References`, `## Quellen` on a German page, `## 来源` on a Chinese one), and also gives the page's own `cover:` a visible place in the body — beside the title, the same layout a folder-index page claiming the same term already uses. An unclaimed leaf's `cover:` is its listing picture and share image, and is never drawn in its own body. A page at a term's address that claims another name keeps the address, and no page lists what names the term: the build warns and names the claim to add.
+Any real page can take a generated one's place. A page written directly in the kind's folder does so by itself: with `[types.people]`, `people/ada.md` titled Ada Example is the page for every page that credits `Ada Example`. Its title must be the name as the credits give it, and a page in the folder that nobody credits stays a plain page; a page naming a place credits every place it lies in. The folder is where the page is served, so `url: /people/ada/` puts a page there and a `url:` elsewhere takes it out. A claim is for a page anywhere else, or for a folder page whose title is not the name; when a claim elsewhere and a folder page stand for one name, the claim wins and the build names both pages. `author_page: 趙雲` — or `true`, meaning "the name is my title" — makes that page the author's page: its body is the bio, its `url:` is wherever you want it, and the works listing attaches below. Every field has its claim: `tag_page:`, `editor_page:`, `jury_page:`, `place_page:`. A declared field claims with `<field>_page:` the same way, so `conductor_page: true` on a page called Ada Example makes that page the page for `conductor:` names. Any of a kind's claims takes over that kind's page, so in the `people` example above a bio page claims with whichever credit fits. Mentions of the term on the pages of the claiming page's own edition then link there instead of at the generated URL, and the generated URL forwards to the claiming page, so a link someone saved before the claim still arrives. Claiming adds that listing below the body, or just above it when the body closes on a sources section (a last `## Sources` or `## References`, `## Quellen` on a German page, `## 来源` on a Chinese one), and also gives the page's own `cover:` a visible place in the body — beside the title, the same layout a folder-index page claiming the same term already uses. An unclaimed leaf's `cover:` is its listing picture and share image, and is never drawn in its own body. A page at a term's address that claims another name keeps the address, and no page lists what names the term: the build warns and names the claim to add.
 
 Two things that surprise people:
 
@@ -1189,12 +1197,12 @@ The built-in `date:` takes a calendar date (`1938-05-18`). A catalogue's date th
 
 A site can declare its own frontmatter fields in `.moss/config.toml`, each with a type. moss checks every page's value against that type and warns, naming the file and the field, when the value does not fit; listing plugins receive the parsed value. A declaration cannot redefine one of moss's own fields, except that `description`, `publisher` and `tagline` can take a `place` (see below).
 
-Quote field names that contain non-ASCII letters in TOML, as in `[fields."階段"]`.
+Quote field names that contain non-ASCII letters in TOML, as in `[properties."階段"]`.
 
 A field's `place` draws it on the page itself, never on a listing row or card (those take a field only through `card = true`, below):
 
 ```toml
-[fields.venue]
+[properties.venue]
 type  = "text"
 place = "facts"   # shown on the page, not on its row in a listing
 ```
@@ -1204,21 +1212,21 @@ Every declared field takes `label`, the words drawn for it as a facts row or an 
 Another type takes its own keys; a `choice` lists its values in `of`:
 
 ```toml
-[fields.kind]
+[properties.kind]
 type = "choice"
 of   = { Building = { en = "Built", de = "Errichtet" }, Service = "Founded" }
 
-[fields.years]
+[properties.years]
 type = "period"
 
-[fields.architects]
+[properties.architects]
 type = "pages"
 in   = ["Housing"]
 ```
 
 A page then writes plain values, such as `kind: Building`, `years: 1927/1933` or `architects: ["[[Anna Weber]]"]`. Quote a page link, because unquoted `[[…]]` is read as a nested list. A link is checked as the author wrote it, so `[[Riverside Court]]` and `[[Housing/Riverside Court]]` both pass. A field a page does not carry is fine. A folder's home page can set a declared field for every page beneath it with `cascade:` (see Folder cascade).
 
-Each type, what a page writes for it and what a plugin receives are listed under `[fields.<name>]` in the Configuration reference.
+Each type, what a page writes for it and what a plugin receives are listed under `[properties.<name>]` in the Configuration reference.
 
 A `url` field can name the link text every value of it is drawn with, as `text = "View the item"` in its declaration (a table gives one per language, as `label` does); the link still goes to the address, and when `text` is set the address itself is not shown. A `text` on any other type is a build warning.
 
@@ -1230,12 +1238,12 @@ A count's digits follow the page's language. On a German page `.` groups digits 
 
 `place` makes moss draw the field on every page that carries a valid value, so the fact is written once in frontmatter and never repeated as a styled block. The value is read in the page's language, so a German page shows an open period as "ab 1923" and groups a count with ".". A folder index and a generated term page draw nothing.
 
-The values `place` takes are listed under `[fields.<name>]` in the Configuration reference, and the markup each one draws, with its class, in `moss describe --json | jq '.components'` (the Theme reference, Component classes). Every eyebrow field is drawn, in the order the file declares them; only the first subtitle field is, and a page's own `subtitle:` is drawn there too unless a declared field already shows the same text.
+The values `place` takes are listed under `[properties.<name>]` in the Configuration reference, and the markup each one draws, with its class, in `moss describe --json | jq '.components'` (the Theme reference, Component classes). Every eyebrow field is drawn, in the order the file declares them; only the first subtitle field is, and a page's own `subtitle:` is drawn there too unless a declared field already shows the same text.
 
 `end` ends a page with the pages its `page` or `pages` field links to, drawn as the cards a summary listing draws, so a case study can close on a hand-picked next project that a folder's order cannot say. The section sits inside the article after the body, before comments and series navigation, headed by the field's `label` as an `<h2>`, and carries `data-field`. Each card links to the page and shows its headline and its pictures. The headline is the opening `# Heading` of the linked page's body when that differs from its title (a case study's question), else its title. `pictures = 2` draws the first two pictures of the page as a strip (1 to 12; the default is the cover alone). A link that names no page of the site draws nothing, and a page with no value draws no section. `end` on any other type is a build warning. A theme styles the section by `.moss-field-end` and `[data-field="next"]`.
 
 ```toml
-[fields.next]
+[properties.next]
 type     = "page"
 place    = "end"
 label    = "next project"
@@ -1253,28 +1261,28 @@ Dates and periods are `<time datetime>` elements carrying the EDTF value (`1927/
 A `url` field with `card = true` and `text` is drawn on the card as its own link instead, an `<a class="moss-card-action">` labelled with the text, after the meta and beside the title link, as an event's Tickets link is: an "Apply" or "Register" button on every card from one frontmatter line. A value that is not an http or https address stays plain text. `until = "deadline"` names a declared `date` field: the link shows through that day and is gone from the first build after it, and a page with no value for that field keeps its link. `until` on any other field, or naming a field that is not a `date`, is a build warning.
 
 ```toml
-[fields.signup]
+[properties.signup]
 type = "url"
 card = true
 text = "Apply now"
 until = "deadline"
 
-[fields.deadline]
+[properties.deadline]
 type = "date"
 ```
 
 ```toml
-[fields.holder]
+[properties.holder]
 type = "text"
 card = true
 ```
 
-`description`, `publisher` and `tagline` can take a place too, and their type is their own. `[fields.description]` with `place = "eyebrow"` draws the page's own `description:` as written, never the description moss derives from the body when the page has none. `[fields.tagline]` with `place = "eyebrow"` draws an article's own `tagline:` above its title. A built-in takes only `place` and `label`, except that `tagline` also accepts a redundant `type = "text"` for compatibility with existing declarations; no other type override is accepted, and no other moss field can take a place.
+`description`, `publisher` and `tagline` can take a place too, and their type is their own. `[properties.description]` with `place = "eyebrow"` draws the page's own `description:` as written, never the description moss derives from the body when the page has none. `[properties.tagline]` with `place = "eyebrow"` draws an article's own `tagline:` above its title. A built-in takes only `place` and `label`, except that `tagline` also accepts a redundant `type = "text"` for compatibility with existing declarations; no other type override is accepted, and no other moss field can take a place.
 
 A group names other fields in `of` and places them as one element. A page does not write a value for the group. `of` lists declared fields, or the page's own `title` or `date`, in the order they are drawn:
 
 ```toml
-[fields.credit]
+[properties.credit]
 type  = "group"
 of    = ["title", "date", "credit_holder", "licence"]
 place = "subtitle"
@@ -1305,12 +1313,12 @@ To move a fact that pages already write as a classed div into a field, use `moss
 
 ### Places
 
-`location:` is a name-list field like `author:`/`editor:`/`jury:`, feeding whichever kind's `fields` names it — but a kind that also sets `type = "place"` gets three things the others don't: a hand-edited gazetteer, a parent hierarchy, and an automatic place line.
+`location:` is a name-list field like `author:`/`editor:`/`jury:`, feeding whichever kind's `properties` names it — but a kind that also sets `type = "place"` gets three things the others don't: a hand-edited gazetteer, a parent hierarchy, and an automatic place line.
 
 ```toml
-[terms.places]
+[types.places]
 type = "place"
-fields = ["location"]
+properties = ["location"]
 title = "Places"
 ```
 
@@ -1332,7 +1340,7 @@ A place page — claimed with `place_page:`, or generated like any other unclaim
 
 Place pages draw an offline map automatically when at least one relevant gazetteer entry has coordinates. A real page of your own at a place term's root (`places/index.md`, say, with no `place_page:` claim) keeps its own title and content — the map still draws below them, not instead of them. The explorer (below) is the exception: it is the page, so it comes first, your words follow it, and the title stays as a heading only screen readers announce. Set `map: false` in that page's frontmatter to turn the map off; this `map:` is the geographic map on the page, unrelated to `cascade:`'s own key-value map. With `explorer = false`, such a page can place the map itself with `![[/places/|style:map]]`; while the page draws its own map, that embed adds nothing. `map:` is the one per-page switch for a page's own map, on a place page and on a located article alike (see the locator below).
 
-A `region` place has no point, so its page frames the places under it. To frame the region's own outline, name a GeoJSON or TopoJSON file of regions with `shapes` under the place kind (`shapes = "maps/states.geojson"` under `[terms.places]`, a path from the site's root, or a list), the same kind of file a country map's `within:` reads, such as Natural Earth's admin-1 states and provinces cut down to the countries you need. A region page then frames the feature of its name under its country, the nearest `country` place up its `parent` chain, or under any country when the file holds one country's regions. A region the file does not hold, or holds twice, is a build problem, and its page frames its places.
+A `region` place has no point, so its page frames the places under it. To frame the region's own outline, name a GeoJSON or TopoJSON file of regions with `shapes` under the place kind (`shapes = "maps/states.geojson"` under `[types.places]`, a path from the site's root, or a list), the same kind of file a country map's `within:` reads, such as Natural Earth's admin-1 states and provinces cut down to the countries you need. A region page then frames the feature of its name under its country, the nearest `country` place up its `parent` chain, or under any country when the file holds one country's regions. A region the file does not hold, or holds twice, is a build problem, and its page frames its places.
 
 The world map alone stops at regional scale: it zooms in to about 20 screen pixels per degree of longitude (web zoom 5), so places within one city merge into a single badge. For places that close, add a detail layer: a map drawn at street scale at build time into tiles inside the site, so it stays offline. Declare it in `.moss/config.toml`:
 

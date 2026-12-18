@@ -438,6 +438,25 @@ fn config_tables() -> Vec<ConfigTableInfo> {
         rules: crate::build::feeds::redirect_table::RULES.to_vec(),
     },
     ConfigTableInfo {
+        name: "properties.stage",
+        entry: "type = \"choice\"\nof = [\"Open\", \"Closed\"]",
+        description: "Declare a property by its frontmatter key. A choice gives the editor a menu. A named type collects pages by value.",
+        rules: vec![
+            "Use a built-in type or the key of a table under `[types]`.",
+            "`of` accepts a list of values or a table mapping stored values to labels.",
+            "Existing `[fields]` declarations still work. A property with the same key takes precedence.",
+        ],
+    },
+    ConfigTableInfo {
+        name: "types.people",
+        entry: "properties = [\"author\", \"editor\"]",
+        description: "Collect pages by name at `/people/<name>/`. A name shared by several properties gets a single page with a section per role.",
+        rules: vec![
+            "`properties` gives the roles in display order. Omit it to use the order of properties with `type = \"people\"`.",
+            "The display settings below for `[terms.<key>]` also apply here. Use `properties` in place of `fields`.",
+        ],
+    },
+    ConfigTableInfo {
         name: "terms.<key>",
         entry: "fields = [\"author\", \"editor\"]",
         description: "One term kind: a namespace of generated pages (`/<key>/<name>/`) fed by frontmatter name-list fields. `[terms.tags]` and `[terms.authors]` adjust the two built-in kinds; `[terms] tags = false` turns one off.",

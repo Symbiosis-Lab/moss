@@ -21,6 +21,7 @@ pub(crate) fn generated_folder_listing(
     media_lookup: &MediaDimensionLookup,
     site_lang: crate::i18n::Language,
     counts: &ListingCounts,
+    kinds: &[moss_core::terms::kinds::TermKind],
     now: chrono::NaiveDateTime,
 ) -> String {
     let folder = folder_doc.url_path.trim_end_matches("index.html").trim_end_matches('/');
@@ -30,6 +31,7 @@ pub(crate) fn generated_folder_listing(
     let site_count = moss_core::frontmatter_union::ChildrenCount::in_lang(&counts.site, lang_tag);
     let count_read = std::cell::Cell::new(false);
     let rows = ListingRowOptions {
+        kinds,
         count: site_count.as_ref(),
         count_read: Some(&count_read),
         listing_tag: Some(lang_tag),

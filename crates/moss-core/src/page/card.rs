@@ -313,6 +313,8 @@ impl CardActionKind {
 /// Properties for rendering a child list item (article or folder)
 #[derive(Debug, Clone, Default)]
 pub struct ChildItemProps {
+    /// Stored value and visible heading for each group this card belongs to.
+    pub groups: Vec<(String, String)>,
     pub title: String,
     /// Where the card goes; `None` for a page-less entry, drawn unlinked.
     pub url: Option<String>,
@@ -545,6 +547,7 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
     });
 
     ChildItemProps {
+        groups: Vec::new(),
         title: page.label().to_string(),
         url: facts.outlet.clone().or(local_url),
         date_display,

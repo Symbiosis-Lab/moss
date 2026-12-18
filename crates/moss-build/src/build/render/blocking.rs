@@ -2333,7 +2333,7 @@ pub fn generate_blocking_content_for_build(
             let article_list = crate::build::folder_embed::generated_folder_listing(
                 folder_doc, &folder_docs, &all_docs_refs, project_structure, &dir_overrides,
                 layout_config.typesetting.as_deref(), layout_config.date_style, &event_level_image_lookup, site_lang,
-                &shared.listing_counts, now,
+                &shared.listing_counts, term_index.kinds(), now,
             );
             let place_children_html = crate::build::components::place_hierarchy::render_children(
                 folder_doc.place_children.as_deref().unwrap_or(&[]),

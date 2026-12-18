@@ -156,20 +156,15 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
     let mut out = ParsedMarker::default();
     for tok in body.split('|') {
         let tok = tok.trim();
-        if tok.is_empty() {
-            continue;
-        }
         if let Some((k, v)) = tok.split_once('=') {
             match k.trim() {
                 "path" => out.path = v.trim(),
                 "from" => out.from = v.trim(),
                 "limit" => out.limit = v.trim().parse().ok(),
-                "sort" => {
-                    out.sort = SortAxis::named(v.trim());
-                }
+                "sort" => out.sort = SortAxis::named(v.trim()),
                 "style" => out.style = Some(v.trim().to_string()),
                 "depth" => out.depth = Some(v.trim().to_string()),
-                "group" => out.group = Some(v.trim().to_string()),
+                "group" => out.group = Some(marker_decode(v.trim())),
                 "size" => out.size = Some(v.trim().to_string()),
                 "more" => out.more = Some(marker_decode(v.trim())),
                 "covers" => out.covers = Some(v.trim()),
@@ -301,7 +296,7 @@ pub(crate) fn is_rich_child(d: &ParsedDocument) -> bool {
 /// * `all_folder_docs` - All documents in the folder (for computing child counts)
 /// * `project` - Project structure for date extraction
 /// * `style` - "list", "summary", "lead" (summary whose first item leads), "grid" (collection cards), or "stream" (each page drawn whole)
-/// * `group` - "year", "upcoming" or "none"
+/// * `group` - a property name, "year", "upcoming" or "none"
 /// * `lang` - Language for UI strings
 /// * `pre_ordered` - The docs arrive in an order a date sort must not undo
 ///   (upcoming events soonest first). A `sort` that is not by date keeps the
@@ -336,6 +331,9 @@ pub(crate) fn generate_children(
             }
             if style == "stream" && sort.is_some_and(ResolvedSort::is_sequence) {
                 props.date_display = None;
+            }
+            if let Some(field) = listing::group_property(group).filter(|_| style != "stream") {
+                props.groups = listing::group_values(field, doc.declared.get(field), rows.kinds, lang, typesetting, || doc.raw_frontmatter.get(field).cloned());
             }
             props.marquee = rows.marquee;
             props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
@@ -389,6 +387,7 @@ pub(crate) fn generate_children(
 /// How a listing draws its rows, as its embed or its folder's frontmatter set it.
 #[derive(Default)]
 pub(crate) struct ListingRowOptions<'a> {
+    pub kinds: &'a [moss_core::terms::kinds::TermKind],
     /// True only for a body `![[folder/|…]]` embed; stamps `data-embed` on the
     /// `.moss-cards-container` so CSS can give an embedded listing block
     /// rhythm distinct from the trailing automatic listing.
@@ -1146,13 +1145,11 @@ fn render_one(
     // out to the figure wrapping the listing (the width escape is a
     // direct-child selector, and the figure has no width of its own to size
     // itself by otherwise); without one the container wears it itself.
-    let container_placement = match parsed.caption {
-        Some(_) => moss_core::media::Placement::default(),
-        None => parsed.placement.clone(),
-    };
+    let container_placement = if parsed.caption.is_some() { Default::default() } else { parsed.placement.clone() };
 
     let folder_home = folder_home(&folder_id_slug);
     let rows = ListingRowOptions {
+        kinds: run.terms.map(|index| index.kinds()).unwrap_or_default(),
         is_embed,
         placement: container_placement,
         lazy_cards: parsed.lazy_cards,

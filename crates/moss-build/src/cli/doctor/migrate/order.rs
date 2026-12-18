@@ -110,7 +110,7 @@ fn rename_key(lines: &mut [String], from: &str, to: &str) -> Result<(), String> 
 pub fn plan_config(config_text: &str) -> Result<Option<String>, String> {
     let mut table: toml::Table = toml::from_str(config_text).map_err(|e| format!("could not read .moss/config.toml: {e}"))?;
     let mut changed = false;
-    for kind in table.get_mut("terms").and_then(toml::Value::as_table_mut).into_iter().flat_map(|terms| terms.iter_mut().map(|(_, kind)| kind)) {
+    for kind in super::properties::kinds(&mut table) {
         let Some(kind) = kind.as_table_mut() else { continue };
         if let Some(weight) = kind.remove("weight") {
             kind.entry("order").or_insert(weight);

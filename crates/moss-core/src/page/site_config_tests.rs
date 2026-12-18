@@ -121,3 +121,78 @@ fn a_nav_entry_needs_no_fields_so_a_built_in_can_join_the_nav() {
     assert_eq!(config.terms_nav(), [("authors".into(), Some(3))]);
     assert_eq!(config.terms_kinds()[0].fields, ["author"]);
 }
+
+#[test]
+fn properties_share_pages_in_role_order_while_choices_stay_local() {
+    let (config, warnings) = parse_config(r#"
+[properties.editor]
+type = "people"
+[properties.author]
+type = "people"
+[properties."階段"]
+type = "choice"
+of = ["A", "B"]
+[types.people]
+title = "People"
+"#);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let kinds = config.terms_kinds();
+    assert_eq!(kinds.iter().find(|k| k.key == "people").unwrap().fields, ["editor", "author"]);
+    let (labels, _, problems) = config.field_labels(&kinds);
+    assert!(problems.is_empty(), "{problems:?}");
+    let (decls, problems) = config.field_decls(&kinds, &labels);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].name, "階段");
+}
+
+#[test]
+fn properties_preserve_role_order_options_and_disabled_tags() {
+    let (config, warnings) = parse_config(r#"
+[types]
+tags = false
+[types.instruments]
+properties = ["solo", "ensemble"]
+[properties.ensemble]
+type = "instruments"
+[properties.solo]
+type = "instruments"
+of = { horn = "Horn" }
+"#);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let kinds = config.terms_kinds();
+    assert_eq!(kinds.iter().find(|k| k.key == "instruments").unwrap().fields, ["solo", "ensemble"]);
+    assert!(kinds.iter().find(|k| k.key == "tags").unwrap().fields.is_empty());
+    let (_, options, errors) = config.field_labels(&kinds);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(options.contains_key("solo"));
+}
+
+#[test]
+fn properties_override_legacy_entries_without_losing_other_fields() {
+    let (config, warnings) = parse_config("[fields.note]\ntype='text'\n[fields.when]\ntype='text'\n[properties.when]\ntype='date'");
+    assert_eq!(warnings.len(), 1);
+    let (decls, errors) = config.field_decls(&config.terms_kinds(), &Default::default());
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(decls.len(), 2);
+    assert_eq!(decls[1].kind, crate::fields::FieldKind::Date);
+}
+
+#[test]
+fn a_scalar_property_cannot_silently_publish_pages_for_its_values() {
+    let (config, warnings) = parse_config("[types.stages]\nproperties=['stage']\n[properties.stage]\ntype='choice'\nof=['A','B']");
+    assert!(warnings.iter().any(|w| w.contains("overrides membership")));
+    assert!(config.terms_kinds().iter().all(|k| !k.fields.iter().any(|f| f == "stage")));
+}
+
+#[test]
+fn an_unknown_type_keeps_the_previous_role_and_malformed_fields_spare_properties() {
+    let (config, warnings) = parse_config("fields=42\n[types.people]\nproperties=['writer']\n[properties.writer]\ntype='peopel'\n[properties.stage]\ntype='text'");
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("peopel"));
+    let kinds = config.terms_kinds();
+    assert_eq!(kinds.iter().find(|k| k.key == "people").unwrap().fields, ["writer"]);
+    let (fields, errors) = config.field_decls(&kinds, &Default::default());
+    assert_eq!(errors.len(), 1);
+    assert_eq!(fields[0].name, "stage");
+}

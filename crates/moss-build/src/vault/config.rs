@@ -228,10 +228,11 @@ pub fn declare_field(project_path: &str, typed: &str, kind: &str) -> Result<Stri
         return Err(format!("\"{key}\" is a moss field"));
     }
     edit_config(Path::new(project_path), |root| {
-        let names = |section: &str| root.get(section).and_then(Value::as_table).map(|t| t.iter().collect::<Vec<_>>()).unwrap_or_default();
-        let declared = names("fields").into_iter().map(|(name, _)| name.clone());
-        let listed = names("terms").into_iter().filter_map(|(_, kind)| kind.get("fields")?.as_array().cloned()).flatten();
-        let listed = listed.filter_map(|v| v.as_str().map(str::to_string));
+        let entries = |section: &str| root.get(section).and_then(Value::as_table).into_iter().flatten();
+        let declared = entries("properties").chain(entries("fields")).map(|(name, _)| name.as_str());
+        let listed = entries("types").chain(entries("terms")).filter_map(|(_, kind)| {
+            kind.get("properties").or_else(|| kind.get("fields"))?.as_array()
+        }).flatten().filter_map(Value::as_str);
         if let Some(taken) = declared.chain(listed).find(|name| field_key(name) == key) {
             return Err(format!("\"{taken}\" is already one of this site's fields"));
         }
@@ -242,7 +243,9 @@ pub fn declare_field(project_path: &str, typed: &str, kind: &str) -> Result<Stri
         if label != name_label(&key) {
             decl.insert("label".into(), label.into());
         }
-        subtable(root, "fields")?.insert(key.clone(), Value::Table(decl));
+        // An unconverted folder may still be opened with an older editor.
+        let section = if root.contains_key("properties") || root.contains_key("types") { "properties" } else { "fields" };
+        subtable(root, section)?.insert(key.clone(), Value::Table(decl));
         Ok(())
     })?;
     Ok(key)
@@ -555,7 +558,20 @@ mod tests {
         assert_eq!(catalogue.place, Some(moss_core::fields::Place::Facts));
         let venue = decls.iter().find(|d| d.name == "venue").unwrap();
         assert_eq!(venue.kind, moss_core::fields::FieldKind::Page);
+        assert!(text.contains("[fields.venue]"), "{text}");
         assert!(!text.contains("label = \"Venue\""), "no label where the key reads the same: {text}");
+    }
+
+    #[test]
+    fn declare_field_respects_properties_and_named_roles() {
+        let tmp = site_with("[properties.Venue]\ntype='text'\n[types.people]\nproperties=['conductor']\n");
+        let path = tmp.path().to_str().unwrap();
+        for name in ["venue", "Conductor"] {
+            assert!(declare_field(path, name, "text").unwrap_err().contains("already"));
+        }
+        declare_field(path, "Instrument", "text").unwrap();
+        let text = fs::read_to_string(tmp.path().join(".moss/config.toml")).unwrap();
+        assert!(text.contains("[properties.instrument]"), "{text}");
     }
 
     #[test]
