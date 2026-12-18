@@ -629,6 +629,21 @@ impl FrameRead {
     }
 }
 
+// A retry can read staging, which has no FrameRead. Check ownership again
+// after the last await, even when the response bypasses HTML injection.
+fn finish_response(
+    response: Response<Body>,
+    retry_owner: Option<(ServedCell, crate::vault_root::VaultRoot)>,
+) -> Result<Response<Body>, StatusCode> {
+    if let Some((cell, folder)) = retry_owner {
+        let live = cell.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if live.folder != folder {
+            return Err(StatusCode::CONFLICT);
+        }
+    }
+    Ok(response)
+}
+
 /// Axum middleware that injects the iframe bridge script into HTML responses
 ///
 /// This middleware:
@@ -646,23 +661,26 @@ pub async fn inject_iframe_bridge(
     let shell_mounted = has_shell_marker(request.uri().query());
 
     let (head, body) = request.into_parts();
+    let mut retry_owner = None;
     let mut retry = (shell_mounted && head.method == axum::http::Method::GET).then(|| head.clone());
     let mut request = Request::from_parts(head, body);
     let (parts, html) = loop {
         let response = next.clone().run(request).await;
         if !response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/html")) {
-            return Ok(response);
+            return finish_response(response, retry_owner);
         }
         let (mut parts, body) = response.into_parts();
         let bytes = body.collect().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.to_bytes();
         let Ok(html) = String::from_utf8(bytes.to_vec()) else {
-            return Ok(Response::from_parts(parts, Body::from(bytes)));
+            return finish_response(Response::from_parts(parts, Body::from(bytes)), retry_owner);
         };
         if let Some(frame) = parts.extensions.remove::<FrameRead>() {
             let folder = frame.selected.folder.clone();
+            let cell = frame.cell.clone();
             if !frame.finish(&bytes)? {
                 let mut head = retry.take().ok_or(StatusCode::CONFLICT)?;
-                head.extensions.insert(RetryFolder(folder));
+                head.extensions.insert(RetryFolder(folder.clone()));
+                retry_owner = Some((cell, folder));
                 request = Request::from_parts(head, Body::empty());
                 continue;
             }
@@ -727,7 +745,7 @@ pub async fn inject_iframe_bridge(
     );
 
     // Create new response with modified body
-    Ok(Response::from_parts(parts, Body::from(injected_html)))
+    finish_response(Response::from_parts(parts, Body::from(injected_html)), retry_owner)
 }
 
 #[cfg(test)]

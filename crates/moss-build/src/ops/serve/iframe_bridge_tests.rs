@@ -1103,7 +1103,7 @@ async fn a_shell_get_held_across_reveal_uses_the_ready_page_once_and_never_anoth
     use tower::ServiceExt;
     use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 
-    for switched in [false, true] {
+    for switch_on in [None, Some(1), Some(2)] {
         let tmp = tempfile::tempdir().unwrap();
         let mp = crate::moss_paths::MossPaths::new(tmp.path());
         let cell = Served::of(&mp, mp.current_ptr()).into_cell();
@@ -1126,7 +1126,7 @@ async fn a_shell_get_held_across_reveal_uses_the_ready_page_once_and_never_anoth
                     let mut response = Response::builder().header(header::CONTENT_TYPE, "text/html")
                         .body(Body::from(if first { "<title>old</title>" } else { "<title>ready</title>" })).unwrap();
                     track_frame(&mut response, cell, selected, String::new());
-                    if first {
+                    if first || switch_on == Some(2) {
                         paused.notify_one();
                         resume.notified().await;
                     }
@@ -1134,19 +1134,22 @@ async fn a_shell_get_held_across_reveal_uses_the_ready_page_once_and_never_anoth
                 }
             }
         }).layer(middleware::from_fn(inject_iframe_bridge));
-        // Hold the old response between file selection and bridge injection.
+        // Hold the first read across reveal, or either read across a folder switch.
         let request = Request::builder().uri("/?__moss_shell=1").body(Body::empty()).unwrap();
         let other = tempfile::tempdir().unwrap();
         let (response, ()) = tokio::join!(app.oneshot(request), async {
-            paused.notified().await;
-            let next = if switched { crate::moss_paths::MossPaths::new(other.path()) } else { mp };
-            cell.write().unwrap().select(Served::of(&next, next.staging_dir()));
-            resume.notify_one();
+            let another = crate::moss_paths::MossPaths::new(other.path());
+            for read in 1..=switch_on.unwrap_or(1) {
+                tokio::time::timeout(std::time::Duration::from_secs(5), paused.notified()).await.unwrap();
+                let next = if switch_on == Some(read) { &another } else { &mp };
+                cell.write().unwrap().select(Served::of(next, next.staging_dir()));
+                resume.notify_one();
+            }
         });
         let response = response.unwrap();
-        if switched {
+        if let Some(count) = switch_on {
             assert_eq!(response.status(), StatusCode::CONFLICT);
-            assert_eq!(calls.load(Ordering::Relaxed), 1);
+            assert_eq!(calls.load(Ordering::Relaxed), count);
         } else {
             let bytes = response.into_body().collect().await.unwrap().to_bytes();
             assert!(std::str::from_utf8(&bytes).unwrap().contains("<title>ready</title>"));
