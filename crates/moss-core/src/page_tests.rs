@@ -392,3 +392,17 @@ fn a_declared_block_is_not_an_unknown_shortcode_to_the_editor() {
     let diagnostics = check_page("index.md", text, &with_block);
     assert!(diagnostics.iter().all(|d| !d.message.contains("unknown shortcode")), "{diagnostics:?}");
 }
+
+#[test]
+fn wiki_notes_in_preview_do_not_fall_back_to_a_neighbor() {
+    let inputs = site(&["a/post.md", "a/topic.md", "b/topic.md", "topic.md"]);
+    let from = "a/post.md";
+    let missing = "[[topic|Choose]] [[wrong/topic]] ![[./absent/topic.md]]";
+    assert_eq!(check_page(from, missing, &inputs).len(), 3);
+    let page = render_page(from, "[[topic|Choose]] [[wrong/topic]]", &inputs);
+    assert!(page.body_html.contains("Choose") && !page.body_html.contains("href="), "{}", page.body_html);
+    let page = render_page(from, "[[./topic]] [[/topic]] [[/b/topic#A heading]]", &inputs);
+    for link in ["a/topic/", "topic/", "b/topic/#a-heading"] {
+        assert!(page.body_html.contains(&format!(r#"href="{link}""#)), "{}", page.body_html);
+    }
+}

@@ -34,6 +34,72 @@ pub fn resolve_reference(reference: &str, graph: &ContentGraph, from_path: &str)
     }
 }
 
+/// A wiki note is either an address or a complete trailing path. Keep the
+/// whole candidate set, including a miss, so the editor can explain ties and
+/// incremental builds notice a second note arriving at a different depth.
+/// None delegates non-note forms to the existing asset and folder rules.
+pub fn wiki_notes(reference: &str, graph: &ContentGraph, from: &str) -> Option<Vec<String>> {
+    use crate::content_graph::{join_written, normalize_path};
+    use crate::page_kind::PAGE_EXTENSIONS;
+    use super::ext_kind::{reference_kind_for_ext, ExtKind};
+
+    let reference = crate::slug::normalize_separators(reference);
+    if reference.is_empty() || reference.ends_with('/') || super::link_class::is_off_site_source(&reference) {
+        return None;
+    }
+    let ext = crate::path_ext::path_extension_lower(&reference);
+    let named_ext = PAGE_EXTENSIONS.contains(&ext.as_str());
+    if !named_ext && !matches!(reference_kind_for_ext(&ext), ExtKind::Other) {
+        return None;
+    }
+    let rooted = reference.starts_with('/');
+    let explicit = rooted || reference.split('/').any(|part| matches!(part, "." | ".."));
+    let base = if explicit && !rooted { parent_dir(from) } else { "" };
+    let Some(path) = join_written(base, &reference) else { return Some(Vec::new()) };
+    let wanted = normalize_path(&path);
+    let suffix = format!("/{wanted}");
+    let mut notes = if named_ext { graph.files_with_stem_of(&path) }
+        else { graph.files_with_stem_of(&format!("{path}.md")) };
+    notes.retain(|file| {
+        let normalized = normalize_path(file);
+        let Some((stem, ext)) = normalized.rsplit_once('.') else { return false };
+        if !PAGE_EXTENSIONS.contains(&ext) { return false }
+        let candidate = if named_ext { normalized.as_str() } else { stem };
+        candidate == wanted || (!explicit && candidate.ends_with(&suffix))
+    });
+    if explicit && notes.len() > 1 {
+        let exact: Vec<_> = notes.iter().filter(|file| {
+            let written = if named_ext { file.as_str() } else { file.rsplit_once('.').map_or(file.as_str(), |(p, _)| p) };
+            written == path
+        }).cloned().collect();
+        if !exact.is_empty() { return Some(exact) }
+    }
+    if notes.is_empty() && !named_ext {
+        // A folder can have an implicit home. Only delegate if the old
+        // lookup really names the requested folder or a non-page asset.
+        if let Some(found) = graph.resolve_path(&reference, from) {
+            let normalized = normalize_path(&found);
+            let dir = parent_dir(&normalized);
+            if !crate::source_edit::policy::is_page_path(std::path::Path::new(&found))
+                || dir == wanted || (!explicit && dir.ends_with(&suffix)) {
+                return None;
+            }
+        }
+    }
+    Some(notes)
+}
+
+pub fn resolve_wikilink(reference: &str, graph: &ContentGraph, from: &str) -> ResolvedRef {
+    match wiki_notes(reference, graph, from) {
+        None => resolve_reference(reference, graph, from),
+        // Record the winning page's URL dependency as well as its name set.
+        Some(notes) => match notes.as_slice() {
+            [only] => resolve_reference(&format!("/{only}"), graph, ""),
+            _ => ResolvedRef::Unresolved,
+        },
+    }
+}
+
 /// Compute the relative URL from one file to another using pretty URL format.
 ///
 /// Both paths should be relative to the source root (e.g. `"posts/hello.md"`).

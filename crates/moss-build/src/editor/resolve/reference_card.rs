@@ -53,7 +53,11 @@ pub fn reference_card_for(
         });
     }
 
-    let link = RefTarget { is_wiki: false, text: target.to_string(), is_embed: false };
+    // The editor sends an already selected wiki note as a rooted source
+    // path. Do not look up its stem again when loading card metadata.
+    let is_wiki = target.starts_with('/') && moss_core::source_edit::policy::is_page_path(
+        Path::new(target.split('#').next().unwrap_or(target)));
+    let link = RefTarget { is_wiki, text: target.to_string(), is_embed: false };
     let resolved = resolve_references_batch(&[link], from_file, &canonical_root, EditorScope::Site).remove(0);
     let source_path = resolved.resolved_path.as_deref().map(|abs| {
         Path::new(abs).strip_prefix(&canonical_root).map_or(abs.to_string(), logical_path)

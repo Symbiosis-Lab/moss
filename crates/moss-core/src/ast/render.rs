@@ -1035,7 +1035,11 @@ pub(super) fn render_inline<H: RenderHooks + ?Sized>(
             // `UrlKind` must stay intact (`AssetNewtab` wikilinks keep their
             // `target="_blank" rel="noopener"`), so the hook receives both
             // concerns orthogonally.
-            hooks.render_link(out, resolved, *is_wikilink, &content);
+            if *is_wikilink && resolved.href.is_empty() {
+                out.push_str(&content);
+            } else {
+                hooks.render_link(out, resolved, *is_wikilink, &content);
+            }
         }
         Inline::Image {
             src, alt, title, is_wikilink, size, ..

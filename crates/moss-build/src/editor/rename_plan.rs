@@ -300,12 +300,19 @@ fn exact_style_of_text(text: &str, from_dir: &str, target: &str, is_dir: bool, w
 /// `AssetOrEmbed` route strips it internally) the same way the build would
 /// for a reference of this route.
 fn resolve_by_route(
+    wiki: bool,
     route: RefRoute,
     text: &str,
     from_source: &str,
     ctx: &ReferenceContext,
     graph: &ContentGraph,
 ) -> Option<String> {
+    if wiki {
+        let (base, _) = split_ref_suffix(text);
+        if let Some(mut notes) = moss_core::resolve::fuzzy_path::wiki_notes(base, graph, from_source) {
+            return (notes.len() == 1).then(|| notes.remove(0));
+        }
+    }
     match route {
         RefRoute::AssetOrEmbed => classify_reference(text, from_source, true, ctx).target_path,
         RefRoute::PageGraph => {
@@ -426,23 +433,22 @@ fn plan_one_ref(
     //
     // `own_folder_parent`: a folder note's `![[Opera/]]` names its own folder,
     // spelled from the folder's parent.
-    let (t, target_is_dir, own_folder_parent) = match route {
+    let notes = wiki.then(|| moss_core::resolve::fuzzy_path::wiki_notes(base_text, graph_pre, from_source_pre)).flatten();
+    let (t, target_is_dir, own_folder_parent) = match (route, notes) {
+        (_, Some(mut hits)) => ((hits.len() == 1).then(|| hits.remove(0)), false, None),
         _ if served.is_some() => (served.as_ref().map(|s| s.page.clone()), false, None),
-        RefRoute::AssetOrEmbed => {
+        (RefRoute::AssetOrEmbed, _) => {
             let verdict = classify_reference_verdict(raw_text, from_source_pre, true, ctx_pre);
             let is_dir =
                 matches!(verdict.resolved.kind, ReferenceKind::FolderListing | ReferenceKind::FolderIndexIframe);
             let parent = verdict.anchored_from.filter(|_| is_dir).map(|anchor| dirname(&anchor).to_string());
             (verdict.resolved.target_path, is_dir, parent)
         }
-        RefRoute::PageGraph => (resolve_by_route(route, raw_text, from_source_pre, ctx_pre, graph_pre), false, None),
+        (RefRoute::PageGraph, _) => (resolve_by_route(false, route, raw_text, from_source_pre, ctx_pre, graph_pre), false, None),
     };
     let Some(t) = t else {
         // Unresolved before the move: leave it alone (case 4 of the
-        // invariant). Both routes pick the file the build links even when
-        // several are equally near (the editor only flags that as ambiguous),
-        // so a reference reaches `None` only when the build itself would show
-        // it unresolved.
+        // invariant). A wiki note with several matches has no target.
         return Ok(None);
     };
     let map_t = map_path(&t, expanded_moves);
@@ -490,7 +496,7 @@ fn plan_one_ref(
         }
         return Ok(None);
     }
-    let resolves_post = resolve_by_route(route, raw_text, from_source_post, ctx_post, graph_post).as_deref()
+    let resolves_post = resolve_by_route(wiki, route, raw_text, from_source_post, ctx_post, graph_post).as_deref()
         == Some(map_t.as_str());
     let unchanged = match &exact {
         // The address differs (the check above): never "still resolves".
@@ -516,7 +522,7 @@ fn plan_one_ref(
         format!("could not produce a resolving rewrite for reference {raw_text:?} in {from_source_pre} (resolved to {t:?}, mapped to {map_t:?})")
     };
     let verify = |candidate: &str| -> bool {
-        resolve_by_route(route, candidate, from_source_post, ctx_post, graph_post).as_deref()
+        resolve_by_route(wiki, route, candidate, from_source_post, ctx_post, graph_post).as_deref()
             == Some(map_t.as_str())
     };
 
@@ -554,8 +560,7 @@ fn plan_one_ref(
             };
             // A wikilink with no `/` is a name, so a page-relative one gets
             // `./` to stay a path. A root-relative one for a file at the root
-            // is just its name, and the resolver tries the exact root path
-            // before it searches: `verify` confirms that.
+            // is just its name if that name is still unique.
             let root_level = wiki && style.is_root_bare() && !full.contains('/');
             if wiki && !full.contains('/') && !root_level {
                 full.insert_str(0, "./");
@@ -564,6 +569,12 @@ fn plan_one_ref(
                 || exact_style_of_text(&full, from_dir_post, &map_t, target_is_dir, wiki)
                     .is_some_and(|post| post.same_kind(&style));
             if named_exactly && verify(&full) {
+                return Ok(Some(full));
+            }
+        }
+        // The full suffix can still match two notes after a move.
+        if wiki && moss_core::source_edit::policy::is_page_path(Path::new(&map_t)) {
+            if let Some(full) = render(&format!("/{map_t}")).filter(|text| verify(text)) {
                 return Ok(Some(full));
             }
         }

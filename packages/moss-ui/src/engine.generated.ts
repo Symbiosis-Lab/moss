@@ -2463,13 +2463,13 @@ export type ReferenceCardArgs = { fromFile: VaultPath; target: string }
 
 export type ReferenceCardInfo = { title: string; description: string | null; source_path: string | null; generated: boolean; heading: string | null }
 
-export type ReferenceKind = { kind: "link"; data: { anchor: string | null } } | { kind: "image" } | { kind: "iframe" } | { kind: "pdf" } | { kind: "video" } | { kind: "audio" } | { kind: "model" } | { kind: "folder-listing" } | { kind: "folder-index-iframe" } | { kind: "transclusion" } | { kind: "notebook" } | { kind: "table" } | { kind: "external"; data: { url: string } } | { kind: "anchor" } | { kind: "ambiguous" } | { kind: "ambiguous-note" } | { kind: "not-found" } | 
+export type ReferenceKind = { kind: "link"; data: { anchor: string | null } } | { kind: "image" } | { kind: "iframe" } | { kind: "pdf" } | { kind: "video" } | { kind: "audio" } | { kind: "model" } | { kind: "folder-listing" } | { kind: "folder-index-iframe" } | { kind: "transclusion" } | { kind: "notebook" } | { kind: "table" } | { kind: "external"; data: { url: string } } | { kind: "anchor" } | { kind: "ambiguous" } | { kind: "not-found" } | 
 /**
  * An internal link whose URL no longer exists: the page it named now
  * lives at `canonical` (a claimed term's generated URL). `url` on the
  * resolved reference carries `canonical` so following it lands there.
  */
-{ kind: "moved"; data: { canonical: string } }
+{ kind: "moved"; data: { canonical: string } } | { kind: "ambiguous-note" }
 
 /**
  * Physical-source evidence for one authored reference: a missing asset, or a

@@ -535,7 +535,7 @@ fn resolve_link_urls(
         // source name, so the link resolves to the page like any other path.
         let (path_part, suffix) = split_url_path(&raw);
         let rooted_page = path_part.strip_prefix('/').filter(|rel| names_page_source(rel, graph));
-        if raw.starts_with('/') && rooted_page.is_none() {
+        if !is_wikilink && raw.starts_with('/') && rooted_page.is_none() {
             *link_url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::Internal));
             return;
         }
@@ -552,6 +552,7 @@ fn resolve_link_urls(
         // visitor must NOT collapse it to a final `Url::Resolved` or
         // page_map decoding silently breaks.
         let target = match rooted_page {
+            _ if is_wikilink => crate::resolve::fuzzy_path::resolve_wikilink(path_part, graph, source_path),
             // The root address names this one file; no search, no language-tree
             // scoping from the referencing page.
             Some(rel) => ResolvedRef::Found(rel.to_string()),
@@ -572,16 +573,16 @@ fn resolve_link_urls(
                 *link_url = Url::Unresolved(format!("moss-resolved:{resolved}{suffix}"));
             }
             ResolvedRef::Unresolved => {
-                // Leave the URL as authored — no
-                // `moss-resolved:` prefix, no synthesized target. Internal so
-                // the renderer's `Url::Resolved` invariant holds.
+                // A wiki name is not a browser address. Leaving it clickable
+                // could navigate to a different page with the same slug.
                 found.diagnostics.push(Diagnostic {
                     message: format!("Unresolved link target: {raw}"),
                     source_path: source_path.to_string(),
                     reference: raw.clone(),
                     kind: DiagnosticKind::Other,
                 });
-                *link_url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::Internal));
+                let href = if is_wikilink { String::new() } else { raw };
+                *link_url = Url::Resolved(ResolvedUrl::new(href, UrlKind::Internal));
             }
         }
     });

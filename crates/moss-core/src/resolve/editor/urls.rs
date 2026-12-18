@@ -9,6 +9,7 @@ use crate::resolve::link_class::UrlIndex;
 pub struct ArticleMapIndex {
     exact: std::collections::HashSet<String>,       // canonical URL keys (no leading slash)
     normalized: HashMap<String, Option<String>>,    // norm_key -> Some(/canonical/)|None(ambiguous)
+    pub(super) by_source: HashMap<String, String>,
     by_stem: HashMap<String, Option<String>>,       // lowercased filename stem -> Some(/url/)|None
     moved: HashMap<String, String>,                 // norm_key of a gone URL -> /canonical/ it lives at
     // Folder-index pages, keyed by their normalized SOURCE directory (not a
@@ -36,11 +37,13 @@ impl ArticleMapIndex {
         let mut exact = std::collections::HashSet::new();
         let mut normalized: HashMap<String, Vec<String>> = HashMap::new();
         let mut stems: HashMap<String, Vec<String>> = HashMap::new();
+        let mut by_source = HashMap::new();
         let mut add = |url: &str, source: &str| {
             let key = url.trim_matches('/').to_string();
             exact.insert(key.clone());
             let canonical = format!("/{}/", key).replace("//", "/");
             normalized.entry(norm(url)).or_default().push(canonical.clone());
+            by_source.insert(source.to_owned(), canonical.clone());
             stems.entry(stem(source)).or_default().push(canonical);
         };
         for (url, source) in m.sourced_pages() { add(url, source); }
@@ -77,6 +80,7 @@ impl ArticleMapIndex {
         ArticleMapIndex {
             exact,
             normalized: collapse(normalized),
+            by_source,
             by_stem: collapse(stems),
             moved,
             folder_indexes,
