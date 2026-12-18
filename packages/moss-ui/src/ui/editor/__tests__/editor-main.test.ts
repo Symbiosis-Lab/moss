@@ -161,6 +161,7 @@ const { mockListen, mockEmit, mockCommands, listenCallbacks, listenCallbacksArra
     getSchema: vi.fn(),
     getProjectPath: vi.fn(),
     editorBootstrap: vi.fn(),
+    wikilinkCompletions: vi.fn(),
     parseFrontmatter: vi.fn(),
     computeHeadingState: vi.fn().mockResolvedValue({ status: 'ok', data: { visible: false, text: '', source: 'Filename' } }),
     getFileInfo: vi.fn().mockResolvedValue({ status: 'ok', data: { size: '0', modified: null, width: null, height: null } }),
@@ -507,6 +508,19 @@ describe('editor-main folder surface request ownership', () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  test('heading lookup sends wiki targets literally and inline targets as Markdown files', async () => {
+    await listenCallbacks.get('editor:load-source')!({ sourcePath: `${root}/guide/current.md`, isRoot: false });
+    const { wikilinkComplete } = MockCmEditor.mock.calls.at(-1)![0] as { wikilinkComplete: import('../cm-wikilink-complete').WikilinkCompleteOptions };
+    const query = mockCommands.wikilinkCompletions.mockResolvedValue({ status: 'ok', data: [] });
+    const from = wikilinkComplete.getCurrentPath()!;
+    for (const page of ['', '../notes/intro', 'intro', null]) {
+      await wikilinkComplete.complete('Get', from, 'wikilink', page);
+      expect(query).toHaveBeenLastCalledWith('Get', `${root}/guide/current.md`, 'wikilink', page, null);
+    }
+    await wikilinkComplete.complete('Get', from, 'inline', 'intro');
+    expect(query).toHaveBeenLastCalledWith('Get', `${root}/guide/current.md`, 'inline', 'intro.md', null);
+  });
 
   test('a duplicate content echo cannot invalidate an explicit same-file open already in flight', async () => {
     const load = listenCallbacks.get('editor:load-source')!;

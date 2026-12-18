@@ -2865,17 +2865,10 @@ async function loadFileBody(
           // SettingsModal (same cross-webview relay shape as reveal-field).
         }
       : undefined,
-    // Wikilink / ![[asset]] / [[Page#Heading]] autocomplete (markdown only).
-    // One Rust command computes all candidates (page/asset/heading); the
-    // frontend computes only the cursor context and renders. `page` is the
-    // heading target (project-relative .md) for [[Page#…/[[#…, else null for
-    // page+asset completion.
     wikilinkComplete: isMarkdown ? {
       complete: async (prefix, fromFile, syntax, page, allowedKinds) => {
-        // Heading target may arrive as a path-without-ext (page name) or a
-        // relative .md path; the Rust command joins it onto the project root,
-        // so re-add the .md extension when missing.
-        const heading = page === null ? null : (page.endsWith('.md') ? page : `${page}.md`);
+        // Wiki targets belong to the resolver, including the empty page in [[#.
+        const heading = syntax === 'inline' && page !== null && !page.endsWith('.md') ? `${page}.md` : page;
         const result = await engine.wikilinkCompletions(
           prefix,
           toAbsolute(fromFile, projectRoot ?? ''),
