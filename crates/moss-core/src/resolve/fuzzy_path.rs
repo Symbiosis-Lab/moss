@@ -56,15 +56,19 @@ pub fn wiki_notes(reference: &str, graph: &ContentGraph, from: &str) -> Option<V
     let explicit = rooted || reference.split('/').any(|part| matches!(part, "." | ".."));
     let base = if explicit && !rooted { parent_dir(from) } else { "" };
     let Some(path) = join_written(base, &reference) else { return Some(Vec::new()) };
-    let wanted = normalize_path(&path);
+    // Follow the stem index's trimming even when the filename has
+    // spaces immediately before its extension.
+    let normalized = normalize_path(&path);
+    let wanted = if named_ext { normalized.rsplit_once('.').map_or(normalized.as_str(), |(stem, _)| stem.trim_end()) }
+        else { normalized.as_str() };
     let suffix = format!("/{wanted}");
     let mut notes = if named_ext { graph.files_with_stem_of(&path) }
         else { graph.files_with_stem_of(&format!("{path}.md")) };
     notes.retain(|file| {
         let normalized = normalize_path(file);
-        let Some((stem, ext)) = normalized.rsplit_once('.') else { return false };
-        if !PAGE_EXTENSIONS.contains(&ext) { return false }
-        let candidate = if named_ext { normalized.as_str() } else { stem };
+        let Some((stem, file_ext)) = normalized.rsplit_once('.') else { return false };
+        if !PAGE_EXTENSIONS.contains(&file_ext) || (named_ext && ext != file_ext) { return false }
+        let candidate = stem.trim_end();
         candidate == wanted || (!explicit && candidate.ends_with(&suffix))
     });
     if explicit && notes.len() > 1 {

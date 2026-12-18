@@ -288,3 +288,18 @@ fn wiki_notes_preserve_case_twins_and_invalidate_a_formerly_unique_name() {
     assert_eq!(resolve_wikilink("Note", &twins, "index.md"), ResolvedRef::Unresolved);
     assert_eq!(resolve_wikilink("/docs/note.md", &twins, "index.md"), ResolvedRef::Found("docs/note.md".into()));
 }
+
+#[test]
+fn wiki_notes_keep_outer_space_matching_without_losing_the_folder() {
+    let files = ["a/Deep Time .md", "b/Deep Time.md", "a/Deep Time.markdown"];
+    let mut i = input(&files, "index.md", &[("a/Deep Time.md", false), ("a/Deep Time", true), ("c/Deep Time", false)]);
+    for target in &mut i.targets { target.is_wiki = true; }
+    let out = resolve_references(&i);
+    assert_eq!(out[0].resolved_path.as_deref(), Some(files[0]));
+    assert_eq!(out[1].kind, ReferenceKind::AmbiguousNote);
+    assert_eq!(out[1].candidates, [files[0], files[2]]);
+    assert_eq!(out[2].kind, ReferenceKind::NotFound);
+    i.files.pop();
+    let out = resolve_references(&i);
+    assert_eq!(out[1].resolved_path.as_deref(), Some(files[0]));
+}
