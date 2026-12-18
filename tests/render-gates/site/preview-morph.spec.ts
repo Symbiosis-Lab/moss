@@ -533,15 +533,18 @@ test('[forever] a page that never settles reloads after the cap, says so, keeps 
   expect(reloadedFor(/detail=never-settled/).length, 'the log names the cause').toBeGreaterThanOrEqual(1);
   const first = reloadedFor(/detail=never-settled/).length;
   await expect.poll(() => preview.evaluate(() => Math.round(window.scrollY)), { message: 'the scroll was kept' }).toBe(SCROLL);
-  // The next edit goes straight to the reload: no hidden frame is made.
-  await preview.evaluate(() => {
-    const w = window as unknown as { __hidden: number };
-    w.__hidden = 0;
-    new MutationObserver((rs) => rs.forEach((r) => r.addedNodes.forEach((n) => { if (n instanceof HTMLIFrameElement) w.__hidden++; }))).observe(document.documentElement, { childList: true });
-  });
-  await page.keyboard.type(' More.', { delay: 45 });
+  // Only count children of the outgoing preview. The new page creates its own lightbox iframe.
+  let attached = 0;
+  const count = (frame: Frame) => { if (frame.parentFrame() === preview) attached++; };
+  page.on('frameattached', count);
+  await Promise.all([
+    page.waitForEvent('framenavigated', { predicate: frame => frame === preview, timeout: 40_000 })
+      .then(() => page.off('frameattached', count)),
+    page.keyboard.type(' More.', { delay: 45 }),
+  ]);
+  await expect(preview.locator('body')).toContainText('The beds are dug. More.', { timeout: 40_000 });
   await expect.poll(() => reloadedFor(/detail=never-settled/).length, { timeout: 40_000 }).toBeGreaterThan(first);
-  expect(await win<number>(preview, 'window.__hidden || 0'), 'no hidden frame for a page already ruled').toBe(0);
+  expect(attached, 'no hidden frame for a page already ruled').toBe(0);
 });
 
 test('[draws] ten seconds of typing leave at most one hidden frame, the history as it was, and the last words', async ({ page }) => {
