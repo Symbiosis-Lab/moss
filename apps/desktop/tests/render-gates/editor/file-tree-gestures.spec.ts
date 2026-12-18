@@ -170,11 +170,103 @@ test('closing the tree by its chevron puts the open page in the strip, for the n
 test('dragging the tree shut puts the open page in the strip', async ({ page }) => {
   await mountFileTree(page);
   await page.click('.nav-body .seg[data-path="posts/post-02.md"]');
+  await dragShut(page);
+  await expect(stripPage(page)).toHaveAttribute('data-path', 'posts/post-02.md');
+});
+
+async function dragShut(page: Page) {
   const sash = (await page.locator('#divider').boundingBox())!;
   const x = sash.x + sash.width / 2;
   await page.mouse.move(x, sash.y + sash.height / 2);
   await page.mouse.down();
   await page.mouse.move(x, 1, { steps: 5 });
   await page.mouse.up();
-  await expect(stripPage(page)).toHaveAttribute('data-path', 'posts/post-02.md');
+}
+
+const folder = 'posts/測試';
+const toggle = `.nav-body .seg[data-path="${folder}"] .chev`;
+const home = `.nav-body .home-inline[data-path="${folder}/測試.md"]`;
+
+async function openPair(page: Page, others: string[]) {
+  await mountFileTree(page, { width: 480, postFolder: { name: '測試', others } });
+  await page.click(toggle);
+  await expect(page.locator(home)).toBeVisible();
+}
+
+async function resizeTree(page: Page, width: number) {
+  await page.locator('#moss-tree-root').evaluate((el, w) => { el.style.width = w + 'px'; }, width);
+}
+
+test('inline home alone has no child rail, while the sibling rail survives', async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 360 });
+  await openPair(page, []);
+  const rails = () => page.locator('.nav-body [role="group"]').evaluateAll(groups =>
+    groups.filter(el => {
+      const css = getComputedStyle(el, '::before');
+      return css.content !== 'none' && parseFloat(css.height) > 0;
+    }).map(el => el.parentElement!.matches('.nav-body')));
+  const body = page.locator('.nav-body');
+  expect(await rails()).toEqual([true]);
+  await body.evaluate(el => { el.scrollTop = 50; });
+  expect(await body.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await resizeTree(page, 320);
+  expect(await rails()).toEqual([true]);
+  await page.click(toggle);
+  await expect(page.locator(home)).toHaveCount(0);
+  await page.click(toggle);
+  await expect(page.locator(home)).toBeVisible();
+  expect(await rails()).toEqual([true]);
 });
+
+test('inline home dot, child rail and child markers share a column after resize', async ({ page }) => {
+  await openPair(page, ['甲.md', '乙.md']);
+  for (const width of [480, 320, 265, 250, 480]) {
+    await resizeTree(page, width);
+    const geometry = () => page.locator(home).evaluate(el => {
+      const center = (icon: Element) => {
+        const box = icon.getBoundingClientRect();
+        return box.left + box.width / 2;
+      };
+      const group = el.parentElement!.nextElementSibling!;
+      const rail = getComputedStyle(group, '::before');
+      return {
+        dot: center(el.querySelector('.dot')!),
+        label: el.querySelector('.seg-name')!.getBoundingClientRect().left,
+        children: [...group.querySelectorAll('.dot')].map(center),
+        x: group.getBoundingClientRect().left + parseFloat(rail.left),
+        height: parseFloat(rail.height),
+      };
+    });
+    // ResizeObserver schedules the alignment after the flex layout pass.
+    await expect.poll(async () => {
+      const { dot, children, x } = await geometry();
+      return Math.max(...[dot, ...children].map(marker => Math.abs(marker - x)));
+    }, { message: `marker alignment at ${width}px` }).toBeLessThan(1);
+    const { height, children, x, label } = await geometry();
+    expect(height).toBeGreaterThan(0);
+    expect(children).toHaveLength(2);
+    expect(x).toBeLessThan(label);
+  }
+});
+
+for (const target of ['.seg-name', '.chev']) {
+  for (const children of [[], ['甲.md', '乙.md']]) {
+    test(`parked child breadcrumb ${target} shows only its ${children.length} remaining rows`, async ({ page }) => {
+      await openPair(page, children);
+      await page.click(home);
+      await dragShut(page);
+      const surface = page.locator('#nav-surface');
+      const height = () => surface.evaluate(async el => {
+        // Releasing the divider restores the panel's height transition.
+        await Promise.all(el.getAnimations().map(animation => animation.finished));
+        return el.getBoundingClientRect().height;
+      });
+      const parked = await height();
+      await page.click(`.nav-bc-strip .seg.bc[data-path="${folder}"] ${target}`);
+      expect(await page.locator('.nav-body .seg').evaluateAll(rows => rows.map(el => el.getAttribute('data-path'))))
+        .toEqual(children.map(name => `${folder}/${name}`));
+      if (children.length) expect(await height()).toBeGreaterThan(parked);
+      else expect(await height()).toBe(parked);
+    });
+  }
+}

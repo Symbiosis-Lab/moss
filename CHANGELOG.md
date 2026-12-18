@@ -100,6 +100,7 @@ All notable changes to moss will be documented here.
 - If a move to Trash stops partway through a selection, the file tree refreshes and the message tells you which item failed, how many moved and how many were left to try.
 - Cleanup leaves unrelated files alone when the retired builds folder is a symbolic link.
 - Importing a home page keeps hand-picked groups of posts under their headings and lists the latest posts where the feed appeared. Short posts keep their own text even when the related posts below them are longer.
+- In the editor, clicking a folder in the collapsed breadcrumb shows only that folder’s contents. Tree lines stay aligned when you resize the panel and stop when a folder’s only file already appears beside its name.
 
 ## [0.15.34] - 2026-12-13
 

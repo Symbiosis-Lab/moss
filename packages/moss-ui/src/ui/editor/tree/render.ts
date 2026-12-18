@@ -310,7 +310,7 @@ export class TreeRender {
   /**
    * Arm the post-mount re-measures. Once fonts settle: the first render may
    * have measured against fallback metrics if a web font hadn't loaded yet
-   * — cheap, idempotent, ≥1px-gated, guarded for jsdom. And one
+   * — guarded for jsdom. And one
    * guaranteed settle after Tauri's sizing: WKWebView's first render runs
    * before `set_size()` reaches the web content process (panelW=0), and
    * ResizeObserver's own notification can race the debounce and be
@@ -573,8 +573,8 @@ export class TreeRender {
 
   /**
    * Re-allocate widths/offsets against the already-rendered DOM on panel
-   * resize. Does NOT rebuild the tree. Writes only when an offset changes by
-   * >= 1px: output quantization stops a 1px drag from reflowing every row.
+   * resize. Does NOT rebuild the tree. Only reset the full tree when a
+   * spine offset changes by at least a pixel.
    */
   private reallocateSpine(): void {
     // Never re-run the allocator while an inline create/rename input is mounted:
@@ -607,31 +607,19 @@ export class TreeRender {
     const next = this.spine.snapshot();
     if (!next) return;
 
-    // Output quantization: bail if no offset moved >= 1px.
     const changed = !prev || next.length !== prev.length ||
       next.some((o, i) => Math.abs(o - prev[i]) >= 1);
-    if (!changed) return;
+    if (changed) {
+      for (const row of this.navBody?.querySelectorAll<HTMLElement>('.seg[data-depth]') ?? []) {
+        const depth = Number(row.dataset.depth);
+        row.style.setProperty('--ft-offset', `${this.spine.offsetAt(depth)}px`);
+      }
+    } else if (!this.navBody?.querySelector('.seg-pair')) {
+      return;
+    }
 
-    // Re-apply offsets to existing tree rows (keyed by data-depth). MUST use
-    // the same offsetAt() the render path uses — NOT a private formula — or the
-    // two drift: offsetAt indents sibling subtrees structurally (FT_STRUCTURAL_
-    // INDENT past the deepest meaningful spine column), while the old inline
-    // formula here reused next[depth] (the surplus-folded leaf offset) + the
-    // wide 64px step, silently reverting the bug #1 indent fix on every resize.
-    const rows = this.navBody?.querySelectorAll<HTMLElement>('.seg') ?? [];
-    rows.forEach((row) => {
-      const depth = parseInt(row.getAttribute('data-depth') ?? '', 10);
-      if (!Number.isFinite(depth)) return;
-      row.style.setProperty('--ft-offset', `${this.spine.offsetAt(depth)}px`);
-    });
-
-    // After the structural offsets are re-applied above, re-run the
-    // home-pair child alignment so a folder-note pair's children keep
-    // tracking the inline home file across a panel resize (it shifts the
-    // home file's content-dependent x). See alignHomePairChildren().
+    // A flexed folder name can move the inline dot even at fixed spine offsets.
     this.alignHomePairChildren();
-    // Rows just moved (spine re-alloc), so re-point the connector rails at
-    // their new columns — without this, deep-nesting rails shear on resize.
     this.syncRailOffsets();
   }
 
