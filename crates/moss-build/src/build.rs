@@ -2036,7 +2036,7 @@ async fn advertise_sealed(
     // here because it is the only thing in this phase that needs one — see
     // `degrade::repair_staged_html` for the four sources and why their order
     // is what it is.
-    let (mut presence_verdict, rewritten, page_links) = crate::phase!("seal_repair", { crate::build::degrade::repair_staged_html(
+    let (mut presence_verdict, mut rewritten, page_links) = crate::phase!("seal_repair", { crate::build::degrade::repair_staged_html(
         mp,
         stage_dir,
         &mut sealed,
@@ -2069,14 +2069,12 @@ async fn advertise_sealed(
             }
         }
     }
-    let selected_preview_ready = selected_requirement.as_ref().is_some_and(|requirement| {
-        sealed.preview_readiness_with_outputs(requirement, stage_dir)
-            == crate::build::manifest::PreviewReadiness::Usable
+    let revealed = render.as_ref().zip(selected_requirement.as_ref()).filter(|(render, request)| {
+        sealed.preview_readiness_with_outputs(request, stage_dir) == crate::build::manifest::PreviewReadiness::Usable
+            && render.reveal_if_latest()
     });
-    let revealed = active_session.is_some()
-        && selected_preview_ready
-        && render.as_ref().is_some_and(crate::build::lifecycle::Render::reveal_if_latest);
-    if revealed {
+    if let Some((render, request)) = revealed {
+        rewritten.extend(render.restored_output(&request.url_path, sealed.site_hashes_view()));
         if ports.events.shell_listening()
             && crate::build::cloud_readiness::take_gate(folder_path)
         {
@@ -2188,7 +2186,7 @@ async fn advertise_sealed(
     // A render revealed only now announced nothing yet, so every change counts.
     // Staging is what the preview serves, whatever the ship verdict. A render
     // the preview never serves sends none.
-    if sealed.was_shown() || revealed {
+    if sealed.was_shown() || revealed.is_some() {
         let changed = watch::changed_after_show(view, &previous_hashes.unwrap_or_default(), |key| sealed.landed_after_show(key), rewritten);
         if !changed.is_empty() {
             let mut event = crate::types::events::FileChangeEvent::new();

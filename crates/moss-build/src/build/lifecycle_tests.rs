@@ -54,7 +54,7 @@ fn incomplete_rebuild_uses_immutable_current_then_ready_stage() {
     assert_eq!(read(&cell).dir, mp.staging_dir());
     assert!(park_for_rebuild(&mp, false, Default::default()).is_none());
 
-    protect_current_before_rebuild(&mp);
+    protect_current_before_rebuild(&mp, "/article/");
     std::fs::write(mp.staging_dir().join("article/index.html"), "<html>partial</html>").unwrap();
     assert_eq!(read(&cell).dir, mp.current_ptr());
     assert_eq!(std::fs::read_to_string(read(&cell).dir.join("article/index.html")).unwrap(), "<html>complete article</html>");
@@ -396,4 +396,41 @@ fn a_build_keeps_a_cell_on_its_own_folder_and_takes_one_from_another() {
     assert_eq!(read(&cell), Served::of(&mp_a, mp_a.staging_dir()), "its own folder's cell is left where it is");
     let _b = adopt_server(&mp_b, &cell);
     assert_eq!(read(&cell), Served::of(&mp_b, mp_b.current_ptr()), "another folder's cell is pointed here");
+}
+
+#[test]
+fn only_the_matching_visible_route_recovers_after_a_late_reveal() {
+    use crate::build::watch::changed_after_show;
+    let (_tmp, mp) = vault(&[("old", "article")]);
+    mp.set_current_ptr("old").unwrap();
+    stage_page(&mp, "article");
+    let cell = empty_cell();
+    let _record = adopt_server(&mp, &cell);
+    let mut hashes = crate::types::content::SiteHashes::new();
+    hashes.insert("article/index.html".into(), "100644:unchanged".into());
+    let route = "/article/";
+    show_render(&mp, true);
+    protect_current_before_rebuild(&mp, route);
+    let superseded = show_render(&mp, false).0;
+    let ready = show_render(&mp, false).0;
+    assert!(!superseded.reveal_if_latest());
+    assert_eq!(superseded.restored_output(route, &hashes), None);
+    assert_eq!(ready.restored_output(route, &hashes), None);
+    assert!(ready.reveal_if_latest());
+    let repairs = ready.restored_output(route, &hashes).into_iter().collect();
+    assert_eq!(changed_after_show(&hashes, &hashes, |_| true, repairs), ["article/index.html"]);
+    assert_eq!(ready.restored_output(route, &hashes), None);
+
+    protect_current_before_rebuild(&mp, route);
+    let other_page = show_render(&mp, true).0;
+    assert_eq!(other_page.restored_output("/other/", &hashes), None);
+    assert_eq!(other_page.restored_output(route, &hashes), None);
+
+    protect_current_before_rebuild(&mp, route);
+    let late = show_render(&mp, false).0;
+    let (_other, next) = vault(&[]);
+    let _next = adopt_server(&next, &cell);
+    protect_current_before_rebuild(&mp, route);
+    assert!(!late.reveal_if_latest());
+    assert_eq!(read(&cell).folder, Served::folder_of(&next));
 }

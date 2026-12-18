@@ -43,6 +43,8 @@ struct FolderLifecycle {
     /// The render on the cell while it names staging; `None` when this record
     /// did not put it there.
     shown_render: Option<u64>,
+    /// A frame can load the older route while staging is being rewritten.
+    fallback_route: Option<String>,
     /// The render of the generation this process last promoted.
     current_render: Option<u64>,
     /// Highest promotion epoch that reached `current`.
@@ -155,6 +157,7 @@ pub(crate) fn adopt_server(mp: &MossPaths, cell: &ServedCell) -> Arc<LifecycleCe
     if read(cell).folder != Served::folder_of(mp) {
         point(cell, mp, &target);
         st.shown_render = None;
+        st.fallback_route = None;
         log::info!("serve: adopted the preview for {} on {}", mp.project_root().display(), target.display());
     }
     drop(st);
@@ -432,13 +435,18 @@ fn others_writing(st: &FolderLifecycle, holds_lease: bool) -> usize {
 /// Keep an exact prior route on the immutable current generation while a
 /// new render rewrites staging. This moves only the served pointer;
 /// it grants no sweep permit and changes no render or promotion epoch.
-pub(crate) fn protect_current_before_rebuild(mp: &MossPaths) {
+pub(crate) fn protect_current_before_rebuild(mp: &MossPaths, route: &str) {
     let current = mp.current_ptr();
     if !current.exists() { return }
     let record = lock_for(mp);
-    if let Some(cell) = &record.state().served {
-        point(cell, mp, &current);
-    };
+    let mut st = record.state();
+    let Some(cell) = st.served.clone() else { return };
+    let mut served = cell.write().unwrap_or_else(PoisonError::into_inner);
+    if served.folder != Served::folder_of(mp) || served.dir == current { return; }
+    if served.dir == mp.staging_dir() && st.shown_render > st.current_render {
+        st.fallback_route = Some(route.to_owned());
+    }
+    served.dir = current;
 }
 
 /// Mint this render's number and, when it may be shown, point the preview at
@@ -571,6 +579,17 @@ impl Render {
         if state.shown_render == Some(self.seq) {
             f();
         }
+    }
+
+    /// The stash describes staging even if the frame reloaded the older copy.
+    /// Only the same page on the newly visible render needs another paint.
+    pub(crate) fn restored_output(&self, route: &str, hashes: &crate::types::content::SiteHashes) -> Option<String> {
+        let mut st = self.record.state();
+        if st.next_render != self.seq || st.shown_render != Some(self.seq) { return None; }
+        if st.fallback_route.take()? != route { return None; }
+        if read(st.served.as_ref()?) != Served::of(&self.mp, self.mp.staging_dir()) { return None; }
+        drop(st);
+        hashes.files.keys().find(|key| crate::build::served_path::served_address(key) == route).cloned()
     }
 
     /// Reveal this render once its required outputs became ready after its

@@ -1252,7 +1252,7 @@ fn build_inner(
     // A complete prior route can stay on immutable `current` while staging is
     // rewritten. Final readiness below decides whether to show the new stage.
     if prior_route {
-        crate::build::lifecycle::protect_current_before_rebuild(&paths);
+        crate::build::lifecycle::protect_current_before_rebuild(&paths, &initial_route.url_path);
     }
 
     // Step 2: Ensure staging directory exists (persistent across rebuilds)
@@ -1772,7 +1772,7 @@ fn build_inner(
         && matches!(pending.preview_readiness(request, &stage_dir), crate::build::manifest::PreviewReadiness::Pending);
     let waiting = focused_pending && !prior_route;
     if focused_pending && prior_route {
-        crate::build::lifecycle::protect_current_before_rebuild(&paths);
+        crate::build::lifecycle::protect_current_before_rebuild(&paths, &request.url_path);
     }
     // This flag describes the preview switch and watcher baseline. The seal
     // tail separately checks the complete generation's input evidence before
@@ -1815,7 +1815,8 @@ fn build_inner(
         pending.note_shown();
         // A key the show names must already be bytes in staging: one registered
         // before it is written would be named early here and never by the tail.
-        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, super::watch::still_served(&stage_dir, &stale_keys), seq)
+        let restored = render.restored_output(&request.url_path, &content_hashes_for_watch);
+        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, super::watch::still_served(&stage_dir, &stale_keys), seq, restored)
     });
     log::debug!(target: "timing", "[build] staging: switch_to_stage: {:?}", build_start.elapsed());
 
