@@ -960,7 +960,7 @@ export class MossApp {
         setTimeout(() => { this.openEditorForOnboarding(); }, 0);
       });
 
-      this.stopAnalyticsOnFirstPublish = registerAnalyticsOnFirstPublish(this.settingsModal);
+      this.stopAnalyticsOnFirstPublish = registerAnalyticsOnFirstPublish(this.settingsModal, () => this.currentFolderPath());
 
       // Listen for programmatic open requests (e.g. from deploy-handler)
       eventBus.on<OpenSettingsModalEvent>(Events.OPEN_SETTINGS_MODAL, (data) => {
@@ -1251,7 +1251,7 @@ export class MossApp {
     this.settingsModal.close();
 
     // Unregister folder-dependent sections
-    for (const id of ['deployment', 'services', 'ai', 'email', 'forms']) {
+    for (const id of ['deployment', 'services', 'ai', 'email', 'forms', 'analytics']) {
       this.settingsModal.unregisterSection(id);
     }
 

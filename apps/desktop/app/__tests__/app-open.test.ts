@@ -111,6 +111,8 @@ function setupDOM(): void {
 // Tests
 // ---------------------------------------------------------------------------
 describe('runBootHooks coordinator wiring', () => {
+  const mockModal = { registerSection: vi.fn(), hasSection: () => false };
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockRunProjectOpenHooks.mockResolvedValue({
@@ -130,12 +132,6 @@ describe('runBootHooks coordinator wiring', () => {
 
     // runBootHooks returns early when settingsModal is null.
     // Inject a mock modal so the coordinator call under test actually runs.
-    const mockModal = {
-      registerSection: vi.fn(),
-      unregisterSection: vi.fn(),
-      getTabs: vi.fn().mockReturnValue({ updateDot: vi.fn() }),
-      close: vi.fn(),
-    };
     (app as unknown as Record<string, unknown>).settingsModal = mockModal;
 
     // Trigger the path that calls runBootHooks.
@@ -151,12 +147,6 @@ describe('runBootHooks coordinator wiring', () => {
     const app = new MossApp();
 
     // Need a settingsModal so registerSection can be called
-    const mockModal = {
-      registerSection: vi.fn(),
-      unregisterSection: vi.fn(),
-      getTabs: vi.fn().mockReturnValue({ updateDot: vi.fn() }),
-      close: vi.fn(),
-    };
     // Inject via initialize flow — instead just set private field via any
     (app as unknown as Record<string, unknown>).settingsModal = mockModal;
 
@@ -180,12 +170,6 @@ describe('runBootHooks coordinator wiring', () => {
     setupDOM();
     const app = new MossApp();
 
-    const mockModal = {
-      registerSection: vi.fn(),
-      unregisterSection: vi.fn(),
-      getTabs: vi.fn().mockReturnValue({ updateDot: vi.fn() }),
-      close: vi.fn(),
-    };
     (app as unknown as Record<string, unknown>).settingsModal = mockModal;
 
     mockRunProjectOpenHooks.mockResolvedValue({
@@ -210,12 +194,6 @@ describe('runBootHooks coordinator wiring', () => {
     setupDOM();
     const app = new MossApp();
 
-    const mockModal = {
-      registerSection: vi.fn(),
-      unregisterSection: vi.fn(),
-      getTabs: vi.fn().mockReturnValue({ updateDot: vi.fn() }),
-      close: vi.fn(),
-    };
     (app as unknown as Record<string, unknown>).settingsModal = mockModal;
 
     mockRunProjectOpenHooks.mockResolvedValue({
@@ -238,12 +216,6 @@ describe('runBootHooks coordinator wiring', () => {
     setupDOM();
     const app = new MossApp();
 
-    const mockModal = {
-      registerSection: vi.fn(),
-      unregisterSection: vi.fn(),
-      getTabs: vi.fn().mockReturnValue({ updateDot: vi.fn() }),
-      close: vi.fn(),
-    };
     (app as unknown as Record<string, unknown>).settingsModal = mockModal;
 
     mockRunProjectOpenHooks.mockResolvedValue({

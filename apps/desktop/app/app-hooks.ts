@@ -75,7 +75,7 @@ interface ApplyOpts {
   trigger: ApplyTrigger;
   modal: {
     registerSection: (section: SettingsSection, asId?: string) => void;
-    unregisterSection: (id: string) => void;
+    hasSection: (id: string) => boolean;
   };
   store: { set: (v: ReconcileOutcome) => void };
   toast: {
@@ -103,14 +103,10 @@ export function applyHooksReport(report: RunHooksResult, opts: ApplyOpts): void 
   // overlay-toast-gate.ts: the site opens first.
   queueOrRun(TRUST_DIALOG_ID, () => askAtOpen(folder_trust ?? { answer: null, plugins: [] }));
 
-  // AnalyticsSection: register on success, unregister on skipped (a site
-  // moss does not host yet; registerAnalyticsOnFirstPublish adds it later).
-  // Unregister here (rather than synchronously in reinitializeSettingsForFolder)
-  // delays the tab-hide until the new outcome is known.
-  if (pull_site_data.kind !== "skipped") {
+  // Registration can finish while the open report is in flight. Only a
+  // folder change can remove the tab, never an earlier skipped pull.
+  if (pull_site_data.kind !== "skipped" && !opts.modal.hasSection("analytics")) {
     opts.modal.registerSection(new AnalyticsSection({ initialPullOutcome: pull_site_data }));
-  } else {
-    opts.modal.unregisterSection("analytics");
   }
 
   if (migrate_legacy_config.kind === "failed") {
@@ -151,9 +147,13 @@ export function applyHooksReport(report: RunHooksResult, opts: ApplyOpts): void 
 /** A first publish to moss makes the site one moss hosts, so its Analytics
  *  tab appears then rather than at the next folder open. Returns the
  *  unsubscribe. */
-export function registerAnalyticsOnFirstPublish(modal: Pick<ApplyOpts["modal"], "registerSection"> & { hasSection(id: string): boolean }): () => void {
+export function registerAnalyticsOnFirstPublish(
+  modal: ApplyOpts["modal"],
+  currentFolder: () => string | null,
+): () => void {
   return eventBus.on<FirstPublishCompleteEvent>(Events.FIRST_PUBLISH_COMPLETE, (e) => {
+    if (e.method !== "moss" || !e.folder || e.folder !== currentFolder()) return;
     // Registering again would swap out a mounted instance without unmounting it.
-    if (e.method === "moss" && !modal.hasSection("analytics")) modal.registerSection(new AnalyticsSection());
+    if (!modal.hasSection("analytics")) modal.registerSection(new AnalyticsSection());
   });
 }

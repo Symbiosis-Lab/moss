@@ -827,6 +827,8 @@ describe("FirstPublishModal", () => {
 
   it("a registration error returns to the editable site phase with the reason", async () => {
     (commands.reconcileIdentityEmailIfNeeded as Mock).mockResolvedValue(LINKED);
+    const registered = vi.fn();
+    const stop = eventBus.on(Events.FIRST_PUBLISH_COMPLETE, registered);
     (commands.setupMossHost as Mock).mockResolvedValue({
       status: "error",
       error: "Permission denied (403)",
@@ -840,6 +842,8 @@ describe("FirstPublishModal", () => {
     await vi.waitFor(() => {
       expect(notice().textContent).toContain("403");
     });
+    stop();
+    expect(registered).not.toHaveBeenCalled();
     expect(phase()).toBe("site");
     expect(notice().dataset.tone).toBe("error");
   });
