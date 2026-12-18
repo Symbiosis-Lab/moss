@@ -116,16 +116,19 @@ fn resolve_embeds_inner(
         } else {
             match file_reader(file_path) {
                 None => fail(format!("Embed target not found: '{file_path}'")),
-                Some(file_content) => {
+                Some(file_content) => 'note: {
                     let body = crate::frontmatter::body(&file_content);
-                    let (section, first_line) = select_section(body, heading_anchor).unwrap_or_else(|| {
-                        let anchor = heading_anchor.unwrap_or_default();
-                        fail(match anchor.strip_prefix('^') {
-                            Some(block_id) => format!("Block reference '^{block_id}' not found in '{file_path}'"),
-                            None => format!("Heading '#{anchor}' not found in '{file_path}'"),
-                        });
-                        (body.to_string(), 0)
-                    });
+                    let (section, first_line) = match select_section(body, heading_anchor) {
+                        Some(section) => section,
+                        None => {
+                            let anchor = heading_anchor.unwrap_or_default();
+                            if anchor.starts_with('^') {
+                                break 'note fail(format!("Block reference '{anchor}' not found in '{file_path}'"));
+                            }
+                            fail(format!("Heading '#{anchor}' not found in '{file_path}'"));
+                            (body.to_string(), 0)
+                        }
+                    };
                     let seed = map.is_some().then(|| {
                         let above_body = file_content.lines().count().saturating_sub(body.lines().count());
                         LineMap::seed(&file_content, Some(file_path)).skip(above_body + first_line)
@@ -1022,18 +1025,16 @@ mod tests {
     }
 
     #[test]
-    fn test_block_ref_not_found() {
-        let mut files = HashMap::new();
-        files.insert(
-            "note.md".to_string(),
-            "---\ntitle: Note\n---\nSome content.".to_string(),
-        );
+    fn an_unresolved_block_never_embeds_the_whole_note() {
+        let files = HashMap::from([("note.md".to_string(), "# About\n\nSibling text.\n\nNamed paragraph. ^about".to_string())]);
+        for anchor in ["^about", "^nonexistent", "^"] {
+            let marker = format!("<!-- moss-embed:note.md#{anchor} -->");
+            let result = resolve_embeds(&marker, "index.md", &mock_reader(&files));
 
-        let content = "<!-- moss-embed:note.md#^nonexistent -->";
-        let result = resolve_embeds(content, "index.md", &mock_reader(&files));
-
-        assert_eq!(result.diagnostics.len(), 1);
-        assert!(result.diagnostics[0].message.contains("Block reference"));
+            assert_eq!(result.diagnostics.len(), 1);
+            assert!(result.diagnostics[0].message.contains("Block reference"));
+            assert_eq!(result.content, format!(r#"<div class="moss-embed-missing">Embed unavailable: note.md#{anchor}</div>"#));
+        }
     }
 
     #[test]
