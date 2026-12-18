@@ -467,6 +467,9 @@ jobs:
           sudo apt-get install -y minisign
           node --test scripts/__tests__/verify-update-manifest.test.mjs
 
+      - name: Mac timestamp retries reuse the compiled binary
+        run: bash scripts/__tests__/sign-macos-release.test.sh
+
       - name: Ratchet tool tests (accept/tighten --path)
         run: node --test scripts/__tests__/ratchet.test.mjs
 
