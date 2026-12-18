@@ -461,6 +461,8 @@ A phrase that does not come back is on the page only if a script writes it. moss
 
 For the concept and a rendered example of one source used twice, see [Transclusion](https://mosspub.com/docs/write/transclusion/).
 
+For a note link or transclusion, use a unique name (`[[Hours]]`) or enough trailing folders to make it unique (`![[Library/Hours]]`). For a specific location, use `./` for the current folder, `../` for its parent or `/` for the site root. These paths never search elsewhere. Check a template's references from the folder where the new page will live.
+
 All media via embeds — never raw `<img>`, `<video>`, or `<audio>`. For a picture, video or audio the standard Markdown form is the default; the wikilink form renders the same thing:
 
 ```

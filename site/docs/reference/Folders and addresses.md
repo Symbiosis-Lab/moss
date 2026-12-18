@@ -295,10 +295,10 @@ You can extract shared markdown (like a footer) into a file and transclude it in
 # zh-hans/about.md
 Some about copy.
 
-![[footer]]
+![[./footer]]
 ```
 
-moss resolves `![[footer]]` by looking in the current page's language tree first (so `zh-hans/footer.md` wins from inside `zh-hans/`), then falling back to the root.
+From `zh-hans/about.md`, `![[./footer]]` uses `zh-hans/footer.md`. Use `![[/zh-hans/footer]]` anywhere in the site for that same file, or `![[/footer]]` for the shared file at the site root.
 
 ## Where an agent may write
 

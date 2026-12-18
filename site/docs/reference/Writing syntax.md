@@ -85,15 +85,17 @@ After a `|` come the words the reader sees. After a `#` comes a heading on that 
 
 #### Which page a name finds
 
-A name is matched against file names, titles and addresses. When more than one could match, moss takes, in order:
+Use a page's name when it is unique. If two pages are called `Hours.md`, add enough of the folder path to tell them apart. The same rule applies when you embed a page.
 
-1. the exact file name;
-2. the file name without its ending;
-3. a folder's own page;
-4. a page in the same language as the one linking, so `[[footer]]` in `zh-hans/about.md` finds `zh-hans/footer.md`;
-5. the page nearest in the folder.
+| Link | Page |
+| --- | --- |
+| `[[Hours]]` | The only page named Hours in the site |
+| `[[Library/Hours]]` | The only Hours page directly inside a folder named Library |
+| `[[./Hours]]` | Hours in the current page's folder |
+| `[[../Hours]]` | Hours one folder up |
+| `[[/Library/Hours]]` | Hours inside Library at the site root |
 
-A path such as `[[zh-hans/footer]]` always wins.
+You can include the `.md` ending. A path starting with `./`, `../` or `/` looks only there. If the file is missing, moss leaves the reference unresolved. If a short name matches several pages, choose one before publishing.
 
 ### Embed a file
 
