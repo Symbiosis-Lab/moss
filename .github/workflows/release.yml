@@ -330,7 +330,7 @@ jobs:
           MOSS_RELEASE_BUILD: "1"
           MOSS_SETA_URL: https://api.mosspub.com
           STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY_PROD }}
-        run: tauri build --target universal-apple-darwin -- --profile release-optimized
+        run: bash scripts/sign-macos-release.sh bundle
 
       - name: Verify the app bundle
         run: |
@@ -428,9 +428,7 @@ jobs:
             # Thinning changed only the main binary, so only the outer seal is
             # broken; nested code keeps tauri's signature. --deep --strict
             # proves the re-sign is whole.
-            codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime \
-              --entitlements "$APP/entitlements.plist" --timestamp "$THIN_APP"
-            codesign --verify --deep --strict "$THIN_APP"
+            bash scripts/sign-macos-release.sh sign "$THIN_APP"
             (cd "$RUNNER_TEMP/thin-$ARCH" && zip -r "$RUNNER_TEMP/moss-$ARCH.zip" moss.app)
             xcrun notarytool submit "$RUNNER_TEMP/moss-$ARCH.zip" --apple-id "$APPLE_ID" \
               --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 30m
@@ -472,8 +470,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime \
-            --entitlements "$APP/entitlements.plist" --timestamp moss-darwin-universal
+          bash scripts/sign-macos-release.sh sign moss-darwin-universal
           zip moss-darwin-universal.zip moss-darwin-universal
           xcrun notarytool submit moss-darwin-universal.zip --apple-id "$APPLE_ID" \
             --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 30m
