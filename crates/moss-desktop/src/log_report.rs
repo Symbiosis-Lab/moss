@@ -13,8 +13,8 @@
 //! - `read_log_content()` reads the actually-active log file from the log directory.
 //!   Content is capped at 2 MB to avoid excessive payloads.
 //! - `build_log_payload()` constructs the JSON payload with version, OS, and log content.
-//! - `send_logs_impl()` is the async helper callable from both the Tauri command and menu handler.
-//! - `run_send_logs_flow()` wraps `send_logs_impl` with the user-visible toast
+//! - `upload_logs()` prepares the shared confirmation for the command and menu handler.
+//! - `run_send_logs_flow()` wraps the upload with the user-visible toast
 //!   orchestration (ack → result), shared by the native menu item AND the
 //!   Settings → Publishing "Send logs" disclosure link.
 //! - `send_logs` is the `#[tauri::command]` that delegates to `run_send_logs_flow`.
@@ -29,6 +29,7 @@ pub mod stream;
 use std::path::Path;
 
 use crate::diagnostics::RingEntry;
+use crate::system::utils::{ToastDot, ToastPayload};
 use crate::log_maintenance::{find_most_recent_rotated_log, LOG_FILENAME};
 pub use signing::{pick_recent_identity, resolve_signing_root, send_logs_available, SigningRoot};
 
@@ -763,20 +764,18 @@ where
     .map_err(|e| format!("Failed to send logs: {e}"))?
 }
 
-/// Async implementation of send_logs, callable from both the Tauri command and menu handler.
-///
-/// 1. Gets the log directory from `app.path().app_log_dir()`
-/// 2. Reads log content via `read_log_content()`
-/// 3. Gets version from `app.package_info().version`
-/// 4. Gets OS from `std::env::consts::OS`
-/// 5. Builds payload via `build_log_payload()`
-/// 6. Gets identity from managed `AppState`
-/// 7. Creates `MossSetaClient::for_environment()` and calls `send_logs()`
-/// 8. Returns success or error message
+/// Send without presenting feedback to a window.
 pub async fn send_logs_impl(
     app: &tauri::AppHandle,
     user_note: Option<&str>,
 ) -> Result<String, String> {
+    upload_logs(app, user_note).await.map(|toast| toast.what)
+}
+
+async fn upload_logs(
+    app: &tauri::AppHandle,
+    user_note: Option<&str>,
+) -> Result<ToastPayload, String> {
     use tauri::Manager;
 
     // 1. Get log directory — this instance's dir (honors MOSS_LOG_SUFFIX for
@@ -817,25 +816,19 @@ pub async fn send_logs_impl(
     // 7. Create client and send logs
     let client = crate::domain::seta::client::MossSetaClient::for_environment(&identity, &env);
 
-    let ticket = match client.send_logs(&payload).await {
-        Ok(ticket) => ticket,
-        // On failure, classify the transport cause so the user sees WHAT went
-        // wrong (offline / timed out / connection refused / TLS) in a localized,
-        // actionable message — not the opaque "error sending request for url".
-        Err(e) => return Err(send_logs_error_message(&e)),
-    };
+    client.send_logs(&payload).await.map(send_logs_success).map_err(|e| send_logs_error_message(&e))
+}
 
-    // 8. Return success — include the ticket id if seta returned one;
-    // an older seta returns `{success: true}` with none, and we return a
-    // generic success message.
-    match ticket {
-        Some(t) => Ok(format!("Logs sent: {}", t)),
-        None => Ok("Logs sent".to_string()),
-    }
+fn send_logs_success(ticket: Option<String>) -> ToastPayload {
+    // Only the ticket needs to stay available for copying.
+    match ticket.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => ToastPayload::ack(format!("Logs sent: {id}")).persistent(),
+        None => ToastPayload::ack("Logs sent").with_duration(5000),
+    }.with_dot(ToastDot::Green)
 }
 
 /// Run the full user-facing "Send Logs" flow: show an initial "sending" toast,
-/// call [`send_logs_impl`], and replace it with the success or failure toast —
+/// upload the logs, and replace it with the success or failure toast —
 /// exactly the sequence the native menu-bar "Send Logs" item performs.
 ///
 /// This is the SINGLE reusable entry point shared by both places that can
@@ -855,7 +848,6 @@ pub async fn send_logs_impl(
 pub async fn run_send_logs_flow(app_handle: &tauri::AppHandle) -> Result<String, String> {
     use crate::events::MossEvent;
     use crate::system::feedback_router::present_toast_feedback;
-    use crate::system::utils::{ToastDot, ToastPayload};
 
     // `app_language()` is the cross-platform accessor — macOS's
     // `language_sans_path_resolver` doesn't exist on Linux/CI, and this is a
@@ -867,25 +859,21 @@ pub async fn run_send_logs_flow(app_handle: &tauri::AppHandle) -> Result<String,
         .persistent();
     present_toast_feedback(app_handle, MossEvent::ShowToast(sending), true);
 
-    let result = send_logs_impl(app_handle, None).await;
-
-    let outcome = match &result {
-        Ok(msg) => {
-            log::info!("[SendLogs] {}", msg);
-            ToastPayload::ack(msg.clone()).with_dot(ToastDot::Green)
+    let (outcome, result) = match upload_logs(app_handle, None).await {
+        Ok(toast) => {
+            log::info!("[SendLogs] {}", toast.what);
+            let message = toast.what.clone();
+            (toast, Ok(message))
         }
         Err(e) => {
             log::error!("[SendLogs] Failed: {}", e);
-            // `e` is already a complete, user-facing message from
-            // send_logs_impl — a classified, localized network sentence, or a
-            // "Failed to send logs:"-prefixed detail — so don't re-wrap it or
-            // the toast compounds.
-            ToastPayload::advisory(e.clone(), crate::advisory::Severity::Blocking)
+            let toast = ToastPayload::advisory(e.clone(), crate::advisory::Severity::Blocking);
+            (toast.with_duration(5000), Err(e))
         }
     };
     present_toast_feedback(
         app_handle,
-        MossEvent::ShowToast(outcome.with_id(SEND_LOGS_TOAST_ID).with_duration(5000)),
+        MossEvent::ShowToast(outcome.with_id(SEND_LOGS_TOAST_ID)),
         true,
     );
 
@@ -913,6 +901,21 @@ pub async fn send_logs(app: tauri::AppHandle) -> Result<String, String> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn only_a_copyable_ticket_stays_until_dismissed() {
+        let toast = send_logs_success(Some("TICKET-9".into()));
+        assert_eq!(toast.what, "Logs sent: TICKET-9");
+        assert_eq!(toast.persistent, Some(true));
+        assert_eq!(toast.duration, None);
+        assert_ne!(toast.dismissible, Some(false));
+        for ticket in [None, Some(" ".into())] {
+            let plain = send_logs_success(ticket);
+            assert_eq!(plain.what, "Logs sent");
+            assert_ne!(plain.persistent, Some(true));
+            assert_eq!(plain.duration, Some(5000));
+        }
+    }
 
     #[test]
     fn the_snapshot_is_built_while_another_thread_holds_the_identity_lock() {
