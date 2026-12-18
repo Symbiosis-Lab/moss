@@ -501,7 +501,7 @@ A link to a folder becomes a folder card with its picture, title and number of p
 :::grid 2 {.sc-demo}
 ```markdown
 :::grid 3
-[[docs/index]]
+[[/docs/index]]
 +++
 [Writing](/docs/write/markdown/)
 +++
@@ -510,7 +510,7 @@ A link to a folder becomes a folder card with its picture, title and number of p
 ```
 +++
 ::::grid 3
-[[docs/index]]
+[[/docs/index]]
 +++
 [Writing](/docs/write/markdown/)
 +++
@@ -523,7 +523,7 @@ A link to a folder becomes a folder card with its picture, title and number of p
 :::grid 2 {.sc-demo}
 ```markdown
 :::grid 3 {.no-cards}
-[[docs/index]]
+[[/docs/index]]
 +++
 [Writing](/docs/write/markdown/)
 +++
@@ -532,7 +532,7 @@ A link to a folder becomes a folder card with its picture, title and number of p
 ```
 +++
 ::::grid 3 {.no-cards}
-[[docs/index]]
+[[/docs/index]]
 +++
 [Writing](/docs/write/markdown/)
 +++
