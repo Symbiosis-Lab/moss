@@ -1,7 +1,7 @@
 //! The site's design written where moss reads it: the token overrides in
 //! `.moss/theme/style.css`, the font files they name in `.moss/theme/fonts/`,
 //! and a fixed `color_scheme` (`dark` for a dark page, else `light`) for a source with no dark scheme. The
-//! stylesheet is written only when absent or free of `--moss-*` overrides, the
+//! stylesheet is written only when absent or free of token and article title overrides, the
 //! setting only when absent: a re-run never overwrites what the author shaped.
 
 use std::collections::{HashMap, HashSet};
@@ -33,7 +33,7 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
     let style_path = theme_dir.join("style.css");
     // allow:raw_read the folder the import writes into, read once to keep the author's own stylesheet
     let existing = fs::read_to_string(&style_path).ok();
-    if existing.as_deref().is_some_and(overrides_a_token) {
+    if existing.as_deref().is_some_and(has_theme_overrides) {
         summary.theme = ChromePart::LeftUnchanged;
         return Ok(());
     }
@@ -58,9 +58,9 @@ fn token_count(overrides: &Overrides) -> usize {
     overrides.light.iter().chain(&overrides.dark).chain(&overrides.home).map(|(t, _)| t).collect::<HashSet<_>>().len()
 }
 
-/// Whether a stylesheet declares a `--moss-*` property of its own, outside comments.
-fn overrides_a_token(css: &str) -> bool {
-    PROP_DECL.is_match(&strip_comments(css))
+/// Title alignment and leading can be the only imported rules.
+fn has_theme_overrides(css: &str) -> bool {
+    PROP_DECL.is_match(&strip_comments(css)) || moss_core::css::styles_subject(css, ".moss-article-title")
 }
 
 /// Every stylesheet of the home page in document order: each `<style>` as
