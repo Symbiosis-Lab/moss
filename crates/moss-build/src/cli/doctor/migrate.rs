@@ -332,6 +332,9 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
     let (changes, skipped, check) = match (&args.lift, &args.field) {
         (Some(class), Some(field)) => {
             let config = crate::config::ConfigFile::parse(&config_text)?;
+            if crate::build::terms::declared_name_list_fields(&config).contains(field) {
+                return Err(format!("Cannot lift text into `{field}` because it supplies names for listing pages"));
+            }
             let (decls, _) = config.field_decls();
             let place = match args.place.as_deref().ok_or("--lift needs --place")? {
                 "none" => None,

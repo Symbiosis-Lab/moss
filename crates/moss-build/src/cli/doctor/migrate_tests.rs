@@ -239,3 +239,24 @@ fn later_rewrites_keep_the_new_sections() {
     let report = migrate(dir.path(), &args(&["--lift", "eyebrow", "--as", "stage", "--place", "eyebrow"])).unwrap();
     assert!(report.changes.iter().any(|c| c.path == CONFIG && c.after.contains("[properties.stage]")));
 }
+
+#[test]
+fn lift_preserves_roles_and_the_section_that_owns_a_scalar() {
+    let dir = site();
+    let lift = args(&["--lift", "eyebrow", "--as", "writer", "--place", "facts"]);
+    for config in [
+        "[types.people]\nproperties=['writer']",
+        "[types.people]\n[properties.writer]\ntype='people'",
+        "[terms.people]\nfields=['writer']",
+        "[properties.writer]\ntype='unknown'",
+    ] {
+        write(dir.path(), CONFIG, config);
+        assert!(migrate(dir.path(), &lift).err().is_some_and(|e| e.contains("writer")), "{config}");
+    }
+    write(dir.path(), CONFIG, "[types.tags]\nline=true\n[fields.writer]\ntype='text'\n");
+    let report = migrate(dir.path(), &lift).unwrap();
+    let config = &report.changes.iter().find(|c| c.path == CONFIG).unwrap().after;
+    let table: toml::Table = toml::from_str(config).unwrap();
+    assert!(!table.contains_key("properties"));
+    assert_eq!(table["fields"]["writer"]["place"].as_str(), Some("facts"));
+}
