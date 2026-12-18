@@ -470,7 +470,7 @@ describe('DeploymentSection — Stripe payment widget', () => {
     container.remove();
   });
 
-  it('while a payment is processing the search is locked, so the name being paid for stays on screen', async () => {
+  it.each([null, 'read only'])('locks search through teardown until payment settles (save error %s)', async saveError => {
     mockGetAssignableDomains.mockResolvedValue({ status: 'ok', data: [] });
     mockSuggestDomainsFast.mockResolvedValue({
       status: 'ok',
@@ -509,8 +509,15 @@ describe('DeploymentSection — Stripe payment widget', () => {
     await (section as unknown as { refresh(): Promise<void> }).refresh();
     expect(container.querySelector<HTMLInputElement>('input[data-action="domain-combo"]')!.readOnly).toBe(true);
 
-    mockPaymentWidgetCallbacks.onSuccess!('first-pick.example');
-    await Promise.resolve(); await Promise.resolve();
+    section.unmount();
+    if (!saveError) {
+      await section.mount(container);
+      expect(container.querySelector<HTMLInputElement>('[data-action="domain-combo"]')!.readOnly).toBe(true);
+    }
+    mockPaymentWidgetCallbacks.onSuccess!('first-pick.example', saveError ?? undefined);
+    if (saveError) await section.mount(container);
+    await vi.waitFor(() => expect(container.querySelector<HTMLInputElement>('[data-action="domain-combo"]')?.readOnly).toBe(false));
+    if (saveError) expect(document.body.textContent).toContain(saveError);
     expect(mockSaveDomainSelection).not.toHaveBeenCalled();
 
     vi.useRealTimers();

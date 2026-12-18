@@ -784,18 +784,13 @@ mod tests {
         summary: crate::deploy::change_record::PageChangeSummary,
     }
 
-    /// One event `SpyPorts` observed, in the order it happened — the shape
-    /// `a_landed_publish_calls_begin_moss_verification` needs to assert
-    /// the ordering (`after_landing` before the verification call),
-    /// not just each call's own arguments in isolation.
+    /// The saved domain must reach setup after the deployment has landed.
     enum SpyEvent {
         Landed { target: String },
         Verification(VerificationCall),
+        Domain(Option<String>),
     }
 
-    /// Records every `after_landing`/`begin_moss_verification` call, in
-    /// order; every other port method is a one-line no-op, same shape as
-    /// `HeadlessDeployPorts`.
     #[derive(Default)]
     struct SpyPorts {
         events: std::sync::Mutex<Vec<SpyEvent>>,
@@ -808,7 +803,10 @@ mod tests {
         async fn after_landing(&self, _folder: &Path, target: &str, _summary: &crate::deploy::change_record::PageChangeSummary) {
             self.events.lock().unwrap().push(SpyEvent::Landed { target: target.to_string() });
         }
-        async fn ensure_domain_ready(&self, _folder_path: &str) {}
+        async fn ensure_domain_ready(&self, folder: &str) {
+            let config = crate::build::site_config::get_domain_config(folder).unwrap();
+            self.events.lock().unwrap().push(SpyEvent::Domain(config.domain));
+        }
         async fn begin_moss_verification(
             &self,
             _identity: &Identity,
@@ -972,6 +970,7 @@ mod tests {
 
         let identity = Identity::generate().expect("generate identity");
         let dir = tempfile::tempdir().unwrap();
+        crate::vault::config::set_domain_in_config(dir.path().to_str().unwrap(), "chosen.example").unwrap();
         let sealed = sealed_fixture(dir.path());
         let addr = mock_seta_sequence(vec![committed_by_open(sealed.generation_id(), "https://verify-test.mosspub.com", 1)]).await;
         std::env::set_var("MOSS_SETA_URL", format!("http://{addr}"));
@@ -1005,8 +1004,8 @@ mod tests {
         let events = spy.events.lock().unwrap();
         assert_eq!(
             events.len(),
-            2,
-            "landing then the verification burst, exactly once each: {}",
+            3,
+            "landing, verification, then domain setup, exactly once each: {}",
             events.len()
         );
         let SpyEvent::Landed { target } = &events[0] else {
@@ -1016,6 +1015,7 @@ mod tests {
         let SpyEvent::Verification(call) = &events[1] else {
             panic!("second event must be the verification burst, after landing")
         };
+        assert!(matches!(&events[2], SpyEvent::Domain(Some(host)) if host == "chosen.example"));
         assert_eq!(call.site_id, "verify-test");
         assert_eq!(call.generation_id, sealed.generation_id());
         assert_eq!(

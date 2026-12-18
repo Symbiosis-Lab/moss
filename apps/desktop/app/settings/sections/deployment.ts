@@ -119,7 +119,7 @@ async function fetchAssignableDomains(folder: string): Promise<AssignableDomain[
   if (assignableDomainsCache?.folder === folder && now - assignableDomainsCache.fetchedAt < ASSIGNABLE_DOMAINS_CACHE_TTL_MS) {
     return assignableDomainsCache.data;
   }
-  const result = await commands.getAssignableDomains();
+  const result = await commands.getAssignableDomains(folder);
   if (result.status === 'ok') {
     assignableDomainsCache = { folder, data: result.data, fetchedAt: now };
     return result.data;
@@ -272,7 +272,8 @@ export class DeploymentSection implements SettingsSection {
   /** Bumped on every teardown, so a widget still loading never mounts into a closed or replaced checkout. */
   private checkoutMount = 0;
   /** From Buy until the charge settles; the search box is read-only meanwhile. */
-  private paymentInFlight = false;
+  private paymentInFlight: number | null = null;
+  private unsavedPurchase: { host: string; error: string } | null = null;
 
   /** ComboSearchController instance — created lazily on first dropdown open. */
   private comboSearch: ComboSearchController | null = null;
@@ -417,6 +418,11 @@ export class DeploymentSection implements SettingsSection {
     // behind the network (subscription, per-host DNS status), which the
     // background poll fills in.
     this.renderSection(container);
+    if (this.unsavedPurchase) {
+      const { host, error } = this.unsavedPurchase;
+      this.unsavedPurchase = null;
+      void this.handlePurchaseSuccess(host, error);
+    }
     this.attachHostPlugin();
 
     // The poll describes moss hosting; a plugin target (onionpress, ipfs, …)
@@ -565,43 +571,22 @@ export class DeploymentSection implements SettingsSection {
     this.hostBody = null;
     this.hostRow?.destroy();
     this.hostRow = null;
-    this.onionRows?.destroy();
-    this.onionRows = null;
-    this.serverRows?.destroy();
-    this.serverRows = null;
     this.unsubscribeReconcile?.();
     this.unsubscribeReconcile = undefined;
     this.unsubscribeFirstPublish?.();
     this.unsubscribeFirstPublish = null;
     this.unsubscribePublishProgress?.();
     this.unsubscribePublishProgress = null;
-    this.bgPoller?.destroy();
-    this.bgPoller = null;
+    this.detachRows();
     this._pollInFlight = false;
-    this.stopStatusPolling();
-    this.cancelMountRetry();
-    this.unbindVisibilityListener();
-    this.closeDropdown();
-    this.confirmMenu?.close();
     this.closePurchaseFlow();
     this.pendingPurchase = null;
-    this.clearCaptionCooldownTimer();
-    this.setupPanel?.unmount();
-    this.setupPanel = null;
-    this.domainPanel?.destroy();
-    this.domainPanel = null;
     this.probeSession?.stop();
     this.probeSession = null;
-    if (this.container) {
-      this.container.innerHTML = '';
-      this.container = null;
-    }
-    this.hostCaptionSlot = null;
-    this.domainBodySlot = null;
+    this.container = null;
   }
 
-  async refresh(): Promise<void> {
-    if (!this.container) return;
+  private detachRows(): void {
     this.stopStatusPolling();
     this.cancelMountRetry();
     this.unbindVisibilityListener();
@@ -618,9 +603,14 @@ export class DeploymentSection implements SettingsSection {
     this.setupPanel = null;
     this.domainPanel?.destroy();
     this.domainPanel = null;
-    this.container.innerHTML = '';
+    if (this.container) this.container.innerHTML = '';
     this.hostCaptionSlot = null;
     this.domainBodySlot = null;
+  }
+
+  async refresh(): Promise<void> {
+    if (!this.container) return;
+    this.detachRows();
     // The fetched caches and the probe session stay: mount() re-reads the
     // caches and syncProbeSession() replaces the session iff the host
     // changed, so the retained state paints first instead of blanking to
@@ -894,7 +884,7 @@ export class DeploymentSection implements SettingsSection {
         onQuietLink: () => void this.finishAcceleration(),
         onResendVerification: () => void this.resendVerification(),
       });
-      if (this.paymentInFlight) this.lockSearchForPayment(true);
+      if (this.paymentInFlight !== null) this.lockSearchForPayment(this.paymentInFlight);
     }
 
     const parked = currentHost && this.awaitingPublish;
@@ -978,7 +968,7 @@ export class DeploymentSection implements SettingsSection {
   private async finishAcceleration(): Promise<void> {
     const session = this.probeSession;
     await session?.finishSetup(async () => {
-      const r = await commands.linkCustomDomain(session.host)
+      const r = await commands.linkCustomDomain(session.host, this.folderPath)
         .catch((e: unknown) => ({ status: 'error' as const, error: String(e) }));
       return r.status === 'ok' && !r.data.acceleration_failed;
     });
@@ -995,7 +985,7 @@ export class DeploymentSection implements SettingsSection {
   private async handleComboFocus(): Promise<void> {
     // Closing the confirm menu hands focus back to the input; that is not a
     // request for the list.
-    if (this.dropdownOpen || this.confirmMenu || this.paymentInFlight) return;
+    if (this.dropdownOpen || this.confirmMenu || this.paymentInFlight !== null) return;
 
     // Kick off a speculative preconnect so the first search's TLS handshake
     // is already warm by the time the user finishes typing. Emit a
@@ -1098,7 +1088,7 @@ export class DeploymentSection implements SettingsSection {
   }
 
   private handleComboInput(value: string): void {
-    if (!this.comboSearch || this.paymentInFlight) return;
+    if (!this.comboSearch || this.paymentInFlight !== null) return;
     const query = value.trim().replace(/^www\./i, '');
     // The open checkout's payment intent is for its own name; a new search
     // must not leave it payable under a different name in the box.
@@ -1258,16 +1248,21 @@ export class DeploymentSection implements SettingsSection {
         // country_hint flows through the widget's own /create-payment response
         // (CF-IPCountry via the seta server). No caller-side value to pass today.
         countryHint: null,
-        onProcessing: (processing: boolean) => this.lockSearchForPayment(processing),
+        onProcessing: processing => {
+          if (mount === this.checkoutMount || mount === this.paymentInFlight)
+            this.lockSearchForPayment(processing ? mount : null);
+        },
         onSuccess: (host, saveError) => {
-          if (mount !== this.checkoutMount) return;
+          if (mount !== this.checkoutMount && mount !== this.paymentInFlight) return;
           void this.handlePurchaseSuccess(host, saveError);
         },
         onCancel: () => {
+          if (mount !== this.checkoutMount) return;
           this.leaveCheckout();
           this.revertPendingPurchasePill();
         },
         onError: (message: string, refunded?: boolean) => {
+          if (mount !== this.checkoutMount) return;
           // Transition flow state: checkout → error (UI deferred to later batch)
           this.flowState = paymentFailed(this.flowState, message, refunded);
           // Clear the pending-purchase pill so the input isn't stuck in the
@@ -1281,14 +1276,17 @@ export class DeploymentSection implements SettingsSection {
   private async handlePurchaseSuccess(host: string, saveError: string | null): Promise<void> {
     this.flowState = paymentSucceeded(this.flowState);
     this.closePurchaseFlow();
-    this.lockSearchForPayment(false);
+    this.lockSearchForPayment(null);
+    assignableDomainsCache = null;
+    if (!this.domainBodySlot && saveError != null) {
+      this.unsavedPurchase = { host, error: saveError };
+      return;
+    }
     if (saveError != null) {
-      // Reopening the picker must show the registered name even after a failed write.
-      assignableDomainsCache = null;
       this.revertPendingPurchasePill();
       this.askDomainConfirm('save', host, {
         message: t('deployment.domain.purchased', { host }),
-        primaryLabel: t('versions.save'), cancelLabel: t('deployment.cancel'), destructive: false,
+        primaryLabel: t('versions.save_confirm'), cancelLabel: t('deployment.cancel'), destructive: false,
       }, t('site.attachments.save_failed', { err: saveError }));
       return;
     }
@@ -1301,10 +1299,10 @@ export class DeploymentSection implements SettingsSection {
     return this.refresh();
   }
 
-  private lockSearchForPayment(locked: boolean): void {
-    this.paymentInFlight = locked;
+  private lockSearchForPayment(mount: number | null): void {
+    this.paymentInFlight = mount;
     const input = this.domainBodySlot?.querySelector<HTMLInputElement>('[data-action="domain-combo"]');
-    if (input) input.readOnly = locked;
+    if (input) input.readOnly = mount !== null;
   }
 
   /** Leave checkout or the email gate without buying. */
@@ -1456,7 +1454,9 @@ export class DeploymentSection implements SettingsSection {
     const input = this.domainBodySlot?.querySelector<HTMLElement>('[data-action="domain-combo"]');
     if (!input) return;
     this.confirmMenu = openCtxMenu({
-      entries: confirmEntries({ ...ask, onConfirm: () => void this.executeDomainAction(kind, host, ask) }, error),
+      entries: confirmEntries({ ...ask, onConfirm: () => {
+        if (input.isConnected) void this.executeDomainAction(kind, host, ask);
+      } }, error),
       className: 'ctx-menu--list ctx-menu--wrap',
       position: { kind: 'below', anchor: input },
       ariaLabel: ask.message,
@@ -1480,7 +1480,7 @@ export class DeploymentSection implements SettingsSection {
     let accelerationFailed = false;
     try {
       const result = kind === 'save' ? await commands.saveDomainSelection(this.folderPath, host)
-        : kind === 'connect' ? await commands.linkCustomDomain(host) : await commands.assignDomain(host);
+        : kind === 'connect' ? await commands.linkCustomDomain(host, this.folderPath) : await commands.assignDomain(host, this.folderPath);
       if (result.status !== 'ok') error = result.error ?? t('deployment.unknown_error');
       else accelerationFailed = result.data?.acceleration_failed ?? false;
     } catch (e) {

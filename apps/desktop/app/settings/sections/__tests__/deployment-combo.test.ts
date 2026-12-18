@@ -95,6 +95,7 @@ vi.mock('../../../bindings', async (orig) => {
   };
 });
 
+import { eventBus, Events } from '@symbiosis-lab/moss-ui/ui/context/event-bus';
 import { DeploymentSection, _resetAssignableDomainsCache } from '../deployment';
 import { mountDomainSection, HOSTING_ENV_OK, flushPromises, sectionLabels, menuText, closeOpenMenus } from './test-helpers';
 
@@ -210,6 +211,19 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
     expect(mockAssignDomain).not.toHaveBeenCalled();
   });
 
+  it('ignores Switch from a detached folder', async () => {
+    const first = await openPicker([{ host: 'mine.org', source: 'moss', assigned_to: { id: 'other' } }]);
+    expect(mockGetAssignableDomains).toHaveBeenCalledWith('/some/path');
+    rowFor('mine.org').click();
+    const stale = primary()!;
+    first.unmount();
+    const next = new DeploymentSection('/next');
+    await next.mount(root);
+    stale.click();
+    expect(mockAssignDomain).not.toHaveBeenCalled();
+    next.unmount();
+  });
+
   it('does not authorize a transfer before publish', async () => {
     mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
     mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: { site_id: null, domain: null } });
@@ -219,6 +233,31 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
     expect(confirmMenu()?.textContent).toContain('Publish your site first');
     expect(mockAssignDomain).not.toHaveBeenCalled();
     expect(mockSaveDomainSelection).not.toHaveBeenCalled();
+  });
+
+  it('shows pending external DNS after this folder publishes, without starting acceleration', async () => {
+    const domain = 'mine.org';
+    mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: { domain, site_id: null } });
+    const section = new DeploymentSection('/external');
+    await section.mount(root);
+    expect(root.textContent).toContain('Connects when you publish');
+    const expected = { record_type: 'A', name: '@', value: '203.0.113.9' };
+    mockProbeDomain.mockResolvedValueOnce({
+      status: 'ok',
+      data: { host: domain, records: [{ status: 'missing', expected }], https: { kind: 'silent', reason: 'refused' }, checked_at: 1_770_000_000 },
+    });
+    mockGetDomainCdn.mockResolvedValueOnce({ status: 'ok', data: { cdn_status: 'disabled', managed: false, records: [] } });
+    mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: { domain, site_id: 's1', deploy_method: 'moss' } });
+    mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: true } });
+    eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { folder: '/other' });
+    await flushPromises();
+    expect(root.textContent).toContain('Connects when you publish');
+    eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { folder: '/external' });
+    await vi.waitFor(() => expect(root.textContent).toContain('Finish setting up acceleration'));
+    expect(root.textContent).not.toContain('Connects when you publish');
+    expect(mockLinkCustomDomain).not.toHaveBeenCalled();
+    section.unmount();
   });
 
   it('keeps an external domain private when Connect precedes publish', async () => {
@@ -252,7 +291,7 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
     expect(document.activeElement).toBe(primary());
     keydown('Enter');
 
-    await vi.waitFor(() => expect(mockAssignDomain).toHaveBeenCalledWith('myblog.com'));
+    await vi.waitFor(() => expect(mockAssignDomain).toHaveBeenCalledWith('myblog.com', '/some/path'));
   });
 
   it('choosing Use in the confirm menu calls assignDomain and refreshes', async () => {
@@ -262,7 +301,7 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
 
     primary()!.click();
 
-    await vi.waitFor(() => expect(mockAssignDomain).toHaveBeenCalledWith('myblog.com'));
+    await vi.waitFor(() => expect(mockAssignDomain).toHaveBeenCalledWith('myblog.com', '/some/path'));
     expect(document.querySelector('.ctx-menu')).toBeNull();
   });
 
@@ -351,7 +390,7 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
     primary()!.click();
 
     await vi.waitFor(() => {
-      expect(mockLinkCustomDomain).toHaveBeenCalledWith('mine.org');
+      expect(mockLinkCustomDomain).toHaveBeenCalledWith('mine.org', '/some/path');
     });
     expect(mockAssignDomain).not.toHaveBeenCalled();
   });
@@ -385,7 +424,7 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
     finish().click();
     expect(finish().disabled).toBe(true);
     await vi.waitFor(() => expect(finish().disabled).toBe(false));
-    expect(mockLinkCustomDomain.mock.calls).toEqual([['mine.org']]);
+    expect(mockLinkCustomDomain.mock.calls).toEqual([['mine.org', '/some/path']]);
     expect(root.querySelector('.moss-domain-quiet')!.textContent).toBe('Finish setting up acceleration');
   });
 

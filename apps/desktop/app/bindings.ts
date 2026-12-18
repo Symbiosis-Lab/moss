@@ -1601,9 +1601,9 @@ async completeDomainPurchase(paymentId: string, domain: string, registrant: Regi
  * 
  * Returns the user's saved payment method if any.
  */
-async getStoredPaymentMethod() : Promise<Result<StoredPaymentMethod | null, string>> {
+async getStoredPaymentMethod(folderPath: string) : Promise<Result<StoredPaymentMethod | null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_stored_payment_method") };
+    return { status: "ok", data: await TAURI_INVOKE("get_stored_payment_method", { folderPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1781,9 +1781,9 @@ async deploymentSetupDismiss() : Promise<Result<null, string>> {
  * another site under the same account; the caller differentiates via the
  * `assigned_to` field.
  */
-async getAssignableDomains() : Promise<Result<AssignableDomain[], string>> {
+async getAssignableDomains(folderPath: string) : Promise<Result<AssignableDomain[], string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_assignable_domains") };
+    return { status: "ok", data: await TAURI_INVOKE("get_assignable_domains", { folderPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1795,9 +1795,9 @@ async getAssignableDomains() : Promise<Result<AssignableDomain[], string>> {
  * 
  * The domain must already be owned by the authenticated user.
  */
-async assignDomain(host: string) : Promise<Result<null, string>> {
+async assignDomain(host: string, folderPath: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("assign_domain", { host }) };
+    return { status: "ok", data: await TAURI_INVOKE("assign_domain", { host, folderPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2000,9 +2000,9 @@ async discoverDnsProvider(host: string) : Promise<Result<DnsProvider, string>> {
  * target *is* the proof, and the server's 409 covers the one case that
  * matters — a hostname already claimed by somebody else's site.
  */
-async linkCustomDomain(domain: string) : Promise<Result<LinkedDomain, string>> {
+async linkCustomDomain(domain: string, folderPath: string) : Promise<Result<LinkedDomain, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("link_custom_domain", { domain }) };
+    return { status: "ok", data: await TAURI_INVOKE("link_custom_domain", { domain, folderPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

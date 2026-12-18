@@ -873,10 +873,7 @@ describe('DomainPaymentWidget', () => {
       const payload = JSON.parse(submitFailLine!.replace('[PAY] elements.submit failed: ', ''));
       expect(payload.code).toBe('incomplete_number');
       expect(payload.type).toBe('validation_error');
-      // pi16 comes from cached state.paymentIntentId (set by initiateDomainPurchase
-      // mock as 'pi_test_123' — 11 chars, so slice(0,16) returns it unchanged).
-      // Asserting the exact value detects regressions in pi16 derivation.
-      expect(payload.pi16).toBe('pi_test_123');
+      expect(payload).not.toHaveProperty('pi16');
     });
 
     it('logs structured warn line on confirmPayment error (Stripe code/decline_code)', async () => {
@@ -906,9 +903,7 @@ describe('DomainPaymentWidget', () => {
       expect(payload.code).toBe('card_declined');
       expect(payload.decline_code).toBe('generic_decline');
       expect(payload.type).toBe('card_error');
-      // pi16 from cached state.paymentIntentId (confirmedIntent is `never` here
-      // because the discriminated union narrowed on stripeError truthy).
-      expect(payload.pi16).toBe('pi_test_123');
+      expect(payload).not.toHaveProperty('pi16');
     });
 
     it('logs invariant "[PAY] elements.submit ok" on the success path (regression sentinel)', async () => {
@@ -933,6 +928,8 @@ describe('DomainPaymentWidget', () => {
 
       const infoCalls = (logInfo as Mock).mock.calls.map((c) => String(c[0]));
       expect(infoCalls).toContain('[PAY] elements.submit ok');
+      expect(infoCalls.join(' ')).not.toContain('pi_test');
+      expect(commands.getStoredPaymentMethod).toHaveBeenCalledWith(defaultOptions.folderPath);
     });
   });
 

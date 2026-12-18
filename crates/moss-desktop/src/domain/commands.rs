@@ -136,7 +136,7 @@ pub async fn suggest_domains_extended(
     }
 }
 
-fn checkout_client(state: &AppState, folder: &str) -> Result<MossSetaClient, String> {
+pub(super) fn folder_client(state: &AppState, folder: &str) -> Result<MossSetaClient, String> {
     let identity = state.resolve_identity_for(std::path::Path::new(folder))?;
     Ok(MossSetaClient::for_environment(&identity, &super::config::resolve_environment(folder)))
 }
@@ -165,7 +165,7 @@ pub async fn initiate_domain_purchase(
     }
 
     // Get identity from AppState
-    let client = checkout_client(&state, &folder_path)?;
+    let client = folder_client(&state, &folder_path)?;
 
     log::debug!(target: "domain", "Creating payment intent via the moss server...");
 
@@ -173,16 +173,7 @@ pub async fn initiate_domain_purchase(
     let result = client
         .create_payment_intent(&request.domain, request.years as i32)
         .await
-        .map_err(|e| {
-            log::error!(target: "domain", "❌ Failed to create payment intent: {}", e);
-            format!("Failed to create payment intent: {}", e)
-        })?;
-
-    log::info!(
-        target: "domain",
-        "✅ Payment intent created: id={}",
-        result.payment_intent_id
-    );
+        .map_err(|e| format!("Failed to create payment intent: {}", e))?;
 
     Ok(PaymentIntent {
         id: result.payment_intent_id,
@@ -260,7 +251,7 @@ pub async fn complete_domain_purchase(
     folder_path: String,
 ) -> Result<DomainPurchaseResult, String> {
     let folder = std::path::Path::new(&folder_path);
-    let client = checkout_client(&state, &folder_path)?;
+    let client = folder_client(&state, &folder_path)?;
     let Purchase { registration: result, save_error, setup } =
         register_and_record(&client, &folder_path, &domain, &payment_id, &registrant).await?;
 
@@ -321,10 +312,9 @@ pub async fn complete_domain_purchase(
 #[specta::specta]
 pub async fn get_stored_payment_method(
     state: State<'_, AppState>,
+    folder_path: String,
 ) -> Result<Option<StoredPaymentMethod>, String> {
-    let identity = state.resolve_identity()?;
-    let env = state.active_environment();
-    let client = MossSetaClient::for_environment(&identity, &env);
+    let client = folder_client(&state, &folder_path)?;
     match client.list_payment_methods().await {
         Ok(mut methods) => {
             if methods.is_empty() {
@@ -339,11 +329,11 @@ pub async fn get_stored_payment_method(
                 exp_year: m.exp_year as u16,
             }))
         }
-        Err(e) => {
+        Err(_) => {
             // Treat seta failures as "no saved method" rather than surfacing an
             // error: the widget falls back to the new-card path, which is the
             // correct UX when the saved card is unavailable for any reason.
-            log::warn!(target: "domain", "list_payment_methods failed: {}", e);
+            log::warn!(target: "domain", "list_payment_methods failed");
             Ok(None)
         }
     }
@@ -363,7 +353,7 @@ pub async fn charge_saved_for_domain(
     years: i32,
     folder_path: String,
 ) -> Result<ChargeSavedResult, String> {
-    let client = checkout_client(&state, &folder_path)?;
+    let client = folder_client(&state, &folder_path)?;
     client
         .charge_saved_for_domain(&payment_method_id, &domain, years)
         .await
@@ -743,10 +733,9 @@ pub struct HostingEnvironmentInfo {
 #[specta::specta]
 pub async fn get_assignable_domains(
     state: State<'_, AppState>,
+    folder_path: String,
 ) -> Result<Vec<super::seta::domains::AssignableDomain>, String> {
-    let identity = state.resolve_identity()?;
-    let env = state.active_environment();
-    let client = MossSetaClient::for_environment(&identity, &env);
+    let client = folder_client(&state, &folder_path)?;
     client.get_assignable_domains().await
         .map(|r| r.domains)
         .map_err(|e| {
@@ -764,12 +753,10 @@ pub async fn get_assignable_domains(
 pub async fn assign_domain(
     state: State<'_, AppState>,
     host: String,
+    folder_path: String,
 ) -> Result<(), String> {
-    let folder = state.require_project_path()?;
-    let identity = state.resolve_identity()?;
-    let env = state.active_environment();
-    let client = MossSetaClient::for_environment(&identity, &env);
-    assign_to_folder(&client, &folder, &host).await.inspect_err(|e| {
+    let client = folder_client(&state, &folder_path)?;
+    assign_to_folder(&client, std::path::Path::new(&folder_path), &host).await.inspect_err(|e| {
         log::error!(target: "domain", "❌ Failed to assign domain {}: {}", host, e);
     })
 }
@@ -869,7 +856,7 @@ fn checkout_refuses_a_folder_switch_before_resolving_the_new_identity() {
     let state = AppState::new();
     state.set_project(first.path().to_owned());
     state.set_project(next.path().to_owned());
-    assert!(matches!(checkout_client(&state, first.path().to_str().unwrap()), Err(e) if e.contains("folder has changed")));
+    assert!(matches!(folder_client(&state, first.path().to_str().unwrap()), Err(e) if e.contains("folder has changed")));
 }
 
 #[cfg(test)]

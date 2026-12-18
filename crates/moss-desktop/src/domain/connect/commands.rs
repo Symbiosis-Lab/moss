@@ -188,11 +188,9 @@ async fn setup_link(
 /// matters — a hostname already claimed by somebody else's site.
 #[tauri::command]
 #[specta::specta]
-pub async fn link_custom_domain(state: State<'_, AppState>, domain: String) -> Result<LinkedDomain, String> {
-    let folder = state.require_project_path()?;
-    let identity = state.resolve_identity()?;
-    let client = MossSetaClient::for_environment(&identity, &state.active_environment());
-    connect_folder(&client, &folder, &domain).await.inspect_err(|e| {
+pub async fn link_custom_domain(state: State<'_, AppState>, domain: String, folder_path: String) -> Result<LinkedDomain, String> {
+    let client = crate::domain::commands::folder_client(&state, &folder_path)?;
+    connect_folder(&client, Path::new(&folder_path), &domain).await.inspect_err(|e| {
         log::error!(target: "domain", "❌ Failed to connect {}: {}", domain, e);
     })
 }

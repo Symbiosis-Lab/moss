@@ -85,7 +85,6 @@ interface PaymentWidgetState {
   registrant: WidgetRegistrantState;
   registrantErrors: Partial<Record<keyof WidgetRegistrantState, string>>;
   clientSecret: string | null;
-  paymentIntentId: string | null;
 }
 
 /**
@@ -133,7 +132,6 @@ export class DomainPaymentWidget {
       },
       registrantErrors: {},
       clientSecret: null,
-      paymentIntentId: null,
     };
 
     this.initialize();
@@ -143,7 +141,7 @@ export class DomainPaymentWidget {
     try {
       this.state.stripeConfigured = await commands.isStripeConfigured(this.options.folderPath);
     } catch (e) {
-      error(`[PAY] Failed to check Stripe configuration: ${e instanceof Error ? e.message : String(e)}`);
+      error('[PAY] Failed to check Stripe configuration');
       this.state.stripeConfigured = false;
     }
 
@@ -189,7 +187,6 @@ export class DomainPaymentWidget {
       }
 
       this.state.clientSecret = paymentIntent.stripe_client_secret;
-      this.state.paymentIntentId = paymentIntent.id;
 
       // Honor server-supplied country_hint (CF-IPCountry) when the caller
       // didn't already prime us with one.
@@ -205,9 +202,8 @@ export class DomainPaymentWidget {
         }
       }
 
-      info(`[PAY] Payment intent created: ${paymentIntent.id.slice(0, 16)}`);
     } catch (e) {
-      error(`[PAY] Failed to create payment intent: ${e instanceof Error ? e.message : String(e)}`);
+      error('[PAY] Failed to create payment intent');
       this.state.error = e instanceof Error ? e.message : t('domain.error_init_payment');
     }
   }
@@ -216,7 +212,7 @@ export class DomainPaymentWidget {
     try {
       const publishableKeyResult = await commands.getStripePublishableKey(this.options.folderPath);
       if (publishableKeyResult.status === 'error') {
-        error(`[PAY] Failed to get Stripe publishable key: ${publishableKeyResult.error}`);
+        error('[PAY] Failed to get Stripe publishable key');
         this.state.error = t('domain.error_not_configured');
         return;
       }
@@ -227,14 +223,14 @@ export class DomainPaymentWidget {
         this.state.error = t('domain.error_form_load');
       }
     } catch (e) {
-      error(`[PAY] Failed to initialize Stripe: ${e instanceof Error ? e.message : String(e)}`);
+      error('[PAY] Failed to initialize Stripe');
       this.state.error = t('domain.error_form_load');
     }
   }
 
   private async loadStoredPaymentMethod(): Promise<void> {
     try {
-      const result = await commands.getStoredPaymentMethod();
+      const result = await commands.getStoredPaymentMethod(this.options.folderPath);
       if (result.status === 'ok' && result.data) {
         const stored = result.data;
         if (stored.last4 && stored.id) {
@@ -251,7 +247,7 @@ export class DomainPaymentWidget {
         this.render();
       }
     } catch (e) {
-      error(`[PAY] Failed to load stored payment method: ${e instanceof Error ? e.message : String(e)}`);
+      error('[PAY] Failed to load stored payment method');
     }
   }
 
@@ -418,7 +414,7 @@ export class DomainPaymentWidget {
 
     this.paymentElement.on('loaderror', (event: { error?: { message?: string } }) => {
       const message = event.error?.message ?? t('domain.error_load_form');
-      error(`[PAY] Payment Element loaderror: ${message}`);
+      error('[PAY] Payment Element loaderror');
       this.state.error = message;
       this.state.clientSecret = null;
       const errorEl = this.container.querySelector<HTMLElement>('.moss-payment-error');
@@ -635,7 +631,7 @@ export class DomainPaymentWidget {
   private async processCardPayment(): Promise<void> {
     info('[PAY] 1. Validating registrant...');
     if (!this.validateRegistrant()) {
-      info(`[PAY] Validation failed: ${JSON.stringify(this.state.registrantErrors)}`);
+      info('[PAY] Validation failed');
       return;
     }
 
@@ -685,10 +681,8 @@ export class DomainPaymentWidget {
       if (completeResult.data.status === 'error') {
         const purchaseError = completeResult.data;
         error(`[PAY] Domain registration failed: ${JSON.stringify({
-          error: purchaseError.error,
           refunded: purchaseError.refunded,
           canceled: purchaseError.canceled,
-          pi16: this.state.paymentIntentId?.slice(0, 16) ?? null,
         })}`);
         this.setProcessing(false);
         this.showRegistrationError(
@@ -707,13 +701,7 @@ export class DomainPaymentWidget {
       }
       this.handlePaymentSuccess(completeResult.data.domain, completeResult.data.save_error);
     } catch (e) {
-      const errName = e instanceof Error ? e.name : 'unknown';
-      const errMsg = e instanceof Error ? e.message : String(e);
-      error(`[PAY] Payment error: ${JSON.stringify({
-        name: errName,
-        message: errMsg,
-        pi16: this.state.paymentIntentId?.slice(0, 16) ?? null,
-      })}`);
+      error('[PAY] Payment failed');
       this.setProcessing(false);
       this.state.error = e instanceof Error ? e.message : t('domain.error_payment_failed');
       this.render();
@@ -782,12 +770,9 @@ export class DomainPaymentWidget {
 
     const { error: submitError } = await this.elements.submit();
     if (submitError) {
-      // Structured log for Send Logs operators. Stripe enums (code/type) are
-      // PII-safe; pi16 is null because the intent isn't confirmed yet.
       warn(`[PAY] elements.submit failed: ${JSON.stringify({
         code: submitError.code,
         type: submitError.type,
-        pi16: this.state.paymentIntentId?.slice(0, 16) ?? null,
       })}`);
       throw new Error(submitError.message || t('domain.error_validation_failed'));
     }
@@ -820,13 +805,10 @@ export class DomainPaymentWidget {
       redirect: 'if_required',
     });
     if (stripeError) {
-      // confirmedIntent is narrowed to `never` here by the discriminated
-      // union; read from cached widget state instead.
       warn(`[PAY] confirmPayment failed: ${JSON.stringify({
         code: stripeError.code,
         type: stripeError.type,
         decline_code: stripeError.decline_code,
-        pi16: this.state.paymentIntentId?.slice(0, 16) ?? null,
       })}`);
       throw new Error(stripeError.message || t('domain.error_payment_failed'));
     }
