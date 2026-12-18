@@ -277,6 +277,8 @@ test.describe("zoom", () => {
     // Zoomed in once, every control is live: a disabled one takes no pointer, so it has no hit area to measure.
     await control(page, "zoom-in").click();
     await expect(control(page, "reset")).toHaveAccessibleName("Show the whole map");
+    // The pressed control scales down and transitions back on release.
+    await expect(control(page, "zoom-in")).toHaveCSS("transform", "none");
     for (const name of ["zoom-in", "zoom-out", "reset"]) {
       await control(page, name).evaluate((el) => ((el as HTMLElement).hidden = false));
       // elementFromPoint answers null outside the viewport, and the short viewport leaves the controls below the fold.
