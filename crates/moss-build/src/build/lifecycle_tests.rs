@@ -54,7 +54,7 @@ fn incomplete_rebuild_uses_immutable_current_then_ready_stage() {
     assert_eq!(read(&cell).dir, mp.staging_dir());
     assert!(park_for_rebuild(&mp, false, Default::default()).is_none());
 
-    protect_current_before_rebuild(&mp, "/article/");
+    protect_current_before_rebuild(&mp);
     std::fs::write(mp.staging_dir().join("article/index.html"), "<html>partial</html>").unwrap();
     assert_eq!(read(&cell).dir, mp.current_ptr());
     assert_eq!(std::fs::read_to_string(read(&cell).dir.join("article/index.html")).unwrap(), "<html>complete article</html>");
@@ -398,8 +398,8 @@ fn a_build_keeps_a_cell_on_its_own_folder_and_takes_one_from_another() {
     assert_eq!(read(&cell), Served::of(&mp_b, mp_b.current_ptr()), "another folder's cell is pointed here");
 }
 
-#[test]
-fn only_the_matching_visible_route_recovers_after_a_late_reveal() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_matching_visible_route_recovers_after_a_late_reveal() {
     use crate::build::watch::changed_after_show;
     let (_tmp, mp) = vault(&[("old", "article")]);
     mp.set_current_ptr("old").unwrap();
@@ -408,9 +408,11 @@ fn only_the_matching_visible_route_recovers_after_a_late_reveal() {
     let _record = adopt_server(&mp, &cell);
     let mut hashes = crate::types::content::SiteHashes::new();
     hashes.insert("article/index.html".into(), "100644:unchanged".into());
+    let (port, _, stop) = serve(&cell, 63513).await;
     let route = "/article/";
     show_render(&mp, true);
-    protect_current_before_rebuild(&mp, route);
+    protect_current_before_rebuild(&mp);
+    assert_eq!(status(port, "article/?__moss_shell=1"), 200);
     let superseded = show_render(&mp, false).0;
     let ready = show_render(&mp, false).0;
     assert!(!superseded.reveal_if_latest());
@@ -421,16 +423,71 @@ fn only_the_matching_visible_route_recovers_after_a_late_reveal() {
     assert_eq!(changed_after_show(&hashes, &hashes, |_| true, repairs), ["article/index.html"]);
     assert_eq!(ready.restored_output(route, &hashes), None);
 
-    protect_current_before_rebuild(&mp, route);
+    protect_current_before_rebuild(&mp);
+    assert_eq!(status(port, "article/?__moss_shell=1"), 200);
     let other_page = show_render(&mp, true).0;
     assert_eq!(other_page.restored_output("/other/", &hashes), None);
     assert_eq!(other_page.restored_output(route, &hashes), None);
 
-    protect_current_before_rebuild(&mp, route);
+    protect_current_before_rebuild(&mp);
+    assert_eq!(status(port, "article/?__moss_shell=1"), 200);
+    let _ = stop.send(());
     let late = show_render(&mp, false).0;
     let (_other, next) = vault(&[]);
     let _next = adopt_server(&next, &cell);
-    protect_current_before_rebuild(&mp, route);
+    protect_current_before_rebuild(&mp);
     assert!(!late.reveal_if_latest());
     assert_eq!(read(&cell).folder, Served::folder_of(&next));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_frame_read_during_repeated_fallbacks_means_no_extra_paint() {
+    let (_tmp, mp) = vault(&[("old", "article")]);
+    mp.set_current_ptr("old").unwrap();
+    let cell = empty_cell();
+    let _record = adopt_server(&mp, &cell);
+    let (port, _, stop) = serve(&cell, 63511).await;
+    let mut hashes = crate::types::content::SiteHashes::new();
+    hashes.insert("article/index.html".into(), "100644:updated".into());
+    stage_page(&mp, "article");
+    show_render(&mp, true);
+    for pass in 0..4 {
+        protect_current_before_rebuild(&mp);
+        if pass == 3 {
+            assert_eq!(status(port, "article/"), 200);
+            assert_eq!(status(port, "missing/?__moss_shell=1"), 404);
+            assert_eq!(ureq::head(&format!("http://localhost:{port}/article/?__moss_shell=1")).call().unwrap().status(), 200);
+            assert_eq!(ureq::AgentBuilder::new().redirects(0).build().get(&format!("http://localhost:{port}/article?__moss_shell=1")).call().unwrap().status(), 307);
+        }
+        let next = show_render(&mp, true).0;
+        assert_eq!(next.restored_output("/article/", &hashes), None);
+    }
+    let _ = stop.send(());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cold_frame_read_before_adoption_refreshes_only_different_html() {
+    use crate::build::assets::paths::compute_binary_hash;
+    let (_tmp, mp) = vault(&[("old", "article")]);
+    mp.set_current_ptr("old").unwrap();
+    let cell = Served::of(&mp, mp.current_ptr()).into_cell();
+    let mut config = crate::ops::serve::ServeConfig::new(cell.clone(), 63512);
+    config.asset_registry = Some(Arc::new(crate::types::assets::AssetRegistry::new()));
+    let (port, _, stop) = crate::ops::serve::start_server(config).await.unwrap();
+    let key = "article/index.html";
+    let original = r#"<html><body><img style="background-image:url(data:image/png;base64,YQ==)">before</body></html>"#;
+    std::fs::write(mp.generation_dir("old").join(key), original).unwrap();
+    let get = || ureq::get(&format!("http://localhost:{port}/article/?__moss_shell=1")).call().unwrap().into_string().unwrap();
+    let html = get();
+    assert!(html.contains("before") && !html.contains("YQ=="));
+    let _record = adopt_server(&mp, &cell);
+    stage_page(&mp, "article");
+    let mut hashes = crate::types::content::SiteHashes::new();
+    hashes.insert(key.to_owned(), "100644:updated".into());
+    assert_eq!(show_render(&mp, true).0.restored_output("/article/", &hashes).as_deref(), Some(key));
+    protect_current_before_rebuild(&mp);
+    get();
+    hashes.insert(key.to_owned(), crate::types::content::file_entry(&compute_binary_hash(original.as_bytes())));
+    assert_eq!(show_render(&mp, true).0.restored_output("/article/", &hashes), None);
+    let _ = stop.send(());
 }

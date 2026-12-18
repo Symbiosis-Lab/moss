@@ -4604,11 +4604,11 @@ async fn restoring_the_same_page_after_a_fallback_refreshes_the_frame_once() {
     let cell = Served::initial(&mp).into_cell();
     let _record = adopt_server(&mp, &cell);
     let (port, _, stop) = crate::ops::serve::start_server(crate::ops::serve::ServeConfig::new(cell, 63601)).await.unwrap();
-    let get = || ureq::get(&format!("http://127.0.0.1:{port}/research/")).timeout(std::time::Duration::from_secs(5)).call().unwrap().into_string().unwrap();
+    let get = || ureq::get(&format!("http://127.0.0.1:{port}/research/?__moss_shell=1")).timeout(std::time::Duration::from_secs(5)).call().unwrap().into_string().unwrap();
     let (plan, heard) = plan_with(Baseline::Shown(page_at("imported")));
     show_render(&mp, true);
     assert!(get().contains("<title>imported</title>"));
-    protect_current_before_rebuild(&mp, "/research/");
+    protect_current_before_rebuild(&mp);
     assert!(get().contains("<title>starter</title>"));
     show_render(&mp, false);
     let render = show_render(&mp, true).0;

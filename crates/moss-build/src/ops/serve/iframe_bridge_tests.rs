@@ -1096,3 +1096,62 @@ fn strip_preview_only_scripts_follows_the_real_script_end_tag_rule() {
         "the standard <\\/script> escape keeps the whole element — and its content — intact for removal"
     );
 }
+
+#[tokio::test]
+async fn a_shell_get_held_across_reveal_uses_the_ready_page_once_and_never_another_folder() {
+    use axum::{middleware, Router};
+    use tower::ServiceExt;
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+
+    for switched in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mp = crate::moss_paths::MossPaths::new(tmp.path());
+        let cell = Served::of(&mp, mp.current_ptr()).into_cell();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let paused = Arc::new(tokio::sync::Notify::new());
+        let resume = Arc::new(tokio::sync::Notify::new());
+        let app = Router::new().fallback({
+            let cell = cell.clone();
+            let calls = calls.clone();
+            let paused = paused.clone();
+            let resume = resume.clone();
+            move || {
+                let cell = cell.clone();
+                let calls = calls.clone();
+                let paused = paused.clone();
+                let resume = resume.clone();
+                async move {
+                    let first = calls.fetch_add(1, Ordering::Relaxed) == 0;
+                    let selected = cell.read().unwrap().clone();
+                    let mut response = Response::builder().header(header::CONTENT_TYPE, "text/html")
+                        .body(Body::from(if first { "<title>old</title>" } else { "<title>ready</title>" })).unwrap();
+                    track_frame(&mut response, cell, selected, String::new());
+                    if first {
+                        paused.notify_one();
+                        resume.notified().await;
+                    }
+                    response
+                }
+            }
+        }).layer(middleware::from_fn(inject_iframe_bridge));
+        // Hold the old response between file selection and bridge injection.
+        let request = Request::builder().uri("/?__moss_shell=1").body(Body::empty()).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let (response, ()) = tokio::join!(app.oneshot(request), async {
+            paused.notified().await;
+            let next = if switched { crate::moss_paths::MossPaths::new(other.path()) } else { mp };
+            cell.write().unwrap().select(Served::of(&next, next.staging_dir()));
+            resume.notify_one();
+        });
+        let response = response.unwrap();
+        if switched {
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            assert_eq!(calls.load(Ordering::Relaxed), 1);
+        } else {
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            assert!(std::str::from_utf8(&bytes).unwrap().contains("<title>ready</title>"));
+            assert_eq!(calls.load(Ordering::Relaxed), 2);
+        }
+        assert_eq!(cell.write().unwrap().take_frame(), None);
+    }
+}

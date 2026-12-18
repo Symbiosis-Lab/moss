@@ -1150,7 +1150,34 @@ pub struct Served {
 }
 
 /// The cell a preview server reads per request and the build re-points.
-pub type ServedCell = std::sync::Arc<std::sync::RwLock<Served>>;
+pub type ServedCell = std::sync::Arc<std::sync::RwLock<ServedSlot>>;
+
+/// One server's selection and the immutable page its frame may still be showing.
+#[derive(Debug)]
+pub struct ServedSlot {
+    selected: Served,
+    frame: Option<(String, String)>,
+}
+
+impl std::ops::Deref for ServedSlot {
+    type Target = Served;
+    fn deref(&self) -> &Served { &self.selected }
+}
+
+impl ServedSlot {
+    pub(crate) fn select(&mut self, to: Served) -> bool {
+        if self.selected == to { return false; }
+        if self.folder != to.folder { self.frame = None; }
+        self.selected = to;
+        true
+    }
+
+    pub(crate) fn remember_frame(&mut self, route: String, entry: String) {
+        self.frame = Some((route, entry));
+    }
+
+    pub(crate) fn take_frame(&mut self) -> Option<(String, String)> { self.frame.take() }
+}
 
 impl Served {
     /// `dir` of the folder `mp` belongs to.
@@ -1169,7 +1196,7 @@ impl Served {
     }
 
     pub fn into_cell(self) -> ServedCell {
-        std::sync::Arc::new(std::sync::RwLock::new(self))
+        std::sync::Arc::new(std::sync::RwLock::new(ServedSlot { selected: self, frame: None }))
     }
 }
 

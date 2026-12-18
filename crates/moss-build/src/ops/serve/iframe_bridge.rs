@@ -592,6 +592,43 @@ fn inject_placeholder_into_head(html: &str) -> String {
     )
 }
 
+use crate::moss_paths::{Served, ServedCell};
+
+#[derive(Clone)]
+pub(super) struct RetryFolder(pub crate::vault_root::VaultRoot);
+
+#[derive(Clone)]
+pub(super) struct FrameRead {
+    cell: ServedCell,
+    selected: Served,
+    route: String,
+    original: Option<String>,
+}
+
+pub(super) fn track_frame(response: &mut Response<Body>, cell: ServedCell, selected: Served, normalized: String) {
+    if selected.dir == crate::moss_paths::MossPaths::new(selected.folder.path()).current_ptr() {
+        let route = crate::build::served_path::served_address(&normalized);
+        response.extensions_mut().insert(FrameRead { cell, selected, route, original: None });
+    }
+}
+
+impl FrameRead {
+    pub(super) fn before_rewrite(&mut self, html: &[u8]) {
+        self.original = Some(crate::build::assets::paths::compute_binary_hash(html));
+    }
+
+    /// A restore between selecting the file and reading its bytes already
+    /// sent its refresh. Never deliver the older page over that refresh.
+    fn finish(self, html: &[u8]) -> Result<bool, StatusCode> {
+        let hash = self.original.unwrap_or_else(|| crate::build::assets::paths::compute_binary_hash(html));
+        let mut live = self.cell.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if live.folder != self.selected.folder { return Err(StatusCode::CONFLICT); }
+        if live.dir != self.selected.dir { return Ok(false); }
+        live.remember_frame(self.route, crate::types::content::file_entry(&hash));
+        Ok(true)
+    }
+}
+
 /// Axum middleware that injects the iframe bridge script into HTML responses
 ///
 /// This middleware:
@@ -608,40 +645,29 @@ pub async fn inject_iframe_bridge(
     // `moss-shell-frame` class server-side. See SHELL_MARKER docs.
     let shell_mounted = has_shell_marker(request.uri().query());
 
-    // Get the response from the next middleware/handler
-    let response = next.run(request).await;
-
-    // Check if this is an HTML response
-    let is_html = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.starts_with("text/html"))
-        .unwrap_or(false);
-
-    // If not HTML, return response as-is
-    if !is_html {
-        return Ok(response);
-    }
-
-    // Extract response parts
-    let (parts, body) = response.into_parts();
-
-    // Read the body
-    let bytes = match body.collect().await {
-        Ok(collected) => collected.to_bytes(),
-        Err(_) => {
-            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    let (head, body) = request.into_parts();
+    let mut retry = (shell_mounted && head.method == axum::http::Method::GET).then(|| head.clone());
+    let mut request = Request::from_parts(head, body);
+    let (parts, html) = loop {
+        let response = next.clone().run(request).await;
+        if !response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/html")) {
+            return Ok(response);
         }
-    };
-
-    // Convert to string
-    let html = match String::from_utf8(bytes.to_vec()) {
-        Ok(s) => s,
-        Err(_) => {
-            // If not valid UTF-8, return the original bytes
+        let (mut parts, body) = response.into_parts();
+        let bytes = body.collect().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.to_bytes();
+        let Ok(html) = String::from_utf8(bytes.to_vec()) else {
             return Ok(Response::from_parts(parts, Body::from(bytes)));
+        };
+        if let Some(frame) = parts.extensions.remove::<FrameRead>() {
+            let folder = frame.selected.folder.clone();
+            if !frame.finish(&bytes)? {
+                let mut head = retry.take().ok_or(StatusCode::CONFLICT)?;
+                head.extensions.insert(RetryFolder(folder));
+                request = Request::from_parts(head, Body::empty());
+                continue;
+            }
         }
+        break (parts, html);
     };
 
     // Step 1: rewrite the baked comment form's server URL to the preview stub.

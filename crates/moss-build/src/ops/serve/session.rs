@@ -220,7 +220,7 @@ impl ServerHandle {
     /// IPC, so without this nothing guarantees such a request ever comes).
     pub fn point_at(&self, served: crate::moss_paths::Served) {
         if let Ok(mut current) = self.site_dir.write() {
-            *current = served;
+            current.select(served);
         }
         if let Some(ctx) = &self.carrier {
             ctx.bind(&self.site_dir);

@@ -1252,7 +1252,7 @@ fn build_inner(
     // A complete prior route can stay on immutable `current` while staging is
     // rewritten. Final readiness below decides whether to show the new stage.
     if prior_route {
-        crate::build::lifecycle::protect_current_before_rebuild(&paths, &initial_route.url_path);
+        crate::build::lifecycle::protect_current_before_rebuild(&paths);
     }
 
     // Step 2: Ensure staging directory exists (persistent across rebuilds)
@@ -1772,7 +1772,7 @@ fn build_inner(
         && matches!(pending.preview_readiness(request, &stage_dir), crate::build::manifest::PreviewReadiness::Pending);
     let waiting = focused_pending && !prior_route;
     if focused_pending && prior_route {
-        crate::build::lifecycle::protect_current_before_rebuild(&paths, &request.url_path);
+        crate::build::lifecycle::protect_current_before_rebuild(&paths);
     }
     // This flag describes the preview switch and watcher baseline. The seal
     // tail separately checks the complete generation's input evidence before
