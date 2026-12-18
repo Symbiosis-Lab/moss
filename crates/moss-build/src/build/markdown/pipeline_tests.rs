@@ -3935,14 +3935,14 @@ fn schema_type_mismatch_warns_at_build() {
     );
 }
 
-/// Enum violations are `Error`s and reach the build for the same reason.
+/// Depth has a closed set of values. Grouping may name a site's own property.
 #[test]
 fn schema_enum_violation_warns_at_build() {
     let warnings =
-        schema_frontmatter_warnings("index.md", &fm_of("title: Hi\nchildren_group: sideways"));
+        schema_frontmatter_warnings("index.md", &fm_of("title: Hi\nchildren_group: 階段\nchildren_depth: sideways"));
     assert_eq!(warnings.len(), 1, "got: {warnings:?}");
     assert!(
-        warnings[0].contains("'children_group'") && warnings[0].contains("sideways"),
+        warnings[0].contains("'children_depth'") && warnings[0].contains("sideways"),
         "warning must name the field and the bad value, got: {}",
         warnings[0]
     );
