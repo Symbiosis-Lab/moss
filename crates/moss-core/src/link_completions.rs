@@ -239,18 +239,24 @@ pub fn insert_for(t: &Target, ctx: &InsertCtx<'_>) -> String {
                 url.clone()
             } else if ctx.standard_form() {
                 relative_destination(ctx.from_rel, source)
-            } else if exact || shared(source) {
-                let rel = crate::slug::normalize_separators(source);
-                let short = rel.strip_suffix(".md").unwrap_or(&rel);
-                if ctx.prefix.starts_with('/') || ctx.names.is_some_and(|names|
-                    crate::resolve::fuzzy_path::wiki_notes(short, names, ctx.from_rel)
-                        .is_some_and(|matches| matches.len() != 1)) {
-                    format!("/{rel}")
-                } else {
-                    short.to_string()
-                }
             } else {
-                stem_of(source).to_string()
+                let rel = crate::slug::normalize_separators(source);
+                let short = if exact || shared(source) {
+                    rel.strip_suffix(".md").unwrap_or(&rel)
+                } else {
+                    stem_of(&rel)
+                };
+                // A stem can itself end in .md. Even a unique stem may
+                // therefore spell a different note's full filename.
+                let selects = |names| matches!(
+                    crate::resolve::fuzzy_path::wiki_notes(short, names, ctx.from_rel).as_deref(),
+                    Some([only]) if *only == rel
+                );
+                if !ctx.prefix.starts_with('/') && ctx.names.is_none_or(selects) {
+                    short.to_owned()
+                } else {
+                    format!("/{rel}")
+                }
             }
         }
         Target::Asset { source } => {

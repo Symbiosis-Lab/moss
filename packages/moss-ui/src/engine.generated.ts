@@ -3703,7 +3703,7 @@ detail: string | null; kind: TargetKind }
 
 export type WikilinkCompletionsArgs = { prefix: string; fromFile: VaultPath; syntax: LinkSyntax; 
 /**
- * A root-relative page: complete its headings instead of the folder's pages and files.
+ * For headings, a wiki note as written (empty for this page) or an inline link’s project-relative page. None lists files.
  */
 page: string | null; allowedKinds: ExtKind[] | null }
 
