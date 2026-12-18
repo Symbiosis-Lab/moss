@@ -42,7 +42,7 @@ export interface ReferenceSite {
   targetFrom: number;
   targetTo: number;
   isEmbed: boolean;
-  /** True for `[[Page]]`; false for a markdown link or an embed. */
+  /** True for `[[Page]]` and `![[Page]]`. */
   wiki: boolean;
 }
 
@@ -157,7 +157,7 @@ function embedSiteAt(state: EditorState, pos: number, inside: (a: number, b: num
 /** An embed's site: its path is both the target and the destination. */
 function embedSite(state: EditorState, node: SiteNode): ReferenceSite | null {
   const parts = embedParts(node, state.doc);
-  return parts && { from: node.from, to: node.to, target: parts.target, targetFrom: parts.targetFrom, targetTo: parts.targetTo, isEmbed: true, wiki: false };
+  return parts && { from: node.from, to: node.to, target: parts.target, targetFrom: parts.targetFrom, targetTo: parts.targetTo, isEmbed: true, wiki: parts.syntax === 'wikilink-embed' };
 }
 
 /** A link's or wikilink's site, from its `Link` / `Wikilink` node: the one resolver that hover, follow and the inert marks all read. */
@@ -224,12 +224,12 @@ const inertPlugin = ViewPlugin.fromClass(class {
 }, { decorations: (v) => v.decorations });
 
 /**
- * A reference the user can follow: the text to look up, and which half of the
- * (text, is_embed) cache holds its envelope.
+ * A reference the user can follow: the text and syntax that identify its cached answer.
  */
 export interface FollowTarget {
   text: string;
   isEmbed: boolean;
+  wiki: boolean;
   /** Range of the whole construct, used to hit-test a position. */
   from: number;
   to: number;
@@ -262,7 +262,7 @@ export function followTargetAt(state: EditorState, pos: number, opts: { pointer?
   // From the caret (Mod-Enter) any character of the construct follows, being an
   // explicit command; under the pointer only the destination does (`hitSiteAt`).
   const site = opts.pointer ? hitSiteAt(state, pos, { follow: true }) : referenceSiteAt(state, pos, { strict: true, embeds: true });
-  return site ? { text: site.target, isEmbed: site.isEmbed, from: site.from, to: site.to } : null;
+  return site ? { text: site.target, isEmbed: site.isEmbed, wiki: site.wiki, from: site.from, to: site.to } : null;
 }
 
 /**
@@ -389,9 +389,9 @@ export function followTarget(
 
 export function navigateToReference(
   resolvedCache: ReferenceCacheRead,
-  target: FollowTarget | { text: string; isEmbed: boolean },
+  target: { text: string; isEmbed: boolean; wiki?: boolean },
 ): boolean {
-  const dest = followTarget(resolvedCache.get(target.text, target.isEmbed));
+  const dest = followTarget(resolvedCache.get(target.text, target.isEmbed, target.wiki));
   if (!dest) return false;
   if ('file' in dest) {
     document.dispatchEvent(new CustomEvent('editor:file-selected', {

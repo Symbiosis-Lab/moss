@@ -17,7 +17,7 @@ export interface PictureActOptions {
   /** Replace…, as the reference card does it. */
   replace(view: EditorView, picture: ImageTarget): Promise<void>;
   /** Show the file a reference resolves to in the file list. */
-  reveal(reference: string): Promise<void>;
+  reveal(picture: ImageTarget): Promise<void>;
 }
 
 /** The `picture`th image reference on `line`, in document order. */
@@ -35,7 +35,7 @@ export function pictureOnLine(state: EditorState, line: number, picture: number)
  * document after it) and the caret sits where the words begin, so the width and frame words stay as they were.
  */
 export function descriptionSpan(state: EditorState, picture: ImageTarget): { from: number; to: number; pipe?: number } {
-  const wiki = state.sliceDoc(picture.nodeFrom, picture.nodeFrom + 3) === '![[';
+  const { wiki } = picture;
   const end = picture.nodeTo - (wiki ? 2 : 0);
   const pipe = wiki ? state.sliceDoc(picture.to, end).indexOf('|') : -1;
   if (wiki && pipe < 0) return { from: picture.to + 1, to: picture.to + 1, pipe: picture.to };
@@ -77,7 +77,7 @@ export function pictureActExtension(opts: PictureActOptions): Extension {
         return;
       }
       case 'reveal':
-        void opts.reveal(picture.target);
+        void opts.reveal(picture);
         return;
     }
   };

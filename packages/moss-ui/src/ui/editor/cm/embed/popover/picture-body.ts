@@ -72,9 +72,9 @@ export function enginePictures(opts: { file(): string | null; saveNow?: () => Pr
 }
 
 /** The reference at `pos`: an embed, or the asset attribute of the fence opening on that line, spanning its whole `key=value`. */
-export function pictureAt(state: EditorState, pos: number): { from: number; to: number; target: string } | null {
+export function pictureAt(state: EditorState, pos: number): { from: number; to: number; target: string; wiki?: boolean } | null {
   const embed = embedAt(state, pos);
-  if (embed) return { from: embed.from, to: embed.to, target: embed.parts.target };
+  if (embed) return { from: embed.from, to: embed.to, target: embed.parts.target, wiki: embed.parts.syntax === 'wikilink-embed' };
   const line = state.doc.lineAt(pos);
   const ref = extractImageTargets(state).find((r) => r.attr && r.from >= line.from && r.to <= line.to);
   const attr = ref && heroAttrs(line.text).attrs.find((a) => line.from + a.from <= ref.from && ref.to <= line.from + a.to);

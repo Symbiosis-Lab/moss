@@ -12,7 +12,7 @@ export type TileKind = 'picture' | 'video' | 'audio' | 'pdf' | 'page' | 'folder'
 
 /** What a tile shows: an icon of `kind`, or `thumb` (the URL of a small derivative) once it has loaded. */
 export interface Tile { kind: TileKind; thumb?: string }
-export type TileOf = (target: string) => Tile;
+export type TileOf = (target: string, wiki: boolean) => Tile;
 
 const KIND_OF: Record<string, TileKind> = {
   image: 'picture', video: 'video', audio: 'audio', pdf: 'pdf', iframe: 'app', model: 'model',
@@ -35,9 +35,9 @@ function derivative(img: NonNullable<ReturnType<ResolveImageFn>>): string | unde
 }
 
 /** The tile of the embed whose target is `target`, from the reference cache's answers. */
-export function tileFor(target: string, resolveImage: ResolveImageFn | undefined, resolveEmbed: ResolveEmbedFn | undefined): Tile {
-  const classified = resolveEmbed?.(target);
-  const img = classified && classified.kind !== 'image' ? undefined : resolveImage?.(target);
+export function tileFor(target: string, resolveImage: ResolveImageFn | undefined, resolveEmbed: ResolveEmbedFn | undefined, wiki = false): Tile {
+  const classified = resolveEmbed?.(target, wiki);
+  const img = classified && classified.kind !== 'image' ? undefined : resolveImage?.(target, wiki);
   if (img) return { kind: 'picture', thumb: derivative(img) };
   return { kind: classified ? KIND_OF[classified.kind] ?? 'page' : 'page' };
 }
@@ -55,7 +55,7 @@ export const tilesChanged = (effects: readonly StateEffect<unknown>[]): boolean 
 /** The attributes of the `!` hang of an embed alone on its line: a named button that is also the line's grip. */
 export function tileAttributes(state: EditorState, pos: number): Record<string, string> {
   const embed = blockEmbedOnLine(state, pos);
-  const tile = embed && state.facet(tileOfFacet)?.(embed.parts.target);
+  const tile = embed && state.facet(tileOfFacet)?.(embed.parts.target, embed.parts.syntax === 'wikilink-embed');
   if (!embed || !tile) return {};
   let kind = tile.kind, thumb: string | undefined;
   if (tile.thumb) {
@@ -99,5 +99,5 @@ const probeView = ViewPlugin.fromClass(class {
 });
 
 export function embedTilesExtension(opts: { resolveImage?: ResolveImageFn; resolveEmbed?: ResolveEmbedFn }): Extension {
-  return [tileOfFacet.of((target) => tileFor(target, opts.resolveImage, opts.resolveEmbed)), probeView];
+  return [tileOfFacet.of((target, wiki) => tileFor(target, opts.resolveImage, opts.resolveEmbed, wiki)), probeView];
 }

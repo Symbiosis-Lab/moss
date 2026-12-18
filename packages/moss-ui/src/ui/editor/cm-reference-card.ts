@@ -13,6 +13,7 @@ import { isolateHistory } from '@codemirror/commands';
 import { charAtPointer, hitSiteAt, navigateToReference, referenceSiteAt } from './cm-link-nav';
 import { linkTextRange, type LinkTextNode } from './cm-markdown-style';
 import { embedAt } from './cm/embed/embed-lines';
+import { isAbsolutePath, toRelative } from './path-domain';
 import { problemAt } from './cm-problems';
 import { buildHoverDom, type AssetReferenceEnvelope } from './asset-preview';
 import type { ApplyEmbedWidthFn } from './embed-width';
@@ -20,7 +21,7 @@ import { pickAssetRef } from './asset-picker/browse-button';
 import { t } from "../i18n/index";
 import { armOutsideDismiss } from "../shared/ui/dismiss-outside";
 
-/** Structural subset of the (text, is_embed) cache every synchronous
+/** Structural subset of the reference cache every synchronous
  *  provider reads — matching `AssetHoverOptions.resolvedCache`'s shape.
  *  `anchor` is optional: every real `EditorReferenceResolution` carries it,
  *  but only `pageLinkCardProvider` needs it (to decide the heading-vs-
@@ -28,7 +29,7 @@ import { armOutsideDismiss } from "../shared/ui/dismiss-outside";
  *  simply omit it. One envelope shape for all four providers, rather than a
  *  second near-identical cache type that silently drifts from this one. */
 type ResolvedCache = {
-  get(text: string, isEmbed: boolean): (AssetReferenceEnvelope & { anchor?: string | null }) | undefined;
+  get(text: string, isEmbed: boolean, wiki?: boolean): (AssetReferenceEnvelope & { anchor?: string | null; resolved_path?: string | null }) | undefined;
 };
 
 // ── Card model ───────────────────────────────────────────────────────────
@@ -395,8 +396,8 @@ export function assetCardProvider(
   return (state, pos) => {
     for (const target of extractImageTargets(state)) {
       if (pos < target.from || pos > target.to) continue;
-      const env = resolvedCache.get(target.target, true);
-      if (env?.kind.kind === 'anchor') return null;
+      const env = resolvedCache.get(target.target, true, target.wiki);
+      if (env?.kind.kind === 'anchor' || env?.kind.kind === 'ambiguous-note') return null;
       const body = buildHoverDom(env);
       const embed = embedAt(state, pos);
       if (!opts || !embed) return { title: target.target, body };
@@ -504,15 +505,20 @@ type EditorReferenceCardFn = (fromFile: string, target: string) => Promise<{ sta
 export function pageLinkCardProvider(
   resolvedCache: ResolvedCache,
   call: EditorReferenceCardFn,
-  opts: { fromFile: () => string },
+  opts: { fromFile: () => string; projectRoot?: () => string | null },
 ): CardProvider {
   return (state, pos) => {
     const link = referenceSiteAt(state, pos);
     if (!link) return null;
-    const env = resolvedCache.get(link.target, false);
+    const env = resolvedCache.get(link.target, false, link.wiki);
     if (!env || !['link', 'moved', 'anchor'].includes(env.kind.kind)) return null;
     const body = document.createElement('div');
-    const pending = call(opts.fromFile(), link.target).then((res) => {
+    // Ask about the exact page already selected by the wiki resolver.
+    const path = link.wiki && env.resolved_path && toRelative(env.resolved_path, opts.projectRoot?.() ?? '');
+    const target = path && !isAbsolutePath(path)
+      ? `/${path.replaceAll('\\', '/')}${env.anchor ? '#' + env.anchor : ''}`
+      : link.target;
+    const pending = call(opts.fromFile(), target).then((res) => {
       if (res.status !== 'ok' || !res.data) return;
       const { description, generated, heading } = res.data;
       // `env.anchor` (already in hand, no RPC needed) decides which half of

@@ -598,6 +598,15 @@ describe('page-link provider', () => {
     expect(call).toHaveBeenCalledWith('note.md', 'about');
   });
 
+  test.each(['notes/about.md', '/site/notes/about.md'])('looks up the exact resolved page %s and keeps the heading', async (resolved_path) => {
+    const call = vi.fn().mockResolvedValue({ status: 'ok', data: null });
+    const cache = { get: (_: string, embed: boolean, wiki?: boolean) => wiki && !embed
+      ? { kind: { kind: 'link' }, anchor: 'intro', resolved_path } : undefined } as any;
+    const provider = pageLinkCardProvider(cache, call, { ...opts, projectRoot: () => '/site' });
+    await provider(stateWithDoc('[[about#intro]]'), 3)?.pending;
+    expect(call).toHaveBeenCalledWith('note.md', '/notes/about.md#intro');
+  });
+
   test('a generated page notes it in the body', async () => {
     const call = vi.fn().mockResolvedValue({
       status: 'ok',

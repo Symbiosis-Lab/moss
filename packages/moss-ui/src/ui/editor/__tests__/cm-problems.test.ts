@@ -11,6 +11,8 @@ import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import type { ReferenceCacheRead } from '@symbiosis-lab/moss-syntax/cm6';
 import { goToNextProblem, problemCardAugmenter, problemsExtension, problemsField, readProblems, setEvidenceProblems, type ProblemInputs } from '../cm-problems';
 import { refsResolvedEffect } from '../cm-reference-resolver';
+import { modK } from '../cm-act-at-caret';
+import { embedPopoverExtension, openEmbedPopover } from '../cm/embed/popover/embed-popover';
 import { embedAt } from '../cm/embed/embed-lines';
 import {
   assetCardProvider, cardAugmenters, cardProviders, cardSpecAt, linkCardProvider, openCardAt, referenceCardExtension, withLinkControls, type CardProvider,
@@ -68,6 +70,37 @@ const resolvedImage = (absolute_path: string, provenance: string) =>
   ({ provenance, absolute_path }) as Env['resolved'];
 
 describe('what each envelope becomes', () => {
+  test.each([
+    ['[[note#intro|label]]', '[[/d/note.md#intro|label]]'],
+    ['![[note#intro|50%]]', '![[/d/note.md#intro|50%]]'],
+  ])('an ambiguous %s has no winner and offers every exact path', (doc, fixed) => {
+    const candidates = ['a', 'b', 'c', 'd'].map((dir) => dir + '/note.md');
+    const cache = { get: (_, embed, wiki) => wiki && embed === doc.startsWith('!')
+      ? { ...env('ambiguous-note', { candidates }), resolved: null } : undefined } satisfies ReferenceCacheRead;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc, selection: { anchor: doc.indexOf('note') },
+        extensions: [
+          markdown({ extensions: [wikilinkConfig] }), problemsExtension(inputs(cache)), referenceCardExtension(),
+          cardProviders.of(assetCardProvider(cache)), cardProviders.of(linkCardProvider), cardAugmenters.of(problemCardAugmenter),
+          embedPopoverExtension({ resolved: cache, open: vi.fn(), setWidth: vi.fn() }),
+        ],
+      }),
+      parent: document.body,
+    });
+    const [problem] = readProblems(view.state);
+    expect(problem).toMatchObject({
+      consequence: 'warns', sentence: 'Several pages match. Choose one.',
+      fixes: candidates.map((path) => 'Use ' + path),
+    });
+    expect(doc.startsWith('!') ? openEmbedPopover(view, 0, 'pinned') : modK(view)).toBe(true);
+    const buttons = view.dom.querySelectorAll<HTMLButtonElement>('.cm-reference-card-actions button');
+    expect(buttons).toHaveLength(4);
+    buttons[3].click();
+    expect(view.state.doc.toString()).toBe(fixed);
+    view.destroy();
+  });
+
   test('a missing image blocks publishing and says what moss looked for', () => {
     const cache = cacheOf([['gone.png', true, env('not-found')], ['img/far.jpg', true, env('not-found')], ['slide.jpg', true, env('not-found')]]);
     const state = stateWith('x\n\n![](gone.png)\n\n![](img/far.jpg)\n\n![[slide.jpg|800x450]]\n', cache, { anchor: 0 });

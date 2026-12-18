@@ -106,4 +106,9 @@ describe('the tile on the line', () => {
       ]);
     })();
   });
+
+  test('the tile distinguishes wiki from Markdown for identical targets', () => {
+    mount('![[note]]\n\n![](note)', undefined, (_, wiki) => ({ kind: wiki ? 'ambiguous-note' : 'not-found' }));
+    expect(tiles().map((t) => t.dataset.tile)).toEqual(['page', 'missing']);
+  });
 });

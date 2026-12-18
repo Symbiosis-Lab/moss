@@ -18,6 +18,7 @@ declare function nodeTouchesSelection(state: EditorState, from: number, to: numb
 //#region src/cm6/cm-link-extract.d.ts
 
 interface ExtractedTarget {
+  wiki?: boolean;
   /** The link target text (URL path or wikilink page name). */
   target: string;
   /** Start offset of the target text in the document (inclusive). */
@@ -54,6 +55,7 @@ declare function extractLinkTargets(state: EditorState): ExtractedTarget[];
  */
 declare function isEmbedNode(name: string): boolean;
 interface ImageTarget {
+  wiki?: boolean;
   /** The resolved asset reference: a URL path or a wikilink filename. */
   target: string;
   /** Start offset of the target span in the document (inclusive). */
@@ -502,9 +504,9 @@ interface EditorReferenceResolution {
   /** For Ambiguous: all candidate paths. */
   candidates: string[];
 }
-/** The (text, is_embed)-keyed lookup a host's reference cache exposes. */
+/** The syntax-aware lookup a host's reference cache exposes. */
 interface ReferenceCacheRead {
-  get(text: string, isEmbed: boolean): EditorReferenceResolution | undefined;
+  get(text: string, isEmbed: boolean, wiki?: boolean): EditorReferenceResolution | undefined;
 }
 /**
  * `cm-link-clickable` on every link NODE and every EMBED node — the class the
