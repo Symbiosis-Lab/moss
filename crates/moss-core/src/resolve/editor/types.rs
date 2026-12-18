@@ -14,6 +14,9 @@ use crate::resolve::reference::ReferenceKind;
 pub struct RefTarget {
     pub text: String,
     pub is_embed: bool,
+    #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
+    pub is_wiki: bool,
 }
 
 /// Always-filled envelope for one resolved reference: never a bare Option, so

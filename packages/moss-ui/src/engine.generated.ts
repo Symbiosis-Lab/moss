@@ -2457,13 +2457,13 @@ export type Reason = "not-address" |
  * embed context (`![[...]]` / `![](...)`) or a plain link (`[[...]]` / `[](...)`).
  * `is_embed` is what drives the classifier's Link-vs-embed fork.
  */
-export type RefTarget = { text: string; is_embed: boolean }
+export type RefTarget = { text: string; is_embed: boolean; is_wiki?: boolean }
 
 export type ReferenceCardArgs = { fromFile: VaultPath; target: string }
 
 export type ReferenceCardInfo = { title: string; description: string | null; source_path: string | null; generated: boolean; heading: string | null }
 
-export type ReferenceKind = { kind: "link"; data: { anchor: string | null } } | { kind: "image" } | { kind: "iframe" } | { kind: "pdf" } | { kind: "video" } | { kind: "audio" } | { kind: "model" } | { kind: "folder-listing" } | { kind: "folder-index-iframe" } | { kind: "transclusion" } | { kind: "notebook" } | { kind: "table" } | { kind: "external"; data: { url: string } } | { kind: "anchor" } | { kind: "ambiguous" } | { kind: "not-found" } | 
+export type ReferenceKind = { kind: "link"; data: { anchor: string | null } } | { kind: "image" } | { kind: "iframe" } | { kind: "pdf" } | { kind: "video" } | { kind: "audio" } | { kind: "model" } | { kind: "folder-listing" } | { kind: "folder-index-iframe" } | { kind: "transclusion" } | { kind: "notebook" } | { kind: "table" } | { kind: "external"; data: { url: string } } | { kind: "anchor" } | { kind: "ambiguous" } | { kind: "ambiguous-note" } | { kind: "not-found" } | 
 /**
  * An internal link whose URL no longer exists: the page it named now
  * lives at `canonical` (a claimed term's generated URL). `url` on the

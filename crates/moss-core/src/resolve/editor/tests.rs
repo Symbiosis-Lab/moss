@@ -5,7 +5,7 @@ fn input(files: &[&str], from: &str, targets: &[(&str, bool)]) -> ResolveInput {
     ResolveInput {
         files: files.iter().map(|s| s.to_string()).collect(), directories: vec![],
         scope: EditorScope::Site, from_source: from.into(),
-        targets: targets.iter().map(|(text, is_embed)| RefTarget { text: text.to_string(), is_embed: *is_embed }).collect(),
+        targets: targets.iter().map(|(text, is_embed)| RefTarget { is_wiki: false, text: text.to_string(), is_embed: *is_embed }).collect(),
         url_index: None, root_name: "Site".into(), passthrough: vec![],
     }
 }

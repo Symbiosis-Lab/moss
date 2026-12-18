@@ -29,6 +29,7 @@ pub enum ReferenceKind {
     External { url: String },
     Anchor,
     Ambiguous,
+    AmbiguousNote,
     NotFound,
     /// An internal link whose URL no longer exists: the page it named now
     /// lives at `canonical` (a claimed term's generated URL). `url` on the
