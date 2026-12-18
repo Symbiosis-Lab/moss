@@ -127,7 +127,7 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
     document.body.appendChild(root);
 
     mockGetIdentity.mockResolvedValue({ status: 'ok', data: { pubkey: 'p', email: null, verified: false } });
-    mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false, url: null, deployed_at: null, dns_target: null } });
+    mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: true, url: 'https://my-site.example', deployed_at: null, dns_target: null } });
     mockGetDomainStatus.mockResolvedValue({
       status: 'ok',
       data: { domain: null, dns_configured: false, dns_configured_at: null, deploy_method: null, last_deployment_url: null, last_deployment_at: null, dns_target: null, site_id: 'my-site' },
@@ -159,6 +159,78 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
   const cancel = () => document.querySelector<HTMLElement>('[data-action="domain-cancel"]');
   const keydown = (key: string) =>
     document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+  it.each([null, 'reserved'])('saves an unused name locally before the first push (site %s), with save-only retry', async (site_id) => {
+    mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: { site_id, domain: null } });
+    mockSaveDomainSelection.mockResolvedValueOnce({ status: 'error', error: 'read only' }).mockResolvedValue({ status: 'ok' });
+    const section = await openPicker([{ host: 'mine.org', source: 'moss', assigned_to: null }]);
+    rowFor('mine.org').click();
+    primary()!.click();
+    await vi.waitFor(() => expect(confirmMenu()?.textContent).toContain('read only'));
+    mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: { site_id, domain: 'mine.org' } });
+    primary()!.click();
+    await vi.waitFor(() => expect(root.textContent).toContain('Connects when you publish'));
+    expect(mockSaveDomainSelection).toHaveBeenCalledTimes(2);
+    expect(mockSaveDomainSelection).toHaveBeenCalledWith('/some/path', 'mine.org');
+    expect(mockGetDomainStatusForHost).not.toHaveBeenCalled();
+    expect(mockAssignDomain).not.toHaveBeenCalled();
+    section.unmount();
+    await section.mount(root);
+    expect(root.querySelector<HTMLInputElement>('[data-action="domain-combo"]')?.value).toBe('mine.org');
+    section.unmount();
+  });
+
+  it('a late save failure does not open a retry in the next folder', async () => {
+    mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: { domain: null } });
+    let finish!: (value: unknown) => void;
+    mockSaveDomainSelection.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const first = await openPicker([{ host: 'mine.org', source: 'moss', assigned_to: null }]);
+    rowFor('mine.org').click();
+    primary()!.click();
+    first.unmount();
+    const next = new DeploymentSection('/next');
+    await next.mount(root);
+    finish({ status: 'error', error: 'stale error' });
+    await flushPromises();
+    expect(confirmMenu()).toBeNull();
+    expect(mockSaveDomainSelection).toHaveBeenCalledExactlyOnceWith('/some/path', 'mine.org');
+    next.unmount();
+  });
+
+  it('a saved name claimed by another site requires a fresh Switch confirmation', async () => {
+    mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: {
+      domain: 'mine.org', site_id: 'my-site', last_deployment_url: 'https://my-site.example',
+    } });
+    await openPicker([{ host: 'mine.org', source: 'moss', assigned_to: { id: 'other' } }]);
+    rowFor('mine.org').click();
+    expect(primary()?.textContent).toBe('Switch');
+    expect(mockAssignDomain).not.toHaveBeenCalled();
+  });
+
+  it('does not authorize a transfer before publish', async () => {
+    mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: { site_id: null, domain: null } });
+    await openPicker([{ host: 'mine.org', source: 'moss', assigned_to: { id: 'elsewhere' } }]);
+    rowFor('mine.org').click();
+    primary()!.click();
+    expect(confirmMenu()?.textContent).toContain('Publish your site first');
+    expect(mockAssignDomain).not.toHaveBeenCalled();
+    expect(mockSaveDomainSelection).not.toHaveBeenCalled();
+  });
+
+  it('keeps an external domain private when Connect precedes publish', async () => {
+    mockGetDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: { site_id: null, domain: null } });
+    mockSaveDomainSelection.mockResolvedValue({ status: 'ok' });
+    await searchRegistered(root);
+    document.querySelector<HTMLElement>('[data-action="connect:mine.org"]')!.click();
+    primary()!.click();
+    await vi.waitFor(() => expect(mockSaveDomainSelection).toHaveBeenCalledWith('/some/path', 'mine.org'));
+    expect(mockLinkCustomDomain).not.toHaveBeenCalled();
+  });
 
   it('picking an unassigned domain closes the list and opens a confirm menu (does NOT call assignDomain immediately)', async () => {
     await openPicker([{ host: 'myblog.com', source: 'moss', assigned_to: null }]);

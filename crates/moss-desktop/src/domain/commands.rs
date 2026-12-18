@@ -2,15 +2,6 @@
 //!
 //! Provides commands for domain operations exposed to the frontend.
 //! Uses the backend for payment and domain registration.
-//!
-//! # Architecture Note
-//!
-//! These commands access project context via `State<'_, AppState>` rather
-//! than receiving `projectPath` as a parameter. This prevents a class of bugs
-//! where frontend passes incorrect or missing paths.
-//!
-//! The project path is set once in `build_folder()` when the user
-//! initiates a publish operation.
 
 use super::config::get_domain_config;
 use super::seta::client::{MossSetaClient, SetaError, get_seta_url};
@@ -145,6 +136,11 @@ pub async fn suggest_domains_extended(
     }
 }
 
+fn checkout_client(state: &AppState, folder: &str) -> Result<MossSetaClient, String> {
+    let identity = state.resolve_identity_for(std::path::Path::new(folder))?;
+    Ok(MossSetaClient::for_environment(&identity, &super::config::resolve_environment(folder)))
+}
+
 /// Initiate domain purchase
 ///
 /// Creates a payment intent via the backend and returns details for frontend payment processing.
@@ -153,6 +149,7 @@ pub async fn suggest_domains_extended(
 pub async fn initiate_domain_purchase(
     state: State<'_, AppState>,
     request: DomainPurchaseRequest,
+    folder_path: String,
 ) -> Result<PaymentIntent, String> {
     log::debug!(
         target: "domain",
@@ -168,9 +165,7 @@ pub async fn initiate_domain_purchase(
     }
 
     // Get identity from AppState
-    let identity = state.resolve_identity()?;
-    let env = state.active_environment();
-    let client = MossSetaClient::for_environment(&identity, &env);
+    let client = checkout_client(&state, &folder_path)?;
 
     log::debug!(target: "domain", "Creating payment intent via the moss server...");
 
@@ -202,24 +197,32 @@ pub async fn initiate_domain_purchase(
     })
 }
 
+pub(crate) struct Purchase {
+    pub registration: crate::domain::seta::domains::DomainRegistrationResponse,
+    pub save_error: Option<String>,
+    pub setup: bool,
+}
+
 /// Buy the domain and write what the purchase settled into the folder's config.
 ///
-/// The folder's site id, when it has one, rides along so the server attaches
+/// The published moss site id, when present, rides along so the server attaches
 /// the name in the same step. An answer with `attached: true` is recorded the
 /// way the orchestrator records its own link; an answer without it (an older
 /// server, a failed attach, a folder with no site yet) records only the
 /// domain, and the orchestrator's link call follows as it always has.
 pub(crate) async fn register_and_record(
     client: &MossSetaClient,
-    folder: Option<&str>,
+    folder: &str,
     domain: &str,
     payment_id: &str,
     registrant: &RegistrantContact,
-) -> Result<crate::domain::seta::domains::DomainRegistrationResponse, String> {
-    let site_id = folder
-        .and_then(|f| super::config::get_domain_config(f).ok())
-        .and_then(|c| c.site_id);
-    let mut registered = client.register_domain(domain, payment_id, registrant, site_id.as_deref()).await;
+) -> Result<Purchase, String> {
+    // Registration can precede a failed first push. Only a landed site may attach.
+    let published = get_domain_config(folder).ok().filter(|c| c.last_deployment_url.is_some());
+    let site_id = published.as_ref()
+        .filter(|c| c.deploy_method.as_deref() == Some("moss"))
+        .and_then(|c| c.site_id.as_deref());
+    let mut registered = client.register_domain(domain, payment_id, registrant, site_id).await;
     // A 403 with a site id means the folder's site belongs to another account;
     // the server refused before touching the payment, so the same purchase
     // goes again without it and the link call follows as for any parked name.
@@ -228,20 +231,19 @@ pub(crate) async fn register_and_record(
         registered = client.register_domain(domain, payment_id, registrant, None).await;
     }
     let result = registered.map_err(|e| format!("Domain registration failed: {}", e))?;
-    if result.registered {
-        if let Some(folder) = folder {
-            // Order matters: a changed domain clears the observation, so the attach is recorded after it.
-            super::config::set_domain_in_config(folder, &result.domain)?;
-            if result.attached {
-                if let Err(e) = super::config::record_attached(folder) {
-                    log::warn!(target: "domain", "Failed to save domain observation: {}", e);
-                }
-            } else if let Some(why) = &result.attach_error {
-                log::info!(target: "domain", "The server did not attach {}: {}", result.domain, why);
-            }
+    // An order is final even if the folder became unwritable during checkout.
+    let save_error = if result.registered {
+        super::config::set_domain_in_config(folder, &result.domain).err()
+    } else {
+        None
+    };
+    let setup = result.registered && save_error.is_none() && published.is_some();
+    if setup && result.attached {
+        if let Err(e) = super::config::record_attached(folder) {
+            log::warn!(target: "domain", "Failed to save domain observation: {}", e);
         }
     }
-    Ok(result)
+    Ok(Purchase { registration: result, save_error, setup })
 }
 
 /// Complete domain purchase after payment confirmation
@@ -255,28 +257,12 @@ pub async fn complete_domain_purchase(
     payment_id: String,
     domain: String,
     registrant: RegistrantContact,
+    folder_path: String,
 ) -> Result<DomainPurchaseResult, String> {
-    log::debug!(
-        target: "domain",
-        "complete_domain_purchase: domain={}, payment_id={}, registrant_name={}",
-        domain, payment_id, registrant.name
-    );
-
-    // Get identity from AppState
-    let identity = state.resolve_identity()?;
-    let env = state.active_environment();
-    let client = MossSetaClient::for_environment(&identity, &env);
-
-    log::debug!(target: "domain", "Registering domain via the moss server...");
-
-    // Register domain via the backend (handles payment verification internally)
-    let folder = state.project_path().map(|p| p.to_string_lossy().to_string());
-    let result = register_and_record(&client, folder.as_deref(), &domain, &payment_id, &registrant)
-        .await
-        .map_err(|e| {
-            log::error!(target: "domain", "❌ {}", e);
-            e
-        })?;
+    let folder = std::path::Path::new(&folder_path);
+    let client = checkout_client(&state, &folder_path)?;
+    let Purchase { registration: result, save_error, setup } =
+        register_and_record(&client, &folder_path, &domain, &payment_id, &registrant).await?;
 
     if !result.registered {
         log::error!(target: "domain", "❌ Registration returned registered=false");
@@ -290,12 +276,9 @@ pub async fn complete_domain_purchase(
 
     log::info!(target: "domain", "✅ Domain registered successfully: {}", result.domain);
 
-    if let Some(folder) = folder {
-        // Auto-trigger DNS orchestrator (idempotent, self-healing). Deploy
-        // trigger: the user just registered/connected a domain — a Deploy-class
-        // intent that wants the full orchestration.
+    if setup && state.project_path().as_deref() == Some(folder) {
         let app_bg = app.clone();
-        let folder_orch = folder.clone();
+        let folder_orch = folder_path.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = crate::domain::orchestrator::ensure_domain_fully_ready(&app_bg, &folder_orch, crate::domain::orchestrator::DomainCheckTrigger::Deploy).await {
                 log::warn!(target: "dns", "Domain check after purchase failed: {}", e);
@@ -308,11 +291,10 @@ pub async fn complete_domain_purchase(
         {
             use tauri::Manager;
             let setup_state = app.state::<crate::domain::setup_commands::DeploymentSetupState>();
-            let setup_seta = MossSetaClient::for_environment(&identity, &env);
-            let setup_path = std::path::PathBuf::from(&folder);
+            let setup_path = folder.to_path_buf();
             let domain_for_setup = result.domain.clone();
             if let Err(e) = crate::domain::setup_commands::spawn_setup_for_purchased_domain(
-                &app, &setup_state, setup_seta, setup_path, domain_for_setup,
+                &app, &setup_state, client, setup_path, domain_for_setup,
             ).await {
                 log::warn!(target: "setup", "Failed to spawn setup runtime: {}", e);
             }
@@ -328,6 +310,7 @@ pub async fn complete_domain_purchase(
         domain: result.domain,
         expires_at,
         verification_email_sent: true,
+        save_error,
     })
 }
 
@@ -378,10 +361,9 @@ pub async fn charge_saved_for_domain(
     payment_method_id: String,
     domain: String,
     years: i32,
+    folder_path: String,
 ) -> Result<ChargeSavedResult, String> {
-    let identity = state.resolve_identity()?;
-    let env = state.active_environment();
-    let client = MossSetaClient::for_environment(&identity, &env);
+    let client = checkout_client(&state, &folder_path)?;
     client
         .charge_saved_for_domain(&payment_method_id, &domain, years)
         .await
@@ -551,16 +533,15 @@ pub async fn get_deployment_status(
 #[tauri::command]
 #[specta::specta]
 pub async fn save_domain_selection(
-    _state: State<'_, AppState>,
+    state: State<'_, AppState>,
     folder_path: String,
     domain: String,
 ) -> Result<(), String> {
-    log::debug!(target: "domain", "save_domain_selection: folder_path={}, domain={}", folder_path, domain);
-
-    super::config::set_domain_in_config(&folder_path, &domain)?;
-    log::info!(target: "domain", "✅ Domain {} saved to config", domain);
-
-    Ok(())
+    if state.require_project_path()? != std::path::Path::new(&folder_path) {
+        return Err("The open folder has changed".into());
+    }
+    let host = moss_build::seta::connect::clean_domain(&domain)?;
+    super::config::set_domain_in_config(&folder_path, &host)
 }
 
 /// The on/off state of each row the Site page draws: comments and every
@@ -879,6 +860,16 @@ pub async fn get_hosting_environment(folder_path: String) -> HostingEnvironmentI
         site_name,
         default_site_id: moss_build::deploy::derive_site_id_from_root(&root),
     }
+}
+
+#[test]
+fn checkout_refuses_a_folder_switch_before_resolving_the_new_identity() {
+    let first = tempfile::tempdir().unwrap();
+    let next = tempfile::tempdir().unwrap();
+    let state = AppState::new();
+    state.set_project(first.path().to_owned());
+    state.set_project(next.path().to_owned());
+    assert!(matches!(checkout_client(&state, first.path().to_str().unwrap()), Err(e) if e.contains("folder has changed")));
 }
 
 #[cfg(test)]

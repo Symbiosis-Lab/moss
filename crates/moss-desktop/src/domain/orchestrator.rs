@@ -347,7 +347,11 @@ async fn link_moss_domain(
         }
     };
 
-    // Also link the www/apex counterpart (non-fatal regardless of outcome)
+    // A parked name may have been claimed since selection. Never link its
+    // counterpart when the service refused the primary.
+    if !matches!(outcome, LinkOutcome::Ok) {
+        return outcome;
+    }
     let alt = match domain.strip_prefix("www.") {
         Some(apex) => apex.to_string(),
         None => format!("www.{}", domain),
@@ -1061,6 +1065,9 @@ mod tests {
         };
         moss_build::vault::deployment_state::save_domain_config(path, &published).unwrap();
         moss_build::vault::deployment_state::record_site_id(path, "s1").unwrap();
+        moss_build::vault::deployment_state::record_publish(path, "moss:s1", moss_build::vault::deployment_state::PublishOutcome {
+            url: "https://s1.example".into(), deployed_at: "2026-01-01T00:00:00Z".into(), ..Default::default()
+        }).unwrap();
         moss_build::seta::connect::record_domain(path, domain).unwrap();
         dir
     }
@@ -1099,7 +1106,7 @@ mod tests {
 
         // The purchase's attach hits a server error.
         let mut down = mockito::Server::new_async().await;
-        let refused = down.mock("POST", "/api/sites/s1/domains").with_status(500).expect(2).create_async().await;
+        let refused = down.mock("POST", "/api/sites/s1/domains").with_status(500).expect(1).create_async().await;
         let outcome = link_moss_domain(&seta_client(&down), path, "s1", "example.com").await;
         assert!(matches!(outcome, LinkOutcome::Transient(_)), "{outcome:?}");
         refused.assert_async().await;
@@ -1228,10 +1235,10 @@ mod tests {
         let link = server.mock("POST", mockito::Matcher::Regex("^/api/sites/".into())).expect(0).create_async().await;
         let client = seta_client(&server);
 
-        let result = crate::domain::commands::register_and_record(&client, Some(path), "example.com", "pi_1", &registrant())
+        let result = crate::domain::commands::register_and_record(&client, path, "example.com", "pi_1", &registrant())
             .await
             .unwrap();
-        assert!(result.attached);
+        assert!(result.setup && result.registration.attached);
         assert!(marked_configured(&dir), "the attach is recorded");
         assert_eq!(deploy_decision(&client, &dir).await, FastPathOutcome::ReadyConfirmed);
         registered.assert_async().await;
@@ -1253,10 +1260,10 @@ mod tests {
         seta_status(&mut server, "null").await;
         let client = seta_client(&server);
 
-        let result = crate::domain::commands::register_and_record(&client, Some(path), "example.com", "pi_1", &registrant())
+        let result = crate::domain::commands::register_and_record(&client, path, "example.com", "pi_1", &registrant())
             .await
             .unwrap();
-        assert!(!result.attached);
+        assert!(!result.registration.attached);
         assert!(!marked_configured(&dir), "nothing is recorded as attached");
         assert_eq!(deploy_decision(&client, &dir).await, FastPathOutcome::RunFullOrchestration);
         registered.assert_async().await;
@@ -1274,7 +1281,7 @@ mod tests {
         )
         .await;
         let client = seta_client(&server);
-        crate::domain::commands::register_and_record(&client, Some(path), "example.com", "pi_1", &registrant())
+        crate::domain::commands::register_and_record(&client, path, "example.com", "pi_1", &registrant())
             .await
             .unwrap();
         assert!(!marked_configured(&dir));
@@ -1294,10 +1301,72 @@ mod tests {
         )
         .await;
         let client = seta_client(&server);
-        crate::domain::commands::register_and_record(&client, dir.path().to_str(), "example.com", "pi_1", &registrant())
-            .await
-            .unwrap();
+        let path = dir.path().to_str().unwrap();
+        let purchase = crate::domain::commands::register_and_record(&client, path, "example.com", "pi_1", &registrant()).await.unwrap();
         registered.assert_async().await;
+        assert!(!purchase.setup && purchase.save_error.is_none());
+        let read = || crate::domain::config::get_domain_config(path).unwrap();
+        assert_eq!(read().domain.as_deref(), Some("example.com"));
+        assert!(read().site_id.is_none());
+        assert!(!read().dns_configured);
+
+        use moss_build::vault::deployment_state::{record_publish, record_site_id, PublishOutcome};
+        record_site_id(path, "s1").unwrap();
+        record_publish(path, "moss:s1", PublishOutcome {
+            url: "https://s1.example".into(), deployed_at: "2026-01-01T00:00:00Z".into(), ..Default::default()
+        }).unwrap();
+        let config = read();
+        let domain = config.domain.as_deref().unwrap();
+        let linked = server.mock("POST", "/api/sites/s1/domains").with_status(201).expect(2).create_async().await;
+        let step = connect_to_host(path, domain, &config, |_| {}, || Ok(client), async { panic!("unexpected plugin") }).await.unwrap();
+        assert!(matches!(step, HostStep::Connected { seta: Some(_) }));
+        linked.assert_async().await;
+        assert!(read().dns_configured);
+    }
+
+    #[tokio::test]
+    async fn a_reserved_site_after_a_failed_push_cannot_attach_at_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        moss_build::vault::deployment_state::record_site_id(path, "s1").unwrap();
+        let mut server = mockito::Server::new_async().await;
+        let registered = register_mock(
+            &mut server,
+            mockito::Matcher::JsonString(
+                serde_json::json!({ "payment_intent_id": "pi_1", "registrant": registrant() }).to_string(),
+            ),
+            r#"{"domain":"example.com","registered":true,"expires_at":1735689600}"#,
+        ).await;
+        let purchase = crate::domain::commands::register_and_record(&seta_client(&server), path, "example.com", "pi_1", &registrant()).await.unwrap();
+        registered.assert_async().await;
+        assert!(!purchase.setup);
+    }
+
+    #[tokio::test]
+    async fn a_paid_order_survives_a_failed_local_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join(".moss"), "blocked").unwrap();
+        let mut server = mockito::Server::new_async().await;
+        let registered = register_mock(&mut server, mockito::Matcher::Any,
+            r#"{"domain":"example.com","registered":true,"expires_at":1735689600}"#).await;
+        let purchase = crate::domain::commands::register_and_record(&seta_client(&server), path, "example.com", "pi_1", &registrant()).await.unwrap();
+        assert!(purchase.registration.registered && purchase.save_error.is_some() && !purchase.setup);
+        std::fs::remove_file(dir.path().join(".moss")).unwrap();
+        crate::domain::config::set_domain_in_config(path, &purchase.registration.domain).unwrap();
+        registered.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_name_claimed_since_selection_never_links_its_twin() {
+        let dir = moss_folder("example.com");
+        let mut server = mockito::Server::new_async().await;
+        let refused = server.mock("POST", "/api/sites/s1/domains").with_status(409)
+            .with_body(r#"{"error":"claimed"}"#).expect(1).create_async().await;
+        let result = link_moss_domain(&seta_client(&server), dir.path().to_str().unwrap(), "s1", "example.com").await;
+        assert!(matches!(result, LinkOutcome::CrossSiteConflict(_)));
+        refused.assert_async().await;
+        assert!(!marked_configured(&dir));
     }
 
     #[tokio::test]
@@ -1322,10 +1391,10 @@ mod tests {
         )
         .await;
         let client = seta_client(&server);
-        let result = crate::domain::commands::register_and_record(&client, Some(path), "example.com", "pi_1", &registrant())
+        let result = crate::domain::commands::register_and_record(&client, path, "example.com", "pi_1", &registrant())
             .await
             .unwrap();
-        assert!(result.registered && !result.attached);
+        assert!(result.registration.registered && !result.registration.attached);
         refused.assert_async().await;
         retried.assert_async().await;
     }

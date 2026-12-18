@@ -53,7 +53,7 @@ export interface PaymentWidgetOptions {
   prefillPhone?: string;
   prefillStreet?: string;
   prefillCity?: string;
-  onSuccess: (domain: string) => void;
+  onSuccess: (domain: string, saveError: string | null) => void;
   onCancel: () => void;
   onError: (error: string, refunded?: boolean) => void;
   /** True from Buy until the charge fails; on success onSuccess follows instead. */
@@ -177,7 +177,7 @@ export class DomainPaymentWidget {
         payment_method: 'card',
         contact: null,
         whois_privacy: true,
-      });
+      }, this.options.folderPath);
 
       if (intentResult.status === 'error') {
         throw new Error(intentResult.error);
@@ -675,6 +675,7 @@ export class DomainPaymentWidget {
         paymentIntentId,
         this.options.domain,
         registrantPayload,
+        this.options.folderPath,
       );
 
       if (completeResult.status === 'error') {
@@ -699,8 +700,12 @@ export class DomainPaymentWidget {
         return;
       }
 
-      info('[PAY] Payment successful!');
-      this.handlePaymentSuccess();
+      if (completeResult.data.status === 'payment_pending') {
+        this.state.error = completeResult.data.message;
+        this.render();
+        return;
+      }
+      this.handlePaymentSuccess(completeResult.data.domain, completeResult.data.save_error);
     } catch (e) {
       const errName = e instanceof Error ? e.name : 'unknown';
       const errMsg = e instanceof Error ? e.message : String(e);
@@ -729,7 +734,7 @@ export class DomainPaymentWidget {
     if (!stored) throw new Error(t('domain.error_no_saved_card'));
 
     info('[PAY] Charging saved card via chargeSavedForDomain...');
-    const result = await commands.chargeSavedForDomain(stored.id, this.options.domain, 1);
+    const result = await commands.chargeSavedForDomain(stored.id, this.options.domain, 1, this.options.folderPath);
     if (result.status === 'error') throw new Error(result.error);
     const data = result.data;
 
@@ -838,13 +843,13 @@ export class DomainPaymentWidget {
     this.options.onProcessing(processing);
   }
 
-  private handlePaymentSuccess(): void {
+  private handlePaymentSuccess(domain: string, saveError: string | null): void {
     // Best-effort: cache Name + Phone so next purchase prefills them.
     void commands.saveLastRegistrant(
       this.state.registrant.name,
       this.state.registrant.phone,
     ).catch(() => {});
-    this.options.onSuccess(this.options.domain);
+    this.options.onSuccess(domain, saveError);
   }
 
   private showRegistrationError(

@@ -1575,9 +1575,9 @@ async suggestDomainsExtended(query: string) : Promise<Result<DomainSuggestRespon
  * 
  * Creates a payment intent via the backend and returns details for frontend payment processing.
  */
-async initiateDomainPurchase(request: DomainPurchaseRequest) : Promise<Result<PaymentIntent, string>> {
+async initiateDomainPurchase(request: DomainPurchaseRequest, folderPath: string) : Promise<Result<PaymentIntent, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("initiate_domain_purchase", { request }) };
+    return { status: "ok", data: await TAURI_INVOKE("initiate_domain_purchase", { request, folderPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1588,9 +1588,9 @@ async initiateDomainPurchase(request: DomainPurchaseRequest) : Promise<Result<Pa
  * 
  * Called after successful payment to register domain via the backend.
  */
-async completeDomainPurchase(paymentId: string, domain: string, registrant: RegistrantContact) : Promise<Result<DomainPurchaseResult, string>> {
+async completeDomainPurchase(paymentId: string, domain: string, registrant: RegistrantContact, folderPath: string) : Promise<Result<DomainPurchaseResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("complete_domain_purchase", { paymentId, domain, registrant }) };
+    return { status: "ok", data: await TAURI_INVOKE("complete_domain_purchase", { paymentId, domain, registrant, folderPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1616,9 +1616,9 @@ async getStoredPaymentMethod() : Promise<Result<StoredPaymentMethod | null, stri
  * Callers: first-publish modal / domain purchase flow when a saved card
  * is available.
  */
-async chargeSavedForDomain(paymentMethodId: string, domain: string, years: number) : Promise<Result<ChargeSavedResult, string>> {
+async chargeSavedForDomain(paymentMethodId: string, domain: string, years: number, folderPath: string) : Promise<Result<ChargeSavedResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("charge_saved_for_domain", { paymentMethodId, domain, years }) };
+    return { status: "ok", data: await TAURI_INVOKE("charge_saved_for_domain", { paymentMethodId, domain, years, folderPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -5370,7 +5370,7 @@ export type DomainPurchaseResult =
 /**
  * Purchase completed successfully
  */
-{ status: "success"; domain: string; expires_at: string; verification_email_sent: boolean } | 
+{ status: "success"; domain: string; expires_at: string; verification_email_sent: boolean; save_error: string | null } | 
 /**
  * Payment received, processing
  */

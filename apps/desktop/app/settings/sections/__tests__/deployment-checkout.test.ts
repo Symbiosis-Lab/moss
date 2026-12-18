@@ -49,7 +49,7 @@ const mockGetHostingEnvironment = vi.hoisted(() => {
 
 const mockPaymentWidgetConstructor = vi.hoisted(() => vi.fn());
 const mockPaymentWidgetDestroy = vi.hoisted(() => vi.fn());
-let mockPaymentWidgetCallbacks: { onSuccess?: (d: string) => void; onCancel?: () => void; onError?: (e: string, r?: boolean) => void; onProcessing?: (on: boolean) => void } = {};
+let mockPaymentWidgetCallbacks: { onSuccess?: (d: string, error?: string) => void; onCancel?: () => void; onError?: (e: string, r?: boolean) => void; onProcessing?: (on: boolean) => void } = {};
 
 vi.mock('../../../workflows/domain/domain-payment-widget', () => {
   class DomainPaymentWidget {
@@ -333,7 +333,7 @@ describe('DeploymentSection — Stripe payment widget', () => {
     container.remove();
   });
 
-  it('successful purchase calls saveDomainSelection and refreshes', async () => {
+  it('a registered purchase with a failed write retries only the local save', async () => {
     // mountDomain sets verified: true (email: 'a@b.com')
     mockGetAssignableDomains.mockResolvedValue({ status: 'ok', data: [] });
     mockSuggestDomainsFast.mockResolvedValue({
@@ -361,7 +361,10 @@ describe('DeploymentSection — Stripe payment widget', () => {
       expect(mockPaymentWidgetCallbacks.onSuccess).toBeTruthy();
     });
 
-    mockPaymentWidgetCallbacks.onSuccess!('acme.com');
+    mockPaymentWidgetCallbacks.onSuccess!('acme.com', 'read only');
+    expect(document.querySelector('.ctx-menu')?.textContent).toContain('acme.com is registered');
+    expect(document.querySelector('.ctx-menu')?.textContent).toContain('read only');
+    document.querySelector<HTMLElement>('[data-action="domain-reassign"]')!.click();
     await Promise.resolve(); await Promise.resolve();
 
     expect(mockSaveDomainSelection).toHaveBeenCalledWith(expect.any(String), 'acme.com');
@@ -442,6 +445,7 @@ describe('DeploymentSection — Stripe payment widget', () => {
     await vi.waitFor(() => expect(mockPaymentWidgetConstructor).toHaveBeenCalledTimes(1));
     expect(mockPaymentWidgetConstructor.mock.calls[0][1].domain).toBe('first-pick.example');
 
+    const stale = mockPaymentWidgetCallbacks.onSuccess!;
     await search('second-pick');
 
     // The first name's checkout (and with it its payment intent) is gone.
@@ -454,10 +458,12 @@ describe('DeploymentSection — Stripe payment widget', () => {
     await vi.waitFor(() => expect(mockPaymentWidgetConstructor).toHaveBeenCalledTimes(2));
     expect(mockPaymentWidgetConstructor.mock.calls[1][1].domain).toBe('second-pick.example');
 
+    stale('first-pick.example', 'stale error');
+    expect(slot.hidden).toBe(false);
+    expect(document.body.textContent).not.toContain('stale error');
     mockPaymentWidgetCallbacks.onSuccess!('second-pick.example');
     await Promise.resolve(); await Promise.resolve();
-    expect(mockSaveDomainSelection).toHaveBeenCalledWith(expect.any(String), 'second-pick.example');
-    expect(mockSaveDomainSelection).not.toHaveBeenCalledWith(expect.any(String), 'first-pick.example');
+    expect(mockSaveDomainSelection).not.toHaveBeenCalled();
 
     vi.useRealTimers();
     section.unmount();
@@ -505,7 +511,7 @@ describe('DeploymentSection — Stripe payment widget', () => {
 
     mockPaymentWidgetCallbacks.onSuccess!('first-pick.example');
     await Promise.resolve(); await Promise.resolve();
-    expect(mockSaveDomainSelection).toHaveBeenCalledWith(expect.any(String), 'first-pick.example');
+    expect(mockSaveDomainSelection).not.toHaveBeenCalled();
 
     vi.useRealTimers();
     section.unmount();

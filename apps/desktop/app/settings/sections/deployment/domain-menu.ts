@@ -70,8 +70,8 @@ const note = (text: string, error = false): CtxMenuEntry => ({
 
 /** An owned domain: pick it to use here, unless it already serves this folder. */
 function ownedEntry(d: OwnedDomainRow, m: DomainMenuModel): CtxMenuEntry {
-  const inUse = d.host === m.ctx.currentHost;
   const elsewhere = d.assigned_to != null && d.assigned_to.id !== m.ctx.currentSiteId;
+  const inUse = !elsewhere && d.host === m.ctx.currentHost;
   const hereAlready = d.assigned_to != null && d.assigned_to.id === m.ctx.currentSiteId;
   return {
     id: `owned:${d.host}`,
