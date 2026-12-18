@@ -429,6 +429,35 @@ fn a_redirect_stub_is_not_indexed() {
     assert_eq!(index.skipped, 0, "leaving the stub out is not a skip");
 }
 
+#[test]
+fn search_read_batches_preserve_page_numbers_and_shortfalls() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = dir.path();
+    let write = |i| std::fs::write(site.join(format!("p{i:04}.html")), format!("<p>{i}</p>")).unwrap();
+    for i in 0..473 {
+        write(i);
+    }
+    let sizes = || page_batches(site).map(|b| b.pages.len() + b.unreadable + b.left_out).collect::<Vec<_>>();
+    assert_eq!(sizes(), [473]);
+    for i in 473..READ_BATCH - 1 {
+        write(i);
+    }
+    std::fs::create_dir(site.join("_gated")).unwrap();
+    std::fs::write(site.join("_gated/private.html"), "secret").unwrap();
+    std::fs::write(site.join("quiet.html"), r#"<html><head><meta name="robots" content="noindex"></head></html>"#).unwrap();
+    std::fs::write(site.join("r.html"), [0xff]).unwrap();
+    std::fs::write(site.join("éclair.html"), "fruit").unwrap();
+    std::fs::write(site.join("z.html"), "last ASCII").unwrap();
+    assert_eq!(sizes(), [READ_BATCH, 3]);
+    let read = read_pages(site);
+    assert_eq!((read.pages.len(), read.unreadable, read.left_out), (READ_BATCH + 1, 1, 1));
+    assert_eq!(read.pages[READ_BATCH - 1].rel_path, "z.html");
+    assert_eq!(read.pages[READ_BATCH].source, "fruit");
+    let serial: Vec<_> = walkdir::WalkDir::new(site).sort_by(crate::build::scan::path_collision::nfc_name_order)
+        .into_iter().map(Result::unwrap).filter(|e| e.depth() == 1 && e.file_type().is_file()).collect();
+    assert_eq!(corpus_key(&read.pages), corpus_key(&read_batch(site, &serial).pages));
+}
+
 /// Pages reach Pagefind in composed name order, so an accented name spelled
 /// decomposed on one disk and composed on another gets the same page number.
 #[test]

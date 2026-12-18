@@ -457,18 +457,41 @@ pub(crate) struct PageSource {
 /// publishable. [`PageRead::left_out`] counts the pages left out on purpose,
 /// which is not a shortfall.
 ///
-/// Read and keyed on the calling thread: after an edit every page but one
-/// replays [`SEGMENTED`], and fanning ~500 small reads out over the pool cost
-/// several times their own CPU in worker wake-ups and contention.
+/// Keep small sites on the caller: waking workers for individual files can
+/// cost more than the reads. Larger walks retain at most eight batches of
+/// paths, and Rayon's indexed chunks preserve the walk's page numbers.
 pub(crate) fn read_pages(site_dir: &Path) -> PageRead {
+    page_batches(site_dir).reduce(|mut all, batch| {
+        all.pages.extend(batch.pages);
+        all.unreadable += batch.unreadable;
+        all.left_out += batch.left_out;
+        all
+    }).unwrap_or_default()
+}
+
+const READ_BATCH: usize = 512;
+
+fn page_batches(site_dir: &Path) -> impl Iterator<Item = PageRead> + '_ {
+    let gated = site_dir.join(crate::build::served_path::GATED_PREFIX);
+    let mut walk = walkdir::WalkDir::new(site_dir).sort_by(crate::build::scan::path_collision::nfc_name_order).into_iter()
+        .filter_entry(move |e| e.path() != gated).filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file() && e.path().extension().and_then(|x| x.to_str()) == Some("html"));
+    std::iter::from_fn(move || {
+        let window: Vec<_> = walk.by_ref().take(8 * READ_BATCH).collect();
+        if window.is_empty() {
+            return None;
+        }
+        if window.len() <= READ_BATCH {
+            return Some(vec![read_batch(site_dir, &window)]);
+        }
+        Some(window.par_chunks(READ_BATCH).map(|chunk| read_batch(site_dir, chunk)).collect())
+    }).flatten()
+}
+
+fn read_batch(site_dir: &Path, entries: &[walkdir::DirEntry]) -> PageRead {
     let mut skipped = 0;
     let mut left_out = 0;
-    // The members-only versions are not pages a search may quote.
-    let gated = site_dir.join(crate::build::served_path::GATED_PREFIX);
-    let walk = walkdir::WalkDir::new(site_dir).sort_by(crate::build::scan::path_collision::nfc_name_order).into_iter()
-        .filter_entry(|e| e.path() != gated).filter_map(Result::ok);
-    let pages = walk
-        .filter(|e| e.file_type().is_file() && e.path().extension().and_then(|x| x.to_str()) == Some("html"))
+    let pages = entries.iter()
         .filter_map(|entry| {
             let Ok(rel) = entry.path().strip_prefix(site_dir) else {
                 skipped += 1;
@@ -514,6 +537,7 @@ fn leaves_search(page: &str) -> bool {
 }
 
 /// What [`read_pages`] found: the pages to index and the two counts of pages it did not hand on.
+#[derive(Default)]
 pub(crate) struct PageRead {
     pub pages: Vec<PageSource>,
     pub unreadable: usize,
