@@ -40,6 +40,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- When several files match an embed, the editor shows a document icon alongside the warning instead of marking the file as missing.
 - Closing the file tree puts the page you have open in the path above the text, so Rename and Delete there act on that page and not on one opened before it.
 - The question before a delete always names the page, also when other pages link to it.
 - In the app, a tooltip whose words change while it is showing stays inside the window, instead of running off the edge.

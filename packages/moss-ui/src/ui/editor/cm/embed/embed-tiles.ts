@@ -17,7 +17,7 @@ export type TileOf = (target: string) => Tile;
 const KIND_OF: Record<string, TileKind> = {
   image: 'picture', video: 'video', audio: 'audio', pdf: 'pdf', iframe: 'app', model: 'model',
   'folder-listing': 'folder', 'folder-index-iframe': 'folder', external: 'external',
-  'not-found': 'missing', ambiguous: 'missing', moved: 'missing',
+  'not-found': 'missing', moved: 'missing',
 };
 
 /**
