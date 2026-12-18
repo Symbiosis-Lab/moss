@@ -270,3 +270,16 @@ for (const target of ['.seg-name', '.chev']) {
     });
   }
 }
+
+test('a parked child breadcrumb preserves expansion inside a sibling branch', async ({ page }) => {
+  await openPair(page, []);
+  await page.click(`${FOLDER} .chev`);
+  await expect(page.locator(FOLDER_CHILDREN)).not.toHaveCount(0);
+  await page.click(home);
+  await dragShut(page);
+  await page.click(`.nav-bc-strip .seg.bc[data-path="${folder}"] .chev`);
+  await expect(page.locator(FOLDER)).toHaveCount(0);
+  await page.click('.nav-bc-strip .seg.bc[data-path="posts"] .chev');
+  await expect(page.locator(FOLDER)).toBeVisible();
+  await expect(page.locator(FOLDER_CHILDREN)).not.toHaveCount(0);
+});

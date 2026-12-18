@@ -1712,9 +1712,16 @@ export class FileTree {
       if (this.isAtMinHeight()) this.parkAtMinHeight();
       return;
     }
-    // The divider restores the hidden tree. A click on a parked crumb
-    // starts from the collapsed tree the user sees.
-    this.update(v => openFolders(parked ? collapseAll(v) : parkAt(v, null), this.folderIds([path])));
+    // A parked crumb reveals one level. Keep expansion choices inside
+    // sibling branches for the next time their parent is shown.
+    this.update(v => {
+      let next = parkAt(v, null);
+      if (parked) {
+        const others = v.anchor.filter(p => p !== path && this.isOpen(p));
+        for (const id of this.folderIds(others)) next = setFolder(next, id, 'default');
+      }
+      return openFolders(next, this.folderIds([path]));
+    });
     this.render.render();
     const rows = this.render.renderedRowCount();
     const cause = this.render.noRowsCause(path);
