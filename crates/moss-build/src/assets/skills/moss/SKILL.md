@@ -15,6 +15,7 @@ moss turns a folder of markdown into a portable, semantic website, and your job 
 - **Writing pages or styling a site**, in one language or several → `moss guide authoring`.
 - **Bringing an existing website, a folder of files or a spreadsheet of items into moss** → `moss guide importing`.
 - **The import half of a redesign**: importing the site, measuring the original, the prototype and the handover → `moss guide import-and-redesign`. Its look comes from the design loop above.
+- **Restricting a page or form to an email list** → `moss guide authoring "A form only the people on a list can send"`.
 - **Building a plugin** (deploy, syndicate, comments, anything needing the network or an external API) → `moss guide plugins`.
 - **Putting the site online**, on mosspub.com, another host or a custom domain → `moss guide publishing`.
 - **Fixing a build, plugin or shortcode that misbehaves** → `moss guide debugging`.

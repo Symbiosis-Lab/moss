@@ -1013,6 +1013,8 @@ title = "organisation"            # the field a page's file name comes from
 
 The post is `application/x-www-form-urlencoded`, with the fields plus `_next` (the `next=` path). With no script the browser checks `required` and each type, and the service answers with a redirect to `next`; with script the form stays on the page, goes to `next` when the post is accepted, marks each refused field and moves focus to the first, and keeps everything typed. A link can fill visible fields from the address (`/booking/?session=Family` selects that choice); it never sets `_next` or any hidden field. Off mosspub.com, with no endpoint the build prints a note naming `[services.forms] endpoint` (a note, so `--strict` still passes), published pages do not show the form, and the preview shows it with sending simulated. The build also writes `/_moss/commerce.json`, the site's forms (names, types, required, choices, `next`) for the service to read; labels and help text stay in the page, and who receives a form is set in the service, never in the folder.
 
+For invitation-only forms, run `moss guide authoring "A form only the people on a list can send"`.
+
 A site that takes bookings describes what it offers in `[services.booking]`, and the build publishes it as the `booking` object of `/_moss/commerce.json` for a booking service to read. Amounts are integer cents; a service is hourly (`per_hour` and `hours = { min, max }`) or fixed (`minutes` and `price`, where `0` books with no payment); `fields` names what it asks beyond name, email and mobile, each `"required"` or `"optional"`, and `labels` gives a field the words to show for it:
 
 ```toml
@@ -1815,10 +1817,50 @@ Set `members: subscribers` or `members: paid` in frontmatter (or `access:`, belo
 
 `access:` is the same rule under a name that also takes a list: `everyone` (the default), `subscribers`, `paid`, or the name of a list of your own. Case and surrounding spaces do not matter. `members:` keeps reading as before and cannot name a list; a page that carries both spellings with different values shows only its title.
 
-A list is a file in the site folder, `.moss/lists/<name>.csv`, with a first row that has an `email` column (a `;` delimiter and a leading byte-order mark are fine; other columns are yours and are never read). The name is the file name, in any language: 1 to 40 characters, not starting with a dot, not ending with a dot or a space, and without `/ \ : * ? " < > |` or control characters; not a Windows device name such as `con` or `lpt1`; and not `everyone`, `public`, `subscribers`, `paid`, `members`, `staff`, `team`, `admin`, `owner`, `all`, `null`, `true`, `false` or the label of a built-in audience such as `Subscribers` or `所有人`. Capitals and accents do not tell lists apart: `access: Applicants` finds `applicants.csv`, and two files that differ only that way are both refused. A file with no `email` column is read as one column of addresses, row 1 included, if its first cell is an address; a blank file is an empty list. A list holds at most 5,000 rows and 512 KB. Addresses are trimmed and lower-cased; a row that is not an address is left out, and the build names its row. A file moss cannot use (a name outside the rule, two files with one name, no `email` column and no address in the first cell, or over the caps) is skipped with a notice. The build stops only when a page names a list that has no file or one moss cannot use. Only the site's host reads the file: it is never published, never in the source copy, and an address on it can read the page after signing in with a mailed link. Keep `.moss/lists/` out of a public git repository.
+A list is a file in the site folder, `.moss/lists/<name>.csv`, with a first row that has an `email` column (a `;` delimiter and a leading byte-order mark are fine; other columns are yours and are never read). The name is the file name, in any language: 1 to 40 characters, not starting with a dot, not ending with a dot or a space, and without `/ \ : * ? " < > |` or control characters; not a Windows device name such as `con` or `lpt1`; and not `everyone`, `public`, `subscribers`, `paid`, `members`, `staff`, `team`, `admin`, `owner`, `all`, `null`, `true`, `false` or the label of a built-in audience such as `Subscribers` or `所有人`. Capitals and accents do not tell lists apart: `access: Applicants` finds `applicants.csv`, and two files that differ only that way are both refused. A file with no `email` column is read as one column of addresses, row 1 included, if its first cell is an address; a blank file is an empty list. A list holds at most 5,000 rows and 512 KB. Addresses are trimmed and lower-cased; a row that is not an address is left out, and the build names its row. A file moss cannot use (a name outside the rule, two files with one name, no `email` column and no address in the first cell, or over the caps) is skipped with a notice. The build stops only when a page names a list that has no file or one moss cannot use. moss sends the addresses from a referenced list to its hosting service for sign-in. The CSV stays out of the public site and the source copy. Keep `.moss/lists/` out of a public git repository.
 
-A person not on the list sees the page's public part (the text before `<!--members-only-->`) and a sign-in box that answers the same whether or not the address is listed. When the mailed link is opened in another tab of the same browser, the page that asked reloads and shows the whole page. To keep the page quiet, write no public part and add `listed: false` (out of listings and the sitemap) and `search_engines: false`. A `:::form` on a page for a list or for subscribers takes that page's rule: only people it admits can send it, and it posts to the site's own address. To restrict one form and not its neighbours, give it a page of its own. A host that cannot check who is signed in is sent only the public part, so a restriction never widens by moving host. A moss release from before lists existed cannot read `access:` with a list name, so publishing such a page from it puts the whole page on the site: build and publish with a release that knows lists. The host refuses removing the restriction from a page that had one, which is the backstop.
+A person not on the list sees the page's public part (the text before `<!--members-only-->`) and a sign-in box that answers the same whether or not the address is listed. When the mailed link is opened in another tab of the same browser, the page that asked reloads and shows the whole page. To keep the page quiet, write no public part and add `listed: false` (out of listings and the sitemap) and `search_engines: false`. A `:::form` on a page for a list or for subscribers takes that page's rule: only people it admits can send it, and it posts to the site's own address. To restrict one form and not its neighbours, give it a page of its own. A deploy plugin receives only the public part. A moss host that cannot enforce the list refuses publication. A moss release from before lists existed cannot read `access:` with a list name, so publishing such a page from it puts the whole page on the site: build and publish with a release that knows lists. moss checks for a removed restriction before publishing.
 
-A reader opens members pages by subscribing to the site; unsubscribing closes them. In `.moss/config.toml`, `[members] join = "open"` (the default) lets any reader subscribe; `join = "invite"` admits only readers already on the list, imported or added. The build publishes this choice as `{"join":"open"}` or `{"join":"invite"}` at `_moss/members.json`, where the hosting service reads it.
+Subscribing opens subscriber pages. It does not grant access to a named list. In `.moss/config.toml`, `[members] join = "open"` (the default) lets any reader subscribe; `join = "invite"` admits only existing subscribers, imported or added. The build publishes this choice as `{"join":"open"}` or `{"join":"invite"}` at `_moss/members.json`, where the hosting service reads it.
 
 A reader who answers the site's mail (the subscribe link, the welcome letter, a newsletter) reaches the owner's sign-in email. To send replies elsewhere, set `[members] reply_to = "desk@example.org"`: one plain address, or the build stops and names the key. The build keeps it beside the output, never in it, and a publish sends it to moss alone, so the address is in no file a host serves. A welcome letter's own `reply_to:` still wins for that letter.
+
+### A form only the people on a list can send
+
+Give the form its own page. Set `access` to the list name without `.csv`. Leave newsletter settings alone. For the editor steps, see [Members-only pages](https://mosspub.com/docs/your-readers/members/).
+
+Use only addresses the person supplied. Remove duplicates, report invalid rows and ask for corrections. Never guess an address. Keep the list out of Git and check who can read the synced folder.
+
+`.moss/lists/invitees.csv`
+
+```csv
+email
+ada@example.org
+grace@example.org
+```
+
+`Sign up.md`
+
+```markdown
+---
+access: invitees
+listed: false
+search_engines: false
+---
+
+Sign in with the address that received your invitation.
+
+<!--members-only-->
+
+:::form {#sign-up next=/ button="Sign me up"}
+- Your name *
+:::
+```
+
+The marker keeps the form below the public introduction. The visibility settings keep the page out of listings and search. The list controls who can open and submit the form.
+
+Run `moss build <folder> --strict`. Report the distinct address count and skipped rows. Check that the public page omits the form. A successful static upload does not prove the form works. Never remove the restriction to make a publish succeed. After an authorized publish, test with a listed address and an unlisted one before inviting readers.
+
+To change access, edit the CSV and republish. Leave just the header to admit nobody. Before renaming or deleting a list, check every page and folder cascade that references it. Update those references together. A missing list stops the build. Removing `access` can expose the page. Use `--accept-removals` only with explicit permission to make the page public.
+
+“Written by Codex on behalf of Guo Liu.”
