@@ -214,7 +214,7 @@ describe('path-domain helpers', () => {
     const root = 'C:\\Users\\moss\\sites\\parity-cjk-site';
 
     test('toAbsolute treats a drive-letter path as already absolute', () => {
-      const abs = `${root}\\纽约诸法门.md`;
+      const abs = `${root}\\海港诸风物.md`;
       expect(toAbsolute(abs, root)).toBe(abs);
     });
 
@@ -224,7 +224,7 @@ describe('path-domain helpers', () => {
     });
 
     test('toRelative strips a backslash-joined projectRoot prefix', () => {
-      expect(toRelative(`${root}\\纽约诸法门.md`, root)).toBe('纽约诸法门.md');
+      expect(toRelative(`${root}\\海港诸风物.md`, root)).toBe('海港诸风物.md');
     });
 
     test('toRelative strips a nested backslash-joined path', () => {
@@ -244,7 +244,7 @@ describe('path-domain helpers', () => {
       // Windows/NTFS resolves a mixed '/'/'\' non-verbatim path exactly like
       // an all-backslash one — so this asserts the logical path survives,
       // not the exact separator bytes.
-      const abs = `${root}\\纽约诸法门.md`;
+      const abs = `${root}\\海港诸风物.md`;
       const roundTripped = toAbsolute(toRelative(abs, root), root);
       expect(roundTripped.replace(/\\/g, '/')).toBe(abs.replace(/\\/g, '/'));
     });
@@ -278,7 +278,7 @@ describe('path-domain helpers', () => {
 
   describe('shortenKnownPaths', () => {
     test('replaces a known absolute path with its basename', () => {
-      const abs = "/Users/liuguo/Library/Mobile Documents/com~apple~CloudDocs/site/文稿/测试.md";
+      const abs = "/Users/someone/Library/Mobile Documents/com~apple~CloudDocs/site/文稿/测试.md";
       const message = `Couldn't move '${abs}' to the Trash. Try again, or delete it in Finder.`;
       expect(shortenKnownPaths(message, [abs])).toBe(
         "Couldn't move '测试.md' to the Trash. Try again, or delete it in Finder.",

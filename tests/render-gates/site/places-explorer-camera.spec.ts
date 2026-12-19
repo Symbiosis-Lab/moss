@@ -10,7 +10,7 @@
  */
 import { test, expect, type Page } from "../../support/browser-test";
 import { decodePng as decodeAnyPng } from "../../e2e/helpers/decode-png";
-import { untilRendering } from "./rendering";
+import { untilRendering, worldDrawn } from "./rendering";
 
 async function gotoReady(page: Page): Promise<void> {
   await page.goto("places/", { waitUntil: "domcontentloaded" });
@@ -142,8 +142,7 @@ for (const [label, size] of [
     await page.setViewportSize(size);
     await gotoReady(page);
     // "ready" means mounted; the world raster is baked after it, and until it lands the edges show the bare water fill this test reads as a gap.
-    await expect(page.locator(".moss-places-world-surface")).toHaveCount(1, { timeout: 20000 });
-    await untilRendering(page);
+    await worldDrawn(page);
     const viewportBox = (await page.locator(".moss-places-viewport").boundingBox())!;
     const worldBox = (await page.locator(".moss-places-world").boundingBox())!;
     // The world layer's own box must cover the viewport's box on every
@@ -429,6 +428,8 @@ async function loadAndFindAdjacentTilePairs(
     "ready",
     { timeout: 10000 },
   );
+  // WebKit renders no frame, and so draws no tile, until the world is drawn.
+  await worldDrawn(page);
   await expect.poll(async () => page.evaluate(() => {
     const viewport = document.querySelector<HTMLElement>(".moss-places-viewport")?.getBoundingClientRect();
     if (!viewport) return ["viewport:missing"];
@@ -496,8 +497,13 @@ async function loadAndFindAdjacentTilePairs(
   return { pairs, viewportSize: page.viewportSize()!, figureRect };
 }
 
-test("past the world ceiling, regional tiles overlay the world with no gap or overlap", async ({ page }) => {
-  await loadAndFindAdjacentTilePairs(page);
+// Placement is in CSS px, and at a scale of 2 WebKit draws four times the map before it renders a frame.
+test.describe("at a device scale of 1", () => {
+  test.use({ deviceScaleFactor: 1 });
+
+  test("past the world ceiling, regional tiles overlay the world with no gap or overlap", async ({ page }) => {
+    await loadAndFindAdjacentTilePairs(page);
+  });
 });
 
 // Chromium only: WebKit's own `page.screenshot`/in-page `Image` round trip

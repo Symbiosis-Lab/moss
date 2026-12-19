@@ -96,7 +96,8 @@ pub(crate) fn required_page_outputs_present(
     // What `files` hashes `page` under (`SiteHashes::mount`).
     mount: &crate::build::site_meta::mount::Mount,
 ) -> bool {
-    use lol_html::{element, HtmlRewriter, Settings};
+    use crate::build::markdown::html_post::html_reader;
+    use lol_html::{element, text, Settings};
 
     let Some(page_entry) = files.get(page) else { return false; };
     let (mode, expected) = crate::types::content::parse_entry(page_entry);
@@ -112,27 +113,34 @@ pub(crate) fn required_page_outputs_present(
     let Ok(html) = std::str::from_utf8(&page_bytes) else { return false; };
 
     let references = std::cell::RefCell::new(Vec::new());
-    let mut rewriter = HtmlRewriter::new(
-        Settings {
-            element_content_handlers: vec![
-                element!("link[rel][href]", |el| {
-                    let stylesheet = el.get_attribute("rel").is_some_and(|rel| {
-                        rel.split_ascii_whitespace().any(|token| token.eq_ignore_ascii_case("stylesheet"))
-                    });
-                    if stylesheet {
-                        if let Some(href) = el.get_attribute("href") { references.borrow_mut().push(href); }
-                    }
-                    Ok(())
-                }),
-                element!("script[src]", |el| {
-                    if let Some(src) = el.get_attribute("src") { references.borrow_mut().push(src); }
-                    Ok(())
-                }),
-            ],
-            ..Settings::default()
-        },
-        |_: &[u8]| {},
-    );
+    let style_text = std::cell::RefCell::new(String::new());
+    let mut rewriter = html_reader(Settings {
+        element_content_handlers: vec![
+            // The theme arrives as `<style>@import url(…) layer(themes)</style>`.
+            text!("style", |chunk| {
+                style_text.borrow_mut().push_str(chunk.as_str());
+                if chunk.last_in_text_node() {
+                    let css = std::mem::take(&mut *style_text.borrow_mut());
+                    references.borrow_mut().extend(crate::build::render::css_import_urls(&css));
+                }
+                Ok(())
+            }),
+            element!("link[rel][href]", |el| {
+                let stylesheet = el.get_attribute("rel").is_some_and(|rel| {
+                    rel.split_ascii_whitespace().any(|token| token.eq_ignore_ascii_case("stylesheet"))
+                });
+                if stylesheet {
+                    if let Some(href) = el.get_attribute("href") { references.borrow_mut().push(href); }
+                }
+                Ok(())
+            }),
+            element!("script[src]", |el| {
+                if let Some(src) = el.get_attribute("src") { references.borrow_mut().push(src); }
+                Ok(())
+            }),
+        ],
+        ..Settings::default()
+    });
     if rewriter.write(html.as_bytes()).is_err() || rewriter.end().is_err() { return false; }
 
     references.into_inner().into_iter().all(|reference| {

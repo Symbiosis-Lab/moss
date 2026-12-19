@@ -45,8 +45,7 @@ export interface ResizeControllerOptions {
   onCommit: (width: string | null) => void;
   /** Accessible label for the resize handle. Default: localized "Resize image". */
   ariaLabel?: string;
-  /** Class-name prefix for the handle/badge (e.g. 'cm-lp-image'). Default 'cm-lp-image'
-   *  so existing image CSS keeps working; media-embed cards reuse the same CSS. */
+  /** Class-name prefix for the handle/badge (e.g. 'moss-resize'). */
   classPrefix?: string;
 }
 
@@ -60,7 +59,7 @@ export interface ResizeController {
 export function createResizeController(opts: ResizeControllerOptions): ResizeController {
   const { wrapper, getContentWidth, onCommit } = opts;
   const ariaLabel = opts.ariaLabel ?? t('editmisc.resize_image');
-  const classPrefix = opts.classPrefix ?? 'cm-lp-image';
+  const classPrefix = opts.classPrefix ?? 'moss-resize';
 
   const handle = document.createElement('div');
   handle.className = `${classPrefix}-handle`;
@@ -70,6 +69,7 @@ export function createResizeController(opts: ResizeControllerOptions): ResizeCon
   let startX = 0;
   let startW = 0;
   let contentW = 0;
+  let startStyleWidth = '';
   let dragging = false;
   let moved = false;
   let badge: HTMLElement | null = null;
@@ -110,7 +110,7 @@ export function createResizeController(opts: ResizeControllerOptions): ResizeCon
     }
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
-    window.removeEventListener('pointercancel', onUp);
+    window.removeEventListener('pointercancel', onCancel);
   };
 
   const onUp = (e: PointerEvent) => {
@@ -128,6 +128,15 @@ export function createResizeController(opts: ResizeControllerOptions): ResizeCon
     }
   };
 
+  /** The browser took the gesture over: its pointer position means nothing, so the width goes back and nothing is written. */
+  const onCancel = () => {
+    if (!dragging) return;
+    dragging = false;
+    stop();
+    clearBadge();
+    wrapper.style.width = startStyleWidth;
+  };
+
   const onDown = (e: PointerEvent) => {
     // Stop CM6 from treating this as a click (cursor placement → source reveal →
     // mid-gesture rebuild). Window listeners keep the gesture alive regardless.
@@ -137,12 +146,13 @@ export function createResizeController(opts: ResizeControllerOptions): ResizeCon
     moved = false;
     startX = e.clientX;
     startW = wrapper.getBoundingClientRect().width;
+    startStyleWidth = wrapper.style.width;
     contentW = getContentWidth();
     parkedMaxWidth = wrapper.style.maxWidth;
     wrapper.style.maxWidth = 'none';
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointercancel', onCancel);
   };
 
   handle.addEventListener('pointerdown', onDown);

@@ -53,7 +53,7 @@ fn build_pick(md: &str, page: &str, g: &ContentGraph) -> Option<String> {
 /// What the editor's classifier makes of `text` as an embed on `page`: its
 /// kind, the file it shows, and the candidates it lists when it is ambiguous.
 fn editor_full(text: &str, page: &str, root: &Path) -> (ReferenceKind, Option<String>, Vec<String>) {
-    let out = resolve_references_batch(&[RefTarget { text: text.to_string(), is_embed: true }], page, root, EditorScope::Site);
+    let out = resolve_references_batch(&[RefTarget { is_wiki: false, text: text.to_string(), is_embed: true }], page, root, EditorScope::Site);
     let e = &out[0];
     let rr = root.canonicalize().unwrap();
     let path = e.resolved.as_ref().map(|a| {
@@ -81,6 +81,7 @@ fn fixture() -> tempfile::TempDir {
 
 #[test]
 fn every_entry_point_names_the_same_file() {
+    let _turn = crate::site::turn();
     let d = fixture();
     let r = d.path();
     let g = graph_for(r);
@@ -118,6 +119,7 @@ fn every_entry_point_names_the_same_file() {
 /// with a leading `/` is a published address and is not a file reference.)
 #[test]
 fn a_leading_slash_names_the_same_file_for_images_embeds_and_the_editor() {
+    let _turn = crate::site::turn();
     let d = fixture();
     let r = d.path();
     let g = graph_for(r);
@@ -136,6 +138,7 @@ fn a_leading_slash_names_the_same_file_for_images_embeds_and_the_editor() {
 
 #[test]
 fn the_editor_shows_the_nearest_copy_and_reports_only_a_true_tie() {
+    let _turn = crate::site::turn();
     let d = fixture();
     let r = d.path();
     let g = graph_for(r);
@@ -158,34 +161,41 @@ fn the_editor_shows_the_nearest_copy_and_reports_only_a_true_tie() {
 
 #[test]
 fn rename_scan_and_delete_see_the_same_references() {
+    let _turn = crate::site::turn();
     let d = tmp("one_resolver_refs_");
     let r = d.path();
     write(r, "x/dup.md", "# x\n");
     write(r, "y/dup.md", "# y\n");
-    write(r, "top.md", "See [[dup]] and [t](dup.md).\n");
+    write(r, "top.md", "See [[dup]] and [[/x/dup.md]] and [t](dup.md).\n");
     let root = r.canonicalize().unwrap();
     let abs = |rel: &str| root.join(rel).to_string_lossy().to_string();
 
-    // The build links both to x/dup.md (alphabetical among equally near files).
+    // Only the explicit wiki path and the Markdown link name the first copy.
     let g = graph_for(r);
-    assert_eq!(build_pick("[[dup]]\n", "top.md", &g).as_deref(), Some("x/dup.md"));
+    assert_eq!(build_pick("[[dup]]\n", "top.md", &g), None);
+    assert_eq!(build_pick("[[/x/dup.md]]\n", "top.md", &g).as_deref(), Some("x/dup.md"));
     assert_eq!(build_pick("[t](dup.md)\n", "top.md", &g).as_deref(), Some("x/dup.md"));
 
     let plan = plan_moves(&root, &[(abs("x/dup.md"), abs("x/renamed.md"))]).expect("plan");
-    let scan = scan_project_references_to(&root.join("x/dup.md"), &root).expect("scan");
-    assert_eq!(plan.edits.len(), 2, "rename plan");
-    assert_eq!(scan.len(), 2, "reference scan");
+    let scan = scan_project_references_to(&root.join("x/dup.md"), &root).expect("scan").hits;
+    let expected = ["/x/dup.md", "dup.md"];
+    let mut edits: Vec<_> = plan.edits.iter().map(|e| e.old_text.as_str()).collect();
+    edits.sort_unstable();
+    assert_eq!(edits, expected, "rename plan");
+    let mut hits: Vec<_> = scan.iter().map(|hit| hit.ref_text.as_str()).collect();
+    hits.sort_unstable();
+    assert_eq!(hits, expected, "reference scan");
 
     // The other copy is referenced by nothing, by every tool.
     let plan_y = plan_moves(&root, &[(abs("y/dup.md"), abs("y/renamed.md"))]).expect("plan y");
-    let scan_y = scan_project_references_to(&root.join("y/dup.md"), &root).expect("scan y");
+    let scan_y = scan_project_references_to(&root.join("y/dup.md"), &root).expect("scan y").hits;
     assert_eq!(plan_y.edits.len(), 0, "rename plan, other copy");
     assert_eq!(scan_y.len(), 0, "reference scan, other copy");
 
     // Delete's cleanup removes exactly those two references.
     clean_references_to_paths(&root, &[abs("x/dup.md")]).expect("clean");
     let after = fs::read_to_string(root.join("top.md")).unwrap();
-    assert!(!after.contains("[[dup]]") && !after.contains("(dup.md)"), "cleanup left {after:?}");
+    assert_eq!(after, "See [[dup]] and  and .\n");
 }
 
 /// A target that, joined to the page's folder, names an existing file means
@@ -202,6 +212,7 @@ fn path_site() -> tempfile::TempDir {
 
 #[test]
 fn a_path_that_names_a_file_means_that_file_not_a_nearer_copy_by_name() {
+    let _turn = crate::site::turn();
     let d = path_site();
     let g = graph_for(d.path());
     let page = "a/b/page.md";
@@ -218,6 +229,7 @@ fn a_path_that_names_a_file_means_that_file_not_a_nearer_copy_by_name() {
 
 #[test]
 fn a_rename_rewrites_the_references_that_name_the_file_and_only_those() {
+    let _turn = crate::site::turn();
     let d = path_site();
     let root = d.path().canonicalize().unwrap();
     let abs = |rel: &str| root.join(rel).to_string_lossy().to_string();
@@ -231,22 +243,34 @@ fn a_rename_rewrites_the_references_that_name_the_file_and_only_those() {
     assert_eq!(text, "![one](../c/q.png)\n![[../c/q.png|two]]\n![three](c/p.png)\n[four](../c/q.png)\n");
 }
 
-/// Two different files would both be named by `notes/a.md`: the one beside the
-/// page wins, for a page link and a wiki link alike.
+/// Markdown starts beside the page. A wiki suffix matching both locations needs an explicit base.
 #[test]
 fn the_path_from_the_page_beats_the_path_from_the_site_root() {
+    let _turn = crate::site::turn();
     let d = tmp("one_resolver_conflict_");
     for f in ["blog/post.md", "blog/notes/a.md", "notes/a.md"] {
         touch(d.path(), f);
     }
     let g = graph_for(d.path());
-    for md in ["[x](notes/a.md)\n", "[[notes/a.md|x]]\n", "[[notes/a|x]]\n", "[x](notes/a)\n"] {
-        assert_eq!(build_pick(md, "blog/post.md", &g).as_deref(), Some("blog/notes/a.md"), "{md}");
+    let page = "blog/post.md";
+    for md in ["[x](notes/a.md)\n", "[x](notes/a)\n", "[[./notes/a.md]]\n", "[[./notes/a|x]]\n"] {
+        assert_eq!(build_pick(md, page, &g).as_deref(), Some("blog/notes/a.md"), "{md}");
+    }
+    assert_eq!(build_pick("[[/notes/a.md]]\n", page, &g).as_deref(), Some("notes/a.md"));
+    for text in ["notes/a.md", "notes/a"] {
+        assert_eq!(build_pick(&format!("[[{text}|x]]\n"), page, &g), None);
+        let target = RefTarget { is_wiki: true, text: text.into(), is_embed: false };
+        let result = resolve_references_batch(&[target], page, d.path(), EditorScope::Site);
+        let answer = &result[0];
+        assert_eq!(answer.kind, ReferenceKind::AmbiguousNote);
+        assert_eq!(answer.candidates, ["blog/notes/a.md", "notes/a.md"]);
+        assert!(answer.resolved_path.is_none() && answer.url.is_none());
     }
 }
 
 #[test]
 fn an_extension_less_path_from_the_page_finds_the_file_in_that_folder() {
+    let _turn = crate::site::turn();
     let d = tmp("one_resolver_noext_");
     for f in ["a/b/page.md", "a/photos/photo.jpg", "a/b/photos/photo.jpg", "a/notes/alpha.md", "a/b/notes/alpha.md"] {
         touch(d.path(), f);

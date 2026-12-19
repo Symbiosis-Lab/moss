@@ -39,6 +39,17 @@ pub(super) struct OutputEmit<'a> {
 
 type HashMemo = crate::build::media::manifest_hash_memo::ManifestHashMemo;
 
+/// Send each `(path, key)` after its path's own registration, so the key binds
+/// to the bytes just registered. `blocking_send`, like [`OutputEmit::run`].
+pub(super) fn send_derivations(tx: &Option<mpsc::Sender<EmitMessage>>, derived: Vec<(String, String)>) {
+    let Some(tx) = tx else { return };
+    for (rel_path, key) in derived {
+        if tx.blocking_send(EmitMessage::Derived { rel_path, key }).is_err() {
+            return;
+        }
+    }
+}
+
 impl OutputEmit<'_> {
     /// Send `paths` to the coordinator, one `File` message each. `blocking_send`,
     /// so call it from `spawn_blocking` or a plain thread. Returns the violation

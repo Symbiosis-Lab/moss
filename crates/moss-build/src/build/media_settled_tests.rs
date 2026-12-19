@@ -38,6 +38,14 @@ fn sharing_cards_landing_beside_an_empty_last_seal_leave_it_settled() {
 }
 
 #[test]
+fn a_sharing_card_to_draw_again_leaves_it_unsettled() {
+    let mut sealed = with_image(SiteHashes::default(), &card(1), "a");
+    assert!(media_settled(Some(&SiteHashes::default()), &sealed));
+    sealed.image_outputs.clear();
+    assert!(!media_settled(Some(&SiteHashes::default()), &sealed));
+}
+
+#[test]
 fn a_video_ladder_landing_at_the_seal_leaves_it_unsettled() {
     let previous = with_image(SiteHashes::default(), &card(1), "a");
     let sealed = with_video(previous.clone(), "assets/Clip-One.hls/master.m3u8", "m");

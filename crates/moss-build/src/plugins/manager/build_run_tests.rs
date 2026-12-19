@@ -6,7 +6,7 @@
 //! plugin's host call lands.
 
 use crate::plugins::adapter_host::AdapterHost;
-use super::PluginManager;
+use super::{AskedBy, PluginManager};
 use crate::build::ports::reporter::BuildReporter;
 use crate::build::progress::PipelineEvent;
 use crate::plugins::types::{ProcessContext, ProjectInfo, TriggerContext};
@@ -49,7 +49,7 @@ async fn the_same_hook_started_by_the_person_writes_the_folder() {
     let (_container, project) = project();
     let pp = project.to_str().unwrap();
     manager(&project)
-        .execute_process_for_plugin("folder-writer", &ProcessContext::new(pp.into(), info(), TriggerContext::SettingsManual))
+        .execute_process_for_plugin("folder-writer", &ProcessContext::new(pp.into(), info(), TriggerContext::SettingsManual), AskedBy::Person)
         .await
         .unwrap();
 
@@ -72,11 +72,11 @@ async fn the_persons_run_never_takes_a_builds_result() {
     let manager = std::sync::Arc::new(manager(&project));
     let build = tokio::spawn({
         let (manager, pp) = (manager.clone(), pp.clone());
-        async move { manager.execute_process(&ProcessContext::for_build(pp, info())).await }
+        async move { manager.execute_process(&ProcessContext::for_build(pp, info()), AskedBy::Build).await }
     });
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     manager
-        .execute_process_for_plugin("folder-writer", &ProcessContext::new(pp, info(), TriggerContext::SettingsManual))
+        .execute_process_for_plugin("folder-writer", &ProcessContext::new(pp, info(), TriggerContext::SettingsManual), AskedBy::Person)
         .await
         .unwrap();
     build.await.unwrap().unwrap();
@@ -92,7 +92,7 @@ async fn a_build_run_is_skipped_while_the_persons_run_is_busy() {
     let manager = manager(&project);
     let persons_run = manager.host.state.hooks.begin_person_run("folder-writer").await;
 
-    manager.execute_process(&ProcessContext::for_build(pp.into(), info())).await.unwrap();
+    manager.execute_process(&ProcessContext::for_build(pp.into(), info()), AskedBy::Build).await.unwrap();
     drop(persons_run);
 
     assert!(!project.join(".moss/plugins/folder-writer/outcome.json").exists(), "the build's run was skipped");
@@ -102,7 +102,7 @@ async fn a_build_run_is_skipped_while_the_persons_run_is_busy() {
 async fn a_process_hook_a_build_started_writes_only_inside_moss() {
     let (_container, project) = project();
     let pp = project.to_str().unwrap();
-    manager(&project).execute_process(&ProcessContext::for_build(pp.into(), info())).await.unwrap();
+    manager(&project).execute_process(&ProcessContext::for_build(pp.into(), info()), AskedBy::Build).await.unwrap();
 
     let o = outcome(&project);
     let page = o["page"].as_str().unwrap();
@@ -143,9 +143,9 @@ async fn a_build_runs_leftover_timer_never_gets_the_persons_reach() {
     let (_container, project) = project_with("late-writer");
     let pp = project.to_str().unwrap();
     let manager = manager(&project);
-    manager.execute_process(&ProcessContext::for_build(pp.into(), info())).await.unwrap();
+    manager.execute_process(&ProcessContext::for_build(pp.into(), info()), AskedBy::Build).await.unwrap();
     manager
-        .execute_process_for_plugin("late-writer", &ProcessContext::new(pp.into(), info(), TriggerContext::SettingsManual))
+        .execute_process_for_plugin("late-writer", &ProcessContext::new(pp.into(), info(), TriggerContext::SettingsManual), AskedBy::Person)
         .await
         .unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -162,9 +162,9 @@ async fn a_build_runs_leftover_promise_never_gets_the_persons_reach() {
     let (_container, project) = project_with("detached-writer");
     let pp = project.to_str().unwrap();
     let manager = manager(&project);
-    manager.execute_process(&ProcessContext::for_build(pp.into(), info())).await.unwrap();
+    manager.execute_process(&ProcessContext::for_build(pp.into(), info()), AskedBy::Build).await.unwrap();
     manager
-        .execute_process_for_plugin("detached-writer", &ProcessContext::new(pp.into(), info(), TriggerContext::SettingsManual))
+        .execute_process_for_plugin("detached-writer", &ProcessContext::new(pp.into(), info(), TriggerContext::SettingsManual), AskedBy::Person)
         .await
         .unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -173,7 +173,7 @@ async fn a_build_runs_leftover_promise_never_gets_the_persons_reach() {
     assert!(project.join("notes/person.md").exists());
 }
 
-/// The plugins a build nudged to connect, by name.
+/// The plugins a run nudged to connect, by name.
 #[derive(Default)]
 struct Nudges(std::sync::Mutex<Vec<String>>);
 
@@ -185,11 +185,11 @@ impl BuildReporter for Nudges {
     }
 }
 
-/// Only a plugin whose process hook needs its account is nudged when a build
-/// starts signed out. A publish-only channel skips nothing in the build, so it
-/// opens no sign-in on folder open and adds no warning that fails `--strict`.
+/// A signed-out run the person asked for nudges only the plugin whose process
+/// hook needs its account. A build nudges nobody: it reaches no network, so
+/// the missing account is no problem that fails `--strict`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_signed_out_build_nudges_only_a_plugin_whose_process_needs_its_account() {
+async fn a_signed_out_run_nudges_only_for_the_person_and_only_a_plugin_whose_process_needs_its_account() {
     let (_container, project) = project();
     let plugins = project.join(".moss/plugins");
     std::fs::write(
@@ -212,7 +212,10 @@ async fn a_signed_out_build_nudges_only_a_plugin_whose_process_needs_its_account
     let pp = project.to_str().unwrap();
     let nudges = std::sync::Arc::new(Nudges::default());
     let manager = PluginManager::new(pp, AdapterHost::headless(nudges.clone())).unwrap();
-    manager.execute_process(&ProcessContext::for_build(pp.into(), info())).await.unwrap();
+    let context = ProcessContext::for_build(pp.into(), info());
+    manager.execute_process(&context, AskedBy::Build).await.unwrap();
+    assert_eq!(*nudges.0.lock().unwrap(), Vec::<String>::new());
+    manager.execute_process(&context, AskedBy::Person).await.unwrap();
 
     assert_eq!(*nudges.0.lock().unwrap(), vec!["folder-writer".to_string()]);
 }

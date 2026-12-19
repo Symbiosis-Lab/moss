@@ -1,7 +1,7 @@
 //! Resolve the proxy the SYSTEM (and thus the WKWebView) uses for a given URL.
 //!
-//! moss's Rust HTTP clients (ureq in `plugins/runtime/download.rs`, and reqwest
-//! in the seta/deploy client + setup probes) otherwise connect DIRECTLY, so
+//! moss's Rust HTTP clients (ureq, and reqwest in the seta/deploy client and
+//! setup probes) otherwise connect DIRECTLY, so
 //! behind a split-tunnel VPN or censoring proxy they cannot reach hosts the
 //! browser reaches through the proxy.
 //!
@@ -12,7 +12,7 @@
 //! back to the standard proxy env vars (which reqwest already honors elsewhere).
 //!
 //! Two consumers, one resolver:
-//!   * ureq builds an `ureq::Proxy` from the [`resolve_proxy_for_url`] string.
+//!   * ureq agents start from [`builder`] (or [`get`] for a plain GET).
 //!   * reqwest wraps the same resolver in `system_proxy` (`system/proxy_reqwest.rs`) — a
 //!     `reqwest::Proxy::custom` that reqwest re-invokes PER request URL, so a
 //!     proxy change is followed with no caching even when the `Client` is
@@ -24,66 +24,46 @@
 //! Loopback URLs and anything in `NO_PROXY` never reach either resolver — see
 //! [`bypasses_proxy`].
 
-/// Build a ureq agent that routes through the proxy resolved for `url`
-/// (per-URL system proxy on macOS, `HTTPS_PROXY`-style env elsewhere).
-/// Without this, ureq connects directly and times out on hosts only
-/// reachable through the proxy (split-tunnel VPNs, GFW users, sandboxed
-/// environments).
-pub fn proxied_ureq_agent(url: &str, timeout: std::time::Duration) -> ureq::Agent {
-    // ureq's own default (`AgentBuilder::redirects` doc) — spelled out now
-    // that a second caller needs a different value, not a behavior change.
-    proxied_agent_builder(url, timeout, 5).0.build()
+/// A GET of `url` on an agent routed through its proxy, with ureq's default
+/// agent settings otherwise: the replacement for a bare `ureq::get`, which
+/// connects directly and times out on hosts only reachable through the proxy.
+pub(crate) fn get(url: &str) -> ureq::Request {
+    builder(url).0.build().get(url)
 }
 
-/// [`proxied_ureq_agent`] with automatic redirect-following disabled — for a
-/// caller that must re-validate every hop's target itself before following
-/// it (SSRF: a validated public host can 302/303/307/308 to an
-/// internal/loopback address the caller's own check never sees). See
-/// `vault::import::scrape::fetch::refuse_unsafe_scrape_url` and its
-/// redirect-following caller, the only consumer today.
-///
-/// A 3xx response comes back as `Ok` with the redirect status intact
-/// (ureq's documented `redirects(0)` behavior) rather than as an `Err`, so
-/// the caller can read its `Location` header and decide.
+/// An agent for `url` that does not follow redirects, for a caller that
+/// re-validates every hop's target before following it (a validated public
+/// host can redirect to an internal address the caller's check never saw).
+/// A 3xx comes back as `Ok` with its `Location` header for the caller to read.
 pub fn proxied_ureq_agent_no_redirects(url: &str, timeout: std::time::Duration) -> ureq::Agent {
-    proxied_agent_builder(url, timeout, 0).0.build()
+    builder(url).0.timeout(timeout).redirects(0).build()
 }
 
-/// Shared proxy-resolution setup for both agent constructors above — the
-/// only difference between them is `redirects`. Public to the crate for a
-/// caller that sets further timeouts before building.
-///
-/// Also says whether it set a proxy. A caller that must know cannot ask
+/// The agent builder every outbound request starts from, routed through the
+/// proxy resolved for `url`, and whether a proxy was set; the caller chains
+/// its own timeouts. A caller that must know cannot ask
 /// [`resolve_proxy_for_url`] again: a resolved proxy that fails to parse falls
-/// back to a direct connection here, so a second call would report a proxy
-/// the agent does not use. Other callers ignore the flag.
-pub(crate) fn proxied_agent_builder(
-    url: &str,
-    timeout: std::time::Duration,
-    redirects: u32,
-) -> (ureq::AgentBuilder, bool) {
-    proxied_agent_builder_via(resolve_proxy_for_url(url).as_deref(), timeout, redirects)
+/// back to a direct connection here.
+pub(crate) fn builder(url: &str) -> (ureq::AgentBuilder, bool) {
+    builder_via(resolve_proxy_for_url(url).as_deref())
 }
 
-/// [`proxied_agent_builder`] with the proxy address given rather than resolved.
-pub(crate) fn proxied_agent_builder_via(
-    proxy_url: Option<&str>,
-    timeout: std::time::Duration,
-    redirects: u32,
-) -> (ureq::AgentBuilder, bool) {
-    let mut builder = ureq::AgentBuilder::new().timeout(timeout).redirects(redirects);
-    let mut proxied = false;
-    if let Some(proxy_url) = proxy_url {
-        match ureq::Proxy::new(proxy_url) {
-            Ok(proxy) => {
-                log::debug!("http: routing request via system proxy");
-                builder = builder.proxy(proxy);
-                proxied = true;
-            }
-            Err(_) => log::info!("http: resolved proxy is invalid; connecting directly"),
+/// [`builder`] with the proxy address already resolved, for a caller that
+/// resolves once and then alternates direct and proxied attempts; `None` is a
+/// direct connection.
+pub(crate) fn builder_via(proxy_url: Option<&str>) -> (ureq::AgentBuilder, bool) {
+    let builder = ureq::AgentBuilder::new();
+    match proxy_url.map(ureq::Proxy::new) {
+        Some(Ok(proxy)) => {
+            log::debug!("http: routing request via system proxy");
+            (builder.proxy(proxy), true)
         }
+        Some(Err(_)) => {
+            log::info!("http: resolved proxy is invalid; connecting directly");
+            (builder, false)
+        }
+        None => (builder, false),
     }
-    (builder, proxied)
 }
 
 /// The proxy moss's HTTP clients should use for `url`, or `None` for a direct
@@ -429,9 +409,8 @@ mod tests {
 
     #[test]
     fn the_builder_says_whether_it_set_a_proxy() {
-        let timeout = std::time::Duration::from_secs(1);
-        assert!(super::proxied_agent_builder_via(Some("http://127.0.0.1:3128"), timeout, 0).1);
-        assert!(!super::proxied_agent_builder_via(None, timeout, 0).1);
-        assert!(!super::proxied_agent_builder_via(Some("fakeproto://proxy.test:3128"), timeout, 0).1, "an invalid proxy falls back to direct");
+        assert!(super::builder_via(Some("http://127.0.0.1:3128")).1);
+        assert!(!super::builder_via(None).1);
+        assert!(!super::builder_via(Some("fakeproto://proxy.test:3128")).1, "an invalid proxy falls back to direct");
     }
 }

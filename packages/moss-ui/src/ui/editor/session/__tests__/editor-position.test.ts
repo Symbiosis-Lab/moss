@@ -7,12 +7,21 @@ const emit = vi.fn();
 host.bus = { ...host.bus, emit };
 
 describe('sourceTargetPosition', () => {
-  it('maps a nav frontmatter target to a seeded field position', () => {
-    expect(sourceTargetPosition({ kind: 'frontmatter', field: 'nav' }))
-      .toStrictEqual({ kind: 'field', field: 'nav', seed: true });
+  it('maps a nav frontmatter target to no position: nav membership is the file tree\'s', () => {
+    expect(sourceTargetPosition({ kind: 'frontmatter', field: 'nav' })).toBeNull();
   });
 
-  it('maps any other frontmatter target to an unseeded field position', () => {
+  it('maps a style target to its rule, with the token the line is found by', () => {
+    expect(sourceTargetPosition({ kind: 'style', selector: 'h1', token: '--moss-color-text' }))
+      .toStrictEqual({ kind: 'rule', selector: 'h1', token: '--moss-color-text' });
+    expect(sourceTargetPosition({ kind: 'style', selector: 'h1' })).toStrictEqual({ kind: 'rule', selector: 'h1' });
+  });
+
+  it('maps a tree target to the page row to reveal', () => {
+    expect(sourceTargetPosition({ kind: 'tree', reveal: 'About.md' })).toStrictEqual({ kind: 'tree', path: 'About.md' });
+  });
+
+  it('maps any other frontmatter target to a field position', () => {
     expect(sourceTargetPosition({ kind: 'frontmatter', field: 'title' }))
       .toStrictEqual({ kind: 'field', field: 'title' });
   });
@@ -21,9 +30,14 @@ describe('sourceTargetPosition', () => {
 describe('deliverEditorPosition', () => {
   beforeEach(() => emit.mockClear());
 
-  it('emits editor:open-field carrying the seed', () => {
-    deliverEditorPosition({ kind: 'field', field: 'nav', seed: true });
-    expect(emit).toHaveBeenCalledWith('editor:open-field', { field: 'nav', seed: true });
+  it('emits editor:reveal-in-tree carrying the path', () => {
+    deliverEditorPosition({ kind: 'tree', path: 'About.md' });
+    expect(emit).toHaveBeenCalledWith('editor:reveal-in-tree', { path: 'About.md' });
+  });
+
+  it('emits editor:goto-rule carrying the token the line is found by', () => {
+    deliverEditorPosition({ kind: 'rule', selector: 'h1', token: '--moss-color-text' });
+    expect(emit).toHaveBeenCalledWith('editor:goto-rule', { selector: 'h1', token: '--moss-color-text' });
   });
 
   it('emits editor:goto-rule carrying the selector', () => {
@@ -38,13 +52,8 @@ describe('deliverEditorPosition', () => {
   });
 
   it('reveals a field for a pick that leaves the keyboard where it is, rather than opening its editor', () => {
-    deliverEditorPosition(sourceTargetPosition({ kind: 'frontmatter', field: 'nav', focus: false })!);
-    expect(emit.mock.calls).toStrictEqual([['editor:reveal-field', { field: 'nav' }]]);
-  });
-
-  it('omits the seed key when the position has none', () => {
-    deliverEditorPosition({ kind: 'field', field: 'title' });
-    expect(emit.mock.calls[0][1]).toStrictEqual({ field: 'title' });
+    deliverEditorPosition(sourceTargetPosition({ kind: 'frontmatter', field: 'date', focus: false })!);
+    expect(emit.mock.calls).toStrictEqual([['editor:reveal-field', { field: 'date' }]]);
   });
 });
 

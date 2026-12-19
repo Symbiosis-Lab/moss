@@ -44,6 +44,7 @@ export {
   fillEditor,
   type EditorFill,
   type EditorFillPart,
+  type EditorFillControl,
   type EditorFillAnswer,
   type BrowserHandle,
   type BrowserCloseReason,

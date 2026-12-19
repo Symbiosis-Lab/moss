@@ -51,7 +51,7 @@ fn a_partial_with_nav_and_external_url_is_a_header_link_and_nothing_else() {
     let about = home.find(r#"<a href="/about/">About</a>"#).expect("page entry");
     let menu = home.find(r##"<a href="/#menu">Menu</a>"##).expect("anchor entry");
     let order = home.find(r#"<a href="mailto:orders@example.com">Order now</a>"#).expect("mailto entry labelled by nav_label");
-    assert!(about < menu && menu < order, "entries follow weight order");
+    assert!(about < menu && menu < order, "entries follow hand order");
     assert!(!home.contains("Dead end"), "a partial without external_url adds nothing");
 
     // Never a page, and absent from every surface that lists pages.

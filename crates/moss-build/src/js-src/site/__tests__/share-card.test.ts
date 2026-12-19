@@ -414,7 +414,7 @@ describe("bottom bar", () => {
     buildCardCanvas(
       "引文文字",
       "我的文章",
-      "赵智沉"
+      "周知沐"
     );
 
     const allText = mockCtx.fillText.mock.calls.map((c: any[]) => c[0]);
@@ -423,7 +423,7 @@ describe("bottom bar", () => {
     // Box-drawing prefix is gone
     expect(allText.some((t: string) => t.includes("─"))).toBe(false);
 
-    const metaCall = allText.find((t: string) => t.includes("赵智沉"));
+    const metaCall = allText.find((t: string) => t.includes("周知沐"));
     expect(metaCall).toBeDefined();
     expect(metaCall).toContain("·");
     expect(metaCall).toContain("localhost");
@@ -824,7 +824,7 @@ describe("drawBottomBar title truncation", () => {
 
     // 10px/char mock; QR reserve 72 → titleMaxWidth 231 → 23 chars/line.
     const longTitle =
-      "别去自动化你爱的事情：从个人计算机到生成式人工智能的漫长历史与反思";
+      "别去赶走港口上的海鸥：从旧式煤油灯到全自动导航灯塔的漫长历史与反思";
     buildCardCanvas("Quote", longTitle, "Author", {
       qrImg: fakeQr,
     });
@@ -914,15 +914,15 @@ describe("token-aware wrapping", () => {
 
 describe("formatCardTitle", () => {
   test("wraps Han titles in 《》", () => {
-    expect(formatCardTitle("线性注意力背后的视角转换")).toEqual({
-      text: "《线性注意力背后的视角转换》",
+    expect(formatCardTitle("环形灯塔群背后的视角转换")).toEqual({
+      text: "《环形灯塔群背后的视角转换》",
       italic: false,
     });
   });
 
   test("mixed CJK-Latin titles still take 《》", () => {
-    expect(formatCardTitle("从 PC 到生成式 AI")).toEqual({
-      text: "《从 PC 到生成式 AI》",
+    expect(formatCardTitle("从 PC 到自动灯 AI")).toEqual({
+      text: "《从 PC 到自动灯 AI》",
       italic: false,
     });
   });

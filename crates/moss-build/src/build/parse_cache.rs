@@ -91,10 +91,11 @@
 //! `PARSE_IRRELEVANT_EXTENSIONS` in `build.rs`). An image edit therefore still
 //! disables the parse cache for that entire build rather than for the pages
 //! that happen to reference it — moss has no per-page asset-dependency
-//! tracking, and inventing one is a larger job than this stage. So does a
-//! `.moss/config.toml` edit, and so does any extension nobody has proved
-//! parse-irrelevant: unrecognised means ineligible, which is the
-//! "over-approximate, never under-approximate" choice.
+//! tracking. So does any extension nobody has proved parse-irrelevant:
+//! unrecognised means ineligible, which is the "over-approximate, never
+//! under-approximate" choice. A `.moss/config.toml` edit keeps the cache: the
+//! `[site]` values a parse reads are in [`inputs_fingerprint`], and a derived
+//! fragment is re-asked per page.
 //!
 //! The allowlist exists because it was measured. On a real 217-file site a
 //! `footer.md` edit spent 94ms in the markdown phase and a
@@ -153,16 +154,66 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::{cell::Cell, sync::MutexGuard};
 
 /// One page's replayable parse plus everything needed to prove it still applies.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct ParseCacheEntry {
     /// SHA-256 of the exact final source bytes recorded with this snapshot.
     content_hash: String,
     /// What the parse read beyond its own bytes, each with what it got. The
     /// entry replays only while every one of them still gives that answer.
     reads: Vec<Read>,
-    doc: ParsedDocument,
+    /// Shared with the entry a replay carried it from, so a replayed page is
+    /// not copied again. Held in [`kept_shape`]: read it through [`Self::doc`].
+    doc: Arc<ParsedDocument>,
     /// The problems the parse reported, which a replay reports again.
     problems: Vec<crate::build::cli_output::Problem>,
+    /// Where the kept file already holds this entry, so a save appends only
+    /// the entries it does not.
+    kept: Mutex<Option<persist::Kept>>,
+}
+
+impl ParseCacheEntry {
+    fn kept(&self) -> Option<persist::Kept> {
+        *self.kept.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The document as the parse produced it.
+    fn doc(&self) -> ParsedDocument {
+        let mut doc = (*self.doc).clone();
+        if let Some(plan) = &doc.body_plan {
+            doc.html_content = plan.to_html();
+        }
+        doc
+    }
+}
+
+/// `doc` as an entry holds it, with the body once: a page with a plan drops
+/// `html_content`, which is that plan flattened. A members page is not kept,
+/// since its full version is a second parse of other bytes; nor is a page
+/// whose two bodies disagree. Either parses again.
+fn kept_shape(doc: &ParsedDocument) -> Option<ParsedDocument> {
+    if doc.members_full.is_some() {
+        return None;
+    }
+    let mut kept = doc.clone();
+    if let Some(plan) = &doc.body_plan {
+        if plan.to_html() != doc.html_content {
+            return None;
+        }
+        kept.html_content = String::new();
+    }
+    Some(kept)
+}
+
+/// The reads that outlive this process: a graph identity is stable only within it.
+fn lasting(reads: &[Read]) -> impl Iterator<Item = &Read> {
+    reads.iter().filter(|read| !matches!(read, Read::GraphIdentity(_)))
+}
+
+/// Whether `was` and `now` hold the same lasting reads, in any order: a
+/// replay re-derives its embed closure, which can grow through another page.
+fn same_reads(was: &[Read], now: &[Read]) -> bool {
+    let (was, now): (Vec<&Read>, Vec<&Read>) = (lasting(was).collect(), lasting(now).collect());
+    was.len() == now.len() && was.iter().all(|read| now.contains(read))
 }
 
 /// One thing a parse read beyond its own bytes, with what it read then.
@@ -187,6 +238,15 @@ pub(crate) enum Read {
     /// could be that home: in a folder without an index the first file by name
     /// is elected, and no other page's parse depends on which one it is.
     Home { folder: String, answer: Option<String> },
+    /// A plugin-derived fragment the page embeds, by the hash of what it read.
+    /// The derived text moves with the plugin's version and its options in
+    /// `config.toml`, none of which are the source file's bytes.
+    Derived { path: String, fragment: String, answer_hash: String },
+}
+
+/// What a page reads of `fragment` derived from `path`, as recorded and as re-asked.
+fn derived_fragment(derived: Option<&crate::system::derive::site::DerivedSite>, path: &str, fragment: &str) -> moss_core::resolve::embeds::derived::DerivedFragment {
+    derived.map_or(moss_core::resolve::embeds::derived::DerivedFragment::Pending, |d| d.read(path, fragment))
 }
 
 impl Read {
@@ -202,6 +262,9 @@ impl Read {
             Self::Url { source, answer } => answers.page_map.get(source) == answer.as_ref(),
             Self::FolderLang { folder, answer } => answers.folder_languages.get(folder) == answer.as_ref(),
             Self::Home { folder, answer } => answers.home_of(folder) == answer.as_deref(),
+            Self::Derived { path, fragment, answer_hash } => {
+                crate::build::facade::debug_hash(&derived_fragment(answers.derived, path, fragment)) == *answer_hash
+            }
         }
     }
 }
@@ -212,6 +275,7 @@ pub struct Answers<'a> {
     pub page_map: &'a HashMap<String, String>,
     pub folder_languages: &'a HashMap<String, crate::i18n::Language>,
     pub home_winners: &'a std::collections::HashSet<String>,
+    pub derived: Option<&'a crate::system::derive::site::DerivedSite>,
 }
 
 impl Answers<'_> {
@@ -235,7 +299,7 @@ impl Answers<'_> {
 #[derive(Debug, Clone, Default)]
 struct ParseCache {
     inputs_fingerprint: String,
-    entries: HashMap<String, ParseCacheEntry>,
+    entries: HashMap<String, Arc<ParseCacheEntry>>,
 }
 
 /// What the process knows about the one root it is building. Switching folders
@@ -275,6 +339,7 @@ pub(crate) fn note_proven_seal(root: &Path, generation: String) {
 
 /// The cache kept in a file for the seal generation a proof showed holds.
 fn kept_for(root: &Path, generation: String) -> Option<Arc<ParseCache>> {
+    let _trace = crate::build::phase::PhaseTrace::start("parse_cache_load");
     let started = std::time::Instant::now();
     let kept = persist::read(&crate::moss_paths::MossPaths::new(root).memo_dir(), &generation)?;
     log::info!(target: "incremental", "parse cache: {} pages loaded from the kept cache in {:?}", kept.entries.len(), started.elapsed());
@@ -352,7 +417,7 @@ pub fn reset_for_tests() {
 #[cfg(test)]
 pub(crate) fn cached_documents() -> Vec<ParsedDocument> {
     let slot = ROOT.lock().unwrap_or_else(|e| e.into_inner());
-    slot.iter().flat_map(|r| r.cache.iter()).flat_map(|cache| cache.entries.values().map(|entry| entry.doc.clone())).collect()
+    slot.iter().flat_map(|r| r.cache.iter()).flat_map(|cache| cache.entries.values().map(|entry| entry.doc())).collect()
 }
 
 /// Opt a test into owning the process-global parse cache.
@@ -625,7 +690,7 @@ impl ParseSession {
         // the identity is this build's: every graph read was just shown to hold.
         let carried = entry.reads.iter().filter(|read| !matches!(read, Read::Bytes { .. } | Read::GraphIdentity(_))).cloned();
         self.note_reads(relative_path, carried.chain([Read::GraphIdentity(identity)]));
-        Some((entry.doc.clone(), entry.problems.clone()))
+        Some((entry.doc(), entry.problems.clone()))
     }
 
     /// Run `parse` for `relative_path`, recording what it asked of the rest of
@@ -659,6 +724,20 @@ impl ParseSession {
         reads.extend(graph_reads.iter().filter_map(GraphRead::resolved_path).map(url));
         reads.extend(graph_reads.into_iter().map(Read::Graph));
         self.note_reads(relative_path, reads);
+    }
+
+    /// Read `fragment` derived from `path` for `relative_path`'s parse, and record what it read.
+    pub(crate) fn read_derived(
+        &self,
+        relative_path: &str,
+        derived: Option<&crate::system::derive::site::DerivedSite>,
+        path: &str,
+        fragment: &str,
+    ) -> moss_core::resolve::embeds::derived::DerivedFragment {
+        let state = derived_fragment(derived, path, fragment);
+        let answer_hash = crate::build::facade::debug_hash(&state);
+        self.note_reads(relative_path, [Read::Derived { path: path.to_owned(), fragment: fragment.to_owned(), answer_hash }]);
+        state
     }
 
     fn note_reads(&self, relative_path: &str, reads: impl IntoIterator<Item = Read>) {
@@ -725,7 +804,7 @@ impl ParseSession {
         let Some(entry) = previous.entries.get(relative_path) else {
             return;
         };
-        if crate::build::facade::compute_page_facade(&entry.doc)
+        if crate::build::facade::compute_page_facade(&entry.doc())
             != crate::build::facade::compute_page_facade(fresh)
         {
             log::error!(
@@ -764,7 +843,9 @@ impl ParseSession {
         let withheld = self.withheld.lock().map(|w| w.clone()).unwrap_or_default();
         let mut recorded = std::mem::take(&mut *self.reads.lock().unwrap_or_else(|e| e.into_inner()));
         let mut problems = std::mem::take(&mut *self.problems.lock().unwrap_or_else(|e| e.into_inner()));
-        let mut entries: HashMap<String, ParseCacheEntry> = HashMap::new();
+        let decisions = self.decisions.into_inner().unwrap_or_else(|e| e.into_inner());
+        let previous = self.previous.as_deref().filter(|_| !self.shadow);
+        let mut entries: HashMap<String, Arc<ParseCacheEntry>> = HashMap::new();
         for doc in documents {
             let Some(path) = doc.source_path.as_ref().filter(|p| !withheld.contains(*p)) else {
                 continue;
@@ -791,21 +872,19 @@ impl ParseSession {
                 continue;
             }
             reads.extend(recorded.remove(path).unwrap_or_default());
-            entries.insert(
-                path.clone(),
-                ParseCacheEntry {
-                    content_hash,
-                    reads,
-                    doc: doc.clone(),
-                    problems: problems.remove(path).unwrap_or_default(),
+            // A replay hands Loop A the cached document untouched, so the entry
+            // shares it; the kept file still holds it while what it read is the same.
+            let replayed = decisions.get(path).copied().unwrap_or(false).then(|| previous.and_then(|p| p.entries.get(path))).flatten();
+            let (doc, kept) = match replayed {
+                Some(was) => (was.doc.clone(), was.kept().filter(|_| same_reads(&was.reads, &reads))),
+                None => match kept_shape(doc) {
+                    Some(kept) => (Arc::new(kept), None),
+                    None => continue,
                 },
-            );
+            };
+            let problems = problems.remove(path).unwrap_or_default();
+            entries.insert(path.clone(), Arc::new(ParseCacheEntry { content_hash, reads, doc, problems, kept: Mutex::new(kept) }));
         }
-
-        let decisions = self
-            .decisions
-            .into_inner()
-            .unwrap_or_else(|e| e.into_inner());
         let mut stats = self.stats.into_inner().unwrap_or_else(|e| e.into_inner());
         stats.total = decisions.len().max(documents.iter().filter(|d| d.source_path.is_some()).count());
         stats.hits = decisions.values().filter(|hit| **hit).count();
@@ -1121,7 +1200,7 @@ mod tests {
         static PAGES: std::sync::LazyLock<HashMap<String, String>> = std::sync::LazyLock::new(HashMap::new);
         static LANGS: std::sync::LazyLock<HashMap<String, crate::i18n::Language>> = std::sync::LazyLock::new(HashMap::new);
         static HOMES: std::sync::LazyLock<std::collections::HashSet<String>> = std::sync::LazyLock::new(Default::default);
-        Answers { graph: &GRAPH, page_map: &PAGES, folder_languages: &LANGS, home_winners: &HOMES }
+        Answers { graph: &GRAPH, page_map: &PAGES, folder_languages: &LANGS, home_winners: &HOMES, derived: None }
     }
 
     fn map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
@@ -1204,7 +1283,7 @@ mod tests {
             files.iter().map(|f| (f.to_string(), f.replace(".md", "/index.html"))).collect();
         let langs = HashMap::new();
         let homes = std::collections::HashSet::new();
-        let answers = Answers { graph: &graph, page_map: &page_map, folder_languages: &langs, home_winners: &homes };
+        let answers = Answers { graph: &graph, page_map: &page_map, folder_languages: &langs, home_winners: &homes, derived: None };
         let session = ParseSession::begin(dir, &dir.join("hash-index.json"), true, "fp".to_string());
         let mut reparsed = Vec::new();
         for page in files {
@@ -1283,7 +1362,7 @@ mod tests {
         let langs = HashMap::new();
         let homes = std::collections::HashSet::new();
         let before = map(&[("a.md", "a/index.html"), ("b.md", "b/index.html")]);
-        let answers = Answers { graph: &graph, page_map: &before, folder_languages: &langs, home_winners: &homes };
+        let answers = Answers { graph: &graph, page_map: &before, folder_languages: &langs, home_winners: &homes, derived: None };
         let session = ParseSession::begin(dir.path(), &dir.path().join("hash-index.json"), true, "fp".to_string());
         session.recording("a.md", &answers, || graph.resolve_path("b", "a.md"));
         session.recording("b.md", &answers, || ());
@@ -1293,7 +1372,7 @@ mod tests {
 
         // `b` declares `url: elsewhere`: same files, a different URL for it.
         let after = map(&[("a.md", "a/index.html"), ("b.md", "elsewhere/index.html")]);
-        let answers = Answers { graph: &graph, page_map: &after, folder_languages: &langs, home_winners: &homes };
+        let answers = Answers { graph: &graph, page_map: &after, folder_languages: &langs, home_winners: &homes, derived: None };
         let session = ParseSession::begin(dir.path(), &dir.path().join("hash-index.json"), true, "fp".to_string());
         assert!(session.lookup("a.md", &answers).is_none(), "a's link to b must point at b's new URL");
         session.finish(&docs);
@@ -1313,7 +1392,7 @@ mod tests {
         let (page_map, langs) = (HashMap::new(), HashMap::new());
         let build = |winner: &str, pages: &[&str]| {
             let homes = std::collections::HashSet::from([winner.to_owned()]);
-            let answers = Answers { graph: &graph, page_map: &page_map, folder_languages: &langs, home_winners: &homes };
+            let answers = Answers { graph: &graph, page_map: &page_map, folder_languages: &langs, home_winners: &homes, derived: None };
             let session = ParseSession::begin(dir.path(), &dir.path().join("hash-index.json"), true, "fp".to_string());
             let reparsed: Vec<&str> = pages.iter().copied().filter(|p| session.lookup(p, &answers).is_none()).collect();
             for page in &reparsed {
@@ -1334,6 +1413,41 @@ mod tests {
     fn parse_session_stays_send_and_sync_for_rayon() {
         fn assert_send_and_sync<T: Send + Sync>() {}
         assert_send_and_sync::<ParseSession>();
+    }
+
+    /// The body is kept once, in the store and on file, and replays whole. A
+    /// members page is not kept: its full version is a second parse of other bytes.
+    #[test]
+    fn a_kept_page_holds_its_body_once_and_a_members_page_parses_again() {
+        let _guard = store_lock_for_tests();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "hello").unwrap();
+        std::fs::write(dir.path().join("m.md"), "members").unwrap();
+        reset_for_tests();
+        let session = || ParseSession::begin(dir.path(), &dir.path().join("hash-index.json"), true, "fp".to_string());
+        let html = "<p>a body only the plan should hold</p>".to_string();
+        let page = ParsedDocument {
+            source_path: Some("a.md".into()),
+            body_plan: Some(crate::build::markdown::body_plan::BodyPlan::opaque(html.clone())),
+            html_content: html.clone(),
+            ..Default::default()
+        };
+        let members = ParsedDocument { source_path: Some("m.md".into()), members_full: Some(Box::new(page.clone())), ..Default::default() };
+        session().finish(&[page, members]);
+
+        let cache = ROOT.lock().unwrap().as_ref().and_then(|r| r.cache.clone()).expect("the session kept a cache");
+        assert!(!cache.entries.contains_key("m.md"), "a members page is not kept");
+        assert!(cache.entries["a.md"].doc.html_content.is_empty(), "the plan alone holds the body");
+        let memo = dir.path().join("memo");
+        persist::write(&memo, "g", &cache);
+        let on_file = std::fs::read(std::fs::read_dir(&memo).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "data")).unwrap()).unwrap();
+        assert_eq!(String::from_utf8_lossy(&on_file).matches(html.as_str()).count(), 1, "the file holds the body once");
+        assert_eq!(persist::read(&memo, "g").unwrap().entries["a.md"].doc().html_content, html, "read back, it flattens again");
+
+        let hot = session();
+        assert_eq!(hot.lookup("a.md", &no_answers()).map(|doc| doc.html_content), Some(html), "a replay gets the whole body");
+        assert!(hot.lookup("m.md", &no_answers()).is_none());
+        reset_for_tests();
     }
 
     #[test]

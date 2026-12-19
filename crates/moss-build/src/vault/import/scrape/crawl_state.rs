@@ -10,7 +10,10 @@ use std::time::{Duration, Instant};
 
 use super::crawler::{host_of, path_identity};
 use super::sitemap::{block_if_locale_alternate, SitemapDiscovery};
+use super::failures::{FailureKind, PageFailure, REPORTED_REFERRERS};
 use super::run::PageGap;
+use super::writer::origin_key;
+use super::design::SizedHeading;
 use crate::vault::import::widgets::WidgetCount;
 
 /// The crawl's frontier (cap bookkeeping), duplicate detection, the asset
@@ -36,7 +39,7 @@ impl CrawlState {
     /// if `robots.txt` named one, so a site that already told every crawler
     /// how fast it wants to be hit is never paced faster than that — even
     /// before this crawl has seen a single 429.
-    pub(crate) fn new(start_url: &str, sitemap: &SitemapDiscovery) -> Self {
+    pub(crate) fn new(start_url: &str, sitemap: &SitemapDiscovery, assets: AssetMap) -> Self {
         let declared: HashSet<String> = sitemap.urls.iter().cloned().collect();
         let mut pacer = HostPacer::default();
         if let Some(floor) = sitemap.crawl_delay {
@@ -46,7 +49,7 @@ impl CrawlState {
             frontier: Frontier::seeded(start_url.to_string(), &sitemap.urls),
             cap: CapBudget::new(declared),
             dedupe: Dedupe::default(),
-            assets: AssetMap::default(),
+            assets,
             tally: Tally::default(),
             pacer,
         }
@@ -79,6 +82,8 @@ impl CrawlState {
 pub(crate) struct Frontier {
     queue: VecDeque<String>,
     visited: HashSet<String>,
+    /// Pages that linked to an address, the first few, in the order found.
+    referrers: HashMap<String, Vec<String>>,
 }
 
 impl Frontier {
@@ -86,7 +91,7 @@ impl Frontier {
         let mut queue = VecDeque::new();
         queue.push_back(start_url);
         queue.extend(sitemap_urls.iter().filter(|u| is_page_candidate(u)).cloned());
-        Self { queue, visited: HashSet::new() }
+        Self { queue, visited: HashSet::new(), referrers: HashMap::new() }
     }
 
     /// Next URL to process, or `None` once the queue is empty.
@@ -120,6 +125,22 @@ impl Frontier {
         if is_page_candidate(&url) && !self.visited.contains(&url) {
             self.queue.push_back(url);
         }
+    }
+
+    /// [`enqueue_if_unvisited`](Self::enqueue_if_unvisited) for a link found
+    /// on the page `from`, remembered so a failure can say who linked to it.
+    pub(crate) fn enqueue_linked_from(&mut self, from: &str, url: String) {
+        if is_page_candidate(&url) {
+            let seen = self.referrers.entry(url.clone()).or_default();
+            if seen.len() < REPORTED_REFERRERS && !seen.iter().any(|f| f == from) {
+                seen.push(from.to_string());
+            }
+        }
+        self.enqueue_if_unvisited(url);
+    }
+
+    pub(crate) fn referrers_of(&self, url: &str) -> Vec<String> {
+        self.referrers.get(url).cloned().unwrap_or_default()
     }
 
     /// Discovered, in-scope URLs left behind when the cap stopped the
@@ -201,7 +222,7 @@ impl Dedupe {
     /// before any of the more expensive snapshot-fetch/article-extraction
     /// work runs, so a duplicate never pays for work it will discard.
     pub(crate) fn is_duplicate_identity(&mut self, url: &str, canonical: &str) -> bool {
-        let is_dup = self.imported_identities.contains(canonical);
+        let is_dup = origin_key(canonical).is_some_and(|key| self.imported_identities.contains(&key));
         if is_dup {
             self.confirm_duplicate_path(url);
         }
@@ -230,7 +251,7 @@ impl Dedupe {
     /// gone missing. Deliberately narrower than "any path that has
     /// produced a written page": an old-CMS site that routes distinct
     /// posts through the same path (`?p=1`, `?p=2`, each self-canonical)
-    /// must not lose a later sibling's failure stub just because an
+    /// must not lose a later sibling's failure report just because an
     /// earlier sibling at that path happened to import first.
     pub(crate) fn is_known_variant(&self, url: &str) -> bool {
         path_identity(url).is_some_and(|id| self.known_duplicate_paths.contains(&id))
@@ -242,8 +263,9 @@ impl Dedupe {
     /// rule 2 matches against any already-written page at that path, not
     /// only ones that also lacked a canonical of their own.
     pub(crate) fn record_written(&mut self, url: &str, canonical: Option<&str>, body_hash: u64) {
-        self.imported_identities
-            .insert(canonical.map(str::to_string).unwrap_or_else(|| url.to_string()));
+        if let Some(key) = origin_key(canonical.unwrap_or(url)) {
+            self.imported_identities.insert(key);
+        }
         if let Some(id) = path_identity(url) {
             self.written_path_bodies.entry(id).or_default().insert(body_hash);
         }
@@ -271,8 +293,14 @@ fn is_page_candidate(url: &str) -> bool {
 #[derive(Default)]
 pub(crate) struct AssetMap {
     assets: HashMap<String, Asset>,
-    /// File name in the assets folder → the URL that owns it in this run.
+    /// File name in the assets folder, as [`disk_key`] folds it → the URL
+    /// that owns it in this run.
     names: HashMap<String, String>,
+}
+
+/// Names a case-insensitive disk (APFS, NTFS) stores as one file share a key.
+fn disk_key(name: &str) -> String {
+    name.to_lowercase()
 }
 
 /// What became of one remote URL the crawl tried to carry in.
@@ -285,6 +313,15 @@ enum Asset {
 }
 
 impl AssetMap {
+    /// A map for an import from `site` into `folder`: the names that pages
+    /// from elsewhere show are owned already, by no URL of this run. With no
+    /// site there is no telling its pages from others, so nothing is owned.
+    pub(crate) fn beside(folder: &std::path::Path, site: Option<&str>) -> Result<Self, String> {
+        let Some(site) = site else { return Ok(Self::default()) };
+        let names = crate::vault::import::items::assets_shown_beside(folder, site)?.into_iter().map(|name| (disk_key(&name), String::new())).collect();
+        Ok(Self { assets: HashMap::new(), names })
+    }
+
     /// Already downloaded, or already tried and given up on.
     pub(crate) fn is_settled(&self, remote: &str) -> bool {
         self.assets.contains_key(remote)
@@ -292,11 +329,11 @@ impl AssetMap {
 
     /// The file name `url` is saved under: `preferred` unless a different
     /// URL already owns it in this run, then `preferred` with the URL's
-    /// hash before the extension. A name left over from an earlier import
-    /// is not an owner — the new file replaces it, so a re-import keeps its
-    /// links stable.
+    /// hash before the extension. A name only this site's earlier import
+    /// shows is not owned: the new file replaces it, so a re-import keeps
+    /// its links stable.
     pub(crate) fn claim_name(&mut self, preferred: String, url: &str) -> String {
-        let owner = self.names.get(&preferred).map(String::as_str);
+        let owner = self.names.get(&disk_key(&preferred)).map(String::as_str);
         let name = if owner.is_none_or(|o| o == url) {
             preferred
         } else {
@@ -306,7 +343,7 @@ impl AssetMap {
                 None => format!("{preferred}-{}", &hash[..8]),
             }
         };
-        self.names.insert(name.clone(), url.to_string());
+        self.names.insert(disk_key(&name), url.to_string());
         name
     }
 
@@ -553,16 +590,23 @@ impl HostPacer {
 #[derive(Default)]
 pub(crate) struct Tally {
     scraped: usize,
+    /// Pages the import did not finish: the ones a re-run may bring in.
     failed: usize,
+    /// Pages the source site itself serves broken.
+    broken: usize,
+    failures: Vec<PageFailure>,
     skipped: usize,
     duplicate: usize,
     unreachable_variants: usize,
     unreachable_files: usize,
     linked_files_downloaded: usize,
     oversized_files: usize,
-    widgets_carried: usize,
+    /// Per page that kept widgets in a static form: its path and what each was.
+    widget_carries: Vec<PageGap>,
     /// Per page that lost widgets: its path and what each lost widget was.
     widget_gaps: Vec<PageGap>,
+    /// Per page with blocks read as headings by size: its path and each block.
+    sized_headings: Vec<PageGap>,
 }
 
 impl Tally {
@@ -590,6 +634,14 @@ impl Tally {
         self.failed
     }
 
+    pub(crate) fn broken(&self) -> usize {
+        self.broken
+    }
+
+    pub(crate) fn failures(&self) -> Vec<PageFailure> {
+        self.failures.clone()
+    }
+
     pub(crate) fn skipped(&self) -> usize {
         self.skipped
     }
@@ -606,20 +658,28 @@ impl Tally {
         self.unreachable_files
     }
 
-    pub(crate) fn widgets_carried(&self) -> usize {
-        self.widgets_carried
+    pub(crate) fn widget_carries(&self) -> Vec<PageGap> {
+        self.widget_carries.clone()
     }
 
     pub(crate) fn widget_gaps(&self) -> Vec<PageGap> {
         self.widget_gaps.clone()
     }
 
+    pub(crate) fn sized_headings(&self) -> Vec<PageGap> {
+        self.sized_headings.clone()
+    }
+
     pub(crate) fn record_scraped(&mut self) {
         self.scraped += 1;
     }
 
-    pub(crate) fn record_failed(&mut self) {
-        self.failed += 1;
+    pub(crate) fn record_failure(&mut self, failure: PageFailure) {
+        match failure.kind {
+            FailureKind::SourceBroken => self.broken += 1,
+            FailureKind::Incomplete => self.failed += 1,
+        }
+        self.failures.push(failure);
     }
 
     pub(crate) fn record_skipped(&mut self) {
@@ -638,8 +698,16 @@ impl Tally {
         self.unreachable_files += 1;
     }
 
+    pub(crate) fn record_sized_headings(&mut self, page: &str, found: &[SizedHeading]) {
+        if !found.is_empty() {
+            self.sized_headings.push(PageGap { page: page.to_string(), kinds: found.iter().map(ToString::to_string).collect() });
+        }
+    }
+
     pub(crate) fn record_widgets(&mut self, page: &str, found: &WidgetCount) {
-        self.widgets_carried += found.carried;
+        if !found.carried_kinds.is_empty() {
+            self.widget_carries.push(PageGap { page: page.to_string(), kinds: found.carried_kinds.clone() });
+        }
         if !found.dropped_kinds.is_empty() {
             self.widget_gaps.push(PageGap { page: page.to_string(), kinds: found.dropped_kinds.clone() });
         }
@@ -658,7 +726,7 @@ mod tests {
             crawl_delay: Some(Duration::from_secs(1)),
             ..SitemapDiscovery::default()
         };
-        let state = CrawlState::new("https://example.test/", &sitemap);
+        let state = CrawlState::new("https://example.test/", &sitemap, AssetMap::default());
         assert_eq!(
             state.pacer.current_interval("example.test"),
             Duration::from_secs(1),
@@ -668,7 +736,7 @@ mod tests {
 
     #[test]
     fn crawl_state_new_leaves_the_pacer_unpaced_when_no_crawl_delay_is_declared() {
-        let state = CrawlState::new("https://example.test/", &SitemapDiscovery::default());
+        let state = CrawlState::new("https://example.test/", &SitemapDiscovery::default(), AssetMap::default());
         assert_eq!(state.pacer.current_interval("example.test"), Duration::ZERO);
     }
 
@@ -761,6 +829,13 @@ mod tests {
             !dedupe.is_duplicate_identity("https://example.com/other", "https://example.com/nope"),
             "an unimported canonical is not a duplicate"
         );
+    }
+
+    #[test]
+    fn dedupe_rule_1_matches_a_bare_canonical_after_its_slashed_page_is_written() {
+        let mut dedupe = Dedupe::default();
+        dedupe.record_written("https://example.com/a/", None, 1);
+        assert!(dedupe.is_duplicate_identity("https://example.com/variant", "https://example.com/a"));
     }
 
     #[test]
@@ -1045,17 +1120,35 @@ mod tests {
     fn tally_counts_each_outcome_independently() {
         let mut tally = Tally::default();
         tally.record_scraped();
-        tally.record_failed();
-        tally.record_failed();
+        for kind in [FailureKind::Incomplete, FailureKind::Incomplete, FailureKind::SourceBroken] {
+            tally.record_failure(PageFailure { url: "https://example.test/x".into(), kind, reason: "r".into(), linked_from: Vec::new(), in_sitemap: false, no_content: false });
+        }
         tally.record_skipped();
         tally.record_duplicate();
         tally.record_unreachable_variant();
         tally.record_unreachable_file();
         assert_eq!(tally.scraped(), 1);
-        assert_eq!(tally.failed(), 2);
+        assert_eq!((tally.failed(), tally.broken()), (2, 1));
         assert_eq!(tally.skipped(), 1);
         assert_eq!(tally.duplicate(), 1);
         assert_eq!(tally.unreachable_variants(), 1);
         assert_eq!(tally.unreachable_files(), 1);
+    }
+
+    // ── AssetMap ──────────────────────────────────────────────────────
+
+    /// A case-insensitive disk (APFS, NTFS) holds `Photo.JPG` and
+    /// `photo.jpg` as one file, so a name differing only in case is taken.
+    #[test]
+    fn a_picture_name_differing_only_in_case_is_already_owned() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("first.md"), "---\norigin: \"https://first.example/\"\n---\n\n![](./assets/imported/Photo.JPG)\n").unwrap();
+        let mut map = AssetMap::beside(tmp.path(), Some("https://second.example/")).unwrap();
+        assert_ne!(map.claim_name("photo.jpg".into(), "https://second.example/photo.jpg"), "photo.jpg");
+
+        let mut map = AssetMap::default();
+        assert_eq!(map.claim_name("Cover.png".into(), "https://a.example/Cover.png"), "Cover.png");
+        assert_ne!(map.claim_name("cover.png".into(), "https://a.example/cover.png"), "cover.png");
+        assert_eq!(map.claim_name("Cover.png".into(), "https://a.example/Cover.png"), "Cover.png", "its own URL keeps it");
     }
 }

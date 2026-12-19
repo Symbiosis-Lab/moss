@@ -419,23 +419,16 @@ impl PluginManager {
     /// background spawning if needed.
     ///
     /// # Timeout: 30s per plugin, 5min total
-    pub async fn execute_process(&self, context: &ProcessContext) -> Result<(), String> {
-        // Before any hook runs: a plugin whose process hook needs its account,
-        // with none bound for this folder and the prompt not dismissed, gets
-        // ONE nudge. The shell auto-opens its login; headless, the reporter
-        // says its content will be skipped (and counts it for `--strict`).
-        // A publish-only channel skips nothing in a build, so it asks for its
-        // account when it is used, never here.
+    pub async fn execute_process(&self, context: &ProcessContext, asked_by: AskedBy) -> Result<(), String> {
+        // Only a run that reaches the network reports a missing account.
         for plugin in self.find_plugins_by_capability(&Capability::Login) {
-            if !plugin.manifest.capabilities.contains(&Capability::Process) {
+            if asked_by != AskedBy::Person || !plugin.manifest.capabilities.contains(&Capability::Process) {
                 continue;
             }
             let name = &plugin.manifest.name;
             if crate::plugins::discovery::plugin_needs_connection(&context.project_path, name) {
-                log::info!(target: "plugin", "[auto-open] {name} needs connection for {} — nudging the shell", context.project_path);
                 self.host.reporter.report(&crate::build::progress::PipelineEvent::PluginNeedsConnection {
                     plugin: name.clone(),
-                    project_path: context.project_path.clone(),
                 });
             }
         }
@@ -460,7 +453,6 @@ impl PluginManager {
             // BackgroundProgress advisory. Suppress the advisory for Login-capable
             // plugins; they self-report via their own PanelTask.
             let has_login = plugin.manifest.capabilities.contains(&Capability::Login);
-            let asked_by = AskedBy::of(context.trigger);
             match self.execute_plugin_javascript(
                 plugin,
                 Capability::Process.hook_name(),
@@ -501,6 +493,7 @@ impl PluginManager {
         &self,
         plugin_id: &str,
         context: &ProcessContext,
+        asked_by: AskedBy,
     ) -> Result<(), String> {
         let plugin = self
             .find_plugin_by_name(plugin_id)
@@ -518,7 +511,6 @@ impl PluginManager {
             .map_err(|e| format!("Failed to serialize context: {}", e))?;
 
         // Execute the hook
-        let asked_by = AskedBy::of(context.trigger);
         self.execute_plugin_javascript(
             &plugin,
             Capability::Process.hook_name(),
@@ -695,21 +687,15 @@ impl PluginManager {
         //
         // TWO purposes (do NOT remove this mechanism):
         //
-        // 1. Context-clobber protection. run_hook sets the per-Context global
-        //    __MOSS_INTERNAL_CONTEXT__ at dispatch start and clears it at end
-        //    (engine.rs / loader.rs), so two overlapping hooks of ONE plugin
-        //    clobber each other. Per-plugin
-        //    Contexts already rule out the cross-plugin form; the plugin::hook key
-        //    covers the same-plugin/same-HOOK subset that remains.
+        // 1. Overlap protection. Hooks of one plugin may run side by side (run_hook
+        //    sets the same per-Context __MOSS_INTERNAL_CONTEXT__ each time and never
+        //    clears it); the plugin::hook key stops the same hook running twice at once.
         //
         // 2. Dispatch dedup — a WORKLOAD property, engine-independent: install-
         //    triggered and build-triggered process hooks for the same plugin share
         //    one execution and one result (without it, matters sync runs twice
         //    concurrently: duplicate downloads, racing project-file writes).
         //
-        // True retirement of purpose 1 = pass the hook context per-call instead
-        // of via a Context global (same dispatch spine as
-        // per-Context serialization; see execute_plugin_javascript_with_result).
         //
         // Keyed by who asked too: a Sync the person clicks must not quietly
         // take the result of a build's run, which may not write the folder.
@@ -775,14 +761,8 @@ impl PluginManager {
     /// issue only affects process/generate/slots hooks that can fire from both
     /// install and build paths simultaneously.
     ///
-    /// WITHIN-MANAGER CONCURRENCY PARITY (documented, NOT fixed here):
-    /// deploy/syndicate hooks have NO
-    /// singleflight, so a deploy hook can overlap a build's process hook for the
-    /// SAME plugin on the SAME engine Context — the first hook to finish clears
-    /// `__MOSS_INTERNAL_CONTEXT__` out from under the still-running one (SDK
-    /// calls then fail "must be called from within a plugin hook"). Candidates
-    /// for a real fix: serialize per-Context, or pass the context per-call
-    /// instead of via a global.
+    /// Deploy/syndicate hooks have no singleflight, so one may run beside a build's
+    /// hook of the same plugin; they share the plugin's context, which no hook clears.
     ///
     /// # Returns
     /// * `Ok(Some(HookResult))` - Plugin executed and returned a result
@@ -927,7 +907,7 @@ impl PluginManager {
                         // not keep running invisibly. Late Complete after this break
                         // is harmless: hook_state.clear below removed the completion
                         // sender; send_completion's map.remove finds nothing (commands.rs:249).
-                        self.engine.cancel_hook(&plugin.manifest.name, hook_name);
+                        self.engine.cancel_hook(&plugin.manifest.name, hook_name, std::time::Duration::ZERO);
                         // Wedge hint (D1 named failure mode): if these repeat across
                         // different plugins the engine may be wedged by a runaway
                         // timer/interval callback (cancel cannot reach drive()-pumped

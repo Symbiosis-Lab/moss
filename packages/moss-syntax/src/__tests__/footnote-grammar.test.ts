@@ -77,7 +77,7 @@ describe('footnote definitions', () => {
     // THE REGRESSION. A body with no ASCII space used to be a valid link
     // DESTINATION, so `[^1]: …` parsed as a link reference definition and the
     // whole note became one opaque `URL` node — nothing inside it rendered.
-    const doc = '[^1]: 伊：代词他/她，i1。潮汕地區各地的潮汕話有少許差異，本文腳註皆為揭陽音。';
+    const doc = '[^1]: 伊：代词他/她，i1。河灣地區各地的河灣話有少許差異，本文腳註皆為上游音。';
     const names = nodeNames(doc);
     expect(names.has('FootnoteDefinition')).toBe(true);
     expect(names.has('LinkReference')).toBe(false);
@@ -128,9 +128,9 @@ describe('footnote definitions', () => {
 
 describe('the reported document, end to end', () => {
   const DOC = [
-    '2017年春天，18歲的我獨自在曼谷「尋找」老二姑。伊[^1]就在大皇宮邊的石龍軍路上，臨行前阿公[^2]告訴我。',
+    '2017年春天，18歲的我獨自在河灣「尋找」老船長。伊[^1]就在舊燈塔邊的石板碼頭路上，臨行前阿公[^2]告訴我。',
     '',
-    '[^1]: 伊：代词他/她，i1。潮汕地區各地的潮汕話有少許差異，本文腳註皆為揭陽音。',
+    '[^1]: 伊：代词他/她，i1。河灣地區各地的河灣話有少許差異，本文腳註皆為上游音。',
     '',
     '[^2]: 阿公：祖父，a1 gong1',
     '',

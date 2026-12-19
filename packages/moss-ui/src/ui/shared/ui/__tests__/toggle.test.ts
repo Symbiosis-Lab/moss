@@ -26,6 +26,15 @@ describe("createToggle", () => {
     expect(labelEl?.textContent).toBe("Enable notifications");
   });
 
+  it("names its switch by the label, or by ariaLabel where given", () => {
+    const nameOf = (names: { label?: string; ariaLabel?: string }) =>
+      createToggle({ ...names, checked: false, onChange: vi.fn() })
+        .querySelector('[role="switch"]')
+        ?.getAttribute("aria-label");
+    expect(nameOf({ label: "Search" })).toBe("Search");
+    expect(nameOf({ label: "Search", ariaLabel: "Site search" })).toBe("Site search");
+  });
+
   it("renders description when provided", () => {
     const el = createToggle({
       label: "Dark mode",

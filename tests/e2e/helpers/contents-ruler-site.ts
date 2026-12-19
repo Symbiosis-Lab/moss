@@ -37,6 +37,13 @@ export const SECTIONS: string[] = [
   "Afterword",
 ];
 
+/** The page with two heading levels: each section and its sub-sections. */
+export const LEVELS: Array<[string, string[]]> = [
+  ["North quay", ["Nets", "Ropes", "Floats"]],
+  ["Fish market", ["Ice", "Scales", "Crates"]],
+  ["Lighthouse", ["Lamp", "Stair", "Gallery"]],
+];
+
 /** The short article's, for the morph test. */
 export const SHORT_SECTIONS = ["Alpha", "Beta", "Gamma"];
 
@@ -145,6 +152,15 @@ uid: "crg00103"
 
 # Reading the coast
 `,
+    "Essays/Reading/Levels.md": `---
+title: Three walks
+uid: "crg00110"
+---
+
+# Three walks
+
+${LEVELS.map(([section, subs]) => `## ${section}\n\n${paragraphs(2)}\n\n${subs.map((sub) => `### ${sub}\n\n${paragraphs(2)}`).join("\n\n")}\n\n#### A detail\n\n${paragraphs(1)}`).join("\n\n")}
+`,
     "Essays/Reading/Long.md": `---
 title: "Reading the coast slowly: field notes from a season of fog, ferries and nets drying in the damp"
 uid: "crg00104"
@@ -194,7 +210,7 @@ entries
 readers
 +++
 ### 8
-awards
+annals
 +++
 ### 4
 finalists

@@ -27,7 +27,7 @@ async fn a_yielded_folder_goes_to_the_next_process_and_comes_back_with_a_page_op
     // This process's own `find_live_owner` and `request_yield` read it.
     std::env::set_var("MOSS_HOME", moss_home.path());
 
-    let mut a = spawn_served_build(&site_dir, moss_home.path(), &["--watch", "--no-plugins"]);
+    let mut a = spawn_served_build(&site_dir, moss_home.path(), &["--no-plugins"]);
     let a_port = port_from_url_line(&a.wait_for_access_line(Duration::from_secs(30)));
     assert_eq!(find_live_owner(&site_dir).await.expect("A owns the folder").pid, a.child.id());
 
@@ -40,7 +40,7 @@ async fn a_yielded_folder_goes_to_the_next_process_and_comes_back_with_a_page_op
 
     // B is already standing by, as a second editor's preview would be, so
     // the five seconds below hold no process start.
-    let mut b = spawn_served_build(&site_dir, moss_home.path(), &["--watch", "--no-plugins"]);
+    let mut b = spawn_served_build(&site_dir, moss_home.path(), &["--no-plugins"]);
     wait_for_line(&b.stderr, "standing by", Duration::from_secs(30))
         .unwrap_or_else(|| panic!("B never stood by; stderr:\n{}", joined(&b.stderr)));
 
@@ -104,10 +104,10 @@ async fn a_watch_back_from_a_yield_leaves_a_new_picture_to_the_background() {
     std::env::set_var("MOSS_HOME", moss_home.path());
 
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_moss-cli"));
-    command.arg("build").arg(&site).args(["--serve", "--watch", "--no-plugins"]).env("MOSS_LOG_LEVEL", "debug");
+    command.arg("build").arg(&site).args(["--serve", "--no-plugins"]).env("MOSS_LOG_LEVEL", "debug");
     let mut a = spawn_piped(command, moss_home.path());
     a.wait_for_access_line(Duration::from_secs(60));
-    let mut b = spawn_served_build(&site, moss_home.path(), &["--watch", "--no-plugins"]);
+    let mut b = spawn_served_build(&site, moss_home.path(), &["--no-plugins"]);
     wait_for_line(&b.stderr, "standing by", Duration::from_secs(30))
         .unwrap_or_else(|| panic!("B never stood by; stderr:\n{}", joined(&b.stderr)));
 

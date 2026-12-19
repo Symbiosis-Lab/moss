@@ -79,6 +79,7 @@ fn fingerprint(public: &Path) -> String {
 impl Sshd {
     /// Start a server whose only host key is of `host_kind`, trusting
     /// moss's key for the publisher `PUBLISHER`.
+    #[track_caller]
     fn start(host_kind: &str) -> Option<Sshd> {
         Sshd::start_with(host_kind, "", "")
     }
@@ -86,9 +87,10 @@ impl Sshd {
     /// [`Sshd::start`], also trusting the keys in the files `more_keys`
     /// names, with `sftp_args` after the SFTP server (`-d <folder>` starts
     /// sessions in a folder standing in for the home folder).
+    #[track_caller]
     pub(super) fn start_with(host_kind: &str, more_keys: &str, sftp_args: &str) -> Option<Sshd> {
         let (Some(sftp), true) = (sftp_server(), Path::new(SSHD).exists()) else {
-            eprintln!("skipped: no OpenSSH server on this system");
+            crate::skipped::skipped("no OpenSSH server on this system");
             return None;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -446,9 +448,9 @@ async fn a_seal_a_later_build_replaced_is_refused_before_upload() {
     let Some(sshd) = Sshd::start("ed25519") else { return };
     let folder = site_on(&sshd);
     let folder_str = folder.path().to_string_lossy().to_string();
-    let _session = crate::system::folder_session::register_session(&folder_str);
+    let session = crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder_str));
     let root = crate::vault::paths::VaultRoot::resolve(folder.path());
-    let build = || crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(&folder_str), crate::build::PluginMode::Skip, false);
+    let build = || crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(&session), crate::build::PluginMode::Skip, false);
     let first = build().await.unwrap().expect("a seal");
     std::fs::write(folder.path().join("about.md"), "---\ntitle: About\n---\n\nAbout, changed.\n").unwrap();
     build().await.unwrap().expect("a second seal");
@@ -460,7 +462,7 @@ async fn a_seal_a_later_build_replaced_is_refused_before_upload() {
     assert!(!sshd.www.join("index.html").exists());
 }
 
-/// What `moss deploy` runs: a real build of a folder, through the gates every
+/// What `moss publish` runs: a real build of a folder, through the gates every
 /// upload passes, onto the server; then one changed page sends one file.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_built_and_published_to_its_server_sends_only_what_changed_the_second_time() {
@@ -478,17 +480,17 @@ async fn a_folder_built_and_published_to_its_server_sends_only_what_changed_the_
         &sink,
     );
 
-    let (landed, first) = publish().await.unwrap();
-    assert_eq!(landed.url, sshd.server().web_address());
+    let crate::deploy::PushResult::Success { url, files_uploaded: first, .. } = publish().await.unwrap() else { panic!("not published") };
+    assert_eq!(url, sshd.server().web_address());
     let state = crate::build::site_config::read_deployment_state(&folder.path().to_string_lossy()).unwrap();
-    assert_eq!(state.targets["server"].last_deployment_url.as_deref(), Some(landed.url.as_str()), "the landing is recorded");
-    assert!(first.uploaded > 2, "{first:?}");
+    assert_eq!(state.targets["server"].last_deployment_url.as_deref(), Some(url.as_str()), "the landing is recorded");
+    assert!(first > 2, "{first}");
     assert!(std::fs::read_to_string(sshd.www.join("about/index.html")).unwrap().contains("About."));
 
     std::fs::write(folder.path().join("about.md"), "---\ntitle: About\n---\n\nAbout, changed.\n").unwrap();
-    let (_, second) = publish().await.unwrap();
+    let crate::deploy::PushResult::Success { files_uploaded: second, .. } = publish().await.unwrap() else { panic!("not published") };
     assert!(std::fs::read_to_string(sshd.www.join("about/index.html")).unwrap().contains("About, changed."));
-    assert!(second.uploaded < first.uploaded, "only the change goes: {second:?} after {first:?}");
+    assert!(second < first, "only the change goes: {second} after {first}");
 }
 
 /// A plugin's secrets and moss's server keys share the app's data folder;

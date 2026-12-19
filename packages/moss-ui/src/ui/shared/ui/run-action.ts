@@ -111,6 +111,13 @@ export interface ActionSpec<T> {
   run(): Promise<T>;
 
   /**
+   * Which control this is, for the log: a fixed word such as `versions.restore`,
+   * never typed text or a path. It is the only thing the breadcrumbs say about
+   * the control.
+   */
+  name: string;
+
+  /**
    * The clicked element. Supplies the re-entrancy identity and receives the
    * default busy affordance. Omit only when the trigger is not an element, and
    * then pass {@link key} — with neither, re-entrancy CANNOT be detected and a
@@ -119,7 +126,8 @@ export interface ActionSpec<T> {
   trigger?: Element | null;
 
   /** Re-entrancy identity when there is no element (a keyboard shortcut, a
-   *  native menu item). Two calls sharing a key cannot overlap. */
+   *  native menu item). Two calls sharing a key cannot overlap. Never logged, so
+   *  it may hold a path. */
   key?: string;
 
   /**
@@ -165,14 +173,9 @@ export interface ActionSpec<T> {
   stale?(): boolean;
 }
 
-/** A stable-ish name for a failed action's trigger, for the `command.failed`
- *  breadcrumb — never its text content (could be a name, an email, a URL):
- *  its `id`, else `tag.class`, else undefined. */
-function triggerName(trigger?: Element | null): string | undefined {
-  if (!trigger) return undefined;
-  if (trigger.id) return `#${trigger.id}`;
-  const cls = trigger.classList.item(0);
-  return cls ? `${trigger.tagName.toLowerCase()}.${cls}` : trigger.tagName.toLowerCase();
+/** A plugin's action id reaches a name, so one that is not a plain word is not logged. */
+function loggedName(name: string): string {
+  return /^[a-z][a-z0-9._-]{0,63}$/.test(name) ? name : 'unnamed';
 }
 
 /** Elements currently mid-action. Weak so a removed trigger is collectable. */
@@ -261,6 +264,7 @@ function unwrapOk<T>(value: T): Unwrapped<T> {
  * ```ts
  * btn.addEventListener('click', () => {
  *   void runAction({
+ *     name: 'email.send-test',
  *     trigger: btn,
  *     busyLabel: t('status.working'),
  *     run: () => commands.emailSendTest(args),
@@ -282,7 +286,7 @@ export async function runAction<T>(spec: ActionSpec<T>): Promise<Unwrapped<T> | 
   // One breadcrumb per accepted click on a named control — the counterpart
   // to `command.failed` below, so a Send Logs bundle can tell "the user
   // clicked X" from "X failed" from "X never got clicked at all".
-  uiEvent('control.clicked', { key: spec.key, trigger: triggerName(spec.trigger) });
+  uiEvent('control.clicked', { name: loggedName(spec.name) });
 
   // Obligation 2: painted synchronously — every statement above and below this
   // point runs in the click's own frame, before `run()` is ever invoked.
@@ -290,15 +294,10 @@ export async function runAction<T>(spec: ActionSpec<T>): Promise<Unwrapped<T> | 
   spec.busy?.();
 
   const fail = (detail: string): void => {
-    // One choke point for every runAction-driven command failure surfaced to
-    // the user. `detail` is
-    // `errorMessage(err)` — whatever message a rejected promise or thrown
-    // Error carried, not guaranteed to be a Rust-side string only; a caller's
-    // `run()` can embed arbitrary text (e.g. a recipient address in an email
-    // send-test failure). Truncated, not logged verbatim.
+    // A caller's error text can carry user data (a recipient address), so the
+    // log keeps only its first 120 characters.
     uiEvent('command.failed', {
-      key: spec.key,
-      trigger: triggerName(spec.trigger),
+      name: loggedName(spec.name),
       error: detail.length > 120 ? `${detail.slice(0, 120)}…` : detail,
     });
     showToast({

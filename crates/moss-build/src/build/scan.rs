@@ -4,6 +4,7 @@
 //! the source directory, categorising files, building the page map, and
 //! assigning URL slugs.
 
+pub mod article_bodies;
 pub mod article_map;
 pub(crate) mod members;
 pub use members::page_restricted;

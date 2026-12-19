@@ -13,7 +13,7 @@
 // - Communication: Direct iframe.src manipulation for navigation
 
 import type { ProgressUpdate, BuildComplete, DeployProgress, EngineResult } from "@symbiosis-lab/moss-ui";
-import { host } from "../host";
+import { host, type Paint } from "../host";
 import { onMossEvent } from "../utils/moss-events";
 import { FullWindowScreen, type ScreenContent } from "./screen/surface";
 import { markStartup } from "../log";
@@ -29,7 +29,7 @@ import { eventBus, Events, type DeployProgressEvent } from '../context/event-bus
 import { ProgressSeam } from './progress/progress-seam';
 import { NavigationManager, type ActivePage, type NavigationResultInfo } from "./navigation-manager";
 import { PreviewState, PreviewStatus, resolveUnshowableReason, type OpenFailure, type UnshowableReason } from "./preview-state";
-import { getFileChangeAction, decideNewPageWait, type NewPageWaitState, FileChangeEvent, LINKED_SELECTOR, linkedPaths, changedNonPages } from "./preview-actions";
+import { getFileChangeAction, decideNewPageWait, type NewPageWaitState, FileChangeEvent, LINKED_SELECTOR, linkedPaths, swappablePaths, changedNonPages } from "./preview-actions";
 import { extractPathFromUrl } from "./path-matcher";
 import { CACHE_BUST_PARAM, withShellMarker } from "./shell-marker";
 import { BuildSingleflight } from "./build-singleflight";
@@ -42,8 +42,11 @@ import { bindPreviewInstruments, type PreviewInstruments } from './preview-instr
 import { bindPreviewPoint, linesAboveBody, type PreviewPoint } from './marks/preview-point';
 import { bindPreviewReach, type PreviewReach } from './marks/preview-reach';
 import { count as diagCount } from "../lib/diag";
-import { formatRefreshDecisionLine, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
+import { formatRefreshDecisionLine, paintOf, implicitRefreshContext, RELOAD_REASONS, type ReloadWhy, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
 import { engine } from '../engine';
+
+/** How long a finished build waits for a paint before the bar and the line end without one. */
+const UNPAINTED_MS = 1500;
 
 /** What a guard command answers in a host with no nested-site guard; nothing asks one there. */
 const NO_GUARD: Promise<EngineResult<null>> = Promise.resolve({ status: 'error', error: 'this host has no nested-site guard' });
@@ -160,8 +163,10 @@ export class PreviewManager {
    * timers). Its dot is driven solely by the panel's advisory-presence callback
    * (the panel is the single owner of "is there an advisory"). */
   private readonly seam = new ProgressSeam();
-  /** A FileChanged can arrive before the first bridge has loaded. */
-  private refreshAfterFirstNavigation = false;
+  /** Pages a change never painted because a navigation was pending or moved. The
+   *  settle refreshes the page on screen once if listed; any other page fetches fresh bytes when opened. */
+  private readonly unapplied = new Set<string>();
+  private refreshRevision = 0;
   private pendingTargetFile: string | null = null;
   /** Preserve bridge navigation order across asynchronous Tauri invokes. */
   private previewRequirementDispatch: Promise<void> = Promise.resolve();
@@ -285,15 +290,9 @@ export class PreviewManager {
     getStage: () => this.state.getStage(),
     setStage: (stage) => this.state.setStage(stage),
     dropWaitingScreen: () => this.waitingScreen.drop(),
-    showChecking: (dirsVisited) => {
+    showChecking: () => {
       const overlay = this.raiseOverlay();
-      if (overlay) {
-        this.waitingScreen.show(overlay, {
-          kind: 'checking',
-          visited: dirsVisited,
-          ...this.vaultLocationFields(),
-        });
-      }
+      if (overlay) this.waitingScreen.show(overlay, { kind: 'checking' });
     },
     onError: (message) => error(`❌ [PreviewManager] ${message}`),
     // Only a host with a nested-site guard sends the events that ask these.
@@ -420,6 +419,8 @@ export class PreviewManager {
     this.navigationManager.setNavigationResultListener((info) =>
       this.onNavigationResult(info)
     );
+    this.navigationManager.setNavigationSettledListener(() => this.onNavigationSettled());
+    this.navigationManager.setTrustRequestListener(() => host.trustRequest?.());
     this.navigationManager.setPreviewRequirementListener((urlPath) => {
       const folder = this.folderPath;
       if (!folder) return; // the native open path already seeded cold targets
@@ -432,15 +433,6 @@ export class PreviewManager {
       }).catch((err) => {
         warn(`[Preview] Could not prioritize requested page: ${err}`);
       });
-    });
-
-    // Re-apply zoom whenever the device-toggle pill changes mode.
-    // adjustZoom reads isMobilePreview() fresh from the navigation manager so
-    // the correct transform branch (desktop: scale+origin:0 0; mobile: translate+scale)
-    // is always used. No step is applied (delta=0 would reset) — we call
-    // setMobileMode() on the zoom controller directly to re-apply current factor.
-    this.navigationManager.setDeviceModeChangeListener((isMobile) => {
-      this.zoom?.setMobileMode(isMobile);
     });
   }
 
@@ -462,10 +454,8 @@ export class PreviewManager {
   //    live in threshold/threshold-pass.ts; these delegates keep the public
   //    surface where callers and tests already look. ──
 
-  /** Detection narration: live folder count on the overlay, mirrored to the
-   *  hairline advisory. Safe to call on every progress tick. */
-  showThresholdChecking(dirsVisited: number, opts: { guard?: boolean } = {}): void {
-    this.threshold.showChecking(dirsVisited, opts);
+  showThresholdChecking(opts: { guard?: boolean } = {}): void {
+    this.threshold.showChecking(opts);
   }
 
   /** The threshold question — cases (a)/(b)/(d). */
@@ -759,7 +749,10 @@ export class PreviewManager {
     this.onEmptyFolder = cb;
   }
 
-  /** The preview-features setting; turning it off clears what an instrument drew. */
+  /**
+   * The preview-features setting. Turning it off clears what an instrument
+   * drew. Pointing reads it through the shell, which sets `setPointAvailable`.
+   */
   setEditsOnPreview(on: boolean): void {
     if (this.editsOnPreview === on) return;
     this.editsOnPreview = on;
@@ -773,9 +766,6 @@ export class PreviewManager {
   navigateToPage(urlPath: string): void {
     this.navigationManager.navigateToPage(urlPath);
   }
-
-  /** A page load has started and no page has reported in yet. */
-  isNavigationPending(): boolean { return this.navigationManager.isNavigationPending(); }
 
   /**
    * Say that the navigation about to happen is to a page the author has only
@@ -920,9 +910,14 @@ export class PreviewManager {
     this.navigationManager.setLastEditorPosition(line, anchorId, atTop, atBottom);
   }
 
-  /** Reclaim scroll ownership for the editor. Call before any editor-driven scrollToSourceLine. */
-  claimScrollForEditor(): void {
-    this.navigationManager.claimScrollForEditor();
+  /** Take the scroll for the editor before any editor-driven scrollToSourceLine; false when an edit must leave the person's place. */
+  claimScrollForEditor(edited = false): boolean {
+    return this.navigationManager.claimScrollForEditor(edited);
+  }
+
+  /** The person scrolled the preview: its place holds until the editor claims it. */
+  holdScrollForUser(): void {
+    this.navigationManager.holdScrollForUser();
   }
 
   /**
@@ -945,8 +940,6 @@ export class PreviewManager {
    * Persisted to localStorage['moss-preview-zoom'] across sessions.
    */
   adjustZoom(delta: number): void {
-    // Sync mobile mode before stepping so applyZoomToIframe picks the right transform.
-    this.zoom?.setMobileMode(this.isMobilePreview());
     this.zoom?.step(delta);
     // Show the level even when clamped at a boundary — "still 150%" is the
     // feedback that explains why the keystroke changed nothing.
@@ -1436,7 +1429,7 @@ export class PreviewManager {
       if (!isSameFolderRebuild) {
         // Different folder or first build: reset navigation (old paths are invalid)
         this.previewRequirementScope = {};
-        this.refreshAfterFirstNavigation = false;
+        this.unapplied.clear();
         this.navigationManager.reset();
       }
       // Same-folder rebuild: keep navigation position so user stays on their
@@ -1532,9 +1525,9 @@ export class PreviewManager {
       // (0 → 90 → 100+flash → 27, within one publish). State/panel updates
       // below still run; only the hairline is off-limits.
     } else if (buildDone && update.reloads === false) {
-      this.onRefreshApplied();
+      this.onRefreshApplied('none');
     } else if (buildDone) {
-      this.hairline.dissolveAfter(1500, settleLine);
+      this.hairline.dissolveAfter(UNPAINTED_MS, settleLine);
     } else {
       // A build tick preempts any borrowed download pass (site work wins);
       // the download producer re-acquires after the build completes.
@@ -1797,8 +1790,8 @@ export class PreviewManager {
   }
 
   /** Emit the one `[preview-refresh]` INFO line for a decision, at the point it's final. */
-  private logRefreshDecision(trigger: RefreshTrigger, ctx: RefreshDecisionContext, outcome: RefreshOutcome): void {
-    void info(formatRefreshDecisionLine(trigger, ctx, outcome));
+  private logRefreshDecision(trigger: RefreshTrigger, ctx: RefreshDecisionContext, outcome: RefreshOutcome, why?: ReloadWhy): void {
+    void info(formatRefreshDecisionLine(trigger, ctx, outcome, why));
   }
 
   /**
@@ -1812,10 +1805,11 @@ export class PreviewManager {
    * @param source Which signal triggered this call (default `'other'` for the
    *   redirect/rename fallback call sites).
    * @param diffContext The smart-diff decision behind this call, for `[preview-refresh]`.
-   * @param reloadOnly Skip the morph: a file the page loads changed under the
-   *   same URL, and a morph keeps the elements that loaded the old bytes.
+   * @param linkedChanged Skip the morph: the files the page loads that changed under the
+   *   same URL (named in the log), and a morph keeps the elements that loaded the old bytes.
    */
-  async refresh(source: 'file-changed' | 'other' = 'other', diffContext?: RefreshDecisionContext, reloadOnly = false): Promise<void> {
+  async refresh(source: 'file-changed' | 'other' = 'other', diffContext?: RefreshDecisionContext, linkedChanged?: string): Promise<void> {
+    const reloadOnly = linkedChanged !== undefined;
     if (this.newPageWait) return;
     const request = this.navigationManager.getRequestRevision();
     const isCurrent = () => request === this.navigationManager.getRequestRevision();
@@ -1825,7 +1819,7 @@ export class PreviewManager {
     // answer and spending the morph timeout: the page may have started
     // loading before the render it would show.
     if (source === 'file-changed' && !this.navigationManager.getActivePage()) {
-      this.refreshAfterFirstNavigation = true;
+      this.holdUnapplied(ctx.path);
       this.logRefreshDecision(source, ctx, 'deferred(first navigation)');
       return;
     }
@@ -1835,19 +1829,26 @@ export class PreviewManager {
     // completes at each exit below — exactly when the morph/reload finishes, so
     // the bar reaching full length + the pill flash coincide with the on-screen
     // update.
+    const revision = ++this.refreshRevision;
     this.hairline.handOverToPaint();
 
     // Use in-place idiomorph updates by default; moss.preview.morph=0 opts out. The bridge
     // re-fetches its own URL same-origin and reconciles the DOM in place,
     // eliminating the WebKit blank-until-scroll a cross-origin iframe reload
     // causes (#135275). A declined or failed morph falls through to reload() below.
-    let outcome: RefreshOutcome | undefined, morph: 'applied' | 'declined' | 'failed' | undefined;
+    let outcome: RefreshOutcome | undefined;
+    let why: ReloadWhy | undefined = reloadOnly ? { reason: 'linked-file-changed', detail: linkedChanged } : undefined;
     const yielded = this.navigationManager.isNavigationPending();
     if (PreviewManager.isMorphEnabled() && !reloadOnly) {
       diagCount('preview.morph');
-      morph = await this.navigationManager.morph();
-      if (morph === 'applied') outcome = 'morph-applied';
-      if (!isCurrent()) return;
+      const morph = await this.navigationManager.morph();
+      // A newer save owns the paint. A timeout from the discarded frame must never reload over it.
+      if (revision !== this.refreshRevision) return;
+      if (morph.applied) outcome = 'morph-applied';
+      else why = morph;
+      if (!isCurrent()) return this.navigationMoved(source, ctx);
+    } else if (!reloadOnly) {
+      why = { reason: 'morph-disabled' };
     }
 
     // Try in-place reload (preserves scroll position) if morph didn't land.
@@ -1855,9 +1856,10 @@ export class PreviewManager {
       // reload() reports success without acting while a navigation is pending.
       outcome = yielded
         ? 'skipped(navigation pending)'
-        : morph === 'failed' ? 'morph-failed→reload' : 'reload';
+        : why && RELOAD_REASONS[why.reason].fault ? 'morph-failed→reload' : 'reload';
     }
-    if (!isCurrent()) return;
+    if (!isCurrent()) return this.navigationMoved(source, ctx);
+    if (outcome === 'skipped(navigation pending)') this.holdUnapplied(ctx.path);
 
     // Fallback: cache-busting navigation (for non-HTML content without bridge)
     if (!outcome) {
@@ -1875,8 +1877,40 @@ export class PreviewManager {
       }
       outcome = currentUrl ? 'iframe-nav-fallback' : 'skipped(no page)';
     }
-    this.logRefreshDecision(source, ctx, outcome);
-    this.onRefreshApplied();
+    this.logRefreshDecision(source, ctx, outcome, paintOf(outcome) === 'reload' || outcome === 'morph-failed→reload' ? why : undefined);
+    this.onRefreshApplied(paintOf(outcome));
+  }
+
+  /** A navigation began while the refresh was in flight, so it painted nothing. */
+  private navigationMoved(source: RefreshTrigger, ctx: RefreshDecisionContext): void {
+    this.holdUnapplied(ctx.path);
+    this.logRefreshDecision(source, ctx, 'skipped(navigation moved)');
+    this.hairline.paintLeft(UNPAINTED_MS);
+  }
+
+  /** Holds both the page the change was judged against and the page on screen,
+   *  which an abandoned navigation leaves in view. */
+  private holdUnapplied(path: string | null): void {
+    for (const held of [path, this.shownPath()]) if (held !== null) this.unapplied.add(held);
+  }
+
+  private shownPath(): string | null {
+    const page = this.navigationManager.getActivePage();
+    return page ? extractPathFromUrl(page.url) : null;
+  }
+
+  private onNavigationSettled(): void {
+    const shown = this.shownPath();
+    const due = shown !== null && this.unapplied.has(shown);
+    this.unapplied.clear();
+    if (due) void this.refresh('file-changed');
+  }
+
+  /** The build changed nothing the page on screen shows, so no paint will say "Updated". */
+  private pageUnaffected(ctx: RefreshDecisionContext): void {
+    this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+    void host.reportPaint?.('none');
+    this.progressPanel?.changedElsewhere();
   }
 
   /**
@@ -1885,7 +1919,8 @@ export class PreviewManager {
    * via the hairline's reached-full callback so it lands right AFTER the
    * progress bar finishes, not during the grow.
    */
-  private onRefreshApplied(): void {
+  private onRefreshApplied(paint: Paint | undefined): void {
+    if (paint) void host.reportPaint?.(paint);
     this.instruments?.refresh();
     this.reach?.refresh();
     // The paint is when the preview has updated, not BuildComplete, which
@@ -1954,7 +1989,11 @@ export class PreviewManager {
 
     // Get action from pure function
     const action = getFileChangeAction(changeEvent, currentPath);
-    const ctx: RefreshDecisionContext = { action: action.type, path: currentPath, changedCount };
+    const shown = this.shownPath();
+    const ctx: RefreshDecisionContext = { action: action.type, path: currentPath, shown, changedCount };
+    // A pending navigation owns currentPath and the URL; a change to the page
+    // still on screen waits for the settle. A move or delete of it is left to the navigation.
+    if (shown !== currentPath && changeEvent && getFileChangeAction(changeEvent, shown).type === 'refresh') this.holdUnapplied(shown);
 
     // 'none' is final right here — folds the old DEBUG [SmartDiff] line in.
     // 'refresh' logs from inside refresh() once its mechanism is known;
@@ -1966,18 +2005,19 @@ export class PreviewManager {
       void this.reloadIfLinked(nonPages, ctx, action.type === 'refresh');
       return;
     }
-    if (action.type === 'none') this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+    if (action.type === 'none') this.pageUnaffected(ctx);
 
     // Execute the action
     this.executeFileChangeAction(action, ctx);
   }
 
   /**
-   * Reload the page when `changed` names a file it loads: a stylesheet, a
-   * script or an image the build copied in after it showed the page. Those keep
-   * their URLs, so only a reload fetches the new bytes (the preview serves
-   * them `no-cache`); a morph would keep the elements holding the old ones,
-   * even when the same event also names the page. Otherwise the page itself
+   * Act on `changed` naming a file the page loads: a stylesheet, a script or an
+   * image the build copied in after it showed the page. Those keep their URLs, so
+   * a morph would keep the elements holding the old bytes. A picture an img shows
+   * and a stylesheet are fetched again where they are used; any other file
+   * (a script, a video, a poster, an icon) reloads the page, since only a reload
+   * makes its element fetch it again (the preview serves them `no-cache`). Otherwise the page itself
    * is refreshed if `pageChanged`. A page save that also changes a feed or
    * the sitemap therefore waits one bridge round trip before its morph (the
    * RPC timeout, on a page whose bridge does not answer).
@@ -1985,20 +2025,36 @@ export class PreviewManager {
   private async reloadIfLinked(changed: string[], ctx: RefreshDecisionContext, pageChanged: boolean): Promise<void> {
     const pageUrl = this.navigationManager.getCurrentUrl();
     const request = this.navigationManager.getRequestRevision();
-    let elements: Array<{ attributes: Record<string, string> }> = [];
+    let elements: Array<{ attributes: Record<string, string>; textContent?: string | null }> = [];
     try {
       elements = (await this.navigationManager.callBridge('document.querySelectorAll', LINKED_SELECTOR)) as typeof elements;
     } catch {
       // No bridge (non-HTML content): nothing on screen links anything.
     }
-    if (request !== this.navigationManager.getRequestRevision()) return;
+    if (request !== this.navigationManager.getRequestRevision()) {
+      if (pageChanged) this.holdUnapplied(ctx.path);
+      this.logRefreshDecision('file-changed', ctx, 'skipped(navigation moved)');
+      return;
+    }
     const linked = pageUrl ? linkedPaths(elements, pageUrl) : new Set<string>();
     if (!changed.some((path) => linked.has(path))) {
       if (pageChanged) void this.refresh('file-changed', ctx);
-      else this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+      else this.pageUnaffected(ctx);
       return;
     }
-    void this.refresh('file-changed', { ...ctx, action: 'reload-linked' }, true);
+    const stale = changed.filter((path) => linked.has(path));
+    const swappable = swappablePaths(elements, pageUrl ?? '');
+    const swapped = stale.filter((path) => swappable.has(path));
+    // A picture or a sheet is fetched again where the page uses it, so the page is morphed like any other change.
+    if (swapped.length === stale.length && !this.navigationManager.isNavigationPending()) {
+      if (pageChanged) await this.refresh('file-changed', ctx);
+      this.navigationManager.swapAssets(swapped);
+      if (pageChanged) return;
+      this.logRefreshDecision('file-changed', { ...ctx, action: 'swap-assets' }, 'assets-swapped');
+      this.onRefreshApplied(paintOf('assets-swapped'));
+      return;
+    }
+    void this.refresh('file-changed', { ...ctx, action: 'reload-linked' }, stale.filter((path) => !swappable.has(path)).slice(0, 3).join(', '));
   }
 
   /**
@@ -2085,11 +2141,12 @@ export class PreviewManager {
     // its rAF loop and three listeners outlive this manager unless cleared.
     this.clearOverlay();
     this.cancelNewPageWait();
-    this.refreshAfterFirstNavigation = false;
+    this.unapplied.clear();
     this.navigationManager.setNavigationResultListener(null);
+    this.navigationManager.setNavigationSettledListener(null);
     this.navigationManager.setPreviewRequirementListener(null);
+    this.navigationManager.setTrustRequestListener(null);
     this.previewRequirementScope = {};
-    this.navigationManager.setDeviceModeChangeListener(null);
     this.navigationManager.destroy();
     this.zoom?.destroy();
     this.zoom = null;
@@ -2127,10 +2184,6 @@ export class PreviewManager {
 
   /** Recheck a requested route through its generation publication window. */
   private onNavigationResult(info: NavigationResultInfo): void {
-    if (this.refreshAfterFirstNavigation) {
-      this.refreshAfterFirstNavigation = false;
-      void this.refresh('file-changed');
-    }
     if (!this.newPageWait) return;
     // info.url is already shell-marker-stripped by NavigationManager (see
     // NavigationResultInfo contract); we only need its pathname here.
@@ -2155,7 +2208,7 @@ export class PreviewManager {
         // fallback timer instead of filling, and the "site updated" pill
         // flash would be lost for the one build the author is watching for.
         // Arrival IS the moment the update landed on screen; say so.
-        if (served) this.onRefreshApplied();
+        if (served) this.onRefreshApplied('reload');
       }
     }
     const wait = this.newPageWait;

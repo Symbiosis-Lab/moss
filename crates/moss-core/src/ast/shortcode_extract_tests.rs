@@ -16,8 +16,8 @@ fn extracts_subscribe_block_with_placeholder_and_button_attrs() {
     let result = extract_shortcodes(md);
     assert_eq!(result.extracted.len(), 1);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
-            assert_eq!(args.placeholder.as_deref(), Some("you@domain.com"));
+        Shortcode::Form(args) => {
+            assert_eq!(args.placeholder(), Some("you@domain.com"));
             assert_eq!(args.button.as_deref(), Some("Sign me up"));
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -35,8 +35,8 @@ fn extracts_subscribe_block_with_only_placeholder_attr() {
 "#;
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
-            assert_eq!(args.placeholder.as_deref(), Some("hi@example.com"));
+        Shortcode::Form(args) => {
+            assert_eq!(args.placeholder(), Some("hi@example.com"));
             assert!(args.button.is_none());
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -48,8 +48,8 @@ fn extracts_subscribe_block_with_no_args() {
     let md = ":::subscribe\n:::\n";
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
-            assert!(args.placeholder.is_none());
+        Shortcode::Form(args) => {
+            assert!(args.placeholder().is_none());
             assert!(args.button.is_none());
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -66,8 +66,8 @@ fn extracts_subscribe_block_with_multi_line_attrs() {
 "#;
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
-            assert_eq!(args.placeholder.as_deref(), Some("you@domain.com"));
+        Shortcode::Form(args) => {
+            assert_eq!(args.placeholder(), Some("you@domain.com"));
             assert_eq!(args.button.as_deref(), Some("Request access"));
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -82,9 +82,9 @@ fn subscribe_legacy_body_keys_no_longer_parsed() {
     let md = ":::subscribe\ndescription: Get updates\n:::\n";
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
+        Shortcode::Form(args) => {
             assert!(
-                args.placeholder.is_none(),
+                args.placeholder().is_none(),
                 "old description body must not populate placeholder"
             );
             assert!(args.button.is_none());
@@ -95,12 +95,12 @@ fn subscribe_legacy_body_keys_no_longer_parsed() {
 
 #[test]
 fn subscribe_takes_questions_in_the_form_grammar() {
-    let md = ":::subscribe {button=\"訂閱\"}\n- 怎麼稱呼你 *\n- 電子郵件 * {type=email}\n- 從哪裡知道 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n:::\n";
+    let md = ":::subscribe {button=\"訂閱\"}\n- 如何稱呼您 *\n- 電子郵件 * {type=email}\n- 從何處得知 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n:::\n";
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
+        Shortcode::Form(args) => {
             let names: Vec<_> = args.fields.iter().map(|f| f.name.as_str()).collect();
-            assert_eq!(names, ["怎麼稱呼你", "電子郵件", "從哪裡知道"]);
+            assert_eq!(names, ["如何稱呼您", "電子郵件", "從何處得知"]);
             assert_eq!(args.button.as_deref(), Some("訂閱"));
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -1345,7 +1345,7 @@ fn extracts_grid_with_compound_link_cell_typed_as_link_card() {
 
 #[test]
 fn compound_link_image_cell_with_caption_paragraphs_becomes_card_plus_siblings() {
-    // Real-world shape from riverbend's "翻譯 · 得獎作品" grid: an
+    // Real-world shape from riverbend's "翻譯 · 選讀作品" grid: an
     // image wrapped in a link, followed (after a blank line) by caption
     // paragraphs. Before this fix, `detect_compound_link` required the
     // cell to literally END in `)`, so this cell fell through to the
@@ -1355,7 +1355,7 @@ fn compound_link_image_cell_with_caption_paragraphs_becomes_card_plus_siblings()
     // `crate::ast::linked_embed`; what this test pins is that the cell
     // still becomes a `LinkCard` plus caption siblings.)
     let md = ":::grid 2\n\
-              [![[poster.png]]](/awards/one/)\n\n\
+              [![[poster.png]]](/annals/one/)\n\n\
               **A Title**\n\n\
               Some caption text.\n\
               :::\n";
@@ -1367,8 +1367,8 @@ fn compound_link_image_cell_with_caption_paragraphs_becomes_card_plus_siblings()
             match &cell[0] {
                 Block::LinkCard { url, children } => {
                     match url {
-                        Url::Unresolved(u) => assert_eq!(u, "/awards/one/"),
-                        _ => panic!("expected Unresolved /awards/one/"),
+                        Url::Unresolved(u) => assert_eq!(u, "/annals/one/"),
+                        _ => panic!("expected Unresolved /annals/one/"),
                     }
                     assert!(!children.is_empty(), "image-link card should have children");
                 }
@@ -1398,8 +1398,8 @@ fn compound_link_wikilink_image_cell_with_linked_caption_still_becomes_card_plus
     // ordinary paragraph and lose its card chrome (see the doc comment on
     // `detect_compound_link`).
     let md = ":::grid 1\n\
-              [![[poster.png]]](/awards/one/)\n\n\
-              Translated by [Yo-Ling Chen](/people/yo-ling-chen/).\n\
+              [![[poster.png]]](/annals/one/)\n\n\
+              Translated by [Ro-Lin Shaw](/people/ro-lin-shaw/).\n\
               :::\n";
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
@@ -1714,7 +1714,7 @@ fn higher_arity_wrapper_recursively_extracts_typed_subscribe() {
         .contains("<div class=\"wrapper\""));
     assert_eq!(result.extracted.len(), 1);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(_) => {}
+        Shortcode::Form(_) => {}
         _ => panic!("expected Subscribe"),
     }
     // Source `:::subscribe` is replaced by a sentinel — must not
@@ -1927,6 +1927,16 @@ fn grid_cols_alias_still_sets_columns_and_warns() {
 }
 
 #[test]
+fn the_note_on_an_old_grid_spelling_names_moss_migrate() {
+    let result = extract_shortcodes(":::grid {.summary}\n[A](a/)\n+++\n[B](b/)\n:::\n");
+    assert!(
+        result.advisories.iter().any(|w| w.contains(".summary") && w.contains("moss migrate")),
+        "expected the note to name moss migrate, got {:?}",
+        result.advisories
+    );
+}
+
+#[test]
 fn grid_per_line_wins_over_cols_but_cols_still_warns() {
     let md = ":::grid {cols=2 per-line=4}\ncell A\n+++\ncell B\n:::\n";
     let result = extract_shortcodes(md);
@@ -2127,7 +2137,7 @@ fn a_bare_closer_in_a_code_fence_does_not_warn() {
 #[test]
 fn hero_body_media_lines_emit_no_deprecation_warning() {
     // Body media lines are the canonical multi-slide grammar since the
-    // multi-image hero — the old Priority-3 deprecation is retired.
+    // multi-image hero.
     let md = ":::hero\n![[bg.jpg]]\n# Title\n:::\n";
     let result = extract_shortcodes(md);
     assert_eq!(result.warnings.len(), 0, "{:?}", result.warnings);
@@ -2545,22 +2555,6 @@ fn grid_label_without_scroll_still_parses() {
         Shortcode::Grid(g) => {
             assert!(!g.scroll);
             assert_eq!(g.label.as_deref(), Some("Ignored"));
-        }
-        other => panic!("expected Grid, got {other:?}"),
-    }
-}
-
-#[test]
-fn grid_with_summary_class_and_scroll_flag_parses_both() {
-    // Parsing keeps both facts; it is the BUILD-side `.summary` container
-    // swap (`apply_summary_grids`) that discards `scroll` by replacing the
-    // whole container. See `scroll_does_not_survive_the_summary_variant`
-    // in moss-build's grid_cells_tests.rs.
-    let md = ":::grid 3 {.summary scroll}\ncell\n:::\n";
-    match first_extracted(md) {
-        Shortcode::Grid(g) => {
-            assert!(g.scroll);
-            assert_eq!(g.classes, "summary");
         }
         other => panic!("expected Grid, got {other:?}"),
     }
@@ -2988,11 +2982,11 @@ fn url_raw(u: &crate::ast::url::Url) -> &str {
 #[test]
 fn gallery_bare_paths_span_exactly() {
     // The riverbend shape: CJK directory-relative bare paths.
-    let src = ":::gallery 8 {.profiles}\n關於/頭像-李知安.png\n關於/頭像-李年.png\n:::\n";
+    let src = ":::gallery 8 {.profiles}\n關於/頭像-李知安.png\n關於/頭像-李河.png\n:::\n";
     let s = spans(src);
     assert_eq!(s.len(), 2, "{s:?}");
     assert_eq!(&src[s[0].value.clone()], "關於/頭像-李知安.png");
-    assert_eq!(&src[s[1].value.clone()], "關於/頭像-李年.png");
+    assert_eq!(&src[s[1].value.clone()], "關於/頭像-李河.png");
     assert_eq!(s[0].path, "關於/頭像-李知安.png");
     assert_eq!(s[0].container, PathContainer::GalleryBody);
     // `outer` is the whole physical line including its terminator.
@@ -3225,12 +3219,14 @@ fn spans_agree_with_parsers() {
         ":::hero\n![[a.png]]\ncopy\n:::\n",
         ":::hero\ncopy only\n:::\n",
         ":::hero {image=day.jpg dark=night.jpg}\ncopy\n:::\n",
+        ":::hero\n![Two herons|focus:50%,72%](p.png)\ncopy\n:::\n",
+        ":::hero\n![|cover top](a.png)\n![b|focus:10%,20%](b.png)\ncopy\n:::\n",
     ];
     for src in hero_cases {
         let opener = src.lines().next().unwrap();
         let args = opener.trim_start_matches(':').trim_start_matches("hero");
         let body: Vec<&str> = src.lines().skip(1).take_while(|l| l.trim() != ":::").collect();
-        let (hero, _, _) = crate::ast::extract_hero::parse_hero(
+        let (hero, _) = crate::ast::extract_hero::parse_hero(
             args,
             &body.join("\n"),
             &crate::ast::parser::ParseConfig::default(),
@@ -3274,7 +3270,7 @@ fn every_shortcode_kind_url_slot_is_accounted_for() {
     fn classify(sc: &Shortcode) -> Tracking {
         match sc {
             // `visit.rs`: no URLs.
-            Shortcode::Subscribe(_) | Shortcode::Recent(_) | Shortcode::Form(_) => Tracking::None,
+            Shortcode::Recent(_) | Shortcode::Form(_) => Tracking::None,
             // `visit.rs`: item.url — buttons items are `[label](url)` lines.
             Shortcode::Buttons(_) => Tracking::GenericOnly,
             // `visit.rs`: cells are typed blocks; every URL in them came from
@@ -3290,7 +3286,7 @@ fn every_shortcode_kind_url_slot_is_accounted_for() {
     }
 
     let all = [
-        Shortcode::Subscribe(Default::default()),
+        Shortcode::Form(super::super::extract_form::FormShortcode::subscribe()),
         Shortcode::Buttons(Default::default()),
         Shortcode::Gallery(Default::default()),
         Shortcode::Hero(Default::default()),
@@ -3582,4 +3578,25 @@ fn an_external_text_cell_keeps_its_link_title() {
         },
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn a_center_fence_centres_its_words_and_sets_no_width() {
+    let sponsors = "::: {center}\n## Sponsors\n\nDWeb is made possible by our sponsors.\n:::\n";
+    let out = extract_shortcodes(sponsors).markdown_with_placeholders;
+    assert!(out.contains("<div data-text-align=\"center\">"), "{out}");
+    assert!(!out.contains("data-width"), "{out}");
+    let wide = extract_shortcodes("::: {wide center}\nText.\n:::\n").markdown_with_placeholders;
+    assert!(wide.contains("data-width=\"wide\""), "{wide}");
+    assert!(wide.contains("data-text-align=\"center\""), "{wide}");
+}
+
+#[test]
+fn center_on_a_hero_leaves_its_align_alone() {
+    let result = extract_shortcodes(":::hero {image=hero.jpg align=end center}\n# Title\n:::\n");
+    match &result.extracted[0].shortcode {
+        Shortcode::Hero(args) => assert_eq!(args.align.as_deref(), Some("end")),
+        other => panic!("expected Hero, got {other:?}"),
+    }
+    assert!(!result.markdown_with_placeholders.contains("data-text-align"), "{}", result.markdown_with_placeholders);
 }

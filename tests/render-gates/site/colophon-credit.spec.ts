@@ -9,7 +9,6 @@ import { gatePort } from '../../../playwright/gate-ports';
 const longUrl = `http://localhost:${gatePort('colophon-credit:long')}/`;
 const shortUrl = `http://localhost:${gatePort('colophon-credit:short')}/`;
 const bandUrl = `http://localhost:${gatePort('colophon-credit:band')}/`;
-const archivalBandUrl = `http://localhost:${gatePort('colophon-credit:archival-band')}/`;
 
 for (const width of [1280, 390, 360, 320]) {
   test.describe(`credit at ${width}px`, () => {
@@ -92,13 +91,6 @@ for (const [site, url, ink, drop] of [
     expect(await markInks(page)).toEqual({ ink, drop });
   });
 }
-
-// An archival copy shows the mark in colour at rest; on a band that colour is
-// the footer's ink, the same one the mark takes when reached for.
-test('at rest on an archival copy with a footer band, the mark takes the footer ink', async ({ page }) => {
-  await page.goto(archivalBandUrl, { waitUntil: 'load' });
-  expect(await markInks(page)).toEqual({ ink: 'rgb(232, 236, 248)', drop: 'rgb(232, 236, 248)' });
-});
 
 function markInks(page: Page) {
   return page.evaluate(() => {

@@ -9,6 +9,7 @@
 // - path-matcher.test.ts - Path utility tests
 //
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { bindPreviewPoint } from '../marks/preview-point';
 import { PreviewManager } from '../preview-manager';
 import { nearestSnap } from '../preview-instruments';
 import { type RefreshDecisionContext } from '../preview-refresh-decision';
@@ -37,6 +38,7 @@ const mockProgressPanel = vi.hoisted(() => ({
   hasActiveTasks: vi.fn().mockReturnValue(false),
   noteSiteServed: vi.fn(),
   buildSettled: vi.fn(),
+  changedElsewhere: vi.fn(),
   showUpdated: vi.fn(),
   setStage: vi.fn(),
   // Folder-health scope: re-scoped on every startBuild.
@@ -82,8 +84,9 @@ const mockNavState = vi.hoisted(() => ({
   activePage: null as { url: string; sourceFile: string | null } | null,
   resetCalled: false,
   navResultListener: null as ((info: { url: string; notFound: boolean }) => void) | null,
+  navSettledListener: null as ((how: 'landed' | 'abandoned') => void) | null,
   previewRequirementListener: null as ((urlPath: string) => void) | null,
-  deviceModeChangeListener: null as ((isMobile: boolean) => void) | null,
+  trustRequestListener: null as (() => void) | null,
   bridgeCalls: [] as unknown[][],
   bridgeAnswer: null as ((...args: unknown[]) => unknown) | null,
 }));
@@ -114,17 +117,20 @@ vi.mock('../navigation-manager', () => ({
     setNavigationResultListener(cb: ((info: { url: string; notFound: boolean }) => void) | null) {
       mockNavState.navResultListener = cb;
     }
+    setNavigationSettledListener(cb: ((how: 'landed' | 'abandoned') => void) | null) {
+      mockNavState.navSettledListener = cb;
+    }
     setPreviewRequirementListener(cb: ((urlPath: string) => void) | null) {
       mockNavState.previewRequirementListener = cb;
     }
-    // Capture the device-mode change listener so tests can drive it directly.
-    setDeviceModeChangeListener(cb: ((isMobile: boolean) => void) | null) {
-      mockNavState.deviceModeChangeListener = cb;
+    setTrustRequestListener(cb: (() => void) | null) {
+      mockNavState.trustRequestListener = cb;
     }
     // Both return false so refresh() exercises the cache-busting iframe.src
     // fallback (morph default-ON tries morph first, then reload, then iframe.src).
-    async morph() { return 'failed'; }
+    async morph() { return { applied: false, reason: 'morph-error' }; }
     async reload() { return false; }
+    swapAssets() {}
     async callBridge(...args: unknown[]) { mockNavState.bridgeCalls.push(args); return mockNavState.bridgeAnswer?.(...args) ?? null; }
   },
 }));
@@ -194,9 +200,9 @@ describe('PreviewManager', () => {
     // An EventTarget, so the preview manager's `load` listener can be fired.
     mockIframe = Object.assign(new EventTarget(), {
       src: '',
-      // The zoom controller resets these on destroy(), so a stub without them
-      // makes every teardown path throw before the rest of destroy() runs.
-      style: {},
+      // The zoom controller clears its property on destroy(), so a stub without
+      // one makes every teardown path throw before the rest of destroy() runs.
+      style: document.createElement('iframe').style,
       removeAttribute: vi.fn(),
       onerror: null,
     }) as any;
@@ -281,6 +287,7 @@ describe('PreviewManager', () => {
     mockProgressPanel.hasActiveTasks = vi.fn().mockReturnValue(false);
     mockProgressPanel.noteSiteServed = vi.fn();
     mockProgressPanel.buildSettled = vi.fn();
+    mockProgressPanel.changedElsewhere = vi.fn();
     mockProgressPanel.showUpdated = vi.fn();
     mockProgressPanel.show = vi.fn();
     mockProgressPanel.hide = vi.fn();
@@ -342,9 +349,9 @@ describe('PreviewManager', () => {
       fire(HERO_IMAGE_FOCUS, { path: PAGE, line: 4, position: '20% 62%' });
       fire(HERO_IMAGE_FOCUS, { path: PAGE, line: 4, position: null });
       await vi.waitFor(() => expect(mockNavState.bridgeCalls).toEqual([
-        ['document.querySelector', selector(4)],
-        ['element.setStyle', selector(4), 'object-position', '20% 62%'],
-        ['element.setStyle', selector(4), 'object-position', 'top left'],
+        ['document.querySelector', selector(4), null],
+        ['element.setStyle', selector(4), 'object-position', '20% 62%', null],
+        ['element.setStyle', selector(4), 'object-position', 'top left', null],
       ]));
     });
 
@@ -364,7 +371,7 @@ describe('PreviewManager', () => {
       setup({ boundingRect: { width: 1200, height: 480 } });
       fire(HERO_FRAME_REQUEST, { path: PAGE, line: 7 });
       await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(HERO_FRAME, { line: 7, width: 1200, height: 480 }));
-      expect(mockNavState.bridgeCalls).toEqual([['document.querySelector', selector(7)]]);
+      expect(mockNavState.bridgeCalls).toEqual([['document.querySelector', selector(7), null]]);
       mockNavState.bridgeAnswer = () => null;
       vi.mocked(emit).mockClear();
       fire(HERO_FRAME_REQUEST, { path: PAGE, line: 7 });
@@ -403,7 +410,7 @@ describe('PreviewManager', () => {
 
       test('a caret on a hero draws the box and three guides over the preview, and off it removes them', async () => {
         await draw();
-        expect(mockNavState.bridgeCalls).toContainEqual(['document.querySelector', '[data-source-range^="7-"] .moss-hero-content']);
+        expect(mockNavState.bridgeCalls).toContainEqual(['document.querySelector', '[data-source-range^="7-"] .moss-hero-content', null]);
         expect([box()!.style.left, box()!.style.top, box()!.style.width]).toEqual(['20px', '110px', '150px']);
         expect(guides().map((g) => g.style.left)).toEqual(['0px', '250px', '500px']);
         fire(HERO_WORDS, { path: PAGE, line: null });
@@ -1993,7 +2000,7 @@ describe('PreviewManager', () => {
 
     test('a FileChanged before the first bridge navigation waits for it before requesting a morph', async () => {
       const nav = (previewManager as any).navigationManager;
-      const morph = vi.spyOn(nav, 'morph').mockResolvedValue('applied');
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
       nav.beginNavigation('http://localhost:8080/');
       expect(nav.getCurrentUrl()).toBe('http://localhost:8080/');
       expect(nav.getActivePage()).toBeNull();
@@ -2005,31 +2012,143 @@ describe('PreviewManager', () => {
       );
       mockNavState.currentUrl = 'http://localhost:8080/';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
-      mockNavState.navResultListener!({ url: mockNavState.currentUrl, notFound: false });
+      mockNavState.requestedUrl = null;
+      mockNavState.navSettledListener?.('landed');
       await vi.waitFor(() => expect(morph).toHaveBeenCalledTimes(1));
-      mockNavState.navResultListener!({ url: mockNavState.currentUrl, notFound: false });
+      mockNavState.navSettledListener?.('landed');
       expect(morph).toHaveBeenCalledTimes(1);
     });
 
     test('switching folders discards a refresh waiting on the predecessor', async () => {
+      (previewManager as any).navigationManager.beginNavigation('http://localhost:8080/');
       await previewManager.refresh('file-changed');
-      expect((previewManager as any).refreshAfterFirstNavigation).toBe(true);
+      expect((previewManager as any).unapplied.size).toBe(1);
       (buildWithProgress as any).mockResolvedValue('success');
       await previewManager.startBuild('/folder/next', true);
-      expect((previewManager as any).refreshAfterFirstNavigation).toBe(false);
+      expect((previewManager as any).unapplied.size).toBe(0);
     });
 
     test('destroy discards a refresh waiting for the first navigation', async () => {
+      (previewManager as any).navigationManager.beginNavigation('http://localhost:8080/');
       await previewManager.refresh('file-changed');
-      expect((previewManager as any).refreshAfterFirstNavigation).toBe(true);
+      expect((previewManager as any).unapplied.size).toBe(1);
       previewManager.destroy();
-      expect((previewManager as any).refreshAfterFirstNavigation).toBe(false);
+      expect((previewManager as any).unapplied.size).toBe(0);
+    });
+
+    test('the host hears how each edit painted, and never which page', async () => {
+      const reportPaint = vi.fn(async () => {});
+      host.reportPaint = reportPaint;
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue({ applied: true });
+      const refreshSpy = vi.spyOn(previewManager, 'refresh');
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
+      await refreshSpy.mock.results[0].value;
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['about/index.html'] });
+
+      expect(reportPaint.mock.calls).toEqual([['morph'], ['none']]);
+      host.reportPaint = undefined;
+    });
+
+    test('a change to the page on screen, judged against a navigation that is then abandoned, still reaches the screen', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
+      nav.beginNavigation('http://localhost:3000/about.html');
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
+      expect(vi.mocked(info)).toHaveBeenCalledWith(
+        '[preview-refresh] trigger=file-changed action=none path=about.html shown=blog/post.html changed=1 outcome=none(page unaffected)',
+      );
+      expect(morph).not.toHaveBeenCalled();
+
+      mockNavState.requestedUrl = null;
+      mockNavState.navSettledListener?.('abandoned');
+      await vi.waitFor(() => expect(morph).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(info)).toHaveBeenCalledWith(
+        '[preview-refresh] trigger=file-changed action=refresh path=blog/post.html changed=0 outcome=morph-applied',
+      );
+    });
+
+    test('a stylesheet change made while another page loads reaches the page left on screen when that load is abandoned', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      vi.spyOn(nav, 'callBridge').mockResolvedValue([{ attributes: { rel: 'stylesheet', href: 'http://localhost:3000/style.css' } }]);
+      const reload = vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      nav.beginNavigation('http://localhost:3000/about.html');
+      const refresh = vi.spyOn(previewManager, 'refresh');
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['style.css'] });
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+      await refresh.mock.results[0].value;
+
+      mockNavState.requestedUrl = null;
+      mockNavState.navSettledListener?.('abandoned');
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+      await refresh.mock.results[1].value;
+      expect(reload).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(info)).toHaveBeenLastCalledWith(
+        '[preview-refresh] trigger=file-changed action=refresh path=blog/post.html changed=0 outcome=morph-failed→reload reason=morph-error',
+      );
+    });
+
+    test('a navigation that settles with nothing held refreshes nothing', () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const refresh = vi.spyOn(previewManager, 'refresh');
+      mockNavState.navSettledListener?.('landed');
+      mockNavState.navSettledListener?.('abandoned');
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    test('a discarded frame timing out cannot reload over the next edit', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      let expire!: () => void;
+      vi.spyOn(nav, 'morph').mockImplementationOnce(() => new Promise(resolve => {
+        expire = () => resolve({ applied: false, reason: 'morph-timeout' });
+      })).mockResolvedValue({ applied: true });
+      const reload = vi.spyOn(nav, 'reload');
+      const earlier = previewManager.refresh('file-changed');
+      await previewManager.refresh('file-changed');
+      expire();
+      await earlier;
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    test('a change skipped while the page on screen is being fetched again is applied once when that fetch lands', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      vi.spyOn(nav, 'morph').mockResolvedValue({ applied: false, reason: 'author-script' });
+      const reload = vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      nav.beginNavigation(mockNavState.currentUrl);
+
+      const refresh = vi.spyOn(previewManager, 'refresh');
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
+      await refresh.mock.results[0].value;
+      expect(vi.mocked(info)).toHaveBeenCalledWith(
+        '[preview-refresh] trigger=file-changed action=refresh path=blog/post.html changed=1 outcome=skipped(navigation pending)',
+      );
+
+      mockNavState.requestedUrl = null;
+      mockNavState.navSettledListener?.('landed');
+      mockNavState.navSettledListener?.('landed');
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+      await refresh.mock.results[1].value;
+      expect(reload).toHaveBeenCalledTimes(2);
+      expect(refresh).toHaveBeenCalledTimes(2);
     });
 
     test('a FileChanged affecting the current page: morph lands → outcome=morph-applied', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
-      vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue('applied');
+      vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue({ applied: true });
       const refreshSpy = vi.spyOn(previewManager, 'refresh');
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
@@ -2038,6 +2157,44 @@ describe('PreviewManager', () => {
       expect(vi.mocked(info)).toHaveBeenCalledWith(
         '[preview-refresh] trigger=file-changed action=refresh path=blog/post.html changed=1 outcome=morph-applied',
       );
+    });
+
+    const leaveDuring = async (step: 'morph' | 'reload', meanwhile: (tick: (percentage: number, completed: boolean) => void) => void = () => {}) => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const tick = (percentage: number, completed: boolean) => (previewManager as any).handleProgressUpdate({
+        step: 'building', message: '', percentage, completed, port: 3000, is_empty: false,
+      });
+      const nav = (previewManager as any).navigationManager;
+      const leave = () => { nav.beginNavigation('http://localhost:3000/about/'); meanwhile(tick); };
+      vi.spyOn(nav, 'morph').mockImplementation(async () => { if (step === 'morph') leave(); return step === 'morph' ? { applied: true } : { applied: false, reason: 'morph-error' }; });
+      vi.spyOn(nav, 'reload').mockImplementation(async () => { leave(); return true; });
+      const complete = vi.spyOn((previewManager as any).hairline, 'complete').mockImplementation(() => {});
+      vi.useFakeTimers();
+      try {
+        tick(100, true);
+        await previewManager.refresh('file-changed');
+        vi.advanceTimersByTime(1500);
+      } finally { vi.useRealTimers(); }
+      return { complete };
+    };
+
+    test.each(['morph', 'reload'] as const)('a refresh the person leaves during its %s still ends the line and the bar', async (step) => {
+      const { complete } = await leaveDuring(step);
+      expect(mockProgressPanel.buildSettled).toHaveBeenCalledTimes(1);
+      expect(complete).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(['morph', 'reload'] as const)("a refresh left during its %s does not end the next save's build", async (step) => {
+      const { complete } = await leaveDuring(step, (tick) => tick(30, false));
+      expect(mockProgressPanel.buildSettled).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
+    });
+
+    test('a refresh left before a build that then fails never fills the bar', async () => {
+      const { complete } = await leaveDuring('morph', (tick) => { tick(30, false); tick(40, true); });
+      expect(mockProgressPanel.buildSettled).toHaveBeenCalledTimes(1); // the failure's own
+      expect(complete).not.toHaveBeenCalled();
     });
 
     test('a FileChanged NOT affecting the current page → outcome=none(page unaffected), no refresh', () => {
@@ -2050,9 +2207,10 @@ describe('PreviewManager', () => {
       expect(vi.mocked(info)).toHaveBeenCalledWith(
         '[preview-refresh] trigger=file-changed action=none path=blog/post.html changed=1 outcome=none(page unaffected)',
       );
+      expect(mockProgressPanel.changedElsewhere).toHaveBeenCalledTimes(1);
     });
 
-    test('a FileChanged naming a stylesheet the page links reloads it, with no morph → action=reload-linked', async () => {
+    test('a FileChanged naming a stylesheet the page links swaps it in place, with no reload or morph', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
@@ -2061,16 +2219,56 @@ describe('PreviewManager', () => {
         // resolved in preview-actions.test.ts against the real URL).
         { attributes: { rel: 'stylesheet', href: 'http://localhost:3000/notes/handout.css' } },
       ]);
-      const morph = vi.spyOn(nav, 'morph').mockResolvedValue('applied');
-      vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
+      const reload = vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      const swap = vi.spyOn(nav, 'swapAssets').mockImplementation(() => {});
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['notes/handout.css', 'sitemap.xml'] });
 
       await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
-        '[preview-refresh] trigger=file-changed action=reload-linked path=blog/post.html changed=2 outcome=reload',
+        '[preview-refresh] trigger=file-changed action=swap-assets path=blog/post.html changed=2 outcome=assets-swapped',
       ));
       expect(callBridge).toHaveBeenCalledWith('document.querySelectorAll', expect.stringContaining('link[href]'));
+      expect(swap).toHaveBeenCalledWith(['notes/handout.css']);
       expect(morph).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    test('a FileChanged naming a video the page plays reloads it, and the line says which file', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      vi.spyOn(nav, 'callBridge').mockResolvedValue([{ attributes: { src: 'http://localhost:3000/notes/clip.mp4' } }]);
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
+      vi.spyOn(nav, 'reload').mockResolvedValue(true);
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['notes/clip.mp4'] });
+
+      await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
+        '[preview-refresh] trigger=file-changed action=reload-linked path=blog/post.html changed=1 outcome=reload reason=linked-file-changed detail=notes/clip.mp4',
+      ));
+      expect(morph).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['a video poster', { tagName: 'video', attributes: { poster: 'http://localhost:3000/notes/cover.png' } }],
+      ['an icon link', { tagName: 'link', attributes: { rel: 'icon', href: 'http://localhost:3000/notes/cover.png' } }],
+      ['an embed', { tagName: 'embed', attributes: { src: 'http://localhost:3000/notes/cover.png' } }],
+    ])('a FileChanged naming a picture the page only uses as %s reloads, since a swap cannot reach it', async (_, element) => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      vi.spyOn(nav, 'callBridge').mockResolvedValue([element]);
+      vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
+      vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      const swap = vi.spyOn(nav, 'swapAssets').mockImplementation(() => {});
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['notes/cover.png'] });
+
+      await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
+        '[preview-refresh] trigger=file-changed action=reload-linked path=blog/post.html changed=1 outcome=reload reason=linked-file-changed detail=notes/cover.png',
+      ));
+      expect(swap).not.toHaveBeenCalled();
     });
 
     test('a FileChanged naming only files the page does not load → outcome=none(page unaffected)', async () => {
@@ -2085,24 +2283,25 @@ describe('PreviewManager', () => {
       await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
         '[preview-refresh] trigger=file-changed action=none path=blog/post.html changed=2 outcome=none(page unaffected)',
       ));
+      expect(mockProgressPanel.changedElsewhere).toHaveBeenCalledTimes(1);
       expect(callBridge).toHaveBeenCalled();
       expect(refreshSpy).not.toHaveBeenCalled();
     });
 
-    test('an event naming the page and a stylesheet it loads reloads rather than morphs, so the stylesheet is fetched again', async () => {
+    test('an event naming the page and a stylesheet it loads morphs the page, then swaps the stylesheet', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
-      vi.spyOn(nav, 'callBridge').mockResolvedValue([{ attributes: { href: 'http://localhost:3000/_moss/theme/style.css' } }]);
-      const morph = vi.spyOn(nav, 'morph').mockResolvedValue('applied');
-      vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      vi.spyOn(nav, 'callBridge').mockResolvedValue([{ tagName: 'link', attributes: { rel: 'stylesheet', href: 'http://localhost:3000/_moss/theme/style.css' } }]);
+      const order: string[] = [];
+      vi.spyOn(nav, 'morph').mockImplementation(async () => { order.push('morph'); return { applied: true }; });
+      const reload = vi.spyOn(nav, 'reload').mockResolvedValue(true);
+      vi.spyOn(nav, 'swapAssets').mockImplementation(() => { order.push('swap'); });
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html', '_moss/theme/style.css'] });
 
-      await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
-        '[preview-refresh] trigger=file-changed action=reload-linked path=blog/post.html changed=2 outcome=reload',
-      ));
-      expect(morph).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(order).toEqual(['morph', 'swap']));
+      expect(reload).not.toHaveBeenCalled();
     });
 
     test('an event naming the page and files it does not load morphs the page', async () => {
@@ -2110,7 +2309,7 @@ describe('PreviewManager', () => {
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
       vi.spyOn(nav, 'callBridge').mockResolvedValue([]);
-      vi.spyOn(nav, 'morph').mockResolvedValue('applied');
+      vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
 
       (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html', 'rss.xml'] });
 
@@ -2127,7 +2326,7 @@ describe('PreviewManager', () => {
       await previewManager.refresh('file-changed');
 
       expect(vi.mocked(info)).toHaveBeenCalledWith(
-        '[preview-refresh] trigger=file-changed action=refresh path=post.html changed=0 outcome=morph-failed→reload',
+        '[preview-refresh] trigger=file-changed action=refresh path=post.html changed=0 outcome=morph-failed→reload reason=morph-error',
       );
     });
 
@@ -2135,13 +2334,13 @@ describe('PreviewManager', () => {
       mockNavState.currentUrl = 'http://localhost:3000/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
       const nav = (previewManager as any).navigationManager;
-      vi.spyOn(nav, 'morph').mockResolvedValue('declined');
+      vi.spyOn(nav, 'morph').mockResolvedValue({ applied: false, reason: 'author-script' });
       vi.spyOn(nav, 'reload').mockResolvedValue(true);
 
       await previewManager.refresh('file-changed');
 
       expect(vi.mocked(info)).toHaveBeenCalledWith(
-        '[preview-refresh] trigger=file-changed action=refresh path=post.html changed=0 outcome=reload',
+        '[preview-refresh] trigger=file-changed action=refresh path=post.html changed=0 outcome=reload reason=author-script',
       );
     });
 
@@ -2168,7 +2367,7 @@ describe('PreviewManager', () => {
         await previewManager.refresh('other');
 
         expect(vi.mocked(info)).toHaveBeenCalledWith(
-          '[preview-refresh] trigger=other action=refresh path=post.html changed=0 outcome=reload',
+          '[preview-refresh] trigger=other action=refresh path=post.html changed=0 outcome=reload reason=morph-disabled',
         );
       } finally {
         localStorage.removeItem('moss.preview.morph');
@@ -2245,7 +2444,7 @@ describe('PreviewManager', () => {
 
       expect(refreshSpy).toHaveBeenCalledTimes(1);
       expect(refreshLines()).toEqual([
-        '[preview-refresh] trigger=other action=refresh path=blog/post.html changed=0 outcome=iframe-nav-fallback',
+        '[preview-refresh] trigger=other action=refresh path=blog/post.html changed=0 outcome=iframe-nav-fallback reason=morph-error',
       ]);
     });
 
@@ -2260,7 +2459,7 @@ describe('PreviewManager', () => {
 
       expect(refreshSpy).toHaveBeenCalledTimes(1);
       expect(refreshLines()).toEqual([
-        '[preview-refresh] trigger=other action=refresh path=blog/old-post.html changed=0 outcome=iframe-nav-fallback',
+        '[preview-refresh] trigger=other action=refresh path=blog/old-post.html changed=0 outcome=iframe-nav-fallback reason=morph-error',
       ]);
     });
   });
@@ -3707,12 +3906,11 @@ describe('PreviewManager', () => {
     });
 
     test('before the build, checking and prompt render and advance the stage', () => {
-      previewManager.showThresholdChecking(42);
+      previewManager.showThresholdChecking();
       expect(previewManager.getState().getStage()).toBe('checking');
       // The walk is a WAIT, so it draws on the one surface that owns waiting;
       // only the question that follows is the threshold screen's own markup.
-      expect(overlayEl.querySelector('[data-meta]')).not.toBeNull();
-      expect(overlayEl.innerHTML).toContain('42');
+      expect(overlayEl.querySelector('[data-meta]')!.textContent).toBe('Checking this folder…');
 
       previewManager.showThresholdPrompt(prompt);
       expect(previewManager.getState().getStage()).toBe('threshold');
@@ -3721,7 +3919,7 @@ describe('PreviewManager', () => {
 
     test('a straggler detection tick after the build starts paints nothing', () => {
       previewManager.getState().setStage('compiling');
-      previewManager.showThresholdChecking(42);
+      previewManager.showThresholdChecking();
       previewManager.showThresholdPrompt(prompt);
       expect(overlayEl.innerHTML).toBe('');
       // And the stage was not rewound.
@@ -3747,7 +3945,7 @@ describe('PreviewManager', () => {
 
     test('a committed pass leaves the screen up for the next open to paint over', () => {
       previewManager.getState().setStage('ready');
-      previewManager.showThresholdChecking(3, { guard: true });
+      previewManager.showThresholdChecking({ guard: true });
       expect(overlayEl.querySelector('[data-meta]')).not.toBeNull();
 
       // ThresholdResolved(cancelled: false): no interstitial flash — the new
@@ -3757,13 +3955,22 @@ describe('PreviewManager', () => {
       expect(previewManager.getState().getStage()).toBe('checking');
     });
 
+    test('the walk of a new folder does not name the site that was open before it', () => {
+      previewManager.getState().setStage('ready');
+      Object.assign(previewManager, { folderPath: '/sites/input', folderName: 'input', parentDisplay: '~/sites' });
+      previewManager.showThresholdChecking({ guard: true });
+      expect(overlayEl.textContent).toContain('Preparing your site');
+      expect(overlayEl.textContent).not.toContain('input');
+      expect(overlayEl.textContent).not.toContain('~/sites');
+    });
+
     test('the walk and the question it becomes share one grid', () => {
       // These are two surfaces writing into one overlay, and the grid used to
       // be started and stopped by whichever rendered last through a SHARED
       // cleanup handle — so the handoff either restarted the grid (the
       // background jumps) or leaked the old loop. It belongs to the overlay
       // now, so the handoff cannot touch it.
-      previewManager.showThresholdChecking(42);
+      previewManager.showThresholdChecking();
       const canvas = overlayEl.querySelector('#blueprint-canvas');
       expect(canvas).not.toBeNull();
       vi.mocked(startBlueprintGrid).mockClear();
@@ -3775,6 +3982,16 @@ describe('PreviewManager', () => {
       expect(overlayEl.querySelector('#blueprint-canvas')).toBe(canvas);
       expect(startBlueprintGrid).not.toHaveBeenCalled();
       expect(mockBlueprintCleanup).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Trust request', () => {
+    test("passes the preview's Trust press to the shell", () => {
+      const trustRequest = vi.fn();
+      host.trustRequest = trustRequest;
+      previewManager = new PreviewManager('moss-preview-iframe');
+      mockNavState.trustRequestListener!();
+      expect(trustRequest).toHaveBeenCalledTimes(1);
     });
   });
 

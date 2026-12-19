@@ -104,12 +104,12 @@
       "input": " style : grid , sort : weight ",
       "expect": {
         "style": "grid",
-        "sort": "weight",
+        "sort": "order",
         "depth": null,
         "group": null,
         "limit": null
       },
-      "note": "token, key and value are each trimmed"
+      "note": "token, key and value are each trimmed; weight is the older name of order"
     },
     {
       "name": "unknown-key",

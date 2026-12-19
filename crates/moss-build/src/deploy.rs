@@ -1,9 +1,9 @@
-//! The publish half that needs no window — which, since track C4e, is the
+//! The publish half that needs no window — which is the whole
 //! publish.
 //!
-//! All three bodies live here: the prebuilt-directory path ([`prebuilt`], C4c),
-//! the moss-hosted one ([`push`], C4e) and the plugin-owned one
-//! ([`plugin_push`], P2b), over the machinery they share — the
+//! All three bodies live here: the prebuilt-directory path ([`prebuilt`]),
+//! the moss-hosted one ([`push`]) and the plugin-owned one
+//! ([`plugin_push`]), over the machinery they share — the
 //! single-flight latch, the upload window and its per-file routing, the
 //! mass-removal safety gate, the record a landed publish writes ([`landed`]),
 //! and the progress vocabulary they report through. What the app adds is a
@@ -24,7 +24,7 @@ pub mod mass_remove;
 pub mod landed;
 // The bytes and one record behind every landed publish, read from
 // the same sealed-manifest pass `landed::record_landed` already makes. No CLI
-// verb yet — `moss history` and restore are later slices.
+// verb yet — `moss versions` and restore are later slices.
 pub mod history;
 // The Added/Moved/Removed page rows a publish receipt shows, merged from a
 // completion's change set, its detected renames, and the article maps.
@@ -38,13 +38,13 @@ pub mod direct;
 // `plugin_push`, which is why it is not inside either.
 pub mod one_shot;
 // The deploy hook's context and the github-pages subpath guard. `pub(crate)`:
-// its only user is `plugin_push`, in this crate. It was `pub` for the app's
-// copy of the plugin publish, which track P slice P3 deleted.
+// its only user is `plugin_push`, in this crate.
 pub(crate) mod plugin_context;
 pub mod plugin_push;
 pub mod prebuilt;
 mod publish_error;
 pub use publish_error::PublishError;
+pub use removal_gate::{proposed_redirects, ProposedRedirect};
 // The gate that reads the deploy target's declared `setup` block against this
 // user's settings and credential store: what is still missing, and the refusal
 // a publish gets when something is. It sits beside the other publish
@@ -52,11 +52,12 @@ pub use publish_error::PublishError;
 // it reads the manifest but depends on discovery, the registry and the
 // credential store, and the two refusals are asked by the same call sites.
 pub mod publish_setup;
+pub mod public_pages;
 pub mod push;
 pub mod remote_pictures;
 // Cross-process exclusion for the machine-scoped OnionPress stack: the install
 // lock the app takes, and the publish lease a terminal publish writes. Here
-// rather than app-side because `moss deploy` is the second process the
+// rather than app-side because `moss publish` is the second process the
 // exclusion exists for, and it cannot see the desktop app.
 pub mod stack_activity;
 pub mod progress;
@@ -79,7 +80,7 @@ pub const MOSSPUB_VPS_IP: &str = "45.76.13.224";
 /// The frontend's contract for `push_site`, and only that. A terminal
 /// publish's outcome type is [`DeployReport`], which wraps this — plugin
 /// outcomes do not belong here, because a plugin reports a sentence and no
-/// counts and this type's counts are seta's real ones (track P slice P4).
+/// counts and this type's counts are seta's real ones.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum PushResult {
@@ -90,6 +91,10 @@ pub enum PushResult {
         /// hosting server asked for, not the size of the site.
         files_uploaded: u32,
         files_removed: u32,
+        /// The generation the live check asks the hosting server about. Not the
+        /// sealed id, which covers drafts too; your own server names none, so
+        /// there it is the sealed id.
+        generation_id: String,
     },
     /// No site_id configured — user needs to run setup first.
     NeedsSetup,
@@ -108,7 +113,7 @@ impl PushResult {
     }
 }
 
-/// What a finished `moss deploy` gives the terminal.
+/// What a finished `moss publish` gives the terminal.
 ///
 /// Wider than [`PushResult`] — the frontend's contract for `push_site` —
 /// because the two kinds of publish moss can run know different things about
@@ -117,7 +122,7 @@ impl PushResult {
 /// target works, and reports back one sentence plus whatever it measured;
 /// moss counts nothing at the far end and cannot. Flattening the plugin route
 /// onto `PushResult` is what made `files_removed: 0` a fabricated number, and
-/// what dropped the plugin's own sentence on the floor (track P slice P4).
+/// what dropped the plugin's own sentence on the floor.
 #[derive(Debug)]
 pub enum DeployReport {
     /// moss's own hosting, or a prebuilt upload — carried whole rather than
@@ -281,6 +286,7 @@ mod view_site_url_tests {
             ..Default::default()
         };
         crate::vault::deployment_state::save_domain_config(path, &config).expect("write state.toml");
+        crate::vault::deployment_state::record_site_id(path, "her-blog").expect("write the site id");
         // Domain is authored intent (config.toml); dns verification is an
         // observation (state.toml). Written through their real writers so
         // these tests exercise the same read path the app does.
@@ -404,17 +410,12 @@ mod view_site_url_tests {
 /// mint an identity on first use, and `materialize_input` answers only the
 /// cloud question. Only "present, but the bytes are elsewhere" stops here.
 ///
-/// Crossed here at C4f, from the app's own deploy module, because it had become
-/// the app's private answer to a question every publish asks. `moss deploy
-/// --prebuilt` had never asked it — that path loads the same key with a plain
-/// read and would have reported the raw `EDEADLK` the identity-file bug was
-/// closed for. It now calls this, as does the hosted route the terminal
-/// gained in the same slice.
+/// Every publish asks this, `moss publish --prebuilt` included: a plain read of
+/// the same key would report the raw `EDEADLK`.
 pub async fn preflight_publish_inputs(folder_path: &std::path::Path) -> Result<(), String> {
     use crate::build::cloud_readiness::{materialize_input, INTERACTIVE_DEADLINE};
 
-    let site = crate::moss_paths::MossPaths::new(folder_path);
-    let inputs = [site.identity_secret(), site.identity_public()];
+    let inputs = [crate::identity::keypair::key_file_path(folder_path), crate::identity::Identity::identity_path(folder_path)];
     let stalled: Option<std::path::PathBuf> = tokio::task::spawn_blocking(move || {
         // `materialize_input` blocks for up to the deadline, so it runs off the
         // async runtime — a publish must not park a runtime worker for 15s.
@@ -448,6 +449,11 @@ pub fn refuse_publish(folder_path: &str) -> Result<(), String> {
     })
 }
 
+/// A publish needs every data file the build read, or the published pages lack that feature.
+pub fn pack_missing_refusal_text(files: &[String]) -> String {
+    format!("This build is missing data files: {}. Set MOSS_PACK_DIR to a folder that holds them, or reinstall moss, then build again.", files.join(", "))
+}
+
 /// A refused publish: which rule refused it and the text a person reads.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Refusal {
@@ -455,13 +461,15 @@ pub struct Refusal {
     pub text: String,
 }
 
-/// Which rule refused a publish; `moss deploy --dry-run --json` prints it in
+/// Which rule refused a publish; `moss publish --dry-run --json` prints it in
 /// snake case, and this list is the whole vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefusalKind {
     UnresolvedInputs,
     MissingReferences,
+    /// The build went without data files, so its pages lack a feature.
+    PackMissing,
     DraftsLinked,
     LinksInCloud,
     LinksInFlight,
@@ -481,6 +489,8 @@ pub enum RefusalKind {
     NotSignedIn,
     /// The folder's moderation log has events and no trusted key verifies any.
     ModerationUnverified,
+    /// The server says the name a first publish would register is taken.
+    NameTaken,
 }
 
 impl Refusal {
@@ -543,7 +553,7 @@ impl Refusal {
 /// served, and not because the author deleted its source —
 /// `removal_gate`. An address is a promise to every link and subscription
 /// stored elsewhere; the author keeps it working or accepts losing it
-/// (`moss deploy --accept-removals`), and the same set never asks twice.
+/// (`moss publish --accept-removals`), and the same set never asks twice.
 pub fn publish_refusal(folder_path: &str) -> Option<Refusal> {
     use crate::system::build_records::BuildEnd;
     let records = crate::system::build_records::records();
@@ -557,6 +567,10 @@ pub fn publish_refusal(folder_path: &str) -> Option<Refusal> {
         if !projection.drafts_linked.is_empty() {
             return Some(Refusal::new(RefusalKind::DraftsLinked, drafts_linked_refusal_text(&projection.drafts_linked)));
         }
+    }
+    let missing_packs = records.pack_misses(folder_path);
+    if !missing_packs.is_empty() {
+        return Some(Refusal::new(RefusalKind::PackMissing, pack_missing_refusal_text(&missing_packs)));
     }
     if let Some(promised) = records.promised_dead_links(folder_path) {
         if !promised.in_cloud.is_empty() {
@@ -753,7 +767,7 @@ pub(crate) fn stale_copy_refusal(
     record: &crate::build::manifest::change_set::PublishedSnapshot,
     live: &crate::seta::sites::LiveGeneration,
 ) -> Option<String> {
-    if live.generation_id.as_deref()? == record.generation_id {
+    if live.generation_id.as_deref()? == record.live_generation_id() {
         return None;
     }
     let deployed_at = live.deployed_at?;
@@ -798,13 +812,11 @@ pub(crate) fn stale_copy_against(
     stale_copy_refusal(&publish_record_for(folder, site_id)?, live)
 }
 
-pub(crate) fn publish_record_for(folder: &std::path::Path, site_id: &str) -> Option<crate::build::manifest::change_set::PublishedSnapshot> {
-    crate::config::deployment::slot_for("moss", Some(site_id)).and_then(|target| {
-        crate::build::manifest::published_record::load_for(
-            &crate::moss_paths::MossPaths::new(folder),
-            Some(&target),
-        )
-    })
+pub fn publish_record_for(folder: &std::path::Path, site_id: &str) -> Option<crate::build::manifest::change_set::PublishedSnapshot> {
+    crate::build::manifest::published_record::load_for(
+        &crate::moss_paths::MossPaths::new(folder),
+        Some(&crate::config::deployment::moss_slot(site_id)),
+    )
 }
 
 #[cfg(test)]
@@ -838,9 +850,11 @@ mod stale_copy_tests {
     use crate::seta::sites::LiveGeneration;
 
     /// This folder last published generation `ours` at 2026-09-20 09:12 UTC.
+    /// Sealed with a draft, so the build's own id is another.
     fn record() -> PublishedSnapshot {
         PublishedSnapshot {
-            generation_id: "ours".to_string(),
+            generation_id: "ours-with-draft".to_string(),
+            server_generation_id: Some("ours".to_string()),
             target: "moss:blog".to_string(),
             published_at: "2026-09-20T09:12:30.123456+00:00".to_string(),
             ..Default::default()
@@ -910,7 +924,7 @@ mod stale_copy_tests {
 ///
 /// The base it returns is how both routes refuse a copy behind the live site,
 /// unless `overwrite_newer` (`--overwrite-newer`) is set. Both callers are
-/// `moss deploy` routes; the app's own publish does not come through here, and
+/// `moss publish` routes; the app's own publish does not come through here, and
 /// does not refuse yet, because a refusal in a window needs a designed way to
 /// explain itself.
 /// Whether moss may mint a site for a folder that has never published.
@@ -989,10 +1003,10 @@ pub async fn resolve_publish_inputs(
     let _phase = crate::build::phase::PhaseTrace::start("resolve_inputs");
     let folder_str = folder.to_string_lossy().to_string();
     // NOT `unwrap_or_default()`: this read is what decides whether to register,
-    // and an unparsable `state.toml` defaults to `site_id: None` — "this folder
-    // never published". A registered folder whose state.toml is evicted would
-    // pass the gate and mint a SECOND site. A missing file is `Ok(Default)`, so
-    // a genuine first publish is unaffected.
+    // and a default has `site_id: None` — "this folder never published". A
+    // registered folder whose config or state is evicted would pass the gate and
+    // mint a SECOND site. Missing files are `Ok(Default)`, so a genuine first
+    // publish is unaffected.
     let config = crate::build::site_config::get_domain_config(&folder_str)?;
     hosting_serves_this_address(&folder_str)?;
 
@@ -1001,6 +1015,7 @@ pub async fn resolve_publish_inputs(
     // t=0, and saying so after a 15-second materialize wait and a freshly
     // minted key is the ordering this function exists to avoid — which is why
     // the DERIVED name is checked here too, not only the one a flag supplied.
+    refuse_another_site(config.site_id.as_deref(), requested_site_id)?;
     let requested = match &config.site_id {
         Some(_) => None,
         None => {
@@ -1024,7 +1039,7 @@ pub async fn resolve_publish_inputs(
     preflight_publish_inputs(folder).await?;
 
     // A first publish mints the folder's key here, before the build, so a
-    // `moss deploy` refused later (a broken file, say) still leaves
+    // `moss publish` refused later (a broken file, say) still leaves
     // `.moss/identity/` in a first-time vault: failing after a multi-minute
     // build to say something knowable at t=0 is the worse trade.
     let mut service = crate::identity::service::IdentityService::new(folder);
@@ -1055,7 +1070,7 @@ pub async fn resolve_publish_inputs(
     Ok(Some(PublishInputs { site_id, identity, base }))
 }
 
-/// What a `moss deploy` route to moss hosting publishes as.
+/// What a `moss publish` route to moss hosting publishes as.
 #[derive(Debug)]
 pub struct PublishInputs {
     pub site_id: String,
@@ -1119,7 +1134,7 @@ mod registration_gate_tests {
 }
 
 /// Reserved site IDs that conflict with existing subdomains/services.
-/// Must match the server's RESERVED_SITE_IDS in moss-seta/src/db/client.ts.
+/// Must match the server's RESERVED_SITE_IDS in seta/src/db/client.ts.
 const RESERVED_SITE_IDS: &[&str] = &[
     "api", "staging", "www", "moss", "mail", "ftp", "admin", "static",
 ];
@@ -1143,6 +1158,17 @@ pub fn validate_site_id(site_id: &str) -> Result<(), String> {
         return Err(format!("\"{}\" is a reserved name", site_id));
     }
     Ok(())
+}
+
+/// A `--site-id` naming another site than the one this folder publishes is
+/// refused: the folder's own site would be published in its place.
+pub(crate) fn refuse_another_site(bound: Option<&str>, requested: Option<&str>) -> Result<(), String> {
+    match (bound, requested) {
+        (Some(bound), Some(other)) if bound != other => Err(format!(
+            "This folder publishes the site \"{bound}\", and --site-id names \"{other}\". Leave out --site-id to publish \"{bound}\"."
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The site a folder with no `site_id` registers on its first publish:
@@ -1228,7 +1254,7 @@ mod validate_site_id_tests {
     fn refuses_what_the_server_would_refuse() {
         // Length, character set, hyphen placement, and the reserved list.
         // The client-side check exists to say no BEFORE a round trip, not
-        // instead of one — moss-seta refuses the same names in `db/client.ts`,
+        // instead of one — seta refuses the same names in `db/client.ts`,
         // and the constant this reads carries that pointer.
         for id in [
             "ab", "", "Her-Blog", "my site", "my_site", "my.site", "-my-site", "my-site-", "www",
@@ -1283,17 +1309,11 @@ mod derive_site_id_tests {
 /// `.moss/state.toml`. Returns the confirmed id, which the server may differ
 /// from the requested one.
 ///
-/// Registration IS the selection: with no `[hooks] deploy` in config.toml, a
-/// present `site_id` derives `deploy_method = "moss"`.
+/// Registering signs the folder in and chooses no host: the publish that lands
+/// on moss does that, by its record.
 ///
-/// Crossed here at C4g. `setup_moss_host` looked app-bound and was not — it
-/// took an `tauri::AppHandle` that its body never once names, and every read it
-/// does is either a value the caller already holds or a function that had
-/// already crossed: `active_environment()` is `resolve_environment(folder)`
-/// (C4d), the client crossed separately, and the config doors are `vault::config`'s.
-/// The same shape C4d found on the publish body, one function later. That is
-/// why a first publish no longer needs a window, and why the deploy route model
-/// has two variants rather than three.
+/// Needs no `tauri::AppHandle`, so a first publish needs no window and the
+/// deploy route model has two variants rather than three.
 pub async fn register_moss_host_site(
     folder: &std::path::Path,
     site_id: &str,
@@ -1318,13 +1338,9 @@ pub async fn register_moss_host_site(
         Err(e) => return Err(register_failure(folder, site_id, e)),
     };
 
-    // NOT `unwrap_or_default()`: this read is followed by a write, so a
-    // `state.toml` that fails to parse — an evicted iCloud file, most often —
-    // would be replaced by a default carrying only the new `site_id`, silently
-    // dropping whatever else the folder had recorded.
-    let mut config = crate::build::site_config::get_domain_config(&folder_str)?;
-    config.site_id = Some(result.site_id.clone());
-    crate::vault::deployment_state::save_domain_config(&folder_str, &config)?;
+    // Refuses a `state.toml` it cannot parse (an evicted iCloud file, most
+    // often) rather than replacing what the folder had recorded.
+    crate::vault::deployment_state::record_site_id(&folder_str, &result.site_id)?;
 
     Ok(result.site_id)
 }

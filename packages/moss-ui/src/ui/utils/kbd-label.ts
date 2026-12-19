@@ -94,6 +94,9 @@ export function kbdChipText(chip: string): string {
 export const UNDO_KEY = 'Mod-z';
 export const REDO_KEY = 'Mod-Shift-z';
 
+/** Opens the insert menu. `Mod-/` is the comment toggle and `Mod-k` the link key; `Mod-j` is unbound in the editor and the app. */
+export const INSERT_KEY = 'Mod-j';
+
 /**
  * Does this keydown match a CM6-style spec? Same vocabulary as `kbdLabel`.
  *

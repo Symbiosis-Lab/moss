@@ -33,7 +33,7 @@ fn the_sweep_reconciles_an_atomic_rename_the_watcher_never_acted_on() {
         std::env::set_var("MOSS_TEST_WATCH_BLIND", "1");
         std::env::set_var("MOSS_TEST_SWEEP_TICK_MS", "300");
     }
-    let child = spawn_served_build(&site, moss_home.path(), &["--watch", "--no-plugins"]);
+    let child = spawn_served_build(&site, moss_home.path(), &["--no-plugins"]);
     let line = child.wait_for_access_line(Duration::from_secs(60));
     let port = port_from_url_line(&line);
     wait_for_line(&child.stderr, "seal+persist", Duration::from_secs(60))

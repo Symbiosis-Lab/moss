@@ -25,7 +25,7 @@ impl Bundle {
             zip.file_names().map(|n| n.map(|s| s.into_owned())).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
         } else {
             walkdir::WalkDir::new(&root).max_depth(12).into_iter().filter_map(Result::ok)
-                .filter(|e| e.file_type().is_file()).map(|e| e.path().strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/")).collect()
+                .filter(|e| e.file_type().is_file()).map(|e| moss_core::slug::slashed(e.path().strip_prefix(&root).unwrap())).collect()
         };
         if names.len() > 100_000 { return Err("Export has too many entries".into()); }
         for name in &names { safe_path(name)?; }

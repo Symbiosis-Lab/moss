@@ -295,7 +295,7 @@ fn refusal(needs: Option<&PublishSetupNeeds>) -> Result<(), String> {
         return Ok(());
     }
     // The remedy, not the surface. "Click Publish in moss" was true while the
-    // app was the only reader; since P2b a terminal `moss deploy` takes the
+    // app was the only reader; since P2b a terminal `moss publish` takes the
     // plugin route and reads this too, and an instruction to click something
     // is a dead end for whoever is reading it there. What both readers can act
     // on is the same: the credential is entered in moss, and Publish is what

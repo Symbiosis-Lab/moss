@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Build a moss-cli release binary, named exactly like the GitHub release
 # asset the npm wrapper and Homebrew formula already expect
-# (packages/moss/lib/fetch.js's resolveAsset(), scripts/release-channels.json).
+# (packages/moss/lib/targets.js, scripts/release-channels.json).
 # moss-cli has no window system in its dependency graph at all, so the same
 # recipe covers a coding agent's container and a desktop machine alike.
 #
 # Usage (run from the repo root, after `pnpm install --frozen-lockfile`):
 #   scripts/build-cli-release-asset.sh darwin-universal   # needs both Apple rustup targets
-#   scripts/build-cli-release-asset.sh linux-x86_64       # native build, no extra targets
+#   scripts/build-cli-release-asset.sh linux-x86_64       # static musl, needs cargo-zigbuild + zig
+#   scripts/build-cli-release-asset.sh linux-aarch64      # static musl, needs cargo-zigbuild + zig
 #   scripts/build-cli-release-asset.sh windows-x86_64     # native build on Windows (Git Bash)
 #
 # Every platform builds through scripts/build-moss-cli.sh, so the binary
@@ -18,10 +19,9 @@
 # aarch64-apple-darwin in one cargo call and lipo's the two into one universal
 # binary — the standard way to ship one macOS binary for both Apple silicon
 # and Intel.
-# linux-x86_64 is a plain native build: moss-cli has no GUI toolkit
-# dependency (check crates/moss-cli/Cargo.toml — no tauri, no wry, direct or
-# transitive), so unlike a full desktop-app build it needs no GTK/WebKit dev
-# headers to link.
+# The Linux binaries are static musl, cross-built by cargo-zigbuild from any
+# host, so they have no glibc floor and run in any distro or container without
+# root. moss-cli has no GUI toolkit in its graph, so nothing needs GTK/WebKit.
 #
 # Writes the finished, executable binary to the CURRENT directory as
 # moss-<platform> and prints its own --version line so the caller's log shows
@@ -42,7 +42,7 @@ set -euo pipefail
 
 PLATFORM="${1:-}"
 if [ -z "$PLATFORM" ]; then
-  echo "usage: $0 <darwin-universal|linux-x86_64|windows-x86_64>" >&2
+  echo "usage: $0 <darwin-universal|linux-x86_64|linux-aarch64|windows-x86_64>" >&2
   exit 1
 fi
 
@@ -68,10 +68,16 @@ case "$PLATFORM" in
       fi
     done
     ;;
-  linux-x86_64)
-    OUT="moss-linux-x86_64"
-    bash "$SCRIPT_DIR/build-moss-cli.sh" --locked --profile release-optimized --target-dir "$TARGET_DIR"
-    cp "$TARGET_DIR/release-optimized/moss-cli" "$OUT"
+  linux-x86_64|linux-aarch64)
+    OUT="moss-$PLATFORM"
+    TRIPLE="${PLATFORM#linux-}-unknown-linux-musl"
+    MOSS_CARGO_BUILD=zigbuild bash "$SCRIPT_DIR/build-moss-cli.sh" --locked --profile release-optimized \
+      --target "$TRIPLE" --target-dir "$TARGET_DIR"
+    cp "$TARGET_DIR/$TRIPLE/release-optimized/moss-cli" "$OUT"
+    if ! file "$OUT" | grep -Eq 'static(-pie)? linked|statically linked'; then
+      echo "$OUT is not statically linked: $(file "$OUT")" >&2
+      exit 1
+    fi
     ;;
   windows-x86_64)
     OUT="moss-windows-x86_64.exe"
@@ -79,11 +85,15 @@ case "$PLATFORM" in
     cp "$TARGET_DIR/release-optimized/moss-cli.exe" "$OUT"
     ;;
   *)
-    echo "unknown platform: $PLATFORM (want darwin-universal, linux-x86_64 or windows-x86_64)" >&2
+    echo "unknown platform: $PLATFORM (want darwin-universal, linux-x86_64, linux-aarch64 or windows-x86_64)" >&2
     exit 1
     ;;
 esac
 
 chmod +x "$OUT"
+HOST="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m | sed 's/^arm64$/aarch64/')"
+case "$PLATFORM" in
+  linux-*) [ "$PLATFORM" = "$HOST" ] || { echo "built $OUT (cross-built on $HOST, not run here)"; exit 0; } ;;
+esac
 "./$OUT" --version
 echo "built $OUT"

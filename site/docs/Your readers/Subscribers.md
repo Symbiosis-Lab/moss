@@ -2,54 +2,82 @@
 title: Subscribers
 url: subscribers
 uid: "4e2bbe15"
-weight: 15
-description: "A newsletter from the same folder."
+order: 15
+description: "Your email list, and a newsletter from the same folder."
 translationKey: docs-start-newsletter
 builds_on:
   - "[[Hosting]]"
 goes_on_to:
-  - "[[Channels]]"
-  - "[[Forms]]"
   - "[[Members-only pages]]"
   - "[[Your records]]"
+cover: false
 ---
 
-Readers sign up on your site, and any post you publish can go to their inbox as an email. The list and the letters come from the same folder as the site.
+Readers sign up on your site, and you email them posts.
 
-![[email sub.mp4|loop]]
+## Start a list
 
-## With moss
+Press **+** at the foot of the channel bar, on the right of the window, then **Email Newsletter**.
 
-In settings, open **Channels** and click the **+** on the **Email Newsletter** tile. A subscribe box appears on your site, and each person who signs up gets an email to confirm it. To put the box somewhere in particular, use the subscribe block (see [[Page blocks]]).
+<figure class="app-shot">
+<video class="app-clip on-light" src="/assets/app/add-newsletter.en.light.mp4" poster="/assets/app/add-newsletter.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses + in the channel bar, then Email Newsletter, and an envelope joins the bar."></video>
+<video class="app-clip on-dark" src="/assets/app/add-newsletter.en.dark.mp4" poster="/assets/app/add-newsletter.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses + in the channel bar, then Email Newsletter, and an envelope joins the bar."></video>
+</figure>
 
-The newsletter sends from sites published with moss; a site on another host can't send from moss yet.
+Once you publish, every page has a subscribe box at its foot, and everyone who signs up gets an email with a link to confirm. You can use seta for subscriptions even if you choose another [[Hosting|host]] (see [[Command line]]).
 
-## Add readers
+## Add readers you already have
 
-Already have readers? Open **Subscribers** in settings, press **+ Add** and paste their addresses, one per line. On a site in several languages, pick the language first, so each reader hears from you in theirs. People added this way get no confirmation email, so add only people who asked to hear from you.
+Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, then **Subscribers**, then **+ Add**. Paste the addresses of people who asked to hear from you, up to 500 a week.
 
-Each reader shows a status you can hover for its name: **Confirmed**, **Unverified**, **Pending**, **Bounced**, **Complained** or **Unsubscribed**. The **×** at the end of a row removes someone.
+<figure class="app-shot">
+<img class="on-light" src="/assets/app/subscribers-add.en.light.png" width="1144" height="512" loading="lazy" alt="The box that + Add opens: Emails, one per line, with three addresses in it, and the buttons Cancel and Add.">
+<img class="on-dark" src="/assets/app/subscribers-add.en.dark.png" width="1144" height="512" loading="lazy" alt="The box that + Add opens: Emails, one per line, with three addresses in it, and the buttons Cancel and Add.">
+</figure>
+
+## Write a welcome email
+
+In the editor, open the site’s home page. Click the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26">, at the top right, and title the new page `welcome-email`. Press **+** at the end of its properties, type `subject`, and choose **New setting “subject”**. Add it as text, fill in the subject, and write the letter on the page.
+
+After your next publish, everyone who confirms gets it, once. Without it, they get one line that says they're subscribed. Readers you add yourself don't get it, and it's never a page on your site.
+
+On a site in [[Sites in several languages|several languages]], write one in each language's folder too.
 
 ## Send a post
 
-1. Open the post, and in the publish panel switch on the newsletter for it. Nothing is sent yet.
-2. Press **Publish**. Your site goes online first, then the email composer opens beside it.
-3. Write a subject, and a preview line if you like. The letter starts from your post, and you can change it freely.
-4. Press **Send test** to see it in your own inbox. (Set your email in settings first.)
-5. Press **Send →**, check who it's going to, and press **Send now**.
+Open the post in the preview, press the envelope <img class="app-ico on-light" src="/assets/app/ico-email.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-email.dark.png" alt="" width="26" height="26"> in the channel bar, then **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">.
 
-Your letter goes out under your site's name, and replies come to the email in your settings.
+When the post is online, press **Review email** and write a **Subject**. **Send test** sends the letter to you. **Send →** shows who will get it, and **Send now →** sends it. [▶](#scene=composer-send)
 
-## Other providers
+Replies come to the email you sign in with. To change that, set **Reply-to**: press the gear, then **Subscribers**.
 
-| Provider | Status | What it takes |
-|---|---|---|
-| moss | Built in | Nothing to set |
-| A list from Substack, Kit or Ghost | Coming soon | The export file from that service |
-| Another newsletter service | Any service | A link to its own sign-up page |
+## Change the newsletter service
 
-To send readers to a sign-up page somewhere else, put a link to it on your site, in a button block if you like. That service keeps the list, and nothing of it comes back to your folder.
+Your list is kept in your folder. The service only sends the mail, so you can change it and keep the list.
 
-## Switching
+<!-- providers:newsletter -->
+<ul class="providers">
+<li data-state="ready"><span class="mark" aria-hidden="true">s</span><a href="https://symbiosis-lab.org/#hosting">seta</a><span class="state">Ready</span></li>
+<li data-state="preview"><img src="/assets/providers/sendgrid.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/sendgrid">SendGrid</a><span class="state">In preview</span></li>
+</ul>
 
-Your list is copied into your folder, with every sign-up and unsubscribe (see [[Your records]]), and **Export CSV**, under the list in **Subscribers**, saves everyone with their status. moss is the only service that sends your letters today, so to move your readers to another one, take that file with you.
+### On the way
+
+<ul class="providers">
+<li data-state="planned"><span class="mark" aria-hidden="true">B</span><span>Buttondown</span><span class="state">Planned</span></li>
+</ul>
+<!-- /providers -->
+
+Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml&use=Newsletter).
+
+Press the gear, then **Subscribers**, and pick one under **Newsletter service**. Services in preview are listed when **Preview features** is on in **App Settings**.
+
+## Take your list with you
+
+Press the gear, then **Subscribers**, then **Export CSV**. The file opens as a spreadsheet, with everyone's address and status.
+
+## Readers without email
+
+Press the gear, then **Site**, and turn on **RSS feed**. A link at the foot of your pages lets people follow your site in a feed reader.
+
+Details: [[Data files]], [[Configuration]]

@@ -148,10 +148,10 @@ describe('extractLinkTargets', () => {
   test('a link wrapping an embed reports the OUTER url', () => {
     // Before this fix the outer Link never survived the parse, so this yielded
     // zero targets: the destination was neither lintable nor Cmd-clickable.
-    const results = extractLinkTargets(makeState('[![[a.png]]](/awards/)'));
+    const results = extractLinkTargets(makeState('[![[a.png]]](/annals/)'));
 
     expect(results).toHaveLength(1);
-    expect(results[0].target).toBe('/awards/');
+    expect(results[0].target).toBe('/annals/');
   });
 
   test('empty document → empty results', () => {

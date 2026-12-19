@@ -649,7 +649,7 @@ fn resolve_download_url(
         ),
     };
 
-    let response = ureq::get(&api_url)
+    let response = crate::system::proxy::get(&api_url)
         .set("User-Agent", "moss")
         .set("Accept", "application/vnd.github.v3+json")
         .timeout(std::time::Duration::from_secs(10))

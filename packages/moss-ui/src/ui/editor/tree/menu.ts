@@ -255,12 +255,12 @@ export class TreeMenu {
       ...(host.site && uiHost.importSite ? [{ label: t('tree.import_from_url'), id: 'import-from-url', action: (ev: MouseEvent) => { this.showUrlImportOverlay(absFolder, ev); } }] : []),
     ];
 
-    // Create home file — ONLY for a folder that has no home page yet (root
+    // Create home page — ONLY for a folder that has no home page yet (root
     // included; the backend's is_home election uses the real root basename).
     // Note a folder whose only doc is e.g. about.md HAS a home (the election's
     // alphabetical fallback — the build serves it at the folder URL), so this
     // item correctly hides there. An explicit entry
-    // point that mirrors the preview-nav "Create folder page" CTA; the actual
+    // point that mirrors the preview-nav "Create home page" CTA; the actual
     // create-home action lives in editor-main (editor:create-home handler → the
     // shared takeOver), so this only dispatches through the tree's event
     // channel. folderName via displayName() so the root → `<rootBasename>.md`
@@ -278,7 +278,8 @@ export class TreeMenu {
       });
     }
 
-    if (host.site && host.homeEntry(folderPath) === null) {
+    const home = host.homeEntry(folderPath);
+    if (host.site && home === null) {
       addContentGroup.push({
         label: t('tree.create_home_file'),
         id: 'create-home-file',
@@ -309,6 +310,14 @@ export class TreeMenu {
           },
         },
         { label: t('tree.duplicate'), id: 'duplicate', action: () => { void ops.duplicateEntry(folderPath); } },
+        // A folder template is made from the folder's home page.
+        ...(host.site && home ? [{
+          label: t('tree.save_as_template'),
+          id: 'save-as-template',
+          action: (ev: MouseEvent) => {
+            promptSaveAsTemplate(host.commands, { absPath: toAbsolute(home.path, host.projectRoot()), projectRoot: host.projectRoot(), isHome: true }, ev);
+          },
+        }] : []),
         ...(uiHost.pickFolder ? [{ label: t('tree.move_to'), id: 'move-to', action: () => { void ops.promptMoveEntries([folderPath]); } }] : []),
         ...(host.site ? [{ label: t('versions.menu'), id: 'versions', action: () => { host.openVersions('folder', folderPath); } }] : []),
       );

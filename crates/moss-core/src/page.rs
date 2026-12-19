@@ -39,11 +39,14 @@ pub struct SiteBundle {
     /// `lang:`). A declared language holds over every folder's vote.
     #[serde(default)]
     pub lang_declared: bool,
-    /// The composed schema. When absent it is composed from the next three.
+    /// The composed schema. When absent it is composed from the declarations, plugins and listing styles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<crate::schema::ContentSchema>,
     #[serde(default)]
     pub declared_name_lists: Vec<String>,
+    /// The site's `[fields.<name>]` declarations, in declaration order.
+    #[serde(default)]
+    pub declared_fields: Vec<crate::fields::FieldDecl>,
     /// The term kinds, resolved from `[terms]` in the site language.
     #[serde(default)]
     pub terms: Vec<crate::terms::kinds::TermKind>,
@@ -81,9 +84,15 @@ pub struct SiteBundle {
     /// `[site].series_position`; unset means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub series_position: Option<bool>,
+    /// `[site].children_count` as language pairs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children_count: Vec<(String, String)>,
     /// `[build].passthrough`, in order.
     #[serde(default)]
     pub passthrough: Vec<String>,
+    /// `[build].plain` and `[build].guest`.
+    #[serde(default)]
+    pub plain: crate::frontmatter::plain_folders::PlainFolders,
 }
 
 /// One installed plugin's frontmatter fields, as a bundle carries them.
@@ -97,18 +106,24 @@ pub struct BundlePlugin {
 }
 
 impl SiteBundle {
+    /// The declarations as the schema takes them.
+    pub fn field_definitions(&self) -> Vec<(String, crate::schema::FieldDefinition)> {
+        self.declared_fields.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect()
+    }
+
     /// The inputs a check or render takes, composing the schema if the bundle has none.
     pub fn inputs(self) -> SiteInputs {
+        let definitions = self.field_definitions();
         let schema = self.schema.unwrap_or_else(|| {
             let plugins: Vec<_> = self.plugins.iter()
                 .map(|p| crate::schema::PluginSchema { name: &p.name, fields: Some(&p.fields) })
                 .collect();
-            crate::schema::compose_schema(&self.declared_name_lists, &plugins, &self.listing_styles).0
+            crate::schema::compose_schema(&self.declared_name_lists, &crate::terms::kinds::published_values(&self.terms), &definitions, &plugins, &self.listing_styles).0
         });
         let blocks = block_names::BlockNames::from_contributions(self.plugins.iter().flat_map(|p| {
             p.blocks.iter().map(|short| (p.name.as_str(), short.as_str()))
         }));
-        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms, root_name: None, now: String::new() }
+        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms, field_decls: self.declared_fields, children_count: self.children_count, root_name: None, now: String::new() }
     }
 }
 
@@ -126,6 +141,11 @@ pub struct SiteInputs {
     pub blocks: block_names::BlockNames,
     /// The site's term kinds.
     pub terms: Vec<crate::terms::kinds::TermKind>,
+    /// The site's `[fields.<name>]` declarations, which a listing's cards draw by their `card`.
+    pub field_decls: Vec<crate::fields::FieldDecl>,
+    /// `[site].children_count` as language pairs: what a listing's cards
+    /// count in when its page sets no `children_count:`.
+    pub children_count: Vec<(String, String)>,
     /// The site folder's name, for its home page's title.
     pub root_name: Option<String>,
     /// The host's clock as `YYYY-MM-DDTHH:MM`, which decides whether an event
@@ -146,14 +166,14 @@ pub fn check_page(source_path: &str, text: &str, site: &SiteInputs) -> Vec<Diagn
         if !is_local_target(target) {
             continue;
         }
-        let check = match reference.syntax {
-            RefSyntax::MarkdownLink { .. } | RefSyntax::Definition { .. } => {
-                crate::source_edit::policy::is_page_path(std::path::Path::new(target))
-            }
+        let missing = match reference.syntax {
+            RefSyntax::MarkdownLink { .. } | RefSyntax::Definition { .. } =>
+                crate::source_edit::policy::is_page_path(std::path::Path::new(target)) && graph.resolve_path(target, source_path).is_none(),
             RefSyntax::MarkdownImage { .. } | RefSyntax::StructuralAsset => false,
-            _ => true,
+            _ => matches!(crate::resolve::fuzzy_path::resolve_wikilink(target, &graph, source_path),
+                crate::resolve::fuzzy_path::ResolvedRef::Unresolved),
         };
-        if check && graph.resolve_path(target, source_path).is_none() {
+        if missing {
             diagnostics.push(diagnostic(
                 Severity::Warning,
                 format!("unresolved link `{}`", reference.text),
@@ -355,18 +375,25 @@ pub fn embedded_notes(source_path: &str, text: &str, site: &SiteInputs) -> Vec<S
 /// It knows no picture sizes, so a wide opening picture the build makes the
 /// page's banner stays in the body here, with the title above it.
 pub fn render_page(source_path: &str, text: &str, site: &SiteInputs) -> RenderedPage {
-    render(source_path, text, site, false)
+    render(source_path, text, site, false, false)
+}
+
+/// [`render_page`] for a preview beside the editor: each block carries
+/// `data-source-line`, the editor's line it was written on, which the preview
+/// scrolls to as the editor scrolls.
+pub fn render_page_for_editor(source_path: &str, text: &str, site: &SiteInputs) -> RenderedPage {
+    render(source_path, text, site, false, true)
 }
 
 /// Render the body a slot's source draws into the slot: a page that is also a
 /// page gives the same fill a slot-only file does, without its title.
 pub(crate) fn render_fill(source_path: &str, text: &str, site: &SiteInputs) -> RenderedPage {
-    render(source_path, text, site, true)
+    render(source_path, text, site, true, false)
 }
 
-fn render(source_path: &str, text: &str, site: &SiteInputs, as_fill: bool) -> RenderedPage {
+fn render(source_path: &str, text: &str, site: &SiteInputs, as_fill: bool, source_lines: bool) -> RenderedPage {
     let fields = frontmatter::frontmatter_map(text);
-    let ParsedPage { mut doc, markdown, diagnostics } = parse_page(source_path, text, site, &graph(site));
+    let ParsedPage { mut doc, markdown, diagnostics } = parse_page(source_path, text, site, &graph(site), source_lines);
     let role = nav::slot::SourceRole::of(source_path, fields.get("partial").and_then(|v| v.as_bool()) == Some(true), fields.get("slot").and_then(|v| v.as_str()));
     let role = if as_fill { role.fill_of_page().unwrap_or(role) } else { role };
     let closes_page = role.closes_page(&doc);
@@ -393,16 +420,25 @@ struct ParsedPage {
     diagnostics: Vec<Diagnostic>,
 }
 
-fn parse_page(source_path: &str, text: &str, site: &SiteInputs, graph: &ContentGraph) -> ParsedPage {
+fn parse_page(source_path: &str, text: &str, site: &SiteInputs, graph: &ContentGraph, source_lines: bool) -> ParsedPage {
     let body = frontmatter::body(text);
     let offset = line_at(text, text.len() - body.len()) - 1;
-    let resolved = crate::resolve::resolve_content(source_path, body, graph, &|path| site.notes.get(path).cloned());
-    let (markdown, warnings) = crate::resolve::prepare_markdown_source(&resolved.content_markdown, offset);
+    let resolved = crate::resolve::resolve_content_mapped(
+        source_path, body, graph, &|path| site.notes.get(path).cloned(),
+        &crate::resolve::embeds::MarkerHandlers::new(), &crate::asset_snapshot::AssetSnapshot::new(), None, source_lines,
+    );
+    let (markdown, warnings, map) = crate::resolve::prepare_markdown_source_mapped(&resolved.content_markdown, offset, resolved.line_map.as_ref());
     let mut diagnostics: Vec<_> = warnings.into_iter().map(|message| {
         let line = message_line(&message);
         diagnostic(Severity::Warning, message, line)
     }).collect();
-    let mut doc = ast::parse_with_config(&markdown, &ParseConfig { warning_line_offset: offset, blocks: Some(&site.blocks), ..parse_config() });
+    let mut doc = ast::parse_with_config(&markdown, &ParseConfig {
+        warning_line_offset: offset,
+        blocks: Some(&site.blocks),
+        emit_source_lines: source_lines,
+        source_lines: map.as_ref().map(|map| crate::resolve::embeds::line_map::SourceLines { map, skip: 0 }),
+        ..parse_config()
+    });
     diagnostics.extend(doc.warnings.iter().map(|message| diagnostic(Severity::Warning, message.clone(), message_line(message))));
     let resolution = ast::resolve_document(
         &mut doc, &crate::asset_snapshot::AssetSnapshot::new(), Some(graph), source_path,
@@ -428,7 +464,7 @@ fn parse_page(source_path: &str, text: &str, site: &SiteInputs, graph: &ContentG
 /// The pictures a page's body gives its listing card, read from its text as
 /// the preview draws it, with the opening hero lifted out first.
 pub(crate) fn page_pictures(source_path: &str, text: &str, site: &SiteInputs, graph: &ContentGraph) -> card_pictures::PagePictures {
-    let mut doc = parse_page(source_path, text, site, graph).doc;
+    let mut doc = parse_page(source_path, text, site, graph, false).doc;
     let hero = ast::extract_hero(&mut doc, &DefaultHooks::new()).and_then(|h| h.image_url);
     card_pictures::PagePictures::of(&doc, hero)
 }

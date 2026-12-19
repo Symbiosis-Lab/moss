@@ -1,0 +1,135 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>moss file-tree — adaptive-spine live-CSS harness</title>
+
+<!-- Load the REAL editor.css (which @imports tokens.css, editor-tokens.css,
+     primitives.css, file-tree.css, etc.) so all production rules apply.
+     Absolute path resolves when served from apps/desktop. -->
+<link rel="stylesheet" href="/app/editor/editor.css">
+
+<style>
+  /* ── Harness chrome: single bounded panel so .nav-body can scroll ─────
+   * editor.css sets .moss-editor { height: 100vh } which fills the viewport.
+   * We pin .nav-surface to 100vh so .nav-grid (flex:1) grows to fill it and
+   * .nav-body (overflow-y:auto, flex:1 within nav-grid) becomes the scroll
+   * container — the WebKit-fragile case the spine guard exercises. */
+  body { margin: 0; padding: 0; background: #c9c7bf; }
+  .nav-surface { height: 100vh !important; }
+</style>
+</head>
+<body>
+
+<div class="moss-editor">
+  <div class="nav-surface">
+    <div class="nav-grid">
+      <div class="nav-bc-strip" id="bc-strip"></div>
+      <div class="nav-body" id="tree-body"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── Shared spine model (mirrors the production allocator's OUTPUT) ──────
+  // The production allocator computes a rounded prefix-offset array O[] that
+  // BOTH the breadcrumb segments and the tree rows consume identically.
+  // This harness sets that array directly so we can assert the spine holds
+  // at the resulting per-depth widths WITHOUT booting the whole app.
+  //
+  //   ?mode=fixed (default): uniform step → O[d] = d * STEP  (the prior
+  //                          fixed-indent model; backwards-compatible guard).
+  //   ?mode=adaptive:        VARIABLE per-depth widths → uneven O[] — the new
+  //                          adaptive case. Spine MUST still align Δ≤1px.
+  const STEP = 64; // mirrors --ft-indent
+  const params = new URLSearchParams(location.search);
+  const adaptive = params.get('mode') === 'adaptive';
+
+  // Prefix-offset array O[0..N]. Index = depth. Differences are the widths.
+  const OFFSETS = adaptive ? [0, 90, 150, 250] : [0, STEP, 2 * STEP, 3 * STEP];
+  const offsetAt = (d) => (d < OFFSETS.length
+    ? OFFSETS[d]
+    : OFFSETS[OFFSETS.length - 1] + (d - (OFFSETS.length - 1)) * STEP);
+
+  const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
+
+  function icon(isFolder) {
+    const s = document.createElement('span');
+    s.className = isFolder ? 'chev' : 'dot';
+    if (isFolder) s.innerHTML = CHEV;
+    return s;
+  }
+  function nameSpan(text) {
+    const s = document.createElement('span');
+    s.className = 'seg-name';
+    s.textContent = text;
+    return s;
+  }
+
+  // ── Breadcrumb segments (depths 0..N-1, last = current/leaf) ───────────
+  // Width of segment d is O[d+1]-O[d] — exactly what the allocator assigns via
+  // inline flex:0 0 W in production. ALL segments fixed (incl. current).
+  const strip = document.getElementById('bc-strip');
+  const BC = [
+    { name: 'pine-garden', folder: true, cls: 'open' },
+    { name: 'Resources', folder: true, cls: 'open' },
+    { name: 'an-extremely-long-current-file-name', folder: false, cls: 'bc-current leaf' },
+  ];
+  BC.forEach((seg, d) => {
+    const el = document.createElement('div');
+    el.className = ['seg', 'bc', seg.cls].filter(Boolean).join(' ');
+    const w = offsetAt(d + 1) - offsetAt(d);
+    el.style.flex = `0 0 ${w}px`;
+    el.append(icon(seg.folder), nameSpan(seg.name));
+    strip.appendChild(el);
+  });
+
+  // ── Tree rows: indent via --ft-offset (the SAME shared array) ──────────
+  const body = document.getElementById('tree-body');
+  function row(name, depth, isFolder) {
+    const el = document.createElement('div');
+    el.className = ['seg', isFolder ? null : 'leaf'].filter(Boolean).join(' ');
+    el.style.setProperty('--ft-offset', `${offsetAt(depth)}px`);
+    el.setAttribute('data-depth', String(depth));
+    el.append(icon(isFolder), nameSpan(name));
+    return el;
+  }
+  // depth-0 row (spine check at d0)
+  body.appendChild(row('root-file.md', 0, false));
+  // 32 depth-1 rows to force the body to overflow (scroll-container case)
+  const names = [
+    'Join Us','About','Blog','Contact','Projects','Events','Gallery','Archive',
+    'Newsletter','Team','Partners','FAQ','Press','Research','Teaching',
+    'Publications','Talks','Notes','Essays','Links','Updates','News','Portfolio',
+    'Services','Testimonials','Jobs','Community','Donate','Support','Mission',
+    'Vision','History',
+  ];
+  for (const n of names) body.appendChild(row(n, 1, false));
+  // depth-2 rows (spine check at d2)
+  body.appendChild(row('nested-a.md', 2, false));
+  body.appendChild(row('nested-b.md', 2, false));
+
+  // inline folder-note pair (folder + home file on ONE row) at depth 1
+  const pair = document.createElement('div');
+  pair.className = 'seg-pair';
+  const folder = row('about', 1, true);
+  folder.classList.remove('leaf');
+  const home = document.createElement('div');
+  home.className = 'seg leaf home-inline';
+  home.append(icon(false), nameSpan('about'));
+  pair.append(folder, home);
+  body.appendChild(pair);
+
+  // State row: an open folder level with nothing
+  // to show renders a placeholder instead of zero rows. Mirrors mkStateRow()
+  // in editor/tree/render.ts exactly (class names, --ft-offset, data-state-row).
+  const stateRow = document.createElement('div');
+  stateRow.className = 'nav-state-row nav-state-row--empty';
+  stateRow.style.setProperty('--ft-offset', `${offsetAt(1)}px`);
+  stateRow.setAttribute('data-depth', '1');
+  stateRow.setAttribute('data-state-row', 'empty');
+  stateRow.textContent = 'Empty folder';
+  body.appendChild(stateRow);
+</script>
+</body>
+</html>

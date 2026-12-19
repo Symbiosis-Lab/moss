@@ -1,0 +1,17 @@
+# LEGACY-LAYOUT vault (the parity gate requires one
+# legacy-layout vault). This config is deliberately at schema v0 — no
+# schema_version key — with the pre-v1 [features]/[analytics] shapes, so
+# every build of this fixture MUST run the migration runner
+# (infra::config_migrations::ensure_config_migrated) before it can build.
+# If one build path (app vs CLI) migrates and the other doesn't, the
+# analytics slot injection and the RSS footer diverge and parity fails.
+# Do NOT add schema_version here — that would defeat the fixture.
+
+[site]
+lang = "en"
+
+[features]
+rss = true
+
+[analytics]
+script = "<script defer data-domain=\"parity.example.org\" src=\"https://stats.example.org/js/script.js\"></script>"

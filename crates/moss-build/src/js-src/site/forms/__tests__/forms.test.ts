@@ -69,6 +69,7 @@ describe('forms', () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
   let go: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
+    Element.prototype.scrollIntoView = () => {}; // jsdom has none
     fetchSpy = vi.spyOn(globalThis, 'fetch');
     go = vi.spyOn(navigation, 'to').mockImplementation(() => {});
   });
@@ -167,6 +168,17 @@ describe('forms', () => {
     const first = form.querySelector<HTMLInputElement>('#booking-session-0')!;
     expect(first.getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(first);
+  });
+
+  test('a refused group whose Other box is open puts focus in the box', async () => {
+    const form = mount();
+    const family = form.querySelector<HTMLInputElement>('#booking-session-1')!;
+    family.checked = true;
+    family.parentElement!.insertAdjacentHTML('afterend', '<div class="moss-form__other"><input id="booking-session-other" name="session_other" value="Pets"></div>');
+    fetchSpy.mockReturnValue(reply(422, { ok: false, error: 'invalid', fields: { session: 'format' } }));
+    hydrateForm(form, '');
+    await submit(form);
+    expect(document.activeElement?.id).toBe('booking-session-other');
   });
 
   test('typing in a refused field clears its mark', async () => {

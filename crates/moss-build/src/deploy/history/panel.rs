@@ -61,8 +61,8 @@ pub struct VersionRow {
 pub struct VersionList {
     pub rows: Vec<VersionRow>,
     /// The row id whose `generation_id` matches the deploy baseline live for
-    /// this project's current target — never the newest row (design rule 7:
-    /// "Live" is the baseline's own record, and history's write can lag it).
+    /// this project's current target — never the newest row:
+    /// "Live" is the baseline's own record, and history's write can lag it.
     pub live_id: Option<String>,
     pub has_multiple_targets: bool,
     /// "Show in Finder" footer target.
@@ -75,13 +75,15 @@ pub struct VersionList {
 /// [`read_version`]'s answer. `kept: false` means the bytes at this version
 /// were never stored (over the size ceiling, cloud-evicted at publish time,
 /// or otherwise unreadable) — the panel shows "not kept" and disables
-/// Restore, never a fabricated body. `kept: true, text: None` is a kept
+/// Restore, never a fabricated body. `unreadable` with it means a copy is kept
+/// and does not give that version's bytes: damaged, or still arriving. `kept: true, text: None` is a kept
 /// binary entry (a media file): moss never ships raw bytes over a command
 /// for a history read, only the fact that they exist. A symlink entry's
 /// stored bytes are its target string, which decodes as ordinary text.
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct VersionContent {
     pub kept: bool,
+    pub unreadable: bool,
     pub text: Option<String>,
 }
 
@@ -94,8 +96,8 @@ pub struct RestoreFailure {
     pub error: String,
 }
 
-/// [`restore_version`]'s answer, unified across the page and site forms (design
-/// rule 4, "best-effort with an honest count"): a page restore reports itself
+/// [`restore_version`]'s answer, unified across the page and site forms, with
+/// an honest count of what came back: a page restore reports itself
 /// as a one-entry `restored`/`failed`, matching the shape a site restore's
 /// [`HistoryStore::restore_site`] already returns. `undo_id` is the pre-restore
 /// backup record's id, when one was actually written — `save_before_restore`
@@ -166,7 +168,7 @@ pub fn version_row_from_record(id: String, record: &PublishRecord) -> VersionRow
 /// one resolver behind the Host row), not [`super::cli`]'s `current_target`,
 /// which asks `DomainDeploymentConfig::publish_target` and so answers with the
 /// `moss:<site_id>` *slot*. The two disagree for any site that has published,
-/// which is a real divergence between `moss history --save` and the app's Save
+/// which is a real divergence between `moss versions --save` and the app's Save
 /// — but it predates this module, it decides what a record on disk says, and
 /// fixing it is not a transport change. One resolver here means the app and
 /// the HTTP carrier cannot add a third disagreement.
@@ -278,8 +280,8 @@ pub fn read_version(vault_root: &Path, id: &str, path: &str) -> Result<VersionCo
     }
 
     match store.read_version(id, path) {
-        Ok(bytes) => Ok(VersionContent { kept: true, text: String::from_utf8(bytes).ok() }),
-        Err(_) => Ok(VersionContent { kept: false, text: None }),
+        Ok(bytes) => Ok(VersionContent { kept: true, unreadable: false, text: String::from_utf8(bytes).ok() }),
+        Err(_) => Ok(VersionContent { kept: false, unreadable: store.is_unreadable(id, path), text: None }),
     }
 }
 

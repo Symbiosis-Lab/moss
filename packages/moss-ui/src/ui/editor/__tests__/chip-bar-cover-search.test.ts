@@ -228,9 +228,9 @@ describe('ChipBar cover field — file-picker edit search', () => {
       status: 'ok',
       data: [
         {
-          insert: '/people/頭像-李柏萱.png',
-          label: '頭像-李柏萱.png',
-          detail: '/people/頭像-李柏萱.png',
+          insert: '/people/頭像-李知汀.png',
+          label: '頭像-李知汀.png',
+          detail: '/people/頭像-李知汀.png',
           kind: 'asset',
         },
       ],
@@ -243,9 +243,9 @@ describe('ChipBar cover field — file-picker edit search', () => {
     const row = document.body.querySelector('.pop-file-picker-item') as HTMLElement;
     row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
 
-    expect(store.getValues().cover).toBe('[[/people/頭像-李柏萱.png]]');
+    expect(store.getValues().cover).toBe('[[/people/頭像-李知汀.png]]');
     // …and the field shows what was written, so the author can see it.
-    expect(input.value).toBe('/people/頭像-李柏萱.png');
+    expect(input.value).toBe('/people/頭像-李知汀.png');
     bar.destroy();
   });
 

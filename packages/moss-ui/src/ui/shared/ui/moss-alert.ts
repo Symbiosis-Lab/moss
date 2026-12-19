@@ -38,23 +38,30 @@ export interface MossConfirmOptions {
   body?: string;
 }
 
+interface AlertChoice {
+  label: string;
+  look: "secondary" | "primary" | "danger";
+  action: string;
+}
+
 /**
- * One shared shape for both the two-button confirm and the one-button
- * informational alert `mossAlert()` needs — Apple's guidance for the latter
- * is the SAME dialog with `cancelLabel` omitted: "if you must display an
- * alert with a single button that's also the default, use a Done button,
- * not a Cancel button" (HIG Alerts).
+ * One shared shape for the confirm, the one-button informational alert and
+ * the question with several answers. Apple's guidance for the one-button one
+ * is the SAME dialog without a cancel: "if you must display an alert with a
+ * single button that's also the default, use a Done button, not a Cancel
+ * button" (HIG Alerts).
  */
 class AlertModal extends OutcomeModal {
+  private picked = -1;
+
+  /** `onPick` gets the choice's place, or -1 for any other close. */
   constructor(
     private readonly message: string,
-    private readonly confirmLabel: string,
-    private readonly cancelLabel: string | null,
-    private readonly destructive: boolean,
     private readonly body: string | undefined,
-    onDone: (result: boolean) => void,
+    private readonly choices: AlertChoice[],
+    onPick: (index: number) => void,
   ) {
-    super(onDone);
+    super(() => onPick(this.picked));
     this.container.classList.add("moss-modal--confirm");
   }
 
@@ -79,27 +86,30 @@ class AlertModal extends OutcomeModal {
     const actions = document.createElement("div");
     actions.className = "moss-modal-actions";
 
-    if (this.cancelLabel !== null) {
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "moss-btn moss-btn-secondary";
-      cancel.setAttribute("data-action", "cancel");
-      cancel.textContent = this.cancelLabel;
-      cancel.addEventListener("click", () => this.finish(false));
-      actions.appendChild(cancel);
-    }
-
-    const confirm = document.createElement("button");
-    confirm.type = "button";
-    confirm.className = this.destructive ? "moss-btn moss-btn-danger" : "moss-btn moss-btn-primary";
-    confirm.setAttribute("data-action", "confirm");
-    confirm.textContent = this.confirmLabel;
-    confirm.addEventListener("click", () => this.finish(true));
-    actions.appendChild(confirm);
+    this.choices.forEach(({ label, look, action }, i) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `moss-btn moss-btn-${look}`;
+      button.setAttribute("data-action", action);
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        this.picked = i;
+        this.finish(true);
+      });
+      actions.appendChild(button);
+    });
 
     root.appendChild(actions);
     return root;
   }
+}
+
+function show(message: string, body: string | undefined, choices: AlertChoice[]): Promise<number> {
+  return new Promise((resolve) => {
+    const modal = new AlertModal(message, body, choices, resolve);
+    modal.open();
+    if (!modal.isOpen()) resolve(-1);
+  });
 }
 
 /**
@@ -113,19 +123,20 @@ class AlertModal extends OutcomeModal {
  * the caller's `await` hanging forever — fail to no, as when no dialog can
  * be shown at all.
  */
-export function mossConfirm(message: string, opts: MossConfirmOptions): Promise<boolean> {
-  return new Promise((resolve) => {
-    const modal = new AlertModal(
-      message,
-      opts.confirmLabel,
-      opts.cancelLabel ?? t("dialog.cancel"),
-      opts.destructive ?? false,
-      opts.body,
-      resolve,
-    );
-    modal.open();
-    if (!modal.isOpen()) resolve(false);
-  });
+export async function mossConfirm(message: string, opts: MossConfirmOptions): Promise<boolean> {
+  const picked = await show(message, opts.body, [
+    { label: opts.cancelLabel ?? t("dialog.cancel"), look: "secondary", action: "cancel" },
+    { label: opts.confirmLabel, look: opts.destructive ? "danger" : "primary", action: "confirm" },
+  ]);
+  return picked === 1;
+}
+
+/**
+ * Ask a question with one to three answers, the last of them the default.
+ * Resolves to the answer's place in `labels`, or -1 when it was dismissed.
+ */
+export function mossChoose(message: string, labels: string[], body?: string): Promise<number> {
+  return show(message, body, labels.map((label, i) => ({ label, look: i === labels.length - 1 ? "primary" : "secondary", action: `choice-${i}` })));
 }
 
 /**
@@ -133,10 +144,6 @@ export function mossConfirm(message: string, opts: MossConfirmOptions): Promise<
  * native message dialog. One Done button, never styled as
  * destructive (nothing here is a choice).
  */
-export function mossAlert(message: string, opts: { okLabel?: string } = {}): Promise<void> {
-  return new Promise((resolve) => {
-    const modal = new AlertModal(message, opts.okLabel ?? t("dialog.ok"), null, false, undefined, () => resolve());
-    modal.open();
-    if (!modal.isOpen()) resolve();
-  });
+export async function mossAlert(message: string, opts: { okLabel?: string } = {}): Promise<void> {
+  await show(message, undefined, [{ label: opts.okLabel ?? t("dialog.ok"), look: "primary", action: "confirm" }]);
 }

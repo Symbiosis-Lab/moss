@@ -73,22 +73,26 @@ pub async fn delete_entries(host: &dyn CommandHost, a: PathsArgs) -> Result<(), 
 
 /// The references a delete of `paths` would break, for its confirmation. A
 /// loose document's folder has no links to break. A reference to a file inside
-/// a deleted folder is counted once.
+/// a deleted folder is counted once; a page still in the cloud is listed once.
 pub async fn scan_references_for_delete(
     host: &dyn CommandHost,
     a: PathsArgs,
-) -> Result<Vec<crate::editor::ref_scan::FileReferenceHit>, String> {
-    let Ok(root) = site_root(host) else { return Ok(Vec::new()) };
-    let mut hits = Vec::new();
+) -> Result<crate::editor::ref_scan::ReferenceScan, String> {
+    let mut all = crate::editor::ref_scan::ReferenceScan::default();
+    let Ok(root) = site_root(host) else { return Ok(all) };
     for path in &a.paths {
         let abs = resolve(host, path)?;
         if abs.exists() {
-            hits.extend(crate::editor::ref_scan::scan_project_references_to(&abs, root)?);
+            let scan = crate::editor::ref_scan::scan_project_references_to(&abs, root)?;
+            all.hits.extend(scan.hits);
+            all.in_cloud.extend(scan.in_cloud);
         }
     }
     let mut seen = std::collections::HashSet::new();
-    hits.retain(|h| seen.insert((h.referencing_file.clone(), h.ref_text.clone(), h.line)));
-    Ok(hits)
+    all.hits.retain(|h| seen.insert((h.referencing_file.clone(), h.ref_text.clone(), h.line)));
+    let mut seen = std::collections::HashSet::new();
+    all.in_cloud.retain(|page| seen.insert(page.clone()));
+    Ok(all)
 }
 
 /// Copies a file or folder beside itself under the first free `-2`, `-3`, …
@@ -208,6 +212,9 @@ pub struct SaveEditorContentArgs {
     pub expected_hash: String,
     #[serde(default)]
     pub keep_displaced: bool,
+    /// The `order` the page was read with; a field put back returns to its place.
+    #[serde(default)]
+    pub order: Vec<String>,
 }
 
 /// Writes the page if the disk still holds `expected_hash`, or merges what
@@ -216,9 +223,9 @@ pub async fn save_editor_content(
     host: &dyn CommandHost,
     a: SaveEditorContentArgs,
 ) -> Result<crate::editor::content::SaveResult, String> {
-    let path = lossy(&resolve(host, &a.file_path)?);
+    let path = lossy(&super::resolve_document(host, &a.file_path)?);
     let r = host.saving(&path, &mut || {
-        crate::editor::content::persist_editor_content(&path, &a.frontmatter, &a.body, &a.expected_hash, a.keep_displaced)
+        crate::editor::content::persist_editor_content(&path, &a.frontmatter, &a.body, &a.expected_hash, a.keep_displaced, &a.order)
     })?;
     if matches!(r, crate::editor::content::SaveResult::Saved { .. }) {
         host.changed(super::Change::Wrote(std::path::Path::new(&path)));
@@ -246,4 +253,58 @@ pub async fn write_editor_file_binary(host: &dyn CommandHost, a: WriteEditorFile
         .decode(&a.data_base64)
         .map_err(|e| format!("Failed to decode base64 data: {e}"))?;
     crate::plugins::project_files::write_file_with_dirs(&path, &bytes)
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+pub struct PageDestinationArgs {
+    pub page: VaultPath,
+}
+
+/// Where a new page or folder for `page` goes, and whether the page first
+/// becomes a folder. Project-relative.
+pub async fn page_destination(
+    host: &dyn CommandHost,
+    a: PageDestinationArgs,
+) -> Result<crate::editor::rename_plan::PageDestination, String> {
+    let (root, page) = super::site_relative(host, &a.page)?;
+    crate::editor::rename_plan::destination_for_page(root, &page)
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateForPageArgs {
+    pub page: VaultPath,
+    pub kind: crate::editor::rename_plan::NewKind,
+    /// The page's file name, or the folder's name.
+    pub name: String,
+    #[serde(default)]
+    pub frontmatter: serde_json::Map<String, Value>,
+    /// Where in the page's text on disk the reference replaces what is there.
+    #[serde(default)]
+    pub slot: Option<crate::editor::rename_plan::ReferenceSlot>,
+}
+
+#[derive(serde::Serialize, specta::Type)]
+pub struct CreatedPage {
+    /// Project-relative path of the page made (a folder's own page for a folder).
+    pub path: String,
+    /// What to write to reach it from the page the person is on.
+    pub reference: String,
+    /// The page's move to its new folder, if it had to become one, and the one undo for everything done.
+    pub summary: RenameRefsSummary,
+}
+
+/// Creates a page or folder for `page`: in its folder when the page is that
+/// folder's own page, else after the page has become a folder. The move, the
+/// new page and the written reference share one undo.
+pub async fn create_for_page(host: &dyn CommandHost, a: CreateForPageArgs) -> Result<CreatedPage, String> {
+    use crate::editor::rename_plan::{self, NewEntry};
+    let root = site_root(host)?;
+    let page = lossy(&resolve(host, &a.page)?);
+    let (_, page_rel) = super::site_relative(host, &a.page)?;
+    let moves: Vec<(String, String)> = rename_plan::destination_for_page(root, &page_rel)?.page_move(&page_rel).into_iter().collect();
+    let entry = NewEntry { kind: a.kind, name: &a.name, frontmatter: a.frontmatter };
+    let made = with_moves_announced(host, &moves, || rename_plan::create_for_page(root, &page, &entry, a.slot))?;
+    host.changed(Change::Created(&[lossy(&root.join(&made.path))]));
+    Ok(CreatedPage { path: made.path, reference: made.reference, summary: host.rename_undo().summarize_and_store(root, made.applied) })
 }

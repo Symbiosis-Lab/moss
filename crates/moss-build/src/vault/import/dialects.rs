@@ -85,8 +85,7 @@ fn pascal_case_component(ty: &str) -> bool {
     ty.chars().next().is_some_and(|c| c.is_ascii_uppercase())
 }
 
-/// Strikingly's `$S` component tree. Match arms come from the riverbend
-/// (河灣) corpus census: ALL prose is `RichText.value`; real videos are
+/// Strikingly's `$S` component tree. ALL prose is `RichText.value`; real videos are
 /// bare `Video` components; `Media` wrappers carry a stock placeholder
 /// video and select their active child via `current`;
 /// `Background.useImage=false` is an explicit opt-out.

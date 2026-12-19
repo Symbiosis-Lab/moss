@@ -25,8 +25,7 @@ fn article(own: Option<&[String]>, folders: &[String], listed: &[String]) -> Art
     ArticleInfo {
         source_path: SOURCE.into(),
         title: String::new(),
-        content: String::new(),
-        html_content: None,
+        body: None,
         frontmatter: fm.as_object().cloned().unwrap_or_default().into_iter().collect::<HashMap<_, _>>(),
         url_path: URL.into(),
         date: None,
@@ -39,7 +38,7 @@ fn article(own: Option<&[String]>, folders: &[String], listed: &[String]) -> Art
 }
 
 fn chip(view: &PostView<'_>, info: &ChannelInfo) -> ChannelChoice {
-    view.choice("bluesky", plan::verdict("bluesky", Some(info), &view.facts, &view.records, false))
+    view.choice("bluesky", info, plan::verdict("bluesky", Some(info), &view.facts, &view.records, false), None)
 }
 
 fn record(records: &Records, state: Option<State>) {
@@ -60,7 +59,7 @@ fn a_chip_reads_on_exactly_when_a_publish_would_act_or_a_copy_stands() {
     let address = strings(&["https://bsky.app/profile/a/post/1"]);
     let channels = channels();
     let info = &channels["bluesky"];
-    let states = [None, Some(State::Due), Some(State::Posted), Some(State::Refused), Some(State::HandedOff), Some(State::Unconfirmed), Some(State::Sending)];
+    let states = [None, Some(State::Due), Some(State::Posted), Some(State::Refused), Some(State::Scheduled), Some(State::Unconfirmed), Some(State::Sending)];
     for own in [None, Some(&none), Some(&on_bluesky), Some(&on_other)] {
         for folders in [&none, &on_bluesky] {
             for live in [false, true] {
@@ -77,6 +76,7 @@ fn a_chip_reads_on_exactly_when_a_publish_would_act_or_a_copy_stands() {
                             let post = article(own.map(Vec::as_slice), folders, listed);
                             let mut map = ArticleMap::default();
                             map.articles.insert(URL.into(), post);
+                            crate::build::scan::article_bodies::give_bodies(dir.path(), &mut map, &[(URL, "", None)]).unwrap();
                             let before = [LiveEntry { uid: UID.into(), url: URL.into(), source_path: String::new(), title: String::new() }];
                             let sources = HashSet::from([SOURCE.to_string()]);
                             let inputs = PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"),
@@ -101,6 +101,9 @@ fn a_chip_reads_on_exactly_when_a_publish_would_act_or_a_copy_stands() {
                             };
                             let named = list.iter().any(|c| c == "bluesky");
                             let got = chip(&view, info);
+                            if state.is_none() && !listed.is_empty() {
+                                assert!(matches!(&got.rest, Rest::Out { url: Some(u), .. } if *u == address[0]), "a copy the page lists is out: {got:?}");
+                            }
                             assert_eq!(got.on, acts || (named && state.is_some()), "own {own:?} folders {folders:?} live {live} state {state:?} listed {listed:?} edited {edited} choice {choice:?} -> {got:?}");
                           }
                         }
@@ -125,7 +128,8 @@ fn a_copy_of_a_channel_the_list_no_longer_names_reads_off() {
         live: Live::Yes,
         records,
     };
-    assert_eq!(chip(&view, &channels()["bluesky"]), ChannelChoice { channel: "bluesky".into(), on: false, origin: ChoiceOrigin::LeftOut, reason: None });
+    let chip = chip(&view, &channels()["bluesky"]);
+    assert!(matches!(chip, ChannelChoice { on: false, origin: ChoiceOrigin::LeftOut, reason: None, rest: Rest::Out { .. }, edit_goes: true, .. }), "{chip:?}");
 }
 
 #[test]
@@ -183,7 +187,8 @@ fn site(post: &str) -> tempfile::TempDir {
     let mut map = ArticleMap::default();
     map.pages.insert("notes/".into(), "notes/index.md".into());
     map.articles.insert(URL.into(), article(None, &strings(&["bluesky"]), &[]));
-    map.save(&root.join(".moss")).unwrap();
+    crate::build::scan::article_bodies::give_bodies(root, &mut map, &[(URL, "Body.", None)]).unwrap();
+    map.save_linked(&root.join(".moss")).unwrap();
     dir
 }
 
@@ -192,8 +197,8 @@ fn site(post: &str) -> tempfile::TempDir {
 fn a_channel_that_cannot_take_the_page_reads_unavailable_with_the_reason() {
     let dir = site("---\ntitle: A\n---\n\nBody.\n");
     let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
-    map.articles.get_mut(URL).unwrap().content = "word ".repeat(100);
-    map.save(&dir.path().join(".moss")).unwrap();
+    crate::build::scan::article_bodies::give_bodies(dir.path(), &mut map, &[(URL, &"word ".repeat(100), None)]).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     let mut channels = channels();
     channels.get_mut("bluesky").unwrap().spec.max_chars = Some(300);
     for own in ["", "syndicate: false\n"] {
@@ -202,6 +207,27 @@ fn a_channel_that_cannot_take_the_page_reads_unavailable_with_the_reason() {
         assert_eq!((chips[0].on, chips[0].origin), (false, ChoiceOrigin::Unavailable), "{own:?}: {chips:?}");
         assert!(chips[0].reason.is_some(), "{chips:?}");
     }
+}
+
+/// The chip says the send opens the network's editor only for the form the
+/// copy is shaped in, so the shell can open that panel on the press.
+#[test]
+fn a_chip_opens_the_editor_only_for_the_shape_its_copy_takes() {
+    use super::super::channel::Form;
+    let dir = site("---\ntitle: A\n---\n\nBody.\n");
+    let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
+    crate::build::scan::article_bodies::give_bodies(dir.path(), &mut map, &[(URL, &"word ".repeat(100), None)]).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
+    let opens = |editor: Vec<Form>, max_chars: Option<u32>| {
+        let mut channels = channels();
+        let spec = &mut channels.get_mut("bluesky").unwrap().spec;
+        (spec.editor, spec.max_chars) = (editor, max_chars);
+        read_post_with(dir.path(), SOURCE, &channels).unwrap()[0].opens_editor
+    };
+    assert!(opens(vec![Form::Short], None), "a short copy its editor takes");
+    assert!(!opens(Vec::new(), None), "a channel that posts by itself");
+    assert!(!opens(vec![Form::Long], None), "an editor for another shape");
+    assert!(!opens(vec![Form::Short], Some(300)), "a copy the channel cannot take");
 }
 
 fn page_of(dir: &tempfile::TempDir, rel: &str) -> String {
@@ -234,7 +260,7 @@ fn seed_copy(dir: &tempfile::TempDir, state: State) -> CopyRecord {
     let mut r = CopyRecord::due(UID, "bluesky", SOURCE, URL);
     r.state = state;
     r.reason = Some("waiting".into());
-    r.handoff = Some(Handoff { text: "copy".into(), open_url: None, id: None });
+    r.handoff = Some(Handoff { text: "copy".into(), open_url: None, id: None, missing: vec![], scheduled: false });
     r.remote = Some(RemoteRef { id: "original-id".into(), url: COPY_URL.into() });
     copies(dir).save(&r).unwrap();
     r
@@ -268,7 +294,7 @@ fn adopt_requires_a_built_source_and_built_uid() {
     assert_eq!(adopt(dir.path(), "absent.md", "bluesky", COPY_URL), Err(AdoptRefusal::NotAPost));
     let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
     map.articles.get_mut(URL).unwrap().uid = None;
-    map.save(&dir.path().join(".moss")).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     assert_eq!(adopt(dir.path(), SOURCE, "bluesky", COPY_URL), Err(AdoptRefusal::NotAPost));
     assert_eq!(page_of(&dir, SOURCE), POST);
     assert!(!copies(&dir).exists(UID, "bluesky"));
@@ -348,8 +374,110 @@ fn adopt_posted_different_address_preserves_both_files() {
 }
 
 #[test]
+fn selection_contract_failed_page_edit_cannot_arm_removal() {
+    let dir = adoption_site();
+    let root = dir.path();
+    let original = seed_copy(&dir, State::Posted);
+    std::fs::write(root.join(SOURCE), [0xff_u8]).unwrap();
+    assert!(remove_copy(root, SOURCE, "bluesky", true).is_err());
+    let after = copies(&dir).get(UID, "bluesky").unwrap();
+    assert_eq!(after.state, State::Posted, "a failed Off write must not queue Delete");
+    assert_eq!(after, original);
+}
+
+#[test]
+fn selection_contract_explicit_resend_enables_and_prepares_once() {
+    let dir = adoption_site();
+    let root = dir.path();
+    seed_copy(&dir, State::Unconfirmed);
+    set_post(root, SOURCE, "bluesky", false).unwrap();
+    assert!(!chips_on(&dir).contains(&"bluesky".to_string()));
+    let result = post_again(root, SOURCE, "bluesky", true).unwrap();
+    let chip = result.iter().find(|c| c.channel == "bluesky").unwrap();
+    assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().again, 1);
+    assert!(chip.on, "one explicit resend must also enable the channel");
+    assert_eq!(chip.rest, Rest::Goes { second: true });
+    assert!(chips_on(&dir).contains(&"bluesky".to_string()));
+}
+
+#[test]
+fn post_again_on_a_copy_being_deleted_writes_neither_file() {
+    let dir = adoption_site();
+    let root = dir.path();
+    seed_copy(&dir, State::Removing);
+    set_post(root, SOURCE, "bluesky", false).unwrap();
+    let (record, page) = (copies(&dir).get(UID, "bluesky").unwrap(), std::fs::read(root.join(SOURCE)).unwrap());
+    post_again(root, SOURCE, "bluesky", true).unwrap();
+    assert_eq!(copies(&dir).get(UID, "bluesky").unwrap(), record);
+    assert_eq!(std::fs::read(root.join(SOURCE)).unwrap(), page);
+    assert!(!chips_on(&dir).contains(&"bluesky".to_string()), "a queued deletion must not have its channel turned back on");
+}
+
+#[test]
+fn post_again_makes_a_copy_go_and_can_be_taken_back() {
+    let dir = adoption_site();
+    seed_copy(&dir, State::Posted);
+    let first = copies(&dir).get(UID, "bluesky").unwrap();
+    let rest = |chips: Vec<ChannelChoice>| chips.into_iter().find(|c| c.channel == "bluesky").unwrap().rest;
+    for _ in 0..2 {
+        assert_eq!(rest(post_again(dir.path(), SOURCE, "bluesky", true).unwrap()), Rest::Goes { second: true });
+        assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().again, 1, "a second press asks for no third post");
+    }
+    assert!(matches!(rest(post_again(dir.path(), SOURCE, "bluesky", false).unwrap()), Rest::Out { url: Some(u), .. } if u == COPY_URL));
+    assert_eq!(copies(&dir).get(UID, "bluesky").unwrap(), first);
+}
+
+#[test]
+fn post_again_on_a_refused_copy_makes_it_due_once_and_leaves_nothing_to_take_back() {
+    let dir = adoption_site();
+    let mut refused = CopyRecord::due(UID, "bluesky", SOURCE, URL);
+    (refused.state, refused.reason) = (State::Refused, Some("nope".into()));
+    copies(&dir).save(&refused).unwrap();
+    let rest = |chips: Vec<ChannelChoice>| chips.into_iter().find(|c| c.channel == "bluesky").unwrap().rest;
+    for _ in 0..2 {
+        assert_eq!(rest(post_again(dir.path(), SOURCE, "bluesky", true).unwrap()), Rest::Goes { second: false });
+        let record = copies(&dir).get(UID, "bluesky").unwrap();
+        assert_eq!((record.state, record.again), (State::Due, 0), "a second press asks for nothing more");
+    }
+}
+
+#[test]
+fn post_again_leaves_a_copy_that_may_be_out_or_is_being_sent_to_its_own_rule() {
+    let dir = adoption_site();
+    seed_copy(&dir, State::Sending);
+    post_again(dir.path(), SOURCE, "bluesky", true).unwrap();
+    assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().state, State::Sending);
+}
+
+/// An unread outcome is not asked about: turning the channel back on publishes
+/// again from the one record the post has there, which the plugin's draft follows.
+#[test]
+fn post_again_after_an_unread_outcome_publishes_from_the_same_record() {
+    let dir = adoption_site();
+    let unread = seed_copy(&dir, State::Unconfirmed);
+    post_again(dir.path(), SOURCE, "bluesky", true).unwrap();
+    let again = copies(&dir).get(UID, "bluesky").unwrap();
+    assert_eq!((again.state, again.again), (State::Due, 1));
+    assert_eq!(again.next_op(false, true), Some(super::super::job::Op::Publish));
+    assert_eq!(again.take_back(), unread);
+}
+
+#[test]
+fn post_again_leaves_a_copy_being_sent_alone() {
+    let dir = adoption_site();
+    let sending = seed_copy(&dir, State::Sending);
+    for again in [true, false] {
+        post_again(dir.path(), SOURCE, "bluesky", again).unwrap();
+        assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().state, sending.state);
+    }
+    let records = copies(&dir);
+    let _turn = records.turn().unwrap();
+    assert!(post_again(dir.path(), SOURCE, "bluesky", true).is_err());
+}
+
+#[test]
 fn adopt_settles_each_pending_state_using_the_built_identity() {
-    for state in [State::Due, State::Refused, State::Unconfirmed, State::HandedOff] {
+    for state in [State::Due, State::Refused, State::Unconfirmed, State::Scheduled] {
         let dir = adoption_site();
         seed_copy(&dir, state);
         assert_eq!(adopt(dir.path(), SOURCE, "bluesky", COPY_URL), Ok(Adopted { write_back: None }));
@@ -390,7 +518,7 @@ fn adopt_writes_a_renamed_post_and_only_refreshes_pending_records() {
         let post = map.articles.get_mut(URL).unwrap();
         post.source_path = renamed.into();
         post.url_path = "notes/renamed/".into();
-        map.save(&dir.path().join(".moss")).unwrap();
+        map.save_linked(&dir.path().join(".moss")).unwrap();
         adopt(dir.path(), renamed, "bluesky", COPY_URL).unwrap();
         assert_listed_once(&dir, renamed, COPY_URL);
         assert_eq!(page_of(&dir, SOURCE), "An unrelated page.\n");
@@ -516,7 +644,7 @@ fn a_choice_is_never_applied_to_a_post_with_its_own_line_and_the_next_click_remo
     let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
     let post = map.articles.get_mut(URL).unwrap();
     post.frontmatter.insert("syndicate".into(), serde_json::json!(["bluesky"]));
-    map.save(&dir.path().join(".moss")).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     assert_eq!(chips_on(&dir), strings(&["bluesky"]));
     assert_eq!(sends(&dir), strings(&["bluesky"]));
     set_post(dir.path(), SOURCE, "xcom", false).unwrap();
@@ -541,10 +669,25 @@ fn a_choice_never_sends_a_page_reached_only_by_its_link() {
     let post = map.articles.get_mut(URL).unwrap();
     post.hidden_from_search_engines = true;
     post.syndicate = Some(Vec::new());
-    map.save(&dir.path().join(".moss")).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     assert_eq!(sends(&dir), Vec::<String>::new());
     let chips = read_post(dir.path(), SOURCE).unwrap();
     assert!(chips.iter().all(|c| c.origin == ChoiceOrigin::Unavailable && c.reason.as_deref() == Some(HIDDEN)), "{chips:?}");
     assert_eq!(set_post(dir.path(), SOURCE, "bluesky", true), Err(HIDDEN.to_string()));
     assert_eq!(choice_files(&dir), vec![format!("{UID}.xcom")], "a refused click records nothing");
+}
+
+#[test]
+fn a_page_in_a_guest_folder_goes_to_no_channel_and_says_why() {
+    let dir = site_with_x("---\ntitle: A\n---\n\nBody stays.\n");
+    let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
+    map.articles.get_mut(URL).unwrap().hidden_from_search_engines = true;
+    map.save_linked(&dir.path().join(".moss")).unwrap();
+    let config = dir.path().join(".moss/config.toml");
+    let before = std::fs::read_to_string(&config).unwrap_or_default();
+    let folder = SOURCE.split_once('/').unwrap().0;
+    std::fs::write(&config, format!("{before}\n[build]\nguest = [\"{folder}\"]\n")).unwrap();
+    let chips = read_post(dir.path(), SOURCE).unwrap();
+    assert!(chips.iter().all(|c| c.reason.as_deref() == Some(PLAIN)), "{chips:?}");
+    assert_eq!(set_post(dir.path(), SOURCE, "bluesky", true), Err(PLAIN.to_string()));
 }

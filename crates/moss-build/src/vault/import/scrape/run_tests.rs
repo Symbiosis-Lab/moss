@@ -186,9 +186,9 @@ async fn a_terminal_rate_limit_paces_the_next_request_to_the_same_host() {
 }
 
 /// Gap 2: a failed fetch of a query-string variant of a path this crawl
-/// has already CONFIRMED a duplicate on must not become a `scrape_error`
-/// stub — the content is already on disk under that path, so the stub
-/// would be a confusing duplicate of a real page. Counted as
+/// has already CONFIRMED a duplicate on must not be reported as a page
+/// that failed — the content is already on disk under that path, so the
+/// report would name a duplicate of a real page. Counted as
 /// `unreachable_variants` instead. `?itemId=1` confirms the duplicate
 /// (rule 2: same path as root, byte-identical body, no canonical of its
 /// own) before `?itemId=2` ever fails — guaranteed by linking `?itemId=2`
@@ -201,16 +201,16 @@ async fn a_terminal_rate_limit_paces_the_next_request_to_the_same_host() {
 /// through `?itemId=1`'s own body instead means `?itemId=2` is not even
 /// IN the queue until the loop iteration that confirms `?itemId=1` a
 /// duplicate has already finished. See
-/// `an_old_cms_style_path_with_no_confirmed_duplicate_still_stubs_a_failed_sibling`
-/// for the case where that precondition is absent and the stub must
-/// survive instead. A genuinely new URL that fails the same way
-/// (`/new-page`, no relation to anything already written) must still
-/// get its stub exactly as before this check existed — both are
+/// `an_old_cms_style_path_with_no_confirmed_duplicate_still_reports_a_failed_sibling`
+/// for the case where that precondition is absent and the failure must
+/// be reported instead. A genuinely new URL that fails (`/new-page`,
+/// no relation to anything already written) must still be reported
+/// exactly as before this check existed — both are
 /// exercised together so an over-broad fix (treating every failure on
 /// a written path as a variant) would be caught by the same test that
 /// proves the real gap is closed.
 #[tokio::test]
-async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_stubbed_but_a_failed_new_page_still_is()
+async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_reported_but_a_failed_new_page_still_is()
 {
     let mut server = test_server().await;
     let base = server.url();
@@ -273,12 +273,13 @@ async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_stubbed_but_a_fai
     unreachable_variant.assert_async().await;
 
     assert_eq!(res.total_pages, 1, "only the root page is real content");
-    assert_eq!(res.failed_pages, 1, "the genuinely new failing URL still counts as failed");
+    assert_eq!(res.broken_pages, 1, "the genuinely new failing URL is still reported");
+    assert!(res.failures.iter().all(|f| f.url.ends_with("/new-page")) && res.failures.len() == 1, "{:?}", res.failures);
     assert_eq!(res.duplicate_pages, 1, "?itemId=1 confirms the duplicate");
     assert_eq!(
         res.unreachable_variants, 1,
         "?itemId=2 fails on a path already confirmed to produce duplicates, so it is \
-         counted on its own, not as failed_pages"
+         counted on its own, not reported as a failed page"
     );
 
     let written: Vec<_> = std::fs::read_dir(tmp.path())
@@ -287,21 +288,7 @@ async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_stubbed_but_a_fai
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(
-        written.len(),
-        2,
-        "the root page and the new-page stub, and nothing for either itemId variant: {written:?}"
-    );
-    let bodies: Vec<String> =
-        written.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
-    assert!(
-        bodies.iter().any(|b| b.contains("new-page")),
-        "the genuinely new failing URL must still get a scrape_error stub: {bodies:?}"
-    );
-    assert!(
-        !bodies.iter().any(|b| b.contains("itemId=2")),
-        "the failed variant of a confirmed-duplicate path must never produce a stub: {bodies:?}"
-    );
+    assert_eq!(written.len(), 1, "only the root page, and nothing for new-page or either itemId variant: {written:?}");
 }
 
 /// Gap 2's narrowing, proven directly: an old-CMS site that routes
@@ -309,16 +296,16 @@ async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_stubbed_but_a_fai
 /// its own self-canonical, exactly the shape
 /// `distinct_query_string_pages_with_self_canonicals_both_import` above
 /// proves must both import when both fetches succeed) must not lose a
-/// later sibling's stub just because an EARLIER sibling at the same
+/// later sibling's failure just because an EARLIER sibling at the same
 /// path happened to import first. `?p=1` writes successfully and is
 /// never a duplicate of anything; `?p=2` then fails outright. Before
 /// this narrowing, `VariantFetchFailed` matched on "any page already
 /// written at this path" and would have silently dropped `?p=2` with no
-/// stub — the same loss the real variant case (the test above) must
-/// avoid, just triggered by two real pages instead of one real page
+/// report — the loss the real variant case (the test above) is meant to
+/// avoid in the other direction, just triggered by two real pages instead of one real page
 /// and its lightbox/filter echo.
 #[tokio::test]
-async fn an_old_cms_style_path_with_no_confirmed_duplicate_still_stubs_a_failed_sibling() {
+async fn an_old_cms_style_path_with_no_confirmed_duplicate_still_reports_a_failed_sibling() {
     let mut server = test_server().await;
     let base = server.url();
 
@@ -354,7 +341,7 @@ async fn an_old_cms_style_path_with_no_confirmed_duplicate_still_stubs_a_failed_
         res.failed_pages, 1,
         "?p=2 is a genuinely distinct post that failed to fetch, not a confirmed variant \
          of ?p=1 — no Duplicate verdict was ever reached on this path, so it must still \
-         get the ordinary failure stub"
+         be reported as an ordinary failure"
     );
     assert_eq!(
         res.unreachable_variants, 0,
@@ -367,16 +354,13 @@ async fn an_old_cms_style_path_with_no_confirmed_duplicate_still_stubs_a_failed_
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(
-        written.len(),
-        2,
-        "?p=1's real content and ?p=2's failure stub, both on disk: {written:?}"
-    );
+    assert_eq!(written.len(), 1, "?p=1's real content, and nothing for ?p=2: {written:?}");
+    assert_eq!(res.failures.len(), 1, "?p=2 is in the report: {:?}", res.failures);
 }
 
 /// A page that extracts to nothing is a page failure, not a crawl failure:
-/// the note is replaced by the error placeholder, `failed_pages` counts it,
-/// and the run still succeeds. Before `compose_note` had one owner, only
+/// nothing is written for it, `failed_pages` counts it, and the run still
+/// succeeds. Before `compose_note` had one owner, only
 /// the local-file arm refused an empty body — this arm wrote an empty note
 /// and called it a success.
 #[tokio::test]
@@ -404,14 +388,10 @@ async fn an_unextractable_page_is_counted_as_failed_not_written_empty() {
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(written.len(), 1, "one placeholder, not an empty note");
-    let body = std::fs::read_to_string(&written[0]).unwrap();
-    assert!(
-        body.contains("no article content found"),
-        "the placeholder must say why: {body}"
-    );
+    assert!(written.is_empty(), "no note, empty or otherwise: {written:?}");
+    assert!(res.failures[0].no_content && res.failures[0].reason.contains("no article content found"), "{:?}", res.failures);
 
-    // Once the page imports it replaces the placeholder: a page written, not one the folder had.
+    // Once the page imports it is a page written, not one the folder had.
     empty.remove_async().await;
     let _page = server
         .mock("GET", "/nothing/")
@@ -508,18 +488,14 @@ async fn non_html_responses_are_skipped_not_written_as_pages() {
     );
 }
 
-/// Gap: a failed fetch used to write a `scrape_error` stub for ANY URL,
-/// including one whose own extension already names a file a successful
-/// fetch would have skipped as non-HTML (see
-/// `non_html_responses_are_skipped_not_written_as_pages`) — on at least
-/// one real corpus site, a flaky run produced six stub pages for a PDF
-/// alone. A file this crawl would never have written as a page must not
-/// become a stub page just because its fetch failed. `/s/doc.pdf`
-/// proves that; `/about` and `/page.html` (no extension, and an
-/// HTML-like one) prove the fix is scoped to non-page extensions only —
-/// an ordinary failing link still gets its stub exactly as before.
+/// A failed fetch is reported for ANY URL, except one whose own extension
+/// already names a file a successful fetch would have skipped as non-HTML
+/// (see `non_html_responses_are_skipped_not_written_as_pages`): a flaky
+/// run must not list a PDF as a lost page. `/s/doc.pdf` proves that;
+/// `/about` and `/page.html` (no extension, and an HTML-like one) prove
+/// the exception is scoped to non-page extensions only.
 #[tokio::test]
-async fn a_failed_fetch_of_a_non_page_extension_is_not_stubbed_but_an_ordinary_failure_still_is()
+async fn a_failed_fetch_of_a_non_page_extension_is_not_reported_but_an_ordinary_failure_still_is()
 {
     let mut server = test_server().await;
     let base = server.url();
@@ -556,8 +532,8 @@ async fn a_failed_fetch_of_a_non_page_extension_is_not_stubbed_but_an_ordinary_f
 
     assert_eq!(res.total_pages, 1, "only the real HTML page is imported");
     assert_eq!(
-        res.failed_pages, 2,
-        "/about and /page.html are ordinary failed fetches and still count as failed"
+        res.broken_pages, 2,
+        "/about and /page.html are ordinary failed fetches and are still reported"
     );
     assert_eq!(
         res.unreachable_files, 1,
@@ -565,41 +541,16 @@ async fn a_failed_fetch_of_a_non_page_extension_is_not_stubbed_but_an_ordinary_f
          never got to ask"
     );
 
+    let mut reported: Vec<&str> = res.failures.iter().map(|f| f.url.as_str()).collect();
+    reported.sort();
+    assert_eq!(reported, [format!("{base}/about"), format!("{base}/page.html")], "nothing is reported for the PDF");
     let written: Vec<_> = std::fs::read_dir(tmp.path())
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(
-        written.len(),
-        3,
-        "the real page plus two failure stubs (/about, /page.html) — nothing for the PDF: \
-         {written:?}"
-    );
-    // Relative PATHS, not content — the real page's own body legitimately
-    // mentions `doc.pdf` (its link to it got rewritten the same as any
-    // other in-scope URL), so a content grep for "doc.pdf" would catch
-    // that innocent reference instead of proving anything about a stub.
-    let relative_paths: Vec<String> = written
-        .iter()
-        .map(|p| p.strip_prefix(tmp.path()).unwrap().to_string_lossy().into_owned())
-        .collect();
-    assert!(
-        relative_paths.iter().any(|p| p.contains("about")),
-        "an ordinary failing link with no extension must still get its stub: \
-         {relative_paths:?}"
-    );
-    assert!(
-        relative_paths.iter().any(|p| p.contains("page")),
-        "an ordinary failing link with an HTML-like extension must still get its stub: \
-         {relative_paths:?}"
-    );
-    assert!(
-        !relative_paths.iter().any(|p| p.contains("doc")),
-        "a failed fetch of a non-page extension must never produce a stub file: \
-         {relative_paths:?}"
-    );
+    assert_eq!(written.len(), 1, "only the real page is written: {written:?}");
     let index = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
     assert!(
         index.contains(&format!("]({base}/s/doc.pdf)")),
@@ -654,6 +605,63 @@ async fn a_reimport_keeps_plain_names_and_a_query_variant_is_one_file() {
     assert_eq!(index.matches("](./assets/imported/score.pdf)").count(), 2, "{index}");
 }
 
+/// Two sites imported into one folder: the second site's home is named after
+/// its host, not numbered like a clash between two pages of one site, and it
+/// stays the home page there (its title is the site's name, kept). A clash
+/// between two other pages is still numbered, and a re-import adds no file.
+#[tokio::test]
+async fn a_second_sites_home_is_named_after_its_host() {
+    async fn page(server: &mut mockito::ServerGuard, path: &str, title: &str, links: &str) -> mockito::Mock {
+        server
+            .mock("GET", path)
+            .with_status(200)
+            .with_header("content-type", "text/html")
+            .with_body(format!(
+                "<html><head><title>{title}</title></head><body><article><h1>{title} {path}</h1>\
+                 <p>Real page body for {path}, long enough to be extracted as content.</p>{links}</article></body></html>"
+            ))
+            .create_async()
+            .await
+    }
+    let mut newsletter = test_server().await;
+    let mut portfolio = test_server().await;
+    let _mocks = [
+        page(&mut newsletter, "/", "Letters", "<a href=\"/blog/\">Blog</a>").await,
+        page(&mut newsletter, "/blog/", "Letters", "").await,
+        page(&mut portfolio, "/", "Studio Name", "<a href=\"/blog/\">Blog</a><a href=\"/about\">About</a>").await,
+        page(&mut portfolio, "/blog/", "Studio Name", "").await,
+        page(&mut portfolio, "/about", "Studio Name", "").await,
+    ];
+    let public = crate::system::address::AddressClass::Public;
+    crate::vault::import::scrape::fetch::test_name_as("newsletter.example", &newsletter, public);
+    crate::vault::import::scrape::fetch::test_name_as("www.portfolio.example", &portfolio, public);
+    let at = |name: &str, server: &mockito::ServerGuard| format!("http://{name}:{}/", server.socket_address().port());
+
+    let tmp = tempfile::tempdir().unwrap();
+    let names = || {
+        let mut names: Vec<String> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".md"))
+            .collect();
+        names.sort();
+        names
+    };
+    let expected = ["about.md", "blog 2.md", "blog.md", "index.md", "portfolio-example.md"];
+    for (step, base) in [at("newsletter.example", &newsletter), at("www.portfolio.example", &portfolio), at("www.portfolio.example", &portfolio)].into_iter().enumerate() {
+        let mut config = ScrapeConfig::new(base, tmp.path());
+        config.recursive = true;
+        scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
+        if step > 0 {
+            assert_eq!(names(), expected, "after import {}", step + 1);
+        }
+    }
+    let home = std::fs::read_to_string(tmp.path().join("portfolio-example.md")).unwrap();
+    assert!(home.contains("title: \"Studio Name\"\n"), "the second home keeps the site's name: {home}");
+    let index = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
+    assert!(index.contains("Letters"), "{index}");
+}
+
 /// Images and the cover on a nested page are named relative to that page, the
 /// same as files — not only found again by moss's search fallback.
 #[tokio::test]
@@ -694,7 +702,40 @@ async fn a_nested_pages_images_and_cover_are_page_relative() {
     scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
     let md = std::fs::read_to_string(tmp.path().join("events/2026.md")).unwrap();
     assert!(md.contains("cover: \"../assets/imported/"), "{md}");
-    assert!(md.contains("![Poster](../assets/imported/"), "{md}");
+    assert!(md.contains("![Poster|](../assets/imported/"), "{md}");
+}
+
+/// A builder gives a page without its own share image the site's, the start
+/// page's `og:image`. That page took no cover, even when it shows a picture.
+#[tokio::test]
+async fn a_page_whose_share_image_is_the_sites_takes_no_cover() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let page = |og: &str, body: &str| {
+        format!("<html><head><meta property=\"og:image\" content=\"{og}\"></head><body><article>\
+                 <p>{body} body, long enough to be extracted as content.</p></article></body></html>")
+    };
+    let mut mocks = Vec::new();
+    for (path, html) in [
+        ("/", page("/img/share.png", "Home <a href=\"/plain/\">Plain</a> <a href=\"/own/\">Own</a>")),
+        ("/plain/", page("/img/share.png", "Plain <img src=\"/img/inline.png\" alt=\"Inline\">")),
+        ("/own/", page("/img/own.png", "Own")),
+    ] {
+        mocks.push(server.mock("GET", path).with_status(200).with_header("content-type", "text/html").with_body(html).create_async().await);
+    }
+    for img in ["/img/share.png", "/img/inline.png", "/img/own.png"] {
+        mocks.push(server.mock("GET", img).with_status(200).with_header("content-type", "image/png").with_body("png").create_async().await);
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
+    let read = |name: &str| std::fs::read_to_string(tmp.path().join(name)).unwrap();
+    assert!(read("index.md").contains("cover: "), "the start page keeps its own image: {}", read("index.md"));
+    let plain = read("plain.md");
+    assert!(!plain.contains("cover:") && plain.contains("![Inline|]("), "{plain}");
+    assert!(read("own.md").contains("cover: "), "{}", read("own.md"));
 }
 
 /// An empty assets folder is a folder the build reports as holding nothing,
@@ -1330,7 +1371,7 @@ async fn a_page_is_written_when_its_own_canonical_target_later_fails_to_fetch() 
     canonical_target.assert_async().await;
 
     assert_eq!(res.total_pages, 1, "the variant's own real content is written");
-    assert_eq!(res.failed_pages, 1, "the canonical target's own fetch failure is recorded");
+    assert_eq!(res.broken_pages, 1, "the canonical target's own fetch failure is recorded");
     assert_eq!(res.duplicate_pages, 0, "nothing was dropped on a bet that never paid off");
 
     let written: Vec<_> = std::fs::read_dir(tmp.path())
@@ -1339,7 +1380,7 @@ async fn a_page_is_written_when_its_own_canonical_target_later_fails_to_fetch() 
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(written.len(), 2, "the real page and the failure placeholder both land on disk");
+    assert_eq!(written.len(), 1, "only the real page lands on disk");
     let bodies: Vec<String> =
         written.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
     assert!(
@@ -1992,6 +2033,35 @@ async fn a_link_to_a_non_alternate_page_under_the_same_locale_prefix_is_still_fo
     );
 }
 
+/// A block drawn as a heading by font size alone is written as one and listed
+/// in the run summary under its page.
+#[tokio::test]
+async fn blocks_read_as_headings_by_size_reach_the_scrape_result() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let index = server
+        .mock("GET", "/")
+        .with_status(200)
+        .with_header("content-type", "text/html")
+        .with_body(
+            "<html><head><style>h1{font-size:40px}.t{font-size:40px}.s{font-size:14px}</style></head><body><article>\
+             <div class=\"t\">Our rules</div>\
+             <p class=\"s\">Real page body, long enough to be extracted as content by the scorer without any trouble at all.</p>\
+             <p class=\"s\">A second paragraph of the same small size, so the small size is the one the page reads in.</p>\
+             </article></body></html>",
+        )
+        .create_async()
+        .await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let res = scrape_to_folder(ScrapeConfig::new(format!("{base}/"), tmp.path()), |_| {})
+        .await
+        .expect("the crawl itself succeeds");
+    index.assert_async().await;
+
+    assert_eq!(res.sized_headings, vec![PageGap { page: "/".into(), kinds: vec!["h1: Our rules".into()] }]);
+}
+
 /// Widgets found while composing a page reach the run summary: a hosted
 /// iframe is carried as a link, a contact form with no address anywhere is
 /// dropped and counted — and neither leaves a trace in the written page.
@@ -2019,8 +2089,8 @@ async fn widget_counts_reach_the_scrape_result() {
         .expect("the crawl itself succeeds");
     index.assert_async().await;
 
-    assert_eq!(res.widgets_carried, 1);
-    assert_eq!(dropped_widgets(&res.widget_gaps), 1);
+    assert_eq!(widget_kinds(&res.widget_carries), 1);
+    assert_eq!(widget_kinds(&res.widget_gaps), 1);
     assert_eq!(res.widget_gaps, vec![PageGap { page: "/".into(), kinds: vec!["contact form".into()] }]);
     let note = std::fs::read_dir(tmp.path())
         .unwrap()
@@ -2185,7 +2255,7 @@ fn a_link_to_a_page_that_left_the_site_uses_its_destination() {
     let left = HashMap::from([("https://source.test/r/abc".into(), "https://example.test/r/abc".into())]);
     let note = super::super::writer::rewrite_links(
         "[Survey](/r/abc#answer) and [About](./about.md) and [again](/r/abc)\n",
-        "https://source.test/", "index.md", &HashMap::new(), &left,
+        "https://source.test/", "index.md", &HashMap::new(), &left, None,
     );
     assert_eq!(note, "[Survey](https://example.test/r/abc#answer) and [About](./about.md) and [again](https://example.test/r/abc)\n");
 }
@@ -2259,7 +2329,7 @@ async fn a_page_with_nothing_under_it_is_a_file_and_links_follow_the_final_paths
     let first = read_leaf(tmp.path(), "notes/first.md");
     assert!(first.contains("[About](../about.md)"), "{first}");
     assert!(first.contains("[Home](../index.md)"), "{first}");
-    assert!(first.contains("![Pic](../assets/imported/"), "media follows the page up a level: {first}");
+    assert!(first.contains("![Pic|](../assets/imported/"), "media follows the page up a level: {first}");
     let home = read_leaf(tmp.path(), "index.md");
     assert!(home.contains("(./notes/index.md)") && home.contains("(./about.md)"), "{home}");
 }
@@ -2331,11 +2401,11 @@ fn links_in_code_and_to_pages_the_import_did_not_write_are_left_alone() {
     let tmp = tempfile::tempdir().unwrap();
     let body = "---\ntitle: \"First\"\n---\n\n[real](https://example.test/about/) and [mine](./notes.md) and `[x](https://example.test/about/)`.\n\n```\n[y](https://example.test/about/)\n![z](./assets/imported/p.png)\n```\n";
     let pages = vec![
-        PendingPage::new("https://example.test/notes/first/", body, true).unwrap(),
-        PendingPage::new("https://example.test/about/", "About", true).unwrap(),
+        PendingPage::new("https://example.test/notes/first/", body).unwrap(),
+        PendingPage::new("https://example.test/about/", "About").unwrap(),
     ];
     let paths = OutputPaths::reserve(tmp.path(), &UrlScope::new("https://example.test/").unwrap(), &pages).unwrap();
-    let written = paths.write(tmp.path(), &pages, &HashMap::new(), true).unwrap();
+    let (written, _) = paths.write(tmp.path(), &pages, &HashMap::new(), true).unwrap();
     assert_eq!(written[0], "notes/first.md");
     let got = std::fs::read_to_string(tmp.path().join(&written[0])).unwrap();
     assert_eq!(got, body.replace("[real](https://example.test/about/)", "[real](../about.md)"));
@@ -2464,7 +2534,7 @@ fn a_link_preview_card_becomes_one_block_link() {
     )
     .expect("a note");
     let paths = HashMap::from([("https://notes.example.test/second-draft".into(), "second-draft.md".into())]);
-    let note = super::super::writer::rewrite_links(&note, "https://notes.example.test/first-light/", "first-light.md", &paths, &HashMap::new());
+    let note = super::super::writer::rewrite_links(&note, "https://notes.example.test/first-light/", "first-light.md", &paths, &HashMap::new(), None);
     assert!(note.contains("](./second-draft.md)"), "{note}");
     assert!(note.contains("](https://other.example.test/essay)"), "{note}");
     assert!(note.contains("SecondDraft](./second-draft.md)\n\nA note about drafts."), "{note}");
@@ -2474,8 +2544,28 @@ fn a_link_preview_card_becomes_one_block_link() {
         assert_eq!(line.matches('[').count(), line.matches(']').count(), "a link opened and not closed: {line}");
     }
     assert_eq!(note.matches("](./second-draft").count(), 1, "{note}");
-    let picture_link = super::super::writer::rewrite_links("[![](a.jpg)](https://notes.example.test/second-draft/)", "https://notes.example.test/", "index.md", &paths, &HashMap::new());
+    let picture_link = super::super::writer::rewrite_links("[![](a.jpg)](https://notes.example.test/second-draft/)", "https://notes.example.test/", "index.md", &paths, &HashMap::new(), None);
     assert_eq!(picture_link, "[![](a.jpg)](./second-draft.md)");
+}
+
+/// The caption a writer puts under a link-preview card is their own words, kept
+/// after the card with its inline links.
+#[test]
+fn a_link_preview_cards_caption_is_kept() {
+    let card = bookmark_card("https://other.example.test/guide", "FieldGuide", "A guide elsewhere.").replace(
+        "kg-bookmark-card\"",
+        "kg-bookmark-card kg-card-hascaption\"",
+    );
+    let card = card.replace("</a></figure>", r#"</a><figcaption>A short guide, <em>read it</em> with <a href="https://other.example.test/notes">the notes</a>.</figcaption></figure>"#);
+    let html = format!(
+        r#"<html><head><title>Example Notes</title></head><body><article><p>Intro paragraph, long enough to be extracted as content.</p>{card}</article></body></html>"#
+    );
+    let mut article = crate::vault::import::scrape::converter::extract_article(&html, "https://notes.example.test/first-light/");
+    let note = compose_note(&mut article, &HashMap::new(), None, "https://notes.example.test/first-light/", None).expect("a note");
+    assert!(
+        note.contains("A guide elsewhere.\n\nA short guide, *read it* with [the notes](https://other.example.test/notes)."),
+        "{note}"
+    );
 }
 
 /// A platform's outbound `?ref=<own host>` tag is dropped from every link;
@@ -2746,7 +2836,7 @@ async fn reserved_paths_ignore_unreadable_unrelated_directories() {
     std::fs::set_permissions(&unrelated, std::fs::Permissions::from_mode(0o000)).unwrap();
     assert_eq!(std::fs::read_dir(&unrelated).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied,
         "the regression requires an actually unreadable directory");
-    let nested = vec![PendingPage::new("https://example.test/post/child", "Nested", true).unwrap()];
+    let nested = vec![PendingPage::new("https://example.test/post/child", "Nested").unwrap()];
     let error = OutputPaths::reserve(tmp.path(), &UrlScope::new("https://example.test/").unwrap(), &nested).err().unwrap();
     assert!(error.contains("Cannot inspect import destination"), "{error}");
 
@@ -2847,8 +2937,8 @@ async fn crawl_media_is_fetched_from_the_own_site_and_not_from_another_private_a
 
 fn readymag_viewer(snapshot: &str) -> String {
     format!(
-        "<html><head><script>window.ServerData = {{\"mags\":{{\"m1\":{{\"uri\":\"4612303\",\"pages\":[\
-         {{\"uri\":\"home\",\"num\":1,\"htmlUrl\":\"{snapshot}/acc/4612303/Snip-home.html\"}}]}}}}}};\
+        "<html><head><script>window.ServerData = {{\"mags\":{{\"m1\":{{\"uri\":\"2000002\",\"pages\":[\
+         {{\"uri\":\"home\",\"num\":1,\"htmlUrl\":\"{snapshot}/acc/2000002/Snip-home.html\"}}]}}}}}};\
          </script><!-- rmcdn.net --></head><body></body></html>"
     )
 }
@@ -2858,19 +2948,19 @@ async fn a_snapshot_is_fetched_from_the_own_site_and_not_from_another_private_ad
     for snapshot_on_own in [true, false] {
         let mut p = private_pair().await;
         let snapshot_base = if snapshot_on_own { p.own.url() } else { p.other.url() };
-        let _viewer = p.own.mock("GET", "/4612303/").with_header("content-type", "text/html").with_body(readymag_viewer(&snapshot_base)).create_async().await;
+        let _viewer = p.own.mock("GET", "/2000002/").with_header("content-type", "text/html").with_body(readymag_viewer(&snapshot_base)).create_async().await;
         let snapshot = if snapshot_on_own { &mut p.own } else { &mut p.other }
-            .mock("GET", "/acc/4612303/Snip-home.html").with_header("content-type", "text/html")
+            .mock("GET", "/acc/2000002/Snip-home.html").with_header("content-type", "text/html")
             .with_body(page_with("")).expect(usize::from(snapshot_on_own)).create_async().await;
 
-        crawl_as(&p, format!("{}/4612303/", p.own.url()), false).await;
+        crawl_as(&p, format!("{}/2000002/", p.own.url()), false).await;
 
         snapshot.assert_async().await;
         let refused = p.client.refused_report();
         if snapshot_on_own {
             assert!(refused.is_empty(), "{refused:?}");
         } else {
-            assert_eq!(refused, [format!("Not fetched: {snapshot_base}/acc/4612303/Snip-home.html")]);
+            assert_eq!(refused, [format!("Not fetched: {snapshot_base}/acc/2000002/Snip-home.html")]);
         }
     }
 }
@@ -2892,4 +2982,279 @@ async fn a_sitemap_is_fetched_from_the_own_site_and_not_from_another_private_add
     own.assert_async().await;
     other.assert_async().await;
     assert_eq!(p.client.refused_report(), [format!("Not fetched: {other_map}")]);
+}
+
+/// A path met both with and without its trailing slash is one page: each
+/// copy names itself canonical, so only the slash tells them apart.
+#[tokio::test]
+async fn a_path_with_and_without_its_trailing_slash_is_imported_once() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let home = server
+        .mock("GET", "/")
+        .with_status(200)
+        .with_header("content-type", "text/html")
+        .with_body(format!(
+            "<html><body><article><p>Example Node home page, long enough to be extracted as content.</p>\
+             <a href=\"{base}/start-a-node\">Start</a><a href=\"{base}/start-a-node/\">Start again</a>\
+             </article></body></html>"
+        ))
+        .create_async()
+        .await;
+    let mut copy = |path: &'static str, canonical: String| {
+        let body = format!(
+            "<html><head><link rel=\"canonical\" href=\"{canonical}\"></head><body><article>\
+             <p>Start an Example Node, long enough to be extracted as content by the scorer.</p></article></body></html>"
+        );
+        server.mock("GET", path).with_status(200).with_header("content-type", "text/html").with_body(body)
+    };
+    let bare = copy("/start-a-node", format!("{base}/start-a-node")).create_async().await;
+    let slashed = copy("/start-a-node/", format!("{base}/start-a-node/")).create_async().await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    let res = scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
+    home.assert_async().await;
+    bare.assert_async().await;
+    drop(slashed);
+
+    let mut names: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".md"))
+        .collect();
+    names.sort();
+    assert_eq!(names, ["index.md", "start-a-node.md"], "{res:?}");
+    assert_eq!(res.total_pages, 2);
+    assert_eq!(res.duplicate_pages, 1, "the second copy is counted as the duplicate it is");
+}
+
+/// Two sites in one folder, each with a picture of the same file name: the
+/// second import names its own copy apart instead of writing over the file
+/// the first site's page shows, and a re-import of the first site still
+/// writes its own name.
+#[tokio::test]
+async fn a_second_sites_picture_does_not_replace_the_first_sites_of_the_same_name() {
+    async fn site(server: &mut mockito::ServerGuard, picture: &str, bytes: &str) -> [mockito::Mock; 2] {
+        let page = server
+            .mock("GET", "/")
+            .with_status(200)
+            .with_header("content-type", "text/html")
+            .with_body(format!(
+                "<html><head><title>Home</title></head><body><article><h1>Home</h1>\
+                 <p>Real page body, long enough to be extracted as content.</p>\
+                 <img src=\"{picture}\" alt=\"\"></article></body></html>"
+            ))
+            .create_async()
+            .await;
+        let image = server.mock("GET", picture).with_status(200).with_header("content-type", "image/jpeg").with_body(bytes).create_async().await;
+        [page, image]
+    }
+    let mut newsletter = test_server().await;
+    let mut portfolio = test_server().await;
+    let _mocks = [
+        site(&mut newsletter, "/content/images/nine-questions.jpg", "newsletter picture").await,
+        site(&mut portfolio, "/uploads/nine-questions.jpg", "portfolio picture").await,
+    ];
+    let public = crate::system::address::AddressClass::Public;
+    crate::vault::import::scrape::fetch::test_name_as("newsletter.example", &newsletter, public);
+    crate::vault::import::scrape::fetch::test_name_as("portfolio.example", &portfolio, public);
+    let at = |name: &str, server: &mockito::ServerGuard| format!("http://{name}:{}/", server.socket_address().port());
+
+    let tmp = tempfile::tempdir().unwrap();
+    let assets = tmp.path().join("assets/imported");
+    for base in [at("newsletter.example", &newsletter), at("portfolio.example", &portfolio), at("newsletter.example", &newsletter)] {
+        scrape_to_folder(ScrapeConfig::new(base, tmp.path()), |_| {}).await.expect("the crawl itself succeeds");
+        assert_eq!(std::fs::read_to_string(assets.join("nine-questions.jpg")).unwrap(), "newsletter picture");
+    }
+    let home = std::fs::read_to_string(tmp.path().join("portfolio-example.md")).unwrap();
+    let link = home.split("](./assets/imported/").nth(1).and_then(|rest| rest.split(')').next()).expect("the portfolio's home shows its picture");
+    assert_ne!(link, "nine-questions.jpg", "{home}");
+    assert_eq!(std::fs::read_to_string(assets.join(link)).unwrap(), "portfolio picture");
+    let mut files: Vec<_> = std::fs::read_dir(&assets).unwrap().map(|e| e.unwrap().file_name()).collect();
+    files.sort();
+    assert_eq!(files.len(), 2, "no copy left that no page shows: {files:?}");
+}
+
+/// The names another site's pages show are read as files: decoded, without
+/// a query, from a nested page as from a top one; the import's own pages
+/// reserve nothing.
+#[test]
+fn the_pictures_other_pages_show_are_read_as_file_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("posts")).unwrap();
+    std::fs::write(tmp.path().join("posts/first.md"), "---\norigin: \"https://first.example/post/\"\ncover: \"../assets/imported/cover.jpg\"\n---\n\n![](../assets/imported/my%20pic.jpg?w=2)\n").unwrap();
+    std::fs::write(tmp.path().join("notes.md"), "# Notes\n\n<img src=\"./assets/imported/own.png\">\n").unwrap();
+    std::fs::write(tmp.path().join("second.md"), "---\norigin: \"https://second.example/\"\n---\n\n![](./assets/imported/second.jpg)\n").unwrap();
+    let mut names: Vec<_> = crate::vault::import::items::assets_shown_beside(tmp.path(), "https://second.example/").unwrap().into_iter().collect();
+    names.sort();
+    assert_eq!(names, ["cover.jpg", "my pic.jpg", "own.png"]);
+}
+
+/// A crawl whose pages each fetch many pictures runs for hours. A page goes
+/// into the folder as soon as it is imported, so the open site fills while the
+/// crawl runs instead of staying empty until the last page.
+#[tokio::test]
+async fn a_page_is_in_the_folder_before_the_next_page_is_fetched() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let ghost = |body: &str| format!(
+        "<html><head><meta name=\"generator\" content=\"Ghost 5.0\"><title>Studio</title></head>\
+         <body><article class=\"gh-article\"><section class=\"gh-content\">{body}</section></article></body></html>");
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(ghost("<p>Home body, long enough to be extracted as content.</p>\
+             <img src=\"/content/images/work.jpg\" alt=\"Work\"><a href=\"/a-post/\">A post</a>"))
+        .create_async().await;
+    let _post = server.mock("GET", "/a-post/").with_status(200).with_header("content-type", "text/html")
+        .with_body(ghost("<p>Post body, long enough to be extracted as content.</p>"))
+        .create_async().await;
+    let _picture = server.mock("GET", "/content/images/work.jpg").with_status(200)
+        .with_header("content-type", "image/jpeg").with_body("jpg").create_async().await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().to_path_buf();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = seen.clone();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, move |progress| {
+        if progress.current_url.as_deref().is_some_and(|url| url.ends_with("/a-post/")) {
+            record.lock().unwrap().push(folder.join("index.md").exists());
+        }
+    }).await.expect("the crawl itself succeeds");
+    assert_eq!(*seen.lock().unwrap(), vec![true], "the home page is in the folder when the post starts");
+}
+
+fn ghost_page(body: &str) -> String {
+    format!("<html><head><meta name=\"generator\" content=\"Ghost 5.0\"><title>Studio</title></head>\
+         <body><article class=\"gh-article\"><section class=\"gh-content\">{body}</section></article></body></html>")
+}
+
+async fn serve_ghost(server: &mut mockito::ServerGuard, path: &str, body: &str) -> mockito::Mock {
+    server.mock("GET", path).with_status(200).with_header("content-type", "text/html")
+        .with_body(ghost_page(body)).create_async().await
+}
+
+/// A page is in the folder, its pictures at their live addresses, before they
+/// download; a home page with a hundred pictures otherwise shows nothing for
+/// many minutes. The write after the downloads is the import's own, so the
+/// page keeps its path and is not reported as edited.
+#[tokio::test]
+async fn a_page_is_in_the_folder_before_its_pictures_download() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = serve_ghost(&mut server, "/", "<p>Home body, long enough to be extracted as content.</p>\
+         <img src=\"/content/images/one.png\" alt=\"One\"><a href=\"/a/\">A</a>").await;
+    let _a = serve_ghost(&mut server, "/a/", "<p>Page a body, long enough to be extracted as content.</p>").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("index.md");
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let (look, record) = (home.clone(), seen.clone());
+    let _picture = server.mock("GET", "/content/images/one.png").with_status(200)
+        .with_header("content-type", "image/png")
+        .with_body_from_request(move |_| {
+            *record.lock().unwrap() = Some(std::fs::read_to_string(&look).ok());
+            b"\x89PNG\r\n\x1a\npicture".to_vec()
+        })
+        .create_async().await;
+
+    let pages = |folder: &Path| -> Vec<String> {
+        std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".md")).collect()
+    };
+    let midway = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let (folder, during) = (tmp.path().to_path_buf(), midway.clone());
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, move |progress| {
+        if progress.current_url.as_deref().is_some_and(|url| url.ends_with("/a/")) {
+            *during.lock().unwrap() = Some(pages(&folder));
+        }
+    }).await.expect("the crawl itself succeeds");
+
+    let midway = midway.lock().unwrap().clone().expect("page a was reached");
+    assert_eq!(midway, ["index.md"], "the second write keeps the first's path: {midway:?}");
+    let early = seen.lock().unwrap().clone().expect("the picture was fetched");
+    let early = early.expect("the home page is in the folder while its picture downloads");
+    assert!(early.contains("/content/images/one.png"), "the early page shows the live picture: {early}");
+    let last = std::fs::read_to_string(&home).unwrap();
+    assert!(last.contains("assets/") && !last.contains("/content/images/one.png"), "the picture is local at the end: {last}");
+    let report = std::fs::read_to_string(tmp.path().join(".moss/data/import/report.md")).unwrap();
+    assert!(!report.contains("## Edited during the import"), "the import's own rewrite is not an edit: {report}");
+}
+
+/// A page the person edits while the import runs is theirs: the end pass
+/// keeps the edit, and the tail the other pages share is not cut from it.
+#[tokio::test]
+async fn a_page_edited_during_the_import_keeps_the_edit_and_its_tail() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let tail = "<p>Write to the studio for commissions, talks and workshops.</p>";
+    let _home = serve_ghost(&mut server, "/", &format!("<p>Home body, long enough to be extracted as content.</p>\
+         <a href=\"/a/\">A</a> <a href=\"/b/\">B</a> <a href=\"/c/\">C</a>{tail}")).await;
+    let mut pages = Vec::new();
+    for name in ["a", "b", "c"] {
+        pages.push(serve_ghost(&mut server, &format!("/{name}/"),
+            &format!("<p>Page {name} body, long enough to be extracted as content.</p>{tail}")).await);
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("index.md");
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, move |progress| {
+        if progress.current_url.as_deref().is_some_and(|url| url.ends_with("/c/")) {
+            let mut text = std::fs::read_to_string(&home).unwrap();
+            text.push_str("\nHAND-EDIT\n");
+            std::fs::write(&home, text).unwrap();
+        }
+    }).await.expect("the crawl itself succeeds");
+    let home = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
+    assert!(home.contains("HAND-EDIT"), "{home}");
+    assert!(home.contains("commissions, talks"), "the edited page keeps its tail: {home}");
+    let a = std::fs::read_to_string(tmp.path().join("a.md")).unwrap();
+    assert!(!a.contains("commissions, talks"), "the tail is lifted from the pages it wrote: {a}");
+    let report = std::fs::read_to_string(tmp.path().join(".moss/data/import/report.md")).unwrap();
+    let edited = report.split_once("## Edited during the import").map(|(_, rest)| rest).unwrap_or_default();
+    assert!(edited.contains("- index.md"), "the report names the page edited during the import: {report}");
+}
+
+/// A page written as a leaf moves under its folder when a child arrives later.
+/// It moves by rename, so an editor showing it follows, and a page that links
+/// to it names its path on the site, which the move leaves unchanged.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_leaf_page_moves_by_rename_and_a_held_link_to_it_still_names_it() {
+    use std::os::unix::fs::MetadataExt;
+    let mut server = test_server().await;
+    let base = server.url();
+    // Ghost writes links in a post's content as full addresses.
+    let _home = serve_ghost(&mut server, "/", &format!("<p>Home body, long enough to be extracted as content.</p>\
+         <a href=\"{base}/work/\">Work</a>")).await;
+    let _work = serve_ghost(&mut server, "/work/", "<p>Work body, long enough to be extracted as content.</p>\
+         <a href=\"/work/a/\">A</a>").await;
+    let _a = serve_ghost(&mut server, "/work/a/", "<p>Work a body, long enough to be extracted as content.</p>").await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().to_path_buf();
+    let inode = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let record = inode.clone();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, move |progress| {
+        if progress.current_url.as_deref().is_some_and(|url| url.ends_with("/work/a/")) {
+            *record.lock().unwrap() = std::fs::metadata(folder.join("work.md")).ok().map(|m| m.ino());
+            let home = folder.join("index.md");
+            let text = std::fs::read_to_string(&home).unwrap();
+            std::fs::write(&home, format!("{text}\nHAND-EDIT\n")).unwrap();
+        }
+    }).await.expect("the crawl itself succeeds");
+    let before = inode.lock().unwrap().expect("the work page is written as a leaf first");
+    assert!(!tmp.path().join("work.md").exists());
+    let after = std::fs::metadata(tmp.path().join("work/index.md")).unwrap().ino();
+    assert_eq!(before, after, "the work page moved by rename");
+    let home = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
+    assert!(home.contains("HAND-EDIT") && home.contains("](/work/)"), "{home}");
 }

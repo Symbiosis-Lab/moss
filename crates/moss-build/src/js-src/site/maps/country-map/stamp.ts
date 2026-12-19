@@ -9,7 +9,9 @@ export function stampToday(figure: HTMLElement, now = new Date()): void {
   if (!stamp || !time) return;
   let day: string;
   try {
-    day = new Intl.DateTimeFormat(stamp.closest("[lang]")?.getAttribute("lang") || undefined, { dateStyle: "long" }).format(now);
+    const locale = new Intl.DateTimeFormat(stamp.closest("[lang]")?.getAttribute("lang") || undefined).resolvedOptions().locale;
+    // English abbreviates the month ("Nov 13, 2026"), as the build writes it.
+    day = new Intl.DateTimeFormat(locale, { dateStyle: locale.startsWith("en") ? "medium" : "long" }).format(now);
   } catch {
     return; // A malformed language tag: the built date stays.
   }

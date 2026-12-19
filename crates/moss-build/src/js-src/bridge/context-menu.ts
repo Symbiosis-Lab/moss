@@ -25,7 +25,7 @@
  * `installContextMenu`.
  */
 
-import { resolveSourceTargets, themeSelectors, type SourceTarget } from "./source-target";
+import { fileOf, resolveSourceTargets, themeRules, type SourceTarget } from "./source-target";
 
 /** What the shell needs to build the menu. Posted to window.parent. */
 export interface PreviewContextPayload {
@@ -93,7 +93,7 @@ function pictureIndex(img: HTMLImageElement): number {
   if (!owner) return 0;
   const key = (i: Element) => {
     const o = i.closest(SOURCE);
-    const file = i.closest("[data-source-file]")?.getAttribute("data-source-file") ?? "";
+    const file = fileOf(i) ?? "";
     // A marquee's second copy of each picture is hidden; it is counted among the copies.
     const copy = i.closest('[aria-hidden="true"]') !== null;
     return o ? `${file}|${o.getAttribute("data-source-line") ?? ""}|${o.getAttribute("data-source-range") ?? ""}|${copy}` : null;
@@ -146,7 +146,7 @@ export function buildContextPayload(
     y: opts.y,
     page: opts.pageHref,
     targets: resolveSourceTargets(el),
-    styles: themeSelectors(el),
+    styles: themeRules(el),
     link,
     image,
     imageIndex: img ? pictureIndex(img) : null,

@@ -21,7 +21,7 @@ fn write_page(root: &Path, path: &str, text: &str) {
 async fn deploy_build(root: &Path) -> SealedManifest {
     // Both hosted and plugin deploys hand this exact seal to their uploader.
     let root = crate::vault::paths::VaultRoot::resolve(root);
-    require_sealed(build_and_seal(&root, crate::cli::host::cli_host_ports(root.as_str()),
+    require_sealed(build_and_seal(&root, crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(root.as_str()))),
         crate::build::PluginMode::Skip, false).await.unwrap()).unwrap()
 }
 
@@ -41,7 +41,6 @@ async fn deploy_search_contains_current_authored_html_after_an_edit() {
     let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let _indexes = crate::build::feeds::search::lock_index_counter();
     let dir = source_site();
-    let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
     deploy_build(dir.path()).await;
     // Seed a receipt from complete staging so the edit must replace an existing bundle.
     let old = deploy_build(dir.path()).await;
@@ -60,7 +59,6 @@ async fn first_deploy_search_contains_the_authored_homepage() {
     let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let _indexes = crate::build::feeds::search::lock_index_counter();
     let dir = source_site();
-    let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
     let sealed = deploy_build(dir.path()).await;
     let found = fragments(dir.path(), &sealed);
     assert!(found.iter().any(|f| f["url"] == "/" && f["content"].as_str().unwrap().contains("First homepage cobalt")), "first deploy is missing its authored homepage: {found:?}");
@@ -72,7 +70,6 @@ async fn deploy_search_removes_deleted_authored_html_on_the_second_build() {
     let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let _indexes = crate::build::feeds::search::lock_index_counter();
     let dir = source_site();
-    let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
     write_page(dir.path(), "guide.html", "Standalone guide vermilion");
     let first = deploy_build(dir.path()).await;
     assert!(fragments(dir.path(), &first).iter().any(|f| f["url"] == "/guide/"));
@@ -117,7 +114,6 @@ async fn an_authored_html_only_edit_reports_output_changes() {
     let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let _indexes = crate::build::feeds::search::lock_index_counter();
     let dir = source_site();
-    let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
     deploy_build(dir.path()).await;
     rendered_build(dir.path()).await;
     assert_eq!(output_unchanged(dir.path()), 1, "an unchanged build establishes the comparison baseline");
@@ -132,7 +128,6 @@ async fn unchanged_rebuild_preserves_evicted_theme_index() {
     let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let _indexes = crate::build::feeds::search::lock_index_counter();
     let dir = source_site();
-    let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
     write_page(dir.path(), ".moss/theme/nested/index.html", "Theme shell");
     deploy_build(dir.path()).await;
     deploy_build(dir.path()).await;
@@ -160,7 +155,6 @@ async fn unchanged_rebuild_with_a_folder_redirect_reports_no_output_change() {
     let text = std::fs::read_to_string(&config).unwrap();
     std::fs::write(&config, format!("{text}[redirects]\n\"/old/\" = \"/guide/\"\n")).unwrap();
     write_page(dir.path(), "guide/extra.html", "Extra guide teal");
-    let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
     let first = deploy_build(dir.path()).await;
     assert!(first.files().contains_key("old/extra.html"), "the folder redirect forwards the page under it");
     let second = rendered_build(dir.path()).await;
@@ -181,7 +175,7 @@ async fn rebuild_keeps_an_evicted_authored_page_staged() {
     let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let _indexes = crate::build::feeds::search::lock_index_counter();
     let dir = source_site();
-    let _session = crate::system::folder_session::register_session(&dir.path().to_string_lossy());
+    let session = crate::system::folder_session::FolderSession::new(dir.path().to_path_buf());
     write_page(dir.path(), "guide.html", "Standalone guide vermilion");
     deploy_build(dir.path()).await;
     let paths = crate::moss_paths::MossPaths::new(dir.path());
@@ -189,7 +183,7 @@ async fn rebuild_keeps_an_evicted_authored_page_staged() {
     std::fs::remove_file(dir.path().join("guide.html")).unwrap();
     std::fs::write(dir.path().join(".guide.html.icloud"), "").unwrap();
     let root = crate::vault::paths::VaultRoot::resolve(dir.path());
-    let rebuild = || build_and_seal(&root, crate::cli::host::cli_host_ports(root.as_str()), crate::build::PluginMode::Skip, false);
+    let rebuild = || build_and_seal(&root, crate::cli::host::cli_host_ports(&session), crate::build::PluginMode::Skip, false);
     let _ = rebuild().await;
     assert_eq!(output_unchanged(dir.path()), 1, "an evicted page is offline, not deleted");
     std::fs::write(dir.path().join("notes.md"), "---\ntitle: Notes\n---\nNew notes.\n").unwrap();

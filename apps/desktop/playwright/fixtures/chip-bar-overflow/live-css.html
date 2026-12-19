@@ -1,0 +1,53 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>moss chip-bar two-box overflow — live-CSS harness</title>
+
+<!-- Load the REAL editor.css so the production .chip-bar / .chip-track /
+     .chip-unified-btn flex rules apply. Absolute path resolves when served
+     from apps/desktop. -->
+<link rel="stylesheet" href="/app/editor/editor.css">
+
+<style>
+  body { margin: 0; padding: 24px; background: #c9c7bf; }
+  /* The test narrows #host to shrink the .chip-bar (which is flex-shrink:0 but
+     fills its parent here). This forces the pathological "a chip wider than the
+     track" condition the bug was about. */
+  #host { width: 600px; }
+</style>
+</head>
+<body>
+
+<!--
+  Mirrors EXACTLY what ChipBar.renderChips() builds (app/editor/chip-bar.ts):
+    .chip-bar
+      └── .chip-track   (clips chips; flex:1 1 auto; min-width:0; overflow:hidden)
+      │      .chip × N
+      └── .chip-unified-btn   (own box; flex:0 0 auto; NEVER inside the track)
+
+  This is the structural two-box layout. The wide "Description" chip has a long
+  .chip-value; the .chip-unified-btn carries the "+N" label. The test narrows
+  #host so the track can no longer hold the wide chip, then asserts the button's
+  right edge never crosses the bar's right edge — the flexbox guarantee jsdom
+  cannot verify.
+-->
+<div id="host">
+  <div class="chip-bar">
+    <div class="chip-track">
+      <span class="chip" data-key="title">
+        <span class="chip-key">Title</span><span class="chip-sep"></span><span class="chip-value">moss</span>
+      </span>
+      <span class="chip" data-key="description">
+        <span class="chip-key">Description</span><span class="chip-sep"></span><span class="chip-value">A desktop app that turns folders into websites without the usual ceremony of static site generators, build pipelines, config files, and command-line incantations</span>
+      </span>
+      <span class="chip" data-key="tags">
+        <span class="chip-key">Tags</span><span class="chip-sep"></span><span class="chip-value"><span class="chip-accent">desktop</span><span class="chip-tag-sep">, </span><span class="chip-accent">publishing</span></span>
+      </span>
+    </div>
+    <span class="chip-unified-btn">+3</span>
+  </div>
+</div>
+
+</body>
+</html>

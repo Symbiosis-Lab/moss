@@ -6,8 +6,8 @@
  * (or deliberately suppresses).
  *
  * One implementation for every moss context menu:
- *   - positioning at a point or anchored under an element, with viewport
- *     clamping (shared `clampIntoViewport`, also used by other overlays)
+ *   - positioning at a point or anchored under an element, held inside
+ *     the window by `overlay-layer.ts`
  *   - dismissal on outside-click, webview blur, Escape, and — for a menu the
  *     preview opened — a press or Escape back inside the preview iframe
  *   - `role="menu"` / `role="menuitem"`, roving focus, ArrowUp/Down +
@@ -44,13 +44,11 @@ import { t } from '../../i18n';
 import { kbdChipText } from '../../utils/kbd-label';
 import { uiEvent } from './toast/toast-runtime';
 import { armOutsideDismiss } from './dismiss-outside';
+import { EDGE_MARGIN, elementAnchor, mountOverlay, placeOverlay, pointAnchor } from '../overlay-layer';
 import {
   buildEmptyHint, buildFilterField, buildQueryLine, createComboboxCursor, filterMatch, firstMatch, nextQuery,
   type Cursor, type FilterSpec, type FilterState,
 } from './ctx-menu-filter';
-
-/** Margin from the viewport edge when clamping into view. */
-const VIEWPORT_EDGE_PADDING = 8;
 
 /** Pixel gap between an anchored menu and the bottom edge of its anchor. */
 const MENU_ANCHOR_GAP = 4;
@@ -211,21 +209,6 @@ export interface OpenCtxMenuOptions {
  */
 export function isCtxMenuKey(e: KeyboardEvent): boolean {
   return e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10');
-}
-
-/**
- * Clamp a fixed-position element fully into the viewport (8px padding).
- * The one shared implementation — the host's other overlays and the
- * URL-import popover use it too.
- */
-export function clampIntoViewport(el: HTMLElement): void {
-  const r = el.getBoundingClientRect();
-  if (r.right > window.innerWidth - VIEWPORT_EDGE_PADDING) {
-    el.style.left = `${window.innerWidth - r.width - VIEWPORT_EDGE_PADDING}px`;
-  }
-  if (r.bottom > window.innerHeight - VIEWPORT_EDGE_PADDING) {
-    el.style.top = `${window.innerHeight - r.height - VIEWPORT_EDGE_PADDING}px`;
-  }
 }
 
 /**
@@ -545,7 +528,6 @@ export function openCtxMenu(opts: OpenCtxMenuOptions): CtxMenuHandle {
   const push = (entry: CtxMenuSubmenu, parentIndex: number): void => {
     levels.push({ source: entry.entries, parent: entry, parentIndex, query: '', mode: entry.filter?.field ? 'combobox' : 'roving' });
     renderLevel();
-    position(menu, opts.position);
     // WAI-ARIA: opening a submenu places focus on its first item — the first
     // entry row, past the back row (which ArrowUp still reaches by wrapping).
     cursor().enter();
@@ -555,7 +537,6 @@ export function openCtxMenu(opts: OpenCtxMenuOptions): CtxMenuHandle {
     if (levels.length < 2) return;
     const { parentIndex } = levels.pop()!;
     renderLevel();
-    position(menu, opts.position);
     // WAI-ARIA: closing a submenu returns focus to the parent menuitem — its
     // fresh row, and only when the keyboard had engaged.
     if (tookFocus) rows.get(parentIndex)?.focus();
@@ -584,8 +565,15 @@ export function openCtxMenu(opts: OpenCtxMenuOptions): CtxMenuHandle {
     ? opts.position.anchor
     : document.activeElement instanceof HTMLElement ? document.activeElement : null;
   renderLevel();
-  document.body.appendChild(menu);
-  position(menu, opts.position);
+  mountOverlay(menu);
+  const at = opts.position;
+  if (at.kind === 'below' && at.align === 'right') {
+    // The menu grows leftward from its button. Capped there, a long label is cut short and the menu stays under the button.
+    menu.style.maxWidth = `min(100% - ${2 * EDGE_MARGIN}px, ${at.anchor.getBoundingClientRect().right - EDGE_MARGIN}px)`;
+  }
+  const placement = at.kind === 'point'
+    ? placeOverlay(menu, pointAnchor(at.x, at.y), 'bottom', { align: 'start', gap: 0 })
+    : placeOverlay(menu, elementAnchor(at.anchor), 'bottom', { align: at.align === 'right' ? 'end' : 'start', gap: MENU_ANCHOR_GAP });
   if (opts.focusFirst) focusItem(0);
 
   const onKeydown = (ev: KeyboardEvent): void => {
@@ -706,6 +694,7 @@ export function openCtxMenu(opts: OpenCtxMenuOptions): CtxMenuHandle {
       // now in another webview or in the preview iframe, and focusing the
       // invoker would yank them back out of it.
       const focusWasInside = tookFocus && !focusLeftDocument && menu.contains(document.activeElement);
+      placement.stop();
       menu.remove();
       if (focusWasInside && invoker?.isConnected) invoker.focus();
       opts.onClose?.();
@@ -713,34 +702,4 @@ export function openCtxMenu(opts: OpenCtxMenuOptions): CtxMenuHandle {
   };
   activeMenu = handle;
   return handle;
-}
-
-function position(menu: HTMLElement, pos: OpenCtxMenuOptions['position']): void {
-  menu.style.position = 'fixed';
-  if (pos.kind === 'point') {
-    menu.style.left = `${pos.x}px`;
-    menu.style.top = `${pos.y}px`;
-  } else {
-    const r = pos.anchor.getBoundingClientRect();
-    menu.style.top = `${r.bottom + MENU_ANCHOR_GAP}px`;
-    if (pos.align === 'right') {
-      menu.style.right = `${Math.max(4, window.innerWidth - r.right)}px`;
-      menu.style.left = 'auto';
-      // Width grows leftward from the pin; cap it so the left edge keeps the
-      // viewport reserve (a long template name ellipsizes — .ctx-label).
-      menu.style.maxWidth = `${r.right - VIEWPORT_EDGE_PADDING}px`;
-      // Horizontal clamp not applicable (already pinned off the right edge);
-      // vertical clamp only — setting `left` on a right-anchored element
-      // would stretch it.
-      requestAnimationFrame(() => {
-        const b = menu.getBoundingClientRect();
-        if (b.bottom > window.innerHeight - VIEWPORT_EDGE_PADDING) {
-          menu.style.top = `${window.innerHeight - b.height - VIEWPORT_EDGE_PADDING}px`;
-        }
-      });
-      return;
-    }
-    menu.style.left = `${r.left}px`;
-  }
-  requestAnimationFrame(() => clampIntoViewport(menu));
 }

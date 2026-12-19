@@ -220,9 +220,17 @@
 }
 
 .moss-folder-mode__cards-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Three equal cards side by side; when their longest words don't fit in a
+     narrow pane they wrap to the next line, so a word never leaves its card
+     and the row never grows wider than the pane. */
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
+}
+
+.moss-folder-mode__cards-grid > .moss-folder-mode__card {
+  flex: 1 1 0;
+  min-width: min-content;
 }
 
 /* Card chrome shared across sizes. Resets `<button>` user-agent
@@ -282,14 +290,14 @@
 }
 
 .moss-folder-mode__card--small {
-  /* Sized for the 3-column grid; padding kept tighter than the large
-     card so the row reads as secondary. */
-  padding: 14px 16px;
+  /* Padding tighter than the large card so the row reads as secondary. */
+  padding: 14px;
 }
 
 .moss-folder-mode__card-title {
   font-size: 15px;
   font-weight: 600;
+  word-break: keep-all;
   color: var(--moss-color-text);
 }
 
@@ -456,7 +464,7 @@
 
 /* ── Starter picker ──────────────────────────────────────────────────────
    Replaces the cards-grid with a one-column list of starter cards when the
-   "Starter" card is clicked in the host starter picker, laid
+   "Template" card is clicked in the host starter picker, laid
    out like moss's own summary cards in list layout
    (`.moss-cards[data-layout="list"]`, `crates/moss-build/src/assets/css/
    site.css`): a fixed-width cover on the left, title/description/meta on
@@ -472,8 +480,8 @@
    `--moss-border-light`, previewed (`--previewed`, hovered/arrow-key-
    focused) `--moss-border-medium`, selected (`[aria-selected]`, once
    clicked, persistent) `--moss-border-strong` — no accent on any border
-   here; accent stays reserved for the enabled "Use this starter" button and
-   the keyboard focus ring. "Use this starter" and "Back to options" reuse
+   here; accent stays reserved for the enabled "Use this starter folder" button and
+   the keyboard focus ring. "Use this starter folder" and "Back to options" reuse
    `.moss-btn`/`.moss-btn-primary` (styles/shared/modal.css) and
    `.moss-link--subtle` (primitives.css) rather than bespoke button chrome —
    both are already imported into this webview (editor.css). */

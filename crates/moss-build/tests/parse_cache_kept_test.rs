@@ -25,7 +25,7 @@ fn build(root: &Path, trigger: BuildTrigger) -> serde_json::Value {
         plugins: moss_build::build::PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger, reason: None,
         exits_after_build: true,
         site_url_override: None,
@@ -102,6 +102,17 @@ fn snapshot_inputs() -> Vec<PathBuf> {
     inputs
 }
 
+/// Pages the kept file refuses by design: typed field values (`SavedDoc::split`),
+/// and a members page, whose sign-out body is a second parse never kept.
+const REFUSED: &[(&str, &[&str])] = &[
+    ("forms-site", &["letters/index.md"]),
+    ("stream-site", &["log/fog-2.md", "log/fog-3.md"]),
+];
+
+fn refused(fixture: &str) -> &'static [&'static str] {
+    REFUSED.iter().find(|(name, _)| *name == fixture).map_or(&[], |(_, pages)| pages)
+}
+
 #[test]
 fn the_first_edit_after_an_open_replays_the_kept_parse_and_renders_the_same_site() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -122,7 +133,11 @@ fn the_first_edit_after_an_open_replays_the_kept_parse_and_renders_the_same_site
         build(root, edit(page));
         let stats = parse_cache::last_stats().expect("stats");
         assert!(stats.eligible, "{name}: {}", stats.reason);
-        assert_eq!(stats.hits + 1, stats.total, "{name}: every page but the edited one replays, reparsed {:?}", stats.misses);
+        let edited = page.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+        let mut expected: Vec<String> = refused(&name).iter().map(|p| p.to_string()).chain([edited]).collect();
+        expected.sort();
+        expected.dedup();
+        assert_eq!(stats.misses, expected, "{name}: only the edited page and the kept file's documented refusals reparse");
         replayed_somewhere |= stats.hits > 0;
         let replayed = generation(root);
 
@@ -186,6 +201,42 @@ fn a_build_no_open_proved_reads_nothing_kept() {
     build(root, edit(&root.join("about.md")));
     let stats = parse_cache::last_stats().expect("stats");
     assert_eq!(stats.hits, 0, "nothing proved the seal, so nothing kept is replayed: {stats:?}");
+}
+
+/// The app keeps its cache in memory and never reads the file back, so each
+/// save must know which entries the file already holds: a second edit in one
+/// process appends that page, not the whole site again.
+#[test]
+fn a_second_edit_in_one_process_appends_only_its_page_to_the_kept_file() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let data = |root: &Path| -> Vec<(PathBuf, u64)> {
+        let mut files: Vec<_> = fs::read_dir(MossPaths::new(root).memo_dir()).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "data")).map(|p| { let len = fs::metadata(&p).unwrap().len(); (p, len) }).collect();
+        files.sort();
+        files
+    };
+    let mut checked = false;
+    for input in snapshot_inputs() {
+        let site = sealed_copy(&input);
+        let root = site.path();
+        let mut all = Vec::new();
+        pages(root, &mut all);
+        if all.len() < 4 {
+            continue;
+        }
+        let page = all.last().unwrap().clone();
+        build(root, edit(&page));
+        let first = data(root);
+        build(root, edit(&page));
+        let second = data(root);
+        assert_eq!(first.len(), 1, "one data file: {first:?}");
+        assert_eq!(second.len(), 1, "one data file: {second:?}");
+        assert_eq!(first[0].0, second[0].0, "the second edit appends to the same data file");
+        let grown = second[0].1 - first[0].1;
+        assert!(grown > 0 && grown * 2 < first[0].1, "{}: one page appended {grown} bytes to {} for {} pages", input.display(), first[0].1, all.len());
+        checked = true;
+        break;
+    }
+    assert!(checked, "no fixture has four pages");
 }
 
 /// A `side`-pixel square PNG, so two sizes are two different images.

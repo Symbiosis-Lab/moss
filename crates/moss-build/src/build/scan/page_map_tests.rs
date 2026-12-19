@@ -987,20 +987,20 @@ mod video_path_mapping_tests {
         let mut dir_overrides = HashMap::new();
         dir_overrides.insert("视频".to_string(), "video".to_string());
 
-        let source_path = "视频/aimeili.mov";
+        let source_path = "视频/acrobat.mov";
 
         // The correct key derivation: map FIRST, then derive mp4 path
         let mapped = resolve_path_with_overrides(source_path, &dir_overrides);
         let mp4_key = asset_paths::to_mp4(&mapped);
 
         assert_eq!(
-            mp4_key, "video/aimeili.mp4",
-            "AssetRegistry key should be page-tree path 'video/aimeili.mp4'"
+            mp4_key, "video/acrobat.mp4",
+            "AssetRegistry key should be page-tree path 'video/acrobat.mp4'"
         );
 
         // The WRONG derivation (current bug): derive mp4 without mapping
         let wrong_key = asset_paths::to_mp4(source_path);
-        assert_eq!(wrong_key, "视频/aimeili.mp4");
+        assert_eq!(wrong_key, "视频/acrobat.mp4");
 
         // These should NOT match — the bug is that they currently do
         // (because the code doesn't map before deriving)
@@ -1053,7 +1053,7 @@ mod with_evicted_seam_tests {
         let files = vec![make_file("mountain-home.md")];
 
         let is_evicted = |p: &Path| p.ends_with("mountain-home.md");
-        let overrides = compute_home_overrides_with_evicted(&files, &root, &|p| root.path().join(p), &is_evicted);
+        let overrides = compute_home_overrides_with_evicted(&files, &root, &|p| root.path().join(p), &is_evicted, &FrontmatterScanCache::default());
         assert!(
             overrides.is_empty(),
             "an evicted home-marker file must not be promoted — its frontmatter was never read"
@@ -1063,7 +1063,7 @@ mod with_evicted_seam_tests {
         // DOES promote — proving the test fixture is valid and the skip
         // above is caused by eviction, not a fixture mistake.
         let not_evicted = |_: &Path| false;
-        let real_overrides = compute_home_overrides_with_evicted(&files, &root, &|p| root.path().join(p), &not_evicted);
+        let real_overrides = compute_home_overrides_with_evicted(&files, &root, &|p| root.path().join(p), &not_evicted, &FrontmatterScanCache::default());
         assert!(!real_overrides.is_empty(), "fixture sanity check: non-evicted read should promote");
     }
 
@@ -1372,7 +1372,7 @@ mod frontmatter_scan_cache_tests {
 
         let cache_path = dir.path().join("frontmatter-scan.json");
         cache.save(&cache_path).expect("save must succeed");
-        let reloaded = FrontmatterScanCache::load(&cache_path);
+        let reloaded = FrontmatterScanCache::load(&cache_path, &Default::default(), []);
         assert_eq!(
             reloaded.entries.get("about.md").map(|e| &e.url_override),
             Some(&Some("custom-slug".to_string())),
@@ -1402,7 +1402,7 @@ mod frontmatter_scan_cache_tests {
 
         let cache_path = dir.path().join("frontmatter-scan.json");
         cache.save(&cache_path).expect("save must succeed");
-        let mut reloaded = FrontmatterScanCache::load(&cache_path);
+        let mut reloaded = FrontmatterScanCache::load(&cache_path, &Default::default(), []);
         assert_eq!(reloaded.declared_lang("index.md"), Some("zh-hant"), "lost in save/load");
 
         // Second build, file untouched: served from the entry, and the file
@@ -1428,7 +1428,7 @@ mod frontmatter_scan_cache_tests {
         )
         .unwrap();
         assert!(
-            FrontmatterScanCache::load(&path).entries.is_empty(),
+            FrontmatterScanCache::load(&path, &Default::default(), []).entries.is_empty(),
             "a schema-less cache must be discarded, not read as 'declares nothing'"
         );
     }
@@ -1436,7 +1436,7 @@ mod frontmatter_scan_cache_tests {
     #[test]
     fn load_of_a_missing_file_is_a_cold_empty_cache_not_an_error() {
         let dir = tempfile::tempdir().expect("failed to create temp dir");
-        let cache = FrontmatterScanCache::load(&dir.path().join("does-not-exist.json"));
+        let cache = FrontmatterScanCache::load(&dir.path().join("does-not-exist.json"), &Default::default(), []);
         assert!(cache.entries.is_empty());
     }
 }

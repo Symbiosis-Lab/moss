@@ -9,10 +9,35 @@
 //! Like the parse cache this lives for the process and holds one root; a folder
 //! switch replaces it, and a new moss version starts with it empty.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+
+use crate::build::types::ParsedDocument;
+
+const PREVIEW_MAX_CHARS: usize = 300;
+
+/// `/_moss/previews.json`: what hovering a link to each page shows, by address.
+/// Keyed on `is_indexable`, not `is_listable`: a `listed: false` page can be
+/// linked, so its preview still resolves; a page reached only by its link must
+/// not be named in a site-wide file.
+pub fn previews_json(documents: &[ParsedDocument], root: &Path, math: bool) -> String {
+    let mut previews: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+    let mut excerpts = PreviewCache::begin(root);
+    for doc in documents.iter().filter(|d| d.is_indexable()) {
+        let preview_text = excerpts.excerpt(&doc.url_path, &doc.content, math, |content| {
+            crate::build::page::meta::extract_preview(content, PREVIEW_MAX_CHARS, math)
+        });
+        // Hover-preview tooltips are chrome; use the plain-text label.
+        let Some(entry) = crate::build::page::meta::preview_entry(&doc.label, doc.description.as_deref(), &preview_text) else {
+            continue;
+        };
+        previews.insert(crate::build::served_path::script_address(&doc.url_path), serde_json::Value::Object(entry));
+    }
+    excerpts.finish();
+    serde_json::to_string(&previews).unwrap_or_else(|_| "{}".to_string())
+}
 
 struct Entry {
     hash: u64,

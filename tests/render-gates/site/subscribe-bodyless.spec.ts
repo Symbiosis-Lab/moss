@@ -1,9 +1,10 @@
 // The one-line `:::subscribe` form, through every state a reader can reach:
 // idle, the button spinning while the post waits, the check and "check your
-// email", the error line, the host's bot check and each way it ends, the
-// members lead above the form, and a German page's words and scope. The
-// returning reader's "Subscribed" is subscribed-state.spec.ts. Each state is
-// also saved as a picture, so two builds can be compared pixel for pixel.
+// email", the error line and its "try again later", the host's bot check and
+// each way it ends, the members lead above the form, and a German page's words
+// and scope. The returning reader's "Subscribed" is subscribed-state.spec.ts.
+// Each state is also saved as a picture, so two builds can be compared pixel
+// for pixel.
 import { test, expect, newPage, type BrowserContext, type Page, type Route } from '../../support/browser-test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -78,9 +79,9 @@ async function submit(page: Page, url = '/'): Promise<void> {
 // With scripts off, the form posts natively. The host answers in JSON, so
 // the reader lands on that body as a page: subscribed when no check is asked,
 // and a bare `need_captcha` refusal when one is.
-test('with scripts off the form posts the address itself, and the host answers in JSON', async ({ browser }) => {
+test('with scripts off the form posts the address itself, and the host answers in JSON', async ({ holder }) => {
   for (const [answer, says] of [[OK, 'confirmationSent'], [CHECK, 'need_captcha']] as const) {
-    const context = await browser.newContext({ javaScriptEnabled: false });
+    const context = await holder.newContext({ javaScriptEnabled: false });
     const page = await newPage(context);
     const posts = await serve(context, always(answer));
     await submit(page);
@@ -96,7 +97,7 @@ test('a check frame the browser blocks still lets the reader subscribe', async (
   test.setTimeout(60_000);
   const posts = await serve(context, checkThen(OK), 'blocked');
   await submit(page);
-  await expect(page.locator('[role="dialog"]')).toBeHidden();
+  await expect(page.locator('dialog')).toBeHidden();
   expect(await state(page)).toBe('loading');
   await expect.poll(() => state(page), { timeout: 30_000 }).toBe('success');
   expect(reports).toEqual(['reason=frame']);
@@ -146,6 +147,18 @@ for (const scheme of ['light', 'dark'] as const) {
         await shot(page, 'fail');
       });
 
+      // Pressing again at once gets the same 429, so the line says later, not again.
+      test('a service that takes no sign-ups for now says to try again later, in the page\'s language', async ({ page, context }) => {
+        await serve(context, always(json(429, { error: 'Too many sign-ups' })));
+        for (const [url, says] of [['/', 'Try again later.'], ['/de/', 'Bitte versuchen Sie es später erneut.']] as const) {
+          await submit(page, url);
+          await expect.poll(() => state(page)).toBe('error');
+          await expect(form(page).locator('[data-copy="error"]')).toHaveText(says);
+          await expect(form(page).locator('input[type=email]')).toHaveValue('reader@example.com');
+        }
+        await shot(page, 'later-de');
+      });
+
       test('a 2xx that does not say subscribed is an error, not a subscription', async ({ page, context }) => {
         await serve(context, always(json(200, {})));
         await submit(page);
@@ -155,11 +168,11 @@ for (const scheme of ['light', 'dark'] as const) {
       test('the bot check opens while the button spins; passing it posts again and subscribes', async ({ page, context }) => {
         const posts = await serve(context, checkThen(OK), [{ moss_captcha: 'interactive' }, { moss_captcha: 'passed' }]);
         await submit(page);
-        await expect(page.locator('[role="dialog"]')).toBeVisible();
+        await expect(page.locator('dialog')).toBeVisible();
         expect(await state(page)).toBe('loading');
         await shot(page, 'captcha');
         await expect.poll(() => state(page)).toBe('success');
-        await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+        await expect(page.locator('dialog')).toHaveCount(0);
         expect(posts).toHaveLength(2);
       });
 
@@ -173,7 +186,7 @@ for (const scheme of ['light', 'dark'] as const) {
         const posts = await serve(context, checkThen(OK), [{ moss_captcha: 'interactive' }, { moss_captcha: 'failed' }]);
         await submit(page);
         await expect.poll(() => state(page)).toBe('success');
-        await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+        await expect(page.locator('dialog')).toHaveCount(0);
         expect(reports).toEqual(['reason=frame']);
         expect(posts).toHaveLength(2);
       });
@@ -181,7 +194,7 @@ for (const scheme of ['light', 'dark'] as const) {
       test('closing the check by a click beside it brings the form back as it was, with nothing more sent', async ({ page, context }) => {
         const posts = await serve(context, always(CHECK), [{ moss_captcha: 'interactive' }]);
         await submit(page);
-        await expect(page.locator('[role="dialog"]')).toBeVisible();
+        await expect(page.locator('dialog')).toBeVisible();
         await page.mouse.click(4, 4);
         await expect.poll(() => state(page)).toBe('idle');
         await expect(form(page).locator('input[type=email]')).toHaveValue('reader@example.com');

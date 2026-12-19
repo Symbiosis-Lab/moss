@@ -405,7 +405,7 @@ pub(crate) fn retry_reporting_timeout<T>(
     };
     #[cfg(test)]
     let deadline = TEST_DEADLINE.with(|d| d.get()).unwrap_or(deadline);
-    if !wait_budget_allows(path) {
+    if !wait_budget_allows(path, deadline) {
         log::debug!(
             "{} is still in the cloud and was already waited out — failing fast",
             path.display()
@@ -428,28 +428,30 @@ pub(crate) fn retry_reporting_timeout<T>(
 /// again sooner than the OS is being asked again cannot discover anything new.
 const WAIT_MEMO_TTL: Duration = Duration::from_secs(60);
 
-/// Paths whose bounded wait ran out, and when.
-static WAITED_OUT: std::sync::LazyLock<Mutex<HashMap<PathBuf, Instant>>> =
+/// Paths whose bounded wait ran out, when, and how long it was allowed.
+static WAITED_OUT: std::sync::LazyLock<Mutex<HashMap<PathBuf, (Instant, Duration)>>> =
     std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// May this path be waited on? Records the attempt when it may.
-fn wait_budget_allows(path: &Path) -> bool {
+/// May this path be waited on for `deadline`? Records the attempt when it may.
+/// A longer wait than the one that ran out is let through, so a short lookup
+/// never makes the page's own read fail fast.
+fn wait_budget_allows(path: &Path, deadline: Duration) -> bool {
     let now = Instant::now();
     let Ok(mut waited) = WAITED_OUT.lock() else {
         // Poisoned: wait. The failure mode of waiting is slowness; the failure
         // mode of not waiting is a file that never becomes readable.
         return true;
     };
-    if let Some(&last) = waited.get(path) {
-        if now.duration_since(last) < WAIT_MEMO_TTL {
+    if let Some(&(last, allowed)) = waited.get(path) {
+        if now.duration_since(last) < WAIT_MEMO_TTL && deadline <= allowed {
             return false;
         }
     }
     // Entries past the TTL suppress nothing, so they are dead weight.
     if waited.len() > 4096 {
-        waited.retain(|_, &mut t| now.duration_since(t) < WAIT_MEMO_TTL);
+        waited.retain(|_, &mut (t, _)| now.duration_since(t) < WAIT_MEMO_TTL);
     }
-    waited.insert(path.to_path_buf(), now);
+    waited.insert(path.to_path_buf(), (now, deadline));
     true
 }
 
@@ -573,15 +575,20 @@ pub enum Found {
 /// [`retry_after_materialize`]; every other read helper here is one of those
 /// two plus a named policy.
 pub fn probe_input(path: &Path) -> std::io::Result<Found> {
+    Ok(probe_input_with(path, |path| std::fs::read(path))?.map_or(Found::InCloud, Found::Bytes))
+}
+
+/// [`probe_input`] for a caller with its own way of reading. `Ok(None)` is `InCloud`.
+pub(crate) fn probe_input_with<T>(path: &Path, read: impl FnOnce(&Path) -> std::io::Result<T>) -> std::io::Result<Option<T>> {
     if icloud::is_evicted(path) {
         request_download(path);
-        return Ok(Found::InCloud);
+        return Ok(None);
     }
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Found::Bytes(bytes)),
+    match read(path) {
+        Ok(found) => Ok(Some(found)),
         Err(e) if icloud::is_offline_not_absent(path, &e) => {
             request_download(path);
-            Ok(Found::InCloud)
+            Ok(None)
         }
         Err(e) => Err(e),
     }
@@ -1248,5 +1255,15 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_short_wait_that_ran_out_does_not_hold_back_a_longer_one() {
+        let page = Path::new("/nowhere/a-short-wait-then-a-long-one.md");
+        assert!(wait_budget_allows(page, Duration::from_secs(2)));
+        assert!(!wait_budget_allows(page, Duration::from_secs(2)), "the same wait again fails fast");
+        assert!(!wait_budget_allows(page, Duration::ZERO), "a spent budget fails fast");
+        assert!(wait_budget_allows(page, INTERACTIVE_DEADLINE), "the page's own read still waits");
+        assert!(!wait_budget_allows(page, INTERACTIVE_DEADLINE));
     }
 }

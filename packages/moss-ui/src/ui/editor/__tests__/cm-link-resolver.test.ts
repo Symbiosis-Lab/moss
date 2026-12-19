@@ -38,7 +38,7 @@ import {
 
 // ---------------------------------------------------------------------------
 // FileChanged invalidation moved to cm-reference-resolver: it is the
-// SINGLE owner of the shared (text, is_embed) cache that the link/asset lint,
+// SINGLE owner of the shared reference cache that the link/asset lint,
 // hover, image-render, and cmd-click nav all read. On a FileChanged event it
 // clears the cache and re-batches, so a previously-broken reference whose target
 // is now created re-resolves. These tests pin that behaviour.
@@ -64,7 +64,6 @@ function linkEnv(target: string, found: boolean): EditorReferenceResolution {
     resolved_path: found ? `/project/${target}.md` : null,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 
@@ -110,7 +109,7 @@ describe('reference resolver FileChanged invalidation', () => {
     // Initial batch lands → not-found.
     await new Promise((r) => setTimeout(r, 30));
     expect(batch).toHaveBeenCalledTimes(1);
-    expect(resolver.resolvedCache.get('My Page', false)?.kind.kind).toBe('not-found');
+    expect(resolver.resolvedCache.get('My Page', false, true)?.kind.kind).toBe('not-found');
 
     // Fire a FileChanged event — clears the cache + re-schedules a batch.
     expect(listenCallbacks.get('moss-event')?.length ?? 0).toBeGreaterThan(0);
@@ -119,7 +118,7 @@ describe('reference resolver FileChanged invalidation', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(batch).toHaveBeenCalledTimes(2);
     // Re-resolved: the link is now found.
-    expect(resolver.resolvedCache.get('My Page', false)?.kind.kind).toBe('link');
+    expect(resolver.resolvedCache.get('My Page', false, true)?.kind.kind).toBe('link');
 
     view.destroy();
   });

@@ -4,9 +4,8 @@
 //! must not depend on the machine that built it, so the test below forces
 //! every path the host has and compares each against pinned output.
 //!
-//! The JPEG/PNG fallback raster, the favicon and the folder icon still use
-//! `image`'s own Lanczos3: each is a single small picture, so the faster
-//! filter would save little there.
+//! The favicon and the folder icon still use `image`'s own Lanczos3: each is
+//! one small picture, so the faster filter would save little there.
 
 use fast_image_resize as fir;
 use image::DynamicImage;

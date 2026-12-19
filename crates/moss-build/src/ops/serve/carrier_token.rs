@@ -93,7 +93,7 @@ pub fn read(vault_root: &Path) -> Option<String> {
 /// The agent a token-carrying request goes out on. It follows no redirect,
 /// which would carry the token to another listener.
 pub(crate) fn agent(timeout: std::time::Duration) -> ureq::Agent {
-    ureq::AgentBuilder::new().redirects(0).timeout(timeout).build()
+    crate::system::proxy::builder_via(None).0.redirects(0).timeout(timeout).build()
 }
 
 /// Mint a fresh session token — 256 bits of entropy, hex, no separators. Two

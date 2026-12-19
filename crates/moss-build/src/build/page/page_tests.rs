@@ -1,5 +1,5 @@
 use super::*;
-use crate::build::folder_embed::{generate_children, resolve_children_config};
+use crate::build::folder_embed::{generate_children, is_rich_child};
 use moss_core::page::card::folder_latest_date;
 
 /// Helper function to create a minimal ParsedDocument for testing
@@ -32,7 +32,6 @@ fn make_test_doc_with_nav(
         title: title.to_string(),
         label: title.to_string(),
         url_path: url_path.to_string(),
-        reading_time: 1,
         slug: title.to_lowercase().replace(' ', "-"),
         permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
         nav,
@@ -296,7 +295,7 @@ fn test_generate_children_list_no_group() {
     // group="none" (flat, no year sections).
     assert!(result.contains(r#"data-layout="minimal""#));
     // Should contain div.moss-card (child_list::render_child uses div)
-    assert!(result.contains(r#"<div class="moss-card">"#));
+    assert!(result.contains(r#"<div class="moss-card" data-shape="minimal">"#));
 }
 
 #[test]
@@ -494,19 +493,19 @@ fn test_generate_children_pre_sorted_card_style() {
 }
 
 fn weight_sort() -> moss_core::sort::ResolvedSort {
-    moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Weight, explicit_order: None }
+    moss_core::sort::ResolvedSort::by(moss_core::sort::SortAxis::Order)
 }
 
 #[test]
 fn test_generate_children_keeps_a_weight_order() {
-    // A weight order is a sequence: it is not re-sorted by date
+    // A hand order is a sequence: it is not re-sorted by date
     let mut newer = make_test_doc("Newer Post", "blog/newer/index.html");
     newer.date = Some("2025-12-01".to_string());
 
     let mut older = make_test_doc("Older Post", "blog/older/index.html");
     older.date = Some("2025-01-01".to_string());
 
-    // Pass older first — under a weight order, older stays first
+    // Pass older first — under a hand order, older stays first
     let docs = vec![&older, &newer];
     let project = make_project();
 
@@ -816,7 +815,7 @@ fn resolve_children_config_covers_the_two_by_two() {
         (vec![&bare_a, &rich], "summary", "rich anywhere -> cards worth showing at card size"),
         (vec![&rich_and_dated], "summary", "rich outranks dated"),
     ] {
-        let (style, group) = resolve_children_config(&docs, None, None);
+        let (style, group) = moss_core::page::listing::listing_config(&docs, None, None, is_rich_child);
         assert_eq!(style.value, expected, "{}", why);
         assert!(!style.is_explicit(), "auto-detected style is never explicit: {}", why);
         // "grid" is only reachable when nothing is dated, so it can never
@@ -837,7 +836,7 @@ fn test_resolve_children_config_mixed_date_presence_uses_list() {
     let doc2 = make_test_doc("Post B", "blog/b/index.html"); // no date
     let docs = vec![&doc1, &doc2];
 
-    let (style, _group) = resolve_children_config(&docs, None, None);
+    let (style, _group) = moss_core::page::listing::listing_config(&docs, None, None, is_rich_child);
     assert_eq!(
         style.value, "list",
         "Mixed presence: at least one dated child should still select 'list'. Got: {:?}",
@@ -1352,5 +1351,5 @@ fn test_count_listable_articles_childless_folder_note_counts_zero() {
 
 fn cards() -> crate::build::components::child_list::BuildCards<'static> {
     static NO_OVERRIDES: std::sync::LazyLock<std::collections::HashMap<String, String>> = std::sync::LazyLock::new(Default::default);
-    crate::build::components::child_list::BuildCards::new(&NO_OVERRIDES, None, chrono::NaiveDateTime::default())
+    crate::build::components::child_list::BuildCards::new(&NO_OVERRIDES, None, Default::default(), chrono::NaiveDateTime::default())
 }

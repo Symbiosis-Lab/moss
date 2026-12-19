@@ -32,7 +32,7 @@ const { mockListTree, mockGetProjectPath, mockRenameEntry, mockCopyFilesToProjec
   mockDeleteEntries: vi.fn(),
   // Bundle H: scan returns no broken refs by default → delete takes the
   // no-hits path (single confirm or skip), matching the pre-Bundle-H UX.
-  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: [] }),
+  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } }),
   mockCleanReferencesAndDelete: vi.fn().mockResolvedValue({ status: 'ok', data: null }),
   mockListen: vi.fn().mockResolvedValue(vi.fn()),
 }));
@@ -83,6 +83,7 @@ if (typeof globalThis.CSS === 'undefined') {
 // Import after mocks
 // ---------------------------------------------------------------------------
 import { FileTree } from '../controller';
+import { maxTreeHeight } from '../spine-projection';
 import { EntryRegistry } from '../../entry-registry';
 import { mkBackCrumb } from '../title-bar';
 
@@ -312,7 +313,7 @@ describe('FileTree', () => {
     });
   });
 
-  // ── revealNewFile (create-reveal for the "Create folder page" CTA) ─────
+  // ── revealNewFile (create-reveal for the "Create home page" CTA) ─────
   // BUG 10 + CHANGE A: createHomeNoteAndReveal calls revealNewFile, which makes
   // the just-created file the breadcrumb ANCHOR + selection (so the editor
   // opens/anchors it) WITHOUT expanding the tree body — creating a folder page
@@ -1770,15 +1771,13 @@ describe('FileTree', () => {
 
     // Shrink the window so that the current height would exceed the new floor.
     // We need the new floor to be less than heightBefore.
-    // floor = newInnerHeight - MIN_EDITOR_H (chrome = 0 in jsdom)
-    // If newInnerHeight - 144 < heightBefore, height must be clamped.
-    const tinyWindow = heightBefore + 144 - 50; // floor = heightBefore - 50
+    // The new floor (no editor column in jsdom, so no chrome) sits under heightBefore.
+    const tinyWindow = heightBefore + 144 - 50;
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: tinyWindow });
     window.dispatchEvent(new Event('resize'));
 
     const heightAfter = parseInt(wrapper.style.height, 10);
-    const newFloor = tinyWindow - 144;
-    expect(heightAfter).toBeLessThanOrEqual(newFloor);
+    expect(heightAfter).toBeLessThanOrEqual(maxTreeHeight(tinyWindow, 0));
 
     // Restore
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 768 });
@@ -1845,7 +1844,7 @@ describe('FileTree', () => {
     const tree = dir('/root', [
         dir('/root/交互', [
             file('/root/交互/交互.md', { is_home: true }),
-            file('/root/交互/林中星空.md'),
+            file('/root/交互/河上灯火.md'),
           ]),
         file('/root/index.md'),
       ]);
@@ -1904,10 +1903,10 @@ describe('FileTree', () => {
 
     // Other children should appear OUTSIDE the pair (separate rows in .nav-body)
     const otherEl = Array.from(ctn.querySelectorAll('.seg.leaf')).find(
-      el => (el as HTMLElement).dataset.fullName === '林中星空.md',
+      el => (el as HTMLElement).dataset.fullName === '河上灯火.md',
     ) as HTMLElement;
     expect(otherEl).not.toBeNull();
-    // 林中星空.md must NOT be inside the .seg-pair container
+    // 河上灯火.md must NOT be inside the .seg-pair container
     expect(otherEl.parentElement!.classList.contains('seg-pair')).toBe(false);
 
     ft.unmount();
@@ -1998,7 +1997,7 @@ describe('FileTree', () => {
 
     // Shrink window so the floor is very tight — just enough for the breadcrumb
     // row plus a handful of sibling rows, but NOT enough for 30 extra children.
-    // floor = innerHeight - MIN_EDITOR_H = 300 - 144 = 156px
+    // floor = maxTreeHeight(300, 0) = 156px
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 300 });
 
     ft.setupDragHandle(handle, wrapper);
@@ -2250,7 +2249,7 @@ describe('FileTree row identity and the double-click', () => {
       listenCb = cb;
       return vi.fn();
     });
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/article-one.md`);
@@ -2289,7 +2288,7 @@ describe('FileTree row identity and the double-click', () => {
     // The event detail
     // carries project-root-relative paths (the registry domain), and
     // data-path on rendered DOM does too.
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     await fileTree.mount(container, PROJECT_ROOT, false);
     const oldPath = 'posts/article-one.md';
     fileTree.highlight(`${PROJECT_ROOT}/posts/article-one.md`);
@@ -2299,10 +2298,8 @@ describe('FileTree row identity and the double-click', () => {
 
     const selected = vi.fn();
     const renamed = vi.fn();
-    const renaming = vi.fn();
     container.addEventListener('editor:file-selected', selected);
     container.addEventListener('editor:file-renamed', renamed);
-    container.addEventListener('editor:file-renaming', renaming);
 
     const input = container.querySelector('.moss-tree-rename-input') as HTMLInputElement;
     input.value = 'renamed';
@@ -2313,14 +2310,6 @@ describe('FileTree row identity and the double-click', () => {
       expect(renamed).toHaveBeenCalledTimes(1);
     });
     expect((renamed.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath, newPath });
-
-    // editor:file-renaming must fire BEFORE the disk rename so editor-main
-    // can register pending paths and silence the watcher's file-changed echo.
-    expect(renaming).toHaveBeenCalledTimes(1);
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath, newPath });
-    expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(
-      renamed.mock.invocationCallOrder[0],
-    );
 
     // The home-jump path: file-selected must NOT fire.
     expect(selected).not.toHaveBeenCalled();
@@ -2340,7 +2329,7 @@ describe('FileTree row identity and the double-click', () => {
       status: 'ok',
       data: {
         moved: [{ old_path: 'posts/article-one.md', new_path: 'article-one.md', is_dir: false }],
-        edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1',
+        edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1',
       },
     });
     mockListTree.mockResolvedValue({ status: 'ok', data: defaultTree() });
@@ -2357,10 +2346,8 @@ describe('FileTree row identity and the double-click', () => {
       registry.rename(oldPath, newPath);
     });
 
-    const renaming = vi.fn();
     const renamed = vi.fn();
     const renameComplete = vi.fn();
-    container.addEventListener('editor:file-renaming', renaming);
     container.addEventListener('editor:file-renamed', renamed);
     container.addEventListener('editor:rename-complete', renameComplete);
 
@@ -2392,24 +2379,21 @@ describe('FileTree row identity and the double-click', () => {
       const activePath = priv(fileTree).view.anchor;
       expect(activePath[activePath.length - 1]).toBe('article-one.md');
     });
-    // Lifecycle: renaming BEFORE renamed (so editor-main can register pending
-    // before the move), and the canonical rename-complete broadcast fires.
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md' });
+    // Lifecycle: the renamed event, then the canonical rename-complete broadcast.
     expect((renamed.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md' });
-    expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(renamed.mock.invocationCallOrder[0]);
     expect(renameComplete).toHaveBeenCalledTimes(1);
   });
 
   test('drag-drop move of a non-active file does not dispatch rename events', async () => {
     // Single-file drops go through moveEntries (not renameEntry),
     // because startMultiRowDrag sets draggedSelection (size=1). The invariant
-    // tested here — no editor:file-renaming / editor:file-renamed events for a
+    // tested here — no editor:file-renamed event for a
     // NON-active file move — still holds: the batch moveEntries path dispatches
     // the rename lifecycle ONLY when the moved set includes the active file
     // (see the active-file regression test above); readme.txt is not active.
     mockMoveEntries.mockResolvedValue({
       status: 'ok',
-      data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' },
+      data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' },
     });
     mockListTree.mockResolvedValue({ status: 'ok', data: defaultTree() });
     await fileTree.mount(container, PROJECT_ROOT, false);
@@ -2418,9 +2402,7 @@ describe('FileTree row identity and the double-click', () => {
     fileTree.highlight(`${PROJECT_ROOT}/index.md`);
     enterDirMode(fileTree);
 
-    const renaming = vi.fn();
     const renamed = vi.fn();
-    container.addEventListener('editor:file-renaming', renaming);
     container.addEventListener('editor:file-renamed', renamed);
 
     const target = Array.from(container.querySelectorAll<HTMLElement>('.seg.leaf'))
@@ -2435,7 +2417,6 @@ describe('FileTree row identity and the double-click', () => {
 
     await vi.waitFor(() => expect(mockMoveEntries).toHaveBeenCalled());
     await new Promise(r => setTimeout(r, 10));
-    expect(renaming).not.toHaveBeenCalled();
     expect(renamed).not.toHaveBeenCalled();
   });
 
@@ -2529,13 +2510,13 @@ describe('FileTree row identity and the double-click', () => {
     expect(container.querySelector('.moss-tree-rename-input')).toBeNull();
 
     // Resolve renameEntry so finish completes and frees state for afterEach.
-    resolveRename!({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    resolveRename!({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     await vi.waitFor(() => expect(fileTree.isEditing()).toBe(false));
   });
 
   test('renaming a non-active file does not dispatch editor:file-renamed', async () => {
     // The current file's editor state needs the rename signal; siblings do not.
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/article-one.md`);
     enterDirMode(fileTree);

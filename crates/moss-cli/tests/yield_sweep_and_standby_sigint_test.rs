@@ -54,7 +54,7 @@ async fn a_yielded_process_stops_sweeping_and_the_next_owners_sweep_reacts() {
         std::env::set_var("MOSS_TEST_SWEEP_TICK_MS", "300");
     }
 
-    let a = spawn_served_build(&site, moss_home.path(), &["--watch", "--no-plugins"]);
+    let a = spawn_served_build(&site, moss_home.path(), &["--no-plugins"]);
     a.wait_for_access_line(Duration::from_secs(60));
     wait_for_line(&a.stderr, "seal+persist", Duration::from_secs(60))
         .unwrap_or_else(|| panic!("A never sealed its first build:\n{}", joined(&a.stderr)));
@@ -79,7 +79,7 @@ async fn a_yielded_process_stops_sweeping_and_the_next_owners_sweep_reacts() {
     );
 
     // B takes over; its sweep is the only one left and must pick the edit up.
-    let b = spawn_served_build(&site, moss_home.path(), &["--watch", "--no-plugins"]);
+    let b = spawn_served_build(&site, moss_home.path(), &["--no-plugins"]);
     let b_port = port_from_url_line(&b.wait_for_access_line(Duration::from_secs(60)));
     let deadline = Instant::now() + Duration::from_secs(15);
     while !get(b_port, "/").contains("Replaced while yielded.") {
@@ -104,13 +104,13 @@ async fn ctrl_c_while_standing_by_exits_promptly_and_leaves_the_owner_alone() {
     let (moss_home, _root, site) = fresh_site();
     unsafe { std::env::set_var("MOSS_HOME", moss_home.path()) };
 
-    let mut a = spawn_served_build(&site, moss_home.path(), &["--no-plugins"]);
+    let mut a = spawn_served_build(&site, moss_home.path(), &["--no-watch", "--no-plugins"]);
     a.wait_for_access_line(Duration::from_secs(60));
     let owner = moss_build::ops::serve::ownership::find_live_owner(&site).await.expect("A owns the folder");
     assert_eq!(owner.pid, a.child.id());
 
     // B starts with SIGINT ignored, as any job backgrounded by a non-interactive shell does.
-    let mut b = spawn_served_build_sigint_ignored(&site, moss_home.path(), &["--watch", "--no-plugins"]);
+    let mut b = spawn_served_build_sigint_ignored(&site, moss_home.path(), &["--no-plugins"]);
     wait_for_line(&b.stderr, "standing by", Duration::from_secs(30))
         .unwrap_or_else(|| panic!("B never stood by:\n{}", joined(&b.stderr)));
 
@@ -143,12 +143,12 @@ async fn ctrl_c_while_a_yielded_process_stands_by_for_its_successor_exits() {
     unsafe { std::env::set_var("MOSS_HOME", moss_home.path()) };
 
     // A starts with SIGINT ignored, as a backgrounded job does, so the wait below must install its own handler.
-    let mut a = spawn_served_build_sigint_ignored(&site, moss_home.path(), &["--watch", "--no-plugins"]);
+    let mut a = spawn_served_build_sigint_ignored(&site, moss_home.path(), &["--no-plugins"]);
     a.wait_for_access_line(Duration::from_secs(60));
     wait_for_line(&a.stderr, "seal+persist", Duration::from_secs(60))
         .unwrap_or_else(|| panic!("A never sealed its first build:\n{}", joined(&a.stderr)));
 
-    let mut b = spawn_served_build(&site, moss_home.path(), &["--watch", "--no-plugins"]);
+    let mut b = spawn_served_build(&site, moss_home.path(), &["--no-plugins"]);
     wait_for_line(&b.stderr, "standing by", Duration::from_secs(30))
         .unwrap_or_else(|| panic!("B never stood by:\n{}", joined(&b.stderr)));
 

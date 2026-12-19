@@ -20,7 +20,7 @@
 // `EditorReferenceResolution` unchanged.
 
 // popup-dismiss: CM hover content, closes on pointer leave; no click-opened popup.
-import { sourceAssetUrl } from './source-asset-url';
+import { bustedAssetUrl } from './source-asset-url';
 import type { AssetPreviewData } from '@symbiosis-lab/moss-syntax';
 
 export type { AssetPreviewData };
@@ -129,7 +129,7 @@ export function formatBadgeLabel(mimeOrExt: string | null | undefined): string {
 }
 
 function renderThumb(asset: AssetPreviewData, interactive: boolean): HTMLElement {
-  const url = sourceAssetUrl(asset.request_url);
+  const url = bustedAssetUrl(asset.request_url);
   if (asset.mime_type.startsWith('image/')) {
     const img = document.createElement('img');
     img.className = 'asset-preview-thumb';

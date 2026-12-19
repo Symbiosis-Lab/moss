@@ -36,7 +36,13 @@ pub struct SiteConfig {
     /// lets each folder's prose decide its own.
     pub lang_declared: bool,
     pub typesetting: Option<String>,
+    /// `[site] date_style`: how cards write a full date.
+    pub date_style: moss_core::i18n::dates::DateStyle,
     pub content_width: Option<String>,
+    pub block_width: Option<String>,
+    pub sections: Option<bool>,
+    /// `[site] children_count` as language pairs.
+    pub children_count: Vec<(String, String)>,
     pub comments: Option<bool>,
     /// `[site].implicit_figure` — when true, an image alone in a paragraph
     /// with non-empty alt renders as `<figure>` with the alt as caption
@@ -86,13 +92,12 @@ pub struct SiteConfig {
     ///
     /// Stored resolved, like `math`, so consumers never re-decide the default.
     pub heading_anchors: bool,
-    /// `[site].floating_nav` — the floating nav island. Default OFF
-    /// since 2026-08-30: an absent key resolves to `false` at the construction
-    /// site, so a site gets no floating nav until it asks for one. Authors who
-    /// want it write `[site].floating_nav = true` (or flip the Services-tab
-    /// toggle, which writes exactly that key).
+    /// Whether the header returns as a row (`nav::resolve_row`): `[site].floating_nav`,
+    /// `header_scroll = "hide"` or `header = "none"`. Default OFF: an absent key
+    /// resolves to `false`. Authors who want it write `[site].floating_nav = true`
+    /// (or flip the Services-tab toggle, which writes exactly that key).
     ///
-    /// Stored resolved, like `math`, so consumers never re-decide the default.
+    /// Stored resolved, so consumers never re-decide it.
     pub floating_nav: bool,
     /// `[site].series_position` — "2 of 4" under a series page's previous
     /// and next. Default ON.
@@ -116,7 +121,7 @@ pub struct SiteConfig {
     /// carries the default and the unrecognized-value fallback), so
     /// consumers never re-decide either.
     pub header: crate::build::components::nav::HeaderMode,
-    /// `[site].header_scroll` — resolved (`HeaderScroll::from_config`).
+    /// `[site].header_scroll` — resolved with the row (`nav::resolve_row`).
     pub header_scroll: crate::build::components::nav::HeaderScroll,
     /// `[site].share_cover` — resolved (`ShareCover::from_config`).
     pub share_cover: crate::build::page::cover::ShareCover,
@@ -133,6 +138,11 @@ pub struct SiteConfig {
     /// `ai_policy`, resolved: robots.txt, the robots meta tag, `llms.txt` and
     /// `tdmrep.json` all read this one value.
     pub ai: crate::build::feeds::robots::AiSettings,
+    /// `[site].markdown`: whether each listed page has a markdown copy.
+    pub markdown_copies: bool,
+    /// `[site].publish_source` (formerly `archival`): set when the source files
+    /// are published, to the site's own fields they keep.
+    pub publish_source: Option<std::collections::BTreeSet<String>>,
     /// `[site].me` and `[site].atproto_did`.
     pub identity: crate::config::site_identity::SiteIdentity,
     /// `[site].search` — full-text search, resolved at the construction site
@@ -199,6 +209,7 @@ impl SiteConfig {
             typesetting: self.typesetting.as_deref(),
             fields: &self.field_decls,
             lang: &self.lang,
+            undeclared_lang: &self.lang,
             forms_endpoint: self.forms.as_deref().ok(),
             blocks: Some(&self.blocks),
         }
@@ -220,7 +231,11 @@ impl Default for SiteConfig {
             // false. The `true` defaults these docs describe are resolved at
             // the construction site, never here.
             typesetting: None,
+            date_style: Default::default(),
             content_width: None,
+            block_width: None,
+            sections: None,
+            children_count: Vec::new(),
             comments: None,
             implicit_figure: false,
             math: false,
@@ -257,8 +272,24 @@ impl Default for SiteConfig {
             derivations: None,
             blocks: Default::default(),
             public_data: Vec::new(),
+            markdown_copies: false,
+            publish_source: None,
             plugins_skipped: false,
         }
+    }
+}
+
+/// `[site] date_style`, read once for the build; an unknown value warns and
+/// builds as the default.
+pub(crate) fn date_style(value: Option<&str>) -> moss_core::i18n::dates::DateStyle {
+    use moss_core::i18n::dates::DateStyle;
+    match value {
+        None | Some("") => DateStyle::default(),
+        Some(v) => DateStyle::parse(v).unwrap_or_else(|| {
+            let values = DateStyle::VALUES.join("', '");
+            crate::build::cli_output::log_warn_problem!("[site].date_style must be one of '{values}', not '{v}'; using '{}'", DateStyle::VALUES[0]);
+            DateStyle::default()
+        }),
     }
 }
 

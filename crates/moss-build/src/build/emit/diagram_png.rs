@@ -55,7 +55,7 @@ fn diagram_sources(markdown: &str) -> Vec<String> {
 
 fn rasterize(picture: &Picture) -> Result<Vec<u8>, String> {
     let mut opt = usvg::Options::default();
-    opt.fontdb = std::sync::Arc::clone(fontdb(picture.fonts));
+    opt.fontdb = fontdb(picture.fonts);
     opt.font_family = picture::FONT_FAMILY.to_string();
     // The renderer's own markup, never an author's: a usvg warning here names
     // no moss file. See `cli_output::suppress_renderer_warnings`.
@@ -71,12 +71,12 @@ fn rasterize(picture: &Picture) -> Result<Vec<u8>, String> {
 }
 
 /// Exactly the fonts `fonts` names, and nothing from the host.
-fn fontdb(fonts: Fonts) -> &'static std::sync::Arc<usvg::fontdb::Database> {
+fn fontdb(fonts: Fonts) -> std::sync::Arc<usvg::fontdb::Database> {
     static INTER: std::sync::OnceLock<std::sync::Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
     static WITH_CJK: std::sync::OnceLock<std::sync::Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
-    let build = |cjk: bool| {
+    let build = |inter: Option<[&[u8]; 2]>, cjk: bool| {
         let mut db = usvg::fontdb::Database::new();
-        for face in crate::build::page::og_card::inter_faces() {
+        for face in inter.into_iter().flatten() {
             db.load_font_data(face.to_vec());
         }
         if let Some(pinned) = cjk.then(crate::build::markdown::math::font::pinned).flatten() {
@@ -87,10 +87,11 @@ fn fontdb(fonts: Fonts) -> &'static std::sync::Arc<usvg::fontdb::Database> {
         db.set_monospace_family(picture::FONT_FAMILY);
         std::sync::Arc::new(db)
     };
-    match fonts {
-        Fonts::Inter => INTER.get_or_init(|| build(false)),
-        Fonts::InterAndCjk => WITH_CJK.get_or_init(|| build(true)),
-    }
+    let (cell, cjk) = match fonts {
+        Fonts::Inter => (&INTER, false),
+        Fonts::InterAndCjk => (&WITH_CJK, true),
+    };
+    crate::build::page::og_card::kept_from_inter(cell, |faces| build(Some(faces), cjk)).cloned().unwrap_or_else(|| build(None, cjk))
 }
 
 /// The light page colour the drawing was made for, as the picture's ground.

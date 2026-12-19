@@ -1,0 +1,10 @@
+[
+  "apps/desktop/app/bindings.ts",
+  "docs/reference/supported-assets.md",
+  "docs/reference/contract.md",
+  "packages/moss-ui/src/ui/editor/asset-registry.generated.ts",
+  "packages/moss-ui/src/ui/i18n/rust-keys.generated.json",
+  "crates/moss-build/src/js-src/site/search.generated.ts",
+  "packages/moss-syntax/src/contract/shortcodes.generated.ts",
+  "packages/moss-syntax/fixtures"
+]

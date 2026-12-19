@@ -241,7 +241,13 @@ async fn run_materialize_phase(req: PendingSeal) {
     // `stage_dir` plus the generation GC and search-lane request that follow,
     // all of which depend on the generation `ship_phase` is about to freeze.
     let _stage_write_guard = match &session {
-        Some(s) => Some(crate::phase!("lock_wait", { s.lock_stage_write().await })),
+        Some(s) => match crate::phase!("lock_wait", { s.lock_stage_if_current().await }) {
+            Some(guard) => Some(guard),
+            None => {
+                log::info!("seal for a closed opening of this folder left without promoting");
+                return;
+            }
+        },
         None => None,
     };
     let promote_trace = crate::build::phase::PhaseTrace::start("seal_promote");
@@ -326,11 +332,14 @@ async fn run_materialize_phase(req: PendingSeal) {
                 held_lock.then_some(locked_at_nanos),
             ),
         };
-        // Keep the parse cache only for a generation that was promoted, while the lock is held.
+        drop(folder_build_lock);
+        // Keep the parse cache only for a generation that was promoted. It is
+        // written after the lock drops so the next build does not wait on it:
+        // the file names its generation, so a write that lands after a newer
+        // promotion costs the next cold start a parse, never a wrong page.
         if let (Ok(Promotion::Promoted), Some(parse)) = (&promotion, &parse) {
             parse.write(&mp.memo_dir(), sealed.generation_id());
         }
-        drop(folder_build_lock);
         (sealed, promotion)
     })
     .await;
@@ -339,7 +348,7 @@ async fn run_materialize_phase(req: PendingSeal) {
         use crate::system::build_records::{records, BuildEnd};
         let end = match &blocking_result {
             // The newer build answers for the folder.
-            Ok((_, Ok(Promotion::Superseded))) => None,
+            Ok((_, Ok(Promotion::Superseded | Promotion::Withheld(crate::build::ship::WithholdReason::GaveWay)))) => None,
             Ok((_, Ok(Promotion::Promoted))) => Some(BuildEnd::Publishable),
             Ok((sealed, Ok(Promotion::Withheld(crate::build::ship::WithholdReason::SourcesDownloading)))) => {
                 Some(BuildEnd::SourcesUnread(sealed.unresolved_inputs()))

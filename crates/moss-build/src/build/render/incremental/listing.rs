@@ -4,8 +4,8 @@
 //! (the card text can be the body's opening), and
 //! folder membership is a URL prefix rather than a link, so `DepGraph` has no
 //! edge for it. Lacking an edge type, `render/blocking.rs` used to substitute
-//! "render every page that could possibly be a member's parent" — 114 of 214
-//! pages on the reference vault, on every save, including saves that changed
+//! "render every page that could possibly be a member's parent" —
+//! about half the pages of a large site, on every save, including saves that changed
 //! no output byte.
 //!
 //! The replacement is *change pruning on a derived projection*: a **listing
@@ -34,7 +34,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::build::facade::debug_hash;
 use crate::build::folder_embed::{is_rich_child, select_children_by_slug};
-use moss_core::page::listing::{effective_group, listing_config};
 use crate::build::types::ParsedDocument;
 use crate::types::content::{MediaMetadata, ProjectStructure};
 
@@ -170,7 +169,7 @@ impl ListingGroups {
                     documents,
                     project,
                 );
-                (id, digest_of(&members, &projections))
+                (id, digest_of(&key.folder_slug, &members, &projections))
             })
             .collect();
 
@@ -179,6 +178,7 @@ impl ListingGroups {
 }
 
 fn digest_of(
+    folder: &str,
     members: &[&ParsedDocument],
     projections: &HashMap<&str, Projected>,
 ) -> GroupDigest {
@@ -192,25 +192,27 @@ fn digest_of(
     // bullet). The host's OWN overrides (`children_style`, `children_group`,
     // `sort:`) are fields of the host document, so they already move the
     // host's facade; what the host cannot see in its own fingerprint is how
-    // its children's `weight:`/`date:`/richness resolve the plan for it.
+    // its children's `order:`/`date:`/richness resolve the plan for it.
     //
     // Richness reads the child's card text, which can be its body's opening —
     // a body-derived input, and the reason the plan half exists at all rather
     // than falling out of the projection.
-    let (style, group) = listing_config(members, None, None, |d: &ParsedDocument| {
+    let rich = |d: &ParsedDocument| {
         projections
             .get(d.url_path.as_str())
             .expect("every member was projected from the same documents")
             .rich
-    });
-    // A default folder declares no `sort:`, so `resolve_folder_sort` reduces
-    // to `infer_axis` over the members — exactly the child-derived half.
-    let sort = moss_core::sort::resolve_folder_sort(&ParsedDocument::default(), members);
-    let plan = (
-        sort.axis,
-        style.value.clone(),
-        effective_group(&group, &sort),
-    );
+    };
+    // Most host filters are not part of this shared key. Raw order stays
+    // in the contents hash so a pin change in any filtered subset is seen.
+    // The key does not say whether its host is a generated index, so both
+    // plans the folder's members can be drawn with are hashed.
+    let plan = |archive| {
+        let ask = moss_core::page::listing::OrderAsk { folder, archive, ..Default::default() };
+        let ordered = moss_core::page::listing::order(members, None, &ask, rich);
+        (ordered.resolved, ordered.style.value, ordered.group)
+    };
+    let plan = (plan(false), plan(true));
 
     GroupDigest {
         membership: debug_hash(&membership),
@@ -281,6 +283,10 @@ fn project_child(
     stripped.lang = crate::i18n::Language::default();
     // No card renders a page's uid.
     stripped.uid = None;
+    // The text count is read only by the page's own article header.
+    stripped.article_text_count = 0;
+    // The page's own body as markdown: body-derived, and no card renders it.
+    stripped.markdown_copy = None;
 
     // The card's own facts, so the digest moves when the card does: a page
     // added two levels down re-renders every host of this card.
@@ -431,7 +437,7 @@ pub fn groups_read_by(doc: &ParsedDocument, documents: &[ParsedDocument]) -> Opt
 }
 
 /// True when `doc` is a step in a parent folder's series prev/next chain. A
-/// `label`/`weight`/`date`/`series` edit on any one member can reorder or
+/// `label`/`order`/`date`/`series` edit on any one member can reorder or
 /// relabel every other member's prev/next block, and nothing about that
 /// reaches the dependency graph (no link, no listing host) or the ordinary
 /// per-page facade diff. Asks the series navigation's own
@@ -528,8 +534,8 @@ pub fn listing_globals(
         ("image_files", debug_hash(&without_placeholders(&project.image_files))),
         ("video_files", debug_hash(&project.video_files)),
         // The day the build is as of (`inputs::effective_now`): past and
-        // upcoming events, calendars, event heroes and the archival edition
-        // date all read it, so a new day renders every page once.
+        // upcoming events, calendars and event heroes read it, so a new day
+        // renders every page once.
         ("build_day", debug_hash(&build_day)),
     ]
     .into_iter()

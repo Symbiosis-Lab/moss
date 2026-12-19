@@ -137,6 +137,21 @@ impl SiteSettingsContribution {
         }
     }
 
+    /// The `map` at `path`, whose entries are added by name.
+    pub(crate) fn map_at(&self, path: &[String]) -> Result<&Field, String> {
+        let field = self.target(path)?;
+        match field.field_type {
+            FieldType::Map => Ok(field),
+            _ => Err(format!("`{}` is not a list of entries", path.join("."))),
+        }
+    }
+
+    /// The map whose entry `path` is, when its siblings follow its entries.
+    pub(crate) fn followed_map(&self, path: &[String]) -> Option<&Field> {
+        let (_, parent) = path.split_last()?;
+        self.map_at(parent).ok().filter(|map| map.order_in.is_some() || map.names_in.is_some())
+    }
+
     /// The field, or the map's item, that `path` ends at.
     fn target(&self, path: &[String]) -> Result<&Field, String> {
         let refuse = || format!("`{}` is not a setting this plugin draws", path.join("."));
@@ -144,7 +159,10 @@ impl SiteSettingsContribution {
         let mut rest = path;
         loop {
             let (first, tail) = rest.split_first().ok_or_else(refuse)?;
-            let field = fields.iter().find(|f| &f.key == first).ok_or_else(refuse)?;
+            let Some(field) = fields.iter().find(|f| &f.key == first) else {
+                let is_order = tail.is_empty() && fields.iter().any(|f| f.order_in.as_ref() == Some(first));
+                return if is_order { Ok(order_field()) } else { Err(refuse()) };
+            };
             match field.field_type {
                 FieldType::Object if !tail.is_empty() => {
                     fields = &field.fields;
@@ -168,6 +186,14 @@ impl SiteSettingsContribution {
             }
         }
     }
+}
+
+/// What an undeclared `order_in` key holds: ids, as strings.
+fn order_field() -> &'static Field {
+    static ORDER: std::sync::OnceLock<Field> = std::sync::OnceLock::new();
+    ORDER.get_or_init(|| {
+        serde_json::from_value(serde_json::json!({"key": "order", "type": "array", "items": {"type": "string"}})).expect("a valid field")
+    })
 }
 
 fn map_id_ok(map: &Field, id: &str) -> Result<(), String> {

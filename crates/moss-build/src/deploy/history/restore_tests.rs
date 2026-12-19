@@ -35,8 +35,12 @@ fn seed_page(vault: &Path, pending: &mut PendingManifest, src: &str, out: &str, 
 /// the one case that needs an entry whose blob was never stored (an
 /// oversize file) without actually writing 20MB to a fixture.
 fn write_record_directly(root: &Path, published_at: &str, generation_id: &str, entries: BTreeMap<String, Entry>) -> String {
+    write_record_at_version(record::RECORD_VERSION, root, published_at, generation_id, entries)
+}
+
+fn write_record_at_version(version: u32, root: &Path, published_at: &str, generation_id: &str, entries: BTreeMap<String, Entry>) -> String {
     let record = record::PublishRecord {
-        version: 1,
+        version,
         published_at: published_at.to_string(),
         target: "moss:test".to_string(),
         generation_id: generation_id.to_string(),
@@ -111,6 +115,31 @@ fn restore_page_names_the_reason_when_the_content_was_not_kept() {
     let err = restore_page(&history_root, &vault, &id, "huge.mp4", RestoreMode::InPlace).unwrap_err();
     assert!(err.contains("not kept"), "{err}");
     assert!(err.contains("ceiling"), "{err}");
+}
+
+/// The kept copy may be the only one of what was published.
+#[test]
+fn restoring_an_unreadable_version_says_so_and_keeps_both_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(&vault).unwrap();
+    fs::write(vault.join("a.md"), b"today").unwrap();
+    let history_root = dir.path().join("history");
+    let kept = store::object_store(&history_root);
+    let hash = kept.store_bytes(b"a published page").unwrap();
+    let entry = Entry { source_mtime: None, mode: MODE_FILE.to_string(), hash: hash.clone(), size: Some(16) };
+    let id = write_record_directly(&history_root, "2026-01-01T00:00:00Z", "gen-1", BTreeMap::from([("a.md".to_string(), entry)]));
+    fs::write(kept.blob_path(&hash), b"a published pa").unwrap();
+
+    for mode in [RestoreMode::InPlace, RestoreMode::AsCopy] {
+        let err = restore_page(&history_root, &vault, &id, "a.md", mode).unwrap_err();
+        assert!(err.contains("cannot be read"), "{err}");
+    }
+    let err = store::read_version(&history_root, &id, "a.md").unwrap_err();
+    assert!(err.contains("cannot be read"), "{err}");
+    assert_eq!(fs::read(kept.blob_path(&hash)).unwrap(), b"a published pa");
+    assert_eq!(fs::read(vault.join("a.md")).unwrap(), b"today");
+    assert_eq!(fs::read_dir(&vault).unwrap().count(), 1, "no copy of the damaged bytes");
 }
 
 #[test]
@@ -221,6 +250,36 @@ fn restore_site_preserves_non_page_files_absent_from_the_version() {
     for path in ["photo.png", "lab.ipynb"] {
         assert_eq!(fs::read(vault.join(path)).unwrap(), b"keep these bytes");
     }
+}
+
+/// Restore to a version of `record_version` with no files, after a theme
+/// file was added; answers what was trashed and whether the file is left.
+fn restore_after_adding_a_theme_file(record_version: u32) -> (Vec<String>, bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(vault.join(".moss/theme")).unwrap();
+    let root = dir.path().join("history");
+    let id = write_record_at_version(record_version, &root, "2026-01-01T00:00:00Z", "gen-1", BTreeMap::new());
+    fs::write(vault.join(".moss/theme/site.css"), b"body { color: teal }").unwrap();
+    let current = SourceTree::on_disk(&vault, "run the restore again", &mut |_| {}).unwrap();
+    let trash = |root: &Path, path: &str| -> Result<(), String> {
+        fs::remove_file(root.join(path)).map_err(|e| e.to_string())
+    };
+
+    let report = restore_site(&root, &vault, &id, &current, &VersionScope::Site, &trash);
+
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    (report.trashed, vault.join(".moss/theme/site.css").exists())
+}
+
+#[test]
+fn restore_site_trashes_a_theme_file_added_since() {
+    assert_eq!(restore_after_adding_a_theme_file(record::RECORD_VERSION), (vec![".moss/theme/site.css".to_string()], false));
+}
+
+#[test]
+fn restore_site_keeps_theme_files_a_version_one_record_never_held() {
+    assert_eq!(restore_after_adding_a_theme_file(1), (vec![], true));
 }
 
 #[test]

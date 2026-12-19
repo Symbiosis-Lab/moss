@@ -1,6 +1,6 @@
 //! Which of the four publish routes a folder takes — one answer, one owner.
 //!
-//! `moss deploy` can mean four different things depending on what is in the
+//! `moss publish` can mean four different things depending on what is in the
 //! folder: upload a directory some other tool built, build the site and publish
 //! it to moss's own hosting, hand the whole job to a deploy plugin, or write
 //! the files into a destination moss reaches itself.
@@ -106,7 +106,7 @@ mod tests {
 
     /// The drift this model exists to end. A folder with BOTH a registered
     /// `site_id` and a pinned `[hooks] deploy` published to seta from
-    /// `moss deploy` and to the plugin from the Publish button, because the two
+    /// `moss publish` and to the plugin from the Publish button, because the two
     /// callers routed on different fields. One answer now, and it is the
     /// button's: a pinned hook is a deliberate selection, a `site_id` is a
     /// residue of having published once.

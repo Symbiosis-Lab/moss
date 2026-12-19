@@ -6,7 +6,8 @@
  * webkit against a scratch site with search, a translation (so the toggle
  * cluster is full), nav links (for the hamburger), floating_nav (for the
  * island), and a dated, two-section article (for .font-trigger and
- * .moss-nav-island-sections).
+ * .moss-nav-island-sections), and against the same site in four
+ * languages, where three language links sit side by side.
  *
  * Prereq: `cargo build -p moss-cli` must have produced target/debug/moss-cli.
  *
@@ -14,7 +15,7 @@
  */
 import './localhost-no-proxy';
 import { buildScratchSite } from '../tests/e2e/helpers/scratch-site';
-import { HEADER_HIT_AREAS_GATE } from '../tests/e2e/helpers/gate-sites';
+import { HEADER_HIT_AREAS_GATE, HEADER_HIT_AREAS_MULTILINGUAL_GATE } from '../tests/e2e/helpers/gate-sites';
 import { defineGateConfig } from './define-gate-config';
 import { gatePort } from './gate-ports';
 
@@ -27,5 +28,8 @@ export default defineGateConfig({
     baseURL: `http://localhost:${PORT}/`,
     colorScheme: 'light', // pin light; the dark-mode pass is a separate assertion inside the spec, via setTheme() (localStorage["moss-theme"] + reload)
   },
-  webServer: { serveDir, port: PORT },
+  webServer: [
+    { serveDir, port: PORT },
+    { serveDir: buildScratchSite(HEADER_HIT_AREAS_MULTILINGUAL_GATE), port: gatePort('header-hit-areas:multilingual') },
+  ],
 });

@@ -77,7 +77,7 @@ fn term_card<P: SitePage>(
 }
 
 fn date_key<P: SitePage>(page: &P) -> crate::sort::DateSortKey<'_> {
-    crate::sort::DateSortKey { date: page.date(), is_folder: false, label: page.label(), url_path: page.url_path(), weight: page.weight() }
+    crate::sort::DateSortKey { date: page.date(), is_folder: false, label: page.label(), url_path: page.url_path(), order: page.order() }
 }
 
 /// The names the kinds with `cards = true` credit on the page's card, as one
@@ -91,9 +91,12 @@ pub fn card_credits<P: SitePage>(page: &P, kinds: &[TermKind]) -> Option<String>
             if names.is_empty() {
                 continue;
             }
-            // A kind of one field has nothing to tell its names apart by.
+            // A kind of one field has nothing to tell its names apart by. A
+            // declared role is the site's own words, so its case is kept.
             let role = if kind.fields.len() > 1 {
-                format!(r#"<span class="moss-credit-role">, {}</span>"#, html_escape(&super::lines::term_role_label(page.lang(), field).to_lowercase()))
+                let label = super::lines::declared_role(kind, page.lang(), field)
+                    .map_or_else(|| super::lines::term_role_label(kind, page.lang(), field).to_lowercase(), str::to_string);
+                format!(r#"<span class="moss-credit-role">, {}</span>"#, html_escape(&label))
             } else {
                 String::new()
             };

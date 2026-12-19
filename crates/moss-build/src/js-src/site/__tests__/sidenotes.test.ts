@@ -16,7 +16,7 @@ function pageWithOneNote(): void {
   document.body.innerHTML = `
     <p>Body<sup class="moss-footnote-ref" id="fnref-1" tabindex="-1"><a href="#fn-1" role="doc-noteref">1</a></sup>.</p>
     <section class="moss-footnotes" role="doc-endnotes"><ol>
-      <li id="fn-1" tabindex="-1"><p>The note. <a class="moss-footnote-backref" href="#fnref-1">&#8617;</a></p></li>
+      <li id="fn-1" tabindex="-1"><a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a><p>The note. <a class="moss-footnote-backref" href="#fnref-1">&#8617;</a></p></li>
     </ol></section>`;
 }
 
@@ -55,7 +55,7 @@ describe("initSidenotes", () => {
     expect(document.querySelectorAll("#fn-1")).toHaveLength(1);
   });
 
-  it("drops the return arrow, which belongs to the endnote list", () => {
+  it("drops the return arrow and note number, which belong to the endnote list", () => {
     pageWithOneNote();
     initSidenotes();
 
@@ -63,7 +63,13 @@ describe("initSidenotes", () => {
       document.querySelectorAll(".moss-sidenote .moss-footnote-backref"),
     ).toHaveLength(0);
     expect(
+      document.querySelectorAll(".moss-sidenote .moss-footnote-number"),
+    ).toHaveLength(0);
+    expect(
       document.querySelectorAll(".moss-footnotes .moss-footnote-backref"),
+    ).toHaveLength(1);
+    expect(
+      document.querySelectorAll(".moss-footnotes .moss-footnote-number"),
     ).toHaveLength(1);
   });
 
@@ -157,6 +163,23 @@ describe("initSidenotes", () => {
     document.querySelector<HTMLAnchorElement>('a[href="#a-fn-1"]')!.click();
     expect(first.classList.contains("moss-footnotes-lifted")).toBe(true);
     expect(second.classList.contains("moss-footnotes-lifted")).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("does not lengthen the page when the lift's first frame started before the tap", () => {
+    pageWithOneNote();
+    document.body.insertAdjacentHTML("afterbegin", "<style>.moss-sidenote { display: none; }</style>");
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    initSidenotes();
+    const slot = document.querySelector<HTMLElement>(".moss-footnote-slot")!;
+
+    document.querySelector<HTMLAnchorElement>('a[href="#fn-1"]')!.click();
+    const atLift = parseFloat(slot.style.height);
+    expect(frames).not.toHaveLength(0);
+    frames[frames.length - 1](performance.now() - 200);
+    expect(parseFloat(slot.style.height)).toBeLessThanOrEqual(atLift);
     vi.unstubAllGlobals();
   });
 

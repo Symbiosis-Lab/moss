@@ -144,6 +144,7 @@ for (const scheme of ['light', 'dark'] as const) {
           const walk = (rules: CSSRuleList) => {
             for (const rule of Array.from(rules) as CSSStyleRule[]) {
               if ((rule as unknown as CSSGroupingRule).cssRules) walk((rule as unknown as CSSGroupingRule).cssRules);
+              if ((rule as unknown as CSSImportRule).styleSheet) walk((rule as unknown as CSSImportRule).styleSheet.cssRules);
               if (rule.style?.getPropertyValue('border-radius') === '50%') found.add(rule.selectorText);
             }
           };
@@ -198,6 +199,7 @@ for (const scheme of ['light', 'dark'] as const) {
           const walk = (rules: CSSRuleList) => {
             for (const rule of Array.from(rules) as CSSStyleRule[]) {
               if ((rule as unknown as CSSGroupingRule).cssRules) walk((rule as unknown as CSSGroupingRule).cssRules);
+              if ((rule as unknown as CSSImportRule).styleSheet) walk((rule as unknown as CSSImportRule).styleSheet.cssRules);
               if (rule.selectorText && /:focus/.test(rule.selectorText) && /input|textarea|comment-field/.test(rule.selectorText)) out.add(rule.selectorText);
             }
           };

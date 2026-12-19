@@ -21,6 +21,7 @@ struct Rect {
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     fn CFURLCreateFromFileSystemRepresentation(allocator: Ref, buffer: *const u8, len: isize, is_directory: u8) -> Ref;
+    fn CFDataCreate(allocator: Ref, bytes: *const u8, len: isize) -> Ref;
     fn CFDictionaryGetValue(dict: Ref, key: Ref) -> Ref;
     fn CFNumberGetValue(number: Ref, number_type: isize, value: *mut c_void) -> u8;
     fn CFRelease(object: Ref);
@@ -32,6 +33,7 @@ extern "C" {
     static kCGImagePropertyPixelHeight: Ref;
     static kCGImagePropertyOrientation: Ref;
     fn CGImageSourceCreateWithURL(url: Ref, options: Ref) -> Ref;
+    fn CGImageSourceCreateWithData(data: Ref, options: Ref) -> Ref;
     fn CGImageSourceGetPrimaryImageIndex(source: Ref) -> usize;
     fn CGImageSourceCopyPropertiesAtIndex(source: Ref, index: usize, options: Ref) -> Ref;
     fn CGImageSourceCreateImageAtIndex(source: Ref, index: usize, options: Ref) -> Ref;
@@ -102,6 +104,17 @@ pub(super) fn decode(path: &Path, ceiling: u64) -> image::ImageResult<(image::Dy
     let url = Cf::new(unsafe { CFURLCreateFromFileSystemRepresentation(std::ptr::null(), bytes.as_ptr(), bytes.len() as isize, 0) })
         .ok_or_else(|| failed("open the file"))?;
     let source = Cf::new(unsafe { CGImageSourceCreateWithURL(url.0, std::ptr::null()) }).ok_or_else(|| failed("open the file"))?;
+    decode_source(&source, ceiling)
+}
+
+/// [`decode`] for bytes already in memory.
+pub(super) fn decode_bytes(bytes: &[u8], ceiling: u64) -> image::ImageResult<(image::DynamicImage, u32)> {
+    let data = Cf::new(unsafe { CFDataCreate(std::ptr::null(), bytes.as_ptr(), bytes.len() as isize) }).ok_or_else(|| failed("hold the bytes"))?;
+    let source = Cf::new(unsafe { CGImageSourceCreateWithData(data.0, std::ptr::null()) }).ok_or_else(|| failed("read the bytes"))?;
+    decode_source(&source, ceiling)
+}
+
+fn decode_source(source: &Cf, ceiling: u64) -> image::ImageResult<(image::DynamicImage, u32)> {
     // A HEIF may hold several pictures; the page shows the primary one, as `imagesize` reads.
     let primary = unsafe { CGImageSourceGetPrimaryImageIndex(source.0) };
     let properties =

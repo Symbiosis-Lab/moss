@@ -65,7 +65,7 @@
 
 #![forbid(unsafe_code)]
 // `clippy::string_slice` flags `&s[..n]` byte-indexed slicing on `&str`. That
-// pattern crashed the editor on `纽约诸法门.md` — `len() < 10` is bytes, not
+// pattern crashed the editor on `海港诸风物.md` — `len() < 10` is bytes, not
 // chars, so the guard let the slice cut inside `法`. Safe call sites must
 // carry a per-site `#[allow(clippy::string_slice)]` with a one-line rationale
 // (e.g. "char-aligned: pos came from `find('/')`"). Audited at PR time, not
@@ -94,6 +94,7 @@ pub(crate) mod path_ext;
 pub mod asset_snapshot;
 pub mod content_graph;
 pub mod contract;
+pub mod css;
 pub mod csv_table;
 pub mod date;
 pub mod dep_graph;

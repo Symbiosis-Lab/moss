@@ -123,9 +123,9 @@ async fn a_crawl_writes_the_sites_chrome_beside_its_pages() {
     assert!(logo.starts_with("assets/imported/") && logo.ends_with(".svg"), "{logo}");
     assert_eq!(read(out, logo), SVG);
 
-    for (rel, weight) in [("about.md", 1), ("work.md", 2), ("contact.md", 3)] {
+    for (rel, order) in [("about.md", 1), ("work.md", 2), ("contact.md", 3)] {
         let note = read(out, rel);
-        assert!(note.contains(&format!("\nnav: true\nweight: {weight}\n---\n")), "{rel}:\n{note}");
+        assert!(note.contains(&format!("\nnav: true\norder: {order}\n---\n")), "{rel}:\n{note}");
     }
 
     let footer = read(out, "footer.md");
@@ -166,7 +166,7 @@ async fn what_the_folder_already_has_is_left_as_it_is() {
     assert!(!out.join("assets/favicon.svg").exists());
     assert_eq!(
         res.chrome.line().unwrap(),
-        "site chrome: nav 3 item(s), logo, footer left unchanged, favicon left unchanged"
+        "site chrome: nav 3 item(s), logo, footer left unchanged (this site's differs), favicon left unchanged"
     );
 }
 
@@ -246,8 +246,8 @@ async fn pages_the_menu_does_not_show_are_kept_out_of_the_nav_bar() {
 
     crawl(&site, out).await;
 
-    for (rel, weight) in [("a.md", 1), ("b.md", 2), ("c.md", 3)] {
-        assert!(read(out, rel).contains(&format!("\nnav: true\nweight: {weight}\n")), "{rel}");
+    for (rel, order) in [("a.md", 1), ("b.md", 2), ("c.md", 3)] {
+        assert!(read(out, rel).contains(&format!("\nnav: true\norder: {order}\n")), "{rel}");
     }
     for rel in ["d.md", "e.md", "f.md"] {
         assert!(read(out, rel).contains("\nnav: false\n---\n"), "{rel}");
@@ -280,11 +280,15 @@ const FONTS_CSS: &str = "@font-face { font-family: 'Field Sans'; font-style: nor
 const SCREEN_CSS: &str = "body { font-family: 'Field Sans', sans-serif; color: #202020; background: #fdfcf8 } .prose a { color: #2050c0 }";
 
 async fn design_site() -> Site {
+    design_site_with(SCREEN_CSS).await
+}
+
+async fn design_site_with(screen_css: &str) -> Site {
     let pages = [("/", DESIGN_HOME.replace("{head}", DESIGN_HEAD)), ("/notes", DESIGN_POST.replace("{head}", DESIGN_HEAD))];
     let mut site = site(&pages, &[]).await;
     for (path, body, kind) in [
         ("/fonts.css?family=Field+Sans", FONTS_CSS.as_bytes(), "text/css"),
-        ("/screen.css", SCREEN_CSS.as_bytes(), "text/css"),
+        ("/screen.css", screen_css.as_bytes(), "text/css"),
         ("/static/field-sans-latin.woff2", b"wOF2 field sans".as_slice(), "font/woff2"),
         ("/static/unused.woff2", b"wOF2 unused".as_slice(), "font/woff2"),
         ("/static/field-sans-italic.woff2", b"<html>not found</html>".as_slice(), "text/html"),
@@ -319,6 +323,56 @@ async fn a_crawl_writes_the_sites_look_as_moss_tokens_and_copies_its_font() {
 }
 
 #[tokio::test]
+async fn a_near_black_source_with_light_text_is_written_as_the_dark_scheme() {
+    let site = design_site_with("body { color: #ffffff; background: #000003 }").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path();
+
+    crawl(&site, out).await;
+
+    let css = read(out, ".moss/theme/style.css");
+    assert!(css.contains("--moss-color-bg: #000003;"), "{css}");
+    let config = read(out, ".moss/config.toml");
+    assert!(config.contains("color_scheme = \"dark\""), "{config}");
+}
+
+#[tokio::test]
+async fn a_light_page_under_a_translucent_black_wash_stays_light() {
+    let site = design_site_with("body { color: #333333; background: rgba(0,0,0,.04) }").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path();
+
+    crawl(&site, out).await;
+
+    let config = read(out, ".moss/config.toml");
+    assert!(config.contains("color_scheme = \"light\""), "{config}");
+}
+
+#[tokio::test]
+async fn a_translucent_dark_wash_over_a_light_page_is_not_a_dark_scheme_even_with_light_text() {
+    let site = design_site_with("body { color: #ffffff; background: rgba(0,0,0,.04) }").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path();
+
+    crawl(&site, out).await;
+
+    let config = read(out, ".moss/config.toml");
+    assert!(config.contains("color_scheme = \"light\""), "{config}");
+}
+
+#[tokio::test]
+async fn dark_text_on_a_black_page_is_not_a_dark_scheme() {
+    let site = design_site_with("body { color: #333333; background: #000000 }").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path();
+
+    crawl(&site, out).await;
+
+    let config = read(out, ".moss/config.toml");
+    assert!(config.contains("color_scheme = \"light\""), "{config}");
+}
+
+#[tokio::test]
 async fn a_theme_the_author_already_shaped_stays() {
     let site = design_site().await;
     let tmp = tempfile::tempdir().unwrap();
@@ -335,11 +389,12 @@ async fn a_theme_the_author_already_shaped_stays() {
 
 #[tokio::test]
 async fn a_stylesheet_that_cannot_be_read_or_is_imported_is_reported_and_its_host_slowed() {
+    // A `<style>`'s own import is read, as a moss-built site links its theme.
     let home = "<html><head><title>Studio Example</title>\
         <link rel=\"stylesheet\" href=\"/busy.css\">\
-        <style>@import url(\"/print.css\"); body { color: #202020 }</style></head>\
+        <style>@import url(\"/theme.css\") layer(themes);</style></head>\
         <body><main><article><p>Body text, long enough to be extracted as content by the generic scorer.</p></article></main></body></html>";
-    let mut site = site(&[("/", home.to_string())], &[]).await;
+    let mut site = site(&[("/", home.to_string())], &[("/theme.css", "@import url(\"/print.css\"); body { color: #202020 }")]).await;
     site._mocks.push(site.server.mock("GET", "/busy.css").with_status(429).create_async().await);
     let tmp = tempfile::tempdir().unwrap();
 
@@ -347,7 +402,9 @@ async fn a_stylesheet_that_cannot_be_read_or_is_imported_is_reported_and_its_hos
 
     let busy = format!("{}/busy.css", site.server.url());
     assert!(res.chrome.residuals.iter().any(|r| r.starts_with(&format!("stylesheet {busy} could not be read (429 "))), "{:?}", res.chrome.residuals);
-    assert!(res.chrome.residuals.iter().any(|r| r.ends_with("imports /print.css, which is not read")), "{:?}", res.chrome.residuals);
+    let theme = format!("{}/theme.css", site.server.url());
+    assert!(res.chrome.residuals.iter().any(|r| *r == format!("stylesheet {theme} imports /print.css, which is not read")), "{:?}", res.chrome.residuals);
+    assert!(!res.chrome.residuals.iter().any(|r| r.contains("imports /theme.css")), "{:?}", res.chrome.residuals);
     assert!(!res.rate_limited_hosts.is_empty(), "a 429 on a stylesheet slows its host as on a page");
 }
 
@@ -399,4 +456,23 @@ async fn a_token_named_only_in_a_comment_is_no_override_of_the_author_s() {
 
     let css = read(out, ".moss/theme/style.css");
     assert!(css.starts_with(own.trim_end()) && css.contains("--moss-color-text: #202020;"), "{css}");
+}
+
+#[tokio::test]
+async fn a_menu_item_worded_unlike_its_page_title_keeps_its_words_as_the_nav_label() {
+    let header = "<header><nav><ul><li><a href=\"/about\">about</a></li>\
+        <li><a href=\"/work\">\u{2724} Work \u{2724}</a></li>\
+        <li><a href=\"/contact\">Contact</a></li></ul></nav></header>";
+    let mut pages = full_pages();
+    pages[0].1 = home_html(HEAD_FULL, header, FOOTER_FULL);
+    let site = site(&pages, &[("/logo.svg", SVG), ("/favicon.svg", SVG)]).await;
+    let tmp = tempfile::tempdir().unwrap();
+    crawl(&site, tmp.path()).await;
+
+    let about = read(tmp.path(), "about.md");
+    assert!(about.contains("\nnav: true\norder: 1\nnav_label: \"about\"\n---\n"), "{about}");
+    let work = read(tmp.path(), "work.md");
+    assert!(work.contains("\nnav_label: \"\u{2724} Work \u{2724}\"\n"), "{work}");
+    let contact = read(tmp.path(), "contact.md");
+    assert!(!contact.contains("nav_label"), "a label equal to the title says nothing new: {contact}");
 }

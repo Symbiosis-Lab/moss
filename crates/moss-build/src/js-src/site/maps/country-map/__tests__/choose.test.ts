@@ -1,7 +1,7 @@
 /**
  * Choosing a country opens one panel from three entry points (a tap on the
  * map, a list row, the address hash); Esc, the close button and empty sea
- * clear it; disputed land is inert.
+ * clear it, and so does the land under the countries.
  */
 import { beforeEach, describe, expect, test } from "vitest";
 import { boot, click, media, page, panel, REDUCED, WIDE } from "./fixture";
@@ -38,10 +38,11 @@ describe("country map panel", () => {
     expect(panel().querySelector("a")!.getAttribute("href")).toBe("/ask/?to=Chad");
   });
 
-  test("disputed land is inert and the sea clears", () => {
+  test("the land under the countries and the sea clear", () => {
     click("japan");
-    click("disputed");
-    expect(panel().hidden).toBe(false);
+    click("land");
+    expect(panel().hidden).toBe(true);
+    click("japan");
     click("sea");
     expect(panel().hidden).toBe(true);
   });

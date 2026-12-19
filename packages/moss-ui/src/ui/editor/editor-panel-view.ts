@@ -10,7 +10,7 @@ import type { Takeover } from '@symbiosis-lab/moss-ui';
 import { host } from "../host";
 import { error, debug } from "../log";
 import type { PanelView } from './panel-view';
-import { HERO_WORDS, TOKEN_REACH } from './session/instrument-events';
+import { CARET_LINE, HERO_WORDS, TOKEN_REACH, type CaretLine } from './session/instrument-events';
 
 export interface EditorPanelViewOptions {
   /** Called when mount fails (openEditor rejects). Allows the caller to revert UI state. */
@@ -62,6 +62,7 @@ export class EditorPanelView implements PanelView {
   unmount(): void {
     debug('[EditorPanelView] Unmounting editor (flush-then-hide)');
     host.bus.emit(HERO_WORDS, { line: null });
+    host.bus.emit(CARET_LINE, { path: '', line: null } satisfies CaretLine);
     host.bus.emit(TOKEN_REACH, { line: null });
     host.editorPanel?.close().catch(() => {
       // Ignore — panel may already be hidden/closed

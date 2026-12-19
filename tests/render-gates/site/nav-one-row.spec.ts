@@ -168,3 +168,21 @@ for (const width of [412, 900, 1280]) {
     expect(m.iconsTop, where).toBeGreaterThanOrEqual(m.linksBottom);
   });
 }
+
+// A theme's `--moss-nav-link-gap` on `:root` sets the links' gap, and the logo's spacer reaches back over the same gap.
+for (const width of [390, 1280]) {
+  test(`a theme's nav link gap on :root reaches the links and the logo spacer at ${width}px`, async ({ page }) => {
+    await page.route(/\.css(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: `${await response.text()}\n.site-logo { height: 44px; }\n:root { --moss-nav-link-gap: 3px; }\n` });
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/", { waitUntil: "load" });
+    await page.evaluate(() => document.fonts.ready);
+    const m = await page.evaluate(() => ({
+      columnGap: getComputedStyle(document.querySelector(".nav-links")!).columnGap,
+      strutMargin: getComputedStyle(document.querySelector(".nav-links > .nav-logo-strut")!).marginInlineEnd,
+    }));
+    expect(m, JSON.stringify(m)).toEqual({ columnGap: "3px", strutMargin: "-3px" });
+  });
+}

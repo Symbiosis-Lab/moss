@@ -10,7 +10,7 @@
  * Run via:
  *   npx playwright test -c playwright/places-explorer-embed.config.ts
  */
-import { test, expect, type Frame, type Page, newPage } from "../../support/browser-test";
+import { test, expect, type Frame, type Locator, type Page, newPage } from "../../support/browser-test";
 import { gotoFramed } from "../../support/framed-page";
 
 const POSTER = "[data-moss-place-embed]";
@@ -186,7 +186,13 @@ async function clickFullscreenButton(page: Page, browserName: string): Promise<v
   }
 }
 
-/** Wait for the controls' own completion state, including reduced-motion entry. */
+/** Bounds a hang, not a speed: headless browsers draw in software, and the
+ * map's first full-size frame holds the page for about 3 s. */
+const EXPAND_TIMEOUT = 10_000;
+
+/** Wait for the controls' own completion state, including reduced-motion entry.
+ * The body class comes first: the enter class is also absent before the click
+ * has taken effect. */
 async function clickAndWaitForFullscreen(
   page: Page,
   browserName: string,
@@ -194,10 +200,34 @@ async function clickAndWaitForFullscreen(
 ): Promise<void> {
   await clickFullscreenButton(page, browserName);
   await afterActivation?.();
-  await expect(page.locator("body")).toHaveClass(/immersive-fs-active/, { timeout: 2000 });
+  await expect(page.locator("body")).toHaveClass(/immersive-fs-active/, { timeout: EXPAND_TIMEOUT });
   const wrapper = page.locator(POSTER).locator(".immersive-iframe-wrapper");
-  await expect(wrapper).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
-  await expect(wrapper.locator(".immersive-fullscreen-btn")).toBeEnabled({ timeout: 2000 });
+  await expect(wrapper).not.toHaveClass(/fs-animating-enter/, { timeout: EXPAND_TIMEOUT });
+  await expect(wrapper.locator(".immersive-fullscreen-btn")).toBeEnabled({ timeout: EXPAND_TIMEOUT });
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+function intersects(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+/** Both boxes once they hold still across two samples. On WebKit the
+ * wrapper's enter class clears while the page is still moving into
+ * fullscreen, so one sample can catch either box mid-move. */
+async function stillBoxes(a: Locator, b: Locator): Promise<[Box, Box]> {
+  let boxes: [Box, Box] | undefined;
+  let previous = "";
+  await expect
+    .poll(async () => {
+      boxes = [(await a.boundingBox())!, (await b.boundingBox())!];
+      const current = JSON.stringify(boxes);
+      const still = current === previous;
+      previous = current;
+      return still;
+    }, { timeout: 5000, intervals: [100] })
+    .toBe(true);
+  return boxes!;
 }
 
 test.describe("style:map embed", () => {
@@ -395,10 +425,6 @@ test.describe("style:map embed", () => {
     await expect(page.locator(IFRAME)).toHaveAttribute("title", /Lisbon/);
   });
 
-  function intersects(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean {
-    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-  }
-
   test("a collapsed map keeps its card row on a desktop, leaves it out on a phone, and expanding brings it back", async ({ page, browserName }) => {
     const cards = page.frameLocator(IFRAME).locator(".moss-places-cards");
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -428,29 +454,12 @@ test.describe("style:map embed", () => {
   test("no open-in-new-tab control exists beside the expand control, expanded, and the expand control never overlaps the chip", async ({ page, browserName }) => {
     await page.goto("lisbon-overview/", { waitUntil: "domcontentloaded" });
     await waitForSettled(page);
-    await clickFullscreenButton(page, browserName);
-    await expect(page.locator(".immersive-iframe-wrapper")).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
+    await clickAndWaitForFullscreen(page, browserName);
     await expect(page.locator(".immersive-new-window-btn")).toHaveCount(0);
-    // The wrapper class clears before the iframe has finished resizing and
-    // the chip has been laid out inside it, so a single sample can catch
-    // either box mid-move (an intermittent WebKit failure). Wait until both
-    // hold still across two samples, then compare.
     const chip = page.frameLocator(IFRAME).locator(".moss-places-chip");
-    const expand = page.locator(".immersive-fullscreen-btn");
     await expect(chip).toBeVisible();
-    const sample = async () => JSON.stringify([await chip.boundingBox(), await expand.boundingBox()]);
-    let previous = "";
-    await expect
-      .poll(async () => {
-        const current = await sample();
-        const still = current === previous;
-        previous = current;
-        return still;
-      }, { timeout: 5000, intervals: [100] })
-      .toBe(true);
-    const chipBox = (await chip.boundingBox())!;
-    const expandBoxExpanded = (await expand.boundingBox())!;
-    expect(intersects(chipBox, expandBoxExpanded)).toBe(false);
+    const [chipBox, expandBox] = await stillBoxes(chip, page.locator(".immersive-fullscreen-btn"));
+    expect(intersects(chipBox, expandBox)).toBe(false);
   });
 
   // Over white map (ice, a polar band) the exit control must still read: a
@@ -516,7 +525,7 @@ test.describe("style:map embed", () => {
     await expect(viewport).toHaveAttribute("data-gesture-mode", "cooperative");
   });
 
-  test("map controls reveal on hover and focus, and remain visible on touch", async ({ page, browser, baseURL }) => {
+  test("map controls reveal on hover and focus, and remain visible on touch", async ({ page, holder, baseURL }) => {
     await page.goto("lisbon-overview/", { waitUntil: "domcontentloaded" });
     await waitForSettled(page);
     const expand = page.locator(".immersive-fullscreen-btn");
@@ -535,7 +544,7 @@ test.describe("style:map embed", () => {
     await mapControls.locator("button").first().focus();
     await expect(mapControls).toHaveCSS("opacity", "1");
 
-    const touchContext = await browser.newContext({ baseURL, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    const touchContext = await holder.newContext({ baseURL, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
     try {
       const touchPage = await newPage(touchContext);
       await touchPage.goto("lisbon-overview/", { waitUntil: "domcontentloaded" });
@@ -833,8 +842,7 @@ test.describe("article locator embed", () => {
   test("expanding the embed shows the breadcrumb chip scoped to this article", async ({ page, browserName }) => {
     await page.goto("lisbon-walk/", { waitUntil: "domcontentloaded" });
     await waitForSettled(page);
-    await clickFullscreenButton(page, browserName);
-    await expect(page.locator(".immersive-iframe-wrapper")).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
+    await clickAndWaitForFullscreen(page, browserName);
     const chip = page.frameLocator(IFRAME).locator(".moss-places-chip");
     await expect(chip).toBeVisible();
     await expect(chip).toContainText("This article");
@@ -947,8 +955,7 @@ test.describe("article scope switch (fullscreen locator embed)", () => {
   async function openFullscreen(page: Page, browserName: string): Promise<void> {
     await page.goto("fjord-crossing/", { waitUntil: "domcontentloaded" });
     await waitForSettled(page);
-    await clickFullscreenButton(page, browserName);
-    await expect(page.locator(".immersive-iframe-wrapper")).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
+    await clickAndWaitForFullscreen(page, browserName);
     await expect(frameOf(page).locator(".moss-places-chip")).toBeVisible();
   }
 
@@ -1038,8 +1045,7 @@ test.describe("article scope switch (fullscreen locator embed)", () => {
     }).toPass({ timeout: 10000 });
     await expect(frame.locator(".moss-places-marker")).toHaveCount(2);
 
-    await clickFullscreenButton(page, browserName);
-    await expect(page.locator(".immersive-iframe-wrapper")).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
+    await clickAndWaitForFullscreen(page, browserName);
     await expect(frame.locator('.moss-places-chip-scope-option[data-scope="article"]')).toHaveAttribute("aria-current", "true");
     await expect(frame.locator(".moss-places-marker")).toHaveCount(2);
   });
@@ -1099,13 +1105,8 @@ test.describe("chip beside the host's exit control (fullscreen locator embed)", 
         return width;
       });
       expect(cap).toBe((await chip.evaluate(() => document.documentElement.clientWidth)) - 84); // 306 on a 390px frame
-      const control = (await page.locator(".immersive-fullscreen-btn").boundingBox())!;
-      await expect
-        .poll(async () => {
-          const box = (await chip.boundingBox())!;
-          return box.x < control.x + control.width && box.x + box.width > control.x && box.y < control.y + control.height && box.y + box.height > control.y;
-        })
-        .toBe(false);
+      const [chipBox, control] = await stillBoxes(chip, page.locator(".immersive-fullscreen-btn"));
+      expect(intersects(chipBox, control)).toBe(false);
     });
   });
 

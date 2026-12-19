@@ -127,13 +127,13 @@ test("the search overlay seam is a neutral hairline, not an accent underline", a
 });
 
 test("a wrapped masthead keeps the toggles at the end edge of the last row", async ({
-  browser,
+  holder,
   baseURL,
 }) => {
   // The no-script fallback (nav-split.ts replaces it when scripts run), and a
-  // trail page's first paint. 1024px is well above the 48rem breakpoint, so the
+  // trail page's first paint. 800px is above the 48rem breakpoint and narrow enough that, with the header at site width, the
   // wrap comes from the trail's measured width alone.
-  const context = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: { width: 1024, height: 900 } });
+  const context = await holder.newContext({ baseURL, javaScriptEnabled: false, viewport: { width: 800, height: 900 } });
   const page = await newPage(context);
   await page.goto(
     "/programmes-and-long-form-reporting/field-notes-from-a-very-long-section-title/",
@@ -176,12 +176,12 @@ test("a wrapped masthead keeps the toggles at the end edge of the last row", asy
 // The split then swaps the links and the toggles. Both rows keep the toggles'
 // height in either layout, so the header and the page below stay where the
 // first paint put them.
-test("the split after a trail page's first paint moves only the links and toggles", async ({ browser, baseURL, browserName }) => {
+test("the split after a trail page's first paint moves only the links and toggles", async ({ holder, baseURL, browserName }) => {
   test.skip(browserName !== "chromium", "layout-shift entries are Chromium's");
   const path = "/programmes-and-long-form-reporting/field-notes-from-a-very-long-section-title/";
-  const viewport = { width: 1024, height: 900 };
+  const viewport = { width: 800, height: 900 };
   const header = async (javaScriptEnabled: boolean) => {
-    const context = await browser.newContext({ baseURL, javaScriptEnabled, viewport });
+    const context = await holder.newContext({ baseURL, javaScriptEnabled, viewport });
     const page = await newPage(context);
     if (javaScriptEnabled) await holdScript(page);
     await page.goto(path, { waitUntil: "load" });
@@ -283,4 +283,26 @@ test("closing search leaves the page where the reader left it", async ({ page })
   await page.keyboard.press("Escape");
   await expect(page.locator(".nav-search-btn")).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test("the search glyph and the language label sit on the links' line, with and without a current link", async ({ page }) => {
+  for (const path of ["/", "/about/"]) {
+    await page.goto(path, { waitUntil: "load" });
+    await page.evaluate(() => document.fonts.ready);
+    const mids = await page.evaluate(() => {
+      const mid = (r: DOMRect) => (r.top + r.bottom) / 2;
+      const text = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return mid(range.getBoundingClientRect());
+      };
+      return {
+        link: text(document.querySelector(".nav-links a")!),
+        search: mid(document.querySelector(".nav-search-btn svg")!.getBoundingClientRect()),
+        lang: text(document.querySelector(".nav-lang-current")!),
+      };
+    });
+    expect(Math.abs(mids.search - mids.link), `${path} search vs link: ${JSON.stringify(mids)}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(mids.lang - mids.link), `${path} language vs link: ${JSON.stringify(mids)}`).toBeLessThanOrEqual(1);
+  }
 });

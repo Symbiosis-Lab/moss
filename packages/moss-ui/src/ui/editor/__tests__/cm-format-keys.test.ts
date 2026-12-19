@@ -535,6 +535,47 @@ describe('a heading inside a quote has two indicators, and each toggle and menu 
   });
 });
 
+describe('the quote menu names the callout kinds', () => {
+  const kindsAfterChoosing = (doc: string, line: number, kind: string) => {
+    const v = indicatorViewFor(doc);
+    const quote = Array.from(v.dom.querySelectorAll<HTMLElement>('.cm-hang[data-indicator]'))
+      .find((h) => v.state.doc.lineAt(v.posAtDOM(h)).number === line)!;
+    quote.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    document.querySelector<HTMLElement>(`[role="menu"] [data-action="callout-${kind}"]`)!.click();
+    return v.state.doc.toString();
+  };
+
+  test('choosing Tip on a note replaces its kind', () => {
+    expect(kindsAfterChoosing('> [!note] x', 1, 'tip')).toBe('> [!tip] x');
+  });
+
+  test('choosing a kind on a plain quote makes it a callout', () => {
+    expect(kindsAfterChoosing('> x', 1, 'warning')).toBe('> [!warning] x');
+  });
+
+  test('the kind is written on the first line, wherever the quote was pressed', () => {
+    expect(kindsAfterChoosing('> [!note] Title\n> body', 2, 'danger')).toBe('> [!danger] Title\n> body');
+  });
+
+  test('a quote that opens with a nested quote is left alone rather than broken', () => {
+    expect(kindsAfterChoosing('> > x', 1, 'tip')).toBe('> > x');
+  });
+
+  test('the current kind is marked, and a heading has no kinds', () => {
+    const v = indicatorViewFor('> [!tip] x\n\n# h');
+    const [quote, heading] = Array.from(v.dom.querySelectorAll<HTMLElement>('.cm-hang[data-indicator]'));
+    quote.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    expect(document.querySelector('[data-action="callout-tip"]')!.getAttribute('aria-current')).toBeTruthy();
+    expect(document.querySelector('[data-action="callout-note"]')!.hasAttribute('aria-current')).toBe(false);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const pointer = (type: string) => Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }), { isPrimary: true, pointerId: 1 });
+    heading.dispatchEvent(pointer('pointerdown'));
+    heading.dispatchEvent(pointer('pointerup'));
+    expect(document.querySelector('[role="menu"] [data-action="heading-1"]')).not.toBeNull();
+    expect(document.querySelector('[data-action^="callout-"]')).toBeNull();
+  });
+});
+
 describe('the indicator is a control', () => {
   // A grip (a heading's `#`) is a click on pointer-up with no travel; a quote's marker takes the mousedown.
   const press = (el: Element) => {

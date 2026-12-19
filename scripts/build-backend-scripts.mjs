@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { build } from "esbuild";
 
 /**
@@ -19,6 +20,8 @@ import { build } from "esbuild";
  */
 export const BUNDLES = [
   { entry: "crates/moss-build/src/js-src/bridge/iframe-bridge.ts", out: "crates/moss-build/src/ops/serve/js/iframe-bridge.js" },
+  // The record of what the site's own scripts attach, first in <head> of every previewed page (preview only).
+  { entry: "crates/moss-build/src/js-src/bridge/scripted/morph-watcher.ts", out: "crates/moss-build/src/ops/serve/js/morph-watcher.js" },
   // The blueprint placeholder for any <img> that fails to load. NOT a hashed
   // <script src> like its neighbours: template.rs `include_str!`s this output
   // and inlines it into shell.html's <head>, because the capture-phase `error`
@@ -30,14 +33,16 @@ export const BUNDLES = [
 
   { entry: "crates/moss-build/src/js-src/site/theme.ts", out: "crates/moss-build/src/assets/js/theme.js" },
   // Inlined into every page right after the masthead, not fetched (emit/scripts.rs, `Load::Inline`).
-  { entry: "crates/moss-build/src/js-src/site/nav/nav-owned.ts", out: "crates/moss-build/src/assets/js/nav-owned.js" },
+  { entry: "crates/moss-build/src/js-src/site/nav/nav-owned.ts", out: "crates/moss-build/src/assets/js/nav/nav-owned.js" },
   { entry: "crates/moss-build/src/js-src/site/fullscreen.ts", out: "crates/moss-build/src/assets/js/fullscreen.js" },
   { entry: "crates/moss-build/src/js-src/site/link-preview.ts", out: "crates/moss-build/src/assets/js/preview.js" },
   { entry: "crates/moss-build/src/js-src/site/selection.ts", out: "crates/moss-build/src/assets/js/selection.js" },
   { entry: "crates/moss-build/src/js-src/site/comments/artalk.ts", out: "crates/moss-build/src/assets/js/comments-artalk.js" },
-  { entry: "crates/moss-build/src/js-src/site/subscribe/hint.ts", out: "crates/moss-build/src/assets/js/subscribe-hint.js" },
+  { entry: "crates/moss-build/src/js-src/site/subscribe/hint.ts", out: "crates/moss-build/src/assets/js/subscribe/subscribe-hint.js" },
   { entry: "crates/moss-build/src/js-src/site/forms/forms.ts", out: "crates/moss-build/src/assets/js/forms.js" },
-  { entry: "crates/moss-build/src/js-src/site/heading-anchor.ts", out: "crates/moss-build/src/assets/js/heading-anchor.js" },
+  { entry: "crates/moss-build/src/js-src/site/copy/heading-anchor.ts", out: "crates/moss-build/src/assets/js/copy/heading-anchor.js" },
+  // A theme's bot check (`mossTheme.botCheck`), imported when a theme calls it.
+  { entry: "crates/moss-build/src/js-src/site/subscribe/captcha.ts", out: "crates/moss-build/src/assets/js/subscribe/bot-check.js", format: "esm" },
   // Site search runtime. `external: ["/_moss/pagefind/*"]` is not needed — the
   // pagefind.js specifier is computed at runtime, so esbuild leaves the dynamic
   // import in place instead of trying to resolve a module that only exists in
@@ -51,13 +56,17 @@ export const BUNDLES = [
   // esbuild inlines a dynamic import back into an iife parent, which is exactly
   // how 12.4 kb of canvas rendering ended up in theme.js on every page.
   { entry: "crates/moss-build/src/js-src/site/share-card/index.ts", out: "crates/moss-build/src/assets/js/share-card/share-card.js", format: "esm" },
+  // The row's turn back into the header, for the same reason: only a site
+  // that can show the row loads it.
+  { entry: "crates/moss-build/src/js-src/site/nav/header-morph.ts", out: "crates/moss-build/src/assets/js/nav/header-morph.js", format: "esm" },
   // Adaptive video. The boot half is iife and eager on any page with a
   // ladder; the player half is the second `esm` output, carrying hls.js, and
   // is fetched only where MSE exists and native HLS does not.
   { entry: "crates/moss-build/src/js-src/site/video/hls-boot.ts", out: "crates/moss-build/src/assets/js/video/hls-boot.js" },
-  { entry: "crates/moss-build/src/js-src/site/video/hls-player.ts", out: "crates/moss-build/src/assets/js/video/hls.js", format: "esm" },
+  { entry: "crates/moss-build/src/js-src/site/video/hls-player.ts", out: "crates/moss-build/src/assets/js/video/hls.js", format: "esm", pack: true },
   { entry: "crates/moss-build/src/js-src/site/sidenotes.ts", out: "crates/moss-build/src/assets/js/sidenotes.js" },
-  { entry: "crates/moss-build/src/js-src/site/math-copy.ts", out: "crates/moss-build/src/assets/js/math-copy.js" },
+  { entry: "crates/moss-build/src/js-src/site/copy/math-copy.ts", out: "crates/moss-build/src/assets/js/copy/math-copy.js" },
+  { entry: "crates/moss-build/src/js-src/site/copy/code-copy.ts", out: "crates/moss-build/src/assets/js/copy/code-copy.js" },
   { entry: "crates/moss-build/src/js-src/site/scroll-row.ts", out: "crates/moss-build/src/assets/js/scroll-row.js" },
   { entry: "crates/moss-build/src/js-src/site/marquee.ts", out: "crates/moss-build/src/assets/js/marquee.js" },
   { entry: "crates/moss-build/src/js-src/site/maps/country-map/index.ts", out: "crates/moss-build/src/assets/js/maps/country-map.js" },
@@ -93,17 +102,33 @@ function copySubscribeCss() {
   writeFileSync(SUBSCRIBE_CSS.out, `/* Generated from ${SUBSCRIBE_CSS.from} by scripts/build-backend-scripts.mjs; edit it there. */\n${body}\n`);
 }
 
+// A `pack: true` output ships as the brotli data pack `<out>.br`, which the
+// binary reads at build time instead of embedding the script. The pack is
+// rewritten only when its unpacked bytes differ, so a different brotli in
+// another node version leaves a current pack alone; its digest is pinned in
+// crates/moss-build/src/infra/packs.rs.
+function writePack(out) {
+  const fresh = readFileSync(out);
+  const pack = `${out}.br`;
+  if (!existsSync(pack) || !brotliDecompressSync(readFileSync(pack)).equals(fresh)) {
+    const params = { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: fresh.length };
+    writeFileSync(pack, brotliCompressSync(fresh, { params }));
+  }
+  unlinkSync(out);
+}
+
 export async function buildBackendScripts() {
   copySubscribeCss();
   await Promise.all(
-    BUNDLES.map(({ entry, out, format = "iife", globalName }) =>
-      build({ entryPoints: [entry], bundle: true, minify: true, format, globalName, outfile: out }),
-    ),
+    BUNDLES.map(async ({ entry, out, format = "iife", globalName, pack }) => {
+      await build({ entryPoints: [entry], bundle: true, minify: true, format, globalName, outfile: out });
+      if (pack) writePack(out);
+    }),
   );
 }
 
 /** Every file the table writes: what a freshness check compares after a build. */
-export const OUTPUTS = [...BUNDLES.map((b) => b.out), SUBSCRIBE_CSS.out];
+export const OUTPUTS = [...BUNDLES.map((b) => (b.pack ? `${b.out}.br` : b.out)), SUBSCRIBE_CSS.out];
 
 // `--check` builds, then fails if any output differs from the committed copy.
 if (import.meta.url === new URL(`file://${process.argv[1]}`).href) {

@@ -72,7 +72,7 @@ fn a_provable_home_outranks_an_unreadable_neighbour() {
 }
 
 /// And a root that genuinely has no intentional home must still say so — the
-/// "Create home file" CTA is correct there, and turning every such root into a
+/// "Create home page" CTA is correct there, and turning every such root into a
 /// waiting pane would strand the onboarding flow.
 #[test]
 fn a_root_with_no_intentional_home_is_still_a_proven_none() {

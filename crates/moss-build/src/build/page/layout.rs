@@ -13,8 +13,14 @@ pub struct LayoutConfig {
     pub logo_path: Option<String>,
     /// Typesetting direction from site config: "horizontal" (default) or "vertical"
     pub typesetting: Option<String>,
+    /// `[site] date_style`, for the cards a page draws.
+    pub date_style: moss_core::i18n::dates::DateStyle,
     /// Content width preset from site config: "wide" or "full"
     pub content_width: Option<String>,
+    /// `[site].block_width`, read with `content_width` by `default_width::of_page`
+    pub block_width: Option<String>,
+    /// `[site].sections`, read with the widths by `default_width::of_page`
+    pub sections: Option<bool>,
     /// Site-wide comments preference: true = opt-in, false = opt-out, None = plugin default
     pub comments: Option<bool>,
     /// The site-level facts that gate optional assets — which runtime
@@ -31,9 +37,8 @@ pub struct LayoutConfig {
     /// navigation, so a tag that came and went per page would turn every such
     /// navigation into a reload.
     pub assets: SiteAssets,
-    /// `[site].floating_nav` — the floating nav island (default OFF
-    /// since 2026-08-30, explicit opt-in). Site-level for the same reason as
-    /// `math`: the island is chrome, present on every breadcrumbed page or none.
+    /// Whether the header returns as a row, resolved once (`nav::resolve_row`).
+    /// Site-level: the row is chrome, on every page or none.
     pub floating_nav: bool,
     /// `[site].series_position` — whether series navigation says "2 of 4".
     pub series_position: bool,
@@ -88,7 +93,10 @@ impl LayoutConfig {
             site_name,
             logo_path: None,
             typesetting: None,
+            date_style: Default::default(),
             content_width: None,
+            block_width: None,
+            sections: None,
             comments: None,
             assets: SiteAssets {
                 math: true,
@@ -157,8 +165,20 @@ impl LayoutConfig {
     }
 
     /// Set the content width preset (from site config)
-    pub fn with_content_width(mut self, content_width: String) -> Self {
-        self.content_width = Some(content_width);
+    pub fn with_content_width(mut self, content_width: Option<String>) -> Self {
+        self.content_width = content_width;
+        self
+    }
+
+    /// Set the default block width (from site config)
+    pub fn with_block_width(mut self, block_width: Option<String>) -> Self {
+        self.block_width = block_width;
+        self
+    }
+
+    /// Set whether pages are split into sections at their `##` headings (from site config)
+    pub fn with_sections(mut self, sections: Option<bool>) -> Self {
+        self.sections = sections;
         self
     }
 
@@ -196,9 +216,16 @@ impl LayoutConfig {
         self
     }
 
+    /// Whether `doc` is a places-explorer root, which hides its own title, so
+    /// its trail names it.
+    pub fn is_explorer_root(&self, doc: &crate::build::types::ParsedDocument) -> bool {
+        self.place_maps.as_ref().is_some_and(|maps| maps.is_explorer_root_for_doc(doc))
+    }
+
     /// Set the site-wide floating-nav preference (`[site].floating_nav`, default false)
     pub fn with_floating_nav(mut self, floating_nav: bool) -> Self {
         self.floating_nav = floating_nav;
+        self.assets.header_row = floating_nav;
         self
     }
 

@@ -16,6 +16,11 @@ pub struct ImportOptions {
     /// private network, that site is fetched and no other private address is.
     /// Fill it only from what the person gave, never from a file or a page.
     pub own_site: Option<String>,
+    /// For a table: the columns that give each row's title and key.
+    pub table: super::table::TableColumns,
+    /// Cancelling it stops a crawl between pages and during the crawl-delay
+    /// wait; the pages already fetched are still written.
+    pub cancel: tokio_util::sync::CancellationToken,
 }
 
 /// One import run into one folder, across the sources given to it: the
@@ -26,7 +31,7 @@ pub struct ImportSession {
 }
 
 impl ImportSession {
-    fn pages(&mut self, folder: &Path) -> &mut super::items::ImportedPages {
+    pub(super) fn pages(&mut self, folder: &Path) -> &mut super::items::ImportedPages {
         if self.held.as_ref().is_none_or(|(f, _)| f != folder) {
             self.held = Some((folder.to_path_buf(), super::items::ImportedPages::scan(folder)));
         }
@@ -114,8 +119,14 @@ async fn import_with(
 ) -> Result<ImportResult, String> {
     let source = source.trim();
     if !folder.is_dir() { return Err("Output directory does not exist".into()); }
+    let table = super::table::table_delimiter(source);
     if is_remote_url(source) {
         client.check(source)?;
+        if let Some(delimiter) = table {
+            let (text, _, _) = super::scrape::fetch::fetch_page(source, client, None).await.map_err(|e| e.to_string())?;
+            let address = url::Url::parse(source).map_err(|e| e.to_string())?;
+            return super::table::import(&text, delimiter, &address, folder, &options.table, session, on_progress);
+        }
         if let Some(export) = &options.export {
             if super::wordpress::wxr::sniff(export).is_none() { return Err("--export takes a WordPress export file (Tools → Export).".into()); }
             return super::wordpress::import(export, Some(source), folder, client, session.pages(folder), on_progress).await;
@@ -123,10 +134,23 @@ async fn import_with(
         let mut config = ScrapeConfig::new(source, folder);
         config.recursive = options.recursive;
         config.client = client.clone();
+        config.cancel = options.cancel.clone();
         let scrape = super::scrape::run::scrape_into(config, session.pages(folder), on_progress).await?.result;
-        return Ok(ImportResult { report: if scrape.restricted_pages > 0 { vec![format!("{} posts are for subscribers only; add a Ghost export to bring their text.", scrape.restricted_pages)] } else { Vec::new() }, subscribers: None, scrape });
+        let mut report = if scrape.restricted_pages > 0 { vec![format!("{} posts are for subscribers only; add a Ghost export to bring their text.", scrape.restricted_pages)] } else { Vec::new() };
+        if scrape.stopped { report.push("The import was stopped before the whole site was fetched.".into()); }
+        if scrape.capped { report.push(format!("The page cap left about {} pages of the site unimported.", scrape.remaining_urls)); }
+        super::items::write_report(folder, &[report.clone(), vec![super::items::pages_line(&scrape)]].concat(), &scrape)?;
+        return Ok(ImportResult { report, subscribers: None, scrape });
     }
     let path = local_path(source)?;
+    if let Some(delimiter) = table {
+        // allow:raw_read the table the person named, an import source rather than a page of the site
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("Cannot read the table: {e}"))?;
+        // The file's name alone: an `origin:` is kept in the site, and a path would publish the person's folders.
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let address = url::Url::parse(&format!("file:///{}", urlencoding::encode(&name))).map_err(|e| e.to_string())?;
+        return super::table::import(&text, delimiter, &address, folder, &options.table, session, on_progress);
+    }
     if super::wordpress::wxr::sniff(&path).is_some() {
         return super::wordpress::import(&path, None, folder, client, session.pages(folder), on_progress).await;
     }

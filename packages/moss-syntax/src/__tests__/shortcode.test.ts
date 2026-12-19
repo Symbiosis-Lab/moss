@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, test, expect } from 'vitest';
 import { markdown } from '@codemirror/lang-markdown';
-import { shortcodeBlockConfig, parseAttrKvSpans, shortcodeAssetRef } from '../shortcode.js';
+import { shortcodeBlockConfig, parseAttrKvSpans, shortcodeAssetRef, fenceLineWith, scanAttrBlock } from '../shortcode.js';
 import { SHORTCODES } from '../contract/shortcodes.generated.js';
 
 function nodes(doc: string) {
@@ -235,5 +235,35 @@ describe('agreement with the generated catalog', () => {
       }
     }
     expect(assetAttrs, 'artifact lost its asset attrs — stale regeneration?').toBeGreaterThan(0);
+  });
+});
+
+describe('fenceLineWith', () => {
+  const width = ['wide', 'page', 'screen', 'full', 'body'];
+  test('adds a flag after what is written, keeping the rest', () => {
+    expect(fenceLineWith(':::grid {per-line=3}', { remove: width, add: 'wide' })).toBe(':::grid {per-line=3 wide}');
+  });
+  test('replaces a group member where it stood and keeps an option it does not know', () => {
+    expect(fenceLineWith(':::grid {.band screen label="A b" scroll}', { remove: width, add: 'page' })).toBe(
+      ':::grid {.band page label="A b" scroll}',
+    );
+  });
+  test('removes every copy, and the block once it is empty', () => {
+    expect(fenceLineWith(':::grid 2 {wide screen}', { remove: width })).toBe(':::grid 2');
+  });
+  test('opens a block when there is none', () => {
+    expect(fenceLineWith(':::grid 2', { remove: ['scroll'], add: 'scroll' })).toBe(':::grid 2 {scroll}');
+  });
+  test('leaves a block that does not close on its line alone', () => {
+    expect(fenceLineWith(':::grid {per-line=3', { remove: width, add: 'wide' })).toBe(':::grid {per-line=3');
+  });
+});
+
+describe('scanAttrBlock', () => {
+  test('reads the flags the build reads, so a collage grid is not an error', () => {
+    expect(scanAttrBlock('{collage rows=equal}')?.items.map((i) => [i.key, i.value])).toEqual([
+      ['collage', null],
+      ['rows', 'equal'],
+    ]);
   });
 });

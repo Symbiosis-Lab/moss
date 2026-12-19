@@ -15,6 +15,8 @@ export * from './cm-image-extract.js';
 export * from './cm-criticmarkup.js';
 export * from './cm-highlight.js';
 export * from './cm-shortcode-block.js';
+export * from './cm-shortcode-caret-rail.js';
+export * from './cm-shortcode-pick.js';
 export * from './cm-link-clickable.js';
 export * from './cm-footnote.js';
 export * from './cm-colour.js';

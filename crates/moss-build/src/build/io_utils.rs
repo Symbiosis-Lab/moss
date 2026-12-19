@@ -68,28 +68,6 @@ pub(crate) fn read_record_file(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
 }
 
-/// `rename`, or across volumes a copy beside `to` renamed into place, then
-/// the original removed. Any other rename error leaves the original in place. The copy keeps the `.pending.` name the sweep skips
-/// until it lands.
-pub(crate) fn move_across_volumes(from: &Path, to: &Path, rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> bool {
-    // allow:unlink callers move between stores, never out of staging
-    match rename(from, to) {
-        Ok(()) => return true,
-        Err(e) if e.kind() != io::ErrorKind::CrossesDevices => return false,
-        Err(_) => {}
-    }
-    let pending = to.with_file_name(format!("{}.pending.{}", to.file_name().and_then(|n| n.to_str()).unwrap_or("blob"), std::process::id()));
-    // allow:unlink the copy lands in place before the original goes
-    let landed = fs::copy(from, &pending).and_then(|_| fs::rename(&pending, to)).is_ok(); // allow:raw_write a pending copy only this call names
-    if !landed {
-        // allow:unlink our own pending copy
-        let _ = fs::remove_file(&pending);
-        return false;
-    }
-    // allow:unlink the original, once its copy has landed
-    fs::remove_file(from).is_ok()
-}
-
 #[cfg(test)]
 pub(crate) mod fault {
     use std::cell::RefCell;
@@ -171,10 +149,23 @@ pub(crate) fn append_output(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// Note `src` is still *read*: this defends against an evicted **destination**,
 /// not an evicted source.
 pub fn copy_output(src: &Path, dst: &Path) -> io::Result<()> {
+    commit(&copy_to_temp(src, dst)?, dst)
+}
+
+/// [`copy_output`] for a `dst` that must not be replaced: `AlreadyExists`,
+/// decided by the rename itself, when a file is there by then.
+pub fn copy_output_new(src: &Path, dst: &Path) -> io::Result<()> {
+    let tmp = copy_to_temp(src, dst)?;
+    crate::platform::rename_exclusive(&tmp, dst).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+fn copy_to_temp(src: &Path, dst: &Path) -> io::Result<PathBuf> {
     ensure_parent(dst)?;
     let tmp = pending_sibling(dst);
     match fs::copy(src, &tmp) {  // allow:raw_write the temp is freshly minted by this call — never dataless
-        Ok(_) => commit(&tmp, dst),
+        Ok(_) => Ok(tmp),
         Err(e) => {
             let _ = fs::remove_file(&tmp);
             Err(e)

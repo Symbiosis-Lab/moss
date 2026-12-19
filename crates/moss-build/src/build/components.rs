@@ -15,13 +15,12 @@ pub mod color_extract;
 pub mod date;
 pub mod event_meta;
 pub mod field_places;
-pub mod field_text;
 pub mod nav;
 
 pub mod sidebar_nav;
 pub mod place_hierarchy;
 
-pub(crate) use moss_core::render::cards::{cards_container, ListHolds};
+pub(crate) use moss_core::render::cards::{cards_container, ListFacts, ListHolds, ListVariant};
 
 // Re-export commonly used items
 pub use child_list::ArticleListItemProps;

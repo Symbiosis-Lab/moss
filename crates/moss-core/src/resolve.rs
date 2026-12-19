@@ -19,8 +19,8 @@ pub use editor::resolve_references;
 
 pub mod asset_class;
 pub mod asset_registry;
-pub mod block_refs;
 pub mod embed_renderer;
+pub mod block_ids;
 pub mod embeds;
 pub mod ext_kind;
 pub mod folder_class;
@@ -34,7 +34,7 @@ pub mod md_extract;
 pub mod authored_assets;
 /// Text-level passes before parsing: CriticMarkup and `%%` comments.
 pub mod source;
-pub use source::prepare_markdown_source;
+pub use source::{prepare_markdown_source, prepare_markdown_source_mapped};
 
 /// A link going out from a document.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -94,13 +94,13 @@ pub struct ResolveResult {
     pub outgoing_links: Vec<OutgoingLink>,
     /// Warnings and errors encountered during resolution.
     pub diagnostics: Vec<Diagnostic>,
-    /// Block IDs extracted from this document.
-    pub block_ids: Vec<String>,
     /// (target_path, source_path) pairs for embed dependency tracking.
     pub embed_deps: Vec<(String, String)>,
     /// The first ready derived embed's facts (`title`, `description`), for
     /// pages that infer those fields from what they embed.
     pub derived_facts: embeds::derived::DerivedFacts,
+    /// Where each line of `content_markdown` was written; built only when asked for.
+    pub line_map: Option<crate::resolve::embeds::line_map::LineMap>,
 }
 
 /// Resolve all Obsidian syntax in a markdown file, producing clean standard markdown.
@@ -110,10 +110,9 @@ pub struct ResolveResult {
 /// 2. Resolve wikilinks (first pass) -- standard `[[…]]` and `![[…]]` to markdown links / embed markers
 /// 3. Resolve embed placeholders -- inline `<!-- moss-embed:… -->` markers with file content
 /// 4. Resolve wikilinks (second pass) -- catch wikilinks introduced by embedded content
-/// 5. Transform block references -- `^id` markers to HTML anchors
-/// 6. Rejoin frontmatter + resolved body
+/// 5. Rejoin frontmatter + resolved body
 ///
-/// Callout transformation, bare-filename image resolution and standard
+/// Block ids (`^id`), callout transformation, bare-filename image resolution and standard
 /// markdown link resolution (`[text](target.md)`) are not done here; they
 /// belong to the typed AST (`crates/moss-core/src/ast/`). For standard
 /// markdown links, the AST visitor (`ast/resolve_urls::resolve_link_urls`)
@@ -167,12 +166,30 @@ pub fn resolve_content_with_derivations(
     graph: &ContentGraph,
     file_reader: &dyn Fn(&str) -> Option<String>,
     handlers: &embeds::MarkerHandlers<'_>,
+    assets: &AssetSnapshot,
+    derivations: Option<&embeds::derived::Derivations<'_>>,
+) -> ResolveResult {
+    resolve_content_mapped(source_path, raw_markdown, graph, file_reader, handlers, assets, derivations, false)
+}
+
+/// [`resolve_content_with_derivations`] that, when `track_lines`, also returns
+/// where each line of the result was written.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_content_mapped(
+    source_path: &str,
+    raw_markdown: &str,
+    graph: &ContentGraph,
+    file_reader: &dyn Fn(&str) -> Option<String>,
+    handlers: &embeds::MarkerHandlers<'_>,
     // Not yet consumed.
     _assets: &AssetSnapshot,
     derivations: Option<&embeds::derived::Derivations<'_>>,
+    track_lines: bool,
 ) -> ResolveResult {
     // Step 1: Separate frontmatter from body.
     let (frontmatter, body) = split_frontmatter(raw_markdown);
+    let fm_lines = frontmatter.map_or(0, |fm| fm.lines().count());
+    let body_map = track_lines.then(|| crate::resolve::embeds::line_map::LineMap::seed(raw_markdown, None).skip(fm_lines));
 
     // pulldown-cmark parses `[[…]]` / `![[…]]` natively via
     // `Options::ENABLE_WIKILINKS` (set at every Parser::new_ext site),
@@ -213,7 +230,7 @@ pub fn resolve_content_with_derivations(
             format!("{}{lowered}", fm.unwrap_or(""))
         })
     };
-    let embed_result = embeds::resolve_embeds(&body, source_path, &lowering_reader);
+    let embed_result = embeds::resolve_embeds_mapped(&body, source_path, &lowering_reader, body_map.as_ref());
     let mut diagnostics = diagnostics;
     diagnostics.extend(lowering_diagnostics);
     diagnostics.extend(embed_result.diagnostics);
@@ -224,19 +241,19 @@ pub fn resolve_content_with_derivations(
     // handler must not emit `![[…]]`: built-in handlers emit HTML, or (a
     // table's `style:list`) a markdown list whose cells have embeds escaped.
     // Skipped cheaply if handlers is empty.
-    let deferred_result = embeds::resolve_deferred_markers(&embed_result.content, handlers);
+    let deferred_result = embeds::resolve_deferred_markers_mapped(&embed_result.content, handlers, embed_result.line_map.as_ref());
     diagnostics.extend(deferred_result.diagnostics);
 
     // Step 3.6: splice derived text. After the passes above so the text is
-    // never scanned for embed markers; it still flows through block refs and
-    // the one markdown pipeline like a transcluded note.
-    let (deferred_content, derived_facts) = match derivations {
+    // never scanned for embed markers; it still flows through the one
+    // markdown pipeline like a transcluded note.
+    let (deferred_content, derived_facts, body_lines) = match derivations {
         Some(d) => {
-            let spliced = embeds::derived::splice_markers(&deferred_result.content, source_path, d);
+            let spliced = embeds::derived::splice_markers(&deferred_result.content, source_path, d, deferred_result.line_map.as_ref());
             embed_deps.extend(spliced.deps);
-            (spliced.content, spliced.facts)
+            (spliced.content, spliced.facts, spliced.line_map)
         }
-        None => (deferred_result.content, Default::default()),
+        None => (deferred_result.content, Default::default(), deferred_result.line_map),
     };
 
     // Standard markdown links are not resolved here. The typed AST
@@ -247,31 +264,30 @@ pub fn resolve_content_with_derivations(
     // visitor's OutgoingLink Vec is consumed downstream in
     // `process_markdown_file`.
 
-    // Step 5: Transform block references.
-    //
-    // Obsidian-callout syntax is not transformed here: the typed AST
-    // parser (`crates/moss-core/src/ast/parser.rs`'s `Tag::BlockQuote`
-    // arm) handles it, including foldable +/- suffixes and Obsidian
-    // aliases, and the AST renderer emits the callout HTML.
-    let (block_result, block_ids) = block_refs::transform_block_refs(&deferred_content);
-
-    // Step 6: Resolve frontmatter wikilinks + rejoin with resolved body.
+    // Step 5: Resolve frontmatter wikilinks + rejoin with resolved body.
     let content_markdown = match frontmatter {
         Some(fm) => {
             let resolved_fm = resolve_frontmatter_wikilinks(fm, graph, source_path);
             diagnostics.extend(resolved_fm.diagnostics);
-            format!("{}{}", resolved_fm.content, block_result)
+            format!("{}{}", resolved_fm.content, deferred_content)
         }
-        None => block_result,
+        None => deferred_content,
     };
+    // The frontmatter keeps its lines, so the page's own lines lead the map.
+    let line_map = body_lines.map(|body| {
+        let mut map = crate::resolve::embeds::line_map::LineMap::seed(raw_markdown, None);
+        map.truncate(fm_lines);
+        map.extend(&body);
+        map
+    });
 
     ResolveResult {
         content_markdown,
         outgoing_links,
         diagnostics,
-        block_ids,
         embed_deps,
         derived_facts,
+        line_map,
     }
 }
 
@@ -383,7 +399,7 @@ fn lower_transclusion_and_folder_wikilinks(
                 };
                 (format!("{dest}|{alt}"), token, remainder)
             };
-            match lower_embed(&inner, graph, source_path, derivations, diagnostics) {
+            match lower_embed(&inner, token.starts_with("![["), graph, source_path, derivations, diagnostics) {
                 // Derived text is spliced in place of a whole line, so an
                 // embed sharing its line with anything else stays as written.
                 Some(replacement) if embeds::derived::parse_marker(&replacement).is_some() && line.trim() != token => {
@@ -442,12 +458,14 @@ fn standard_embed_images(line: &str) -> HashMap<usize, (String, String, usize)> 
 /// target, or a kind the later dispatcher renders itself.
 pub(in crate::resolve) fn lower_embed(
     inner: &str,
+    wiki: bool,
     graph: &ContentGraph,
     source_path: &str,
     derivations: Option<&embeds::derived::Derivations<'_>>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<String> {
     let (file_part, anchor) = embeds::split_embed_target(inner);
+    let resolve = if wiki { fuzzy_path::resolve_wikilink } else { fuzzy_path::resolve_reference };
 
     // Folder-list embed: trailing slash dispatches to the
     // `MOSS_MARKER_FOLDER_LIST` marker that moss-build's marker
@@ -464,7 +482,7 @@ pub(in crate::resolve) fn lower_embed(
         let target = if file_part.is_empty() && anchor == Some("") {
             source_path.to_string()
         } else {
-            match fuzzy_path::resolve_reference(file_part, graph, source_path) {
+            match resolve(file_part, graph, source_path) {
                 fuzzy_path::ResolvedRef::Found(path) => path,
                 fuzzy_path::ResolvedRef::Unresolved => file_part.to_string(),
             }
@@ -489,7 +507,7 @@ pub(in crate::resolve) fn lower_embed(
     // reference doesn't resolve — the wikilink dispatcher will
     // emit the `[unresolved](moss-unresolved:…)` link form.
     let fuzzy_path::ResolvedRef::Found(target_path) =
-        fuzzy_path::resolve_reference(file_part, graph, source_path)
+        resolve(file_part, graph, source_path)
     else {
         return None;
     };
@@ -610,8 +628,8 @@ pub fn resolve_frontmatter_wikilinks(
                 let (ref_part, attrs_part) = crate::media::split_pipe(inner);
 
                 // Resolve only the path part via the content graph
-                let resolved_path = match graph.resolve_path(ref_part, source_path) {
-                    Some(mut path) => {
+                let resolved_path = match fuzzy_path::resolve_wikilink(ref_part, graph, source_path) {
+                    fuzzy_path::ResolvedRef::Found(mut path) => {
                         // Only preserve pipe attrs for embed syntax (![[...|attrs]])
                         // For regular wikilinks ([[...|alias]]), discard the alias
                         if is_embed && !attrs_part.is_empty() {
@@ -620,7 +638,7 @@ pub fn resolve_frontmatter_wikilinks(
                         }
                         path
                     }
-                    None => {
+                    fuzzy_path::ResolvedRef::Unresolved => {
                         diagnostics.push(Diagnostic {
                             message: format!("Unresolved frontmatter wikilink: [[{}]]", ref_part),
                             source_path: source_path.to_string(),
@@ -1027,9 +1045,9 @@ mod tests {
 
     #[test]
     fn test_split_simplified_preserves_body() {
-        let input = "children: false\nuid: a48746ca\n---\n\n# Page Title\n\nBody content here\n";
+        let input = "children: false\nuid: 1a2b3c4d\n---\n\n# Page Title\n\nBody content here\n";
         let (fm, body) = split_frontmatter(input);
-        assert_eq!(fm, Some("children: false\nuid: a48746ca\n---\n"));
+        assert_eq!(fm, Some("children: false\nuid: 1a2b3c4d\n---\n"));
         assert_eq!(body, "\n# Page Title\n\nBody content here\n");
     }
 
@@ -1133,11 +1151,8 @@ mod tests {
         // The `[[guide#Setup]]` wikilink passes through unchanged here.
         assert!(result.content_markdown.contains("[[guide#Setup]]"));
 
-        // Block ref transformed
-        assert!(result
-            .content_markdown
-            .contains("<span id=\"my-block\"></span>"));
-        assert_eq!(result.block_ids, vec!["my-block"]);
+        // Block ids pass through to the parser.
+        assert!(result.content_markdown.contains(" ^my-block"));
 
         // Callout transformation lives in the typed AST parser
         // (`ast/parser.rs`'s Tag::BlockQuote arm) and renderer.
@@ -1175,7 +1190,6 @@ mod tests {
         assert_eq!(result.content_markdown, input);
         assert!(result.outgoing_links.is_empty());
         assert!(result.diagnostics.is_empty());
-        assert!(result.block_ids.is_empty());
         assert!(result.embed_deps.is_empty());
     }
 
@@ -1241,8 +1255,7 @@ mod tests {
 
         // Body wikilink outgoing-links are populated by
         // `ast::dispatch_wikilink_embeds` (not by `resolve_content`).
-        // What this layer still populates: block_refs results. The
-        // wikilink body links `[[guide]]` and `![[disclaimer]]` pass
+        // The wikilink body links `[[guide]]` and `![[disclaimer]]` pass
         // through to the wikilink dispatcher; standard markdown links pass through to
         // the AST visitor (`ast/resolve_urls`).
         let input = "[[guide]]\n\n![[disclaimer]]";
@@ -1301,19 +1314,19 @@ mod tests {
     fn test_deeply_nested_unicode_bare_filename() {
         let mut b = ContentGraphBuilder::new();
         b.add_file(
-            "assets/d9512f2d-fdcf-4a22-b1d5-340f74ddedae.jpg",
-            "d9512f2d",
+            "assets/00000000-1111-4222-8333-444444444444.jpg",
+            "00000000",
         );
         b.add_file(
-            "articles/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{771f}\u{6b63}\u{7684}\u{65c5}\u{7a0b}.md",
-            "articles/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{771f}\u{6b63}\u{7684}\u{65c5}\u{7a0b}",
+            "articles/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6f2b}\u{957f}\u{7684}\u{65c5}\u{7a0b}.md",
+            "articles/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6f2b}\u{957f}\u{7684}\u{65c5}\u{7a0b}",
         );
         let graph = b.build();
         let files = HashMap::new();
 
-        let input = "---\ndate: 2025-12-03\n---\n![](d9512f2d-fdcf-4a22-b1d5-340f74ddedae.jpg)\n\nSome text.";
+        let input = "---\ndate: 2025-12-03\n---\n![](00000000-1111-4222-8333-444444444444.jpg)\n\nSome text.";
         let result = resolve_content(
-            "articles/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{771f}\u{6b63}\u{7684}\u{65c5}\u{7a0b}.md",
+            "articles/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6f2b}\u{957f}\u{7684}\u{65c5}\u{7a0b}.md",
             input,
             &graph,
             &mock_reader(&files),
@@ -1326,7 +1339,7 @@ mod tests {
         assert!(
             result
                 .content_markdown
-                .contains("![](d9512f2d-fdcf-4a22-b1d5-340f74ddedae.jpg)"),
+                .contains("![](00000000-1111-4222-8333-444444444444.jpg)"),
             "Expected bare filename to pass through verbatim, got: {}",
             result.content_markdown
         );
@@ -1603,14 +1616,14 @@ mod tests {
 
         // Simplified frontmatter (no leading ---) with a wikilink in sidebar value.
         // Frontmatter wikilinks ARE still resolved here (to a path).
-        let input = "children: false\nsidebar: \"[[news]]\"\nuid: a48746ca\n---\n\n# Welcome\n\nBody with [[news]] link.";
+        let input = "children: false\nsidebar: \"[[news]]\"\nuid: 1a2b3c4d\n---\n\n# Welcome\n\nBody with [[news]] link.";
         let result = resolve_content("index.md", input, &graph, &mock_reader(&files));
 
         // Frontmatter wikilink [[news]] resolved to path "news.md", quotes preserved.
         assert!(
             result
                 .content_markdown
-                .starts_with("children: false\nsidebar: \"news.md\"\nuid: a48746ca\n---\n"),
+                .starts_with("children: false\nsidebar: \"news.md\"\nuid: 1a2b3c4d\n---\n"),
             "Frontmatter wikilink not resolved to path: {}",
             result.content_markdown
         );

@@ -19,7 +19,7 @@ fn scan_finds_wikilink_ref_to_target() {
     write(root, "unrelated.md", "# Unrelated\n\nNo refs here.");
 
     let target = root.join("target.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     let hit_texts: Vec<_> = hits.iter().map(|h| h.ref_text.as_str()).collect();
     assert!(
         hit_texts.contains(&"target"),
@@ -41,7 +41,7 @@ fn scan_finds_markdown_link_ref() {
     write(root, "index.md", "See [the doc](doc.md) here.");
 
     let target = root.join("doc.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(!hits.is_empty(), "should find [the doc](doc.md)");
 }
 
@@ -53,7 +53,7 @@ fn scan_finds_angle_bracket_destination_ref() {
     write(root, "index.md", "See [it](<my note.md>) here.");
 
     let target = root.join("my note.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(!hits.is_empty(), "should find [it](<my note.md>)");
 }
 
@@ -65,7 +65,7 @@ fn scan_finds_query_suffixed_ref() {
     write(root, "index.md", "See [it](note.md?v=1) here.");
 
     let target = root.join("note.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(!hits.is_empty(), "should find [it](note.md?v=1)");
 }
 
@@ -77,7 +77,7 @@ fn scan_finds_reference_style_definition() {
     write(root, "index.md", "See [it][id] here.\n\n[id]: note.md\n");
 
     let target = root.join("note.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(!hits.is_empty(), "should find the [id]: note.md definition");
 }
 
@@ -89,7 +89,7 @@ fn scan_finds_definition_inside_a_list_item() {
     write(root, "index.md", "- [id]: note.md\n");
 
     let target = root.join("note.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(!hits.is_empty(), "should find the definition inside the list item");
 }
 
@@ -101,7 +101,7 @@ fn scan_finds_definition_inside_a_blockquote() {
     write(root, "index.md", "> [id]: note.md\n");
 
     let target = root.join("note.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(!hits.is_empty(), "should find the definition inside the blockquote");
 }
 
@@ -113,7 +113,7 @@ fn scan_ignores_definition_inside_code_fence() {
     write(root, "index.md", "```\n[id]: note.md\n```\n");
 
     let target = root.join("note.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(hits.is_empty(), "a definition inside a code fence must not be found");
 }
 
@@ -125,7 +125,7 @@ fn scan_finds_percent_encoded_destination_ref() {
     write(root, "index.md", "See [it](my%20note.md) here.");
 
     let target = root.join("my note.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(!hits.is_empty(), "should find [it](my%20note.md)");
 }
 
@@ -138,7 +138,7 @@ fn scan_no_false_positives() {
     write(root, "index.md", "See [[beta]] here.");
 
     let target = root.join("alpha.md");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(
         hits.is_empty(),
         "should not match [[beta]] when scanning for alpha.md"
@@ -153,7 +153,7 @@ fn scan_finds_embed_ref_to_target() {
     write(root, "page.md", "# Page\n\n![[photo.png]] embedded.");
 
     let target = root.join("photo.png");
-    let hits = scan_project_references_to(&target, root).expect("scan");
+    let hits = scan_project_references_to(&target, root).expect("scan").hits;
     assert!(!hits.is_empty(), "should find ![[photo.png]] embed");
 }
 
@@ -170,7 +170,7 @@ fn scan_dedups_overlapping_folder_and_file_hits() {
     write(root, "index.md", "See [[posts/note]] once.");
 
     let folder = root.join("posts");
-    let hits = scan_project_references_to(&folder, root).expect("scan");
+    let hits = scan_project_references_to(&folder, root).expect("scan").hits;
     assert_eq!(
         hits.len(),
         1,
@@ -225,7 +225,7 @@ fn scan_finds_bare_gallery_path_reference() {
     write(root, "關於/x.png", "bytes");
     write(root, "page.md", ":::gallery\n關於/x.png\n:::\n");
 
-    let hits = scan_project_references_to(&root.join("關於/x.png"), root).expect("scan");
+    let hits = scan_project_references_to(&root.join("關於/x.png"), root).expect("scan").hits;
     assert_eq!(hits.len(), 1, "got: {hits:?}");
     assert_eq!(hits[0].ref_text, "關於/x.png");
     assert_eq!(hits[0].line, 2);
@@ -238,7 +238,7 @@ fn scan_finds_frontmatter_cover_reference() {
     write(root, "cover.png", "bytes");
     write(root, "page.md", "---\ncover: cover.png\n---\n\nBody\n");
 
-    let hits = scan_project_references_to(&root.join("cover.png"), root).expect("scan");
+    let hits = scan_project_references_to(&root.join("cover.png"), root).expect("scan").hits;
     assert_eq!(hits.len(), 1, "got: {hits:?}");
     assert_eq!(hits[0].ref_text, "cover.png");
 }
@@ -258,7 +258,7 @@ fn every_page_the_build_reads_and_the_root_agent_files_are_scanned_and_rewritten
     write(root, "shop/page.md", "See [[doc]].");
     write(root, ".drafts/page.md", "See [[doc]].");
 
-    let hits = scan_project_references_to(&root.join("doc.md"), root).expect("scan");
+    let hits = scan_project_references_to(&root.join("doc.md"), root).expect("scan").hits;
     let mut files: Vec<&str> = hits.iter().map(|h| h.referencing_file.rsplit('/').next().unwrap_or("")).collect();
     files.sort();
     assert_eq!(files, ["AGENTS.md", "Post.MD", "index.md", "notes.mdown"], "{hits:?}");
@@ -278,7 +278,7 @@ fn a_root_agent_file_is_never_the_file_a_reference_names() {
     let root = tmp.path();
     write(root, "AGENTS.md", "# Agents");
     write(root, "index.md", "See [[AGENTS]] and [x](AGENTS.md).");
-    let hits = scan_project_references_to(&root.join("AGENTS.md"), root).expect("scan");
+    let hits = scan_project_references_to(&root.join("AGENTS.md"), root).expect("scan").hits;
     assert!(hits.is_empty(), "{hits:?}");
 }
 
@@ -295,4 +295,41 @@ fn a_failed_loose_move_puts_back_what_already_moved() {
     let plan = plan_loose(&root, &[(p("a.md"), p("c.md")), (p("b.md"), p("missing-dir/b.md"))]).unwrap();
     assert!(plan.apply().is_err());
     assert!(root.join("a.md").exists() && !root.join("c.md").exists());
+}
+
+// A page still in the cloud may hold a reference: the delete confirmation names
+// it rather than reporting nothing, and deleting leaves it as it was.
+#[test]
+fn a_page_in_the_cloud_is_named_for_a_delete_and_left_as_it_was() {
+    use crate::build::icloud::pretend;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    write(&root, "target.md", "# Target");
+    write(&root, "away.md", "See [[target]].");
+    let away = root.join("away.md");
+    let _away = pretend::evicted(&away);
+
+    let scan = scan_project_references_to(&root.join("target.md"), &root).expect("scan");
+
+    assert_eq!(scan.in_cloud, vec![away.to_string_lossy().into_owned()], "{scan:?}");
+    assert!(scan.hits.is_empty(), "an unread page is not a break: {scan:?}");
+    assert!(pretend::requests_for(&away) > 0);
+    clean_references_to_paths(&root, &[root.join("target.md").to_string_lossy().into_owned()]).unwrap();
+    assert_eq!(fs::read_to_string(&away).unwrap(), "See [[target]].");
+}
+
+#[test]
+fn scan_and_removal_leave_unbound_wiki_notes_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    write(&root, "a/dup.md", "# A");
+    write(&root, "b/dup.md", "# B");
+    let unbound = "[[dup]] ![[dup.md]] [[wrong/dup]] ![[./dup]]";
+    write(&root, "post.md", &format!("{unbound}\n[[/a/dup#Section|See]]![[a/dup.md]][read](dup.md)"));
+    let target = root.join("a/dup.md");
+    let hits = scan_project_references_to(&target, &root).unwrap().hits;
+    assert_eq!(hits.len(), 3);
+    assert!(hits.iter().all(|hit| hit.line == 2));
+    clean_references_to_paths(&root, &[target.to_string_lossy().into_owned()]).unwrap();
+    assert_eq!(fs::read_to_string(root.join("post.md")).unwrap(), format!("{unbound}\n"));
 }

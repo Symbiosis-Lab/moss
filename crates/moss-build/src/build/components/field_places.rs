@@ -2,14 +2,16 @@
 //!
 //! The frontmatter holds the fact once; this module turns the typed values
 //! into the eyebrow above the title, the subtitle and key figure below it,
-//! and the facts list. Text comes from `field_text`, so a value reads in the
+//! and the facts list. Text comes from `moss_core::fields::text`, so a value reads in the
 //! page's language and typesetting. Pure: page links arrive as a closure.
 
-use crate::build::components::field_text::{datetime_attr, number_text, value_text};
+use moss_core::fields::card::{card_slots, meta_after_credits};
+use moss_core::fields::text::{datetime_attr, link_name, number_text, text_html, value_text};
 use crate::build::components::child_list;
 use crate::build::types::ParsedDocument;
 use crate::i18n::Language;
 use moss_core::content_graph::ContentGraph;
+use moss_core::resolve::fuzzy_path::{resolve_wikilink, ResolvedRef};
 use moss_core::fields::{in_folders, FieldDecl, FieldKind, LinkTarget, PageFormat, PageLink, Placed, Place, TypedValue};
 use moss_core::media::html_escape;
 use std::collections::BTreeMap;
@@ -149,7 +151,7 @@ pub fn draw_for_page(
 
 /// The page of `all_docs` that a page link `target` written on `doc` names.
 fn linked_page<'a>(doc: &ParsedDocument, all_docs: &'a [ParsedDocument], graph: Option<&ContentGraph>, target: &str) -> Option<&'a ParsedDocument> {
-    let source = graph?.resolve_path(target, doc.source_path.as_deref()?)?;
+    let ResolvedRef::Found(source) = resolve_wikilink(target, graph?, doc.source_path.as_deref()?) else { return None };
     all_docs.iter().find(|d| d.source_path.as_deref() == Some(source.as_str()))
 }
 
@@ -183,6 +185,7 @@ pub struct EndCards<'a> {
     pub graph: Option<&'a ContentGraph>,
     pub dir_overrides: &'a std::collections::HashMap<String, String>,
     pub typesetting: Option<&'a str>,
+    pub date_style: moss_core::i18n::dates::DateStyle,
     pub now: chrono::NaiveDateTime,
     pub media_lookup: &'a crate::build::media::dimensions::MediaDimensionLookup,
 }
@@ -193,12 +196,12 @@ pub fn end_for_page(doc: &ParsedDocument, all_docs: &[ParsedDocument], cards: &E
     let card = |decl: &FieldDecl, link: &PageLink| {
         let target = linked_page(doc, all_docs, cards.graph, link.target.page()?)?;
         let strip = Some(decl.pictures).filter(|n| *n >= 2);
-        let mut props = moss_core::page::card::props_for(target, all_docs, &child_list::BuildCards::new(cards.dir_overrides, cards.typesetting, cards.now), strip);
+        let mut props = moss_core::page::card::props_for(target, all_docs, &child_list::BuildCards::new(cards.dir_overrides, cards.typesetting, cards.date_style, cards.now), strip);
         if let Some(headline) = &target.opening_heading {
             props.title = headline.clone();
         }
         // A hand-picked card names no date: the axis that says nothing about one.
-        let html = moss_core::render::cards::summary::render_with_sort(&props, doc.lang, cards.typesetting, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(cards.media_lookup) }, moss_core::sort::SortAxis::Weight);
+        let html = moss_core::render::cards::summary::render_with_sort(&props, doc.lang, cards.typesetting, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(cards.media_lookup) }, moss_core::sort::SortAxis::Order);
         Some((html, props.is_collection()))
     };
     end_html(&doc.placed_fields, doc.lang, &card)
@@ -222,7 +225,7 @@ fn end_html(placed: &[Placed], lang: Language, card: &dyn Fn(&FieldDecl, &PageLi
                     String::new()
                 } else {
                     let holds = crate::build::components::ListHolds::of(collections);
-                    crate::build::components::cards_container("list", false, false, &Default::default(), moss_core::sort::SortAxis::Weight, holds, &cards.join("\n")) + "\n"
+                    crate::build::components::cards_container("list", crate::build::components::ListVariant::Plain, false, &Default::default(), crate::build::components::ListFacts { axis: moss_core::sort::SortAxis::Order, holds, folder: None, has_covers: false }, &cards.join("\n")) + "\n"
                 };
                 let links = if outside.is_empty() { String::new() } else { format!("<ul class=\"moss-field-end-links\">{}</ul>\n", outside.concat()) };
                 format!("<section class=\"moss-field-end\" data-field=\"{}\">\n<h2 class=\"moss-field-end-label\">{label}</h2>\n{list}{links}</section>\n", html_escape(&decl.name))
@@ -329,67 +332,19 @@ fn subtitle_line(field: &str, html: &str) -> String {
     format!("<p class=\"moss-subtitle\" data-field=\"{field}\">{html}</p>\n")
 }
 
-/// Appends, to each page's card extras, the declared fields with `card = true` that the page has a value for.
-/// Never a link (a text value keeps only inline emphasis): a card is already one link. `decls` is in declaration order, which is the drawing order.
+/// Sets each page's card extras, kicker and actions from the declared fields with a `card`: the term credits
+/// the page already carries, then one span per `card = true` field it has a value for
+/// ([`moss_core::fields::card::card_slots`]).
 pub fn set_card_fields(documents: &mut [ParsedDocument], decls: &[FieldDecl], typesetting: Option<&str>) {
-    let cards: Vec<&FieldDecl> = decls.iter().filter(|d| d.card).collect();
-    if cards.is_empty() {
+    if !decls.iter().any(|d| d.card.is_some()) {
         return;
     }
     for doc in documents.iter_mut() {
-        let fields: Vec<String> = cards
-            .iter()
-            .filter_map(|d| {
-                let v = doc.declared.get(&d.name)?;
-                let name = html_escape(&d.name);
-                let text = text_html(d, v, doc.lang, typesetting).unwrap_or_else(|| html_escape(&card_text(d, v, doc.lang, typesetting)));
-                // A choice's `data-value` is the slug of its key, as on a placed choice and a term credit; any other value is its own text without markup.
-                let value = match v {
-                    TypedValue::Choice { value, .. } => html_escape(&moss_core::terms::term_slug(value)),
-                    _ => strip_tags(&text),
-                };
-                Some(format!(r#"<span class="moss-card-field" data-field="{name}" data-value="{value}">{text}</span>"#))
-            })
-            .collect();
-        if fields.is_empty() {
-            continue;
-        }
-        // After the credits span the page may already carry, one separator between every part.
-        let parts: Vec<String> = doc.card_extras.take().into_iter().chain(fields).collect();
-        doc.card_extras = Some(parts.join(child_list::EVENT_SEP));
+        let slots = card_slots(decls, &doc.declared, doc.lang, typesetting);
+        doc.card_actions = slots.actions;
+        doc.card_kicker = slots.kicker;
+        doc.card_extras = meta_after_credits(doc.card_extras.take(), slots.meta);
     }
-}
-
-/// A value as a card reads it: the page's own text, with a url as its link text and a page link as its name.
-fn card_text(decl: &FieldDecl, v: &TypedValue, lang: Language, typesetting: Option<&str>) -> String {
-    match v {
-        TypedValue::Url(u) => decl.text_for(lang.as_bcp47_attr()).filter(|t| !t.is_empty()).unwrap_or(u).to_string(),
-        TypedValue::Page(p) => link_name(p).to_string(),
-        TypedValue::Pages(pages) => pages.iter().map(link_name).collect::<Vec<_>>().join(", "),
-        other => value_text(other, lang, typesetting),
-    }
-}
-
-/// A text value as inline markup: `*x*`, `_x_`, `**x**` and `` `x` `` become emphasis and code, a link keeps its words and drops its target, the rest is escaped.
-/// The one place a text field's markdown is read, for a card and a placed field alike.
-/// The built-in `title` part of a group stays plain: it is the page's label, not an author's markup.
-fn text_html(decl: &FieldDecl, v: &TypedValue, lang: Language, typesetting: Option<&str>) -> Option<String> {
-    (matches!(v, TypedValue::Text(_)) && decl.name != "title").then(|| crate::build::page::meta::render_description_html_in_link(&value_text(v, lang, typesetting)))
-}
-
-/// Drops the tags from markup whose text is escaped, so every `<` is a tag's.
-fn strip_tags(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut in_tag = false;
-    for c in html.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    out
 }
 
 /// One value as inline markup.
@@ -417,22 +372,6 @@ fn inline(decl: &FieldDecl, v: &TypedValue, lang: Language, typesetting: Option<
         TypedValue::Page(p) => page_link_html(p, page_href),
         TypedValue::Pages(pages) => pages.iter().map(|p| page_link_html(p, page_href)).collect::<Vec<_>>().join(", "),
         other => html_escape(&value_text(other, lang, typesetting)),
-    }
-}
-
-/// A page link's text: its alias, else the last segment of a page's name, or an
-/// outside address's host and path.
-pub fn link_name(link: &PageLink) -> &str {
-    if let Some(alias) = link.alias.as_deref() {
-        return alias;
-    }
-    match &link.target {
-        LinkTarget::Page(name) => name.rsplit('/').next().unwrap_or(name),
-        LinkTarget::Outside(url) => {
-            let rest = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
-            let rest = rest.strip_prefix("www.").unwrap_or(rest);
-            rest.split(['?', '#']).next().unwrap_or(rest).trim_end_matches('/')
-        }
     }
 }
 

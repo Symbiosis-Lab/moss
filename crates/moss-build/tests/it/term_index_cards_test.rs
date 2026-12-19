@@ -114,8 +114,8 @@ fn a_term_none_of_whose_pages_has_a_picture_is_a_card_without_one() {
 #[test]
 fn a_cover_follows_the_term_pages_date_order_not_weight() {
     let site = borough_site(&[
-        ("a", "Bronx", "weight: 9\n", Some("one")),
-        ("b", "Bronx", "weight: 1\n", Some("two")),
+        ("a", "Bronx", "order: 9\n", Some("one")),
+        ("b", "Bronx", "order: 1\n", Some("two")),
         ("c", "Bronx", "", Some("three")),
     ]);
     let index = cards(&site.html("boroughs/index.html"));
@@ -155,14 +155,14 @@ fn a_claimed_term_with_cover_false_borrows_no_members_picture() {
 }
 
 #[test]
-fn a_page_at_a_terms_address_that_does_not_claim_it_warns() {
+fn a_page_at_a_terms_address_that_stands_for_another_name_warns() {
     let site = site::Site::new(&[]);
     config(&site);
-    site.write("boroughs/Bronx.md", "---\ntitle: Bronx\n---\n\nThe borough.\n");
+    site.write("boroughs/Bronx.md", "---\ntitle: The Borough\n---\n\nThe borough.\n");
     write_notes(&site, &[("a", "Bronx", "", None)]);
     let logged = site.rebuild_logged().logged;
     assert!(
-        logged.iter().any(|l| l.contains("/boroughs/bronx/") && l.contains("borough_page: true")),
+        logged.iter().any(|l| l.contains("/boroughs/bronx/") && l.contains("borough_page: Bronx")),
         "the dropped term page is named with the fix: {logged:?}"
     );
     assert!(!logged.iter().any(|l| l.contains("/boroughs/ ")), "the kind's own folder page is no term: {logged:?}");

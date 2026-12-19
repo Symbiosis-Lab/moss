@@ -3,6 +3,7 @@
 //! carrier's commands run against.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, RwLock};
 
 use tokio_util::sync::CancellationToken;
@@ -35,6 +36,8 @@ use crate::vault::paths::VaultRoot;
 #[derive(Clone)]
 pub struct InvokeCtx {
     session: Arc<RwLock<Option<Arc<Session>>>>,
+    /// The port the server listens on, 0 while it does not.
+    port: Arc<AtomicU16>,
 }
 
 /// The vault a carrier is currently serving and the token that unlocks it.
@@ -54,6 +57,7 @@ pub struct Session {
     publish_dates: crate::editor::filesystem::PublishDateMemo,
     /// The server's live serve-dir pointer.
     site_dir: crate::moss_paths::ServedCell,
+    port: Arc<AtomicU16>,
 }
 
 impl Session {
@@ -93,6 +97,13 @@ impl CommandHost for Session {
         self.site_dir.read().map(|d| d.dir.clone()).unwrap_or_else(|e| e.into_inner().dir.clone())
     }
 
+    fn preview_origin(&self) -> Option<String> {
+        match self.port.load(Ordering::Relaxed) {
+            0 => None,
+            port => Some(format!("http://localhost:{port}")),
+        }
+    }
+
     fn publish(&self, event: &MossEvent) {
         super::events::publish(event);
     }
@@ -110,7 +121,13 @@ impl InvokeCtx {
     pub fn standalone() -> Self {
         Self {
             session: Arc::new(RwLock::new(None)),
+            port: Default::default(),
         }
+    }
+
+    /// The server this carrier is mounted on started on `port`, or stopped.
+    pub(crate) fn listening(&self, port: Option<u16>) {
+        self.port.store(port.unwrap_or(0), Ordering::Relaxed);
     }
 
     /// The current session token, `None` while no vault is bound. Read by a
@@ -182,6 +199,7 @@ impl InvokeCtx {
             rename_undo: Default::default(),
             publish_dates: Default::default(),
             site_dir: site_dir.clone(),
+            port: self.port.clone(),
         });
         if let Some(previous) = session.replace(fresh.clone()) {
             previous.retired.cancel();

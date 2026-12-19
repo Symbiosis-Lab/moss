@@ -217,6 +217,13 @@ impl AiSettings {
         self.uses().answers
     }
 
+    /// `[site].markdown`. Unset, a site has markdown copies when it allows both
+    /// search engines and AI answers: a `.md` file cannot carry `noindex`.
+    pub fn publishes_markdown(cfg: Option<&crate::config::ConfigFile>) -> bool {
+        let uses = Self::from_config(cfg).uses();
+        cfg.and_then(|c| c.site_bool("markdown")).unwrap_or(uses.search && uses.answers)
+    }
+
     /// `/.well-known/tdmrep.json`, the W3C TDM Reservation Protocol's form of
     /// the EU text-and-data-mining reservation. Written whichever way the
     /// switch is set (`tdm-reservation` 1 or 0), so turning training back on
@@ -228,34 +235,21 @@ impl AiSettings {
     }
 }
 
-/// What a settings surface shows: the three uses as the build reads them, and
-/// the files they produce, from this module's own generator.
+/// What a settings surface shows: the three uses as the build reads them.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 pub struct AiSettingsView {
     pub search: bool,
     pub answers: bool,
     pub training: bool,
-    /// False while the site sets none of the three switches: its files are
-    /// still the ones its `ai_policy` preset has always written.
-    pub switches_set: bool,
-    pub robots_txt: String,
-    pub robots_tag: Option<String>,
-    pub publishes_llms_txt: bool,
-    pub tdmrep_json: Option<String>,
 }
 
 impl AiSettings {
-    pub fn view(self, site_url: &str) -> AiSettingsView {
+    pub fn view(self) -> AiSettingsView {
         let uses = self.uses();
         AiSettingsView {
             search: uses.search,
             answers: uses.answers,
             training: uses.training,
-            switches_set: self.switches().is_some(),
-            robots_txt: self.robots_txt(site_url),
-            robots_tag: self.robots_tag(false),
-            publishes_llms_txt: self.publishes_llms_txt(),
-            tdmrep_json: self.tdmrep_json(),
         }
     }
 }

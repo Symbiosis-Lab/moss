@@ -8,7 +8,7 @@
 use moss_core::ast::{Block, ButtonItem, ButtonsShortcode, Inline, Shortcode, Url, UrlKind};
 use moss_core::resolve::embed_renderer::folder_list::{listing_marker, marker_body};
 
-use super::{list_pages, members, parse_marker_body, warn_unknown_options, Listed};
+use super::{list_pages, members, parse_marker_body, shown, warn_unknown_options, Listed};
 use crate::build::components::child_list::explicit_card_text;
 use crate::build::components::event_meta;
 use crate::build::types::ParsedDocument;
@@ -102,8 +102,8 @@ fn first_page<'a>(
     warn_unknown_options(page_path, &parsed);
     let target = parsed.path;
 
-    let (target_doc, is_flatten, pages) = match list_pages(&parsed, page_path, documents, project, dir_overrides, now) {
-        Ok(Listed::Pages { target_doc, is_flatten, pages, .. }) => (target_doc, is_flatten, pages),
+    let (folder_slug, target_doc, is_flatten, pages) = match list_pages(&parsed, page_path, documents, project, dir_overrides, now) {
+        Ok(Listed::Pages(shown::Chosen { folder_slug, target_doc, is_flatten, pages })) => (folder_slug, target_doc, is_flatten, pages),
         Ok(Listed::Iframe(_)) => {
             crate::build::cli_output::log_warn_problem!("[{page_path}] hero from '{target}' names an app, not a listing");
             return None;
@@ -113,15 +113,15 @@ fn first_page<'a>(
             return None;
         }
     };
-    // A folder lists newest first, so the first of `when:upcoming` would be the
-    // furthest away. `group:upcoming` is the listing's own soonest-first order.
+    // A hero reads one slot. The upcoming run starts with the next event,
+    // ahead of any pins in the earlier run.
     let group = parsed
         .group
         .clone()
         .or_else(|| (parsed.when == Some("upcoming")).then(|| "upcoming".to_string()))
         .map(moss_core::Resolved::frontmatter);
     let now = super::upcoming::minute(now);
-    let ask = moss_core::page::listing::OrderAsk { flatten: is_flatten, sort: parsed.sort, style: None, group: group.as_ref(), limit: None, when: None, now: &now };
+    let ask = moss_core::page::listing::OrderAsk { folder: &folder_slug, flatten: is_flatten, sort: parsed.sort, style: None, group: group.as_ref(), limit: Some(1), when: None, now: &now, archive: false };
     let ordered = members::order(&pages, target_doc, &ask);
     ordered.limited.first().copied()
 }
@@ -183,6 +183,7 @@ fn draw(
         plan.drawn.source_line,
         mobile_bg.as_deref(),
         lang,
+        None,
     );
     // An event not yet over is drawn for now; `event-ends.js` swaps in the
     // fallback, kept inert in a template, once a visitor opens the page after

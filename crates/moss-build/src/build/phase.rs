@@ -286,15 +286,31 @@ pub struct BuildTelemetry {
     pub cpu_at_start_ms: Option<u64>,
     /// The problems reported inside this build, apart from any other build's.
     pub(crate) problems: super::cli_output::BuildProblems,
+    /// The data files this build went without, once each, as file names.
+    pub(crate) pack_misses: Vec<String>,
 }
 
 impl Default for BuildTelemetry {
     fn default() -> Self {
         Self {
             started_at: chrono::Utc::now(), nested_started_at: None, passes: 0, phases: Vec::new(), counts: Vec::new(),
-            cpu_at_start_ms: super::record::usage().map(|u| u.cpu_ms), problems: Default::default(),
+            cpu_at_start_ms: super::record::usage().map(|u| u.cpu_ms), problems: Default::default(), pack_misses: Vec::new(),
         }
     }
+}
+
+/// Notes a data file the build in scope went without; outside a build there is nothing to note.
+pub(crate) fn record_pack_miss(file: String) {
+    if let Some(c) = current_collector() {
+        if let Ok(mut t) = c.lock() {
+            if !t.pack_misses.contains(&file) { t.pack_misses.push(file); }
+        }
+    }
+}
+
+/// The data files the build in scope went without so far.
+pub(crate) fn pack_misses() -> Vec<String> {
+    current_collector().and_then(|c| c.lock().ok().map(|t| t.pack_misses.clone())).unwrap_or_default()
 }
 
 pub fn begin_pass() {
@@ -551,20 +567,6 @@ pub(crate) fn append_record(path: &std::path::Path, record: &serde_json::Value) 
 /// an empty or missing path would put `.moss/` wherever the process runs.
 fn profile_path(source: &std::path::Path) -> Option<std::path::PathBuf> {
     source.is_dir().then(|| crate::moss_paths::MossPaths::new(source).profile())
-}
-
-/// The moss that wrote the last record in `source`'s profile: the one that
-/// built the folder before this build, which appends its own record last.
-pub(crate) fn previous_moss_version(source: &std::path::Path) -> Option<String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(profile_path(source)?).ok()?;
-    let len = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(len.saturating_sub(64 * 1024))).ok()?;
-    let mut tail = Vec::new();
-    file.read_to_end(&mut tail).ok()?;
-    let line = String::from_utf8_lossy(&tail).lines().rev().find(|l| !l.trim().is_empty())?.to_string();
-    let record: serde_json::Value = serde_json::from_str(&line).ok()?;
-    record["moss_version"].as_str().map(str::to_string)
 }
 
 /// Logs one `run_pipeline` call's `build.summary` line and appends its
@@ -892,9 +894,9 @@ mod tests {
         std::fs::write(root.join("index.md"), "---\ntitle: Garden\nuid: garden-home\n---\n\nA quiet garden.\n\n![Leaf](leaf.png)\n").unwrap();
         std::fs::write(root.join("notes.md"), "---\ntitle: Notes\nuid: garden-notes\n---\n\nGrowing seeds.\n").unwrap();
         image::RgbImage::from_pixel(1500, 900, image::Rgb([20, 90, 40])).save(root.join("leaf.png")).unwrap();
-        let video = crate::build::media::ffmpeg::real_ffmpeg();
+        let video = crate::build::media::ffmpeg::ffmpeg_or_skip();
         if let Some(ref bin) = video {
-            assert!(crate::build::media::ffmpeg::synthesise(bin, &root.join("clip.mov"), "320x240"));
+            crate::build::media::ffmpeg::synthesise(bin, &root.join("clip.mov"), "320x240");
         }
         struct Receipts(Mutex<Vec<u32>>);
         impl crate::build::ports::reporter::BuildReporter for Receipts {

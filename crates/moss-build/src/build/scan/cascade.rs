@@ -12,27 +12,7 @@
 //! values populated by the scan pass.
 
 use crate::build::types::ParsedDocument;
-
-/// Every key cascade carries. `apply_cascade_values` has an arm for each one; the
-/// test `test_cascade_keys_match_the_arms` holds the two in step.
-const CASCADE_KEYS: &[&str] = &[
-    "nav",
-    "breadcrumb",
-    "footer",
-    "children",
-    "children_style",
-    "children_group",
-    "children_depth",
-    "tags",
-    "author",
-    "description",
-    "content_width",
-    "title_block",
-    "reader_controls",
-    "sort",
-    "timezone",
-    "syndicate",
-];
+use moss_core::fields::cascade::{cascadable_field, merge_cascaded_field, Cascaded, PageDeclared, CASCADE_KEYS};
 
 /// Apply frontmatter cascade: parent pages push values to descendants.
 ///
@@ -48,22 +28,14 @@ pub(crate) fn apply_cascade(docs: &mut Vec<ParsedDocument>, fields: &[moss_core:
             report_cascade_values(doc, c, fields);
         }
     }
-    let plan = moss_core::page::inherit::cascade_plan(docs.iter().map(|d| (d.url_path.as_str(), d.cascade.is_some())));
-    for step in plan {
-        let source = &docs[step.source];
-        let page = source.source_path.as_deref().unwrap_or(source.url_path.as_str()).to_string();
-        let Some(cascade) = source.cascade.clone() else { continue };
-        for i in step.targets {
-            apply_cascade_values(&mut docs[i], &page, &step.from, &cascade, fields);
-        }
-    }
+    cascade_onto(docs, |_| true, |_| true, fields);
 
     // A cascaded value can change which fields a page draws, so place them once per page, after every cascade has applied.
     if fields.iter().any(|d| d.place.is_some()) {
         for doc in docs.iter_mut() {
             let format = moss_core::fields::PageFormat {
                 lang: doc.lang.as_bcp47_attr(),
-                decimal: crate::build::components::field_text::decimal_mark(doc.lang),
+                decimal: moss_core::fields::text::decimal_mark(doc.lang),
             };
             // The page's own `date`, which a group's `date` part reads.
             let frontmatter: std::collections::HashMap<String, serde_yaml::Value> =
@@ -82,10 +54,36 @@ pub(crate) fn apply_cascade(docs: &mut Vec<ParsedDocument>, fields: &[moss_core:
     }
 }
 
-/// The declared field a cascade key names. A group holds no value, so its name
-/// is not a key cascade carries.
-fn cascadable_field<'a>(fields: &'a [moss_core::fields::FieldDecl], key: &str) -> Option<&'a moss_core::fields::FieldDecl> {
-    fields.iter().find(|d| d.name == key && d.kind != moss_core::fields::FieldKind::Group)
+/// The cascade keys a folder page moss draws for a folder with no home file
+/// reads: it lists its children by its own rules, so the listing keys stay with
+/// authored homes.
+const GENERATED_FOLDER_KEYS: &[&str] = &["content_width"];
+
+/// Cascades onto the folder pages moss draws for folders with no home file,
+/// which exist only after `apply_cascade` ran, as it would onto a home file in
+/// their place.
+pub(crate) fn apply_cascade_to_generated_folders(docs: &mut [ParsedDocument], generated: &[usize]) {
+    cascade_onto(docs, |i| generated.contains(&i), |key| GENERATED_FOLDER_KEYS.contains(&key), &[]);
+}
+
+/// Pushes each home's cascade onto the pages beneath it that `target` admits,
+/// deepest home first so the nearest folder wins.
+fn cascade_onto(
+    docs: &mut [ParsedDocument],
+    target: impl Fn(usize) -> bool,
+    key: impl Fn(&str) -> bool,
+    fields: &[moss_core::fields::FieldDecl],
+) {
+    let plan = moss_core::page::inherit::cascade_plan(docs.iter().map(|d| (d.url_path.as_str(), d.cascade.is_some())));
+    for step in plan {
+        let source = &docs[step.source];
+        let page = source.source_path.as_deref().unwrap_or(source.url_path.as_str()).to_string();
+        let Some(mut cascade) = source.cascade.clone() else { continue };
+        cascade.retain(|k, _| key(k));
+        for i in step.targets.into_iter().filter(|&i| target(i)) {
+            apply_cascade_values(&mut docs[i], &page, &step.from, &cascade, fields);
+        }
+    }
 }
 
 /// Report what in a source page's cascade cannot take effect. This runs once per
@@ -141,10 +139,8 @@ fn apply_cascade_values(
 ) {
     for (key, value) in cascade {
         if !CASCADE_KEYS.contains(&key.as_str()) {
-            if let Some(decl) = cascadable_field(fields, key) {
-                if apply_declared_field(doc, decl, value, page) {
-                    record_inherited(doc, key, value, from);
-                }
+            if apply_declared_field(doc, fields, key, value, page) {
+                record_inherited(doc, key, value, from);
             }
             continue;
         }
@@ -195,6 +191,15 @@ fn apply_cascade_values(
                         .map(|v| doc.content_width = Some(v))
                         .is_some()
             }
+            "block_width" => {
+                doc.block_width.is_none()
+                    && value
+                        .as_str()
+                        .and_then(crate::build::page::default_width::block_width_word)
+                        .map(|v| doc.block_width = Some(v.to_string()))
+                        .is_some()
+            }
+            "sections" => doc.sections.is_none() && serde_yaml::from_value::<bool>(value.clone()).map(|v| doc.sections = Some(v)).is_ok(),
             "title_block" => {
                 let allowed = moss_core::schema_fields::builtin_field("title_block").and_then(|f| f.enum_values).unwrap_or_default();
                 doc.title_block.is_none()
@@ -251,31 +256,22 @@ fn record_inherited(doc: &mut ParsedDocument, key: &str, value: &serde_yaml::Val
     }
 }
 
-/// Carry a cascaded declared field to one descendant, checked as the page's own
-/// value is. A value the page writes itself, blank or not, wins. So does a value
-/// an outer folder states, even one that does not fit, so a nested folder's value
-/// fills in only where no folder above has stated the field.
-fn apply_declared_field(doc: &mut ParsedDocument, decl: &moss_core::fields::FieldDecl, value: &serde_yaml::Value, page: &str) -> bool {
-    if doc.declared_written.contains(&decl.name) || doc.declared.contains_key(&decl.name) || doc.field_errors.contains_key(&decl.name) {
-        return false;
-    }
+/// Carry a cascaded declared field to one descendant, warning when the value does not fit.
+fn apply_declared_field(doc: &mut ParsedDocument, decls: &[moss_core::fields::FieldDecl], key: &str, value: &serde_yaml::Value, page: &str) -> bool {
     let file = doc.source_path.clone().unwrap_or_default();
     let lang = doc.lang;
     let format = moss_core::fields::PageFormat {
         lang: lang.as_bcp47_attr(),
-        decimal: crate::build::components::field_text::decimal_mark(lang),
+        decimal: moss_core::fields::text::decimal_mark(lang),
     };
-    match moss_core::fields::declare_one(decl, &file, Some(value), format) {
-        Some(Ok(typed)) => {
-            doc.declared.insert(decl.name.clone(), typed);
-            true
-        }
-        Some(Err(reason)) => {
-            crate::build::cli_output::cli_warn!("[{file}] frontmatter: field '{}': {reason} (cascaded from {page})", decl.name);
-            doc.field_errors.insert(decl.name.clone(), reason);
+    let mut declared = PageDeclared { values: &mut doc.declared, errors: &mut doc.field_errors, written: &doc.declared_written };
+    match merge_cascaded_field(decls, key, value, &file, format, &mut declared) {
+        Cascaded::Took => true,
+        Cascaded::Rejected(reason) => {
+            crate::build::cli_output::cli_warn!("[{file}] frontmatter: field '{key}': {reason} (cascaded from {page})");
             false
         }
-        None => false,
+        Cascaded::Skipped => false,
     }
 }
 
@@ -292,7 +288,6 @@ mod tests {
             title: title.to_string(),
             label: title.to_string(),
             url_path: url_path.to_string(),
-            reading_time: 1,
             slug: title.to_lowercase().replace(' ', "-"),
             permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
             lang: Language::En,
@@ -634,6 +629,8 @@ mod tests {
             "tags" => serde_yaml::to_value(vec!["docs"]).unwrap(),
             "author" => serde_yaml::Value::String("Ada Example".to_string()),
             "content_width" => serde_yaml::Value::String("wide".to_string()),
+            "block_width" => serde_yaml::Value::String("page".to_string()),
+            "sections" => serde_yaml::Value::Bool(true),
             "title_block" => serde_yaml::Value::String("beside-picture".to_string()),
             "reader_controls" => serde_yaml::Value::Bool(false),
             "sort" => serde_yaml::Value::String("title".to_string()),
@@ -821,6 +818,39 @@ mod tests {
             docs[1].sort.is_some(),
             "Child should still have sort set"
         );
+    }
+
+    #[test]
+    fn a_folder_block_width_reaches_its_pages_unless_a_page_sets_its_own() {
+        let mut parent = make_doc("Docs", "docs/index.html");
+        parent.cascade = Some(HashMap::from([("block_width".to_string(), serde_yaml::to_value("wide").unwrap())]));
+        let mut own = make_doc("Own", "docs/own/index.html");
+        own.block_width = Some("screen".to_string());
+        let mut docs = vec![parent, make_doc("Page", "docs/page/index.html"), own];
+        apply_cascade(&mut docs, &[]);
+        assert_eq!(docs[1].block_width.as_deref(), Some("wide"));
+        assert_eq!(docs[2].block_width.as_deref(), Some("screen"));
+    }
+
+    #[test]
+    fn a_folder_sections_setting_reaches_its_pages_unless_a_page_sets_its_own() {
+        let mut parent = make_doc("Docs", "docs/index.html");
+        parent.cascade = Some(HashMap::from([("sections".to_string(), serde_yaml::Value::Bool(true))]));
+        let mut own = make_doc("Own", "docs/own/index.html");
+        own.sections = Some(false);
+        let mut docs = vec![parent, make_doc("Page", "docs/page/index.html"), own];
+        apply_cascade(&mut docs, &[]);
+        assert_eq!(docs[1].sections, Some(true));
+        assert_eq!(docs[2].sections, Some(false));
+    }
+
+    #[test]
+    fn a_folder_block_width_that_is_not_a_width_word_is_ignored() {
+        let mut parent = make_doc("Docs", "docs/index.html");
+        parent.cascade = Some(HashMap::from([("block_width".to_string(), serde_yaml::to_value("huge").unwrap())]));
+        let mut docs = vec![parent, make_doc("Page", "docs/page/index.html")];
+        apply_cascade(&mut docs, &[]);
+        assert_eq!(docs[1].block_width, None);
     }
 
     /// Invalid content_width values in cascade are ignored.

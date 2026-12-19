@@ -33,20 +33,17 @@ fn title_under_site_is_noted_and_points_at_the_home_page() {
 }
 
 #[test]
-fn unknown_site_key_names_the_closest_known_key() {
+fn misspelled_site_key_is_a_problem_naming_the_closest_known_key() {
     let (out, stderr) = strict_build("[site]\ncolophn = false\n");
-    assert!(out.status.success(), "a note must not fail --strict; stderr:\n{stderr}");
-    assert!(
-        stderr.contains("unknown key \"colophn\"") && stderr.contains("did you mean \"colophon\"?"),
-        "stderr:\n{stderr}"
-    );
+    assert!(!out.status.success(), "a setting that does not apply fails --strict; stderr:\n{stderr}");
+    assert!(stderr.contains("[site] colophn in .moss/config.toml is not a setting; did you mean colophon?"), "stderr:\n{stderr}");
 }
 
 #[test]
 fn unknown_site_key_with_no_near_match_says_the_build_does_not_read_it() {
     let (out, stderr) = strict_build("[site]\nfizzbuzz = true\n");
     assert!(out.status.success(), "a note must not fail --strict; stderr:\n{stderr}");
-    assert!(stderr.contains("unknown key \"fizzbuzz\""), "stderr:\n{stderr}");
+    assert!(stderr.contains("[site] fizzbuzz in .moss/config.toml is not a setting; the build does not read it"), "stderr:\n{stderr}");
     assert!(!stderr.contains("did you mean"), "no near key exists, so none is suggested:\n{stderr}");
 }
 
@@ -61,7 +58,7 @@ fn a_site_with_only_known_site_keys_is_quiet() {
 fn a_legacy_rss_setting_migrates_without_a_site_note() {
     let (out, stderr) = strict_build("schema_version = 1\n[features]\nrss = true\n");
     assert!(out.status.success(), "stderr:\n{stderr}");
-    assert!(!stderr.contains("unknown key"), "the migration wrote a key the build does not list:\n{stderr}");
+    assert!(!stderr.contains("is not a setting"), "the migration wrote a key the build does not list:\n{stderr}");
 }
 
 #[test]

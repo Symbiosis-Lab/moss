@@ -11,5 +11,6 @@ pub(crate) mod link_snapshot;
 pub mod meta;
 pub mod og_card;
 pub mod og_choice;
+pub mod placements;
 pub(crate) mod page;
 pub mod shell;

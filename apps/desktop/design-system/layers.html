@@ -1,0 +1,317 @@
+<!doctype html>
+<!--
+  Layers lab: decide moss's layer table on the real stylesheets.
+  Dev-only. Serve from ./ so the app's real stylesheets resolve:
+    pnpm exec vite frontend --port 1488   →  /design-system/layers.html
+  "Today" is scripts/layer-audit.mjs --write.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layers lab</title>
+<link rel="stylesheet" href="/app/style.css">
+<style>
+  /* the app shell pins html and body to the window and hides their overflow; this is a page */
+  html { height: auto; overflow: auto; }
+  body { margin: 0; width: auto; height: auto; overflow: visible; contain: none; background: var(--moss-color-surface); color: var(--moss-color-text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .lab { max-width: 1180px; margin: 0 auto; padding-block: 32px 96px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .lab-scroll { overflow-x: auto; }
+  .lab-scroll > * { min-width: 920px; }
+  .lab-cmt { font: inherit; font-size: 11px; padding: 1px 8px; border-radius: var(--moss-radius-capsule); border: 1px solid var(--moss-border-light); background: transparent; color: var(--moss-color-text-secondary); cursor: pointer; }
+  .lab-cmt:hover { color: var(--moss-color-text); border-color: var(--moss-border-medium); }
+  .lab-saved { font-size: 13px; color: var(--moss-color-text-secondary); margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+  .lab h1 { font-size: 22px; margin: 0 0 4px; }
+  .lab h2 { font-size: 16px; margin: 40px 0 8px; }
+  .lab p.lede { color: var(--moss-color-text-secondary); max-width: 760px; margin: 0 0 8px; }
+  .lab-bar { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; margin: 16px 0; }
+  .lab-bar label { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--moss-color-text-secondary); }
+  .lab-seg { display: inline-flex; border: 1px solid var(--moss-border-medium); border-radius: var(--moss-border-radius); overflow: hidden; }
+  .lab-seg button { border: 0; background: transparent; padding: 6px 12px; font: inherit; font-size: 13px; color: var(--moss-color-text); cursor: pointer; }
+  .lab-seg button[aria-pressed="true"] { background: var(--moss-color-text); color: var(--moss-color-bg); }
+  .lab-preset-note { font-size: 13px; color: var(--moss-color-text-secondary); max-width: 760px; min-height: 40px; }
+
+  /* the stage: a fake app window whose surfaces are the real classes */
+  .stage-wrap { perspective: 1800px; padding: 24px 0; }
+  .stage { position: relative; height: 460px; border-radius: var(--moss-window-radius); background: var(--moss-color-bg); outline: 1px solid var(--moss-border-light); transform-style: preserve-3d; transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1); overflow: visible; }
+  .stage.exploded { transform: rotateX(52deg) rotateZ(-28deg) scale(0.78); }
+  .stage .sf { position: absolute; transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .stage .page { inset: 24px 260px 24px 24px; padding: 28px 36px; font-family: Georgia, serif; color: var(--moss-color-text); }
+  .stage .page h3 { font-size: 22px; margin: 0 0 12px; font-weight: 500; }
+  .stage .page p { margin: 0 0 10px; color: var(--moss-color-text-secondary); max-width: 46ch; }
+  .stage .sf-tag { position: absolute; left: 0; top: -18px; font: 10px/1 ui-monospace, monospace; color: var(--moss-color-muted); white-space: nowrap; opacity: 0; transition: opacity 300ms; }
+  .stage.exploded .sf-tag { opacity: 1; }
+  .stage .moss-toast, .stage .moss-tooltip, .stage .ctx-menu, .stage .moss-modal, .stage .lab-panel { position: absolute; }
+  .lab-panel { right: 24px; top: 24px; bottom: 24px; width: 216px; background: var(--moss-color-bg); border-radius: var(--moss-border-radius); padding: 14px; font-size: 12px; color: var(--moss-color-text-secondary); }
+  .lab-panel b { display: block; color: var(--moss-color-text); font-size: 13px; margin-bottom: 8px; }
+  .lab-panel .bar { height: 4px; border-radius: var(--moss-radius-capsule); background: var(--moss-border-light); margin: 10px 0 4px; overflow: hidden; }
+  .lab-panel .bar i { display: block; height: 100%; width: 62%; background: var(--moss-color-accent); }
+
+  /* the table */
+  table.lab-t { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  .lab-t th, .lab-t td { text-align: left; vertical-align: top; padding: 8px 10px; border-top: 1px solid var(--moss-border-light); }
+  .lab-t th { font-weight: 600; color: var(--moss-color-text-secondary); font-size: 12px; }
+  .lab-t code { font-size: 11.5px; }
+  .lab-t .flag { color: var(--moss-color-danger); }
+  .lab-t select, .lab-t input { font: inherit; font-size: 12px; }
+  .lab-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .lab-chip { font: 11px/1.6 ui-monospace, monospace; padding: 0 6px; border-radius: var(--moss-border-radius); background: var(--moss-color-surface); white-space: nowrap; cursor: help; }
+  .lab-chip.flag { background: color-mix(in srgb, var(--moss-color-danger) 14%, transparent); color: var(--moss-color-text); }
+  textarea.lab-out { width: 100%; height: 160px; font: 12px ui-monospace, monospace; margin-top: 8px; }
+  .lab button.lab-go { font: inherit; padding: 6px 14px; border-radius: var(--moss-border-radius); border: 1px solid var(--moss-border-medium); background: var(--moss-color-bg); cursor: pointer; }
+</style>
+</head>
+<body>
+<main class="lab">
+  <h1>Layers</h1>
+  <p class="lede">Every floating thing in moss sits at a height. Height is shown by its shadow (elevation level), what it stacks above (z tier) and how it arrives (motion). Today these three are set separately per surface. Pick the rule that should set all three at once, adjust it, and save the decision. <span data-cmt-hint hidden>Use the Comment buttons, or comment mode, to leave a note on anything.</span></p>
+
+  <div class="lab-bar">
+    <span class="lab-seg" id="presets"></span>
+    <button class="lab-go" id="play">Play arrivals</button>
+    <label><input type="checkbox" id="explode"> Exploded view</label>
+    <label><input type="checkbox" id="dark"> Dark</label>
+  </div>
+  <div class="lab-bar" style="align-items:flex-start;margin-top:0"><p class="lab-preset-note" id="preset-note" style="margin:0"></p><button class="lab-cmt" data-cmt="#preset-note" hidden>Comment</button></div>
+
+  <div class="lab-bar">
+    <label>Light x <input type="range" id="lx" min="-1" max="1" step="0.05" value="0"> <span id="lx-v">0</span></label>
+    <label>Light y <input type="range" id="ly" min="-1" max="1" step="0.05" value="-0.5"> <span id="ly-v">-0.5</span></label>
+    <label>Shadow strength <input type="range" id="ls" min="0" max="1.5" step="0.05" value=""> <span id="ls-v"></span></label>
+  </div>
+
+  <div class="lab-scroll"><div class="stage-wrap"><div class="stage" id="stage">
+    <div class="sf page" data-kind="ground"><span class="sf-tag"></span>
+      <h3>Notes from the river</h3>
+      <p>The preview is the ground: paper, holding the page and nothing else. Everything below floats above it for a reason.</p>
+      <p>Right-click a word for the menu, hover a control for its hint, publish to see the notice arrive.</p>
+    </div>
+    <button class="sf moss-close-button" data-kind="control" style="left: 48px; top: 400px;" aria-label="Close"><span class="sf-tag"></span>✕</button>
+    <div class="sf lab-panel" data-kind="panel"><span class="sf-tag"></span><b>Publishing</b>Uploading 14 of 22 files<div class="bar"><i></i></div>62%</div>
+    <div class="sf moss-tooltip visible" data-kind="popup" style="left: 72px; top: 360px;"><span class="sf-tag"></span>Close preview <span class="moss-tooltip-kbd">⌘W</span></div>
+    <div class="sf ctx-menu" data-kind="popup" style="left: 330px; top: 150px; width: 170px;"><span class="sf-tag"></span>
+      <div class="ctx-item"><span class="ctx-label">Rename</span><span class="ctx-kbd">↵</span></div>
+      <div class="ctx-item"><span class="ctx-label">Move to…</span></div>
+      <div class="ctx-sep"></div>
+      <div class="ctx-item danger"><span class="ctx-label">Move to Trash</span><span class="ctx-kbd">⌘⌫</span></div>
+    </div>
+    <div class="sf moss-toast success" data-kind="notice" style="left: 50%; bottom: 24px; transform: translateX(-50%); animation: none;"><span class="sf-tag"></span><span class="moss-toast-icon">✓</span><span class="moss-toast-message">Published · <a href="#" class="moss-toast-action">View site</a></span></div>
+    <div class="sf moss-tooltip visible" data-kind="popup" data-from="blocking" style="left: 150px; top: 262px;"><span class="sf-tag"></span>Keep “Draft” where it is</div>
+    <div class="sf moss-modal moss-modal--confirm visible" data-kind="blocking" role="dialog" style="left: 120px; top: 70px; transform: none; opacity: 1; width: 340px;"><span class="sf-tag"></span>
+      <div class="moss-stack">
+        <h2 class="moss-modal-title">Move “Draft” to Trash?</h2>
+        <p class="moss-modal-body">It contains 3 items. You can restore it from Trash later.</p>
+        <div class="moss-modal-actions"><button type="button" class="moss-btn moss-btn-secondary">Cancel</button><button type="button" class="moss-btn moss-btn-danger">Move to Trash</button></div>
+      </div>
+    </div>
+  </div></div></div>
+
+  <h2>The layer table</h2>
+  <p class="lede">One row per kind of surface. "Today" is measured from the stylesheets; red marks a surface whose stacking tier disagrees with its shadow level. Edit the "Your choice" columns; the stage follows.</p>
+  <div class="lab-scroll"><table class="lab-t" id="table"></table></div>
+
+  <h2>Save the decision</h2>
+  <p class="lede">Saving records the table above with your name and the time. A check then holds every surface to it.</p>
+  <div class="lab-bar">
+    <button class="lab-go" id="save" hidden>Save decision</button>
+    <label id="who-wrap" style="font-size:12px">Decided by <input id="who" value="owner"></label>
+    <button class="lab-go" id="copy">Copy decision</button>
+    <span id="save-msg" style="font-size:12px;color:var(--moss-color-text-secondary)"></span>
+  </div>
+  <ul class="lab-saved" id="saved"></ul>
+  <textarea class="lab-out" id="out" readonly></textarea>
+</main>
+
+<script type="module">
+import audit from './layer-audit.json';
+import table from './layer-table.json';
+
+// kinds and their selectors come from the adopted table, shared with scripts/layer-audit.mjs --check
+const KINDS = table.layers.map((l) => ({ id: l.kind, name: l.name, what: l.what, life: l.lives, match: l.match && new RegExp(l.match) }));
+const kindOf = (sel) => (KINDS.find((k) => k.match && k.match.test(sel)) ?? KINDS.find((k) => k.id === 'control')).id;
+
+// the elevation level map
+const LEVEL_Z = { 1: ['--z-panel', '--z-preview-chrome'], 2: ['--z-popup', '--z-toast'], 3: ['--z-modal', '--z-overlay'] };
+const zVar = (z) => (z && z.match(/--z-[a-z-]+/) || [null])[0];
+const disagrees = (r) => { const v = zVar(r.z); return r.z && (!v || !LEVEL_Z[r.level].includes(v)); };
+
+const Z = ['--z-panel', '--z-preview-chrome', '--z-modal', '--z-popup', '--z-overlay', '--z-toast'];
+const MOTIONS = {
+  none:  { label: 'none', frames: null },
+  fade:  { label: 'fade', frames: [{ opacity: 0 }, { opacity: 1 }] },
+  rise:  { label: 'rise from below', frames: [{ opacity: 0, translate: '0 10px' }, { opacity: 1, translate: '0 0' }] },
+  edge:  { label: 'slide from its edge', frames: [{ opacity: 0, translate: '24px 0' }, { opacity: 1, translate: '0 0' }] },
+  scale: { label: 'scale up', frames: [{ opacity: 0, scale: '0.95' }, { opacity: 1, scale: '1' }] },
+};
+
+const PRESETS = {
+  today: {
+    name: 'Today',
+    note: 'What the stylesheets do now. Shadow level follows how much a surface is "chrome"; stacking order follows a separate ladder; every surface has its own motion (tooltip fades in 120 ms, toast slides 300 ms, modal scales 200 ms, menu appears with none).',
+    rows: { ground: [0, null, 'none', 0], control: [1, '--z-panel', 'none', 0], panel: [1, '--z-panel', 'edge', 300], blocking: [3, '--z-modal', 'scale', 200], notice: [2, '--z-toast', 'rise', 300], popup: [2, '--z-popup', 'fade', 120] },
+  },
+  lifetime: {
+    name: 'Height = lifetime',
+    note: 'Maggie Appleton\'s rule: "a thing is only as high as how temporary it is." The shorter a surface lives, the higher it sits, so shadow and stacking agree by construction. The z ladder already mostly works this way; the shadows move to match it. Blocking surfaces drop below popups (a menu inside a modal is already stacked above it) and carry their separation with a backdrop rather than the deepest shadow.',
+    rows: { ground: [0, null, 'none', 0], control: [1, '--z-panel', 'none', 0], panel: [1, '--z-panel', 'edge', 240], blocking: [2, '--z-modal', 'scale', 200], notice: [3, '--z-toast', 'rise', 240], popup: [3, '--z-popup', 'fade', 120] },
+  },
+  weight: {
+    name: 'Height = interruption',
+    note: 'The more a surface interrupts, the higher it sits: a blocking dialog casts the deepest shadow, transient hints, menus and notices the middle one, resting controls and edge panels the least. One exception keeps it usable: anything a surface opens stacks just above that surface, so a dialog stays on the modal tier, below popups, and the hint on its Cancel button (shown on the stage) stays visible.',
+    // the adopted table itself, so the lab cannot drift from what the check enforces
+    rows: Object.fromEntries(table.layers.map((l) => [l.kind, [l.level, l.tiers.find(Boolean) ?? null, Object.keys(MOTIONS).find((m) => MOTIONS[m].label === l.entrance) ?? 'none', l.ms]])),
+  },
+};
+
+let preset = 'weight';
+let choice = structuredClone(PRESETS[preset].rows);
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+
+const ELEVATION = ['none', 'var(--moss-elevation-1)', 'var(--moss-elevation-2)', 'var(--moss-elevation-3)'];
+
+function applyStage() {
+  for (const el of document.querySelectorAll('#stage .sf')) {
+    const [lv, z, motion, dur] = choice[el.dataset.kind];
+    // a surface opened from another stacks just above it, whatever its own tier
+    const from = el.dataset.from && choice[el.dataset.from];
+    el.style.boxShadow = ELEVATION[lv];
+    el.style.zIndex = from ? `calc(var(${from[1]}) + 2)` : z ? `var(${z})` : '0';
+    el.style.translate = $('explode').checked ? `0 0 ${(from ? from[0] + 0.6 : lv) * 70}px` : '';
+    el.querySelector('.sf-tag').textContent = from ? `${el.dataset.kind} · L${lv} · opened from the dialog` : `${el.dataset.kind} · L${lv}${z ? ' · ' + z.slice(2) : ''}`;
+  }
+  $('stage').classList.toggle('exploded', $('explode').checked);
+  writeOut();
+}
+
+function play() {
+  const order = [...document.querySelectorAll('#stage .sf')].filter((el) => el.dataset.kind !== 'ground');
+  order.forEach((el, i) => {
+    const [, , motion, dur] = choice[el.dataset.kind];
+    const m = MOTIONS[motion];
+    el.style.opacity = '0';
+    setTimeout(() => {
+      el.style.opacity = '';
+      if (m.frames) el.animate(m.frames, { duration: dur, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', composite: 'add' });
+    }, 250 + i * 380);
+  });
+}
+
+function renderPresets() {
+  $('presets').innerHTML = '';
+  for (const [id, p] of Object.entries(PRESETS)) {
+    const b = document.createElement('button');
+    b.textContent = p.name;
+    b.setAttribute('aria-pressed', String(id === preset));
+    b.onclick = () => { preset = id; choice = structuredClone(p.rows); renderPresets(); renderTable(); applyStage(); };
+    $('presets').append(b);
+  }
+  $('preset-note').textContent = PRESETS[preset].note;
+}
+
+function renderTable() {
+  const byKind = Object.fromEntries(KINDS.map((k) => [k.id, []]));
+  for (const r of audit) byKind[kindOf(r.selector)].push(r);
+  const opt = (vals, cur, fmt = (v) => v) => vals.map((v) => `<option value="${v ?? ''}"${v === cur ? ' selected' : ''}>${fmt(v)}</option>`).join('');
+  let html = '<tr><th>Kind</th><th>Lives</th><th>Today: surfaces (level · tier)</th><th>Your choice: shadow</th><th>stacks at</th><th>arrives by</th><th>ms</th></tr>';
+  for (const k of KINDS) {
+    const [lv, z, motion, dur] = choice[k.id];
+    const chips = byKind[k.id].map((r) => `<span class="lab-chip${disagrees(r) ? ' flag' : ''}" title="${r.file}:${r.line}\n${r.selector}\nz: ${r.z ?? '-'}\nmotion: ${r.transition ?? r.animation ?? 'none'}">${r.selector.split(/[ ,]/)[0]} · L${r.level}${zVar(r.z) ? ' · ' + zVar(r.z).slice(4) : r.z ? ' · ' + r.z : ''}</span>`).join('');
+    html += `<tr data-k="${k.id}"><td><b>${k.name}</b><br><span style="color:var(--moss-color-muted)">${k.what}</span><br><button class="lab-cmt" data-cmt="tr" hidden>Comment</button></td><td>${k.life}</td>
+      <td><div class="lab-chips">${chips || '<span style="color:var(--moss-color-muted)">flat</span>'}</div></td>
+      <td><select data-f="0">${opt([0, 1, 2, 3], lv, (v) => v ? 'level ' + v : 'flat')}</select></td>
+      <td><select data-f="1">${opt([null, ...Z], z, (v) => v ? v.slice(4) : '—')}</select></td>
+      <td><select data-f="2">${opt(Object.keys(MOTIONS), motion, (v) => MOTIONS[v].label)}</select></td>
+      <td><input data-f="3" type="number" min="0" max="600" step="20" value="${dur}" style="width:60px"></td></tr>`;
+  }
+  $('table').innerHTML = html;
+  wireComments();
+  for (const el of $('table').querySelectorAll('[data-f]')) {
+    el.onchange = () => {
+      const k = el.closest('tr').dataset.k, f = Number(el.dataset.f);
+      choice[k][f] = f === 0 || f === 3 ? Number(el.value) : el.value || null;
+      applyStage();
+    };
+  }
+}
+
+function writeOut() {
+  const css = getComputedStyle(root);
+  $('out').value = JSON.stringify({
+    decided_by: $('who').value, decided_at: new Date().toISOString(), started_from: preset,
+    edited: JSON.stringify(choice) !== JSON.stringify(PRESETS[preset].rows),
+    light: { x: css.getPropertyValue('--moss-light-x').trim(), y: css.getPropertyValue('--moss-light-y').trim(), strength: css.getPropertyValue('--moss-shadow-strength').trim() },
+    layers: KINDS.map((k) => { const [level, z, motion, ms] = choice[k.id]; return { kind: k.id, lives: k.life, level, z, motion, ms }; }),
+  }, null, 2);
+}
+
+for (const [id, prop] of [['lx', '--moss-light-x'], ['ly', '--moss-light-y'], ['ls', '--moss-shadow-strength']]) {
+  const input = $(id);
+  input.value = getComputedStyle(root).getPropertyValue(prop).trim();
+  $(id + '-v').textContent = input.value;
+  input.oninput = () => { root.style.setProperty(prop, input.value); $(id + '-v').textContent = input.value; writeOut(); };
+}
+$('dark').onchange = () => { root.dataset.theme = $('dark').checked ? 'dark' : 'light'; ['lx', 'ly', 'ls'].forEach((id) => root.style.removeProperty({ lx: '--moss-light-x', ly: '--moss-light-y', ls: '--moss-shadow-strength' }[id])); writeOut(); };
+$('explode').onchange = applyStage;
+$('play').onclick = play;
+$('who').oninput = writeOut;
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('out').value); $('save-msg').textContent = 'Copied.'; }
+  catch { $('out').select(); $('save-msg').textContent = 'Press ⌘C to copy the selected text.'; }
+};
+
+// Published as a claude.ai artifact, the page gains comments and a saved
+// decision record; served locally, window.claude is absent and both stay hidden.
+let comments = null;
+function wireComments() {
+  for (const b of document.querySelectorAll('[data-cmt]')) {
+    b.hidden = !comments;
+    b.onclick = async () => {
+      const sel = b.dataset.cmt;
+      const target = sel === 'tr' ? b.closest('tr') : document.querySelector(sel);
+      try { await comments.openComposer({ element: target }); }
+      catch (e) { if (e?.code === 'unavailable') { comments = null; wireComments(); } }
+    };
+  }
+  for (const h of document.querySelectorAll('[data-cmt-hint]')) h.hidden = !comments;
+}
+
+async function connect() {
+  if (!window.claude?.use) return;
+  comments = await window.claude.use('comments');
+  wireComments();
+  const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+  if (!db || !user) return;
+  $('save').hidden = false;
+  $('who-wrap').hidden = true;
+  const decisions = db.collection('decisions');
+  $('save').onclick = async () => {
+    $('save').disabled = true;
+    try {
+      const record = JSON.parse($('out').value);
+      delete record.decided_by;
+      await decisions.add({ ...record, by: await user.id() });
+      $('save-msg').textContent = 'Saved.';
+    } catch (e) {
+      $('save-msg').textContent = e?.code === 'forbidden' || e?.code === 'not_granted' ? 'You can view this page but not save to it.' : 'Not saved: ' + (e?.message || e);
+    } finally { $('save').disabled = false; }
+  };
+  decisions.orderBy('decided_at', 'desc').limit(5).onSnapshot(async (snap) => {
+    const rows = snap.docs.map((d) => d.data());
+    const ps = rows.length ? await user.profiles([...new Set(rows.map((r) => r.by))]) : {};
+    $('saved').replaceChildren(...rows.map((r) => {
+      const li = document.createElement('li');
+      const when = new Date(r.decided_at).toLocaleString();
+      li.textContent = `${ps[r.by]?.name || 'Someone'} saved "${PRESETS[r.started_from]?.name ?? r.started_from}"${r.edited ? ' with edits' : ''}, ${when}`;
+      return li;
+    }));
+  });
+}
+
+if (!root.dataset.theme) root.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+$('dark').checked = root.dataset.theme === 'dark';
+renderPresets(); renderTable(); applyStage();
+connect();
+</script>
+</body>
+</html>

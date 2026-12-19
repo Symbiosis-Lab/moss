@@ -1,0 +1,19 @@
+{
+  "version": "99.0.0",
+  "notes": "Test update from local server - this is a mock update for development testing",
+  "pub_date": "2026-02-03T00:00:00Z",
+  "platforms": {
+    "darwin-universal": {
+      "signature": "test-signature-not-valid-for-actual-installation",
+      "url": "http://localhost:8080/mock-bundle.app.tar.gz"
+    },
+    "darwin-aarch64": {
+      "signature": "test-signature-not-valid-for-actual-installation",
+      "url": "http://localhost:8080/mock-bundle.app.tar.gz"
+    },
+    "darwin-x86_64": {
+      "signature": "test-signature-not-valid-for-actual-installation",
+      "url": "http://localhost:8080/mock-bundle.app.tar.gz"
+    }
+  }
+}

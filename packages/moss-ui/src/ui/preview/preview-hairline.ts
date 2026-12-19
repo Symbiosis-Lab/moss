@@ -169,10 +169,11 @@ export class PreviewHairline {
    * Schedule a complete()+dissolve after `ms`, the fallback for a rebuild no
    * paint follows; `onUnpainted` runs with it. A paint takes over through
    * handOverToPaint(); any other work that takes the bar runs `onUnpainted`
-   * through cancelPendingDissolve(), since no paint will follow for it either.
+   * through cancelPendingDissolve(), even while that paint is still coming,
+   * since the bar is no longer the paint's to end.
    */
   dissolveAfter(ms: number, onUnpainted?: () => void): void {
-    if (this.pendingTimer) clearTimeout(this.pendingTimer);
+    this.stopFallback();
     this.onUnpainted = onUnpainted;
     this.pendingTimer = window.setTimeout(() => {
       this.pendingTimer = 0;
@@ -188,16 +189,23 @@ export class PreviewHairline {
     settle?.();
   }
 
-  /** A paint is coming: it completes the bar and settles what the fallback would have. */
+  /** A paint is coming: it completes the bar and settles what the fallback would have, unless paintLeft() says it never came. */
   handOverToPaint(): void {
-    this.dropFallback();
+    this.stopFallback();
+  }
+
+  /** The person left the page before that paint: the fallback runs after all, unless other work has taken the bar since. */
+  paintLeft(ms: number): void {
+    if (this.onUnpainted && !this.pendingTimer) this.dissolveAfter(ms, this.onUnpainted);
+  }
+
+  private stopFallback(): void {
+    if (this.pendingTimer) clearTimeout(this.pendingTimer);
+    this.pendingTimer = 0;
   }
 
   private dropFallback(): void {
-    if (this.pendingTimer) {
-      clearTimeout(this.pendingTimer);
-      this.pendingTimer = 0;
-    }
+    this.stopFallback();
     this.onUnpainted = undefined;
   }
 

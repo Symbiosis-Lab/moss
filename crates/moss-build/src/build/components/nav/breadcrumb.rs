@@ -28,7 +28,11 @@ impl<'a> NavigationBuilder<'a> {
             Some(segments) if !segments.is_empty() => moss_core::page::nav::trail_html(segments, &moss_core::page::nav::TrailMarkup {
                 home_path,
                 logo_html,
-                current_visible: self.breadcrumb_current_visible,
+                current: match (self.breadcrumb_current_visible, self.row) {
+                    (true, _) => moss_core::page::nav::CurrentCrumb::Shown,
+                    (false, true) => moss_core::page::nav::CurrentCrumb::Row,
+                    (false, false) => moss_core::page::nav::CurrentCrumb::Skipped,
+                },
                 source_fm: self.fm_breadcrumb,
                 lang: self.current_lang,
             }),

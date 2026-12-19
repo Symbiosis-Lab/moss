@@ -1,6 +1,6 @@
 // Vite server for the edge-clamp gate — the guard on `crates/moss-build/src/js-src/site/viewport.ts`.
 //
-// Same shape as `vite.nav-island-harness.config.ts`, and for the same reason:
+// Same shape as `vite.edge-clamp-harness.config.ts`, and for the same reason:
 // root is the repo root so the fixture can load the production stylesheet and
 // the production TypeScript modules by absolute path. See
 // vite-harness-plugins.ts for the token-block and build-assets plugins this

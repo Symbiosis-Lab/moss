@@ -2,7 +2,8 @@
 //
 // Rendered into #moss-preview-overlay — the same slot as the cloud waiting
 // screen — when opening a folder needs a decision before anything is written:
-// the folder contains site(s) of its own (cases (a)/(b)), or it was itself
+// the folder contains sites of its own and moss cannot tell which one was
+// meant (one site in an ordinary folder opens without asking), or it was itself
 // accidentally made a site around them (case (d): ONE question — which folder
 // is the correct site — and the loser is un-vaulted by the guard in the same
 // action).
@@ -19,9 +20,8 @@
 // (screen/surface.ts), so this file has one job.
 //
 // The blueprint grid behind it is the OVERLAY's, not this screen's: it runs
-// for the whole stretch the overlay is up, so the confirm beat's state swap
-// (and every prompt re-render) leaves it alone instead of re-seeding its
-// particle field. See screen/shell.ts.
+// for the whole stretch the overlay is up, so a prompt re-render leaves it
+// alone instead of re-seeding its particle field. See screen/shell.ts.
 //
 // The surface pattern (re-render guard, deps-owned teardown) is copied from screen/surface.ts.
 
@@ -29,7 +29,6 @@ import { t } from "../../i18n/index";
 import { escapeHtml } from '../screen/shell';
 import { renderScreen } from '../screen/overlay-slot';
 import {
-  offersMakeRoot,
   rootFolderName,
   type NestedRootInfo,
   type ThresholdPrompt,
@@ -47,26 +46,39 @@ const cancelButton = () =>
     t('preview.waiting_choose_folder'),
   )}</button>`;
 
-/**
- * One nested-site card. Pickable cards are real <button>s in a roving-tabindex
- * list; case (a)'s single card is informational (its action is the primary
- * button below it). The full path rides on `data-tooltip` (never `title=`) and
- * on `aria-label` so a truncated path stays reachable.
- */
-function card(info: NestedRootInfo, opts: { pick: boolean; first: boolean }): string {
-  const name = escapeHtml(info.name);
-  const rel = escapeHtml(info.rel_path);
+/** A pickable card's shared attributes: a real <button> in a roving-tabindex
+ *  list. The full path rides on `data-tooltip` (never `title=`) and on
+ *  `aria-label` so a truncated path stays reachable. */
+function pickAttrs(info: NestedRootInfo, first: boolean, published = false): string {
   const abs = escapeHtml(info.abs_path);
-  const inner = `<span class="moss-threshold__card-name">${name}</span>
-      <span class="moss-threshold__card-path">${rel}</span>`;
-  if (!opts.pick) {
-    return `<div class="moss-threshold__card" role="listitem" data-tooltip="${abs}" aria-label="${name} — ${abs}">${inner}</div>`;
-  }
-  const primary = opts.first ? ' data-threshold-primary' : '';
-  return `<button type="button" class="moss-threshold__card moss-threshold__card--pick"
-      data-threshold-card data-abs="${abs}" tabindex="${opts.first ? 0 : -1}"
-      data-tooltip="${abs}" aria-label="${name} — ${abs}"${primary}>${inner}</button>`;
+  const state = published ? ` — ${escapeHtml(t('threshold.published'))}` : '';
+  return `data-threshold-card data-abs="${abs}" tabindex="${first ? 0 : -1}"
+      data-tooltip="${abs}" aria-label="${escapeHtml(info.name)} — ${abs}${state}"${first ? ' data-threshold-primary' : ''}`;
 }
+
+/** Case (d)'s card: site name over its root-relative path. */
+function card(info: NestedRootInfo, first: boolean): string {
+  return `<button type="button" class="moss-threshold__card moss-threshold__card--pick" ${pickAttrs(info, first)}>
+      <span class="moss-threshold__card-name">${escapeHtml(info.name)}</span>
+      <span class="moss-threshold__card-path">${escapeHtml(info.rel_path)}</span></button>`;
+}
+
+/** An unowned site on the rail: only the folders between the opened folder and
+ *  the site, muted, then its name. `Open` shows on the card Return would open. */
+function siteCard(info: NestedRootInfo, first: boolean): string {
+  const cut = info.rel_path.lastIndexOf('/');
+  const between = cut > 0 ? info.rel_path.slice(0, cut + 1) : '';
+  const live = info.published === true;
+  const published = live
+    ? `<span class="moss-threshold__card-meta">${escapeHtml(t('threshold.published'))}</span>`
+    : '';
+  return `<button type="button" class="moss-threshold__card moss-threshold__card--pick moss-threshold__card--row" ${pickAttrs(info, first, live)}>
+      <span class="moss-threshold__card-label"><span class="moss-threshold__card-prefix">${escapeHtml(between)}</span>${escapeHtml(info.name)}</span>
+      ${published}
+      <span class="moss-threshold__card-go" aria-hidden="true">${escapeHtml(t('threshold.open'))}</span></button>`;
+}
+
+const FOLDER_GLYPH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>';
 
 /** The muted "Still checking" footer under a progressively-revealed list. */
 const stillCheckingFooter = (visible: boolean) =>
@@ -96,47 +108,19 @@ function shell(mode: string, stackHtml: string): string {
   `;
 }
 
-/** Cases (a) and (b): the folder is not a site yet; one of its descendants is. */
+/** The folder is not a site yet and holds sites below it: the folder you
+ *  opened, and on a rail under it, each site as the button that opens it. */
 function unownedTemplate(prompt: ThresholdPrompt, stillChecking: boolean): string {
-  const folder = rootFolderName(prompt.report);
-  const nested = prompt.report.nested;
-  const one = nested.length === 1;
-  const title = one
-    ? t('threshold.one_title')
-    : t('threshold.many_title', { count: String(nested.length) });
-  const body = one
-    ? t('threshold.one_body', { folder })
-    : t('threshold.many_body', { folder });
-
-  const cards = nested
-    .map((info, i) => card(info, { pick: !one, first: i === 0 }))
-    .join('\n');
-
-  const primaryAction = one
-    ? `<div class="moss-threshold__actions">
-        <button type="button" class="moss-btn moss-btn-primary" data-threshold-primary
-          data-abs="${escapeHtml(nested[0].abs_path)}">${escapeHtml(
-            t('threshold.open_site', { name: nested[0].name }),
-          )}</button>
-      </div>`
-    : '';
-
-  const makeRoot = offersMakeRoot(prompt)
-    ? `<button type="button" class="moss-link--subtle" data-threshold-make-root>${escapeHtml(
-        t('threshold.make_root_instead', { folder }),
-      )}</button>`
-    : '';
-
+  const cards = prompt.report.nested.map((info, i) => siteCard(info, i === 0)).join('\n');
   return shell(
-    one ? 'one' : 'many',
-    `<h1 class="moss-threshold__title">${escapeHtml(title)}</h1>
-      <p class="moss-threshold__body">${escapeHtml(body)}</p>
-      <div class="moss-threshold__cards" role="list" data-threshold-cards>${cards}</div>
-      ${primaryAction}
+    'tree',
+    `<h1 class="moss-threshold__title moss-threshold__folder">${FOLDER_GLYPH}<span>${escapeHtml(
+        rootFolderName(prompt.report),
+      )}</span></h1>
+      <div class="moss-threshold__cards moss-threshold__tree" role="list" data-threshold-cards>${cards}</div>
       ${stillCheckingFooter(stillChecking)}
       ${truncatedNote(prompt.report.truncated, stillChecking)}
       <div class="moss-threshold__escapes">
-        ${makeRoot}
         ${cancelButton()}
       </div>`,
   );
@@ -178,15 +162,15 @@ function ownedTemplate(prompt: ThresholdPrompt, stillChecking: boolean): string 
   const items: string[] = [];
   if (effective?.kind === 'outer') {
     items.push(outerCard(true));
-    for (const info of nested) items.push(card(info, { pick: true, first: false }));
+    for (const info of nested) items.push(card(info, false));
   } else if (effective) {
-    items.push(card(sugNested!, { pick: true, first: true }));
+    items.push(card(sugNested!, true));
     for (const info of nested) {
-      if (info !== sugNested) items.push(card(info, { pick: true, first: false }));
+      if (info !== sugNested) items.push(card(info, false));
     }
     items.push(outerCard(false));
   } else {
-    nested.forEach((info, i) => items.push(card(info, { pick: true, first: i === 0 })));
+    nested.forEach((info, i) => items.push(card(info, i === 0)));
     items.push(outerCard(false));
   }
 
@@ -212,37 +196,15 @@ function ownedTemplate(prompt: ThresholdPrompt, stillChecking: boolean): string 
   );
 }
 
-/** The inline confirm beat for "make this folder a site" — a state swap of
- *  the same screen, never a second dialog. "Go back" is pre-focused: the
- *  irreversible-ish action is one deliberate Tab or click away, never the
- *  default keypress. */
-function makeRootConfirmTemplate(prompt: ThresholdPrompt): string {
-  const folder = rootFolderName(prompt.report);
-  const path = prompt.report.nested[0]?.rel_path ?? '';
-  return shell(
-    'confirm-make-root',
-    `<h1 class="moss-threshold__title">${escapeHtml(t('threshold.make_root_title', { folder }))}</h1>
-      <p class="moss-threshold__body">${escapeHtml(
-        t('threshold.make_root_body', { folder, path }),
-      )}</p>
-      <div class="moss-threshold__actions">
-        <button type="button" class="moss-btn moss-btn-secondary" data-threshold-back>${escapeHtml(
-          t('action.go_back'),
-        )}</button>
-        <button type="button" class="moss-btn moss-btn-primary" data-threshold-confirm>${escapeHtml(
-          t('threshold.make_root_confirm'),
-        )}</button>
-      </div>`,
-  );
-}
-
 export const thresholdTemplates = {
   prompt: (prompt: ThresholdPrompt, stillChecking: boolean) =>
     prompt.kind === 'owned'
       ? ownedTemplate(prompt, stillChecking)
       : unownedTemplate(prompt, stillChecking),
-  makeRootConfirm: makeRootConfirmTemplate,
 };
+
+/** Everything a card draws, as one string. */
+const cardKey = (n: NestedRootInfo) => `${n.abs_path}:${n.published}`;
 
 /**
  * The identity of a prompt's *markup*, as opposed to its live details. The
@@ -258,7 +220,7 @@ export function thresholdShapeKey(prompt: ThresholdPrompt): string {
         ? 'outer'
         : `nested:${prompt.suggestion.abs_path}`;
   return `${prompt.kind}/${sug}/${prompt.report.truncated}/${prompt.report.root}/${prompt.report.nested
-    .map((n) => n.abs_path)
+    .map(cardKey)
     .join('|')}`;
 }
 
@@ -276,14 +238,9 @@ function sameSuggestion(a: ThresholdPrompt, b: ThresholdPrompt): boolean {
  * the manager keeps only the decision to show it.
  */
 export class ThresholdScreenSurface {
-  /** Shape key of the live prompt (null = not showing a prompt). */
-  private promptKey: string | null = null;
-  /** Abs paths of the cards currently in the DOM, for progressive append. */
-  private renderedPaths: string[] = [];
   private stillChecking = false;
-  /** The prompt behind the confirm beat, to swap back on "Go back". */
+  /** The prompt on screen, null when there is none. */
   private livePrompt: ThresholdPrompt | null = null;
-  private mode: 'none' | 'prompt' | 'confirm' = 'none';
   /**
    * One-way latch: the guard awaits exactly ONE decision, and on this screen
    * a second one is not a duplicate but a contradiction — in case (d) the two
@@ -319,11 +276,11 @@ export class ThresholdScreenSurface {
    */
   showPrompt(container: HTMLElement, prompt: ThresholdPrompt, stillChecking = false): void {
     this.container = container;
-    const key = thresholdShapeKey(prompt);
-    const paths = prompt.report.nested.map((n) => n.abs_path);
-    const liveList = this.mode === 'prompt' && !!container.querySelector('[data-threshold-cards]');
+    const cards = prompt.report.nested.map(cardKey);
+    const live = container.querySelector('[data-threshold-cards]') ? this.livePrompt : null;
+    const shown = live?.report.nested.map(cardKey) ?? [];
 
-    if (liveList && key === this.promptKey) {
+    if (live && thresholdShapeKey(prompt) === thresholdShapeKey(live)) {
       this.setStillChecking(container, stillChecking);
       return;
     }
@@ -331,23 +288,19 @@ export class ThresholdScreenSurface {
     // Progressive reveal: same question, more candidates → append below,
     // never re-render (a re-render would blur whatever the user focused).
     if (
-      liveList &&
-      this.livePrompt?.kind === prompt.kind &&
-      this.livePrompt.report.root === prompt.report.root &&
+      live?.kind === prompt.kind &&
+      live.report.root === prompt.report.root &&
       // A truncated flip adds the incomplete-list note, which is new markup.
-      this.livePrompt.report.truncated === prompt.report.truncated &&
-      sameSuggestion(this.livePrompt, prompt) &&
-      paths.length > this.renderedPaths.length &&
-      this.renderedPaths.every((p, i) => p === paths[i]) &&
-      // Case (a) upgrades to case (b) markup (a picker list), so a growth out
-      // of the single-card unowned shape is a re-render, not an append.
-      !(prompt.kind === 'unowned' && this.renderedPaths.length === 1)
+      live.report.truncated === prompt.report.truncated &&
+      sameSuggestion(live, prompt) &&
+      cards.length > shown.length &&
+      shown.every((c, i) => c === cards[i])
     ) {
       const list = container.querySelector<HTMLElement>('[data-threshold-cards]')!;
-      const pick = prompt.kind === 'owned' || prompt.report.nested.length > 1;
+      const render = prompt.kind === 'owned' ? card : siteCard;
       const newCards = prompt.report.nested
-        .slice(this.renderedPaths.length)
-        .map((info) => card(info, { pick, first: false }))
+        .slice(shown.length)
+        .map((info) => render(info, false))
         .join('\n');
       // The owned list ends with the outer-folder card (unless the outer is
       // the suggested lead); new finds slot in above a trailing outer so the
@@ -356,8 +309,6 @@ export class ThresholdScreenSurface {
       if (outer && !outer.nextElementSibling) outer.insertAdjacentHTML('beforebegin', newCards);
       else list.insertAdjacentHTML('beforeend', newCards);
       this.wireCards(container);
-      this.promptKey = key;
-      this.renderedPaths = paths;
       this.livePrompt = prompt;
       this.setStillChecking(container, stillChecking);
       return;
@@ -371,10 +322,7 @@ export class ThresholdScreenSurface {
     const prevFocus = this.focusKey(container);
     this.teardown();
     this.engaged = wasEngaged;
-    this.mode = 'prompt';
     this.decided = false;
-    this.promptKey = key;
-    this.renderedPaths = paths;
     this.livePrompt = prompt;
     this.stillChecking = stillChecking;
     this.wireContainer(container);
@@ -413,11 +361,8 @@ export class ThresholdScreenSurface {
 
   private teardown(): void {
     // `container` is deliberately NOT nulled: the render paths set it before
-    // calling teardown(), and rearm()'s `mode === 'none'` gate already keeps
+    // calling teardown(), and rearm()'s `livePrompt` gate already keeps
     // a dropped surface from touching stale markup.
-    this.mode = 'none';
-    this.promptKey = null;
-    this.renderedPaths = [];
     this.livePrompt = null;
     this.stillChecking = false;
     this.engaged = false;
@@ -452,7 +397,6 @@ export class ThresholdScreenSurface {
     if (el.hasAttribute('data-threshold-outer')) return 'outer';
     if (el.dataset.abs) return `abs:${el.dataset.abs}`;
     if (el.hasAttribute('data-threshold-cancel')) return 'cancel';
-    if (el.hasAttribute('data-threshold-make-root')) return 'make-root';
     return null;
   }
 
@@ -461,7 +405,6 @@ export class ThresholdScreenSurface {
     let el: HTMLElement | null = null;
     if (key === 'outer') el = container.querySelector('[data-threshold-outer]');
     else if (key === 'cancel') el = container.querySelector('[data-threshold-cancel]');
-    else if (key === 'make-root') el = container.querySelector('[data-threshold-make-root]');
     else if (key.startsWith('abs:')) {
       const abs = key.slice(4);
       el =
@@ -486,7 +429,7 @@ export class ThresholdScreenSurface {
    * here — the pass closes the screen instead.
    */
   rearm(): void {
-    if (this.mode === 'none' || !this.decided) return;
+    if (!this.livePrompt || !this.decided) return;
     this.decided = false;
     if (!this.container) return;
     for (const b of this.container.querySelectorAll<HTMLButtonElement>('button')) {
@@ -496,7 +439,7 @@ export class ThresholdScreenSurface {
 
   /** The single exit for every decision path: latch, disarm, then hand over. */
   private submit(container: HTMLElement, decision: GuardDecision): void {
-    if (this.decided || this.mode === 'none') return;
+    if (this.decided || !this.livePrompt) return;
     this.decided = true;
     for (const b of container.querySelectorAll<HTMLButtonElement>('button')) {
       b.disabled = true;
@@ -509,30 +452,6 @@ export class ThresholdScreenSurface {
     container
       .querySelector<HTMLButtonElement>('[data-threshold-cancel]')
       ?.addEventListener('click', () => this.submit(container, { kind: 'cancel' }));
-
-    // Case (a)'s primary is a plain button carrying its target's abs path;
-    // case (b)/(d) primaries are cards, wired below.
-    const primary = container.querySelector<HTMLButtonElement>('button[data-threshold-primary]:not([data-threshold-card])');
-    if (primary?.dataset.abs) {
-      const abs = primary.dataset.abs;
-      primary.addEventListener('click', () =>
-        this.submit(container, { kind: 'open_nested', abs_path: abs }),
-      );
-    }
-
-    container.querySelector<HTMLButtonElement>('[data-threshold-make-root]')?.addEventListener(
-      'click',
-      () => this.showMakeRootConfirm(container),
-    );
-
-    container
-      .querySelector<HTMLButtonElement>('[data-threshold-confirm]')
-      ?.addEventListener('click', () => this.submit(container, { kind: 'open_here' }));
-
-    container.querySelector<HTMLButtonElement>('[data-threshold-back]')?.addEventListener(
-      'click',
-      () => this.backToPrompt(container),
-    );
 
     this.wireCards(container);
   }
@@ -566,26 +485,5 @@ export class ThresholdScreenSurface {
         next.focus();
       });
     });
-  }
-
-  /** State swap into the confirm beat — same screen, new question, Back focused. */
-  private showMakeRootConfirm(container: HTMLElement): void {
-    if (!this.livePrompt) return;
-    this.mode = 'confirm';
-    this.renderedAt = Date.now();
-    renderScreen(container, thresholdTemplates.makeRootConfirm(this.livePrompt));
-    this.wire(container);
-    container.querySelector<HTMLElement>('[data-threshold-back]')?.focus();
-  }
-
-  /** Back out of the confirm beat to the prompt, focus returned to the link
-   *  that opened it (the least surprising place to resume). */
-  private backToPrompt(container: HTMLElement): void {
-    if (!this.livePrompt) return;
-    const prompt = this.livePrompt;
-    const still = this.stillChecking;
-    this.promptKey = null; // force a full prompt render
-    this.showPrompt(container, prompt, still);
-    container.querySelector<HTMLElement>('[data-threshold-make-root]')?.focus();
   }
 }

@@ -53,7 +53,7 @@ fn comment_above_a_rule_is_attached_to_it() {
     let out: Vec<_> = style_rules(css).into_iter().filter(|r| rule_mentions(r, ".a")).collect();
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].comment, Some("/* why this cap exists */"));
-    assert_eq!((out[0].prelude, &css[out[0].start..out[0].start + 2]), (".a", ".a"));
+    assert_eq!((&*out[0].prelude, &css[out[0].start..out[0].start + 2]), (".a", ".a"));
 }
 
 /// A comment trailing a declaration belongs to the line it is on, not to the
@@ -67,7 +67,7 @@ fn a_trailing_comment_is_not_attached_to_the_next_rule() {
     let out: Vec<_> = style_rules(css).into_iter().filter(|r| rule_mentions(r, ".b")).collect();
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].comment, None);
-    assert_eq!((out[0].prelude, out[0].rule), (".b", ".b { color: blue; }"));
+    assert_eq!((&*out[0].prelude, out[0].rule), (".b", ".b { color: blue; }"));
 }
 
 #[test]

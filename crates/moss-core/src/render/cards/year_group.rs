@@ -32,6 +32,7 @@ use crate::i18n::dates as date_formatters;
 /// # Arguments
 /// * `articles` - List of article properties to render
 /// * `minimal` - If true, uses minimal styling: month-only dates, no underlines, flexbox layout
+/// * `no_date` - Rows show no date (`dates:none`); the year headings stay
 /// * `ascending` - Oldest-first (the folder's `sort: date-asc`) instead of
 ///   the default newest-first; also reverses which year section leads.
 ///
@@ -40,12 +41,13 @@ use crate::i18n::dates as date_formatters;
 pub fn render(
     articles: &[ArticleListItemProps],
     minimal: bool,
+    no_date: bool,
     lang: crate::i18n::Language,
     typesetting: Option<&str>,
     ascending: bool,
 ) -> String {
     let section_class = if minimal { "moss-cards-minimal-year-group minimal" } else { "moss-cards-minimal-year-group" };
-    render_internal(articles, section_class, minimal, lang, typesetting, ascending)
+    render_internal(articles, section_class, minimal, no_date, lang, typesetting, ascending)
 }
 
 /// Internal render function with all options.
@@ -62,6 +64,7 @@ fn render_internal(
     articles: &[ArticleListItemProps],
     section_class: &str,
     use_minimal_items: bool,
+    no_date: bool,
     lang: crate::i18n::Language,
     typesetting: Option<&str>,
     ascending: bool,
@@ -107,7 +110,7 @@ fn render_internal(
         }
 
         // Render article item with minimal flag controlling date format
-        let item_html = child_list_item::render(article, use_minimal_items, false, lang, typesetting);
+        let item_html = child_list_item::render(article, use_minimal_items, no_date, lang, typesetting);
         current_section_items.push(item_html);
     }
 

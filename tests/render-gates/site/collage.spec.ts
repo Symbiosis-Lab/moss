@@ -342,14 +342,14 @@ test.describe("collage credits", () => {
   test("the arrow is drawn as text in the accent colour, not as a colour emoji, when only an emoji face has it", async ({ page }) => {
     await page.goto("/mixed/");
     // A linked tile's title in a face with no arrow, so the arrow falls to the
-    // platform's colour emoji font (a title set in that font itself draws a
-    // text glyph either way). On white with a pure red accent, a text glyph
+    // platform's colour emoji font. The probe names no emoji face itself: a colour-only
+    // face in the font list supplies the glyph in colour whatever the page asks. On white with a pure red accent, a text glyph
     // paints only white-to-red.
     const png = await page.evaluate(() => {
       document.body.insertAdjacentHTML("beforeend", `<div class="moss-grid" data-collage style="position:fixed;inset:0 auto auto 0;z-index:2147483647;display:block;inline-size:auto;background:#fff;--moss-color-accent:#f00">
-        <div class="moss-grid-card"><figure class="moss-image" style="margin:0"><a href="#"></a><figcaption style="position:static;opacity:1;transform:none;background:#fff"><strong id="arrow-probe" style="display:inline-block;padding:8px;font:500 40px 'Bodoni 72','Apple Color Emoji','Noto Color Emoji','Segoe UI Emoji'"></strong></figcaption></figure></div></div>`);
+        <div class="moss-grid-card" style="container-type:normal"><figure class="moss-image" style="margin:0"><a href="#"></a><figcaption style="position:static;opacity:1;transform:none;background:#fff"><strong id="arrow-probe" style="display:inline-block;padding:8px;font:500 40px 'Bodoni 72'"></strong></figcaption></figure></div></div>`);
     }).then(() => page.locator("#arrow-probe").screenshot());
-    const { painted, coloured } = await page.evaluate(async (b64) => {
+    const { accent, coloured } = await page.evaluate(async (b64) => {
       const img = new Image();
       img.src = `data:image/png;base64,${b64}`;
       await img.decode();
@@ -357,17 +357,20 @@ test.describe("collage credits", () => {
       const ctx = canvas.getContext("2d")!;
       ctx.drawImage(img, 0, 0);
       const px = ctx.getImageData(0, 0, img.width, img.height).data;
-      let painted = 0;
+      let accent = 0;
       let coloured = 0;
       for (let i = 0; i < px.length; i += 4) {
         const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
         if (r > 250 && g > 250 && b > 250) continue;
-        painted++;
-        if (r < 235 || Math.abs(g - b) > 20) coloured++;
+        if (r > 200 && g < 80 && b < 80) accent++;
+        // Red ink on white keeps the red channel whole under any antialiasing; subpixel
+        // antialiasing (Linux) parts green from blue, so only a lower red is off the line.
+        if (r < 235) coloured++;
       }
-      return { painted, coloured };
+      return { accent, coloured };
     }, png.toString("base64"));
-    expect(painted, "the arrow is drawn").toBeGreaterThan(20);
+    // Counting accent ink, not any ink: a probe the card's size containment collapses shows the page behind it instead.
+    expect(accent, "the arrow is drawn in the accent").toBeGreaterThan(20);
     expect(coloured, "pixels off the line from white to the accent").toBe(0);
   });
 
@@ -776,6 +779,44 @@ test.describe("the phone gutter and the section face", () => {
     const title = await face(".moss-article-title");
     expect(title).not.toMatch(/monospace/);
     expect(title).toMatch(/serif/i);
+  });
+
+  test("--moss-font-reading sets the running text and the article's interface parts keep the body face", async ({ page }) => {
+    await page.goto("/reading-face/");
+    const face = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily);
+    const text = await page.locator("article p", { hasText: "climbs through birch" }).evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(text).toMatch(/monospace/);
+    // The interface parts carry the reading stack as a tail that is never reached; the first family is what renders.
+    for (const sel of [".moss-article-title", ".date-line", ".moss-byline", ".moss-card-title", ".moss-btn"]) {
+      expect((await face(sel)).split(",")[0], sel).not.toMatch(/monospace/);
+    }
+  });
+
+  test("with no --moss-font-reading, an article and its cards inherit a face the theme sets on body", async ({ page }) => {
+    await page.goto("/body-face/");
+    const text = await page.locator("article p", { hasText: "river bends twice" }).evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(text).toMatch(/Body Probe/);
+    for (const sel of ["article .moss-card", ".date-line"]) {
+      expect(await page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily), sel).toMatch(/Body Probe/);
+    }
+  });
+
+  test("in a stream under --moss-font-reading, a page drawn whole reads in it, and a row and a page's date keep the body face", async ({ page }) => {
+    await page.goto("/reading-stream/");
+    const first = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily.split(",")[0]);
+    expect(await page.locator(".moss-stream-item p", { hasText: "tide turns" }).evaluate((el) => getComputedStyle(el).fontFamily.split(",")[0])).toMatch(/monospace/);
+    for (const sel of [".moss-stream-row", ".moss-stream-item:not(.moss-stream-row) .moss-stream-date"]) {
+      expect(await first(sel), sel).not.toMatch(/monospace/);
+    }
+  });
+
+  test("in a stream with no --moss-font-reading, a page drawn whole, a row and a page's date inherit a face the theme sets on body", async ({ page }) => {
+    await page.goto("/body-stream/");
+    const face = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(await page.locator(".moss-stream-item p", { hasText: "tide turns" }).evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/Body Probe/);
+    for (const sel of [".moss-stream-row", ".moss-stream-item:not(.moss-stream-row) .moss-stream-date"]) {
+      expect(await face(sel), sel).toMatch(/Body Probe/);
+    }
   });
 });
 test.describe("a quote inside a tile does not read the page's column against the tile", () => {

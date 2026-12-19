@@ -1,5 +1,5 @@
 //! Two pages with the same date keep the order their authors give them with
-//! `weight:`; without a weight a listing keeps ordering them by url path.
+//! `order:`; without an order a listing keeps ordering them by url path.
 
 use moss_build::moss_paths::MossPaths;
 use std::fs;
@@ -52,7 +52,7 @@ fn order(out: &Path, folder: &str, titles: &[&str]) -> Vec<String> {
 }
 
 fn listing(sort: &str, weights: [Option<i32>; 3]) -> Vec<String> {
-    let w = |n: Option<i32>| n.map(|n| format!("weight: {n}\n")).unwrap_or_default();
+    let w = |n: Option<i32>| n.map(|n| format!("order: {n}\n")).unwrap_or_default();
     let index = format!("---\ntitle: Essays\nsort: {sort}\nchildren_style: summary\nchildren_group: none\n---\n\nEssays.\n");
     let (a, b, c) = (page("Apple", &w(weights[0])), page("Berry", &w(weights[1])), page("Cherry", &w(weights[2])));
     let (_guard, out) = build_site(

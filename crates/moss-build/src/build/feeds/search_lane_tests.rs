@@ -324,7 +324,7 @@ fn pages_left_out_on_purpose_do_not_make_a_bundle_partial() {
     let (_root, mp) = project(PAGE);
     let stage = mp.staging_dir();
     std::fs::create_dir_all(stage.join("old-name")).unwrap();
-    std::fs::write(stage.join("old-name/index.html"), crate::build::feeds::redirects::generate_redirect_html("/")).unwrap();
+    std::fs::write(stage.join("old-name/index.html"), crate::build::feeds::redirects::generate_redirect_html("/", crate::i18n::Language::En)).unwrap();
     std::fs::write(stage.join(crate::build::served_path::NOT_FOUND_FILE), PAGE).unwrap();
     let files: HashMap<String, String> = ["index.html", "old-name/index.html", crate::build::served_path::NOT_FOUND_FILE]
         .into_iter()

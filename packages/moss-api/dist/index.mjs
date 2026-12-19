@@ -412,7 +412,14 @@ function injectBridgeScript(html) {
 *
 * Returns a BrowserHandle that can be used to detect when the window is closed.
 *
+* With `reveal: "after-fill"` the page stays out of sight, under the app's
+* loader, until the next {@link fillEditor} that puts something in has ended
+* (one with `more` keeps it hidden for the fill after). A sign-in page, a fill
+* that fails and a deadline show it at once. An app that predates the option
+* shows the page when it loads.
+*
 * @param url - The URL to open. Omit it to open the panel in its loading state.
+* @param options - `reveal: "after-fill"` to show the page only once it is filled.
 * @returns BrowserHandle with a `closed` promise
 *
 * @example
@@ -431,10 +438,11 @@ function injectBridgeScript(html) {
 * ```
 * @category Browser
 */
-async function openBrowser(url) {
+async function openBrowser(url, options = {}) {
 	await getTauriCore().invoke("open_action_panel", {
 		url: url ?? null,
-		belowTitlebar: true
+		belowTitlebar: true,
+		reveal: options.reveal
 	});
 	const closed = new Promise((resolve) => {
 		const { listen } = getTauriEvent();

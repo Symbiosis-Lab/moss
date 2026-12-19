@@ -94,3 +94,30 @@ fn a_page_that_writes_a_blank_author_keeps_no_cascaded_author() {
     let term = fs::read_to_string(out.join("authors/ada-example/index.html")).expect("the cascaded author has a term page");
     assert!(!term.contains("Print Three"), "{term}");
 }
+
+#[test]
+fn editing_the_author_claim_updates_an_unchanged_article_without_a_byline() {
+    use crate::site::Site;
+    use moss_build::build::BuildTrigger;
+
+    let site = Site::new(&[
+        ("index.md", "Home."),
+        ("news/report.md", "---\ntitle: Report\ndate: 2026-01-02\nauthor: Ada Example\n---\n\nA report."),
+        ("people/ada.md", "---\ntitle: Ada Example\nauthor_page: true\n---\n\nBio."),
+    ]);
+
+    let author = || {
+        let html = site.html("news/report/index.html");
+        html.split(r#"<script type="application/ld+json">"#).skip(1)
+            .filter_map(|block| serde_json::from_str::<serde_json::Value>(block.split_once("</script>")?.0).ok())
+            .find(|value| value["@type"] == "Article")
+            .expect("missing Article JSON-LD")["author"].clone()
+    };
+    assert_eq!(author(), serde_json::json!({ "name": "Ada Example", "url": "/people/ada/" }));
+
+    site.write("people/ada.md", "---\ntitle: Ada Example\n---\n\nBio.");
+    crate::site::build_sync(&site.root.to_string_lossy(), BuildTrigger::ContentOnly(vec![site.root.join("people/ada.md")])).unwrap();
+
+    assert!(site.output("authors/ada-example/index.html").is_file());
+    assert_eq!(author(), serde_json::json!({ "name": "Ada Example", "url": "/authors/ada-example/" }));
+}

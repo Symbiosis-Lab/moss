@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 /// Colour arithmetic: contrast, OKLCH and a section accent's readable text.
 pub mod color;
 mod max_height;
+pub mod frame;
 mod placement;
+pub use frame::{Area, FrameKind, Framed};
 pub use max_height::{Length, MaxHeight};
 pub use placement::{extract_placement_from_alias, Placement};
 // `parse_placement_segment` has exactly one caller outside its own module:
@@ -25,7 +27,7 @@ use placement::parse_placement_segment;
 // ---------------------------------------------------------------------------
 
 /// CSS `object-fit` values for media display.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Fit {
     Cover,
     Contain,
@@ -53,6 +55,7 @@ impl Fit {
     pub const KEYWORDS: &[(&str, Fit)] = &[
         ("cover", Fit::Cover),
         ("contain", Fit::Contain),
+        ("whole", Fit::Contain),
         ("fill", Fit::Fill),
         ("none", Fit::None),
         ("scale-down", Fit::ScaleDown),
@@ -64,11 +67,6 @@ impl Fit {
         let lower = s.to_lowercase();
         Self::KEYWORDS.iter().find(|(k, _)| *k == lower).map(|(_, f)| *f)
     }
-
-    /// The fit an inline style written by [`MediaAttrs::to_inline_style`] sets.
-    pub(crate) fn of_style(style: &str) -> Option<Self> {
-        style.split(';').find_map(|d| d.trim().strip_prefix("object-fit:")).and_then(Self::from_keyword)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -76,7 +74,7 @@ impl Fit {
 // ---------------------------------------------------------------------------
 
 /// CSS `object-position` values for media display.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Position {
     Center,
     Left,
@@ -89,6 +87,8 @@ pub enum Position {
     BottomRight,
     /// A free focus point, each axis a percentage 0–100.
     Focus(u8, u8),
+    /// An area every frame keeps in view; see [`Position::in_frame`].
+    Area(Area),
 }
 
 impl Position {
@@ -105,6 +105,23 @@ impl Position {
             Position::BottomLeft => "bottom left".into(),
             Position::BottomRight => "bottom right".into(),
             Position::Focus(x, y) => format!("{x}% {y}%").into(),
+            Position::Area(area) => {
+                let (x, y) = area.centre();
+                format!("{x}% {y}%").into()
+            }
+        }
+    }
+
+    /// How a frame of `frame_ratio` shows a picture of `image_ratio` at this
+    /// position. A named position or a point is the author's own choice; an
+    /// area is placed to keep as much of it as the frame allows.
+    pub fn in_frame(&self, image_ratio: f64, frame_ratio: f64) -> Framed {
+        match self {
+            Position::Area(area) => area.for_frame(image_ratio, frame_ratio),
+            other => {
+                let (x, y) = other.percentages();
+                Framed { x: f64::from(x), y: f64::from(y), cut: false }
+            }
         }
     }
 
@@ -121,22 +138,23 @@ impl Position {
             Position::BottomLeft => (0, 100),
             Position::BottomRight => (100, 100),
             Position::Focus(x, y) => (*x, *y),
+            Position::Area(area) => area.centre(),
         }
     }
 
-    /// A free focus point, `focus:X%,Y%` with integer percentages 0–100.
+    /// A free focus point `focus:X%,Y%`, or an area `focus:X%,Y%,W%,H%`, with
+    /// integer percentages 0–100 (an area inside the picture and not empty).
     /// Anything else, including a bare `X%`, is `None`.
     fn from_focus(lower: &str) -> Option<Self> {
-        let (x, y) = lower.strip_prefix("focus:")?.split_once(',')?;
-        let x = x.strip_suffix('%')?.parse::<u8>().ok().filter(|v| *v <= 100)?;
-        let y = y.strip_suffix('%')?.parse::<u8>().ok().filter(|v| *v <= 100)?;
-        Some(Position::Focus(x, y))
+        let mut parts = lower.strip_prefix("focus:")?.split(',').map(|part| part.strip_suffix('%')?.parse::<u8>().ok().filter(|v| *v <= 100));
+        let (x, y) = (parts.next()??, parts.next()??);
+        match (parts.next(), parts.next(), parts.next()) {
+            (None, ..) => Some(Position::Focus(x, y)),
+            (Some(w), Some(h), None) => Area::new(x, y, w?, h?).map(Position::Area),
+            _ => None,
+        }
     }
 
-    /// Parse from a keyword string (case-insensitive).
-    ///
-    /// Accepts hyphenated (`"top-left"`), concatenated (`"topleft"`), and
-    /// space-separated (`"top left"`) forms, and a `focus:X%,Y%` point.
     /// Every named spelling [`Position::from_keyword`] reads, with its position.
     pub const KEYWORDS: &[(&str, Position)] = &[
         ("center", Position::Center),
@@ -161,7 +179,7 @@ impl Position {
     /// Parse from a keyword string (case-insensitive).
     ///
     /// Accepts hyphenated (`"top-left"`), concatenated (`"topleft"`), and
-    /// space-separated (`"top left"`) forms, and a `focus:X%,Y%` point.
+    /// space-separated (`"top left"`) forms, and a `focus:` point or area.
     pub fn from_keyword(s: &str) -> Option<Self> {
         let lower = s.to_lowercase();
         match Self::KEYWORDS.iter().find(|(k, _)| *k == lower) {
@@ -225,6 +243,41 @@ impl AlignSide {
 // MediaAttrs
 // ---------------------------------------------------------------------------
 
+/// How a picture fills its frame, from its author's display words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ImageDisplay {
+    pub fit: Option<Fit>,
+    pub position: Option<Position>,
+}
+
+impl ImageDisplay {
+    pub fn is_empty(&self) -> bool {
+        self.fit.is_none() && self.position.is_none()
+    }
+
+    /// The area its author marked, where the picture fills its frame: a picture drawn
+    /// whole or by another fit is not cropped to it.
+    pub fn area(&self) -> Option<Area> {
+        match (self.fit, self.position) {
+            (None | Some(Fit::Cover), Some(Position::Area(area))) => Some(area),
+            _ => None,
+        }
+    }
+
+    /// The declarations, or `None` when no word asks for one. An area is written as its
+    /// centre, `--moss-at`: the stylesheet rule that sets a frame's shape positions it.
+    ///
+    /// Example output: `"object-fit:contain;object-position:left"`.
+    pub fn to_inline_style(&self) -> Option<String> {
+        let fit = self.fit.map(|fit| format!("object-fit:{}", fit.to_css_value()));
+        let position = match self.position {
+            Some(Position::Area(_)) => self.area().map(|area| format!("--moss-at:{}", Position::Area(area).to_css_value())),
+            other => other.map(|position| format!("object-position:{}", position.to_css_value())),
+        };
+        (!self.is_empty()).then(|| fit.into_iter().chain(position).collect::<Vec<_>>().join(";"))
+    }
+}
+
 /// Parsed display attributes for a media reference.
 ///
 /// In addition to moss's recognized vocabulary (`fit` / `position` / `align`),
@@ -271,25 +324,15 @@ impl MediaAttrs {
             && self.extra_attrs.is_empty()
     }
 
-    /// Build an inline CSS style string, or `None` if empty.
-    ///
-    /// Example output: `"object-fit:contain;object-position:left"`.
-    /// `align` does NOT contribute — it emits as a class (see [`Self::css_class`]).
-    /// `class_names` and `extra_attrs` are also out of style: classes ride on
-    /// the `class` attribute, extras ride on their own attribute slots.
-    pub fn to_inline_style(&self) -> Option<String> {
-        if self.fit.is_none() && self.position.is_none() {
-            return None;
-        }
+    /// The display words a picture is drawn with.
+    pub fn display(&self) -> ImageDisplay {
+        ImageDisplay { fit: self.fit, position: self.position }
+    }
 
-        let mut parts = Vec::new();
-        if let Some(ref fit) = self.fit {
-            parts.push(format!("object-fit:{}", fit.to_css_value()));
-        }
-        if let Some(ref pos) = self.position {
-            parts.push(format!("object-position:{}", pos.to_css_value()));
-        }
-        Some(parts.join(";"))
+    /// [`ImageDisplay::to_inline_style`]. `align` and `class_names` emit as
+    /// classes (see [`Self::css_class`]), `extra_attrs` as their own attributes.
+    pub fn to_inline_style(&self) -> Option<String> {
+        self.display().to_inline_style()
     }
 
     /// CSS class name for the moss-recognized vocabulary, or `None` if no
@@ -353,7 +396,8 @@ pub fn split_pipe(raw: &str) -> (&str, &str) {
 /// from the portion after `|`.
 ///
 /// Recognized keywords map to [`Fit`], [`Position`], and [`AlignSide`]
-/// variants, including a `focus:X%,Y%` [`Position::Focus`] point. Recognized
+/// variants, including a `focus:X%,Y%` [`Position::Focus`] point or a
+/// `focus:X%,Y%,W%,H%` [`Position::Area`]. Recognized
 /// `key=value` pairs: `color=<css-color>` (stored in
 /// [`MediaAttrs::color`]; consumed by the build's cover-color ladder).
 /// Empty-value tokens (`color=`) are silently ignored. Unknown tokens are
@@ -427,12 +471,10 @@ pub fn parse_media_attrs(raw: &str) -> MediaAttrs {
     }
 }
 
-/// Recognize the spec § P9 width tokens (`body | wide | page | screen | full`).
-///
-/// `full` is the author-facing alias for `screen` — both at the fenced-div
-/// AttrBlock layer (see [`crate::ast::attrs::match_width_token`]) and here at
-/// the wikilink pipe-alias layer. The returned `&'static str` is the
-/// canonical value-space term emitted as `data-width="..."`.
+/// Recognize the width words (`body | wide | page | screen | full`) of
+/// [`crate::ast::attrs::WIDTH_TOKENS`], at the fenced-div attribute layer and
+/// the wikilink pipe-alias layer alike. The returned `&'static str` is the
+/// canonical value-space term emitted as `data-width="..."` (`full` → `screen`).
 ///
 /// The check is exact-match on the full input (case-sensitive ASCII): a string
 /// like `"wide screen"` returns `None` so that multi-word captions like
@@ -440,13 +482,7 @@ pub fn parse_media_attrs(raw: &str) -> MediaAttrs {
 /// Callers that handle multi-pipe wikilink aliases should split on `|` and
 /// call this on each trimmed segment individually.
 pub fn match_width_token(s: &str) -> Option<&'static str> {
-    match s {
-        "body" => Some("body"),
-        "wide" => Some("wide"),
-        "page" => Some("page"),
-        "screen" | "full" => Some("screen"),
-        _ => None,
-    }
+    crate::ast::attrs::WIDTH_TOKENS.iter().find(|(word, _)| *word == s).map(|(_, value)| *value)
 }
 
 /// Recognize a single image-figure width segment: a named token
@@ -552,8 +588,8 @@ pub fn set_image_width(image_md: &str, width: Option<&str>) -> String {
     {
         let (path, pothole) = inner.split_once('|').unwrap_or((inner, ""));
         // Strip any existing width/size from every segment, keeping align
-        // and whatever else each segment carries.
-        let mut parts: Vec<String> = pothole
+        // and whatever else each segment carries; a pixel size goes too.
+        let mut parts: Vec<String> = split_pixel_size(pothole).0
             .split('|')
             .filter(|s| !s.is_empty())
             .filter_map(segment_without_size)
@@ -580,7 +616,7 @@ pub fn set_image_width(image_md: &str, width: Option<&str>) -> String {
                 // Strip width/size per segment (not upfront-filtered: an
                 // empty leading segment is the empty-alt placeholder and
                 // must survive to round-trip `![|55%]`, below).
-                let rest_alt: String = alt_raw
+                let rest_alt: String = split_alt_pixel_size(alt_raw).0
                     .split('|')
                     .filter_map(segment_without_size)
                     .collect::<Vec<_>>()
@@ -661,6 +697,46 @@ pub(crate) fn classify_alias_segment(segment: &str) -> AliasSegment {
     }
 }
 
+/// A picture's size in CSS pixels as the author wrote it: `120` or `200x150`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: Option<u32>,
+}
+
+/// The size a picture is shown at where it sits in a paragraph.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PictureSize {
+    Pixels(Pixels),
+    /// `40%` of the paragraph, kept only in a paragraph whose pictures all
+    /// carry a size.
+    Percent(String),
+}
+
+/// Read a pipe segment that is wholly a pixel size, Obsidian's `N` or `NxM`:
+/// ASCII digits only, each number at least 1, surrounding spaces allowed.
+/// No unit, no sign, no `xM` without a width.
+///
+/// MIRROR: the editor's `parsePixelSize` in moss-syntax's `cm-image-extract.ts`.
+/// Stricter than `resolve::embed_renderer::Sizing::parse` on purpose: that one
+/// reads an embed's frame with units and percents, where a picture's `%` is
+/// already its figure width.
+pub fn parse_pixel_size(seg: &str) -> Option<Pixels> {
+    // `u32::from_str` takes a leading `+`, so the digits are checked first.
+    let number = |n: &str| {
+        (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| n.parse::<u32>().ok())
+            .flatten()
+            .filter(|v| *v >= 1)
+    };
+    let s = seg.trim();
+    let (width, height) = match s.split_once('x') {
+        Some((w, h)) => (number(w)?, Some(number(h)?)),
+        None => (number(s)?, None),
+    };
+    Some(Pixels { width, height })
+}
+
 /// An image's pipe text, sorted segment by segment.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImageWords {
@@ -669,21 +745,32 @@ pub struct ImageWords {
     pub display: String,
     /// The caption segments, rejoined with `|` and trimmed.
     pub caption: String,
+    /// The pixel size, from the last segment when it is wholly one (see
+    /// [`parse_pixel_size`]).
+    pub pixels: Option<Pixels>,
 }
 
 impl ImageWords {
-    /// The `object-fit` / `object-position` declarations the display words ask for.
-    pub fn img_style(&self) -> Option<String> {
-        parse_media_attrs(&self.display).to_inline_style()
+    pub fn image_display(&self) -> ImageDisplay {
+        parse_media_attrs(&self.display).display()
     }
 }
 
 /// Sort `alias` with [`classify_alias_segment`]. Earlier placement segments win.
+///
+/// Only the last segment can be a pixel size, as in Obsidian, so
+/// `120|A caption` and `120|wide` keep the number as caption text.
 pub fn read_image_words(alias: &str) -> ImageWords {
-    let mut words = ImageWords::default();
+    let (rest, pixels) = split_pixel_size(alias);
+    sort_image_words(rest, pixels)
+}
+
+/// Sort pipe text whose pixel size, if any, was already taken off its end.
+pub(crate) fn sort_image_words(rest: &str, pixels: Option<Pixels>) -> ImageWords {
+    let mut words = ImageWords { pixels, ..Default::default() };
     let mut display: Vec<String> = Vec::new();
     let mut caption: Vec<String> = Vec::new();
-    for segment in alias.split('|') {
+    for segment in rest.split('|') {
         match classify_alias_segment(segment) {
             AliasSegment::Placement(found, rest) => {
                 words.placement.fill_from(found);
@@ -697,6 +784,23 @@ pub fn read_image_words(alias: &str) -> ImageWords {
     words.display = display.join(" ");
     words.caption = caption.join("|").trim().to_string();
     words
+}
+
+/// `alias` split into what precedes its pixel size and the size: the last
+/// segment, when it is wholly one.
+/// MIRROR: the editor's `withoutPixelSize` in moss-syntax's `cm-image-extract.ts`.
+pub(crate) fn split_pixel_size(alias: &str) -> (&str, Option<Pixels>) {
+    let (rest, last) = alias.rsplit_once('|').unwrap_or(("", alias));
+    match parse_pixel_size(last) {
+        Some(px) => (rest, Some(px)),
+        None => (alias, None),
+    }
+}
+
+/// [`split_pixel_size`] for a standard image's bracket text, where a size
+/// counts only after a `|`: `![120](x.png)` keeps "120" as its alt.
+pub(crate) fn split_alt_pixel_size(alt: &str) -> (&str, Option<Pixels>) {
+    if alt.contains('|') { split_pixel_size(alt) } else { (alt, None) }
 }
 
 /// Every single-token display word, in the spellings the parsers read, aliases included.
@@ -724,7 +828,7 @@ pub fn display_word_warning(caption: &str) -> Option<String> {
     let known = words.join(", ");
     if lower.starts_with("focus:") && Position::from_keyword(&lower).is_none() {
         return Some(format!(
-            "'{word}' is not a focus point; write focus:X%,Y% with whole percentages from 0 to 100 (display words: {known})"
+            "'{word}' is not a focus point; write focus:X%,Y% or focus:X%,Y%,W%,H% with whole percentages from 0 to 100, the area inside the picture (display words: {known})"
         ));
     }
     let near = words.iter().find(|known_word| swapped_from(&lower, known_word))?;

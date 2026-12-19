@@ -46,60 +46,90 @@ use super::math_text::math_source_from_other;
 use super::node::{Block, CalloutKind, Fold, Inline};
 use super::url::Url;
 
-/// The vocabulary [`push_atom`] speaks — every distinguishable kind of
-/// content a plain-text-flattening walker can encounter. Moved verbatim
-/// from `heading::text` (see that module for [`super::super::heading::text::events_to_text`],
-/// the mid-parse sibling that reads `pulldown_cmark::Event`s instead of
-/// `Inline`s and therefore cannot share this walker, only its policy).
-pub(crate) enum TextAtom<'a> {
-    /// Author text or code-span content. Reproduced verbatim: a code span's
-    /// backticks are markup, its contents are prose.
-    Verbatim(&'a str),
-    /// An equation, already in **delimited markdown-source** form
-    /// (`$…$` / `$$…$$`). See [`super::math_text`] for why plain-text
-    /// contexts get the source rather than the bare TeX.
-    Math(Cow<'a, str>),
-    /// An explicit line break inside the flattened run.
-    Break,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InlineTextPurpose {
+    Plain,
+    ArticleCount,
 }
 
-/// **THE** policy for [`inlines_to_plain_text`] / `events_to_text`: the
-/// single place that decides what each kind of content contributes to
-/// flattened plain text. Both walkers funnel through it.
-pub(crate) fn push_atom(out: &mut String, atom: TextAtom<'_>) {
-    match atom {
-        TextAtom::Verbatim(t) => out.push_str(t),
-        TextAtom::Math(src) => out.push_str(&src),
-        TextAtom::Break => out.push(' '),
-    }
-}
-
-fn push_inlines(inlines: &[Inline], out: &mut String) {
-    for inline in inlines {
+/// The one inline-flattening walk: what each kind of content contributes to
+/// bare text. A line break (`LineBreak`, an inline `<br>`) contributes
+/// `line_break`.
+fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose, line_break: &str) {
+    let skip_urls = purpose == InlineTextPurpose::ArticleCount;
+    let mut inlines = inlines.iter().peekable();
+    while let Some(inline) = inlines.next() {
         match inline {
-            Inline::Text(t) => push_atom(out, TextAtom::Verbatim(t)),
-            Inline::Code(c) => push_atom(out, TextAtom::Verbatim(c)),
+            Inline::Text(t) if skip_urls => {
+                // A URL can span several text events (for example when an
+                // entity is decoded), but cannot run into a link's label.
+                let mut run = Cow::Borrowed(t.as_str());
+                while let Some(Inline::Text(next)) = inlines.peek() {
+                    run.to_mut().push_str(next);
+                    inlines.next();
+                }
+                out.push_str(&without_visible_urls(&run));
+            }
+            Inline::Code(_) if skip_urls => out.push(' '),
+            // A code span's backticks are markup, its contents are prose.
+            Inline::Text(t) | Inline::Code(t) => out.push_str(t),
             Inline::Emphasis(children)
             | Inline::Strong(children)
             | Inline::Strikethrough(children)
-            | Inline::Mark(children) => push_inlines(children, out),
+            | Inline::Mark(children) => push_inlines(children, out, purpose, line_break),
             // A footnote marker is a pointer, not reading text: it must not
             // shift a heading's anchor slug or leak into a description.
             Inline::FootnoteRef(_) => {}
             // A checkbox contributes no flattened text.
             Inline::TaskMarker(_) => {}
-            Inline::Link { children, .. } => push_inlines(children, out),
-            Inline::Image { alt, .. } => push_atom(out, TextAtom::Verbatim(alt)),
-            Inline::LineBreak => push_atom(out, TextAtom::Break),
-            // A math fallback node is raw HTML, but it is the only
-            // `Inline::Other` that carries author text.
+            Inline::Link { url, children, is_wikilink: false, .. }
+                if skip_urls && link_displays_url(url, children) =>
+            {
+                // Keep prose on either side of a URL label distinct, even
+                // when the autolink had no surrounding spaces in the source.
+                out.push(' ');
+            }
+            Inline::Link { children, .. } => push_inlines(children, out, purpose, line_break),
+            Inline::Image { alt, .. } if skip_urls => out.push_str(&without_visible_urls(alt)),
+            Inline::Image { alt, .. } => out.push_str(alt),
+            Inline::LineBreak => out.push_str(line_break),
+            Inline::Embed(_) => {}
+            // A math fallback node is raw HTML, but it and a `<br>` are the
+            // only `Inline::Other` that say anything in plain text. Math is
+            // given in its delimited markdown source (see `super::math_text`).
             Inline::Other(html) => {
                 if let Some(src) = math_source_from_other(html) {
-                    push_atom(out, TextAtom::Math(Cow::Owned(src)));
+                    out.push_str(&src);
+                } else if is_br_tag(html) {
+                    out.push_str(line_break);
                 }
             }
         }
     }
+}
+
+/// Whether `html` is one `<br>` tag, however it is closed, cased or attributed.
+pub(crate) fn is_br_tag(html: &str) -> bool {
+    let inner = html.trim().strip_prefix('<').and_then(|h| h.strip_suffix('>')).unwrap_or_default();
+    let name = inner.trim_end_matches('/').split_whitespace().next().unwrap_or_default();
+    name.eq_ignore_ascii_case("br")
+}
+
+/// A heading's words on one line: [`inlines_to_plain_text`] with every line
+/// break, written as `<br>` or by breaking the line in a setext heading, read
+/// as a space. The id, the contents list and every other reader of a heading's
+/// text take it from here, so two lines never run together into one word.
+pub fn heading_text(inlines: &[Inline]) -> String {
+    inlines_to_plain_text(inlines).replace('\n', " ")
+}
+
+/// A heading's words with its lines run together, as its id was read before a
+/// line break counted as a space. Only the alias that keeps a stored link
+/// answering uses it.
+pub(crate) fn heading_text_fused(inlines: &[Inline]) -> String {
+    let mut out = String::new();
+    push_inlines(inlines, &mut out, InlineTextPurpose::Plain, "");
+    out.replace('\n', "")
 }
 
 /// Flatten an inline slice to plain text: emphasis/link/image markup
@@ -113,8 +143,196 @@ fn push_inlines(inlines: &[Inline], out: &mut String) {
 /// body wants (that's [`render_plain_text`]).
 pub fn inlines_to_plain_text(inlines: &[Inline]) -> String {
     let mut out = String::new();
-    push_inlines(inlines, &mut out);
+    push_inlines(inlines, &mut out, InlineTextPurpose::Plain, " ");
     out
+}
+
+/// The words a reader sees in a passage, for judging its language: no picture's
+/// `alt`, no equation, and of code only an address.
+pub(crate) fn passage_text(inlines: &[Inline]) -> String {
+    let mut out = String::new();
+    push_passage(inlines, &mut out);
+    out
+}
+
+fn push_passage(inlines: &[Inline], out: &mut String) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(t) => out.push_str(t),
+            Inline::Code(c) if crate::i18n::passage::is_address(c) => out.push_str(c),
+            Inline::Emphasis(children)
+            | Inline::Strong(children)
+            | Inline::Strikethrough(children)
+            | Inline::Mark(children)
+            | Inline::Link { children, .. } => push_passage(children, out),
+            Inline::LineBreak => out.push(' '),
+            Inline::Code(_) | Inline::Image { .. } | Inline::Embed(_) | Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Other(_) => {}
+        }
+    }
+}
+
+fn url_scheme_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
+}
+
+fn visible_url_char(c: char) -> bool {
+    c.is_alphanumeric() || unicode_normalization::char::is_combining_mark(c) || "-._~:/?#[]@!$&'()*+,;=%".contains(c)
+}
+
+fn starts_visible_url(text: &str) -> bool {
+    if !text.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    let address = if text.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("www.")) {
+        text.get(4..)
+    } else {
+        text.trim_start_matches(url_scheme_char).strip_prefix("://")
+    };
+    address.is_some_and(|rest| rest.starts_with(visible_url_char))
+}
+
+fn link_displays_url(url: &Url, children: &[Inline]) -> bool {
+    let [Inline::Text(label)] = children else { return false };
+    let href = url.href();
+    if label != href {
+        return href.strip_prefix("mailto:") == Some(label.as_str());
+    }
+    // The parser can keep an email autolink's bare address as its href.
+    !href.contains(char::is_whitespace)
+        && (crate::i18n::passage::is_address(href)
+            || href.split_once(':').is_some_and(|(scheme, rest)| {
+                scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && scheme.chars().all(url_scheme_char)
+                    && !rest.is_empty()
+            }))
+}
+
+/// Strip visible URL runs without changing the surrounding prose. The scheme
+/// is ASCII, but paths may contain Unicode letters. Surrounding full-width
+/// sentence punctuation delimits the run instead of being swallowed by it.
+fn without_visible_urls(text: &str) -> Cow<'_, str> {
+    let mut chars = text.char_indices().peekable();
+    let mut after_url = 0;
+    let mut prose = String::new();
+    let mut in_scheme = false;
+    while let Some((offset, c)) = chars.next() {
+        if !in_scheme && starts_visible_url(text.get(offset..).unwrap_or_default()) {
+            prose.push_str(text.get(after_url..offset).unwrap_or_default());
+            prose.push(' ');
+            while chars.peek().is_some_and(|&(_, c)| visible_url_char(c)) {
+                chars.next();
+            }
+            after_url = chars.peek().map_or(text.len(), |&(offset, _)| offset);
+        }
+        in_scheme = url_scheme_char(c);
+    }
+    if after_url == 0 {
+        Cow::Borrowed(text)
+    } else {
+        prose.push_str(text.get(after_url..).unwrap_or_default());
+        Cow::Owned(prose)
+    }
+}
+
+/// Count text in a Markdown body (already stripped of frontmatter).
+/// URLs, raw HTML, and code do not contribute. Ordinary link labels count.
+pub fn article_text_count(markdown: &str) -> usize {
+    let mut count = 0;
+    let mut add_inlines = |inlines: &[Inline]| {
+        let mut text = String::new();
+        push_inlines(inlines, &mut text, InlineTextPurpose::ArticleCount, " ");
+        count += mixed_text_count(&text);
+    };
+    super::visit_blocks(&super::parse(markdown), |block| {
+        match block {
+            Block::Heading { children, .. } | Block::Paragraph(children) | Block::DefinitionTitle(children) => {
+                add_inlines(children.as_slice());
+            }
+            Block::Table { header, rows, .. } => {
+                for cell in header.iter().chain(rows.iter().flatten()) {
+                    add_inlines(cell.as_slice());
+                }
+            }
+            _ => {}
+        }
+        true
+    });
+    count
+}
+
+fn mixed_text_count(text: &str) -> usize {
+    let mut count = 0;
+    let mut in_word = false;
+    for c in text.chars() {
+        if crate::heading::opening::is_cjk(c) && c.is_alphanumeric() {
+            count += 1;
+            in_word = false;
+        } else if c.is_whitespace() {
+            in_word = false;
+        } else if c.is_alphanumeric() && !in_word {
+            count += 1;
+            in_word = true;
+        }
+    }
+    count
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_combines_cjk_letters_with_other_words() {
+    assert_eq!(article_text_count("中Latin文かな한글 ｶﾅ 〇𠀀 north-east [go](https://example.com/忽略) ，？！"), 13);
+    assert_eq!(article_text_count(&"汉".repeat(1234)), 1234);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_ignores_punctuation_and_non_prose_markup() {
+    assert_eq!(article_text_count(" \n\n、・！？ --\n\n<!-- 忽略 -->\n\n```text\n忽略\n```"), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_zh_inline_code() {
+    assert_eq!(article_text_count("中文正文。 `cargo build`"), 4);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_en_inline_code() {
+    assert_eq!(article_text_count("Three ordinary words. `cargo build`"), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_zh_bare_url() {
+    assert_eq!(article_text_count("中文正文。 https://example.com/path"), 4);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_zh_autolink() {
+    assert_eq!(article_text_count("中文正文。 <https://example.com/path>"), 4);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_en_bare_url() {
+    assert_eq!(article_text_count("Three ordinary words. https://example.com/path"), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_en_autolink() {
+    assert_eq!(article_text_count("Three ordinary words. <https://example.com/path>"), 3);
+    assert_eq!(article_text_count("Three ordinary words. <writer@example.com>"), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_keeps_the_label_after_an_adjacent_bare_url() {
+    assert_eq!(article_text_count("https://example.com/a[链接](https://example.org)"), 2);
+    // The entity can split the URL across more than one text event.
+    assert_eq!(article_text_count("https://example.com/?x=1&amp;y=2[ordinary label](https://example.org)"), 2);
 }
 
 /// Render a [`Document`] to a plain-text string.
@@ -236,6 +454,7 @@ fn render_block(
             kind,
             fold,
             title,
+            heading,
             children,
         } => {
             let body = render_blocks_to_string(children, index, hoisted, list_depth);
@@ -245,6 +464,10 @@ fn render_block(
             let mut marker_line = callout_marker(*kind, *fold);
             if let Some(t) = title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
                 marker_line.push(' ');
+                if let Some(h) = heading {
+                    marker_line.push_str(&"#".repeat(h.level.into()));
+                    marker_line.push(' ');
+                }
                 marker_line.push_str(t);
             }
             let mut full = marker_line;
@@ -265,7 +488,7 @@ fn render_block(
             let mut num = start.unwrap_or(1);
             let indent = "  ".repeat(list_depth);
             for item_blocks in items {
-                let item = if let [Block::Paragraph(inlines)] = item_blocks.as_slice() {
+                let item = if let Some(inlines) = super::render::tight_inlines(item_blocks) {
                     let mut s = String::new();
                     render_inlines_plain(inlines, index, &mut s);
                     s
@@ -281,10 +504,11 @@ fn render_block(
                     // that one adjacency. Every other pair of blocks keeps
                     // its normal blank-line separation.
                     let mut s = String::new();
-                    for (i, child) in item_blocks.iter().enumerate() {
+                    let children = super::node::without_marks(item_blocks);
+                    for (i, child) in children.iter().enumerate() {
                         if i > 0
                             && matches!(child, Block::List { .. })
-                            && matches!(item_blocks[i - 1], Block::Paragraph(_))
+                            && matches!(children[i - 1], Block::Paragraph(_))
                         {
                             while s.ends_with('\n') {
                                 s.pop();
@@ -352,6 +576,7 @@ fn render_block(
         }
         Block::Shortcode(_) => {}
         Block::ThematicBreak => out.push_str("---\n\n"),
+        Block::SourceMark { .. } | Block::BlockId(_) => {}
         Block::Figure { image, .. } => {
             render_inline_plain(image, index, out);
             out.push_str("\n\n");
@@ -376,7 +601,7 @@ fn render_block(
             }
             render_blocks(children, index, hoisted, list_depth, out);
         }
-        Block::Other(_) => {
+        Block::Embed(_) | Block::Other(_) => {
             // Raw HTML (block-level) is not text-bearing in a plain-text
             // lowering — matches the pre-migration walker, which never
             // arm'd `Event::Html`.
@@ -479,14 +704,16 @@ fn render_inline_plain(inline: &Inline, index: &FootnoteIndex, out: &mut String)
             }
         }
         Inline::LineBreak => out.push('\n'),
+        Inline::Embed(_) => {}
         Inline::Other(html) => {
             if let Some(src) = math_source_from_other(html) {
                 out.push('`');
                 out.push_str(&src);
                 out.push('`');
+            } else if is_br_tag(html) {
+                out.push('\n');
             }
-            // A non-math `Inline::Other` is raw inline HTML — invisible in
-            // plain text, matching the pre-migration walker (no Html arm).
+            // Any other raw inline HTML is invisible in plain text.
         }
     }
 }
@@ -538,6 +765,19 @@ mod tests {
     }
 
     #[test]
+    fn a_list_item_from_another_file_reads_like_one_written_in_place() {
+        let mark = || Block::SourceMark { file: "note.md".into(), host: 1, line: 1, end: 1 };
+        let text = |t: &str| Block::Paragraph(vec![Inline::Text(t.into())]);
+        let list = |items| Block::List { ordered: false, start: None, item_source_lines: vec![], items };
+        let item = |marked: bool| {
+            let blocks = [text("outer"), list(vec![vec![text("inner")]])];
+            blocks.into_iter().flat_map(|b| marked.then(mark).into_iter().chain([b])).collect::<Vec<_>>()
+        };
+        let plain = |marked| render_plain_text(&Document::from_blocks(vec![list(vec![item(marked)])]));
+        assert_eq!(plain(true), plain(false));
+    }
+
+    #[test]
     fn unordered_list_uses_dash_bullets() {
         assert_eq!(render("- one\n- two\n"), "- one\n- two\n\n");
     }
@@ -555,9 +795,14 @@ mod tests {
     }
 
     #[test]
+    fn an_inline_br_is_a_line_break_in_plain_text() {
+        assert_eq!(render("one<br>two\n"), "one\ntwo\n\n");
+    }
+
+    #[test]
     fn blockquote_prefixes_every_line_with_gt() {
         // A soft break inside a paragraph folds to a literal "\n" in the AST
-        // (matching `heading::text`'s documented SoftBreak handling), so this
+        // so this
         // stays two lines, each carrying its own `> ` prefix.
         assert_eq!(
             render("> line one\n> line two\n"),
@@ -661,6 +906,12 @@ mod tests {
     fn callout_reconstructs_marker_line() {
         let out = render("> [!note] Heads up\n> Body text.\n");
         assert_eq!(out, "> [!note] Heads up\n> Body text.\n\n");
+    }
+
+    #[test]
+    fn callout_heading_title_keeps_its_marker() {
+        let out = render("> [!question]- ### What is it?\n> Body.\n");
+        assert_eq!(out, "> [!question]- ### What is it?\n> Body.\n\n");
     }
 
     #[test]

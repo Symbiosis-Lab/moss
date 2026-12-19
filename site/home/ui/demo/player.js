@@ -3,15 +3,18 @@
 //
 // A driver is any object shaped like:
 //   typeInto(targetName, text, { signal }) -> Promise<boolean>   animated typing into a named input; resolves false if interrupted
-//   setTextInto(targetName, text) -> void | Promise<void>    instant equivalent
+//   setTextInto(targetName, text, { signal }) -> void | Promise<void>    instant equivalent
+//   write(targetName, text, { signal, reveals }) -> Promise<boolean>   click a text target, then type into the editor
+//   writeInstant(targetName, text, { signal }) -> void | Promise<void>    instant equivalent
 //   click(targetName, { signal }) -> Promise<boolean>   animated click; resolves false if interrupted
 //   clickInstant(targetName, { signal }) -> void | Promise<void>    instant equivalent
 //   context(targetName, { signal }) -> Promise<boolean>   animated right-click; resolves false if interrupted
 //   contextInstant(targetName, { signal }) -> void | Promise<void>    instant equivalent
 //   dblclick(targetName, { signal }) -> Promise<boolean>   animated double-click; resolves false if interrupted
 //   dblclickInstant(targetName, { signal }) -> void | Promise<void>    instant equivalent
-// `player.js` never touches `scene.fixture` or `scene.open` — loading a scene's opening state is
-// the stage's job (it owns the iframe and the fixture). This module only plays `scene.steps`.
+//   drag(fromName, toName, { signal }) -> Promise<boolean>   animated drag; resolves false if interrupted
+//   dragInstant(fromName, toName, { signal }) -> void | Promise<void>    instant equivalent
+// Loading the interface a scene plays on is demo-frame.js's job.
 
 /** One entry per verb a scene step can use. Adding a verb is adding an entry here. Each `run`
  * takes `reveals` last and forwards it to the driver untouched — player.js knows only that a step
@@ -20,25 +23,34 @@
 const VERBS = {
   // Types into a named input (docs/reference/docs-demo.md, "Scene format") — `{ "typeInto": { "target": "...",
   // "text": "..." } }` — for the site's own `<input>` fields (a rename prompt, a properties search
-  // box) that aren't the harvested editor's own typing surface (driver.js).
+  // box) that aren't the framed editor's own typing surface (driver.js).
   typeInto: {
     run: (driver, arg, locale, signal) => driver.typeInto(arg.target, resolveLocale(arg.text, locale), { signal }),
-    instant: (driver, arg, locale) => driver.setTextInto(arg.target, resolveLocale(arg.text, locale)),
+    instant: (driver, arg, locale, signal) => driver.setTextInto(arg.target, resolveLocale(arg.text, locale), { signal }),
+  },
+  // Clicks the end of the page's text and types into it: `{ "write": { "target": "...", "text": "..." } }`.
+  write: {
+    run: (driver, arg, locale, signal, reveals) => driver.write(arg.target, resolveLocale(arg.text, locale), { signal, reveals }),
+    instant: (driver, arg, locale, signal) => driver.writeInstant(arg.target, resolveLocale(arg.text, locale), { signal }),
   },
   click: {
     run: (driver, arg, locale, signal, reveals) => driver.click(arg, { signal, reveals }),
     instant: (driver, arg, locale, signal) => driver.clickInstant(arg, { signal }),
   },
-  // A right-click — how the harvested app's own menus open (docs/reference/docs-demo.md, "Scene format").
+  // A right-click — how the app's own menus open (docs/reference/docs-demo.md, "Scene format").
   context: {
     run: (driver, arg, locale, signal, reveals) => driver.context(arg, { signal, reveals }),
     instant: (driver, arg, locale, signal) => driver.contextInstant(arg, { signal }),
   },
-  // A double-click — how the harvested app's tree divider collapses/reopens the tree
-  // (gestures.md, "Collapse the tree").
+  // A double-click: collapses the tree on its divider, selects a word in the text.
   dblclick: {
     run: (driver, arg, locale, signal, reveals) => driver.dblclick(arg, { signal, reveals }),
     instant: (driver, arg, locale, signal) => driver.dblclickInstant(arg, { signal }),
+  },
+  // `{ "drag": { "from": "...", "to": "..." } }`
+  drag: {
+    run: (driver, arg, locale, signal, reveals) => driver.drag(arg.from, arg.to, { signal, reveals }),
+    instant: (driver, arg, locale, signal) => driver.dragInstant(arg.from, arg.to, { signal }),
   },
 };
 

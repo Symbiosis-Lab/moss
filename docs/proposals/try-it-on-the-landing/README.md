@@ -1,6 +1,8 @@
 # Try moss on the landing page, with nothing to install
 
-_Status:_ In progress
+_Status:_ Withdrawn
+
+The demo was taken off the landing on 2026-12-02 because it was not ready. Its code is in git history: `git log --diff-filter=D -- site/home/try-it` names the commit that removed it.
 
 A visitor on mosspub.com drops a note or a picture, or on a phone taps a button, and sees it as a moss page in place, drawn by moss's own renderer running in the browser. Nothing is uploaded. When they are done they take the folder with them, as a zip or saved straight into a folder, and open it in moss.
 

@@ -15,6 +15,7 @@ import {
   NavigationHistory,
 } from "./navigation-history";
 import { IframeRPC } from "./iframe-rpc";
+import { RELOAD_REASONS, swapKindOf, type ReloadWhy } from "./preview-refresh-decision";
 import { pageSource } from "./page-source";
 import type { PageInfo } from "@symbiosis-lab/moss-ui";
 import { UrlAutocomplete } from "./url-autocomplete";
@@ -226,7 +227,10 @@ export class NavigationManager {
    * slot (not an array) keeps the contract obvious.
    */
   private navigationResultListener: ((info: NavigationResultInfo) => void) | null = null;
+  /** Told when a navigation ends, landed or abandoned, so changes held back while it was pending can reach the screen. */
+  private navigationSettledListener: ((how: 'landed' | 'abandoned') => void) | null = null;
   private previewRequirementListener: ((urlPath: string) => void) | null = null;
+  private trustRequestListener: (() => void) | null = null;
   // URL autocomplete
   private autocompleteContainer: HTMLElement | null = null;
   private autocomplete: UrlAutocomplete | null = null;
@@ -236,13 +240,6 @@ export class NavigationManager {
   private previewContainer: HTMLElement | null;
   private toggleButton: HTMLElement | null;
   private isMobileMode: boolean = false;
-  /**
-   * Optional callback invoked after every device-mode transition
-   * (desktop → mobile or mobile → desktop). PreviewManager wires this to
-   * re-apply the current zoom so the correct transform branch is used after
-   * a toggle. Single-slot (one consumer) — same pattern as navigationResultListener.
-   */
-  private deviceModeChangeListener: ((isMobile: boolean) => void) | null = null;
 
   // Folder path for article detection (set by PreviewManager)
   private folderPath: string = "";
@@ -251,13 +248,14 @@ export class NavigationManager {
   // The parent owns this state; the bridge is stateless.
   private lastEditorPosition: { line: number; anchorId: string | null; atTop: boolean; atBottom: boolean } | null = null;
 
-  // Tracks who last took ownership of the preview scroll position.
+  // Who holds the preview's scroll position: the one owner of that question.
   // 'editor' = editor line sync drives the preview (default).
-  // 'user'   = a deliberate user hash-nav holds the position; editor sync is
-  //            suppressed until the user next scrolls the editor.
+  // 'user'   = the person holds the place, by scrolling the preview or following
+  //            a hash link; editing the text leaves it, and the editor takes
+  //            it back at the person's next deliberate move there.
   //
   // Invariant: any call site that calls scrollToSourceLine on behalf of the
-  // editor must also set this to 'editor' (via claimScrollForEditor or inline).
+  // editor must first win claimScrollForEditor (or set this inline).
   private scrollIntent: 'editor' | 'user' = 'editor';
 
   /** The page the preview is currently showing; its source is the page source's answer. */
@@ -286,6 +284,7 @@ export class NavigationManager {
       this.pageRequest.bump();
       this.followShownPage();
       info(`[NavigationManager] navigation abandoned: no page reported in within ${ms}ms`);
+      this.navigationSettledListener?.('abandoned');
       this.reportPreviewRequirement();
     }, ms);
   }
@@ -368,6 +367,15 @@ export class NavigationManager {
    *  navigation. Pass `null` to clear. See {@link NavigationResultInfo}. */
   setNavigationResultListener(cb: ((info: NavigationResultInfo) => void) | null): void {
     this.navigationResultListener = cb;
+  }
+
+  setNavigationSettledListener(cb: ((how: 'landed' | 'abandoned') => void) | null): void {
+    this.navigationSettledListener = cb;
+  }
+
+  /** The shell's own answer to the preview's Trust notice. The request carries nothing. */
+  setTrustRequestListener(cb: (() => void) | null): void {
+    this.trustRequestListener = cb;
   }
 
   /** Report the page the preview requests; Rust resolves its source. */
@@ -684,6 +692,7 @@ export class NavigationManager {
         const { type, theme } = event.data ?? {};
         if (type === "moss-theme-change" && (theme === "light" || theme === "dark")) setThemeOverride(theme);
         if (type === "moss-theme-request") this.pushThemeToIframe(this.currentShellTheme());
+        if (type === "moss-trust-request") this.trustRequestListener?.();
       }
     });
 
@@ -937,13 +946,14 @@ export class NavigationManager {
       // without pushing history). Whatever it was, the pending traversal is
       // over — a stale marker here would misclassify the next echo.
       this.pendingNavType = null;
-      // Restore scroll
-      // to the editor's last known position so the preview stays in sync —
-      // but only when the editor owns the scroll. If the user clicked a
-      // hash link (scrollIntent === 'user'), preserve that position.
+      // Restore scroll to the editor's last known position so the preview
+      // stays in sync — but only when the editor owns the scroll (a hash link
+      // sets 'user': preserve that position), and only when that line is off
+      // screen: a line still in view stays where the reader, or the browser's
+      // own restore, has put it.
       if (this.scrollIntent === 'editor' && this.lastEditorPosition) {
         debug(`[NavigationManager] Same-URL reload — restoring scroll to line ${this.lastEditorPosition.line} (atTop=${this.lastEditorPosition.atTop})`);
-        this.scrollToSourceLine(this.lastEditorPosition.line, this.lastEditorPosition.anchorId, this.lastEditorPosition.atTop, this.lastEditorPosition.atBottom);
+        void this.scrollToSourceLine(this.lastEditorPosition.line, this.lastEditorPosition.anchorId, this.lastEditorPosition.atTop, this.lastEditorPosition.atBottom, true, true);
       } else {
         debug(`[NavigationManager] Same-URL reload, scroll preserved (intent=${this.scrollIntent})`);
       }
@@ -994,6 +1004,7 @@ export class NavigationManager {
         warn(`[NavigationManager] navigation-result listener threw: ${e}`);
       }
     }
+    this.navigationSettledListener?.('landed');
 
     // Post-navigation scroll re-assertion for editor-driven navigations.
     // When the editor triggered this nav (echo), the new page has no scroll
@@ -1285,9 +1296,6 @@ export class NavigationManager {
     // titlebar, so that padding must be dropped inside the iframe. Signal the
     // mode so the bridge toggles `.moss-mobile-frame` and site.css gates it.
     this.pushDeviceModeToIframe(this.isMobileMode);
-    // Notify PreviewManager so it can re-apply zoom with the correct transform
-    // branch (desktop: scale+width-compensation+origin:0 0; mobile: translate+scale).
-    this.deviceModeChangeListener?.(this.isMobileMode);
   }
 
   private updateToggleButton(): void {
@@ -1341,23 +1349,27 @@ export class NavigationManager {
 
   /**
    * Morph the current document in place, preserving scroll, focus and undo.
-   * Anything but `applied` lets the current request fall back to reload.
+   * Anything but `applied` names why the request must fall back to a reload.
    */
-  async morph(): Promise<"applied" | "declined" | "failed"> {
-    if (!this.rpc || this.requestedUrl) return "failed";
+  async morph(): Promise<{ applied: true } | ({ applied: false } & ReloadWhy)> {
+    if (!this.rpc || this.requestedUrl) return { applied: false, reason: "no-bridge" };
     const request = this.pageRequest.current();
     const result = await this.rpc.morph();
-    if (this.pageRequest.isStale(request)) return "failed";
+    if (this.pageRequest.isStale(request)) return { applied: false, reason: "morph-error", detail: "a newer request began" };
     if (result.applied) {
       this.applyMorphedTitle(result.title);
-      return "applied";
+      return { applied: true };
     }
-    if ("declined" in result) {
-      debug(`[NavigationManager] morph declined, author scripts [${result.declined.join(", ")}] → reload`);
-      return "declined";
+    if (RELOAD_REASONS[result.reason].fault) warn(`[NavigationManager] morph failed: ${result.reason} ${result.detail ?? ""} → reload fallback`);
+    return result;
+  }
+
+  /** Have the page fetch these files again where it uses them, and no other. */
+  swapAssets(paths: string[]): void {
+    for (const path of paths) {
+      const assetType = swapKindOf(path);
+      if (assetType) this.iframe?.contentWindow?.postMessage({ type: "moss-asset-ready", assetType, path }, "*");
     }
-    warn(`[NavigationManager] morph failed: ${result.error} → reload fallback`);
-    return "failed";
   }
 
   /** One call into the previewed page; rejects when it has no bridge. */
@@ -1368,7 +1380,7 @@ export class NavigationManager {
    * Used for editor-to-preview scroll sync.
    *
    * Invariant: any external call site that invokes this on behalf of the editor
-   * must first call claimScrollForEditor() (or set scrollIntent = 'editor'
+   * must first win claimScrollForEditor() (or set scrollIntent = 'editor'
    * inline) so the intent model stays consistent. Internal calls inside
    * handleNavigationUpdate write scrollIntent inline as part of the transition.
    */
@@ -1385,7 +1397,7 @@ export class NavigationManager {
     }
   }
 
-  async scrollToSourceLine(line: number, fallbackAnchorId: string | null, atTop = false, atBottom = false, onlyIfOffscreen = false): Promise<void> {
+  async scrollToSourceLine(line: number, fallbackAnchorId: string | null, atTop = false, atBottom = false, onlyIfOffscreen = false, afterLoad = false): Promise<void> {
     if (!this.rpc) return;
     try {
       // atTop / atBottom flow to the bridge as args[1] / args[2]. When atTop is
@@ -1396,8 +1408,9 @@ export class NavigationManager {
       // rather than the editor being scrolled). The bridge drops it when the
       // target is already comfortably in view — it is the only party that knows
       // that. Without it, following the caret would twitch the preview on every
-      // keystroke.
-      const matched = await this.rpc.call<number>('scrollToSourceLine', line, atTop, atBottom, onlyIfOffscreen);
+      // keystroke. args[4] afterLoad marks the restore after a reload: the
+      // bridge judges it once the page has loaded and been put back.
+      const matched = await this.rpc.call<number>('scrollToSourceLine', line, atTop, atBottom, onlyIfOffscreen, ...(afterLoad ? [true] : []));
       // Anchor fallback only when (a) the bridge truly found no element AND
       // (b) we are not at an edge (an edge short-circuit returns without a
       // line match but is authoritative — don't override it with the anchor).
@@ -1515,15 +1528,6 @@ export class NavigationManager {
   }
 
   /**
-   * Register a callback invoked after every device-mode change (desktop ↔ mobile).
-   * PreviewManager uses this to re-apply zoom when the user toggles the device-toggle
-   * pill, keeping the correct transform branch in sync. Pass null to unregister.
-   */
-  setDeviceModeChangeListener(cb: ((isMobile: boolean) => void) | null): void {
-    this.deviceModeChangeListener = cb;
-  }
-
-  /**
    * Set the folder path for article detection.
    * Called by PreviewManager when the project path changes.
    */
@@ -1532,13 +1536,22 @@ export class NavigationManager {
     this.folderPath = path;
   }
 
+  /** The person scrolled the preview themselves: the place is theirs until the editor claims it. */
+  holdScrollForUser(): void {
+    this.scrollIntent = 'user';
+  }
+
   /**
-   * Reclaim scroll ownership for the editor. Call this before any
-   * scrollToSourceLine invocation that originates from the editor — it
-   * transfers intent from 'user' (hash-nav hold) back to 'editor'.
+   * Take the scroll for the editor before any scrollToSourceLine that
+   * originates from it, moving intent from 'user' back to 'editor'. A request
+   * that only follows an edit (typing, Return, deleting, undo) yields to the
+   * person's place instead and returns false: the text changed, not where they
+   * are looking.
    */
-  claimScrollForEditor(): void {
+  claimScrollForEditor(edited = false): boolean {
+    if (edited && this.scrollIntent === 'user') return false;
     this.scrollIntent = 'editor';
+    return true;
   }
 
   /**

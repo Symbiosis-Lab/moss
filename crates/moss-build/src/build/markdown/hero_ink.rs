@@ -186,7 +186,7 @@ pub struct Face {
 }
 
 impl Face {
-    /// Small print: the credit, the colophon, an edition line.
+    /// Small print: the credit and the colophon.
     const SMALL: Face = Face { font: CREDIT_FONT_PX, need: MIN_CONTRAST };
 }
 
@@ -235,8 +235,7 @@ impl Crop {
 /// pixels but not the bars a contained picture leaves.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
-    /// `object-position` as fractions.
-    position: (f32, f32),
+    position: moss_core::media::Position,
     max_height: Option<moss_core::media::MaxHeight>,
     /// `fade=top`: the page shows through the top, and a phone's box is
     /// [`PHONE_FADE_FLOOR_PX`] tall unless capped.
@@ -276,11 +275,8 @@ impl Frame {
     /// keeps its foot, every other hero its top. Only a closing picture is
     /// capped or faded.
     pub fn new(position: Option<moss_core::media::Position>, max_height: Option<moss_core::media::MaxHeight>, align: Option<&str>, faded: bool, closing: bool, words: Words) -> Self {
-        let position = match position.map(|p| p.percentages()) {
-            Some((x, y)) => (f32::from(x) / 100.0, f32::from(y) / 100.0),
-            None if closing && align == Some("top") => (0.5, 1.0),
-            None => (0.5, 0.0),
-        };
+        use moss_core::media::Position;
+        let position = position.unwrap_or(if closing && align == Some("top") { Position::Bottom } else { Position::Top });
         Frame { position, max_height: max_height.filter(|_| closing), faded: faded && closing, closing, phone: closing, top_clear: 0.0, words, theme: TypeTheme::default(), strip: 0.0 }
     }
 
@@ -341,7 +337,8 @@ impl Frame {
             .map(|i| from + (to - from) * i as f32 / 4.0)
             .map(|width| {
                 let height = self.box_height(aspect, layout, width);
-                Crop::cover(aspect, (width, height), self.position).area(rows(width, height), cols(width, height), face(width))
+                let at = self.position.in_frame(1.0 / f64::from(aspect.max(0.01)), f64::from(width / height.max(1.0)));
+                Crop::cover(aspect, (width, height), (at.x as f32 / 100.0, at.y as f32 / 100.0)).area(rows(width, height), cols(width, height), face(width))
             })
             .collect();
         Spot(areas)
@@ -353,13 +350,12 @@ impl Frame {
 const WORDS_SHARE: f32 = 0.6;
 /// How tall a closing picture's words box is at most on a desktop (22rem): a
 /// heading, a row of links and the box's padding. It bounds the box where the
-/// glyphs' own reach is not read (`align` other than `top`), the edition
-/// band and the least cap.
+/// glyphs' own reach is not read (`align` other than `top`) and the least cap.
 const WORDS_PX: f32 = 352.0;
 /// How tall an ordinary hero's box is on a desktop, as a share of the
 /// viewport width. The picture is cropped from the foot up, so a picture
 /// taller than that shows only the top of it.
-const DESKTOP_BOX_RATIO: f32 = 0.42;
+const DESKTOP_BOX_RATIO: f32 = moss_core::media::frame::HERO_BOX_HEIGHT_RATIO as f32;
 /// The rows of a box a block `share` of its height tall covers, for `align`.
 fn words_span(align: Option<&str>, share: f32) -> Span {
     match align {
@@ -452,22 +448,6 @@ pub fn credit_spot(frame: &Frame, aspect: f32, layout: Layout, colophon: bool, s
     Spot(areas.collect())
 }
 
-/// How tall the edition block is.
-const EDITION_PX: f32 = 96.0;
-
-/// Where a closing picture's edition block can sit. Align top puts it under the
-/// words, which reach at most `WORDS_PX`, so the band runs from the box's top
-/// to that plus the block's height. Any other alignment, and a phone's column,
-/// can put it anywhere in the box.
-pub fn edition_spot(align: Option<&str>, aspect: f32, layout: Layout, frame: &Frame) -> Spot {
-    let rows = |_, height: f32| match (layout, align) {
-        (Layout::Narrow, _) => (0.0, 1.0),
-        (_, Some("top")) => (0.0, ((WORDS_PX + EDITION_PX) / height).min(1.0)),
-        _ => (0.0, 1.0),
-    };
-    frame.spot(aspect, layout, rows, |_, _| (0.0, 1.0), |_| Face::SMALL)
-}
-
 /// How far down the box a faded top runs, as site.css draws it: on a phone,
 /// and from 48rem.
 pub const FADE_DEPTH: (f32, f32) = (0.5, 0.38);
@@ -501,18 +481,6 @@ impl Fade {
     fn blend(self, level: f32, alpha: f32) -> f32 {
         (1.0 - alpha) * self.ground + alpha * level
     }
-}
-
-/// The ink an edition block takes: one ink that reads in every layout's band,
-/// else `None` and the block keeps its panel. `fade_at` gives a layout's fade
-/// ([`Fade::resolve`]).
-pub fn edition_ink(grid: &Ground, aspect: f32, align: Option<&str>, frame: &Frame, fade_at: impl Fn(Layout) -> Option<Option<Fade>>) -> Option<Ink> {
-    let inks: Vec<Option<Ink>> = Layout::ALL
-        .into_iter()
-        .map(|layout| readable_ink(grid, &edition_spot(align, aspect, layout, frame), fade_at(layout)?, Inks::words()))
-        .collect();
-    let first = inks[0]?;
-    inks.iter().all(|ink| *ink == Some(first)).then_some(first)
 }
 
 /// WCAG AA for text.
@@ -805,9 +773,7 @@ fn readings(grid: &Ground, aspect: f32, align: Option<&str>, frame: &Frame, cred
 /// says the same of the dark theme: the `dark=` picture, or the one picture
 /// again, over the dark page colour where it fades. A faded theme whose page
 /// colour is unresolved measures no words, so they keep their panel.
-/// `data-edition` is the ink the edition block takes, measured over its band
-/// in every layout (absent: the block keeps its panel). Empty when nothing was
-/// measured.
+/// Empty when nothing was measured.
 pub fn ink_attributes(
     lookup: Option<&crate::build::media::dimensions::MediaDimensionLookup>,
     light: &str,
@@ -841,15 +807,14 @@ pub fn ink_attributes(
         });
         let foot_tones = closing.then(|| grid.tones(&foot_spot(&frame, aspect, ground.credit), None, false));
         let foot = foot_tones.and_then(|tones| Backing::Auto.accept(better_ink(&tones, Inks::words())));
-        let edition = closing.then(|| edition_ink(&grid, aspect, align, &frame, |layout| Fade::resolve(frame.faded, page, layout))).flatten();
-        Some((words.join(" "), foot, credit.join(" "), edition))
+        Some((words.join(" "), foot, credit.join(" ")))
     };
     let day = reading(light, ground.theme(false), ground.credit_light);
     // Without a `dark=` picture the one picture is shown in both themes.
     let night = reading(dark.unwrap_or(light), ground.theme(true), ground.credit_dark);
     let mut out = String::new();
     for (suffix, picture) in [("", day), ("-night", night)] {
-        if let Some((words, foot, credit, edition)) = picture {
+        if let Some((words, foot, credit)) = picture {
             if !words.is_empty() {
                 out.push_str(&format!(r#" data-words{suffix}="{words}""#));
             }
@@ -858,9 +823,6 @@ pub fn ink_attributes(
             }
             if !credit.is_empty() {
                 out.push_str(&format!(r#" data-credit{suffix}="{credit}""#));
-            }
-            if let Some(ink) = edition {
-                out.push_str(&format!(r#" data-edition{suffix}="{}""#, ink.as_str()));
             }
         }
     }
@@ -1047,7 +1009,7 @@ pub fn warn_closing_options(doc: &moss_core::ast::Document, closes_page: bool, f
         }
         if lacks_alt(hero, closing) {
             crate::build::cli_output::log_note!(
-                "[{file_path}] `:::hero` has a picture and no `alt=`, so a screen reader skips it. Describe it with `:::hero {{image=… alt=\"…\"}}`; a picture that is only decoration can stay as it is."
+                "[{file_path}] `:::hero` has a picture and no description, so a screen reader skips it. Describe it in the embed (`![Two herons](a.jpg)`) or with `alt=\"…\"` on the fence; a picture that is only decoration can stay as it is."
             );
         }
         if let Some((px, need)) = short_cap(hero, theme).filter(|_| closing && !hero.overlay.is_empty()) {
@@ -1207,19 +1169,6 @@ mod tests {
     }
 
     #[test]
-    fn an_edition_takes_the_ink_only_where_every_layout_reads_it() {
-        let sky = lookup_of(&[("a.png", &banded(SKY, SKY, 1.0))]);
-        let attrs = ink_attributes(Some(&sky), "/a.png", None, plain(Some("top"), Backing::Auto, true));
-        assert!(attrs.contains(r#"data-edition="dark""#), "{attrs}");
-        let ground = lookup_of(&[("b.png", &banded(GROUND, GROUND, 1.0))]);
-        let attrs = ink_attributes(Some(&ground), "/b.png", None, plain(Some("top"), Backing::Auto, true));
-        assert!(attrs.contains(r#"data-edition="light""#), "{attrs}");
-        let split = lookup_of(&[("c.png", &banded(SKY, GROUND, 0.7))]);
-        let attrs = ink_attributes(Some(&split), "/c.png", None, plain(Some("top"), Backing::Auto, true));
-        assert!(!attrs.contains("data-edition="), "{attrs}");
-    }
-
-    #[test]
     fn a_full_width_page_reaches_less_far_than_a_default_one() {
         // The wide box on a default-width page runs to 65% of the width, on a full-width page to 48%.
         let mut img = RgbImage::from_pixel(100, 40, Rgb(SKY));
@@ -1374,25 +1323,25 @@ mod tests {
     fn a_slugged_folder_is_found_under_its_output_url() {
         let img = banded(SKY, GROUND, 0.7);
         let meta = MediaMetadata {
-            path: "評選/art.png".into(),
+            path: "年鑑/art.png".into(),
             dimensions: Some((160, 70)),
             ..Default::default()
         };
-        let overrides = std::collections::HashMap::from([("評選".to_string(), "awards".to_string())]);
-        let lookup = MediaDimensionLookup::new(&[meta], &[], &overrides, None, &Default::default()).with_grounds(vec![("評選/art.png".to_string(), Ground::from_image(&img))]);
-        let attrs = ink_attributes(Some(&lookup), "/awards/art.png", None, plain(Some("top"), Backing::Auto, false));
+        let overrides = std::collections::HashMap::from([("年鑑".to_string(), "annals".to_string())]);
+        let lookup = MediaDimensionLookup::new(&[meta], &[], &overrides, None, &Default::default()).with_grounds(vec![("年鑑/art.png".to_string(), Ground::from_image(&img))]);
+        let attrs = ink_attributes(Some(&lookup), "/annals/art.png", None, plain(Some("top"), Backing::Auto, false));
         assert!(attrs.contains("data-words="), "{attrs}");
     }
 
     #[test]
     fn a_picture_in_a_non_ascii_folder_is_found_under_its_encoded_url() {
         let meta = MediaMetadata {
-            path: "評選/art.png".into(),
+            path: "年鑑/art.png".into(),
             dimensions: Some((160, 70)),
             ..Default::default()
         };
-        let lookup = MediaDimensionLookup::new(&[meta], &[], &Default::default(), None, &Default::default()).with_grounds(vec![("評選/art.png".to_string(), Ground::from_image(&banded(SKY, GROUND, 0.7)))]);
-        let attrs = ink_attributes(Some(&lookup), "/%E8%A9%95%E9%81%B8/art.png", None, plain(None, Backing::Never, false));
+        let lookup = MediaDimensionLookup::new(&[meta], &[], &Default::default(), None, &Default::default()).with_grounds(vec![("年鑑/art.png".to_string(), Ground::from_image(&banded(SKY, GROUND, 0.7)))]);
+        let attrs = ink_attributes(Some(&lookup), "/%E5%B9%B4%E9%91%91/art.png", None, plain(None, Backing::Never, false));
         assert!(attrs.contains("data-words="), "{attrs}");
     }
 
@@ -1635,7 +1584,18 @@ mod tests {
         assert_eq!(foot(Frame::new(None, cap, Some("top"), false, true, Words::default())), Some(Ink::Dark));
         assert_eq!(foot(Frame::new(Some(moss_core::media::Position::Top), cap, Some("top"), false, true, Words::default())), None);
         // An ordinary hero keeps its top unless it names a position.
-        assert_eq!(Frame::new(None, None, Some("top"), false, false, Words::default()).position, (0.5, 0.0));
+        assert_eq!(Frame::new(None, None, Some("top"), false, false, Words::default()).position, moss_core::media::Position::Top);
+    }
+
+    #[test]
+    fn a_marked_area_is_measured_where_the_box_shows_it() {
+        use moss_core::media::Position;
+        let cap = moss_core::media::MaxHeight::parse("clamp(420px, 50vw, 680px)");
+        let shown = |position| foot_spot(&Frame::new(Some(position), cap, Some("top"), false, true, Words::default()), 77.0 / 100.0, false).0.iter().map(|a| a.shown).collect::<Vec<_>>();
+        // The area ends at the picture's foot, so every crop does; a point at its centre leaves rows below.
+        let area = shown(Position::from_keyword("focus:0%,80%,100%,20%").unwrap());
+        assert_eq!(area, shown(Position::Bottom));
+        assert_ne!(area, shown(Position::Focus(50, 90)));
     }
 
     #[test]

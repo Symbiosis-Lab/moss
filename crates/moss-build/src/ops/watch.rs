@@ -94,6 +94,8 @@ pub type RebuildAttempt = Arc<
 pub struct WatchConfig {
     /// The watched project root.
     pub folder_path: String,
+    /// The folder's open session; its derived work follows `cadence`.
+    pub session: Arc<crate::system::folder_session::FolderSession>,
     /// Runs the worker loop and the watcher session task.
     pub spawner: Arc<dyn Spawner>,
     /// Resolves when the host wants this folder's watch torn down. The GUI
@@ -230,21 +232,12 @@ pub fn ensure_worker(
 /// on a folder's first build waits for its picture batch. Creates and deletes
 /// stay with the sweep.
 async fn edits_since_shown(folder: std::path::PathBuf) -> Option<worker::RebuildRequest> {
-    use crate::build::watch::drift;
     let stash = sweep::walk::stashed_baseline(&folder.to_string_lossy())?;
     tokio::task::spawn_blocking(move || {
         let deadline = std::time::Instant::now() + sweep::WALK_DEADLINE;
         let walked = sweep::walk::walk_with_error(&folder, Some(deadline), None).ok()?;
-        let report = drift::detect_drift(&stash, &walked.files, &[], &folder, drift::probe_missing, Some(deadline), false);
-        let edited: Vec<String> = report
-            .drifted
-            .iter()
-            .filter(|(rel, d)| d.kind == drift::DriftKind::Edited && crate::build::manifest::is_page_source_key(rel))
-            .map(|(rel, _)| rel.clone())
-            .collect();
-        if edited.is_empty() {
-            return None;
-        }
+        let report = sweep::edited_pages(&stash, &walked.files, &folder, deadline)?;
+        let edited: Vec<String> = report.drifted.keys().cloned().collect();
         log::info!("Rebuild triggered by {} page(s) saved before the watcher started (e.g. {:?})", edited.len(), edited[0]);
         Some(sweep::request_for_drift(&folder, &report, &edited, stash.captured_at))
     })
@@ -262,6 +255,7 @@ async fn edits_since_shown(folder: std::path::PathBuf) -> Option<worker::Rebuild
 pub async fn start(config: WatchConfig) {
     let WatchConfig {
         folder_path,
+        session,
         spawner,
         mut shutdown_rx,
         emit,
@@ -278,11 +272,8 @@ pub async fn start(config: WatchConfig) {
     let health = supervision::register(&folder_path);
 
     // Derived work (the debounced seal, search) waits on this cadence while
-    // nobody is looking. The host registers the session before its watch
-    // starts; without one the gate stays open, which is today's behavior.
-    if let Some(session) = crate::system::folder_session::registry().get(&folder_path) {
-        session.follow_cadence(cadence.clone());
-    }
+    // nobody is looking.
+    session.follow_cadence(cadence.clone());
 
     drop(spawner.spawn(Box::pin(async move {
         // The task's claim on the folder's worker, released on every exit

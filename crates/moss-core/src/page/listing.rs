@@ -73,7 +73,7 @@ pub fn select<'a, P: SitePage>(scope: &ListingScope<'_>, pages: &'a [P], site: L
                 return false;
             }
             let in_folder = (url.starts_with(&prefix) && !kept_here.iter().any(|dir| url.starts_with(dir)))
-                || p.also_in().iter().any(|f| f == folder);
+                || p.also_in().iter().any(|f| also_in_folder(f, url, p.is_folder_index()) == folder);
             if !in_folder {
                 return false;
             }
@@ -87,6 +87,29 @@ pub fn select<'a, P: SitePage>(scope: &ListingScope<'_>, pages: &'a [P], site: L
         })
         .collect();
     one_per_translation(picked, scope.edition)
+}
+
+/// The folder an `also_in:` entry names for the page at `url_path`: an entry
+/// starting `./` or `../` is relative to the page's own folder in the site (a
+/// folder's home page is in the folder itself), any other is the folder's
+/// address as written.
+pub fn also_in_folder<'a>(entry: &'a str, url_path: &str, is_folder_index: bool) -> std::borrow::Cow<'a, str> {
+    if !(entry.starts_with("./") || entry.starts_with("../") || entry == "..") {
+        return entry.into();
+    }
+    let dir = url_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let mut parts: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
+    if !is_folder_index {
+        parts.pop();
+    }
+    for step in entry.split('/') {
+        match step {
+            "" | "." => {}
+            ".." => { parts.pop(); }
+            name => parts.push(name),
+        }
+    }
+    parts.join("/").into()
 }
 
 /// A listing that reaches more than one edition shows a translated piece once:
@@ -223,6 +246,8 @@ pub fn named_edition_home<'a, P: SitePage>(reference: &str, pages: &'a [P]) -> O
 /// What a listing's order reads beyond its pages.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OrderAsk<'a> {
+    /// The listed folder, not the page hosting the listing.
+    pub folder: &'a str,
     /// The listing reaches every page below its folder.
     pub flatten: bool,
     /// A per-listing `sort:`, which wins over the folder's.
@@ -234,33 +259,80 @@ pub struct OrderAsk<'a> {
     pub when: Option<&'a str>,
     /// The minute the site is built at, `YYYY-MM-DDTHH:MM`.
     pub now: &'a str,
+    /// A listing nobody curated (a generated folder index) is an archive:
+    /// unless the folder types a list or its pages pin an order, it reads by
+    /// date and keeps its automatic year headings.
+    pub archive: bool,
 }
 
 /// A listing's pages in listing order, cut at the limit.
 #[derive(Debug, Clone)]
 pub struct Ordered<'a, P> {
+    pub folder: String,
     pub resolved: ResolvedSort,
     pub style: Resolved<String>,
     /// The group the listing draws, after the sort axis has had its say.
     pub group: String,
-    /// Upcoming events placed soonest first, which the renderer must not
-    /// date-sort back to newest first.
+    /// Core's order is final: an event listing's two runs, or upcoming events
+    /// soonest first, which the renderer must not date-sort back.
     pub pre_ordered: bool,
     pub limited: Vec<&'a P>,
     pub truncated: bool,
 }
 
+/// One `where:<field>=<value>`, shared by page listings and data-file rows: a
+/// field holding several values (a page's list) matches when one of them is
+/// the value, ignoring case and surrounding spaces as term names do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Where {
+    pub field: String,
+    pub value: String,
+}
+
+impl Where {
+    /// `status=Funded`; a value may hold spaces, never a comma or a `|`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (field, value) = text.split_once('=')?;
+        let (field, value) = (field.trim(), value.trim());
+        (!field.is_empty() && !value.is_empty()).then(|| Where { field: field.to_string(), value: value.to_string() })
+    }
+
+    pub fn matches<S: AsRef<str>>(&self, values: &[S]) -> bool {
+        let wanted = crate::terms::term_fold(&self.value);
+        values.iter().any(|v| crate::terms::term_fold(v.as_ref()) == wanted)
+    }
+}
+
+/// What a listing keeps of the pages its selector picked.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct KeepFilter<'f> {
+    /// `covers:only`: only pages with a listing cover.
+    pub covers_only: bool,
+    /// `when:past` or `when:upcoming`.
+    pub when: Option<&'f str>,
+    /// Every `where:`; a page is kept when it matches all.
+    pub wheres: &'f [Where],
+}
+
 /// Of the pages the selector picked, those a host's listing keeps: never the
-/// host itself, only covered ones under `covers: only`, and only those its
-/// `when` keeps. `covered` says whether a page has a listing cover.
-pub fn keep<'a, P: SitePage>(picked: Vec<&'a P>, host: Option<&P>, covers_only: bool, when: Option<&str>, now: &str, covered: impl Fn(&P) -> bool) -> Vec<&'a P> {
+/// host itself, then what `filter` keeps. `covered` says whether a page has a
+/// listing cover, `values` what a page holds in a field.
+pub fn keep<'a, P: SitePage>(
+    picked: Vec<&'a P>,
+    host: Option<&P>,
+    filter: KeepFilter<'_>,
+    now: &str,
+    covered: impl Fn(&P) -> bool,
+    values: impl Fn(&P, &str) -> Vec<String>,
+) -> Vec<&'a P> {
     // A page that lists a folder it sits inside (a whole-site listing at the
     // root) is among the selector's pages; a folder's own index never is.
     picked
         .into_iter()
         .filter(|p| host.is_none_or(|h| p.url_path() != h.url_path()))
-        .filter(|p| !covers_only || covered(p))
-        .filter(|p| keeps(when, *p, now))
+        .filter(|p| !filter.covers_only || covered(p))
+        .filter(|p| keeps(filter.when, *p, now))
+        .filter(|p| filter.wheres.iter().all(|w| w.matches(&values(p, &w.field))))
         .collect()
 }
 
@@ -285,47 +357,77 @@ pub fn keeps<P: SitePage + ?Sized>(when: Option<&str>, page: &P, now: &str) -> b
 /// is the listed folder's home, `None` for a folder without one; `is_rich`
 /// says whether a page has a cover or an excerpt, which moves the detected style.
 pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAsk<'_>, is_rich: impl Fn(&P) -> bool) -> Ordered<'a, P> {
-    // A folder without a home has no sort intent: newest first.
-    let mut resolved = match target {
-        Some(t) if ask.flatten => crate::sort::resolve_folder_sort(t, pages),
-        Some(t) => t.resolve_for_direct_children(),
-        None => ResolvedSort { axis: SortAxis::Date, explicit_order: None },
+    let resolved = if let Some(axis) = ask.sort {
+        crate::sort::resolve_listing_sort(ask.folder, Some(&crate::sort::SortField::Axis(axis)), pages)
+    } else if ask.archive {
+        archive_sort(ask.folder, target, pages)
+    } else {
+        member_sort(ask.folder, target, pages, ask.flatten)
     };
-    if let Some(axis) = ask.sort {
-        resolved = ResolvedSort { axis, explicit_order: None };
-    }
-    let (style, group) = listing_config(pages, ask.style, ask.group, is_rich);
-    let group = effective_group(&group, &resolved);
-    let sorted = crate::sort::sort_by_resolved(pages, &resolved);
-    // Upcoming events lead whatever the folder's sort is, so `limit` cuts from
-    // that order.
-    let soonest_first = group != "upcoming"
+    // Like the sort, an embed that names no style takes the one the folder's home declares.
+    let declared = target.and_then(|t| t.children_style()).filter(|s| s.is_explicit());
+    let (style, group) = listing_config(pages, ask.style.or(declared), ask.group, is_rich);
+    // A standalone upcoming filter is already an authored date order,
+    // including for presentation. It must not carry the inferred sequence.
+    let soonest_first = group.value != "upcoming"
         && ask.when == Some("upcoming")
         && ask.sort.is_none()
         && target.is_none_or(|t| t.declared_sort().is_none());
-    let sorted = if group == "upcoming" || soonest_first {
-        upcoming_first(sorted, ask.now, !resolved.is_date_order() && !soonest_first)
+    let (resolved, sorted) = if group.value == "upcoming" {
+        upcoming_order(pages, ask.now, resolved)
     } else {
-        sorted
+        let sort = if soonest_first { resolved.chronological(SortAxis::DateAsc) } else { resolved };
+        let sorted = crate::sort::sort_by_resolved(pages, &sort);
+        (sort, sorted)
     };
+    let group = if ask.archive && !resolved.has_pins() { group.value } else { effective_group(&group, &resolved) };
     let (limited, truncated) = match ask.limit {
         Some(n) if n > 0 && n < sorted.len() => (sorted[..n].to_vec(), true),
         _ => (sorted, false),
     };
-    Ordered { resolved, style, group, pre_ordered: soonest_first, limited, truncated }
+    let pre_ordered = soonest_first || group == "upcoming";
+    Ordered { folder: ask.folder.to_string(), resolved, style, group, pre_ordered, limited, truncated }
 }
 
-/// Upcoming events first (soonest first), then the rest (newest first). With
-/// `keep_order` (already ordered by a non-date axis) each part keeps its order.
-fn upcoming_first<'a, P: SitePage>(pages: Vec<&'a P>, now: &str, keep_order: bool) -> Vec<&'a P> {
-    let (soon, rest): (Vec<_>, Vec<_>) = pages.into_iter().partition(|p| is_upcoming(*p, now));
-    if keep_order {
-        return soon.into_iter().chain(rest).collect();
+/// Explicit sorts may have been resolved already (including a term kind's
+/// typed list), but only for the direct children: a flattened list reads
+/// the pages it lists. Inference always reads the actual selector's members.
+pub(super) fn member_sort<P: SitePage>(folder: &str, target: Option<&P>, pages: &[&P], flatten: bool) -> ResolvedSort {
+    let declared = target.and_then(|t| t.declared_sort());
+    if let Some(sort) = target.and_then(|t| t.direct_children_sort()) {
+        if !flatten && !sort.is_inferred() {
+            return sort.clone().in_listing(folder);
+        }
     }
-    let by = |axis| ResolvedSort { axis, explicit_order: None };
-    let mut sorted = crate::sort::sort_by_resolved(&soon, &by(SortAxis::DateAsc));
-    sorted.extend(crate::sort::sort_by_resolved(&rest, &by(SortAxis::Date)));
-    sorted
+    crate::sort::resolve_listing_sort(folder, declared, pages)
+}
+
+/// A generated index's plan: the folder's typed list, else the order its
+/// pages pin, else by date.
+fn archive_sort<P: SitePage>(folder: &str, target: Option<&P>, pages: &[&P]) -> ResolvedSort {
+    if let Some(sort) = target.and_then(|t| t.direct_children_sort()).filter(|s| s.explicit_order.is_some()) {
+        return sort.clone().in_listing(folder);
+    }
+    let inferred = crate::sort::resolve_listing_sort(folder, None, pages);
+    if inferred.has_pins() { inferred } else { ResolvedSort::by(SortAxis::Date).in_listing(folder) }
+}
+
+/// Resolve the two runs before applying a limit. Only the earlier run can
+/// contain pins. Explicit non-date sorts still control each run as before.
+fn upcoming_order<'a, P: SitePage>(pages: &[&'a P], now: &str, sort: ResolvedSort) -> (ResolvedSort, Vec<&'a P>) {
+    use crate::sort::sort_by_resolved;
+
+    let (soon, earlier): (Vec<_>, Vec<_>) = pages.iter().copied().partition(|p| is_upcoming(*p, now));
+    let inferred = sort.is_inferred();
+    if !inferred && (!sort.axis.shows_date() || sort.explicit_order.is_some()) {
+        let ordered = sort_by_resolved(&soon, &sort).into_iter().chain(sort_by_resolved(&earlier, &sort)).collect();
+        return (sort, ordered);
+    }
+    let has_earlier_pins = earlier.iter().any(|p| sort.is_pin(None, p.url_path(), p.order()));
+    let earlier_sort = sort.earlier_run(has_earlier_pins);
+    let soon_sort = sort.chronological(SortAxis::DateAsc);
+    let ordered = sort_by_resolved(&soon, &soon_sort).into_iter().chain(sort_by_resolved(&earlier, &earlier_sort)).collect();
+    (if inferred { earlier_sort } else { sort }, ordered)
 }
 
 /// A listing's style and group: the author's (frontmatter or cascade) when
@@ -359,11 +461,10 @@ pub fn listing_config<P: SitePage>(
     (style, group)
 }
 
-/// The group a listing draws: an explicit one always, a detected one only on
-/// a date order (a title, weight or typed order is a sequence, which year
-/// sections would regroup).
+/// A sequence inferred from pins never groups by year. Otherwise an explicit
+/// group wins and auto grouping is reserved for chronologies.
 pub fn effective_group(group: &Resolved<String>, sort: &ResolvedSort) -> String {
-    if !sort.is_date_order() && !group.is_explicit() {
+    if (sort.is_sequence() && group.value == "year") || (!sort.is_date_order() && !group.is_explicit()) {
         "none".to_string()
     } else {
         group.value.clone()
@@ -384,10 +485,12 @@ pub fn host_listing<'a, P: SitePage>(
 ) -> Option<Ordered<'a, P>> {
     let own = own_listing(host, pages)?;
     let picked = select(&own.scope(host.edition()), pages, site);
-    let kept = keep(picked, Some(host), host.children_covers() == Some("only"), host.children_when(), now, covered);
+    let filter = KeepFilter { covers_only: host.children_covers() == Some("only"), when: host.children_when(), wheres: &[] };
+    let kept = keep(picked, Some(host), filter, now, covered, |_, _| Vec::new());
     let target_url = if own.folder.is_empty() { "index.html".to_string() } else { format!("{}/index.html", own.folder) };
     let target = pages.iter().find(|p| p.is_folder_index() && p.url_path() == target_url);
     let ask = OrderAsk {
+        folder: &own.folder,
         flatten: own.flatten,
         sort: None,
         style: host.children_style(),
@@ -395,6 +498,7 @@ pub fn host_listing<'a, P: SitePage>(
         limit: host.children_limit().map(|n| n as usize),
         when: host.children_when(),
         now,
+        archive: false,
     };
     Some(order(&kept, target, &ask, is_rich))
 }

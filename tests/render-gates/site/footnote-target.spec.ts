@@ -55,14 +55,14 @@ test.describe("footnote :target landing", () => {
       await page.evaluate(() => document.body.scrollHeight),
     );
 
-    // Precondition: the island must actually be hidden here, or the jump
+    // Precondition: the row must actually be hidden here, or the jump
     // below would prove nothing about the reported bug.
     await expect(
-      page.locator('.moss-nav-island[data-shown="true"]'),
-      "setup failed to hide the island via downward scroll",
+      page.locator('body > header[data-row="shown"]'),
+      "setup failed to hide the row via downward scroll",
     ).toHaveCount(0);
     await expect(
-      page.locator('.moss-nav-island[data-ruler="on"]'),
+      page.locator('body > header[data-ruler="on"]'),
       "the contents ruler is up at this width",
     ).toHaveCount(0);
 
@@ -118,28 +118,28 @@ test.describe("footnote :target landing", () => {
     await scrollAndSettle(page, await page.evaluate(() => window.scrollY));
 
     // Asserted, not guarded: the whole point is that the backward hop DOES
-    // reveal the island. An `if (count === 0) return` here would turn the one
+    // reveal the row. An `if (count === 0) return` here would turn the one
     // test that reproduces the bug into a no-op the moment it regressed.
-    const island = page.locator('.moss-nav-island[data-shown="true"]');
+    const bar = page.locator('body > header[data-row="shown"] > .main-nav');
     await expect(
-      island,
-      "the backward jump did not reveal the island — this test no longer reproduces the reported sequence",
+      bar,
+      "the backward jump did not reveal the row — this test no longer reproduces the reported sequence",
     ).toHaveCount(1);
 
-    // Both boxes read AFTER that retrying assertion settles. The island
-    // transitions in from translateY(-12px) over 0.16s, so a box captured
-    // before the reveal completes sits 12px high — which can only ever make
-    // this assertion pass when it should fail.
+    // Both boxes read AFTER that retrying assertion settles. The row slides
+    // down from translateY(-100%), so a box captured before the reveal
+    // completes sits high, which can only ever make this assertion pass when
+    // it should fail.
     await page.waitForFunction(() => {
-      const el = document.querySelector('.moss-nav-island[data-shown="true"]');
+      const el = document.querySelector('body > header[data-row="shown"] > .main-nav');
       return !!el && getComputedStyle(el).transform === "none";
     });
     const markerBox = await marker.boundingBox();
     expect(markerBox).not.toBeNull();
-    const islandBox = await island.boundingBox();
-    expect(islandBox).not.toBeNull();
+    const barBox = await bar.boundingBox();
+    expect(barBox).not.toBeNull();
 
-    expect(markerBox!.y).toBeGreaterThan(islandBox!.y + islandBox!.height);
+    expect(markerBox!.y).toBeGreaterThan(barBox!.y + barBox!.height);
   });
 
   for (const viewport of [
@@ -298,6 +298,8 @@ test.describe("margin sidenotes", () => {
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/fine/");
+    // A ResizeObserver moves the note past the column after load.
+    await expect.poll(() => page.locator(".moss-sidenote").first().evaluate((n) => (n as HTMLElement).style.translate)).not.toBe("");
     const { note, grid, columnRight, paraRight } = await page.evaluate(() => {
       const box = (el: Element | null) => {
         if (!el) throw new Error("fixture /fine/ is missing a note, a grid or its paragraph");
@@ -318,6 +320,54 @@ test.describe("margin sidenotes", () => {
     const overlaps = note.left < grid.right && note.right > grid.left && note.top < grid.bottom && note.bottom > grid.top;
     expect(overlaps, `note ${JSON.stringify(note)} over grid ${JSON.stringify(grid)}`).toBe(false);
   });
+
+  test("an overflowing scroll row beside a note ends before the note", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/scroll/");
+    const grid = page.locator("main article > .moss-grid[data-scroll]");
+    await expect(grid).not.toHaveAttribute("data-fits");
+    const read = () =>
+      page.evaluate(() => {
+        const box = (sel: string) => {
+          const el = document.querySelector(sel);
+          if (!el) throw new Error(`fixture /scroll/ is missing ${sel}`);
+          const r = el.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+        };
+        return { note: box(".moss-sidenote"), grid: box("main article > .moss-grid") };
+      });
+    // The note's translate settles after load; poll until it stops moving.
+    let prev = "";
+    await expect.poll(async () => {
+      const now = JSON.stringify(await read());
+      const settled = now === prev;
+      prev = now;
+      return settled;
+    }).toBe(true);
+    const { note, grid: row } = await read();
+    expect(note.top, "the note should sit beside the row").toBeLessThan(row.bottom);
+    expect(row.right).toBeLessThanOrEqual(note.left);
+  });
+
+  for (const width of [1280, 1440]) {
+    test(`a theme's frame wider than its text keeps the notes in the window at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/notes/");
+      await page.addStyleTag({
+        content: "@layer themes { main > article.container { max-inline-size: 1140px; } article.container > p { max-inline-size: 556px; } }",
+      });
+      await expect
+        .poll(() => page.locator(".moss-sidenote").first().evaluate((el) => el.style.translate), { message: "the notes should still move out of the text" })
+        .not.toBe("");
+      const [boxes, window, scroll] = [
+        await noteBoxes(page),
+        await page.evaluate(() => document.documentElement.clientWidth),
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ];
+      for (const box of boxes) expect(box.right).toBeLessThanOrEqual(window + 0.5);
+      expect(scroll, "sideways scroll").toBeLessThanOrEqual(window);
+    });
+  }
 
   test("notes cited a few words apart stack instead of overlapping", async ({
     page,
@@ -853,10 +903,13 @@ test.describe("margin sidenotes", () => {
         const nav = document.querySelector(".main-nav")!;
         const asides = [...document.querySelectorAll(".moss-sidenote")];
         const a = article.getBoundingClientRect();
+        const n = nav.getBoundingClientRect();
         return {
           articleLeft: a.left,
+          articleRight: a.right,
           articleMid: (a.left + a.right) / 2,
-          navLeft: nav.getBoundingClientRect().left,
+          navLeft: n.left,
+          navRight: n.right,
           noteRight: Math.max(
             ...asides.map((el) => el.getBoundingClientRect().right),
           ),
@@ -866,12 +919,14 @@ test.describe("margin sidenotes", () => {
           clientWidth: document.documentElement.clientWidth,
         };
       });
-      // The invariant layout (C) was actually chosen for, and the one that
-      // survives the change: nav, column and footer share one left edge.
-      expect(
-        Math.abs(geom.navLeft - geom.articleLeft),
-        `nav and column left edges at ${width}px`,
-      ).toBeLessThan(1);
+      // The header keeps the site's width on every page, so the shifted
+      // column must still sit inside it.
+      expect(geom.navLeft, `nav left of the column at ${width}px`).toBeLessThanOrEqual(
+        geom.articleLeft + 1,
+      );
+      expect(geom.navRight, `nav right of the column at ${width}px`).toBeGreaterThanOrEqual(
+        geom.articleRight - 1,
+      );
       // The notes must clear the window with room to spare. 24px, not 0:
       // 100vw counts a scrollbar that clientWidth does not, so a formula
       // solving for an exact fit passes in chromium and clips by 3px in
@@ -919,8 +974,7 @@ test.describe("margin sidenotes", () => {
           reserve: cs.getPropertyValue("--moss-sidenote-reserve").trim(),
           padRight: cs.paddingRight,
           columnMid: (c.left + c.right) / 2,
-          navLeft: n.left,
-          columnLeft: c.left,
+          navMid: (n.left + n.right) / 2,
           half: document.documentElement.clientWidth / 2,
         };
       });
@@ -939,9 +993,9 @@ test.describe("margin sidenotes", () => {
         `column centre offset on a page with no notes at ${width}px`,
       ).toBeLessThan(2);
       expect(
-        Math.abs(geom.navLeft - geom.columnLeft),
-        `nav and column left edges at ${width}px`,
-      ).toBeLessThan(1);
+        Math.abs(geom.navMid - geom.half),
+        `nav centre offset on a page with no notes at ${width}px`,
+      ).toBeLessThan(2);
     }
   });
 });

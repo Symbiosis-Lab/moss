@@ -6,6 +6,7 @@ pub mod dates;
 pub mod filename;
 pub mod link;
 pub mod numerals;
+pub mod passage;
 pub mod path;
 mod strings;
 pub mod vote;
@@ -340,20 +341,13 @@ fn declared_only(
     filename_stem: &str,
     file_path: &str,
 ) -> Option<String> {
-    let declared = frontmatter_lang
-        .map(str::to_string)
-        .or_else(|| crate::home::lang_suffix(filename_stem).map(str::to_string))
-        .or_else(|| crate::home::lang_tree_prefix(file_path).map(str::to_string));
-
-    if let Some(declared) = declared {
-        // Unrecognized frontmatter (`lang: english`) is not a fourth language,
-        // it is a typo — fall through rather than invent `lang="english"`.
-        if crate::home::is_known_language_code(&declared) {
-            return Some(lang_tag(&declared));
-        }
-    }
-
-    None
+    // Unrecognized frontmatter (`lang: english`) is a typo, so the next rung
+    // answers rather than `lang="english"`.
+    frontmatter_lang
+        .filter(|code| crate::home::is_known_language_code(code))
+        .or_else(|| crate::home::lang_suffix(filename_stem))
+        .or_else(|| crate::home::lang_tree_prefix(file_path))
+        .map(lang_tag)
 }
 
 /// A folder card's article count as displayed text: `3 articles`, `三篇`.

@@ -63,9 +63,9 @@ describe('createThresholdTransport', () => {
 
     handlers.get('ThresholdChecking')!({
       kind: 'ThresholdChecking',
-      payload: { token: 7, dirs_visited: 42 },
+      payload: { token: 7 },
     });
-    expect(ui.showChecking).toHaveBeenCalledWith(42, 7);
+    expect(ui.showChecking).toHaveBeenCalledWith(7);
 
     handlers.get('ThresholdPrompt')!({ kind: 'ThresholdPrompt', payload: prompt });
     expect(ui.showPrompt).toHaveBeenCalledWith(prompt);

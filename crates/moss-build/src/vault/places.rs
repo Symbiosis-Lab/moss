@@ -15,7 +15,7 @@ use moss_core::terms::places::precision_diagnostic;
 /// [`moss_core::terms::places::parse_gazetteer`] over a table the build's
 /// TOML parser read, logging what it found.
 pub fn parse_gazetteer(table: &toml::value::Table) -> Gazetteer {
-    let (gazetteer, said) = moss_core::terms::places::parse_gazetteer(&crate::config::core_entries(table));
+    let (gazetteer, said) = moss_core::terms::places::parse_gazetteer(&crate::config::core_table(table, None));
     log_place_messages(said);
     gazetteer
 }

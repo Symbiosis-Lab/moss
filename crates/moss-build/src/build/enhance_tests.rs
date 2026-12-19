@@ -1021,10 +1021,10 @@ fn a_cache_sweep_keeps_the_page_a_slot_record_names() {
     let dir = tempfile::tempdir().unwrap();
     let cache_dir = tempfile::tempdir().unwrap();
     let paths = crate::moss_paths::MossPaths::from_moss_dir(cache_dir.path().join(".moss"));
-    let objects = crate::build::cache::ObjectStore::new(paths.cache_objects());
+    let objects = crate::build::cache::ObjectStore::new(paths.cache_local_objects());
     let transforms = crate::build::cache::TransformCache::new(
-        paths.cache_transforms(),
-        crate::build::cache::ObjectStore::new(paths.cache_objects()),
+        paths.cache_local_transforms(),
+        crate::build::cache::ObjectStore::new(paths.cache_local_objects()),
     );
     let html = "<html><head><!-- slot:head-end --></head><body></body></html>";
     std::fs::write(dir.path().join("index.html"), html).unwrap();
@@ -1164,12 +1164,6 @@ fn slot_inject_record_residual_round_trips_through_the_cache() {
     assert_eq!(read_back.residual, vec!["footer-end".to_string()]);
 }
 
-#[test]
-fn a_site_without_archival_hashes_the_slots_it_hashed_before_the_edition_field() {
-    let expected = crate::build::assets::paths::compute_binary_hash(br#"{"entries":{},"feature_styles":[],"listings":{}}"#);
-    assert_eq!(resolved_slots_hash(&ResolvedSlots::empty()), expected);
-}
-
 /// A batch cancelled mid-run stores and links the pages it reached and leaves
 /// the rest owed, with no blob and no staged link to vouch for them.
 #[test]
@@ -1203,4 +1197,36 @@ fn a_batch_cancelled_mid_run_leaves_the_pages_it_did_not_reach_owed() {
         assert_eq!(page.receipt.content_oid.as_deref(), stored.then(|| page.oid()), "{} receipt", page.receipt.page_path);
         assert_eq!(staged.vouched_oid(&page.receipt.page_path).is_some(), stored, "{} link", page.receipt.page_path);
     }
+}
+
+fn footer_with_end_slot(form: &str) -> ResolvedSlots {
+    let mut slots = ResolvedSlots::empty();
+    slots.merge(
+        &EnhanceResult {
+            success: true,
+            slots: HashMap::from([("footer-end".to_string(), EnhanceContent::Static { html: form.to_string() })]),
+        },
+        0,
+        "native",
+    );
+    slots
+}
+
+const FOOTER_SHELL: &str = "<!-- moss:footer --><footer class=\"container\">\n        <!-- slot:footer-left -->\n        <!-- slot:footer-end -->\n</footer><!-- /moss:footer -->";
+
+#[test]
+fn the_footer_subscribe_form_answers_to_the_subscribe_anchor() {
+    let slots = footer_with_end_slot("<div class=\"moss-subscribe\" data-state=\"idle\"><form></form></div>");
+    let body = "<main><div class=\"moss-subscribe\" data-state=\"idle\"><form></form></div></main>";
+    let out = inject_slots(&format!("{body}{FOOTER_SHELL}"), &slots, "index.html");
+    let footer = &out[out.find("<footer").unwrap()..];
+    assert!(footer.contains(r#"<div class="moss-subscribe" id="subscribe" data-state="idle">"#), "got: {out}");
+    assert_eq!(out.matches(r#"id="subscribe""#).count(), 1, "only the footer's form takes the anchor: {out}");
+}
+
+#[test]
+fn an_authored_subscribe_id_keeps_the_anchor() {
+    let slots = footer_with_end_slot("<div class=\"moss-subscribe\" data-state=\"idle\"><form></form></div>");
+    let out = inject_slots(&format!("<h2 id=\"subscribe\">Join</h2>{FOOTER_SHELL}"), &slots, "index.html");
+    assert_eq!(out.matches(r#"id="subscribe""#).count(), 1, "got: {out}");
 }

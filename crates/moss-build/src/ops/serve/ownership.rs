@@ -243,23 +243,6 @@ fn sweep_dead_records(dir: &Path, keep: &Path) {
     }
 }
 
-/// Whether `folder`'s owner record names a live process other than this one.
-/// Unlike [`find_live_owner`] it asks the process nothing, so an older moss,
-/// which may not answer this one's token, still counts.
-pub(crate) fn live_foreign_owner(folder: &Path) -> bool {
-    let canonical = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
-    read_record(&canonical).ok().flatten().is_some_and(|record| record.pid != std::process::id() && pid_alive(record.pid))
-}
-
-/// Write `record` as `folder`'s owner, for tests standing in for another process.
-#[cfg(test)]
-pub(crate) fn write_record_for_tests(folder: &Path, record: &OwnerRecord) {
-    let canonical = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
-    let path = record_path(&canonical).unwrap();
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, serde_json::to_vec(record).unwrap()).unwrap();
-}
-
 fn read_record(folder: &Path) -> Result<Option<OwnerRecord>, String> {
     let path = record_path(folder)?;
     match std::fs::read_to_string(&path) {
@@ -437,6 +420,12 @@ pub fn already_served_message(owner: Option<&OwnerRecord>) -> String {
 /// a caller can tell the two apart without parsing stderr.
 pub const ALREADY_SERVED_EXIT_CODE: i32 = 3;
 
+/// The `moss build` exit code for "the site was written, but without a data
+/// file it needs": a job that uploads the output with another tool reads it
+/// as its check before publishing. Each file is named on stderr as
+/// `moss: pack-missing <file>`.
+pub const PACK_MISSING_EXIT_CODE: i32 = 4;
+
 /// The vault `site_dir` currently resolves to — a folder's identity for
 /// ownership purposes is its vault root, not whichever generation the cell
 /// happens to be pointing a server at right now. [`acquire_for_site_dir`]
@@ -513,20 +502,14 @@ pub async fn acquire_for_folder(folder: &Path, kind: HostKind, version: String, 
     }
 }
 
-/// The CLI's "build done" line. Under a preview server the pages are served
-/// from `staging` and `current` is only promoted after
-/// `seal_phase::IDLE` without edits, so naming `current` as the output would
-/// be false while a watch is running.
-pub(crate) fn generated_line(name: &str, current: &Path, staging: &Path, serving: bool) -> String {
+/// The CLI's "build done" line. It names no folder to upload: the generation
+/// holds files no other host may serve, and [`crate::ops`]'s last line names
+/// the folder without them.
+pub(crate) fn generated_line(name: &str, staging: &Path, serving: bool) -> String {
     if serving {
-        format!(
-            "📁 '{name}': Site built; the preview serves {}. {} follows after {} s without edits.",
-            staging.display(),
-            current.display(),
-            crate::build::seal_phase::IDLE.as_secs()
-        )
+        format!("📁 '{name}': Site built; the preview serves {}.", staging.display())
     } else {
-        format!("📁 '{name}': Site generated at {}", current.display())
+        format!("📁 '{name}': Site generated")
     }
 }
 
@@ -543,7 +526,7 @@ pub fn preview_ready_line(url: &str) -> String {
 /// printed once, right after [`preview_ready_line`] reports that owner's
 /// URL, by [`acquire_for_site_dir`]'s standby branch.
 pub fn standing_by_message(owner: &OwnerRecord) -> String {
-    format!("served by {:?} (pid {}, moss {}); standing by", owner.kind, owner.pid, owner.version)
+    format!("served by {:?} (pid {}, moss {}); standing by, and taking over when it stops", owner.kind, owner.pid, owner.version)
 }
 
 /// Block until `folder` has no live owner. Polls [`find_live_owner`] on a

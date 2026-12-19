@@ -3,8 +3,8 @@
  *
  * Asserts:
  *   (a) Dropping `application/x-moss-entries` inserts an embed per entry at
- *       the position returned by `posAtCoords`: `![](path)` written from the
- *       page for every kind; `![[name]]` only where the backend refuses a destination.
+ *       the position returned by `posAtCoords`, in the form the engine
+ *       answers; `![[name]]` where the backend refuses the file.
  *   (b) A drop event whose dataTransfer types include `Files` returns false
  *       and does not insert anything (OS drop handled by Tauri path).
  *
@@ -15,13 +15,25 @@
 import { describe, test, expect, vi } from 'vitest';
 import { EditorState, StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { dropExtension, insertEntryEmbedsAtCoords, embedFor, type DestinationFor } from '../cm-drop';
+import { dropExtension, insertEntryEmbedsAtCoords, embedFor, type RefFor } from '../cm-drop';
+import { pickedRef } from './mock-data';
 
-/** Stands in for the engine's `asset_ref_for_path`, for a page in `posts/`. */
 /** Lets the async insert (it asks for destinations first) land. */
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-const destinationFor: DestinationFor = async (t) => (t.startsWith('posts/') ? t.slice(6) : `../${t}`);
+/** The engine's answer (`asset_ref_for_path`) for each target these tests drop, from a page in `posts/`. */
+const EMBEDS: Record<string, string> = {
+  'posts/img-7.png': '![](img-7.png)',
+  'posts/img-9.png': '![](img-9.png)',
+  'posts/file-1.md': '![[file-1]]',
+  'posts/file-2.md': '![[file-2]]',
+  'posts/fallback.png': '![](fallback.png)',
+  'posts/a.png': '![](a.png)',
+  'posts/b.jpg': '![](b.jpg)',
+  'tools/webapp/': '![[/tools/webapp/]]',
+  'webapp/': '![[/webapp/]]',
+};
+const refFor: RefFor = async (t) => (t in EMBEDS ? pickedRef(t, EMBEDS[t]) : null);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -33,7 +45,7 @@ function makeView(doc: string, resolveEntries: (ids: number[]) => string[] = () 
   return new EditorView({
     state: EditorState.create({
       doc,
-      extensions: [dropExtension({ resolveEntries, destinationFor })],
+      extensions: [dropExtension({ resolveEntries, refFor })],
     }),
     parent: container,
   });
@@ -88,10 +100,8 @@ describe('cm-drop — internal tree→editor drop', () => {
     await flush();
 
     const doc = view.state.doc.toString();
-    expect(doc).toContain('![](file-1.md)');
-    expect(doc).toContain('![](file-2.md)');
     // Both embeds on separate lines (each ends with \n)
-    expect(doc).toContain('![](file-1.md)\n![](file-2.md)');
+    expect(doc).toContain('![[file-1]]\n![[file-2]]');
 
     view.destroy();
   });
@@ -173,7 +183,7 @@ describe('cm-drop — internal tree→editor drop', () => {
     view.destroy();
   });
 
-  test('dropping a folder entry inserts ![](../tools/webapp/)', async () => {
+  test('dropping a folder entry inserts ![[/tools/webapp/]]', async () => {
     // resolveEntries returns a trailing-slash name for a directory entry
     const resolve = vi.fn((_ids: number[]) => ['tools/webapp/']);
     const view = makeView('', resolve);
@@ -188,7 +198,7 @@ describe('cm-drop — internal tree→editor drop', () => {
     await flush();
 
     const doc = view.state.doc.toString();
-    expect(doc).toContain('![](../tools/webapp/)');
+    expect(doc).toContain('![[/tools/webapp/]]');
 
     view.destroy();
   });
@@ -208,7 +218,7 @@ describe('insertEntryEmbedsAtCoords — shared insert helper', () => {
     // bottom-half override) → insert lands at 0, on its own lines.
     vi.spyOn(view, 'posAtCoords').mockReturnValue(1);
 
-    const inserted = await insertEntryEmbedsAtCoords(view, ['posts/a.png', 'posts/b.jpg'], destinationFor, 4, 4);
+    const inserted = await insertEntryEmbedsAtCoords(view, ['posts/a.png', 'posts/b.jpg'], refFor, 4, 4);
 
     expect(inserted).toBe(true);
     expect(view.state.doc.toString()).toBe('![](a.png)\n![](b.jpg)\nabc');
@@ -220,7 +230,7 @@ describe('insertEntryEmbedsAtCoords — shared insert helper', () => {
     const view = makeView('abc');
     vi.spyOn(view, 'posAtCoords').mockReturnValue(null);
 
-    const inserted = await insertEntryEmbedsAtCoords(view, ['posts/fallback.png'], destinationFor, -100, -100);
+    const inserted = await insertEntryEmbedsAtCoords(view, ['posts/fallback.png'], refFor, -100, -100);
 
     expect(inserted).toBe(true);
     expect(view.state.doc.toString()).toBe('abc![](fallback.png)\n');
@@ -233,7 +243,7 @@ describe('insertEntryEmbedsAtCoords — shared insert helper', () => {
     view.dispatch({ effects: StateEffect.appendConfig.of(EditorState.readOnly.of(true)) });
     vi.spyOn(view, 'posAtCoords').mockReturnValue(0);
 
-    expect(await insertEntryEmbedsAtCoords(view, ['posts/a.png'], destinationFor, 4, 4)).toBe(false);
+    expect(await insertEntryEmbedsAtCoords(view, ['posts/a.png'], refFor, 4, 4)).toBe(false);
     expect(view.state.doc.toString()).toBe('unchanged');
 
     view.destroy();
@@ -243,8 +253,8 @@ describe('insertEntryEmbedsAtCoords — shared insert helper', () => {
     const view = makeView('unchanged');
     vi.spyOn(view, 'posAtCoords').mockReturnValue(0);
 
-    expect(await insertEntryEmbedsAtCoords(view, [], destinationFor, 4, 4)).toBe(false);
-    expect(await insertEntryEmbedsAtCoords(view, ['', ''], destinationFor, 4, 4)).toBe(false);
+    expect(await insertEntryEmbedsAtCoords(view, [], refFor, 4, 4)).toBe(false);
+    expect(await insertEntryEmbedsAtCoords(view, ['', ''], refFor, 4, 4)).toBe(false);
     expect(view.state.doc.toString()).toBe('unchanged');
 
     view.destroy();
@@ -254,34 +264,27 @@ describe('insertEntryEmbedsAtCoords — shared insert helper', () => {
     const view = makeView('');
     vi.spyOn(view, 'posAtCoords').mockReturnValue(0);
 
-    await insertEntryEmbedsAtCoords(view, ['webapp/'], destinationFor, 4, 4);
+    await insertEntryEmbedsAtCoords(view, ['webapp/'], refFor, 4, 4);
 
-    expect(view.state.doc.toString()).toBe('![](../webapp/)\n');
+    expect(view.state.doc.toString()).toBe('![[/webapp/]]\n');
 
     view.destroy();
   });
 });
 
 // ---------------------------------------------------------------------------
-// embedFor — which form each inserted file takes. The destination text is the
-// engine's (reference_parity.rs checks it and that the build links it).
+// embedFor — the inserted text is the engine's embed (its kind decides the
+// form: reference_parity.rs and completions_tests.rs check it).
 // ---------------------------------------------------------------------------
 
 describe('embedFor', () => {
   test.each([
-    ['an image', 'posts/photo.jpg', '![](photo.jpg)'],
-    ['an image in another folder', 'assets/photo.jpg', '![](../assets/photo.jpg)'],
-    ['a video', 'media/clip.mp4', '![](../media/clip.mp4)'],
-    ['audio', 'posts/talk.mp3', '![](talk.mp3)'],
-    ['a PDF', 'posts/paper.pdf', '![](paper.pdf)'],
-    ['an HTML page', 'apps/demo.html', '![](../apps/demo.html)'],
-    ['a 3D model', 'posts/chair.glb', '![](chair.glb)'],
-    ['a markdown page', 'notes/other note.md', '![](../notes/other note.md)'],
-    ['a table', 'data/table.csv', '![](../data/table.csv)'],
-    ['a notebook', 'nb/analysis.ipynb', '![](../nb/analysis.ipynb)'],
-    ['a folder', 'tools/webapp/', '![](../tools/webapp/)'],
-  ])('%s', async (_label, target, want) => {
-    expect(await embedFor(target, destinationFor)).toBe(want);
+    ['a picture', 'posts/photo.jpg', '![](photo.jpg)'],
+    ['a page whose name another page shares', 'notes/intro.md', '![[notes/intro]]'],
+    ['a table', 'data/table.csv', '![[table.csv]]'],
+    ['a folder', 'tools/webapp/', '![[/tools/webapp/]]'],
+  ])('%s takes the engine\'s embed', async (_label, target, embed) => {
+    expect(await embedFor(target, async () => pickedRef('unused', embed))).toBe(embed);
   });
 
   test('a destination the backend refuses falls back to the wiki form', async () => {

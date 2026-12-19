@@ -22,6 +22,15 @@ const BLOCKS: &[&str] = &["p", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "
 /// Inline emphasis, kept only around some text.
 const INLINE: &[&str] = &["strong", "b", "em", "i"];
 
+/// How a site builder's or theme's footer credit opens.
+const CREDIT_LEADS: &[&str] = &["powered by", "proudly powered by", "published with", "made with", "built with", "created with"];
+
+/// True when `text` opens the way a builder's credit does.
+pub(super) fn is_credit(text: &str) -> bool {
+    let text = collapse(text).to_lowercase();
+    CREDIT_LEADS.iter().any(|lead| text.starts_with(lead))
+}
+
 /// Hosts whose links are a site's social presence. Rows are matched as the
 /// whole host or a parent domain of it.
 const SOCIAL_HOSTS: &[&str] = &[
@@ -32,7 +41,7 @@ const SOCIAL_HOSTS: &[&str] = &[
 ];
 
 pub(super) fn read(doc: &Html, base: &Url, primary_nav: &HashSet<String>) -> Option<String> {
-    let footer = doc.select(&sel("footer, [role=contentinfo]")).last()?;
+    let footer = doc.select(&sel("footer, [role=contentinfo]")).last().or_else(|| classed_footer(doc))?;
     let mut walk = Walk { base, primary_nav, socials: Vec::new() };
     let html = walk.children(footer, false);
     let flow = html_to_markdown(&html).ok()?;
@@ -46,6 +55,22 @@ pub(super) fn read(doc: &Html, base: &Url, primary_nav: &HashSet<String>) -> Opt
         out.push_str(&list.join("\n"));
     }
     (!out.is_empty()).then_some(out + "\n")
+}
+
+/// For a page with no footer element: the last outermost element whose class
+/// or id has the exact token `footer`, outside article, main, header and nav.
+fn classed_footer(doc: &Html) -> Option<ElementRef<'_>> {
+    let is_footer = |e: &ElementRef| {
+        ["class", "id"].iter().filter_map(|a| e.value().attr(a)).any(|v| v.split_whitespace().any(|t| t == "footer"))
+    };
+    doc.select(&sel("[class], [id]"))
+        .filter(|e| is_footer(e))
+        .filter(|e| {
+            !e.ancestors().filter_map(ElementRef::wrap).any(|a| {
+                is_footer(&a) || ["article", "main", "header", "nav"].contains(&a.value().name())
+            })
+        })
+        .last()
 }
 
 struct Walk<'a> {
@@ -74,7 +99,7 @@ impl Walk<'_> {
 
     fn element(&mut self, el: ElementRef, in_nav: bool) -> String {
         let name = el.value().name();
-        if DROPPED.contains(&name) {
+        if DROPPED.contains(&name) || (name != "a" && self.is_platform_credit(el)) {
             return String::new();
         }
         match name {
@@ -93,6 +118,30 @@ impl Walk<'_> {
         }
     }
 
+    /// "Powered by <a>Builder</a> & <a>Theme</a>": the old platform's credit,
+    /// the lead and off-site links with only joiners between. It no longer
+    /// describes the site once moss builds it. Any other words ("Made with
+    /// support from <a>a funder</a>") make it a person's line, which stays.
+    fn is_platform_credit(&self, el: ElementRef) -> bool {
+        let outside_links: String = el
+            .descendants()
+            .filter(|n| !n.ancestors().take_while(|a| a.id() != el.id()).any(|a| a.value().as_element().is_some_and(|e| e.name() == "a")))
+            .filter_map(|n| n.value().as_text().map(|t| t.to_string()))
+            .collect();
+        let text = collapse(&el.text().collect::<String>()).to_lowercase();
+        let Some(lead) = CREDIT_LEADS.iter().find(|lead| text.starts_with(**lead)) else {
+            return false;
+        };
+        let rest = collapse(&outside_links).to_lowercase();
+        let rest = rest.strip_prefix(lead).unwrap_or(&rest);
+        if rest.split_whitespace().any(|word| word != "and" && word.chars().any(char::is_alphanumeric)) {
+            return false;
+        }
+        let site = |u: &Url| u.host_str().map(|h| h.trim_start_matches("www.").to_lowercase());
+        let hosts: Vec<_> = el.select(&sel("a[href]")).filter_map(|a| self.base.join(a.value().attr("href")?).ok()).map(|u| site(&u)).collect();
+        !hosts.is_empty() && hosts.iter().all(|h| h.is_some() && *h != site(self.base))
+    }
+
     fn anchor(&mut self, el: ElementRef, in_nav: bool) -> String {
         let Some(url) = el
             .value()
@@ -107,13 +156,14 @@ impl Walk<'_> {
         if in_nav && norm_url(url.as_str()).is_some_and(|k| self.primary_nav.contains(&k)) {
             return String::new();
         }
-        let text = collapse(&el.text().collect::<String>());
+        let text = collapse(&shown_text(el));
         let host = url.host_str().map(|h| h.trim_start_matches("www.").to_lowercase());
         let is_social = host.as_deref().is_some_and(|h| {
             SOCIAL_HOSTS.iter().any(|s| h == *s || h.ends_with(&format!(".{s}")))
         });
         if text.is_empty() || is_social {
-            let label = [text, attr(el, "aria-label"), attr(el, "title")]
+            let svg_title = el.select(&sel("svg title")).next().map(|t| collapse(&t.text().collect::<String>()));
+            let label = [text, attr(el, "aria-label"), attr(el, "title"), svg_title.unwrap_or_default()]
                 .into_iter()
                 .find(|l| !l.is_empty())
                 .or(host)
@@ -126,6 +176,21 @@ impl Walk<'_> {
         }
         format!("<a href=\"{}\">{}</a>", moss_core::media::html_escape_attr(url.as_str()), moss_core::media::html_escape_attr(&text))
     }
+}
+
+/// An element's text outside `DROPPED` elements: an inline SVG's styles and
+/// title are not words on the page.
+fn shown_text(el: ElementRef) -> String {
+    el.descendants()
+        .filter_map(|n| n.value().as_text().map(|t| (n, t)))
+        .filter(|(n, _)| {
+            !n.ancestors()
+                .take_while(|a| a.id() != el.id())
+                .filter_map(ElementRef::wrap)
+                .any(|a| DROPPED.contains(&a.value().name()))
+        })
+        .map(|(_, t)| &**t)
+        .collect()
 }
 
 /// `text` without lines that show nothing (whitespace and zero-width characters

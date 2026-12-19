@@ -2,43 +2,44 @@
 title: Address
 url: address
 uid: "5bff0fab"
-weight: 12
-description: "Your own domain."
+order: 12
+description: "Buy a domain or connect one you already own."
 translationKey: docs-start-domain
 builds_on:
   - "[[Hosting]]"
+cover: false
 ---
 
-Every site published with moss has an address at name.mosspub.page. When you'd like your own, such as yourname.com, find it, buy it and connect it without leaving moss.
+A [[Hosting|host]] puts your site on the web. A domain is a name you own, like yourname.com. If you move your site to another host, you can point the same domain there. Readers can still use the same address.
 
-![[custom domain.mp4|loop]]
+[[Hosting|Publish]] your site once before you add a domain.
 
-## With moss
+## Buy a domain
 
-In your site's Deployment settings, click the **Domain** box and type the name you want. The list shows the domains you already have, the exact name, others you can buy with their price, and the ones that are taken. Pick one you can buy, and a short checkout opens under it.
+Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, type the name you want in **Domain**, pick one and fill in the form.
 
-You need a moss hosting plan and a verified email to buy. Enter your contact details, which the domain registry requires; moss turns on privacy so they aren't published. Add a card, which is kept for renewals, and buy.
+To move it to another of your sites later, open that site and pick it in **Domain**.
 
-moss then registers the domain, sets its records and gets its certificate, and shows each step as it finishes. It's usually ready in a few minutes. If it takes longer, moss keeps trying, even after your connection drops, and offers **Recheck** if a step doesn't finish. When it's live, your name.mosspub.page address keeps working and sends visitors to the new one.
+## Connect a domain you own
 
-## A domain you already own
+Press the gear and type the whole name in **Domain**. Choose **Connect yourname.com** in the list, then **Connect**.
 
-Type it in the same **Domain** box and moss offers to connect it. moss shows the records to add where your domain's DNS is kept, and checks them for you. Where that DNS host supports one-step setup, moss offers it instead: sign in there and approve.
+moss shows two records. Sign in where you bought the domain, open its DNS settings and add both. Press a value in moss to copy it.
 
-| DNS host | Status | How |
-|---|---|---|
-| moss | Built in | Buy the domain in moss: nothing to set |
-| Any DNS host | Any service | Add the records moss shows |
+<figure class="app-shot">
+<img class="on-light" src="/assets/app/connect-records.en.light.png" width="956" height="700" loading="lazy" alt="Domain says Connecting, 0 of 2 records found. Below are the two records: type A, host @, and type A, host www, with the same value.">
+<img class="on-dark" src="/assets/app/connect-records.en.dark.png" width="956" height="700" loading="lazy" alt="Domain says Connecting, 0 of 2 records found. Below are the two records: type A, host @, and type A, host www, with the same value.">
+</figure>
 
-From the terminal:
+Delete any other A, AAAA or CNAME record for @ and www. Leave the others: your email may need them.
 
-```
-moss domain link <folder> example.com
-moss domain status <folder>
-```
+DNS changes can take up to a day. Open the new address in a browser before sharing it.
 
-`link` connects both `example.com` and `www.example.com`, and is safe to run again. `status` checks the records and the certificate. A domain links to sites published with moss, and for now it has to be a whole domain like `example.com`, not `blog.example.com`.
+<figure class="app-shot">
+<img class="on-light" src="/assets/app/connect-live.en.light.png" width="956" height="164" loading="lazy" alt="Domain says Live.">
+<img class="on-dark" src="/assets/app/connect-live.en.dark.png" width="956" height="164" loading="lazy" alt="Domain says Live.">
+</figure>
 
-## Switching
+On another host, set up the domain at that host.
 
-The domain is written in your folder as `[site] url` in `.moss/config.toml`, so it moves with the site. A domain you bought in moss can be moved to another of your sites from the same **Domain** box.
+Details: [[Configuration]], [[Command line]]

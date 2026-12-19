@@ -1,0 +1,16 @@
+{
+  "after": "new-folder",
+  "steps": [
+    {
+      "drag": {
+        "from": "tree.pageRow",
+        "to": "tree.openFolder"
+      },
+      "reveals": 2
+    },
+    {
+      "click": "tree.openFolder",
+      "reveals": 1
+    }
+  ]
+}

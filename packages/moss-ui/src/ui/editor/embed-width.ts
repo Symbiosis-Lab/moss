@@ -14,6 +14,7 @@
 // passes the built function down to it as an option instead.
 
 import type { EditorView } from '@codemirror/view';
+import { isolateHistory } from '@codemirror/commands';
 import { embedNodeAt } from '@symbiosis-lab/moss-syntax/cm6';
 
 export type SetImageWidthFn = (md: string, width: string | null) => Promise<string>;
@@ -66,6 +67,7 @@ export function createApplyEmbedWidth(setImageWidth: SetImageWidthFn): ApplyEmbe
     view.dispatch({
       changes: { from: n2.from, to: n2.to, insert: next },
       selection: { anchor: n2.from },
+      annotations: isolateHistory.of('full'),
     });
   };
 }

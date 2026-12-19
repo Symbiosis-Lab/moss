@@ -55,6 +55,8 @@ export interface OutsideDismissOptions {
   /** Subtrees that count as "inside" — a mousedown there never dismisses.
    *  Nullish entries are ignored, so callers can pass optional anchors. */
   inside: Array<HTMLElement | null | undefined>;
+  /** A press on an element this accepts is inside too, for a door that is not under any one subtree (the tile that opened the surface). */
+  allow?(target: Element): boolean;
   /** Runs at most once per armed session; the caller closes the surface. */
   onDismiss(reason: DismissReason): void;
   /**
@@ -150,6 +152,7 @@ function arm(opts: OutsideDismissOptions): () => void {
 
   const isInside = (target: Node | null): boolean => {
     if (!target) return true;
+    if (target instanceof Element && opts.allow?.(target)) return true;
     for (const el of opts.inside) {
       if (el?.contains(target)) return true;
     }

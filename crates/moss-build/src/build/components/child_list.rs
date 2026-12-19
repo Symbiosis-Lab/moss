@@ -17,7 +17,7 @@ pub(crate) fn card_subtitle(doc: &ParsedDocument) -> Option<String> {
 
 /// The text every card of the page shows ([`moss_core::page::card::card_text`]).
 pub(crate) fn card_text(doc: &ParsedDocument) -> Option<String> {
-    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str), || doc.opening.clone())
+    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str), || doc.opening.as_ref().map(|o| o.text.clone()))
 }
 
 /// The text the page's author wrote for it: `description:`, else the first
@@ -32,18 +32,20 @@ pub(crate) fn explicit_card_text(doc: &ParsedDocument) -> Option<String> {
 pub(crate) struct BuildCards<'a> {
     resolver: PathResolver,
     typesetting: Option<&'a str>,
+    date_style: moss_core::i18n::dates::DateStyle,
     now: String,
 }
 
 impl<'a> BuildCards<'a> {
-    pub(crate) fn new(dir_overrides: &std::collections::HashMap<String, String>, typesetting: Option<&'a str>, now: chrono::NaiveDateTime) -> Self {
-        Self { resolver: PathResolver::new().with_dir_overrides(dir_overrides.clone()), typesetting, now: crate::build::folder_embed::upcoming::minute(now) }
+    pub(crate) fn new(dir_overrides: &std::collections::HashMap<String, String>, typesetting: Option<&'a str>, date_style: moss_core::i18n::dates::DateStyle, now: chrono::NaiveDateTime) -> Self {
+        Self { resolver: PathResolver::new().with_dir_overrides(dir_overrides.clone()), typesetting, date_style, now: crate::build::folder_embed::upcoming::minute(now) }
     }
 }
 
 impl moss_core::page::card::CardHost<ParsedDocument> for BuildCards<'_> {
     fn resolve_url(&self, path: &str) -> String { self.resolver.resolve_url(path) }
     fn typesetting(&self) -> Option<&str> { self.typesetting }
+    fn date_style(&self) -> moss_core::i18n::dates::DateStyle { self.date_style }
     fn now(&self) -> &str { &self.now }
     fn event_offset(&self, doc: &ParsedDocument, at: &str) -> Option<String> { doc.event.as_ref()?.offset_at(at) }
     fn term_card(&self, doc: &ParsedDocument) -> Option<moss_core::page::card::TermCardFacts> {
@@ -52,10 +54,13 @@ impl moss_core::page::card::CardHost<ParsedDocument> for BuildCards<'_> {
     fn body_cover(&self, doc: &ParsedDocument) -> Option<String> { doc.card_cover.clone() }
     fn place_names(&self, doc: &ParsedDocument) -> Option<String> { doc.place_names.clone() }
     fn credits(&self, doc: &ParsedDocument) -> Option<String> { doc.card_extras.clone() }
+    fn field_actions(&self, doc: &ParsedDocument) -> Vec<(moss_core::page::card::CardAction, Option<String>)> { doc.card_actions.clone() }
+    fn title_kicker(&self, doc: &ParsedDocument) -> Option<String> { doc.card_kicker.clone() }
     fn section(&self, doc: &ParsedDocument) -> Option<crate::build::types::SectionAccent> { doc.section.clone() }
     fn pictures_after_cover(&self, doc: &ParsedDocument, n: usize) -> Vec<String> {
         moss_core::page::card_pictures::card_pictures_after_cover(doc.listing_cover(), doc.hero_image_url.as_deref(), &doc.body_cover_candidates, n)
     }
+    fn listed_body(&self, doc: &ParsedDocument) -> Option<String> { (!doc.lists_folders).then(|| doc.html_content.clone()) }
 }
 
 #[cfg(test)]

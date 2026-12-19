@@ -42,6 +42,7 @@ async fn arm_with(
         Arc::new(|_, _| Box::pin(async { worker::AttemptOutcome::Completed }));
     start(WatchConfig {
         folder_path: folder.to_string(),
+        session: crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(folder)),
         spawner: spawner.clone(),
         shutdown_rx,
         emit: Arc::new(|_| {}),

@@ -20,6 +20,7 @@
 import type { EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { shortcodeAssetRef } from '../shortcode.js';
+import { WIDTH_TOKENS } from '../contract/shortcodes.generated.js';
 
 /**
  * True for the Lezer node names that mean "an asset embed": a standard
@@ -35,6 +36,7 @@ export function isEmbedNode(name: string): boolean {
 }
 
 export interface ImageTarget {
+  wiki?: boolean;
   /** The resolved asset reference: a URL path or a wikilink filename. */
   target: string;
   /** Start offset of the target span in the document (inclusive). */
@@ -56,7 +58,8 @@ export interface ImageTarget {
   attr?: boolean;
 }
 
-const NAMED_WIDTHS = new Set(['body', 'wide', 'page', 'screen', 'full']);
+/** Each word the build reads as a width, and the width it sets (`full` is `screen`). */
+const NAMED_WIDTH: ReadonlyMap<string, string> = new Map(WIDTH_TOKENS);
 
 /**
  * Recognize one width segment (named or percent) → canonical string.
@@ -69,7 +72,8 @@ const NAMED_WIDTHS = new Set(['body', 'wide', 'page', 'screen', 'full']);
  */
 function parseImageWidth(seg: string): string | undefined {
   const s = seg.trim();
-  if (NAMED_WIDTHS.has(s)) return s === 'full' ? 'screen' : s;
+  const named = NAMED_WIDTH.get(s);
+  if (named) return named;
   const m = /^(\d+(?:\.\d+)?)%$/.exec(s);
   if (m) {
     const v = Math.min(parseFloat(m[1]), 100);
@@ -92,6 +96,31 @@ export function widthFromPipe(text: string): string | undefined {
     if (w) return w;
   }
   return undefined;
+}
+
+/**
+ * Recognize a pipe segment that is wholly a pixel size, Obsidian's `N` or
+ * `NxM` (ASCII digits, each at least 1). MIRROR of moss-core
+ * `media::parse_pixel_size`.
+ */
+export function parsePixelSize(seg: string): { width: number; height?: number } | undefined {
+  const m = /^(\d+)(?:x(\d+))?$/.exec(seg.trim());
+  if (!m) return undefined;
+  const fits = (n: number) => n >= 1 && n <= 0xffffffff;
+  const width = Number(m[1]);
+  const height = m[2] === undefined ? undefined : Number(m[2]);
+  if (!fits(width) || (height !== undefined && !fits(height))) return undefined;
+  return height === undefined ? { width } : { width, height };
+}
+
+/**
+ * Pipe text without its pixel size, read off the last segment as Obsidian
+ * reads it. MIRROR of moss-core `media::split_pixel_size`.
+ */
+export function withoutPixelSize(text: string): string {
+  const segs = text.split('|');
+  if (parsePixelSize(segs[segs.length - 1])) segs.pop();
+  return segs.join('|');
 }
 
 // ── embedParts — the ONE embed accessor ──────────────────────────────
@@ -202,7 +231,8 @@ export function embedParts(node: EmbedNodeRef, doc: DocSlice): EmbedParts | null
     targetFrom,
     targetTo: targetFrom + target.length,
     // A PRESENT pothole wins even when empty — `![[a.png|]]` has alt ''.
-    alt: hasPothole ? pothole.trim() : target,
+    // A pixel size is never alt text.
+    alt: hasPothole ? withoutPixelSize(pothole).trim() : target,
     pothole: hasPothole ? pothole : null,
     width: hasPothole ? widthFromPipe(pothole) : undefined,
   };
@@ -223,14 +253,17 @@ export function embedParts(node: EmbedNodeRef, doc: DocSlice): EmbedParts | null
  */
 export interface FolderEmbedParams {
   style?: string;
-  sort?: 'date' | 'date-asc' | 'weight' | 'title';
+  sort?: 'date' | 'date-asc' | 'order' | 'title';
   depth?: string;
   group?: string;
   limit?: number;
 }
 
 /** `sort:` values the build recognises; anything else clears the axis. */
-const SORT_AXES = new Set(['date', 'date-asc', 'weight', 'title']);
+// `weight` is the older name of `order`, read as it.
+const SORT_AXES = new Map<string, NonNullable<FolderEmbedParams['sort']>>([
+  ['date', 'date'], ['date-asc', 'date-asc'], ['order', 'order'], ['weight', 'order'], ['title', 'title'],
+]);
 
 /**
  * Parse the `key:value,key:value` pothole of a folder embed.
@@ -256,7 +289,7 @@ export function parseFolderParams(raw: string): FolderEmbedParams {
     const v = rustTrim(tok.slice(colon + 1));
     switch (k) {
       case 'limit': out.limit = parseUsize(v); break;
-      case 'sort': out.sort = SORT_AXES.has(v) ? (v as FolderEmbedParams['sort']) : undefined; break;
+      case 'sort': out.sort = SORT_AXES.get(v); break;
       case 'style': out.style = v; break;
       case 'depth': out.depth = v; break;
       case 'group': out.group = v; break;
@@ -298,36 +331,13 @@ function parseUsize(v: string): number | undefined {
  * The parsed folder pothole of an embed, or **null** when this is not a
  * wikilink embed.
  *
- * Null for a markdown image `![](/awards/)` on purpose: the build dispatches a
+ * Null for a markdown image `![](/annals/)` on purpose: the build dispatches a
  * folder-listing marker only from the `![[…]]` form, so that form lists
  * nothing and a card must not claim otherwise.
  */
 export function folderParamsFromEmbed(parts: EmbedParts): FolderEmbedParams | null {
   if (parts.syntax !== 'wikilink-embed') return null;
   return parseFolderParams(parts.pothole ?? '');
-}
-
-/** Chip order is fixed so two embeds with identical semantics render
- *  identically regardless of typing order. */
-const CHIP_ORDER = ['style', 'sort', 'depth', 'group', 'limit'] as const;
-
-/**
- * Canonical `key:value` chips for a parsed pothole.
- *
- * Derived from the PARSED params, never from the raw text: a token the build
- * silently drops produces no chip, and that absence is the diagnostic.
- * `limit:0` is omitted because the build's truncation guard is `n > 0` — a
- * zero limit does nothing.
- */
-export function folderChips(p: FolderEmbedParams): string[] {
-  const out: string[] = [];
-  for (const key of CHIP_ORDER) {
-    const v = p[key];
-    if (v === undefined) continue;
-    if (key === 'limit' && v === 0) continue;
-    out.push(`${key}:${v}`);
-  }
-  return out;
 }
 
 // ── The linked-embed unit ────────────────────────────────────────────
@@ -459,6 +469,7 @@ export function extractImageTargets(state: EditorState): ImageTarget[] {
       if (parts) {
         out.push({
           target: parts.target,
+          wiki: parts.syntax === 'wikilink-embed',
           from: parts.targetFrom,
           to: parts.targetTo,
           nodeFrom: node.from,

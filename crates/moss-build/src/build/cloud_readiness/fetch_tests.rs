@@ -3,7 +3,8 @@
 
 use super::*;
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 
 const DRIVE_FOLDER: &str = "/home/u/Library/CloudStorage/GoogleDrive-a@example.com/My Drive/site";
 
@@ -41,29 +42,83 @@ fn a_provider_that_refuses_every_read_is_reported_with_its_name_and_the_fix() {
     assert!(said[0].contains("30 of 30 files are in Google Drive"), "{said:?}");
 }
 
+/// A pool whose threads get no time on the machine for longer than the window,
+/// as on one that is busy building, then answers every read with `answer`.
+fn late_pool(answer: impl Fn(&Path) -> std::io::Result<()> + Send + Sync + 'static) -> Prefetcher {
+    let ready = Instant::now() + Duration::from_millis(500);
+    Prefetcher::with_materializer(
+        4,
+        Arc::new(move |p| {
+            std::thread::sleep(ready.saturating_duration_since(Instant::now()));
+            answer(p)
+        }),
+        false,
+    )
+}
+
+#[test]
+fn a_refusal_from_a_pool_that_starts_late_is_counted() {
+    let files = files(30);
+    let (_cloud, in_cloud) = in_cloud(&files);
+    let pool = late_pool(|_| Err(std::io::Error::from_raw_os_error(libc::ETIMEDOUT)));
+    let wait = Wait::with(pool, in_cloud, Duration::from_millis(300), Duration::from_millis(10));
+
+    let outcome = await_local(Path::new(DRIVE_FOLDER), files, &wait, &mut |_, _| {});
+
+    let Outcome::Stalled(stall) = outcome else { panic!("nothing was delivered: {outcome:?}") };
+    assert!(stall.refused > 0, "{stall:?}");
+}
+
+#[test]
+fn a_delivery_from_a_pool_that_starts_late_is_not_a_stall() {
+    let files = files(6);
+    let (cloud, in_cloud) = in_cloud(&files);
+    let pool = late_pool(move |p| {
+        cloud.lock().unwrap().remove(p);
+        Ok(())
+    });
+    let wait = Wait::with(pool, in_cloud, Duration::from_millis(400), Duration::from_millis(10));
+
+    let outcome = await_local(Path::new(DRIVE_FOLDER), files, &wait, &mut |_, _| {});
+
+    assert!(matches!(outcome, Outcome::Local { arrived: 6 }), "{outcome:?}");
+}
+
 #[test]
 fn a_slow_provider_that_keeps_delivering_is_waited_for_past_the_window() {
     let files = files(6);
     let (cloud, in_cloud) = in_cloud(&files);
-    let delivered = cloud.clone();
-    // One read at a time, 120ms each: the whole delivery outlasts the 400ms
-    // window, but no gap between two arrivals does.
+    let (send, sent) = mpsc::channel::<()>();
+    let (deliver, delivered) = mpsc::channel::<()>();
+    let sent = Mutex::new(sent);
     let pool = Prefetcher::with_materializer(
         3,
         Arc::new(move |p| {
-            std::thread::sleep(Duration::from_millis(120));
-            delivered.lock().unwrap().remove(p);
+            if sent.lock().unwrap().recv().is_ok() {
+                cloud.lock().unwrap().remove(p);
+                deliver.send(()).unwrap();
+            }
             Ok(())
         }),
         false,
     );
-    let wait = Wait::with(pool, in_cloud, Duration::from_millis(400), Duration::from_millis(10));
+    let mut wait = Wait::with(pool, in_cloud, Duration::from_millis(400), Duration::from_millis(10));
+    // The provider sends one file every 300ms of counted time: the whole
+    // delivery outlasts the 400ms window, but no gap between two arrivals does.
+    let polls = Arc::new(AtomicU32::new(0));
+    let (counted, delivered) = (polls.clone(), Mutex::new(delivered));
+    wait.pause = Box::new(move |_, now, poll| {
+        if (counted.fetch_add(1, Ordering::Relaxed) + 1) % 30 == 0 {
+            send.send(()).unwrap();
+            delivered.lock().unwrap().recv().unwrap();
+        }
+        now + poll
+    });
 
-    let started = Instant::now();
     let outcome = await_local(Path::new(DRIVE_FOLDER), files, &wait, &mut |_, _| {});
 
     assert!(matches!(outcome, Outcome::Local { arrived: 6 }), "{outcome:?}");
-    assert!(started.elapsed() > Duration::from_millis(400), "premise: the wait outlasted one window");
+    assert!(wait.poll * polls.load(Ordering::Relaxed) > wait.window, "premise: the wait outlasted one window");
 }
 
 /// Reads deliver eight files at a time, so a gate that only read took minutes

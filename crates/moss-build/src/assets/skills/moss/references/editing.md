@@ -1,6 +1,6 @@
 # Editing in a browser
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 `moss edit <folder> --serve` builds the folder, watches it, and serves the editor and the preview to a browser. On the machine that holds the folder it opens a one-time sign-in link in the default browser; with `--no-browser`, or when stdin is not a terminal, it prints the link and a QR code instead. A second `moss edit` on the same folder asks the running one for a fresh link. `moss sessions` lists the browsers signed in, and `moss sessions revoke <id>` (or `--all`) signs one out.
 

@@ -25,6 +25,11 @@ use lol_html::{element, HtmlRewriter, Settings};
 /// Bridge script loaded from separate JS file for editor support
 const IFRAME_BRIDGE_SCRIPT: &str = include_str!("js/iframe-bridge.js");
 
+/// Preview-only record of what the site's own scripts attach to the page (listeners, observers, shadow
+/// roots, writes), which the merge of a rebuilt page reads to tell what it can keep from what only a
+/// reload can. Injected first in `<head>` so it wraps the browser's calls before any site script runs.
+const MORPH_WATCHER_SCRIPT: &str = include_str!("js/morph-watcher.js");
+
 /// Preview-only blueprint placeholder for a file that isn't there yet.
 ///
 /// Built from the desktop app's asset-placeholder bridge script. Injected into `<head>`, not
@@ -559,7 +564,7 @@ fn inject_preview_assets(html: &str) -> String {
     )
 }
 
-/// Inject the blueprint placeholder immediately after the opening `<head>`.
+/// Inject the morph watcher and the blueprint placeholder immediately after the opening `<head>`.
 ///
 /// Everything else this module injects goes before `</body>`; this one cannot.
 /// The placeholder listens for image `error` events, and an image can fail
@@ -581,7 +586,8 @@ fn inject_placeholder_into_head(html: &str) -> String {
         return html.to_string();
     };
     format!(
-        "{before}<style id=\"moss-img-fallback-style\">{ASSET_PLACEHOLDER_STYLE}</style>\
+        "{before}<script id=\"moss-morph-watcher\" data-moss-permanent>{MORPH_WATCHER_SCRIPT}</script>\
+         <style id=\"moss-img-fallback-style\">{ASSET_PLACEHOLDER_STYLE}</style>\
          <script id=\"moss-img-fallback\" data-moss-permanent>{ASSET_PLACEHOLDER_SCRIPT}</script>{after}"
     )
 }

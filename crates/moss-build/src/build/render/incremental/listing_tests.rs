@@ -256,7 +256,7 @@ fn a_child_with_a_frontmatter_description_prunes_on_every_body_edit() {
         digest(&described, &key("writings")).contents,
         before.contents,
         "resolve_page_description short-circuits on frontmatter, so the body is \
-         invisible to the card — true of 136 of 223 files on the reference vault"
+         invisible to the card"
     );
 }
 
@@ -272,30 +272,57 @@ fn a_child_embedding_other_pages_leaves_the_digest_unchanged() {
     );
 }
 
-// ---- Gate 2: the card-only-projection trap (§4a-ii) ----------------------
-
-/// Every card field is byte-identical and the listing still re-orders and
-/// loses its year headings. A projection built only from `ChildItemProps`
-/// gets this wrong, and the symptom is a stale order that renders perfectly.
 #[test]
-fn a_child_gaining_a_weight_moves_the_plan_while_every_card_stays_identical() {
-    let mut dated = vault();
-    for d in dated.iter_mut() {
-        d.date = Some("2025-01-01".into());
-    }
-    let before = digest(&dated, &key("writings"));
-
-    let mut weighted = dated.clone();
-    weighted[ALPHA].weight = Some(3);
-    let after = digest(&weighted, &key("writings"));
-
-    assert_ne!(
-        after.plan, before.plan,
-        "infer_axis flips Date -> Weight, which suppresses auto year grouping"
+fn a_child_text_count_change_leaves_the_digest_unchanged() {
+    let mut counted = vault();
+    let before = digest(&counted, &key("writings"));
+    counted[ALPHA].article_text_count += 1;
+    assert_eq!(
+        digest(&counted, &key("writings")).contents,
+        before.contents,
+        "the count is shown in the page's own header, never on a card"
     );
 }
 
-/// The style half of the plan is body-derived: `resolve_children_config` calls
+#[test]
+fn a_child_markdown_copy_change_leaves_the_digest_unchanged() {
+    let copy = |text: &str| serde_json::from_value(serde_json::json!({ "text": text, "places": [], "titled": false, "when": null })).unwrap();
+    let mut copied = vault();
+    copied[ALPHA].markdown_copy = Some(copy("one body"));
+    let before = digest(&copied, &key("writings"));
+    copied[ALPHA].markdown_copy = Some(copy("another body"));
+    assert_eq!(
+        digest(&copied, &key("writings")).contents,
+        before.contents,
+        "the copy is the page's own body, never shown on a card"
+    );
+}
+
+// ---- Gate 2: the card-only-projection trap (§4a-ii) ----------------------
+
+#[test]
+fn scoped_listing_digest_tracks_local_pins_and_sequence_threshold() {
+    let mut docs = vault();
+    for doc in &mut docs {
+        doc.date = Some("2025-01-01".into());
+    }
+    let group = key("writings");
+    let before = digest(&docs, &group);
+
+    docs[7].order = Some(-1); // The guest is an also_in member, not a sibling.
+    let guest = digest(&docs, &group);
+    assert_eq!(guest.plan, before.plan, "foreign order cannot change inferred presentation");
+    assert_ne!(guest.contents, before.contents, "explicit sort: order can still read the guest's order");
+
+    docs[ALPHA].order = Some(3);
+    let pinned = digest(&docs, &group);
+    assert_ne!(pinned.plan, guest.plan, "one of three pages pins a row within the chronology");
+    docs[3].order = Some(2);
+    let sequence = digest(&docs, &group);
+    assert_ne!(sequence.plan, pinned.plan, "two of three pages suppress dates without changing the tail axis");
+}
+
+/// The style half of the plan is body-derived: `listing_config` calls
 /// `resolve_page_description` to decide whether a listing is "rich". So the
 /// plan moves on a body edit even where the resolved excerpt is not what the
 /// chosen style renders.
@@ -543,7 +570,7 @@ fn an_unmodelled_host_shape_yields_no_groups_and_therefore_renders() {
 
 #[test]
 fn a_term_claim_page_hosts_the_terms_group_and_its_membership_moves_with_authorship() {
-    let mut claim = article("about/ma/index.html", "bio");
+    let mut claim = article("about/jo/index.html", "bio");
     claim.term_listing = Some("authors/林小滿".to_string());
     assert!(hosts_listing(&claim));
 
@@ -613,10 +640,7 @@ fn an_ordered_folder_that_leaves_series_unset_has_no_series_members() {
     let mut docs = series_vault();
     let parent_idx = docs.iter().position(|d| d.url_path == "series/index.html").unwrap();
     docs[parent_idx].series = None;
-    docs[parent_idx].direct_children_sort = Some(moss_core::sort::ResolvedSort {
-        axis: moss_core::sort::SortAxis::Weight,
-        explicit_order: Some(vec!["part-1".to_string()]),
-    });
+    docs[parent_idx].direct_children_sort = Some(moss_core::sort::ResolvedSort::with_list(moss_core::sort::SortAxis::Order, vec!["part-1".to_string()]));
     let part1 = docs.iter().find(|d| d.url_path == "series/part-1/index.html").unwrap().clone();
     assert!(!is_series_member(&part1, &docs), "ordering a folder does not make it a series");
 }
@@ -653,14 +677,10 @@ fn an_edit_moves_only_the_term_group_of_its_own_edition() {
     docs[0].author = vec!["Ada".into()];
     docs[1].author = vec!["Ada".into()];
     let kinds = vec![crate::build::terms::TermKind {
-        cards: false,
         key: "authors".into(),
         fields: vec!["author".into()],
         title: "Authors".into(),
-        titles: Vec::new(), counts: Vec::new(), is_place: false,
-        parents: Default::default(),
-        explorer: None,
-        line: None, slugs: Default::default(),
+        ..Default::default()
     }];
     crate::build::terms::derive_terms(&mut docs, kinds);
     let (en, de) = (key("authors/ada"), GroupKey { edition: "de".into(), ..key("de/authors/ada") });

@@ -17,11 +17,10 @@ use std::path::{Path, PathBuf};
 use crate::build::icloud::is_evicted;
 use crate::build::markdown::resolve_duplicate_slugs_with_lang;
 use crate::build::scan::article_map::to_pretty_url;
-use crate::build::scan::classify::{classify_extension, compute_passthrough_roots, left_out, reserved_home_dirs, ScanBucket};
+use crate::build::scan::classify::{classify_extension, compute_passthrough_roots, is_site_page, left_out, reserved_home_dirs, ScanBucket};
 use crate::build::scan::page_map::pages_before_dedup;
 use crate::build::types::ParsedDocument;
 use crate::i18n::detect::SiteLang;
-use crate::i18n::Language;
 use crate::types::content::FileInfo;
 use crate::vault_root::VaultRoot;
 
@@ -104,19 +103,19 @@ impl ServedAddresses {
     /// `pairs` are `(path now, path in the tree this map is for)` for every
     /// file of the site, in the order the site folder lists them.
     fn build(root: &VaultRoot, site: SiteLang, pairs: &[(&str, &str)]) -> Self {
-        let site_lang = site.language();
-        let mut now_of: HashMap<&str, &str> = HashMap::new();
-        let mut files: Vec<FileInfo> = Vec::new();
-        for &(now, then) in pairs.iter().filter(|(_, then)| bucket(then) == ScanBucket::Page) {
-            now_of.insert(then, now);
-            files.push(file_info(then));
-        }
-        let locate = |then: &str| -> PathBuf { root.path().join(now_of.get(then).copied().unwrap_or(then)) };
         let html: Vec<FileInfo> =
             pairs.iter().filter(|(_, then)| bucket(then) == ScanBucket::Html).map(|(_, then)| file_info(then)).collect();
         let config = crate::build::site_config::get_build_passthrough(&root.path().to_string_lossy()).unwrap_or_default();
         let html_paths: Vec<&str> = html.iter().map(|f| f.path.as_str()).collect();
-        let reserved = reserved_home_dirs(&html, &compute_passthrough_roots(&html_paths, &config));
+        let roots = compute_passthrough_roots(&html_paths, &config);
+        let reserved = reserved_home_dirs(&html, &roots);
+        let mut now_of: HashMap<&str, &str> = HashMap::new();
+        let mut files: Vec<FileInfo> = Vec::new();
+        for &(now, then) in pairs.iter().filter(|(_, then)| bucket(then) == ScanBucket::Page && is_site_page(then, &roots)) {
+            now_of.insert(then, now);
+            files.push(file_info(then));
+        }
+        let locate = |then: &str| -> PathBuf { root.path().join(now_of.get(then).copied().unwrap_or(then)) };
         let pages = pages_before_dedup(&files, root, &reserved, &site, &locate, &is_evicted);
 
         // A page moved under a new name takes a place in the folder listing
@@ -124,8 +123,8 @@ impl ServedAddresses {
         // `Shared`. The two extreme places bound every outcome that matters.
         let moved = |p: &ParsedDocument| p.source_path.as_deref().is_some_and(|s| now_of.get(s) != Some(&s));
         let (first, last): (Vec<_>, Vec<_>) = pages.iter().cloned().partition(|p| moved(p));
-        let late = (!first.is_empty()).then(|| final_addresses([last.clone(), first.clone()].concat(), site_lang));
-        let early = final_addresses([first, last].concat(), site_lang);
+        let late = (!first.is_empty()).then(|| final_addresses([last.clone(), first.clone()].concat(), &site.code));
+        let early = final_addresses([first, last].concat(), &site.code);
         let late = late.as_ref().unwrap_or(&early);
 
         // A page the passes left out was offline or unreadable.
@@ -187,7 +186,7 @@ fn site_language(root: &VaultRoot, pairs: &[(&str, &str)]) -> SiteLang {
 }
 
 /// Each page's final address after slug deduplication, slot files left out.
-fn final_addresses(mut pages: Vec<ParsedDocument>, site_lang: Language) -> HashMap<String, String> {
+fn final_addresses(mut pages: Vec<ParsedDocument>, site_lang: &str) -> HashMap<String, String> {
     resolve_duplicate_slugs_with_lang(&mut pages, site_lang);
     pages
         .into_iter()

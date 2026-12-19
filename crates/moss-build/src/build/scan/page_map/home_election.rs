@@ -23,10 +23,11 @@ pub(crate) fn elect_homes_with_evicted(
     reserved: &HashSet<String>,
     locate: &dyn Fn(&str) -> std::path::PathBuf,
     is_evicted: &dyn Fn(&Path) -> bool,
+    scanned: &super::FrontmatterScanCache,
 ) -> (HashMap<String, String>, HashSet<String>) {
     let (closed, open): (Vec<FileInfo>, Vec<FileInfo>) =
         markdown_files.iter().cloned().partition(|f| reserved.contains(parent_dir(&f.path)));
-    let overrides = super::compute_home_overrides_with_evicted(&open, root, locate, is_evicted);
+    let overrides = super::compute_home_overrides_with_evicted(&open, root, locate, is_evicted, scanned);
     let winners = super::compute_home_file_winners(&open, root.name(), &overrides);
 
     let mut displaced: Vec<String> = super::compute_home_file_winners(&closed, root.name(), &HashMap::new())
@@ -38,7 +39,9 @@ pub(crate) fn elect_homes_with_evicted(
         .collect();
     displaced.sort();
     displaced.dedup();
-    for path in displaced {
+    // An `index.md` beside a folder's own `index.html` is that page's settings
+    // (`policy::page_settings_dirs`), not a displaced home.
+    for path in displaced.into_iter().filter(|p| !moss_core::source_edit::policy::is_folder_settings(p)) {
         let dir = parent_dir(&path);
         log::warn!(
             "`{path}` would be the home page of `{dir}/`, but `{dir}/index.html` is copied as-is, so `{path}` is published at its own address instead"
@@ -52,6 +55,7 @@ pub(crate) fn elect_homes(
     markdown_files: &[FileInfo],
     root: &crate::vault::paths::VaultRoot,
     reserved: &HashSet<String>,
+    scanned: &super::FrontmatterScanCache,
 ) -> (HashMap<String, String>, HashSet<String>) {
     let source_path = root.path();
     elect_homes_with_evicted(
@@ -60,6 +64,7 @@ pub(crate) fn elect_homes(
         reserved,
         &|p| on_disk(source_path, p),
         &crate::build::icloud::is_evicted_and_requested,
+        scanned,
     )
 }
 

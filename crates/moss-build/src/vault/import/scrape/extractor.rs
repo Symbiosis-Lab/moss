@@ -47,6 +47,8 @@ use lol_html::{element, HtmlRewriter, Settings};
 use scraper::node::Text;
 use scraper::{ElementRef, Html, Node, Selector};
 
+use crate::vault::import::widgets::is_emoji_picture;
+
 /// Extract an article's main content from raw HTML and return its inner HTML.
 ///
 /// The returned HTML is the body of the chosen container with chrome removed.
@@ -61,14 +63,15 @@ pub fn extract_main_content(html: &str) -> String {
         return cleaned;
     };
     let cards = sibling_cards(&doc, candidate_id);
+    let scopes = if cards.is_empty() { vec![candidate_id] } else { cards.clone() };
+    for &id in &scopes {
+        drop_screen_size_copies(&mut doc, id);
+        resolve_empty_anchors(&mut doc, id);
+    }
     if cards.is_empty() {
-        resolve_empty_anchors(&mut doc, candidate_id);
         return ElementRef::wrap(doc.tree.get(candidate_id).unwrap())
             .expect("candidate_id always names the element best_candidate returned")
             .inner_html();
-    }
-    for &id in &cards {
-        resolve_empty_anchors(&mut doc, id);
     }
     cards
         .iter()
@@ -232,7 +235,8 @@ fn contains_token_boundary(word: &str, token: &str) -> bool {
 
 /// Hidden by class token (`hidden`, `invisible`) or by inline style. The
 /// `hidden` attribute is deliberately not tested: tab, accordion and FAQ
-/// panels carry it and hold real content.
+/// panels carry it and hold real content. Neither is `opacity: 0`, the first
+/// frame of a fade-in, as in Readability's visibility test.
 pub(crate) fn looks_hidden(class: &str, style: &str) -> bool {
     // Word-boundary check: only treat the class as hidden if a *whole*
     // class token is "hidden" or "invisible". `class="hidden-foo"` should
@@ -245,7 +249,7 @@ pub(crate) fn looks_hidden(class: &str, style: &str) -> bool {
         return true;
     }
     let s = style.replace(' ', "").to_ascii_lowercase();
-    s.contains("display:none") || s.contains("visibility:hidden") || s.contains("opacity:0")
+    s.contains("display:none") || s.contains("visibility:hidden")
 }
 
 fn small_image_px(attr: Option<&str>) -> Option<u32> {
@@ -299,8 +303,60 @@ pub(crate) fn is_chrome_element(tag: &str, class: &str, id: &str, hook: &str, ro
     if is_structural(tag) {
         return false;
     }
+    // A heading's id is its own words turned into an anchor, never a label.
+    let id = if matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") { "" } else { id };
     LANDMARK_TAGS.contains(&tag)
         || token_matches(&format!("{class} {id} {hook} {role}"), CLUTTER_TOKENS)
+}
+
+/// Decoding of CDN email obfuscation. A CDN that hides addresses from
+/// scrapers serves `<a href="/cdn-cgi/l/email-protection#<hex>">` and
+/// `<span data-cfemail="<hex>">[email protected]</span>` and relies on a script
+/// to restore them. The encoding is public: the first byte is an XOR key and
+/// each following byte XOR the key is one character of the address.
+pub(crate) mod email_protection {
+    use lol_html::html_content::{ContentType, Element};
+
+    use lol_html::HandlerResult;
+
+    /// Selector of an obfuscated link: its address is in the URL fragment.
+    pub(crate) const LINK_SELECTOR: &str = "a[href*='/cdn-cgi/l/email-protection#']";
+    /// Selector of an obfuscated address: its address is in the attribute.
+    pub(crate) const SPAN_SELECTOR: &str = "[data-cfemail]";
+
+    /// The address `hex` encodes, or `None` unless it decodes to one plausible address.
+    pub(crate) fn decode(hex: &str) -> Option<String> {
+        let bytes = hex::decode(hex.trim()).ok()?;
+        let (&key, rest) = bytes.split_first()?;
+        let address = String::from_utf8(rest.iter().map(|b| b ^ key).collect()).ok()?;
+        plausible(&address).then_some(address)
+    }
+
+    /// One `@`, and no whitespace, control character or bracket, so the
+    /// address is safe in a `mailto:` link and in the text.
+    fn plausible(address: &str) -> bool {
+        address.matches('@').count() == 1 && !address.chars().any(|c| c.is_whitespace() || c.is_control() || "<>()[]\"".contains(c))
+    }
+
+    /// An obfuscated link becomes a `mailto:` link.
+    pub(crate) fn restore_link(el: &mut Element) -> HandlerResult {
+        let encoded = el.get_attribute("href").and_then(|h| h.split_once("/cdn-cgi/l/email-protection#").map(|(_, hex)| hex.to_string()));
+        if let Some(address) = encoded.as_deref().and_then(decode) {
+            el.set_attribute("href", &format!("mailto:{address}"))?;
+        }
+        Ok(())
+    }
+
+    /// An obfuscated address shows the address, and a link carrying it points at it.
+    pub(crate) fn restore_text(el: &mut Element) -> HandlerResult {
+        if let Some(address) = el.get_attribute("data-cfemail").as_deref().and_then(decode) {
+            if el.tag_name() == "a" {
+                el.set_attribute("href", &format!("mailto:{address}"))?;
+            }
+            el.set_inner_content(&address, ContentType::Text);
+        }
+        Ok(())
+    }
 }
 
 /// Run lol_html over the input HTML, removing clutter. Returns clean HTML.
@@ -326,10 +382,17 @@ fn strip_clutter(html: &str) -> String {
                     el.remove();
                     Ok(())
                 }),
+                element!(email_protection::LINK_SELECTOR, email_protection::restore_link),
+                element!(email_protection::SPAN_SELECTOR, email_protection::restore_text),
                 // Fill in `src` from a lazy-load attribute before anything
-                // else inspects the image, then drop small images.
+                // else inspects the image, then drop small images, but not an emoji:
+                // it becomes its character.
                 element!("img", |el| {
                     promote_lazy_src(el)?;
+                    let attr = |name: &str| el.get_attribute(name).unwrap_or_default();
+                    if is_emoji_picture(&attr("class"), &attr("alt")) {
+                        return Ok(());
+                    }
                     let w = small_image_px(el.get_attribute("width").as_deref());
                     let h = small_image_px(el.get_attribute("height").as_deref());
                     if matches!(w, Some(v) if v < 33) || matches!(h, Some(v) if v < 33) {
@@ -502,6 +565,10 @@ enum AnchorAction {
     /// visible text so the link survives HTML→Markdown with a label instead
     /// of vanishing into `[](url)`.
     Label(String),
+    /// Empty, and named with the words of a heading in its own card (a link
+    /// laid over a post card): the heading's content moves into the anchor and
+    /// the anchor into the heading, so the title shows once, as the link.
+    LinkHeading(NodeId),
     /// Empty and unnamed — decorative, drop the whole element.
     Drop,
 }
@@ -518,33 +585,63 @@ fn decide_anchor_action(a: &ElementRef<'_>, media_selector: &Selector) -> Anchor
     if !text.trim().is_empty() || has_media {
         return AnchorAction::Keep;
     }
+    // An empty link to a place on its own page (a heading's permalink mark) points nowhere once
+    // moss gives the heading its own; its label would become heading text.
+    if href.starts_with('#') {
+        return AnchorAction::Drop;
+    }
     let label = a
         .attr("aria-label")
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .or_else(|| a.attr("title").map(str::trim).filter(|s| !s.is_empty()));
-    match label {
-        Some(text) => AnchorAction::Label(text.to_string()),
-        None => AnchorAction::Drop,
+    let Some(label) = label else { return AnchorAction::Drop };
+    match a.parent().and_then(ElementRef::wrap).and_then(|card| heading_named(&card, label)) {
+        Some(heading) => AnchorAction::LinkHeading(heading),
+        None => AnchorAction::Label(label.to_string()),
+    }
+}
+
+/// The unlinked heading inside `card` whose words are `label`'s.
+fn heading_named(card: &ElementRef<'_>, label: &str) -> Option<NodeId> {
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let label = words(label);
+    let headings = Selector::parse("h1, h2, h3, h4, h5, h6").expect("static selector");
+    let link = Selector::parse("a[href]").expect("static selector");
+    card.select(&headings)
+        .find(|h| h.select(&link).next().is_none() && words(&h.text().collect::<String>()) == label)
+        .map(|h| h.id())
+}
+
+/// Some builders write a block once per screen size (`data-content-for="xl"`,
+/// `"xs"`, ...) as siblings. Keep the wide-screen copy and drop the others,
+/// but only where an `xl` sibling exists: a lone small-screen block is the
+/// only copy of its text.
+fn drop_screen_size_copies(doc: &mut Html, scope_id: NodeId) {
+    let sized = Selector::parse("[data-content-for]").expect("static selector");
+    let size = |el: &ElementRef| el.value().attr("data-content-for").map(str::to_owned);
+    let copies: Vec<NodeId> = {
+        let scope = ElementRef::wrap(doc.tree.get(scope_id).unwrap()).expect("scope is an element");
+        scope
+            .select(&sized)
+            .filter(|el| size(el).as_deref() != Some("xl"))
+            .filter(|el| {
+                el.parent().is_some_and(|parent| {
+                    parent.children().filter_map(ElementRef::wrap).any(|sib| size(&sib).as_deref() == Some("xl"))
+                })
+            })
+            .map(|el| el.id())
+            .collect()
+    };
+    for id in copies {
+        doc.tree.get_mut(id).unwrap().detach();
     }
 }
 
 /// Resolve every `<a href>` inside `scope_id`'s subtree, mutating `doc` in
 /// place. Anchors with no `href` (fragment targets like `<a id="…">`) never
-/// match the selector, so they are never touched.
-///
-/// An earlier version of this step ran [`lol_html`] twice over the
-/// serialized HTML instead of touching the tree [`best_candidate`] already
-/// parsed: once read-only to record a decision per anchor in document
-/// order, once more to replay those decisions, because lol_html is a
-/// streaming rewriter that flushes an anchor's start tag before its end tag
-/// (and therefore its content) is known. That replay assumed the two passes
-/// would always walk the same anchors in the same order — true for
-/// well-formed documents, but nothing enforced it, and a silent mismatch
-/// would have dropped or mislabeled a real link rather than a decorative
-/// one. Deciding directly on the tree needs no such assumption: each
-/// decision below is read from, and applied to, the same [`NodeId`] — there
-/// is no second, independent parse for the two to disagree with.
+/// match the selector, so they are never touched. Each decision is read from,
+/// and applied to, the same [`NodeId`].
 fn resolve_empty_anchors(doc: &mut Html, scope_id: NodeId) {
     let anchor_selector = Selector::parse("a[href]").unwrap();
     let media_selector = Selector::parse(ANCHOR_MEDIA_DESCENDANTS).unwrap();
@@ -558,6 +655,7 @@ fn resolve_empty_anchors(doc: &mut Html, scope_id: NodeId) {
             .collect()
     };
 
+    let mut linked = std::collections::HashSet::new();
     for (id, action) in actions {
         match action {
             AnchorAction::Keep => {}
@@ -582,6 +680,15 @@ fn resolve_empty_anchors(doc: &mut Html, scope_id: NodeId) {
                 // character rather than as markup.
                 node.append(Node::Text(Text { text: text.into() }));
             }
+            AnchorAction::LinkHeading(heading) if !linked.insert(heading) => {
+                doc.tree.get_mut(id).unwrap().detach();
+            }
+            AnchorAction::LinkHeading(heading) => {
+                while let Some(child) = doc.tree.get(heading).unwrap().first_child().map(|c| c.id()) {
+                    doc.tree.get_mut(id).unwrap().append_id(child);
+                }
+                doc.tree.get_mut(heading).unwrap().append_id(id);
+            }
         }
     }
 }
@@ -589,6 +696,16 @@ fn resolve_empty_anchors(doc: &mut Html, scope_id: NodeId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heading_whose_words_name_clutter_stays_and_a_classed_one_goes() {
+        let html = r#"<html><body><article>
+            <h3 id="social-and-cultural-setting">Social and cultural setting</h3><p>Body</p>
+            <h3 class="related-title" id="x">Read next</h3></article></body></html>"#;
+        let out = strip_clutter(html);
+        assert!(out.contains("Social and cultural setting"), "{out}");
+        assert!(!out.contains("Read next"), "{out}");
+    }
 
     #[test]
     fn strip_removes_script_and_style() {
@@ -928,6 +1045,20 @@ mod tests {
     }
 
     #[test]
+    fn empty_heading_permalink_is_dropped_not_labelled() {
+        let html = r##"<html><body>
+            <article>
+              <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Permalink to this section"></a></h2>
+              <p>Some text to satisfy the content scorer here.</p>
+            </article>
+        </body></html>"##;
+        let inner = extract_main_content(html);
+        let md = crate::vault::import::widgets::html_to_markdown(&inner).unwrap();
+        assert!(md.contains("## Setup"), "got: {md}");
+        assert!(!md.contains("Permalink"), "got: {md}");
+    }
+
+    #[test]
     fn aria_label_icon_anchor_becomes_labelled_link() {
         // An icon-font control: no visible text node, but `aria-label`
         // names what it does. htmd itself never reads `aria-label`, so
@@ -946,6 +1077,40 @@ mod tests {
         );
     }
 
+    /// A post card laid over by an empty link named with the card's own title:
+    /// the title is shown once, as the link.
+    #[test]
+    fn an_empty_link_over_a_card_links_the_cards_heading() {
+        let card = |n: &str| {
+            format!(
+                r#"<article class="feed"><div class="feed-image"><img src="/{n}.jpg" alt="Notes on {n}"></div><div class="feed-wrapper"><h2 class="feed-title">Notes on <em>{n}</em></h2><div class="feed-excerpt">Issue {n}, five minutes of reading.</div></div><a class="u-permalink" href="/notes-{n}/" aria-label="Notes on  {n}"></a></article>"#
+            )
+        };
+        let md = extract_md(&format!("{}{}{}", card("one"), card("two"), card("three")));
+        for n in ["one", "two", "three"] {
+            assert!(md.contains(&format!("## [Notes on *{n}*](/notes-{n}/)")), "{md}");
+            assert_eq!(md.matches(&format!("(/notes-{n}/)")).count(), 1, "{md}");
+        }
+    }
+
+    /// A button holding its label twice, once per screen size, is one link
+    /// with one label.
+    #[test]
+    fn a_button_labelled_once_per_screen_size_is_one_link() {
+        let md = extract_md(
+            r#"<div class="smp-button"><div class="is-content has-xs"><a href="https://forms.example.test/inquiry" target="_blank"><div data-content-for="xl"><div class="inner">project inquiry</div></div><div data-content-for="xs"><div class="inner">project inquiry</div></div></a></div></div>"#,
+        );
+        assert!(md.contains("[project inquiry](https://forms.example.test/inquiry)"), "{md}");
+        assert_eq!(md.matches("project inquiry").count(), 1, "{md}");
+    }
+
+    /// A block written only for small screens is the only copy of its text.
+    #[test]
+    fn a_lone_small_screen_block_keeps_its_text() {
+        let md = extract_md(r#"<div><div data-content-for="xs"><p>Only on phones</p></div></div>"#);
+        assert!(md.contains("Only on phones"), "{md}");
+    }
+
     fn extract_md(body: &str) -> String {
         let html = format!(
             "<html><body><article><p>Some text to satisfy the content scorer here.</p>{body}</article></body></html>"
@@ -959,8 +1124,8 @@ mod tests {
             r#"<a href="?itemId=abc123"><img src="https://gallery.example/a.jpg" alt="A"></a>
                <a href=" ?itemId=def456 "><img src="https://gallery.example/b.jpg" alt="B"></a>"#,
         );
-        assert!(md.contains("![A](https://gallery.example/a.jpg)"), "got: {md}");
-        assert!(md.contains("![B](https://gallery.example/b.jpg)"), "got: {md}");
+        assert!(md.contains("![A|](https://gallery.example/a.jpg)"), "got: {md}");
+        assert!(md.contains("![B|](https://gallery.example/b.jpg)"), "got: {md}");
         assert!(!md.contains("[!["), "images must not be wrapped: {md}");
         assert!(!md.contains("itemId"), "got: {md}");
     }
@@ -1029,7 +1194,7 @@ mod tests {
         let inner = extract_main_content(html);
         let md = crate::vault::import::widgets::html_to_markdown(&inner).unwrap();
         assert!(
-            md.contains("[![Gallery photo](https://example.test/img/1.jpg)](https://example.test/gallery/1)"),
+            md.contains("[![Gallery photo|](https://example.test/img/1.jpg)](https://example.test/gallery/1)"),
             "got: {md}"
         );
     }
@@ -1087,9 +1252,73 @@ mod tests {
             "3 should get its own label: {md}"
         );
         assert!(
-            md.contains("[![Fourth](https://example.test/i4.jpg)](https://example.test/4)"),
+            md.contains("[![Fourth|](https://example.test/i4.jpg)](https://example.test/4)"),
             "4 should keep its own image: {md}"
         );
         assert!(!md.contains("example.test/5"), "5 should be dropped: {md}");
+    }
+
+    use crate::vault::import::scrape::converter::extract_article_with_snapshot;
+
+    /// `address` encoded with key 0x4f, as the CDN writes it.
+    fn encode(address: &str) -> String {
+        let key = 0x4fu8;
+        std::iter::once(key).chain(address.bytes().map(|b| b ^ key)).map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn decodes_the_xor_encoding() {
+        assert_eq!(email_protection::decode(&encode("hello@example.test")).as_deref(), Some("hello@example.test"));
+    }
+
+    #[test]
+    fn a_non_hex_character_is_not_an_encoding() {
+        let mut hex = encode("hello@example.test");
+        hex.replace_range(6..7, "z");
+        assert_eq!(email_protection::decode(&hex), None);
+    }
+
+    #[test]
+    fn an_odd_length_is_not_an_encoding() {
+        let hex = encode("hello@example.test");
+        assert_eq!(email_protection::decode(&hex[..hex.len() - 1]), None);
+    }
+
+    #[test]
+    fn decode_refuses_a_value_that_is_not_one_plausible_address() {
+        for address in ["a@b@example.test", "hello world@example.test", "<hello@example.test>", "no-at-sign"] {
+            assert_eq!(email_protection::decode(&encode(address)), None, "{address}");
+        }
+    }
+
+    #[test]
+    fn an_obfuscated_address_on_the_link_itself_imports_as_a_mailto_link() {
+        let hex = encode("hello@example.test");
+        let html = format!(
+            "<html><body><article><p>Write to <a href=\"https://example.test/contact\" data-cfemail=\"{hex}\">\
+             [email&#160;protected]</a> for the Example Node, long enough to be extracted as content by the scorer.</p>\
+             </article></body></html>"
+        );
+
+        let md = extract_article_with_snapshot(&html, None, None, "https://example.test/").markdown;
+
+        assert!(md.contains("[hello@example.test](mailto:hello@example.test)"), "{md}");
+    }
+
+    #[test]
+    fn a_protected_link_and_address_import_as_a_mailto_link_and_the_visible_address() {
+        let hex = encode("hello@example.test");
+        let html = format!(
+            "<html><body><article><p>Write to <a href=\"/cdn-cgi/l/email-protection#{hex}\">\
+             <span class=\"__cf_email__\" data-cfemail=\"{hex}\">[email&#160;protected]</span></a> \
+             for the Example Node, long enough to be extracted as content by the scorer.</p>\
+             <p>Or <span class=\"__cf_email__\" data-cfemail=\"{hex}\">[email&#160;protected]</span>.</p></article></body></html>"
+        );
+
+        let md = extract_article_with_snapshot(&html, None, None, "https://example.test/").markdown;
+
+        assert!(md.contains("[hello@example.test](mailto:hello@example.test)"), "{md}");
+        assert!(md.contains("Or hello@example.test."), "{md}");
+        assert!(!md.contains("cdn-cgi") && !md.contains("protected"), "{md}");
     }
 }

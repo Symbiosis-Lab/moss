@@ -3338,6 +3338,17 @@ describe("ProgressPanel", () => {
       await panel.init();
     });
 
+    it("a running build's hover says which work is under 'Updating…'", () => {
+      panel.setStage("ready");
+      fireMossEvent({
+        kind: "BackgroundProgress",
+        payload: { task: "html_pages", message: "", current: 3, total: 12, completed: false, advisories: [] },
+      });
+      const status = panel.buildViewModel().status;
+      expect(status.text).toBe("Updating…");
+      expect(status.tooltip).toBe("Generating pages… (3 / 12)");
+    });
+
     it("running build → header reads 'Updating…' with NO amount (invariant #4)", () => {
       panel.setStage("compiling");
       fireMossEvent({
@@ -3500,6 +3511,17 @@ describe("ProgressPanel", () => {
       expect(headerText()).toBe("Updating…");
       panel.buildSettled(); // the build's terminal progress, no paint follows
       expect(headerText()).not.toBe("Updating…");
+      expect(headerText()).not.toBe("Updated");
+    });
+
+    it("a rebuild of a page not on screen ends on 'Updated', and one that never said 'Updating…' says nothing", () => {
+      panel.setStage("ready");
+      firePages(3, BLOCKING);
+      panel.changedElsewhere();
+      expect(headerText()).toBe("Updated");
+      vi.advanceTimersByTime(ProgressPanel.RECEIPT_DWELL_MS);
+      expect(headerText()).not.toBe("Updated");
+      panel.changedElsewhere(); // a media rebuild, which fires no page ticks
       expect(headerText()).not.toBe("Updated");
     });
 

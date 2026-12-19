@@ -4,7 +4,7 @@
 //! list grouped by level.
 
 use super::projection::{self, NORTH, SOUTH};
-use super::resolve::Model;
+use super::resolve::{Joined, Model};
 use super::search;
 use crate::build::served_path::ServedPath;
 use crate::i18n::{t, Language};
@@ -94,23 +94,37 @@ fn graticule(project: &impl Fn(f64, f64) -> (f64, f64)) -> String {
     d
 }
 
-pub(crate) fn render(model: &Model, title: &str, date: Option<&str>, lang: Language, place: Place<'_>) -> String {
-    let atlas = model.atlas();
-    let regions = atlas.regions_of.is_some();
+/// The natural pack's land, in degrees: the ground every country map draws its
+/// borders over, so no political line comes from moss. A map of one
+/// country's regions reads the fine tier, since the world tier's coast fills
+/// whole bays at that scale.
+fn land(fine: bool) -> &'static [Vec<(f64, f64)>] {
+    static LAND: [std::sync::OnceLock<Vec<Vec<(f64, f64)>>>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+    LAND[usize::from(fine)].get_or_init(|| {
+        let Ok(pack) = crate::build::place_map::embedded() else { return Vec::new() };
+        let q = f64::from(pack.header.quantisation);
+        let layer = pack.tiers.get(usize::from(fine)).and_then(|tier| tier.layers.iter().find(|layer| layer.id == crate::build::place_map::LAND_LAYER));
+        layer.into_iter().flat_map(|l| &l.features).flat_map(|f| &f.parts).map(|part| part.iter().map(|&(x, y)| (f64::from(x) / q, f64::from(y) / q)).collect()).collect()
+    })
+}
+
+pub(crate) fn render(model: &Model, joined: &Joined, title: &str, date: Option<&str>, lang: Language, place: Place<'_>) -> String {
+    let features = &joined.shapes.features;
+    let regions = model.is_within();
     let (height, project): (f64, Box<dyn Fn(f64, f64) -> (f64, f64)>) = if regions {
-        let (height, project) = projection::fitted_frame(WIDTH, atlas.shapes.countries.iter().flat_map(|c| &c.rings).map(Vec::as_slice));
+        let (height, project) = projection::fitted_frame(WIDTH, joined.drawn.iter().flat_map(|&i| &features[i].rings).map(Vec::as_slice));
         (height, Box::new(project))
     } else {
         let (height, project) = projection::frame(WIDTH);
         (height, Box::new(project))
     };
     let n = model.spec.levels.len();
-    let by_country: std::collections::HashMap<usize, &super::resolve::Row> = model.rows.iter().map(|r| (r.country, r)).collect();
+    let by_feature: std::collections::HashMap<usize, &super::resolve::Row> = joined.rows.iter().map(|r| (r.feature, r)).collect();
     let stamp = date.map(|d| (d, t(lang, "country_map_as_of").replace("{date}", &moss_core::i18n::dates::format_display_date(d, lang, None))));
 
     let vars = shares(n);
 
-    let search_index = ServedPath::for_place_map_asset(&atlas.shapes.digest, &search::file(atlas)).map(|p| format!("/{}", p.as_str())).unwrap_or_default();
+    let search_index = ServedPath::for_place_map_asset(&joined.shapes.digest, search::FILE).map(|p| format!("/{}", p.as_str())).unwrap_or_default();
     let key = match place {
         Place::EmbeddedListApart(key) => html_escape(key),
         _ => String::new(),
@@ -146,13 +160,25 @@ pub(crate) fn render(model: &Model, title: &str, date: Option<&str>, lang: Langu
         let _ = write!(out, r#"<path class="moss-country-graticule" d="{}"/>"#, graticule(&project));
     }
     out.push_str(r#"<g class="moss-country-land">"#);
-    let _ = write!(out, r#"<path class="moss-country-disputed" d="{}"/>"#, rings_path(&atlas.shapes.disputed, &project));
-    for (i, c) in atlas.shapes.countries.iter().enumerate() {
+    // Clipped a little outside the frame, so a pan shows no cut edge at once.
+    let margin = WIDTH / 4.0;
+    let ground: Vec<Vec<(f64, f64)>> = land(regions)
+        .iter()
+        .map(|ring| {
+            let screen: Vec<(f64, f64)> = ring.iter().map(|&(lon, lat)| project(lon, lat)).collect();
+            crate::build::place_map::geometry::clip_closed_ring(&screen, -margin, WIDTH + margin, -margin, height + margin)
+        })
+        .filter(|ring| !ring.is_empty())
+        .collect();
+    let _ = write!(out, r#"<path class="moss-country-ground" d="{}"/>"#, rings_path(&ground, &|x, y| (x, y)));
+    for &i in &joined.drawn {
+        let c = &features[i];
         if c.rings.is_empty() {
             continue;
         }
-        let level = by_country.get(&i).and_then(|r| r.level).map(|l| format!(r#" data-level="{}" style="--i:{l}""#, l + 1)).unwrap_or_default();
-        let _ = write!(out, r#"<path class="moss-country" data-slug="{}" data-name="{}"{level} data-box="{}" d="{}"/>"#, atlas.slug_of(i), html_escape(&c.name_long), frame_box(&c.rings, &project), rings_path(&c.rings, &project));
+        let level = by_feature.get(&i).and_then(|r| r.level).map(|l| format!(r#" data-level="{}" style="--i:{l}""#, l + 1)).unwrap_or_default();
+        let disputed = if c.disputed { " moss-country-disputed" } else { "" };
+        let _ = write!(out, r#"<path class="moss-country{disputed}" data-slug="{}" data-name="{}"{level} data-box="{}" d="{}"/>"#, joined.slug_of(i), html_escape(c.name()), frame_box(&c.rings, &project), rings_path(&c.rings, &project));
     }
     out.push_str("</g></svg>");
     out.push_str(r#"<div class="moss-country-panel" role="region" aria-live="polite" hidden></div></div>"#);
@@ -168,12 +194,12 @@ pub(crate) fn render(model: &Model, title: &str, date: Option<&str>, lang: Langu
         let _ = write!(out, r#"<p class="moss-country-stamp" lang="{}"{today}><time datetime="{}">{}</time></p>"#, lang.as_bcp47_attr(), html_escape(raw), html_escape(text));
     }
     if place == Place::Embedded {
-        out.push_str(&list(model, lang, ""));
+        out.push_str(&list(model, joined, lang, ""));
     } else if place == Place::OwnPage && model.spec.search {
         out.push_str(r#"<span id="moss-country-rows"></span>"#);
     }
     let as_of = stamp.as_ref().map(|(_, text)| text.as_str());
-    for r in &model.rows {
+    for r in &joined.rows {
         let name = html_escape(&r.label);
         let level = r.level.map(|l| (swatch(l), model.spec.levels[l].name.as_str(), model.spec.levels[l].text.as_deref()));
         let body = if !r.columns.is_empty() {
@@ -183,7 +209,7 @@ pub(crate) fn render(model: &Model, title: &str, date: Option<&str>, lang: Langu
             level.as_ref().and_then(|(_, _, text)| *text).map(|text| format!("<p>{}</p>", html_escape(text))).unwrap_or_default()
         };
         let level_line = level.as_ref().map_or_else(|| html_escape(t(lang, "country_map_not_rated")), |(sw, name, _)| format!("{sw}{}", html_escape(name)));
-        let _ = write!(out, r#"<template data-slug="{}">{}"#, atlas.slug_of(r.country), panel(lang, &name, &level_line, &body, as_of, model.spec.action.as_ref(), Some(&r.label)));
+        let _ = write!(out, r#"<template data-slug="{}">{}"#, joined.slug_of(r.feature), panel(lang, &name, &level_line, &body, as_of, model.spec.action.as_ref(), Some(&r.label)));
         out.push_str("</template>");
     }
     let unrated = model.spec.unrated.as_deref().map(|text| format!("<p>{}</p>", html_escape(text))).unwrap_or_default();
@@ -239,8 +265,7 @@ fn safe_link(link: &str) -> bool {
 
 /// The rows grouped by level, lowest first, each an anchor the panel opens from.
 /// Apart from its map (`key` set) it carries the map's shares for its swatches.
-pub(crate) fn list(model: &Model, lang: Language, key: &str) -> String {
-    let atlas = model.atlas();
+pub(crate) fn list(model: &Model, joined: &Joined, lang: Language, key: &str) -> String {
     let mut out = if key.is_empty() {
         String::from(r#"<div class="moss-country-list" id="moss-country-rows">"#)
     } else {
@@ -248,14 +273,14 @@ pub(crate) fn list(model: &Model, lang: Language, key: &str) -> String {
     };
     for g in 0..=model.spec.levels.len() {
         let level = (g < model.spec.levels.len()).then_some(g);
-        let rows: Vec<_> = model.rows.iter().filter(|r| r.level == level).collect();
+        let rows: Vec<_> = joined.rows.iter().filter(|r| r.level == level).collect();
         if rows.is_empty() {
             continue;
         }
         let title = level.map_or_else(|| t(lang, "country_map_not_rated").to_string(), |l| model.spec.levels[l].name.clone());
         let _ = write!(out, r#"<section class="moss-country-group"><p class="moss-country-group-title">{}{}</p><ul>"#, level.map(swatch).unwrap_or_default(), html_escape(&title));
         for r in rows {
-            let s = atlas.slug_of(r.country);
+            let s = joined.slug_of(r.feature);
             let _ = write!(out, r##"<li id="{s}"><a href="#{s}">{}</a></li>"##, html_escape(&r.label));
         }
         out.push_str("</ul></section>");
@@ -267,34 +292,62 @@ pub(crate) fn list(model: &Model, lang: Language, key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_yaml::Value;
+    use crate::build::place_map::country_map::resolve::tests::{joined, laender};
 
-    fn laender() -> String {
-        let settings: Value = serde_yaml::from_str("by: Count\nbinned: [1, 5, 10, 20]\nwithin: Germany").unwrap();
-        let body = "| Land | Count |\n|---|---|\n| DE-BY | 12 |\n| Hessen | 3 |\n| Baden-Württemberg | 25 |\n".to_string();
-        let (model, _) = super::super::resolve::prepare("laender.md", body, Some(&settings));
-        render(&model.unwrap(), "Länder", None, Language::default(), Place::OwnPage)
+    fn path_of<'a>(html: &'a str, slug: &str) -> &'a str {
+        html.split(&format!(r#"data-slug="{slug}""#)).nth(1).unwrap().split("/>").next().unwrap()
     }
 
     #[test]
-    fn a_region_map_draws_each_region_in_its_bin_inside_a_frame_fitted_to_the_country() {
-        let html = laender();
+    fn a_region_map_draws_each_region_in_its_bin_inside_a_frame_fitted_to_its_parent() {
+        let (model, joined) = laender("by: Count\nbinned: [1, 5, 10, 20]\nwithin: Germany\nshapes: germany-states.geojson", "| DE-BY | 12 |\n| Hessen | 3 |\n| Baden-Württemberg | 25 |\n");
+        let html = render(&model, &joined, "Länder", None, Language::default(), Place::OwnPage);
         assert_eq!(html.matches(r#"<path class="moss-country" "#).count(), 16, "every Land is drawn");
         for (slug, level) in [("bayern", 3), ("hessen", 1), ("baden-wurttemberg", 4)] {
-            assert!(html.contains(&format!(r#"data-slug="{slug}" data-name="#)), "{slug}");
-            let path = html.split(&format!(r#"data-slug="{slug}""#)).nth(1).unwrap().split("/>").next().unwrap();
-            assert!(path.contains(&format!(r#"data-level="{level}""#)), "{slug}: {path}");
+            assert!(path_of(&html, slug).contains(&format!(r#"data-level="{level}""#)), "{slug}");
         }
-        let unrated = html.split(r#"data-slug="sachsen""#).nth(1).unwrap().split("/>").next().unwrap();
-        assert!(!unrated.contains("data-level"), "a Land with no row is plain");
+        assert!(!path_of(&html, "sachsen").contains("data-level"), "a Land with no row is plain");
         let height: f64 = html.split(r#"viewBox="0 0 1000 "#).nth(1).unwrap().split('"').next().unwrap().parse().unwrap();
         assert!(height > 1000.0, "Germany's frame is taller than wide, the world's is not: {height}");
         assert!(!html.contains("moss-country-graticule"));
         assert!(html.contains(r#"<figure class="moss-country-map moss-country-own moss-country-regions""#));
-        assert!(html.contains("region-search-DEU.json"));
+        assert!(html.contains(&format!("{}/country-search.json", joined.shapes.digest)));
         assert!(html.contains(">Search a region</a>"));
         for name in ["1–4", "5–9", "10–19", "20+"] {
             assert!(html.contains(&format!("</span>{name}</li>")), "legend {name}");
         }
+    }
+
+    #[test]
+    fn a_region_map_draws_its_coast_from_the_fine_tier_clipped_to_its_frame() {
+        let (model, joined) = laender("by: Count\nbinned: [1, 5, 10, 20]\nwithin: Germany\nshapes: germany-states.geojson", "| Hessen | 3 |\n");
+        let html = render(&model, &joined, "Länder", None, Language::default(), Place::OwnPage);
+        let ground = html.split(r#"<g class="moss-country-land"><path class="moss-country-ground" d=""#).nth(1).unwrap().split('"').next().unwrap();
+        assert!(ground.len() > 8_000, "the world tier's coast fills the Baltic's bays: {} bytes", ground.len());
+        assert!(ground.len() < 40_000, "land beyond the frame is cut away: {} bytes", ground.len());
+    }
+
+    #[test]
+    fn land_the_sites_file_marks_disputed_carries_its_class_and_a_shared_name_is_a_problem() {
+        let (model, joined) = joined("risk.md", "| Country | Level |\n|---|---|\n| IND | High |\n| B45 | Low |\n| Pakistan | Low |\n", "by: Level\nlevels: [Low, High]\nshapes: [ne-countries.geojson, ne-disputed.geojson]");
+        let html = render(&model, &joined, "Risk", None, Language::default(), Place::OwnPage);
+        assert_eq!(html.matches(r#"<path class="moss-country moss-country-disputed" "#).count(), 28);
+        assert_eq!(html.matches(r#"<path class="moss-country" "#).count(), 3);
+        let coloured = html.split("<path ").find(|p| p.contains("moss-country-disputed") && p.contains("data-level")).expect("a marked feature takes its row's level");
+        assert!(coloured.contains(r#"data-level="1""#));
+        assert_eq!(joined.problems, ["[risk.md] row 3: 'Pakistan' names more than one place in the `shapes:` files (PAK, B08); use its code"]);
+    }
+
+    #[test]
+    fn the_world_draws_natural_land_then_the_sites_countries_and_marks_none_disputed() {
+        let (model, joined) = joined("risk.md", "| Country | Level |\n|---|---|\n| Mexico | High |\n", "by: Level\nlevels: [Low, High]\nshapes: world.geojson");
+        let html = render(&model, &joined, "Risk", None, Language::default(), Place::OwnPage);
+        let group = html.split(r#"<g class="moss-country-land">"#).nth(1).unwrap();
+        assert!(group.starts_with(r#"<path class="moss-country-ground" d="M"#), "the ground first, named for a theme: {}", &group[..80.min(group.len())]);
+        assert!(!land(false).is_empty() && !land(true).is_empty());
+        assert!(!html.contains("moss-country-disputed"));
+        assert_eq!(html.matches(r#"<path class="moss-country" "#).count(), joined.shapes.features.len());
+        assert!(path_of(&html, "mexico").contains(r#"data-level="2""#));
+        assert!(html.contains(r#"data-slug="united-states" data-name="United States""#));
     }
 }

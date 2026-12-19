@@ -21,7 +21,7 @@ const BOOKING: &str = "\
 ";
 
 fn booking() -> FormShortcode {
-    parse_form("{#booking next=/booking/received/ button=\"Ask for a date\"}", BOOKING).0
+    parse_form(false, "{#booking next=/booking/received/ button=\"Ask for a date\"}", BOOKING).0
 }
 
 fn html(endpoint: Option<&str>) -> String {
@@ -74,9 +74,9 @@ fn choice_groups_are_fieldsets_with_a_legend() {
 }
 
 #[test]
-fn a_single_checkbox_sends_on() {
+fn a_single_ticked_checkbox_sends_yes_so_its_column_reads_as_an_answer() {
     let h = html(Some("https://f.example"));
-    assert!(h.contains(r#"<input type="checkbox" value="on" id="booking-send_me_the_newsletter" name="send_me_the_newsletter">"#), "{h}");
+    assert!(h.contains(r#"<input type="checkbox" value="yes" id="booking-send_me_the_newsletter" name="send_me_the_newsletter">"#), "{h}");
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn next_is_the_one_hidden_field() {
 #[test]
 fn the_button_label_defaults_to_the_languages_send_and_can_be_overridden() {
     assert!(html(None).contains(">Ask for a date<"));
-    let plain = parse_form("{#a next=/a/}", "- A\n").0;
+    let plain = parse_form(false, "{#a next=/a/}", "- A\n").0;
     assert!(render_form(&plain, Language::En, None).contains(">Send<"));
     assert!(render_form(&plain, Language::De, None).contains(">Senden<"));
     assert!(render_form(&plain, Language::ZhHans, None).contains(">发送<"));
@@ -116,7 +116,7 @@ fn the_button_label_defaults_to_the_languages_send_and_can_be_overridden() {
 
 #[test]
 fn author_text_is_escaped() {
-    let f = parse_form("{#a next=/a/}", "- Say <b>hi</b> \"now\"\n").0;
+    let f = parse_form(false, "{#a next=/a/}", "- Say <b>hi</b> \"now\"\n").0;
     let h = render_form(&f, Language::En, None);
     assert!(!h.contains("<b>") && h.contains("&lt;b&gt;"), "{h}");
 }

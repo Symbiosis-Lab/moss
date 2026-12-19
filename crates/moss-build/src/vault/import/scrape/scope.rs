@@ -65,6 +65,16 @@ impl UrlScope {
         &self.path_prefix
     }
 
+    /// `url` as a root-relative path on the imported site: the scope's own
+    /// prefix is the folder's root.
+    pub fn path_on_site(&self, url: &str) -> Option<String> {
+        let url = Url::parse(url).ok()?;
+        let prefix = self.path_prefix.trim_end_matches('/');
+        let path = url.path().strip_prefix(prefix).filter(|rest| rest.is_empty() || rest.starts_with('/')).unwrap_or(url.path());
+        let path = if path.is_empty() { "/" } else { path };
+        Some(format!("{path}{}", url.query().map(|q| format!("?{q}")).unwrap_or_default()))
+    }
+
     /// The site's host without a leading `www.`, lowercase.
     pub fn bare_host(&self) -> String {
         bare_host(self.base_url.host_str().unwrap_or(""))

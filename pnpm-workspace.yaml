@@ -2,3 +2,5 @@ packages:
   - 'packages/*'
   - 'crates/moss-build'
   - 'scripts/place-map'
+  - 'apps/*'
+  - 'plugins/*'

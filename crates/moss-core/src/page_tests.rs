@@ -10,6 +10,8 @@ fn site(files: &[&str]) -> SiteInputs {
         schema: crate::schema::builtin_schema(),
         lang: "en".into(),
         terms: Vec::new(),
+        field_decls: Vec::new(),
+        children_count: Vec::new(),
         root_name: None,
         now: String::new(),
     }
@@ -190,6 +192,14 @@ fn standalone_flags_enable_math_and_hard_breaks_without_source_lines() {
     assert!(page.body_html.contains("moss-math"));
     assert!(page.body_html.contains("language-mermaid"));
     assert!(!page.body_html.contains("data-source-line"));
+}
+
+#[test]
+fn the_editor_s_preview_marks_each_block_with_the_line_the_editor_shows() {
+    let text = "---\ntitle: Notes\n---\n\nFirst.\n\n%% a note to self %%\n\nSecond.\n";
+    let body = render_page_for_editor("a.md", text, &site(&[])).body_html;
+    assert!(body.contains(r#"<p data-source-line="2">First.</p>"#), "{body}");
+    assert!(body.contains(r#"<p data-source-line="6">Second.</p>"#), "{body}");
 }
 
 #[test]
@@ -381,4 +391,18 @@ fn a_declared_block_is_not_an_unknown_shortcode_to_the_editor() {
     with_block.blocks = block_names::BlockNames::from_contributions([("catalog", "card")]);
     let diagnostics = check_page("index.md", text, &with_block);
     assert!(diagnostics.iter().all(|d| !d.message.contains("unknown shortcode")), "{diagnostics:?}");
+}
+
+#[test]
+fn wiki_notes_in_preview_do_not_fall_back_to_a_neighbor() {
+    let inputs = site(&["a/post.md", "a/topic.md", "b/topic.md", "topic.md"]);
+    let from = "a/post.md";
+    let missing = "[[topic|Choose]] [[wrong/topic]] ![[./absent/topic.md]]";
+    assert_eq!(check_page(from, missing, &inputs).len(), 3);
+    let page = render_page(from, "[[topic|Choose]] [[wrong/topic]]", &inputs);
+    assert!(page.body_html.contains("Choose") && !page.body_html.contains("href="), "{}", page.body_html);
+    let page = render_page(from, "[[./topic]] [[/topic]] [[/b/topic#A heading]]", &inputs);
+    for link in ["a/topic/", "topic/", "b/topic/#a-heading"] {
+        assert!(page.body_html.contains(&format!(r#"href="{link}""#)), "{}", page.body_html);
+    }
 }

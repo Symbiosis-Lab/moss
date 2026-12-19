@@ -15,7 +15,7 @@ import { shortcodeBlockConfig } from '../../shortcode.js';
 import { syntaxTree } from '@codemirror/language';
 import {
   extractImageTargets, embedNodeAt, embedParts, isEmbedNode,
-  parseFolderParams, folderChips, folderParamsFromEmbed, type EmbedParts,
+  parseFolderParams, folderParamsFromEmbed, parsePixelSize, type EmbedParts,
 } from '../cm-image-extract.js';
 
 /**
@@ -183,9 +183,26 @@ describe('embedParts alt', () => {
     ['![[a.png]]', 'a.png'],       // no pipe → the target is its own alt
     ['![[a.png|cap]]', 'cap'],     // pothole text
     ['![[a.png|]]', ''],           // a PRESENT but empty pothole wins
+    ['![[a.png|Org|120]]', 'Org'], // a pixel size is not alt text
+    ['![[a.png|200x150]]', ''],
+    ['![[a.png|120|cap]]', '120|cap'], // only the last segment is a size
   ])('%s → alt %j', (doc, alt) => {
     expect(partsOf(doc)?.alt).toBe(alt);
   });
+});
+
+describe('parsePixelSize', () => {
+  test.each(['120', '200x150', ' 64 '])('%j is a size', (seg) => {
+    expect(parsePixelSize(seg)).toBeDefined();
+  });
+  test('reads width and height', () => {
+    expect(parsePixelSize('200x150')).toEqual({ width: 200, height: 150 });
+    expect(parsePixelSize('120')).toEqual({ width: 120 });
+  });
+  test.each(['0', '200x0', 'x64', '120px', '12.5', '1e3', '+5', '２４', '', '120 wide', '99999999999'])(
+    '%j is not a size',
+    (seg) => { expect(parsePixelSize(seg)).toBeUndefined(); },
+  );
 });
 
 describe('embedNodeAt', () => {
@@ -254,21 +271,6 @@ describe('parseFolderParams — shared vectors', () => {
   });
 });
 
-describe('folderChips', () => {
-  test('canonical order, independent of typing order', () => {
-    expect(folderChips(parseFolderParams('limit:3,sort:title,style:grid')))
-      .toEqual(['style:grid', 'sort:title', 'limit:3']);
-  });
-
-  test('limit:0 gets no chip — the build only truncates when n > 0', () => {
-    expect(folderChips(parseFolderParams('limit:0,style:grid'))).toEqual(['style:grid']);
-  });
-
-  test('a param the build drops gets no chip — the absence IS the diagnostic', () => {
-    expect(folderChips(parseFolderParams('sort:weght,layout:minimal'))).toEqual([]);
-  });
-});
-
 describe('folderParamsFromEmbed', () => {
   function partsOf(doc: string): EmbedParts {
     const st = state(doc);
@@ -281,15 +283,15 @@ describe('folderParamsFromEmbed', () => {
   }
 
   test('a wikilink folder embed yields its parsed pothole', () => {
-    expect(folderParamsFromEmbed(partsOf('![[awards/|style:grid,sort:weight]]')))
-      .toEqual({ style: 'grid', sort: 'weight' });
+    expect(folderParamsFromEmbed(partsOf('![[annals/|style:grid,sort:weight]]')))
+      .toEqual({ style: 'grid', sort: 'order' });
   });
 
   test('a wikilink embed with no pothole yields empty params, not the target', () => {
-    expect(folderParamsFromEmbed(partsOf('![[awards/]]'))).toEqual({});
+    expect(folderParamsFromEmbed(partsOf('![[annals/]]'))).toEqual({});
   });
 
   test('a markdown image folder embed yields null — the build lists nothing there', () => {
-    expect(folderParamsFromEmbed(partsOf('![](/awards/)'))).toBeNull();
+    expect(folderParamsFromEmbed(partsOf('![](/annals/)'))).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-//! `moss history` — the CLI form of publish history.
+//! `moss versions` — the CLI form of publish history.
 //! One row in [`crate::cli::commands::cli_commands`], on `OWN_HELP` because it
 //! parses its own flags. Lives beside [`super::store`]/[`super::record`]/
 //! [`super::restore`]/[`super::timeline`] rather than under `cli/`, which is
@@ -7,11 +7,11 @@
 //! Five forms, dispatched by which flags/positional are present:
 //!
 //! ```text
-//! moss history [<folder>] [--json]                              site timeline
-//! moss history [<folder>] <path> [--json]                       one page's timeline
-//! moss history [<folder>] --save [<name>] [--json]              save a version now
-//! moss history [<folder>] <path> --restore --at <id> [--copy]   restore a page
-//! moss history [<folder>] --restore --at <id> --yes             restore the site
+//! moss versions [<folder>] [--json]                              site timeline
+//! moss versions [<folder>] <path> [--json]                       one page's timeline
+//! moss versions [<folder>] --save [<name>] [--json]              save a version now
+//! moss versions [<folder>] <path> --restore --at <id> [--copy]   restore a page
+//! moss versions [<folder>] --restore --at <id> --yes             restore the site
 //! ```
 //!
 //! With no `<folder>`, every form resolves the vault the same way,
@@ -150,7 +150,7 @@ impl ParsedArgs {
             return Err(format!("error: --save and --restore cannot be combined\n{}", usage()));
         }
         // The positional after `--save` is the version's NAME, not a
-        // path — `moss history --save "Before rewriting the intro"`. Kept
+        // path — `moss versions --save "Before rewriting the intro"`. Kept
         // as `path` by `split_positionals` below instead of being refused.
         let (folder, path) = split_positionals(positionals)?;
         Ok(Some(ParsedArgs { folder, path, json, save, restore, at, copy, yes }))
@@ -160,7 +160,7 @@ impl ParsedArgs {
 /// Separate a site FOLDER (recognized the way `build`'s is — a directory
 /// that already owns a `.moss/`) from the command's own positional:
 /// `--save`'s label, or a page for the timeline/restore-page forms. A folder
-/// is only ever read from the FIRST slot — `moss history <site> --save
+/// is only ever read from the FIRST slot — `moss versions <site> --save
 /// "<label>"` — mirroring how `build`'s folder argument always leads.
 fn split_positionals(positionals: Vec<String>) -> Result<(Option<String>, Option<String>), String> {
     match positionals.len() {
@@ -179,7 +179,7 @@ fn split_positionals(positionals: Vec<String>) -> Result<(Option<String>, Option
             let rest = it.next().expect("len checked above");
             Ok((Some(folder), Some(rest)))
         }
-        _ => Err(format!("error: moss history takes at most one path\n{}", usage())),
+        _ => Err(format!("error: moss versions takes at most one path\n{}", usage())),
     }
 }
 
@@ -197,7 +197,7 @@ fn is_site_folder(raw: &str) -> bool {
 fn reject_non_site_directory(path_arg: &str) -> Option<String> {
     if resolve_input(path_arg).is_dir() {
         Some(format!(
-            "'{path_arg}' is a folder, not a page. Pass a site folder (one containing .moss) as the argument, or run moss history from inside the site."
+            "'{path_arg}' is a folder, not a page. Pass a site folder (one containing .moss) as the argument, or run moss versions from inside the site."
         ))
     } else {
         None
@@ -220,14 +220,14 @@ fn reject_if_non_site_directory(path: Option<&str>, json: bool) -> Option<i32> {
 
 fn usage() -> &'static str {
     "Usage:
-  moss history [<folder>] [--json]                            site timeline, newest first
-  moss history [<folder>] <path> [--json]                     one page's timeline
-  moss history [<folder>] --save [<name>] [--json]             save a version now
-  moss history [<folder>] <path> --restore --at <id> [--copy]  restore one page
-  moss history [<folder>] --restore --at <id> --yes            restore the whole site
+  moss versions [<folder>] [--json]                            site timeline, newest first
+  moss versions [<folder>] <path> [--json]                     one page's timeline
+  moss versions [<folder>] --save [<name>] [--json]             save a version now
+  moss versions [<folder>] <path> --restore --at <id> [--copy]  restore one page
+  moss versions [<folder>] --restore --at <id> --yes            restore the whole site
 
 <folder> is a site's folder (one already containing .moss) — pass it to act on a site from
-outside it, the same as `moss build <folder>`; with no folder, moss history operates on the
+outside it, the same as `moss build <folder>`; with no folder, moss versions operates on the
 site containing the current directory.
 <path> is a file's location within that site, never a folder.
 <id> is a version's id (a timeline row), or an unambiguous prefix of one."
@@ -331,7 +331,7 @@ fn current_target(root: &VaultRoot) -> String {
 // ---------------------------------------------------------------------------
 
 fn run_save(root: &VaultRoot, name: Option<String>, json: bool) -> i32 {
-    if let Err(msg) = crate::cli::site_guard::guard_cli_open(root.as_str(), "history") {
+    if let Err(msg) = crate::cli::site_guard::guard_cli_open(root.as_str(), "versions") {
         return fail(&msg, json);
     }
     let label = name.filter(|s| !s.trim().is_empty());
@@ -354,7 +354,7 @@ fn run_save(root: &VaultRoot, name: Option<String>, json: bool) -> i32 {
 /// Save a version of `root` as the disk holds it now, as `--save` does; its id and record.
 pub(crate) fn save_version(root: &VaultRoot, label: Option<String>) -> Result<(String, PublishRecord), String> {
     let store = open_store(root);
-    let tree = SourceTree::on_disk(root.path(), "run `moss history --save` again", &mut |line| eprintln!("{line}"))?;
+    let tree = SourceTree::on_disk(root.path(), "run `moss versions --save` again", &mut |line| eprintln!("{line}"))?;
     let id = store.snapshot_manual(root.path(), &tree, &current_target(root), label).map_err(|e| format!("could not save a version: {e}"))?;
     match id.and_then(|id| store.load_record(&id).map(|record| (id, record))) {
         Some(saved) => Ok(saved),
@@ -386,7 +386,7 @@ fn saved_summary_line(id: &str, label: Option<&str>) -> String {
 /// `--save --json`'s entire stdout: exactly one JSON OBJECT for the version
 /// just saved (never an array — `--save` makes one version, not a timeline),
 /// shaped like a [`print_json`] row so a caller that already parses
-/// `moss history --json` does not need a second schema. Build progress and
+/// `moss versions --json` does not need a second schema. Build progress and
 /// warnings never reach stdout in this mode — they go through `log`/
 /// `cli_eprintln!`, which write to stderr — so this is the only line a
 /// caller reading stdout ever sees.
@@ -429,7 +429,7 @@ struct RestorePrep {
 /// of the 2026-09-11 handoff), which is why it opens this shared prefix
 /// rather than living at either call site.
 fn prepare_restore(root: &VaultRoot, at: &str, whole_site: bool) -> Result<RestorePrep, String> {
-    crate::cli::site_guard::guard_cli_open(root.as_str(), "history")?;
+    crate::cli::site_guard::guard_cli_open(root.as_str(), "versions")?;
     let store = open_store(root);
     let records = store.list_records();
     let id = resolve_id(&records, at)?.to_string();
@@ -632,7 +632,7 @@ fn run_site_timeline(root: &VaultRoot, json: bool) -> i32 {
             println!("[]");
         } else {
             println!("No versions yet.");
-            println!("moss saves one every time you publish. You can also save one now: moss history --save");
+            println!("moss saves one every time you publish. You can also save one now: moss versions --save");
         }
         return 0;
     }
@@ -955,7 +955,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // The site-folder argument — `moss history <site>`, like `build`
+    // The site-folder argument — `moss versions <site>`, like `build`
     // -----------------------------------------------------------------
 
     /// A site this test owns outright: a directory under the workspace
@@ -970,7 +970,7 @@ mod tests {
         let dir = tempfile::Builder::new().prefix(prefix).tempdir_in(&base).expect("create site dir");
         std::fs::write(dir.path().join("index.md"), "---\ntitle: Home\n---\n\nHello.\n")
             .expect("write index.md");
-        // A real client site always already has this — it is what
+        // A site that has been opened always has this — it is what
         // `owns_moss`/`is_site_folder` keys on. A brand-new, never-built
         // folder would not, but that is `build <folder>`'s case to handle,
         // not this one: `history` has nothing to show for a site that has
@@ -980,7 +980,7 @@ mod tests {
         (dir, path)
     }
 
-    /// The gap this file exists to close: `moss history <site>` used to take
+    /// The gap this file exists to close: `moss versions <site>` used to take
     /// `<site>` as a within-site PATH, or — under `--save` — as the save's
     /// own label, and silently operate on whatever `VaultRoot::containing`
     /// fell back to instead of `<site>`. With the fix, a directory that

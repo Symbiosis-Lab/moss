@@ -13,7 +13,7 @@ use specta::Type;
 
 use super::plan::{self, ChannelInfo, PostFacts, Verdict};
 use super::Named;
-use super::record::{Records, State};
+use super::record::{Records, Rest, State};
 use crate::build::cloud_readiness::{probe_input_to_string, rewrite_input};
 use crate::build::manifest::live_baseline::{self, Baseline};
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
@@ -49,6 +49,13 @@ pub struct ChannelChoice {
     pub origin: ChoiceOrigin,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// How its copy stands, on or off, as the page was last published.
+    pub rest: Rest,
+    /// Whether the next publish sends it once the page has been edited since.
+    pub edit_goes: bool,
+    /// Whether its send hands the copy to the network's editor, so the shell
+    /// can open that panel on the press, before the build.
+    pub opens_editor: bool,
 }
 
 /// Whether the post was on the site before this publish.
@@ -89,6 +96,13 @@ fn read_page(folder: &Path, source: &str) -> Option<String> {
 type Channels = BTreeMap<String, ChannelInfo>;
 
 const HIDDEN: &str = "the page is reached only by its link (`search_engines: false`)";
+const PLAIN: &str = "its folder is one others write in (`[build] plain` or `guest`)";
+
+/// Why no channel gets `post`, if none does.
+fn kept_back(folder: &Path, post: &ArticleInfo) -> Option<&'static str> {
+    let plain = || crate::build::scan::members::plain_folders(folder).is_plain(&post.source_path);
+    post.hidden_from_search_engines.then(|| if plain() { PLAIN } else { HIDDEN })
+}
 
 /// The chips' clicks on posts with no `syndicate:` line, kept in moss's own
 /// records rather than the page: one file per post and channel under
@@ -141,7 +155,7 @@ impl Choices {
 }
 
 /// Keep `on` as the post's choice for `channel`, or remove the choice (`None`).
-fn record_choice(mp: &MossPaths, uid: &str, channel: &str, on: Option<bool>) -> Result<(), String> {
+pub(super) fn record_choice(mp: &MossPaths, uid: &str, channel: &str, on: Option<bool>) -> Result<(), String> {
     if !super::record::plain_id(uid) || !super::record::plain_id(channel) {
         return Err(format!("a channel choice needs a plain note id and channel id, not {uid:?} / {channel:?}"));
     }
@@ -216,13 +230,16 @@ pub fn read_post_with(folder: &Path, source: &str, channels: &BTreeMap<String, C
         records: Records::in_vault(&mp),
     };
     let config = crate::build::site_config::read_project_config(&folder.to_string_lossy()).ok()?;
+    let kept_back = kept_back(folder, post);
+    let body = map.body_of(post);
     Some(channels.iter().map(|(id, info)| {
-        if post.hidden_from_search_engines {
-            return view.choice(id, Verdict::Unavailable { reason: HIDDEN.into() });
+        if let Some(reason) = kept_back {
+            return view.choice(id, info, Verdict::Unavailable { reason: reason.into() }, None);
         }
         let opts = super::shape::ShapeOptions::new(&config, folder, &map, post, id, None);
         let verdict = plan::verdict(id, Some(info), &view.facts, &view.records, false);
-        view.choice(id, plan::assess_verdict(verdict, post, info, &view.records, id, config.site_str("url"), &opts))
+        let (verdict, form) = plan::assess_verdict(verdict, body.as_ref().map(|b| b.of(post)).map_err(String::as_str), info, &view.records, id, config.site_str("url"), &opts);
+        view.choice(id, info, verdict, form)
     }).collect())
 }
 
@@ -239,14 +256,21 @@ struct PostView<'a> {
 
 impl PostView<'_> {
     /// A channel that cannot take the page reads so whether or not it is named.
-    fn choice(&self, id: &str, verdict: Verdict) -> ChannelChoice {
+    fn choice(&self, id: &str, info: &ChannelInfo, verdict: Verdict, form: Option<super::channel::Form>) -> ChannelChoice {
+        let record = self.records.get(self.facts.uid, id);
+        let rest = |edited| match (&record, &verdict) {
+            (_, Verdict::Adopt { url }) => Rest::Out { url: Some(url.clone()), since: None, scheduled: false },
+            (Some(r), _) => r.rest(&info.spec, edited),
+            (None, _) => Rest::Goes { second: false },
+        };
+        let (rest, edit_goes) = (rest(false), matches!(rest(true), Rest::Goes { .. }));
         let named = |l: &[String]| l.iter().any(|c| c == id);
         let chosen = if named(self.facts.own) { ChoiceOrigin::Post } else { ChoiceOrigin::Folder };
         // A copy marks a channel only while the list names it, or leaving it
         // out could never turn the chip off.
         let (on, origin) = match verdict {
             Verdict::Unavailable { reason } => {
-                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason) };
+                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, opens_editor: false };
             }
             _ if !named(self.list) => (false, if named(self.folders) { ChoiceOrigin::LeftOut } else { ChoiceOrigin::NotIncluded }),
             Verdict::Settled(Some(State::Posted)) => (true, ChoiceOrigin::Copied),
@@ -256,7 +280,8 @@ impl PostView<'_> {
             Verdict::NotSetUp => (false, ChoiceOrigin::NotIncluded),
             Verdict::Due | Verdict::Update | Verdict::Adopt { .. } => (true, chosen),
         };
-        ChannelChoice { channel: id.to_string(), on, origin, reason: None }
+        let opens_editor = on && form.is_some_and(|f| info.spec.waits_in_editor(Some(f)));
+        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, opens_editor }
     }
 }
 
@@ -304,11 +329,18 @@ fn key_edit(list: &[String], folders: &[String], live: Live) -> FieldEdit {
 /// line edited; any other keeps the click as a [`Choices`] record and its page
 /// is not written. Returns what the chips show after.
 pub fn set_post(folder: &Path, source: &str, channel: &str, on: bool) -> Result<Vec<ChannelChoice>, String> {
+    write_post(folder, source, channel, on)?;
+    read_post_with(folder, source, &super::landing::channels(folder)).ok_or_else(|| "the post could not be read back".to_string())
+}
+
+/// The page half of [`set_post`]; takes no record turn, so a copy command can
+/// call it while holding one.
+fn write_post(folder: &Path, source: &str, channel: &str, on: bool) -> Result<(), String> {
     let map = load_map(folder).ok_or("this site has not been built yet")?;
     let post = map.articles.values().find(|a| a.source_path == source).ok_or("this page is not a post")?;
     let uid = post.uid.as_deref().ok_or("this post has no note ID yet")?;
-    if post.hidden_from_search_engines {
-        return Err(HIDDEN.into());
+    if let Some(reason) = kept_back(folder, post) {
+        return Err(reason.into());
     }
     let mp = MossPaths::new(folder);
     let live = live_state(&live_baseline::load(&mp), post, uid);
@@ -326,13 +358,68 @@ pub fn set_post(folder: &Path, source: &str, channel: &str, on: bool) -> Result<
     })?;
     // Where a line exists a choice would never apply, so none is kept.
     let follows = folders.iter().any(|c| c == channel) == on;
-    record_choice(&mp, uid, channel, (!has_line && !left_to_folders(follows, on, live)).then_some(on))?;
-    read_post_with(folder, source, &channels).ok_or_else(|| "the post could not be read back".to_string())
+    record_choice(&mp, uid, channel, (!has_line && !left_to_folders(follows, on, live)).then_some(on))
+}
+
+/// Make a post's copy due a second time (a refused one, a first time again) and turn its channel on, for the next
+/// publish to send, or take that back while nothing has been sent. The page is
+/// written first: if preparing then fails, the copy stays uncertain and nothing
+/// sends without a fresh ask. Returns what the chips show after.
+pub fn post_again(folder: &Path, source: &str, channel: &str, again: bool) -> Result<Vec<ChannelChoice>, String> {
+    let map = load_map(folder).ok_or("this site has not been built yet")?;
+    let post = map.articles.values().find(|a| a.source_path == source).ok_or("this page is not a post")?;
+    let uid = post.uid.as_deref().ok_or("this post has no note ID yet")?;
+    let records = Records::in_vault(&MossPaths::new(folder));
+    let turn = records.turn().ok_or("its copies are being sent")?;
+    let mut record = records.get(uid, channel).ok_or("no copy of this post is recorded there")?;
+    if !again {
+        records.save(&record.take_back())?;
+    } else if matches!(record.state, State::Posted | State::Scheduled | State::Unconfirmed) {
+        write_post(folder, source, channel, true)?;
+        record.start_over();
+        record.touch();
+        records.save(&record)?;
+    } else if matches!(record.state, State::Refused | State::Unavailable) && record.remote.is_none() && record.handoff.is_none() {
+        // Nothing was posted, so going again cannot post twice, and there is no second copy to take back.
+        write_post(folder, source, channel, true)?;
+        record.retry();
+        record.touch();
+        records.save(&record)?;
+    }
+    // Any other copy is already going or being deleted: neither file is written.
+    drop(turn);
+    read_post(folder, source).ok_or_else(|| "the post could not be read back".to_string())
+}
+
+/// Ask for a posted copy to be deleted from its network, turning its channel
+/// off for the page, or keep it while the deletion still waits. The page is
+/// turned off before the deletion is recorded, so a failed page write never
+/// leaves one armed; keeping leaves the page's choice as it is. The next send
+/// deletes it; returns what the chips show after.
+pub fn remove_copy(folder: &Path, source: &str, channel: &str, remove: bool) -> Result<Vec<ChannelChoice>, String> {
+    let map = load_map(folder).ok_or("this site has not been built yet")?;
+    let post = map.articles.values().find(|a| a.source_path == source).ok_or("this page is not a post")?;
+    let uid = post.uid.as_deref().ok_or("this post has no note ID yet")?;
+    let records = Records::in_vault(&MossPaths::new(folder));
+    let turn = records.turn().ok_or("its copies are being sent")?;
+    let mut record = records.get(uid, channel).ok_or("no copy of this post is recorded there")?;
+    let (from, to) = if remove { (State::Posted, State::Removing) } else { (State::Removing, State::Posted) };
+    if record.state != from {
+        return Err("this copy is not posted".into());
+    }
+    if remove {
+        write_post(folder, source, channel, false)?;
+    }
+    record.state = to;
+    record.touch();
+    records.save(&record)?;
+    drop(turn);
+    read_post(folder, source).ok_or_else(|| "the post could not be read back".to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct Adopted {
-    /// The address could not be written into the page.
+    /// A local write to the copy record or page failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub write_back: Option<String>,
 }
@@ -359,7 +446,7 @@ pub fn adopt(folder: &Path, source: &str, channel: &str, url: &str) -> Result<Ad
     let post = map.articles.values().find(|a| a.source_path == source).ok_or(AdoptRefusal::NotAPost)?;
     let uid = post.uid.as_deref().ok_or(AdoptRefusal::NotAPost)?;
     let records = Records::in_vault(&MossPaths::new(folder));
-    let write_back = || Adopted { write_back: super::send::write_back(folder, &post.source_path, url).err() };
+    let write_back = || Adopted { write_back: super::send::write_back(folder, &post.source_path, url, true).err() };
     if !records.exists(uid, channel) {
         return Ok(write_back());
     }
@@ -374,12 +461,11 @@ pub fn adopt(folder: &Path, source: &str, channel: &str, url: &str) -> Result<Ad
                 Err(AdoptRefusal::AlreadyPosted { url: existing.to_string() })
             }
         }
-        State::Sending => Err(AdoptRefusal::Busy),
-        State::Due | State::Refused | State::Unavailable | State::Unconfirmed | State::HandedOff => {
+        State::Sending | State::Removing => Err(AdoptRefusal::Busy),
+        State::Due | State::Refused | State::Unavailable | State::Unconfirmed | State::Scheduled => {
             record.source_path = post.source_path.clone();
             record.url_path = post.url_path.clone();
-            let outcome = super::record::CopyOutcome { id: Some(url.into()), url: Some(url.into()), ..Default::default() };
-            let sent = super::send::adopt(folder, &records, record, outcome);
+            let sent = super::send::adopt(folder, &records, &info.spec, record, super::record::CopyOutcome::listed(url));
             Ok(Adopted { write_back: sent.write_back })
         }
     }

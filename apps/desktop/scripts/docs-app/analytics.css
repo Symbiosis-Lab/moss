@@ -1,0 +1,11 @@
+/* The settings dialog fills the docs' frame: the frame is the dialog's window. */
+.moss-modal--settings.docs-analytics {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  margin: 0;
+  box-shadow: none;
+  border-radius: 0;
+}

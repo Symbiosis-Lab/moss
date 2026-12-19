@@ -85,14 +85,14 @@ fn a_manifest_signature_over_the_wrong_bytes_is_refused() {
         manifest_with_one_platform("darwin-universal", GOOD_SIG_B64, "https://example.invalid/moss.app.tar.gz");
 
     assert_eq!(
-        verified_artifact(&manifest, "darwin-universal", ARTIFACT, PUBKEY_B64),
+        verified_artifact(&manifest, "darwin-universal", ARTIFACT, &[PUBKEY_B64]),
         Ok("https://example.invalid/moss.app.tar.gz")
     );
 
     let mut flipped = ARTIFACT.to_vec();
     flipped[0] ^= 0xFF;
     assert_eq!(
-        verified_artifact(&manifest, "darwin-universal", &flipped, PUBKEY_B64),
+        verified_artifact(&manifest, "darwin-universal", &flipped, &[PUBKEY_B64]),
         Err(InstallError::BadSignature)
     );
 }
@@ -103,7 +103,7 @@ fn a_signature_from_another_key_is_refused() {
         manifest_with_one_platform("darwin-universal", GOOD_SIG_B64, "https://example.invalid/moss.app.tar.gz");
 
     assert_eq!(
-        verified_artifact(&manifest, "darwin-universal", ARTIFACT, OTHER_PUBKEY_B64),
+        verified_artifact(&manifest, "darwin-universal", ARTIFACT, &[OTHER_PUBKEY_B64]),
         Err(InstallError::BadSignature)
     );
 }
@@ -122,11 +122,11 @@ fn the_platform_key_selects_its_own_entry() {
     let manifest: UpdaterManifest = serde_json::from_value(json).expect("manifest fixture parses");
 
     assert_eq!(
-        verified_artifact(&manifest, "darwin-universal", ARTIFACT, PUBKEY_B64),
+        verified_artifact(&manifest, "darwin-universal", ARTIFACT, &[PUBKEY_B64]),
         Ok("https://example.invalid/universal.tar.gz")
     );
     assert_eq!(
-        verified_artifact(&manifest, "windows-x86_64", ARTIFACT, PUBKEY_B64),
+        verified_artifact(&manifest, "windows-x86_64", ARTIFACT, &[PUBKEY_B64]),
         Err(InstallError::NoPlatformEntry)
     );
 }
@@ -227,7 +227,7 @@ fn a_bad_signature_stops_before_anything_is_written() {
         "https://example.invalid/moss.app.tar.gz",
     );
 
-    let result = install(&manifest, "darwin-universal", &clean, PUBKEY_B64, &dest_parent);
+    let result = install(&manifest, "darwin-universal", &clean, &[PUBKEY_B64], &dest_parent);
     assert_eq!(result, Err(InstallError::BadSignature));
 
     let remaining: Vec<_> = std::fs::read_dir(&dest_parent).expect("read_dir").collect();
@@ -247,7 +247,7 @@ fn a_signed_clean_tarball_installs() {
         "https://example.invalid/moss.app.tar.gz",
     );
 
-    let installed = install(&manifest, "darwin-universal", &clean, FIXTURE_PUBKEY_B64, &dest_parent)
+    let installed = install(&manifest, "darwin-universal", &clean, &[FIXTURE_PUBKEY_B64], &dest_parent)
         .expect("a correctly signed clean tarball installs");
     assert_eq!(installed, dest_parent.join("moss.app"));
 
@@ -271,4 +271,28 @@ fn a_signed_clean_tarball_installs() {
         .map(|e| e.expect("entry").file_name())
         .collect();
     assert_eq!(remaining, vec![std::ffi::OsString::from("moss.app")], "no leftover temp directory");
+}
+
+#[test]
+fn both_updater_keys_are_pinned() {
+    let keys = decoded_keys(UPDATER_KEYS).expect("every updater key decodes");
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    for id in ["78A8A7FB6895BF72", "5951B58424939C3D"] {
+        assert_eq!(
+            signature::verify(ARTIFACT, &signature::signature_claiming(id), &keys),
+            Err(signature::SignatureError::Invalid),
+            "{id} is not an updater key"
+        );
+    }
+}
+
+#[test]
+fn the_app_s_updater_key_is_one_install_trusts() {
+    let conf: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../moss-desktop/tauri.conf.json"
+    )))
+    .expect("tauri.conf.json parses");
+    let key = conf["plugins"]["updater"]["pubkey"].as_str().expect("an updater pubkey");
+    assert!(UPDATER_KEYS.contains(&key));
 }

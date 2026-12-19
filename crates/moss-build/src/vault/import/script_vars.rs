@@ -5,7 +5,6 @@
 //! from a closed set; this module finds each declaration and applies it.
 
 use super::dialects::{ScriptTarget, ScriptTransform, ScriptVar};
-use crate::build::markdown::html_post::decode_html_entities;
 use crate::vault::import::scrape::converter::MetadataOverrides;
 
 pub(crate) fn read(html: &str, vars: &[(&str, ScriptVar)]) -> MetadataOverrides {
@@ -25,7 +24,7 @@ pub(crate) fn read(html: &str, vars: &[(&str, ScriptVar)]) -> MetadataOverrides 
 
 fn transform(raw: &str, t: ScriptTransform) -> Option<String> {
     let value = match t {
-        ScriptTransform::Text => decode_html_entities(raw),
+        ScriptTransform::Text => moss_core::html_entities::decode(raw),
         ScriptTransform::EpochDate { utc_offset_secs } => {
             let offset = chrono::FixedOffset::east_opt(utc_offset_secs)?;
             let secs: i64 = raw.trim().parse().ok()?;

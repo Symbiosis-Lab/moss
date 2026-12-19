@@ -15,7 +15,9 @@ import { calloutExtension } from '../cm-callout';
 import { commentExtension, obsidianCommentKeymap, percentCommentExtension } from '../cm-comment';
 import { formatKeysExtension, lineIndicatorExtension } from '../cm-format-keys';
 import { markdownStyleExtension } from '../cm-markdown-style';
+import { insertPlusExtension } from './insert-plus';
 import { slashMenuExtension } from '../cm-slash-menu';
+import { fenceInsertExtension } from './fence-insert';
 import { footnoteTheme } from '@symbiosis-lab/moss-syntax/cm6';
 
 /**
@@ -62,6 +64,8 @@ export function sourceMarkdownExtensions(options: SourceMarkdownOptions = {}): E
     formatKeysExtension(),
     ...calloutExtension(),
     slashMenuExtension(),
+    fenceInsertExtension,
+    insertPlusExtension(),
     footnoteTheme,
     markdownStyleExtension(),
     lineIndicatorExtension(),

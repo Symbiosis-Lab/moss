@@ -15,9 +15,10 @@ import { mossBuildAssets } from '../../support/crate-paths';
 const CSS = fs.readFileSync(
   path.join(mossBuildAssets(), 'css/site.css'), 'utf8');
 
-// Real classes, the level map's examples: the nav island and the breadcrumb
-// menu are floating chrome (level 2), the active font pill is a resting
-// control (level 1), a code block and the article are content (level 0).
+// Real classes, the level map's examples: the breadcrumb menu is floating
+// chrome (level 2), the active font pill is a resting control (level 1), a
+// code block, the article and the nav island's bar, a row on the page's own
+// ground, cast nothing (level 0).
 function sitePage({ theme = null, lightX = null } = {}) {
   return `<!doctype html><html${theme ? ` data-theme="${theme}"` : ''}><head><meta charset="utf-8">
 <style>${TOKEN_CSS}</style><style>${CSS}</style>
@@ -46,7 +47,7 @@ test('floating chrome paints the level its map assigns, content paints nothing',
   const s = await shadows(page, ALL);
   expect(s.bare2).not.toBe('none');
   expect(s.bare1).not.toBe(s.bare2);
-  expect(s.island).toBe(s.bare2);
+  expect(s.island).toBe('none');
   expect(s.crumb).toBe(s.bare2);
   expect(s.pill).toBe(s.bare1);
   expect(s.article).toBe('none');
@@ -55,18 +56,18 @@ test('floating chrome paints the level its map assigns, content paints nothing',
 
 test('turning the light moves every cast, and the surfaces follow the token', async ({ page }) => {
   await page.setContent(sitePage({ lightX: 0 }));
-  const above = await shadows(page, ['island', 'bare2']);
+  const above = await shadows(page, ['crumb', 'bare2']);
   await page.setContent(sitePage({ lightX: 1 }));
-  const side = await shadows(page, ['island', 'bare2']);
+  const side = await shadows(page, ['crumb', 'bare2']);
   expect(side.bare2).not.toBe(above.bare2);
-  expect(side.island).toBe(side.bare2);
+  expect(side.crumb).toBe(side.bare2);
 });
 
 test('the dark ground changes the inputs, never the surface', async ({ page }) => {
   await page.setContent(sitePage());
-  const light = await shadows(page, ['island', 'bare2']);
+  const light = await shadows(page, ['crumb', 'bare2']);
   await page.setContent(sitePage({ theme: 'dark' }));
-  const dark = await shadows(page, ['island', 'bare2']);
+  const dark = await shadows(page, ['crumb', 'bare2']);
   expect(dark.bare2).not.toBe(light.bare2);
-  expect(dark.island).toBe(dark.bare2);
+  expect(dark.crumb).toBe(dark.bare2);
 });

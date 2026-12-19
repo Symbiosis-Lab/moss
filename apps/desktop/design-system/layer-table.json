@@ -1,0 +1,24 @@
+{
+  "rule": "Height is how much a surface interrupts. A surface opened from another stacks just above it and closes with it.",
+  "layers": [
+    { "kind": "ground", "name": "Ground", "lives": "permanent", "level": 0, "tiers": [], "entrance": "none", "ms": 0,
+      "what": "the page and the app shell; holds content", "match": null },
+    { "kind": "control", "name": "Resting controls", "lives": "permanent", "level": 1, "tiers": [null, "--z-panel", "--z-preview-chrome"], "entrance": "none", "ms": 0,
+      "what": "pills, thumbs, close buttons, hovered cards", "match": null },
+    { "kind": "panel", "name": "Edge panels", "lives": "minutes", "level": 1, "tiers": [null, "--z-panel", "--z-preview-chrome"], "entrance": "slide from its edge", "ms": 240,
+      "what": "control panel, find pill, insert bar and the hold note in its place, nav island", "match": "control-panel|find-pill|island-bar|pill-bar|insert-bar|hold-note|doc-state|moss-nav-pill" },
+    { "kind": "notice", "name": "Notices", "lives": "seconds", "level": 2, "tiers": ["--z-toast"], "entrance": "rise from below", "ms": 240,
+      "what": "toasts, the progress panel", "match": "toast|progress-panel" },
+    { "kind": "popup", "name": "Anchored popups", "lives": "while pointed at", "level": 2, "tiers": [null, "--z-popup", "--z-overlay"], "entrance": "fade", "ms": 120,
+      "what": "hints on --z-popup; menus, dropdowns and popovers on --z-overlay, above the hints", "match": "tooltip|ctx-menu|omenu|\\.pop\\b|dropdown|slash-menu|autocomplete|sel-popover|island-menu|breadcrumb-menu|preview-popup|asset-hover|reference-card|moss-popover" },
+    { "kind": "blocking", "name": "Blocking", "lives": "until answered", "level": 3, "tiers": ["--z-modal"], "entrance": "scale up", "ms": 200,
+      "what": "dialogs, the command palette", "match": "moss-modal|command-palette" }
+  ],
+  "exceptions": [
+    { "selector": ".moss-nav-pill.editing", "reason": "Raised to keep its address suggestions above the upload advisory: the pill's backdrop filter makes it a stacking context that traps the dropdown." },
+    { "selector": ".find-pill", "reason": "Sits on --z-popup inside the editor so it stays above the editor's header band, which is pinned just under the menus." },
+    { "selector": ".moss-preview-container.mobile-mode #moss-preview-iframe", "reason": "The phone frame around the preview: a device drawn at level 3, not a blocking surface." },
+    { "selector": ".moss-preview-container.mobile-mode #moss-preview-overlay", "reason": "The phone frame around the preview: a device drawn at level 3, not a blocking surface." }
+  ],
+  "site_pending": "Surfaces in the emitted site (scope \"site\") are moss-ui's; their mismatches are reported, not failed, until it adopts the table."
+}

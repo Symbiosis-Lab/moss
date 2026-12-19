@@ -6,7 +6,8 @@
 //
 // It downloads the npm tarball, refuses it unless it matches the registry's
 // sha512 integrity, and writes:
-//   pele.global.js.br  the global bundle, brotli-compressed (embedded in the binary)
+//   pele.global.js.br  the global bundle, brotli-compressed: the `pele` data pack, whose
+//                      sha256 it also writes into crates/moss-build/src/infra/packs.rs
 //   NOTICE             pele's MIT licence, embedded and loaded with the bundle
 //   pin.txt            "<version> <sha256 of the uncompressed bundle>"; a test checks the
 //                      embedded bytes against it
@@ -38,6 +39,12 @@ try {
   const sha256 = createHash('sha256').update(bundle).digest('hex');
   const br = brotliCompressSync(bundle, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: bundle.length } });
   writeFileSync(join(out, 'pele.global.js.br'), br);
+  const packs = new URL('../../crates/moss-build/src/infra/packs.rs', import.meta.url);
+  const packSha = createHash('sha256').update(br).digest('hex');
+  const rs = readFileSync(packs, 'utf8');
+  const pinned = rs.replace(/(Pack::Pele => ")[0-9a-f]{64}(")/, `$1${packSha}$2`);
+  if (!/Pack::Pele => "[0-9a-f]{64}"/.test(rs)) throw new Error(`no Pack::Pele digest in ${packs.pathname}`);
+  writeFileSync(packs, pinned);
   writeFileSync(join(out, 'NOTICE'), `pele ${version}, https://github.com/obsidianmd/pele\n\n${readFileSync(join(dir, 'package/LICENSE'), 'utf8')}`);
   writeFileSync(join(out, 'pin.txt'), `${version} ${sha256}\n`);
   console.log(`pele ${version}: ${bundle.length} bytes, ${br.length} brotli, sha256 ${sha256}`);

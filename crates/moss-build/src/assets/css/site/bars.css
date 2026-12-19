@@ -1,0 +1,54 @@
+/* moss site stylesheet partial: bars
+   Shipped only when some page draws `style:bars`. Each row is a label, a bar
+   and its count. A bar's segments take `--moss-bar-fill-<n>`, the accent from
+   strong (the first value, whose count the row reads) to light; a site sets one
+   on :root, or colours a value by name with `rect[data-value="<slug>"]`. */
+
+@layer shortcodes {
+
+.moss-bars {
+  list-style: none;
+  margin: var(--moss-space-md, 1rem) 0;
+  padding: 0;
+}
+.moss-bars li { margin: 0; }
+.moss-bars a {
+  display: grid;
+  grid-template-columns: minmax(6rem, 14rem) 1fr auto;
+  align-items: center;
+  gap: var(--moss-space-sm, 0.5rem);
+  padding-block: 0.2rem;
+  color: inherit;
+  text-decoration: none;
+}
+.moss-bars a:hover .moss-bar-label { text-decoration: underline; }
+.moss-bar { display: block; inline-size: 100%; block-size: 0.9rem; }
+.moss-bar-count { font-variant-numeric: tabular-nums; color: var(--moss-color-muted); }
+
+.moss-bars-key { display: flex; flex-wrap: wrap; gap: 0.25rem var(--moss-space-md, 1rem); color: var(--moss-color-muted); font-size: 0.875em; }
+.moss-bars-key span::before {
+  content: "";
+  display: inline-block;
+  inline-size: 0.75em;
+  block-size: 0.75em;
+  margin-inline-end: 0.35em;
+  background: var(--fill);
+}
+
+/* The key is a sibling of the list, so it reads the same tokens from the list's defaults. */
+:is(.moss-bars, .moss-bars + .moss-bars-key) [data-segment="1"] { --fill: var(--moss-bar-fill-1, var(--moss-color-accent)); }
+:is(.moss-bars, .moss-bars + .moss-bars-key) [data-segment="2"] { --fill: var(--moss-bar-fill-2, color-mix(in oklch, var(--moss-color-accent) 70%, var(--moss-color-bg))); }
+:is(.moss-bars, .moss-bars + .moss-bars-key) [data-segment="3"] { --fill: var(--moss-bar-fill-3, color-mix(in oklch, var(--moss-color-accent) 50%, var(--moss-color-bg))); }
+:is(.moss-bars, .moss-bars + .moss-bars-key) [data-segment="4"] { --fill: var(--moss-bar-fill-4, color-mix(in oklch, var(--moss-color-accent) 36%, var(--moss-color-bg))); }
+:is(.moss-bars, .moss-bars + .moss-bars-key) [data-segment="5"] { --fill: var(--moss-bar-fill-5, color-mix(in oklch, var(--moss-color-accent) 25%, var(--moss-color-bg))); }
+:is(.moss-bars, .moss-bars + .moss-bars-key) [data-segment="6"] { --fill: var(--moss-bar-fill-6, color-mix(in oklch, var(--moss-color-accent) 16%, var(--moss-color-bg))); }
+:is(.moss-bars, .moss-bars + .moss-bars-key) [data-segment="7"] { --fill: var(--moss-bar-fill-7, color-mix(in oklch, var(--moss-color-accent) 9%, var(--moss-color-bg))); }
+.moss-bars rect { fill: var(--fill, color-mix(in oklch, var(--moss-color-text) 18%, var(--moss-color-bg))); stroke: var(--moss-color-bg); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.moss-bars rect[width="0"] { display: none; }
+
+@media (max-width: 640px) {
+  .moss-bars a { grid-template-columns: minmax(0, 1fr) auto; }
+  .moss-bar { grid-column: 1 / -1; grid-row: 2; }
+}
+
+}

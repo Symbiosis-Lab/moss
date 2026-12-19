@@ -89,11 +89,12 @@ impl HostingEnvironment {
 
     /// The address of one of moss's own hosted services, for a plugin that
     /// names the service rather than the address. `None` for a service moss
-    /// does not run. Commerce runs only as its test server so far, so every
-    /// environment, a published site's included, reaches that one.
-    pub fn service_url(&self, service: &str) -> Option<&'static str> {
+    /// does not run. Local reaches the seta server it runs against.
+    pub fn service_url(&self, service: &str) -> Option<String> {
         match (service, self) {
-            ("commerce", _) => Some("https://commerce-staging.mosspub.com"),
+            ("commerce", Self::Local) => Some(crate::seta::client::get_seta_url()),
+            // Every hosted environment: commerce runs only as its test server so far.
+            ("commerce", _) => Some("https://commerce-staging.mosspub.com".to_string()),
             _ => None,
         }
     }
@@ -150,12 +151,11 @@ mod tests {
     }
 
     /// A published site's plugin reaches commerce too: it runs only as its
-    /// test server, so a production folder that names it would otherwise
-    /// have no commerce at all.
+    /// test server, which every hosted environment shares.
     #[test]
-    fn every_environment_reaches_the_one_commerce() {
-        for env in [HostingEnvironment::Production, HostingEnvironment::Staging, HostingEnvironment::Local] {
-            assert_eq!(env.service_url("commerce"), Some("https://commerce-staging.mosspub.com"));
+    fn hosted_environments_reach_the_one_commerce() {
+        for env in [HostingEnvironment::Production, HostingEnvironment::Staging] {
+            assert_eq!(env.service_url("commerce").as_deref(), Some("https://commerce-staging.mosspub.com"));
             assert_eq!(env.service_url("nonsense"), None);
         }
     }

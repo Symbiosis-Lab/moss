@@ -140,6 +140,7 @@ export class CardRow {
   private buildCard(work: Work): CardEntry {
     const card = document.createElement("article");
     card.className = "moss-card";
+    card.dataset.shape = "list";
     card.dataset.workId = work.id;
     card.setAttribute("role", "listitem");
 

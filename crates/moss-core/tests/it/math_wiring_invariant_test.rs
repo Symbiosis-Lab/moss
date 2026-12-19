@@ -124,10 +124,14 @@ fn the_only_exemption_is_the_one_we_reasoned_about() {
             // HTML-block collectors are blind because pulldown emits no
             // math event inside either construct.
             "src/ast/parser.rs".to_string(),
+            // The cleaner of pages strangers write: it parses without maths, so
+            // `$` arrives as text and is written out as typed
+            // (the `math` case of moss-build's guest_folder_test).
+            "src/frontmatter/plain_text.rs".to_string(),
             // `non_prose_view`: routes on event kind to mark skip-lines and
             // redaction spans; the excerpt's text comes from the redacted
             // SOURCE string, never from rebuilding the event stream.
-            "src/page/excerpt.rs".to_string(),
+            "src/page/excerpt/non_prose.rs".to_string(),
             // `image_definition_spans`: matches only
             // `Event::Start(Tag::Image { .. })` to record a reference
             // definition's source byte span; every other event, math

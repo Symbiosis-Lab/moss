@@ -1,4 +1,4 @@
-//! The moss-seta API client.
+//! The seta API client.
 //!
 //! Crossed into this crate so the open binary can answer `deploy` and `domain`.
 
@@ -10,7 +10,7 @@ pub mod domains;
 pub mod newsletter;
 pub mod dns;
 pub mod cdn;
-pub(crate) mod tls;
+pub mod connect;
 pub mod sites;
 pub mod deploys;
 pub mod transfer;

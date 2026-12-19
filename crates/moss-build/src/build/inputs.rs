@@ -50,10 +50,6 @@ pub struct BuildInputs {
     /// differently, so no page of that seal may be carried.
     #[serde(default)]
     pub media_settled: bool,
-    /// [`config_rest`] as this build measured it. A watch batch that edits
-    /// `.moss/config.toml` reuses the last build's pages only while this holds.
-    #[serde(default)]
-    pub config_rest: Option<String>,
     /// What the publish gate needs to know of this generation, so a build
     /// that ends at its entry can hand it over. `None` when the seal left
     /// something that can clear without the folder changing (a derivation
@@ -80,6 +76,11 @@ pub struct BuildInputs {
     /// that ends at its entry prints again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
+    /// The data files (`<name>-<sha12>.bin`) the build went without, so its
+    /// pages lack their feature. Such a seal is never published, and the next
+    /// build renders again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pack_misses: Vec<String>,
 }
 
 /// [`BuildInputs::evidence`]: the lasting refusals and report lines of a seal
@@ -101,6 +102,10 @@ pub struct SealEvidence {
     /// The folder the seal read: a kept seal answers for it, not for wherever it is read.
     pub root: Option<std::path::PathBuf>,
     pub restricts_pages: bool,
+    /// The folders [`unlinked_note`](crate::build::scan::sort_inference::unlinked_note)
+    /// names; `None` in a seal from a moss that kept no list, which is not
+    /// handed over, so the next build looks.
+    pub unlinked_folders: Option<Vec<crate::build::scan::sort_inference::UnlinkedFolder>>,
 }
 
 impl SealEvidence {
@@ -118,33 +123,6 @@ impl SealEvidence {
     }
 }
 
-/// `.moss/config.toml` keys whose effect on each page is in that page's own
-/// render fingerprint (`facade::ShellFacts`), so changing one needs no full
-/// render. A key earns its place with a test that flips it and compares every
-/// page against a full build.
-pub(crate) const FINGERPRINTED_KEYS: &[(&str, &str)] = &[("site", "floating_nav")];
-
-/// A digest of `.moss/config.toml` without [`FINGERPRINTED_KEYS`]: equal across
-/// two builds when nothing else in the file changed. `None` when the file
-/// cannot be read or parsed, which proves nothing.
-pub(crate) fn config_rest(folder: &Path) -> Option<String> {
-    let path = crate::moss_paths::MossPaths::new(folder).config();
-    let mut table: toml::Table = match std::fs::read_to_string(&path) {
-        Ok(text) => text.parse().ok()?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
-        Err(_) => return None,
-    };
-    for (section, key) in FINGERPRINTED_KEYS {
-        if let Some(toml::Value::Table(t)) = table.get_mut(*section) {
-            t.remove(*key);
-            if t.is_empty() {
-                table.remove(*section);
-            }
-        }
-    }
-    Some(value_hash(Some(&serde_json::to_string(&table).ok()?)))
-}
-
 /// Keys of `.moss/state.toml` that a publish rewrites and no page reads, by
 /// table: the DNS it observed and verified, and when, and each target's address. Each
 /// target's `last_deployment_at` counts only as set or unset, which is what the
@@ -155,7 +133,7 @@ const OBSERVED_BOOKKEEPING: &[&str] = &["checked_at", "dns_target", "dns_configu
 const TARGET_BOOKKEEPING: &[&str] = &["last_deployment_url"];
 
 /// A digest of `.moss/state.toml` without the publish's bookkeeping, keyed and
-/// read like [`config_rest`], and the generation each target last published.
+/// read as a table, and the generation each target last published.
 /// Every other key counts, so a key added later reaches the proof until a test
 /// shows no page reads it.
 pub(crate) fn state_rest(folder: &Path) -> Option<(String, BTreeMap<String, String>)> {
@@ -297,7 +275,7 @@ pub(crate) fn measure(folder: &Path, previous: Option<&BuildInputs>, sealed: Opt
     }
     let state_holds = state_rest.is_some() && previous.is_some_and(|p| p.state_rest == state_rest);
     let generations_hold = previous.and_then(|p| p.generations.as_ref()).zip(generations.as_ref()).is_some_and(|(then, now)| generations_hold(then, now, sealed));
-    Measured { holds: unchanged && env_holds && state_holds && generations_hold, record: Some(BuildInputs { moss, env: options, taken_at, config_rest: config_rest(folder), state_rest, generations, ..Default::default() }) }
+    Measured { holds: unchanged && env_holds && state_holds && generations_hold, record: Some(BuildInputs { moss, env: options, taken_at, state_rest, generations, ..Default::default() }) }
 }
 
 /// The build's own options that reach a page, hashed like a variable: the
@@ -314,7 +292,7 @@ pub(crate) fn measure(folder: &Path, previous: Option<&BuildInputs>, sealed: Opt
 pub(crate) fn options(site_url_override: Option<&str>, plugins_skipped: bool, folder: &Path) -> BTreeMap<String, String> {
     let plugins = match plugins_skipped {
         true => "off".to_string(),
-        false => format!("on/{}", crate::plugins::install::registry_client::enforce::folder_admission(folder)),
+        false => format!("on/{}/{}", crate::plugins::install::registry_client::enforce::folder_admission(folder), switched_off(folder)),
     };
     BTreeMap::from([
         ("moss=site_url".to_string(), value_hash(site_url_override)),
@@ -337,7 +315,7 @@ fn moss_files(folder: &Path, previous: Option<&BuildInputs>) -> Option<(BTreeMap
     // record too. Cards in the site folder are a materialized row.
     let link_meta = crate::moss_paths::MossPaths::new(folder).cache_link_meta();
     let materialized = walkdir::WalkDir::new(&moss).sort_by_file_name().into_iter().filter_entry(|e| {
-        let rel = e.path().strip_prefix(folder).map(|r| moss_core::slug::normalize_separators(&r.to_string_lossy())).unwrap_or_default();
+        let rel = e.path().strip_prefix(folder).map(moss_core::slug::slashed).unwrap_or_default();
         !e.file_type().is_dir() || crate::ops::watch::sweep::walk::should_descend(&rel, &e.file_name().to_string_lossy())
     });
     let cards = walkdir::WalkDir::new(&link_meta).max_depth(1).sort_by_file_name().into_iter();
@@ -373,6 +351,37 @@ fn moss_files(folder: &Path, previous: Option<&BuildInputs>) -> Option<(BTreeMap
     Some((files, unchanged))
 }
 
+/// Whether `.moss/` no longer holds what `record` measured, by the same
+/// readings [`measure`] proves a build's skip from: a recorded file changed,
+/// one added or removed, or `state.toml` moved. A file that cannot be proved
+/// held (unreadable, in the cloud) counts as moved.
+pub(crate) fn moved_since(folder: &Path, record: &BuildInputs) -> bool {
+    let files_hold = moss_files(folder, Some(record)).is_some_and(|(_, unchanged)| unchanged);
+    let state_holds = state_rest(folder).map(|(now, _)| now) == record.state_rest;
+    !(files_hold && state_holds && plugins_hold(folder, record))
+}
+
+/// Whether the plugins `record` built with may still run: a plugin turned off
+/// leaves no recorded file moved, since [`is_plugin_state`] skips its config.
+fn plugins_hold(folder: &Path, record: &BuildInputs) -> bool {
+    record.env.get("moss=plugins").is_none_or(|was| {
+        *was == value_hash(Some("off")) || options(None, false, folder).get("moss=plugins") == Some(was)
+    })
+}
+
+/// The folder's plugins its settings turn off, which [`is_plugin_state`]
+/// leaves out of the files.
+fn switched_off(folder: &Path) -> String {
+    let project = folder.to_string_lossy();
+    let Ok(installed) = crate::plugins::discovery::scan_installed_plugins(&project) else { return String::new() };
+    let off = |p: &&crate::plugins::types::Plugin| {
+        crate::plugins::discovery::get_plugin_config(&project, &p.manifest.name).is_ok_and(|c| c.get("enabled") == Some(&serde_json::Value::Bool(false)))
+    };
+    let mut names: Vec<&str> = installed.loaded.iter().filter(off).map(|p| p.manifest.name.as_str()).collect();
+    names.sort_unstable();
+    names.join(",")
+}
+
 /// The key [`BuildInputs::moss`] gives a file, when it records that file.
 fn record_key(folder: &Path, link_meta: &Path, path: &Path) -> Option<String> {
     // Cards are keyed under their own directory, which `MossPaths` may
@@ -382,10 +391,19 @@ fn record_key(folder: &Path, link_meta: &Path, path: &Path) -> Option<String> {
     if let Ok(card) = path.strip_prefix(link_meta) {
         return is_card_name(&card.to_string_lossy()).then(|| format!("link-meta/{}", card.to_string_lossy()));
     }
-    let rel = moss_core::slug::normalize_separators(&path.strip_prefix(folder).ok()?.to_string_lossy());
+    let rel = moss_core::slug::slashed(path.strip_prefix(folder).ok()?);
     // Proved through `state_rest` and `generations` instead.
     let proved_otherwise = rel == ".moss/state.toml" || rel.strip_prefix(".moss/deploy/records/").is_some_and(is_record_name);
-    (crate::moss_paths::is_materialized_rel(&rel) && !proved_otherwise).then_some(rel)
+    (crate::moss_paths::is_materialized_rel(&rel) && !proved_otherwise && !is_plugin_state(folder, &rel)).then_some(rel)
+}
+
+/// A plugin's `config.json` is its own state: a sign-in, when it last asked
+/// its network. A build reads it only for `enabled`, which [`options`]
+/// records, and as a processor's settings, so a processor's still counts.
+fn is_plugin_state(folder: &Path, rel: &str) -> bool {
+    let Some(name) = rel.strip_prefix(".moss/plugins/").and_then(|r| r.strip_suffix("/config.json")).filter(|n| !n.contains('/')) else { return false };
+    crate::plugins::discovery::load_installed_plugin(&folder.to_string_lossy(), name)
+        .is_some_and(|p| !p.manifest.capabilities.contains(&crate::plugins::types::Capability::Process))
 }
 
 /// Re-records the `.moss/` files this build wrote or removed after it was
@@ -485,7 +503,8 @@ pub(crate) fn effective_now(instant: jiff::Timestamp, zone: Option<&str>) -> chr
 /// its video outputs equal that seal's, and so do its pictures unless it is a
 /// complete `one_shot` render, which read every picture it shows. Sharing cards
 /// are left out (see [`is_sharing_card`]): counted, every first build would look
-/// unsettled and its next edit would render the whole site.
+/// unsettled and its next edit would render the whole site. One that must be
+/// drawn again unsettles it, so the next build does not end at its entry.
 ///
 /// [`is_sharing_card`]: crate::build::served_path::is_sharing_card
 pub(crate) fn media_settled(previous: Option<&crate::types::content::SiteHashes>, sealed: &crate::types::content::SiteHashes, one_shot: bool) -> bool {
@@ -496,7 +515,7 @@ pub(crate) fn media_settled(previous: Option<&crate::types::content::SiteHashes>
             .collect()
     }
     let pictures = !(one_shot && sealed.build_inputs.as_ref().is_some_and(|inputs| inputs.complete));
-    previous.is_some_and(|previous| outputs(previous, pictures) == outputs(sealed, pictures))
+    sealed.unsettled_cards().next().is_none() && previous.is_some_and(|previous| outputs(previous, pictures) == outputs(sealed, pictures))
 }
 
 /// [`effective_now`] for a site with no zone, as of [`build_instant`].

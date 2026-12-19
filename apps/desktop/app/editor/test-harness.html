@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>moss Editor — Test Harness</title>
+  <link rel="stylesheet" href="editor.css" />
+</head>
+<body>
+  <div class="moss-editor" id="moss-editor-root">
+    <div class="nav-surface" id="nav-surface">
+      <div class="nav-grid" id="nav-grid"></div>
+      <!-- Real nav-right markup, copied from editor.html — create-flow.ts
+           wires listeners onto these IDs assuming they already exist (it
+           never creates them), so an empty div here meant the create button
+           silently never rendered in this harness at all. -->
+      <div class="nav-right" id="nav-right">
+        <button class="editor-create-btn" id="editor-create-btn" data-tooltip-position="bottom" data-tooltip-kbd="⌘N">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h6"/><path d="M12 18v-6"/><path d="M9 15h6"/></svg>
+        </button>
+        <button class="editor-create-btn editor-create-caret" id="editor-create-caret">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <button class="editor-layout-btn" id="editor-layout-btn" style="display: none" aria-label="Toggle full width" data-tooltip-position="bottom" data-tooltip="Toggle full width" data-tooltip-kbd="⌘⇧E">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+        <span id="moss-save-status" data-inline-task-anchor="save"></span>
+      </div>
+    </div>
+    <div class="divider" id="divider"></div>
+    <div class="chip-bar" id="chip-bar"></div>
+    <!-- Article heading — bound to filename, edit to rename -->
+    <div class="editor-heading" id="editor-heading" contenteditable="plaintext-only" spellcheck="false" data-empty="true"></div>
+    <div class="moss-editor-cm" id="moss-editor-cm"></div>
+  </div>
+    <button data-action="code" aria-label="Code"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>
+    <button data-action="link" aria-label="Link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg></button>
+    <button data-action="comment" aria-label="Comment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.38 8.38 0 0 1 4 11.5 8.5 8.5 0 0 1 12.5 3 8.38 8.38 0 0 1 21 11.5z"/></svg></button>
+  </div>
+  <!-- toast-manager's one render choke point no-ops when this is absent
+       (renderToast: `if (!container) return;`) — every showToast/showAck in
+       this harness, including the Versions restore's "Undo" toast, was
+       silently swallowed until this was added; editor.html has always had
+       it, this fixture just never did. -->
+  <div id="moss-toast-container" role="status" aria-live="polite"></div>
+  <!-- Vite aliases redirect @tauri-apps/api/event and ../bindings to mocks.
+       The platform seam (app/platform) only routes through those
+       modules when it believes it is inside Tauri — otherwise it reaches for
+       the HTTP carrier this harness does not run. Claim the shell. -->
+  <script>window.__TAURI__ = { core: {} };</script>
+  <!-- As editor.html: the desktop's host record first, so the UI's messages travel the mocked events. -->
+  <script type="module">import "../platform/desktop-host.ts";</script>
+  <script type="module" src="editor-main.ts"></script>
+</body>
+</html>

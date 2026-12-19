@@ -55,6 +55,8 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn slot(&self) -> Option<&str>;
     /// The author's `nav_label:`, trimmed and non-empty.
     fn nav_label(&self) -> Option<&str>;
+    /// `nav_cta: true`: the nav bar draws the page's link as a button.
+    fn nav_cta(&self) -> bool;
     /// The page's `external_url:` when it is a valid nav target.
     fn nav_link(&self) -> Option<&str>;
     fn breadcrumb(&self) -> Option<BreadcrumbSetting>;
@@ -93,6 +95,12 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn card_facts(&self) -> std::borrow::Cow<'_, super::card::CardFacts>;
     /// The accent of the section the page sits in.
     fn section(&self) -> Option<&super::card::SectionAccent>;
+    /// A post named by its filename's stamp alone, with no title and no date
+    /// of its own: listings draw it without a title.
+    fn untitled(&self) -> bool;
+    /// The source paths of the pages in the page's reply thread, in thread
+    /// order, the page included; empty when it is in none.
+    fn thread(&self) -> impl Iterator<Item = &str>;
 
     /// A partial that says `listed: true`: a row in its own folder's listings
     /// with no page behind it. Only folder listings take it; every surface
@@ -141,10 +149,7 @@ pub trait SitePage: SortableDoc + SortableLabel {
 
     /// The folder's sort for its direct children, by date when none was resolved.
     fn resolve_for_direct_children(&self) -> ResolvedSort {
-        self.direct_children_sort().cloned().unwrap_or(ResolvedSort {
-            axis: crate::sort::SortAxis::Date,
-            explicit_order: None,
-        })
+        self.direct_children_sort().cloned().unwrap_or(ResolvedSort::by(crate::sort::SortAxis::Date))
     }
 }
 
@@ -156,7 +161,7 @@ pub struct PageFacts {
     pub url_path: String,
     /// The event `start` if the page has one, else its `date`.
     pub date: Option<String>,
-    pub weight: Option<i32>,
+    pub order: Option<i32>,
     pub declared_sort: Option<SortField>,
     pub clean_stem: String,
     pub is_folder_index: bool,
@@ -182,6 +187,7 @@ pub struct PageFacts {
     pub footer: Option<bool>,
     pub slot: Option<String>,
     pub nav_label: Option<String>,
+    pub nav_cta: bool,
     pub nav_link: Option<String>,
     pub breadcrumb: Option<BreadcrumbSetting>,
     pub translates_home: bool,
@@ -205,6 +211,7 @@ pub struct PageFacts {
     pub awaits_event_date: bool,
     pub card: super::card::CardFacts,
     pub section: Option<super::card::SectionAccent>,
+    pub untitled: bool,
 }
 
 impl PageFacts {
@@ -212,7 +219,7 @@ impl PageFacts {
         Self {
             url_path: page.url_path().to_string(),
             date: page.date().map(str::to_string),
-            weight: page.weight(),
+            order: page.order(),
             declared_sort: page.declared_sort().cloned(),
             clean_stem: page.clean_stem().to_string(),
             is_folder_index: page.is_folder_index(),
@@ -237,6 +244,7 @@ impl PageFacts {
             footer: page.footer(),
             slot: page.slot().map(str::to_string),
             nav_label: page.nav_label().map(str::to_string),
+            nav_cta: page.nav_cta(),
             nav_link: page.nav_link().map(str::to_string),
             breadcrumb: page.breadcrumb(),
             translates_home: page.translates_home(),
@@ -258,6 +266,7 @@ impl PageFacts {
             awaits_event_date: page.awaits_event_date(),
             card: page.card_facts().into_owned(),
             section: page.section().cloned(),
+            untitled: page.untitled(),
         }
     }
 }
@@ -265,7 +274,7 @@ impl PageFacts {
 impl SortableDoc for PageFacts {
     fn url_path(&self) -> &str { &self.url_path }
     fn date(&self) -> Option<&str> { self.date.as_deref() }
-    fn weight(&self) -> Option<i32> { self.weight }
+    fn order(&self) -> Option<i32> { self.order }
     fn declared_sort(&self) -> Option<&SortField> { self.declared_sort.as_ref() }
     fn clean_stem(&self) -> &str { &self.clean_stem }
     fn is_folder_index(&self) -> bool { self.is_folder_index }
@@ -296,6 +305,7 @@ impl SitePage for PageFacts {
     fn footer(&self) -> Option<bool> { self.footer }
     fn slot(&self) -> Option<&str> { self.slot.as_deref() }
     fn nav_label(&self) -> Option<&str> { self.nav_label.as_deref() }
+    fn nav_cta(&self) -> bool { self.nav_cta }
     fn nav_link(&self) -> Option<&str> { self.nav_link.as_deref() }
     fn breadcrumb(&self) -> Option<BreadcrumbSetting> { self.breadcrumb }
     fn translates_home(&self) -> bool { self.translates_home }
@@ -325,6 +335,10 @@ impl SitePage for PageFacts {
     fn awaits_event_date(&self) -> bool { self.awaits_event_date }
     fn card_facts(&self) -> std::borrow::Cow<'_, super::card::CardFacts> { std::borrow::Cow::Borrowed(&self.card) }
     fn section(&self) -> Option<&super::card::SectionAccent> { self.section.as_ref() }
+    fn untitled(&self) -> bool { self.untitled }
+    /// Replies are not read from page texts yet, so each part of a thread
+    /// stands alone.
+    fn thread(&self) -> impl Iterator<Item = &str> { std::iter::empty() }
 }
 
 /// Every page of the site as the build sees it once all pages are read: its
@@ -337,29 +351,36 @@ impl SitePage for PageFacts {
 pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, root_name: &str) -> SitePages {
     use super::page_map::{apply_cascading_dir_overrides, home_file_winners, home_overrides, page_map_entry, HomeClaim};
     let site_lang = Language::from_code(&bundle.lang).unwrap_or(Language::En);
-    let mut paths: Vec<&str> = texts.keys().map(String::as_str).filter(|p| crate::source_edit::policy::is_page_path(std::path::Path::new(p))).collect();
-    // Duplicate-address ties keep this order, so it is the build's walk order.
-    paths.sort_by(|a, b| crate::slug::walk_order(a, b));
-    let graph = crate::content_graph::ContentGraph::from_paths(&bundle.files.iter().map(String::as_str).collect::<Vec<_>>());
-    let read: Vec<(FrontMatter, String)> = paths.iter()
-        .map(|p| crate::frontmatter::read_page(&crate::resolve::with_frontmatter_links_resolved(&texts[*p], &graph, p)))
-        .collect();
-
-    // A folder with a verbatim `index.html` has no home election, as in the build.
     let html: Vec<&str> = bundle.files.iter().map(String::as_str)
         .filter(|f| std::path::Path::new(f).extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "html" | "htm")))
         .collect();
     let passthrough = crate::source_edit::policy::compute_passthrough_roots(&html, &bundle.passthrough);
+    let mut paths: Vec<&str> = texts.keys().map(String::as_str).filter(|p| crate::source_edit::policy::is_site_page(p, &passthrough)).collect();
+    // Duplicate-address ties keep this order, so it is the build's walk order.
+    paths.sort_by(|a, b| crate::slug::walk_order(a, b));
+    let graph = crate::content_graph::ContentGraph::from_paths(&bundle.files.iter().map(String::as_str).collect::<Vec<_>>());
+    let read = |path: &str, text: &str| crate::frontmatter::read_page(&crate::resolve::with_frontmatter_links_resolved(text, &graph, path));
+    let authored: Vec<_> = paths.iter().map(|p| read(p, &texts[*p])).collect();
+
+    // A folder with a verbatim `index.html` has no home election, as in the build.
     let reserved = crate::source_edit::policy::reserved_home_dirs(html.iter().copied(), &passthrough);
     let open = |path: &&str| !reserved.contains(crate::resolve::parent_dir(path));
-    let claims: Vec<HomeClaim<'_>> = paths.iter().zip(&read).filter(|(path, _)| open(path))
+    let claims: Vec<HomeClaim<'_>> = paths.iter().zip(&authored).filter(|(path, _)| open(path))
         .map(|(path, (fm, _))| HomeClaim { path, home: fm.home, translation_key: fm.translation_key.as_deref() })
         .collect();
     let (overrides, _) = home_overrides(&claims, root_name);
     let winners = home_file_winners(paths.iter().copied().filter(open), root_name, &overrides);
-    use crate::frontmatter::member_cascade::{declared_cascade, HomeCascade, MemberCascade};
-    let members = MemberCascade::from_homes(super::page_map::folder_homes(&winners, &overrides, root_name).into_iter()
+    use crate::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
+    let members = SourcePolicy::from_homes(super::page_map::folder_homes(&winners, &overrides, root_name).into_iter()
         .map(|home| (home, texts.get(home).map_or(HomeCascade::Unreadable, |text| HomeCascade::Read(declared_cascade(text))))), false);
+    let public: Vec<_> = paths.iter().map(|path| members.public_source(path, &texts[*path])).collect();
+    let read: Vec<_> = paths.iter().zip(&public).zip(authored).map(|((path, public), authored)| {
+        match public {
+            std::borrow::Cow::Borrowed(_) => authored,
+            std::borrow::Cow::Owned(text) => read(path, text),
+        }
+    }).collect();
+    let public_note = |path: &str| texts.get(path).map(|text| members.public_source(path, text).into_owned());
     let mut dir_overrides = HashMap::new();
     let mut entries: Vec<(String, String, bool)> = paths.iter().zip(&read).map(|(path, (fm, _))| {
         let (url, is_index, dir_override) = page_map_entry(path, fm.url.as_deref(), root_name, &winners, &overrides);
@@ -368,34 +389,33 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     }).collect();
     apply_cascading_dir_overrides(&mut entries, &dir_overrides);
 
-    let site_langs = SiteLangs { site: site_lang, folders: folder_languages(&paths, &read, bundle) };
+    let detected = paths.iter().zip(&public).filter_map(|(path, source)| {
+        matches!(source, std::borrow::Cow::Borrowed(_)).then(|| bundle.detected.get(*path)).flatten().map(|d| (*path, d))
+    }).collect();
+    let site_langs = SiteLangs { site: site_lang, folders: folder_languages(&paths, &read, bundle, &detected) };
     let mut pages = Vec::with_capacity(paths.len());
     let mut translation_keys = Vec::with_capacity(paths.len());
     let mut cascades = Vec::with_capacity(paths.len());
     let mut colors = Vec::with_capacity(paths.len());
-    for ((path, url_path, _), (mut fm, body)) in entries.into_iter().zip(read) {
+    for (((path, url_path, _), (mut fm, body)), text) in entries.into_iter().zip(read).zip(public) {
         cascades.push(fm.cascade.take());
         colors.push(fm.color.take());
         translation_keys.push(fm.translation_key.clone());
-        fill_inferred(&mut fm, &path, texts, &graph, bundle);
-        let text = &texts[path.as_str()];
-        let (term_facts, claims) = term_facts(&fm, text, &bundle.terms);
-        // A card shows only what the page's public view holds, as the build reads it.
-        let public = text.contains("members").then(|| members.public_source(&path, text));
-        let card_body = public.as_deref().map_or(body.as_str(), crate::frontmatter::body);
-        let mut page = one_page(&path, url_path, fm, &body, card_body, root_name, &site_langs, bundle);
+        fill_inferred(&mut fm, &path, &text, &public_note, &graph, bundle);
+        let (term_facts, claims) = term_facts(&fm, &text, &bundle.terms);
+        let mut page = one_page(&path, url_path, fm, &body, root_name, &site_langs, bundle);
         page.terms = TermFacts { claims: claims.into_iter().map(|(f, c)| (f, c.name(&page.title).to_string())).collect(), ..term_facts };
         // An empty `start:` parses to nothing, yet it still marks an event waiting for its date.
-        page.awaits_event_date = page.event.is_none() && text.contains("start") && crate::frontmatter::key_spans(text).iter().any(|(key, _)| key == "start");
+        page.awaits_event_date = page.event.is_none() && text.contains("start") && crate::frontmatter::key_spans(&text).iter().any(|(key, _)| key == "start");
         pages.push(page);
     }
 
     let slug_entries: Vec<super::page_map::SlugEntry<'_>> = pages.iter().zip(&paths)
         .map(|(p, path)| super::page_map::SlugEntry {
-            url_path: &p.url_path, is_folder: p.is_folder_index, lang: p.lang, slot_only: p.slot_only, source_path: Some(path),
+            url_path: &p.url_path, is_folder: p.is_folder_index && winners.contains(*path), lang_tag: &p.content_lang, slot_only: p.slot_only, source_path: Some(path), plain: bundle.plain.is_plain(path),
         })
         .collect();
-    let (moved, _) = super::page_map::resolve_duplicate_slugs(&slug_entries, site_lang);
+    let (moved, _) = super::page_map::resolve_duplicate_slugs(&slug_entries, &bundle.lang);
     for (i, url_path) in moved {
         pages[i].url_path = url_path;
     }
@@ -429,7 +449,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     let has_language_trees = content_files().any(|f| crate::home::lang_tree_prefix(f).is_some());
     let home = pages.iter().find(|p| p.url_path == "index.html");
     let site_name = crate::home::site_name(home.and_then(|p| p.source_path.as_deref()), home.map(|p| p.label.as_str()), root_name);
-    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index, series_position: bundle.series_position.unwrap_or(true) }
+    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, cascades, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index, series_position: bundle.series_position.unwrap_or(true) }
 }
 
 /// Each page's section accent from the `color:` each page declares.
@@ -545,6 +565,8 @@ fn term_facts(fm: &FrontMatter, text: &str, kinds: &[crate::terms::kinds::TermKi
 pub struct SitePages {
     pub paths: Vec<String>,
     pub pages: Vec<PageFacts>,
+    /// Each page's own `cascade:` at the same index, which a preview applies to declared fields.
+    pub cascades: Vec<Option<HashMap<String, serde_yaml::Value>>>,
     pub site_lang: Language,
     pub has_content_folders: bool,
     pub has_language_trees: bool,
@@ -584,13 +606,12 @@ impl SitePages {
         let title = self.site_title(page.lang);
         let left = match nav::breadcrumb_segments(page, &self.pages, &title, self.has_content_folders, false) {
             Some(segments) if !segments.is_empty() => nav::trail_html(&segments, &nav::TrailMarkup {
-                home_path: &home_path, logo_html: "", current_visible: false, source_fm: false, lang: page.lang,
+                home_path: &home_path, logo_html: "", current: nav::CurrentCrumb::Skipped, source_fm: false, lang: page.lang,
             }),
             _ => format!(r#"<div class="nav-left"><a href="{home_path}" class="site-name">{title}</a></div>"#),
         };
         let bar = nav::nav_bar_pages(&self.pages, lang, &page.edition, self.has_content_folders);
-        let mut items = nav::nav_items(&bar, Some(&page.url_path), false, page.lang);
-        nav::sort_nav_items(&mut items);
+        let items = nav::sort_root_nav_items(nav::nav_items(&bar, Some(&page.url_path), page.lang), &self.pages, &page.edition);
         let links: String = items.into_iter().map(|item| item.html).collect();
         let links = if links.is_empty() { links } else { format!(r#"<div class="nav-links" id="nav-links">{links}</div>"#) };
         Some(format!(r#"<header><nav class="main-nav container"><div class="nav-content">{left}<div class="nav-right">{links}</div></div></nav></header>"#))
@@ -622,7 +643,7 @@ impl SitePages {
             .and_then(|path| Some(super::render_fill(path, texts.get(path)?, inputs).body_html))
             .unwrap_or_default();
         let filled = element.replace("<!-- slot:footer-left -->", &fill).replace("<!-- slot:footer-end -->", "");
-        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false))
+        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false, None))
     }
 
     /// The site's name on a page in `lang`: its edition home's own title, else the site name.
@@ -654,7 +675,7 @@ pub fn localized_site_title<P: SitePage>(pages: &[P], lang: Language, site_lang:
 /// The `title` and `date` a page lists under `inferred:`, filled from the
 /// files it still embeds, through the resolver the build uses: the first ready
 /// derivation that has a field gives it, and the page's own value wins.
-fn fill_inferred(fm: &mut FrontMatter, path: &str, texts: &HashMap<String, String>, graph: &crate::content_graph::ContentGraph, bundle: &super::SiteBundle) {
+fn fill_inferred(fm: &mut FrontMatter, path: &str, text: &str, note: &dyn Fn(&str) -> Option<String>, graph: &crate::content_graph::ContentGraph, bundle: &super::SiteBundle) {
     use crate::resolve::embeds::derived::{Derivations, DerivedFragment, DerivedTable};
     let Some(listed) = fm.inferred.as_deref().filter(|l| !l.is_empty() && !bundle.derived.is_empty()) else { return };
     let mut table = DerivedTable::new();
@@ -667,7 +688,7 @@ fn fill_inferred(fm: &mut FrontMatter, path: &str, texts: &HashMap<String, Strin
         Some(_) => DerivedFragment::Failed { message: String::new() },
     };
     let facts = crate::resolve::resolve_content_with_derivations(
-        path, &texts[path], graph, &|note| texts.get(note).cloned(), &Default::default(),
+        path, text, graph, note, &Default::default(),
         &crate::asset_snapshot::AssetSnapshot::new(), Some(&Derivations { table: &table, reader: &reader }),
     ).derived_facts;
     if let Some(title) = facts.fact_for("title", fm.title.as_deref(), listed) {
@@ -693,13 +714,13 @@ struct SiteLangs {
 
 /// Each folder's language from its index's `lang:`, else a vote over the
 /// languages the host detected in its pages (none without a detector).
-fn folder_languages(paths: &[&str], read: &[(FrontMatter, String)], bundle: &super::SiteBundle) -> HashMap<String, Language> {
+fn folder_languages(paths: &[&str], read: &[(FrontMatter, String)], bundle: &super::SiteBundle, detected_pages: &HashMap<&str, &crate::i18n::vote::Detected>) -> HashMap<String, Language> {
     let declared: HashMap<&str, String> = paths.iter().zip(read)
         .filter_map(|(p, (fm, _))| Some((*p, fm.lang.as_deref()?.trim().to_string())))
         .filter(|(_, code)| crate::home::is_known_language_code(code))
         .collect();
     let partial: std::collections::HashSet<&str> = paths.iter().zip(read).filter(|(_, (fm, _))| fm.partial == Some(true)).map(|(p, _)| *p).collect();
-    let detected = |path: &str| bundle.detected.get(path).map(|d| (d.lang.as_deref().and_then(Language::from_code), d.weight));
+    let detected = |path: &str| detected_pages.get(path).map(|d| (d.lang.as_deref().and_then(Language::from_code), d.weight));
     crate::i18n::vote::folder_languages(
         paths.iter().copied(),
         &|p| declared.get(p).cloned(),
@@ -709,28 +730,73 @@ fn folder_languages(paths: &[&str], read: &[(FrontMatter, String)], bundle: &sup
     )
 }
 
+/// The date listings sort a page by: an event's start, else `date:`, else a
+/// stamp on the file name (written into `fm.date`). Also whether the page
+/// declared a date itself.
+pub fn listing_date(fm: &mut FrontMatter, stem: &str) -> (Option<String>, bool) {
+    let event_when = EventSpan::from_fields(fm.start.as_deref(), fm.end.as_deref()).map(|e| e.start.sort_key());
+    let dated = fm.date.is_some() || fm.start.is_some();
+    if !dated {
+        fm.date = crate::date::parse_filename_stamp(stem).map(|s| s.page_date());
+    }
+    (event_when.or_else(|| fm.date.clone()), dated)
+}
+
+/// What a listing sort reads of one page: its date, whether the page declared
+/// it, the title it shows, and the title taken from its file name.
+pub struct ListingFacts {
+    pub date: Option<String>,
+    pub dated: bool,
+    pub label: String,
+    pub filename_title: String,
+    /// No title of its own: its label is its opening words.
+    pub untitled: bool,
+}
+
+/// The build's own reading of a page for the listing sort. The build and the
+/// file tree both call it, so the two orders cannot drift apart. `body` is the
+/// page's markdown after its frontmatter; `stem` is the file name without its
+/// extension.
+pub fn listing_facts(fm: &mut FrontMatter, path: &str, stem: &str, body: &str, root_name: &str, is_home_override: bool, math: bool) -> ListingFacts {
+    use crate::heading;
+    let slot_only = super::nav::slot::SourceRole::of(path, fm.partial == Some(true), None).slot_only;
+    let (date, dated) = listing_date(fm, stem);
+    let filename_title = heading::filename_text_with_root(path, Some(root_name));
+    let untitled = heading::is_untitled_stamp(path, fm.title.as_deref(), dated);
+    let label = if untitled {
+        // The build reads the body after source hygiene, before link resolution.
+        let (source, _) = crate::resolve::prepare_markdown_source(body, 0);
+        heading::opening_words(&super::excerpt::extract_description(&source, math)).unwrap_or_else(|| filename_title.clone())
+    } else {
+        let state = heading::compute(heading::HeadingInputs {
+            file_path: path,
+            frontmatter_title: fm.title.as_deref(),
+            body_markdown: body,
+            root_folder_name: Some(root_name),
+            is_home_override,
+            slot_only,
+            dated,
+        });
+        if state.text.is_empty() { filename_title.clone() } else { state.text }
+    };
+    ListingFacts { date, dated, label, filename_title, untitled }
+}
+
 /// One page's own facts, before any other page is consulted, and its language.
 fn one_page(
     path: &str,
     url_path: String,
     mut fm: FrontMatter,
     body: &str,
-    card_body: &str,
     root_name: &str,
     langs: &SiteLangs,
     bundle: &super::SiteBundle,
 ) -> PageFacts {
-    use crate::heading;
     fm.normalize();
     // `sidebar:` lists a folder in the rail, read as `children_source`.
     let _ = crate::frontmatter_typed::apply_sidebar_alias(&mut fm);
     let event = EventSpan::from_fields(fm.start.as_deref(), fm.end.as_deref());
-    let event_when = event.map(|e| e.start.sort_key());
-    let dated = fm.date.is_some() || fm.start.is_some();
     let stem = std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    if !dated {
-        fm.date = crate::date::parse_filename_stamp(stem).map(|s| s.page_date());
-    }
     let slot_only = super::nav::slot::SourceRole::of(path, fm.partial == Some(true), None).slot_only;
     let folder = path.rsplit_once('/').map_or("", |(dir, _)| dir);
     let inferred = langs.folders.get(folder).copied();
@@ -744,33 +810,19 @@ fn one_page(
     let is_home_override = !by_name && url_path == home_url;
     let is_folder_index = by_name || is_home_override;
 
-    let filename_title = heading::filename_text_with_root(path, Some(root_name));
-    let label = if heading::is_untitled_stamp(path, fm.title.as_deref(), dated) {
-        // The build reads the body after source hygiene, before link resolution.
-        let (source, _) = crate::resolve::prepare_markdown_source(body, 0);
-        heading::opening_words(&super::excerpt::extract_description(&source, bundle.math.unwrap_or(true))).unwrap_or_else(|| filename_title.clone())
-    } else {
-        let state = heading::compute(heading::HeadingInputs {
-            file_path: path,
-            frontmatter_title: fm.title.as_deref(),
-            body_markdown: body,
-            root_folder_name: Some(root_name),
-            is_home_override,
-            slot_only,
-            dated,
-        });
-        if state.text.is_empty() { filename_title.clone() } else { state.text }
-    };
+    let ListingFacts { date: when, label, filename_title, untitled, .. } = listing_facts(&mut fm, path, stem, body, root_name, is_home_override, bundle.math.unwrap_or(true));
     let order_match_name = crate::sort::order_match_name(is_folder_index, Some(path), &url_path, &clean_stem).to_string();
-    let nav_label = fm.nav_label.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+    let nav_label = fm.nav_label_text();
+    let nav_cta = fm.draws_nav_cta();
     let nav_link = super::nav::nav_link(fm.external_url.as_deref()).map(str::to_string);
     let pageless = fm.partial == Some(true) && fm.listed == Some(true);
     let card = super::card::CardFacts {
         posted_date: fm.date.clone(),
-        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(card_body, 0).0, bundle.math.unwrap_or(true))),
+        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(body, 0).0, bundle.math.unwrap_or(true)).map(|o| o.text)),
         cover: fm.cover.as_deref().and_then(|c| super::card::frontmatter_cover(c, path)),
         cover_type: fm.cover_type.clone(),
         outlet: super::card::outlet_href(fm.external_url.as_deref(), pageless),
+        by_stranger: bundle.plain.is_plain(path),
         kicker: fm.publisher.clone().filter(|s| !s.is_empty()),
         location: fm.location.clone().unwrap_or_default(),
         tickets: event.and(fm.tickets.clone()),
@@ -778,8 +830,9 @@ fn one_page(
         subtitle: super::card::trimmed(fm.subtitle.as_deref()),
     };
     PageFacts {
-        date: event_when.or(fm.date),
-        weight: fm.weight,
+        untitled,
+        date: when,
+        order: fm.order,
         declared_sort: fm.sort,
         is_folder_index,
         order_match_name,
@@ -804,6 +857,7 @@ fn one_page(
         footer: fm.footer,
         slot: fm.slot,
         nav_label,
+        nav_cta,
         nav_link,
         breadcrumb: fm.breadcrumb,
         translates_home: false,

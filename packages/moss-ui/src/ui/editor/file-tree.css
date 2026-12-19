@@ -541,7 +541,8 @@ button.tree-preflight-count:focus-visible { outline: 2px solid var(--moss-color-
  * half a row below its top, and the top may be raised by extend-top (above) →
  *   height = rows*(rowH+1px) + rowH/2 + extendTop*(rowH/2 + 1px).
  * The -9999px left fallback keeps an un-synced group's rail off-screen. */
-.nav-body [role="group"]::before {
+/* Empty and hint-only groups inherit the parent’s rail length but own no markers. */
+.nav-body [role="group"]:has(> .seg[data-depth], > .seg-pair)::before {
   content: '';
   position: absolute;
   top: calc(-1 * var(--ft-rail-extend-top, 0) * (var(--ft-row-h) / 2 + 1px));

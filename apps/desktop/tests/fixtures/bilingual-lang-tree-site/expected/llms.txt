@@ -1,0 +1,13 @@
+# My Bilingual Site
+
+## My Bilingual Site
+
+- [About](https://example.com/about/)
+- [My Bilingual Site](https://example.com/)
+
+## 我的双语站点
+
+- [关于](https://example.com/zh-hans/about/)
+- [我的双语站点](https://example.com/zh-hans/)
+- [最新消息](https://example.com/zh-hans/news/)
+

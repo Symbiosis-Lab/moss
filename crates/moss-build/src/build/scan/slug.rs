@@ -29,7 +29,7 @@ pub use moss_core::slug::{generate_slug, slugify_path_segments};
 /// filenames. Lowercase-rewriting `MathJax_Main-Bold.woff` → 404.
 ///
 /// Examples:
-/// - `Resources/orbit-model.html` → `resources/orbit-model.html`
+/// - `Resources/tide-tables.html` → `resources/tide-tables.html`
 /// - `jupyter/build/schemas/@jupyter-notebook/foo.json` → `jupyter/build/schemas/@jupyter-notebook/foo.json`
 /// - `News/Sub Section/post.md` → `news/sub section/post.md`
 /// - `Photo (1).jpg` → `Photo (1).jpg` (no dirs)
@@ -169,14 +169,15 @@ pub(crate) fn admit_unless_reserved_device_output(
 /// documents, writing each moved page's new address.
 pub fn resolve_duplicate_slugs_with_lang(
     documents: &mut [ParsedDocument],
-    site_lang: crate::i18n::Language,
+    site_lang: &str,
 ) -> Vec<UrlCollision> {
     let entries: Vec<moss_core::page::page_map::SlugEntry<'_>> = documents.iter().map(|d| moss_core::page::page_map::SlugEntry {
         url_path: &d.url_path,
         is_folder: d.kind == PageKind::Folder,
-        lang: d.lang,
+        lang_tag: d.lang_tag.as_deref().unwrap_or(site_lang),
         slot_only: d.slot_only,
         source_path: d.source_path.as_deref(),
+        plain: d.plain,
     }).collect();
     let (moved, collisions) = moss_core::page::page_map::resolve_duplicate_slugs(&entries, site_lang);
     for (i, url_path) in moved {
@@ -305,7 +306,6 @@ mod tests {
             title: title.to_string(),
             label: title.to_string(),
             url_path: url_path.to_string(),
-            reading_time: 1,
             slug: title.to_lowercase().replace(' ', "-"),
             permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
             kind: PageKind::Article,
@@ -315,7 +315,7 @@ mod tests {
 
     /// A `zh-hans` document — the losing side of a cross-language contest.
     fn zh(title: &str, url_path: &str) -> ParsedDocument {
-        ParsedDocument { lang: crate::i18n::Language::ZhHans, ..make_test_doc(title, url_path) }
+        ParsedDocument { lang: crate::i18n::Language::ZhHans, lang_tag: Some("zh-Hans".to_string()), ..make_test_doc(title, url_path) }
     }
 
     /// A folder index with a source path, which is what a collision names.
@@ -334,7 +334,7 @@ mod tests {
             make_test_doc("Second", "second.html"),
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, crate::i18n::Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         assert_eq!(docs[0].url_path, "first.html");
         assert_eq!(docs[1].url_path, "second.html");
@@ -348,7 +348,7 @@ mod tests {
             make_test_doc("Override", "share/id/index.html"),
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, crate::i18n::Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         assert_eq!(docs[0].url_path, "share/id/index.html");
         assert_eq!(docs[1].url_path, "share/id-2/index.html");
@@ -362,7 +362,7 @@ mod tests {
             make_test_doc("Hello Once More", "hello.html"),
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, crate::i18n::Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         assert_eq!(docs[0].url_path, "hello.html", "First should keep original");
         assert_eq!(
@@ -382,7 +382,7 @@ mod tests {
             make_test_doc("Post Two", "posts/test.html"),
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, crate::i18n::Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         assert_eq!(docs[0].url_path, "posts/test.html");
         assert_eq!(docs[1].url_path, "posts/test-2/index.html");
@@ -396,7 +396,7 @@ mod tests {
             make_test_doc("Page", "pages/test.html"),
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, crate::i18n::Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         // Different directories - no conflict
         assert_eq!(docs[0].url_path, "posts/test.html");
@@ -420,13 +420,13 @@ mod tests {
         // keeps the original's — plus the root home, which has no directory of
         // its own to number.
         let mut docs = vec![
-            make_test_doc("Comics", "awards/comics/index.html"),
-            make_test_doc("Memory", "awards/comics/index.html"),
+            make_test_doc("Comics", "annals/crafts/index.html"),
+            make_test_doc("Memory", "annals/crafts/index.html"),
             make_test_doc("Home", "index.html"),
             make_test_doc("Home copy", "index.html"),
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         for doc in &docs {
             let url = to_pretty_url(&doc.url_path);
@@ -437,7 +437,7 @@ mod tests {
                 url
             );
         }
-        assert_eq!(docs[1].url_path, "awards/comics-2/index.html");
+        assert_eq!(docs[1].url_path, "annals/crafts-2/index.html");
         assert_eq!(docs[3].url_path, "index-2/index.html");
     }
 
@@ -456,8 +456,9 @@ mod tests {
             zh("About copy 2", "about/index.html"),
         ];
         docs[0].lang = Language::En;
+        docs[0].lang_tag = None;
 
-        resolve_duplicate_slugs_with_lang(&mut docs, Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         assert_eq!(docs[0].url_path, "about/index.html");
         assert_eq!(docs[1].url_path, "zh-hans/about/index.html");
@@ -476,7 +477,7 @@ mod tests {
             make_test_doc("Squatter", "zh-hans/about/index.html"),
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         assert_eq!(docs[2].url_path, "zh-hans/about/index.html");
         assert_eq!(docs[1].url_path, "zh-hans/about-2/index.html");
@@ -492,21 +493,21 @@ mod tests {
         use crate::i18n::Language;
 
         let mut docs = vec![
-            folder("Comics", "awards/comics/index.html", "評選/繪本組/繪本組.md"),
-            folder("Memory", "awards/comics/index.html", "評選/散文組/散文組.md"),
-            folder("S1 orig", "awards/comics/s1/index.html", "評選/繪本組/第一屆/第一屆.md"),
-            folder("S1 copy", "awards/comics/s1/index.html", "評選/散文組/第一屆/第一屆.md"),
+            folder("Comics", "annals/crafts/index.html", "年鑑/繪本組/繪本組.md"),
+            folder("Memory", "annals/crafts/index.html", "年鑑/散文組/散文組.md"),
+            folder("S1 orig", "annals/crafts/s1/index.html", "年鑑/繪本組/第一屆/第一屆.md"),
+            folder("S1 copy", "annals/crafts/s1/index.html", "年鑑/散文組/第一屆/第一屆.md"),
         ];
         docs[2].kind = PageKind::Folder;
         docs[3].kind = PageKind::Folder;
 
-        let reported = resolve_duplicate_slugs_with_lang(&mut docs, Language::En);
+        let reported = resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         assert_eq!(reported.len(), 1, "got {:?}", reported);
-        assert_eq!(reported[0].loser, "評選/散文組/散文組.md");
-        assert_eq!(reported[0].keeper, "評選/繪本組/繪本組.md");
-        assert_eq!(reported[0].wanted, "awards/comics/");
-        assert_eq!(reported[0].moved_to, "awards/comics-2/");
+        assert_eq!(reported[0].loser, "年鑑/散文組/散文組.md");
+        assert_eq!(reported[0].keeper, "年鑑/繪本組/繪本組.md");
+        assert_eq!(reported[0].wanted, "annals/crafts/");
+        assert_eq!(reported[0].moved_to, "annals/crafts-2/");
     }
 
     /// A cross-language pair resolved by its prefix is the designed outcome,
@@ -520,7 +521,7 @@ mod tests {
             zh("About zh", "about/index.html"),
         ];
 
-        assert!(resolve_duplicate_slugs_with_lang(&mut docs, Language::En).is_empty());
+        assert!(resolve_duplicate_slugs_with_lang(&mut docs, "en").is_empty());
     }
 
     #[test]
@@ -533,16 +534,18 @@ mod tests {
             {
                 let mut d = make_test_doc("你好世界", "hello/index.html");
                 d.lang = Language::ZhHans;
+                d.lang_tag = Some(d.lang.as_bcp47_attr().to_string());
                 d
             },
             {
                 let mut d = make_test_doc("Hello World", "hello/index.html");
                 d.lang = Language::En;
+                d.lang_tag = Some(d.lang.as_bcp47_attr().to_string());
                 d
             },
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         // EN doc should keep primary slot
         let en_doc = docs.iter().find(|d| d.lang == Language::En).unwrap();
@@ -551,6 +554,41 @@ mod tests {
         // ZH doc should get lang-prefix directory
         let zh_doc = docs.iter().find(|d| d.lang == Language::ZhHans).unwrap();
         assert_eq!(zh_doc.url_path, "zh-hans/hello/index.html", "ZH should get lang-prefix directory");
+    }
+
+    /// The addresses two pages that want `about/` get, in the order listed.
+    fn about_pair(site_lang: &str, tags: [Option<&str>; 2]) -> [String; 2] {
+        let mut docs = tags.map(|tag| ParsedDocument { lang_tag: tag.map(str::to_string), ..make_test_doc("About", "about/index.html") });
+        resolve_duplicate_slugs_with_lang(&mut docs, site_lang);
+        docs.map(|d| d.url_path)
+    }
+
+    #[test]
+    fn a_page_in_another_spelling_of_the_site_language_is_no_edition_of_its_own() {
+        for (site_lang, tag) in [("en-US", "en"), ("zh-HK", "zh-Hant")] {
+            assert_eq!(about_pair(site_lang, [None, Some(tag)]), ["about/index.html", "about-2/index.html"], "{tag} on {site_lang}");
+        }
+    }
+
+    #[test]
+    fn a_page_in_another_spelling_of_the_site_language_keeps_the_address_when_listed_second() {
+        for (site_lang, tag) in [("en-US", "en"), ("zh-HK", "zh-Hant")] {
+            assert_eq!(about_pair(site_lang, [Some("fr"), Some(tag)]), ["fr/about/index.html", "about/index.html"], "{tag} on {site_lang}");
+        }
+    }
+
+    #[test]
+    fn a_home_in_the_site_language_beside_a_home_in_another_is_named_by_its_own_code() {
+        let homes = [("en-US", "en"), ("zh-HK", "zh-Hant")].map(|(site_lang, tag)| {
+            let mut docs = [("fr", PageKind::Folder), (tag, PageKind::Article)].map(|(tag, kind)| ParsedDocument {
+                lang_tag: Some(tag.to_string()),
+                kind,
+                ..make_test_doc("Home", "index.html")
+            });
+            resolve_duplicate_slugs_with_lang(&mut docs, site_lang);
+            docs.map(|d| d.url_path)
+        });
+        assert_eq!(homes, [["index.html", "en/index.html"], ["index.html", "zh-hant/index.html"]]);
     }
 
     #[test]
@@ -563,7 +601,7 @@ mod tests {
             make_test_doc("Second", "test/index.html"),
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         assert_eq!(docs[0].url_path, "test/index.html");
         assert_eq!(docs[1].url_path, "test-2/index.html");
@@ -582,6 +620,7 @@ mod tests {
             {
                 let mut d = make_test_doc("My Site", "index.html");
                 d.lang = Language::En;
+                d.lang_tag = Some(d.lang.as_bcp47_attr().to_string());
                 d.clean_stem = "index".to_string();
                 d.kind = PageKind::Folder; // Winner of detect_home_file_in_folder
                 d
@@ -589,13 +628,14 @@ mod tests {
             {
                 let mut d = make_test_doc("我的网站", "index.html");
                 d.lang = Language::ZhHans;
+                d.lang_tag = Some(d.lang.as_bcp47_attr().to_string());
                 d.clean_stem = "index".to_string();
                 d.kind = PageKind::Article; // Demoted translation
                 d
             },
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         let en_doc = docs.iter().find(|d| d.lang == Language::En).unwrap();
         assert_eq!(en_doc.url_path, "index.html", "EN homepage (winner) should keep primary slot");
@@ -615,6 +655,7 @@ mod tests {
             {
                 let mut d = make_test_doc("My Site", "index.html");
                 d.lang = Language::En;
+                d.lang_tag = Some(d.lang.as_bcp47_attr().to_string());
                 d.clean_stem = "index".to_string();
                 d.kind = PageKind::Folder; // Winner
                 d
@@ -622,6 +663,7 @@ mod tests {
             {
                 let mut d = make_test_doc("我的网站", "index.html");
                 d.lang = Language::ZhHans;
+                d.lang_tag = Some(d.lang.as_bcp47_attr().to_string());
                 d.clean_stem = "index".to_string();
                 d.kind = PageKind::Article; // Demoted translation
                 d
@@ -629,7 +671,7 @@ mod tests {
         ];
 
         // Site language is ZH, but the winner should still keep index.html
-        resolve_duplicate_slugs_with_lang(&mut docs, Language::ZhHans);
+        resolve_duplicate_slugs_with_lang(&mut docs, "zh-hans");
 
         let en_doc = docs.iter().find(|d| d.lang == Language::En).unwrap();
         assert_eq!(en_doc.url_path, "index.html", "Home file winner should keep primary slot even when site_lang differs");
@@ -648,21 +690,24 @@ mod tests {
             {
                 let mut d = make_test_doc("About", "about/index.html");
                 d.lang = Language::En;
+                d.lang_tag = Some(d.lang.as_bcp47_attr().to_string());
                 d
             },
             {
                 let mut d = make_test_doc("关于", "about/index.html");
                 d.lang = Language::ZhHans;
+                d.lang_tag = Some(d.lang.as_bcp47_attr().to_string());
                 d
             },
             {
                 let mut d = make_test_doc("關於", "about/index.html");
                 d.lang = Language::ZhHant;
+                d.lang_tag = Some(d.lang.as_bcp47_attr().to_string());
                 d
             },
         ];
 
-        resolve_duplicate_slugs_with_lang(&mut docs, Language::En);
+        resolve_duplicate_slugs_with_lang(&mut docs, "en");
 
         let en = docs.iter().find(|d| d.lang == Language::En).unwrap();
         assert_eq!(en.url_path, "about/index.html", "EN keeps primary slot");

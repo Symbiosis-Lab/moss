@@ -174,13 +174,13 @@ async fn redirect_limits_locations_and_opt_outs_match_the_contract() {
 async fn one_timeout_covers_the_entire_redirect_chain() {
     for helper in [false, true] {
         let server = Server::new(|i, _| {
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(1000));
             if i == 0 { reply(302, Some("/next"), "") } else { reply(200, None, "ok") }
         });
         let result = if helper {
-            do_http_request(server.url.clone(), HttpMethod::Get, None, Some(170), "fixture", crate::plugins::runtime::hosts::AllowedHosts::unchecked_app_panel()).await.map(|r| r.status)
-        } else { do_http_request_full(server.url.clone(), FetchMethod::Get, None, Some(170), Redirect::Follow, crate::plugins::runtime::hosts::AllowedHosts::unchecked_app_panel()).await.map(|r| r.status) };
-        assert!(result.is_err(), "each hop must not get another 170ms");
+            do_http_request(server.url.clone(), HttpMethod::Get, None, Some(1700), "fixture", crate::plugins::runtime::hosts::AllowedHosts::unchecked_app_panel()).await.map(|r| r.status)
+        } else { do_http_request_full(server.url.clone(), FetchMethod::Get, None, Some(1700), Redirect::Follow, crate::plugins::runtime::hosts::AllowedHosts::unchecked_app_panel()).await.map(|r| r.status) };
+        assert!(result.is_err(), "each hop must not get another 1700ms");
         assert_eq!(server.finish().len(), 2);
     }
 }

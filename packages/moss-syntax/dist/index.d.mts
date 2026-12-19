@@ -28,17 +28,45 @@ interface AttrKvSpan {
   keyFrom: number;
   keyTo: number;
 }
+/** One `key=value` pair or bare flag in an attribute block, with the span of the whole item. */
+interface AttrItem {
+  key: string;
+  /** Null for a bare flag. */
+  value: string | null;
+  /** The item's span within the parsed string, quotes included. */
+  from: number;
+  to: number;
+}
+interface AttrBlockScan {
+  kv: AttrKvSpan[];
+  /** Every pair and flag in written order; classes and the id are not items. */
+  items: AttrItem[];
+  /** Where `}` is. */
+  close: number;
+}
 /**
- * Read every `key=value` item out of an attribute block.
+ * Read every item out of an attribute block.
  *
  * `input` must start (after whitespace) with `{`. Returns `null` for any
  * structural error, which is the caller-visible spelling of Rust's
  * `Err(AttrError)` + `.unwrap_or_default()`: no attributes, not partial ones.
  *
- * Classes (`.foo`) and the id (`#bar`) are consumed and discarded — this
- * reader exists to find asset paths, and neither can hold one.
+ * Classes (`.foo`) and the id (`#bar`) are consumed and skipped: neither can
+ * hold an asset path, and no editor rewrites them.
  */
+declare function scanAttrBlock(input: string): AttrBlockScan | null;
+/** The `key=value` items of an attribute block; see [`scanAttrBlock`]. */
 declare function parseAttrKvSpans(input: string): AttrKvSpan[] | null;
+/**
+ * `line`, a fence's opening line, with every item keyed in `remove` taken out
+ * of its `{…}` block and `add` written where the first of them stood, else
+ * last. Every other item, class and word stays as written; an emptied block
+ * goes. Unchanged when the block does not close and parse on this line.
+ */
+declare function fenceLineWith(line: string, edit: {
+  remove: readonly string[];
+  add?: string;
+}): string;
 /** An asset path named on a shortcode's opening line. */
 interface ShortcodeAssetRef {
   /** The path, with any `|display attrs` suffix already split off. */
@@ -52,13 +80,12 @@ interface ShortcodeAssetRef {
  *
  * `args` is everything after `:::name` on that line — exactly the
  * `ShortcodeAttrs` node's text. A MIRROR of moss-core `extract_hero::parse_hero`'s
- * image-source priority order:
+ * image-source order:
  *
- *   1. the `image=` attribute inside `{…}` (canonical grammar);
- *   2. a bare path written before the `{…}` (`:::hero ./cover.jpg`) — the
- *      legacy directive-line form still parsed by the build.
+ *   1. the `image=` attribute inside `{…}`;
+ *   2. a bare path written before the `{…}` (`:::hero ./cover.jpg`).
  *
- * Its priority 3 — a media reference on the first body line — is deliberately
+ * The body picture — a media reference on the first body line — is deliberately
  * not read here: that one IS a markdown embed, so live preview already paints
  * it and the Lezer walk already resolves it. Reading it again would double
  * every hero's hover and lint.
@@ -136,8 +163,8 @@ interface WikilinkCompleteOptions {
    *                 and closer-in-tree candidates (backend relativizes it).
    * @param syntax   The link syntax the caret is in — decides the insert form
    *                 and which kinds rank first.
-   * @param page     Heading target page (project-relative `.md`) for `[[Page#…`
-   *                 / `[[#…` / `[…](page#…`; null for link-target completion.
+   * @param page     Heading target as written. For a local heading, wiki uses
+   *                 the empty string and inline uses fromFile. Null requests link targets.
    * @param allowedKinds Restrict link-target results to assets of these
    *                 `ExtKind`s (only meaningful when `page` is null). Null for
    *                 the unrestricted link syntaxes; the shortcode asset phases
@@ -466,6 +493,12 @@ interface ShortcodeAttrInfo {
   readonly assetKinds?: readonly string[];
   /** True for a bare keyword inserted WITHOUT `=` (e.g. `{scroll}`). Omitted (false) is an ordinary `key=value` attr. */
   readonly flag?: boolean;
+  /** The whole numbers a `key=value` attr takes, `[min, max]`, when an editor can offer them as choices. */
+  readonly range?: readonly [number, number];
+  /** The words a `key=value` attr takes, when they are a closed set. */
+  readonly values?: readonly string[];
+  /** Flags in one group exclude each other; the parser keeps the last written. */
+  readonly group?: string;
 }
 interface ShortcodeInfo {
   /** Fence name: `:::name`. */
@@ -477,11 +510,20 @@ interface ShortcodeInfo {
   readonly canonicalTemplate: string;
   /** False = parses and renders but is never offered to authors (e.g. `apply`). */
   readonly authorable: boolean;
+  /** How the block reads a column count; absent when it takes none. */
+  readonly count?: ShortcodeCountInfo;
 }
+interface ShortcodeCountInfo {
+  /** A ratio (`1:2`) counts as its parts; otherwise only a whole number is a count. */
+  readonly ratio: boolean;
+  /** Words that, written first, give the block its own layout and turn the count off. */
+  readonly layoutWords: readonly string[];
+}
+/** Each width word an opening line takes, and the width it sets (`full` is `screen`; `body` is the default). */
+declare const WIDTH_TOKENS: readonly (readonly [string, string])[];
 declare const SHORTCODES: readonly ShortcodeInfo[];
 //#endregion
 //#region src/footnote-grammar.d.ts
-
 declare const footnoteConfig: MarkdownConfig;
 //#endregion
-export { AssetPreviewData, AttrKvSpan, COLOUR_FUNCTIONS, ColourFormat, CompletionPhase, DocLines, ExtKind, KNOWN_SHORTCODES, LinkSyntax, ParsedColour, Rgb, SHORTCODES, SHORTCODE_OPEN_RE, ShortcodeAssetRef, ShortcodeAttrInfo, ShortcodeBlock, ShortcodeInfo, ShortcodeSpec, TargetKind, WikilinkCompleteOptions, WikilinkCompletionItem, attrValueSpan, contrastRatio, findEnclosingBlockName, findUnescapedPipe, footnoteConfig, formatColour, inSrgbGamut, isCloseFence, isNamedColour, isOpenMatch, mathConfig, oklchToRgb, parseAttrKvSpans, parseAttrPhase, parseColour, parseFenceLine, parseGalleryBodyLine, parseInlineTarget, parseInlineTargetPhase, parseWikilinkPhase, relativeLuminance, renderShortcodeAttrValue, rgbToOklch, scanShortcodeBlocks, shortcodeAssetRef, shortcodeBlockConfig, stripWikilinkBrackets, toHex, wikilinkConfig, wikilinkTailLength, wikilinkTarget, wrapEmbedWikilink, wrapWikilink };
+export { AssetPreviewData, AttrBlockScan, AttrItem, AttrKvSpan, COLOUR_FUNCTIONS, ColourFormat, CompletionPhase, DocLines, ExtKind, KNOWN_SHORTCODES, LinkSyntax, ParsedColour, Rgb, SHORTCODES, SHORTCODE_OPEN_RE, ShortcodeAssetRef, ShortcodeAttrInfo, ShortcodeBlock, ShortcodeCountInfo, ShortcodeInfo, ShortcodeSpec, TargetKind, WIDTH_TOKENS, WikilinkCompleteOptions, WikilinkCompletionItem, attrValueSpan, contrastRatio, fenceLineWith, findEnclosingBlockName, findUnescapedPipe, footnoteConfig, formatColour, inSrgbGamut, isCloseFence, isNamedColour, isOpenMatch, mathConfig, oklchToRgb, parseAttrKvSpans, parseAttrPhase, parseColour, parseFenceLine, parseGalleryBodyLine, parseInlineTarget, parseInlineTargetPhase, parseWikilinkPhase, relativeLuminance, renderShortcodeAttrValue, rgbToOklch, scanAttrBlock, scanShortcodeBlocks, shortcodeAssetRef, shortcodeBlockConfig, stripWikilinkBrackets, toHex, wikilinkConfig, wikilinkTailLength, wikilinkTarget, wrapEmbedWikilink, wrapWikilink };

@@ -82,13 +82,37 @@ pub struct ResolvedSlots {
     /// path. A listing with no entry here keeps the default moss drew. See
     /// `build::listing_style`.
     listings: HashMap<String, crate::build::emit::listing_style::ListingFill>,
+    /// The plugin whose listing style a page asks for but whose folder is not
+    /// trusted yet, by the listing page's stage path: the stand-in listing is
+    /// marked with its name. Left out of the key when empty, so a site with
+    /// nothing waiting keeps its cached pages.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    listings_off: HashMap<String, String>,
     /// How the listing pass reaches the plugins; never part of the cache key.
     #[serde(skip)]
     listing_host: Option<crate::build::emit::listing_style::ListingHost>,
-    /// `[site] archival`: what every page says about its build, set by the
-    /// pipeline once the source copy it describes is written.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    edition: Option<crate::build::emit::archival::Edition>,
+    /// The files filling `footer-left`: the site's own, and one per language tree.
+    #[serde(skip_serializing_if = "FooterSources::is_empty")]
+    footer_sources: FooterSources,
+}
+
+/// Where the footer's fill came from, as `by_lang`'s keys and `default` select it.
+#[derive(Debug, Clone, Default, Serialize)]
+struct FooterSources {
+    default: Option<String>,
+    by_lang: HashMap<String, String>,
+}
+
+impl FooterSources {
+    fn is_empty(&self) -> bool {
+        self.default.is_none() && self.by_lang.is_empty()
+    }
+}
+
+/// The entry for a page's language tree, else `default`.
+fn for_language<'a, T>(default: Option<&'a T>, by_lang: &'a HashMap<String, T>, page_path: &str) -> Option<&'a T> {
+    let lang = moss_core::home::lang_tree_prefix(page_path).map(|s| s.to_lowercase());
+    lang.as_deref().and_then(|l| by_lang.get(l)).or(default)
 }
 
 impl ResolvedSlots {
@@ -98,14 +122,15 @@ impl ResolvedSlots {
             entries: HashMap::new(),
             feature_styles: Vec::new(),
             listings: HashMap::new(),
+            listings_off: HashMap::new(),
             listing_host: None,
-            edition: None,
+            footer_sources: FooterSources::default(),
         }
     }
 
-    /// Turn the edition blocks on for every page.
-    pub(crate) fn set_edition(&mut self, edition: crate::build::emit::archival::Edition) {
-        self.edition = Some(edition);
+    /// Record the files `footer.md` or a `slot: footer-left` page fill the footer from.
+    pub(crate) fn set_footer_sources(&mut self, default: Option<String>, by_lang: HashMap<String, String>) {
+        self.footer_sources = FooterSources { default, by_lang };
     }
 
     /// Record that a feature stylesheet is linked, and return its `<link>` tag.
@@ -138,9 +163,14 @@ impl ResolvedSlots {
         self.listings.insert(page_path.to_string(), fill);
     }
 
+    /// Mark a page's stand-in listing as drawn in place of `plugin`'s.
+    pub(crate) fn set_listing_off(&mut self, page_path: &str, plugin: &str) {
+        self.listings_off.insert(page_path.to_string(), plugin.to_string());
+    }
+
     /// Check if there are no slot entries at all.
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.listings.is_empty()
+        self.entries.is_empty() && self.listings.is_empty() && self.listings_off.is_empty()
     }
 
     /// Merge a plugin's slot result into the resolved slots.
@@ -193,13 +223,7 @@ impl ResolvedSlots {
                     // Select by the page path's language-tree prefix
                     // (e.g. `zh-hans/index.html` → "zh-hans"), falling back to
                     // `default` for root pages and languages without an entry.
-                    let lang = moss_core::home::lang_tree_prefix(page_path)
-                        .map(|s| s.to_lowercase());
-                    let chosen = lang
-                        .as_deref()
-                        .and_then(|l| by_lang.get(l))
-                        .or(default.as_ref());
-                    if let Some(html) = chosen {
+                    if let Some(html) = for_language(default.as_ref(), by_lang, page_path) {
                         parts.push(html.as_str());
                     }
                 }
@@ -218,7 +242,11 @@ impl ResolvedSlots {
 /// Known slot markers are replaced with content (or removed if empty).
 /// Unknown markers are left untouched.
 pub fn inject_slots(html: &str, slots: &ResolvedSlots, page_path: &str) -> String {
-    let mut result = crate::build::emit::listing_style::settle_spans(html, slots.listings.get(page_path));
+    let mut result = crate::build::emit::listing_style::settle_spans(
+        html,
+        slots.listings.get(page_path),
+        slots.listings_off.get(page_path).map(String::as_str),
+    );
     // Whether footer-left / footer-end resolved to real content THIS pass —
     // known here, from the same `slots.get_html` call the marker loop below
     // already makes, rather than re-derived later from the assembled HTML.
@@ -249,12 +277,8 @@ pub fn inject_slots(html: &str, slots: &ResolvedSlots, page_path: &str) -> Strin
             result = result.replace(&marker, "");
         }
     }
-    let mut edition_placed = false;
-    if let Some(placed) = slots.edition.as_ref().and_then(|e| e.place(&result, page_path)) {
-        result = placed;
-        edition_placed = true;
-    }
-    strip_empty_footer(result, footer_left_has_content, footer_end_has_content || edition_placed)
+    let source = for_language(slots.footer_sources.default.as_ref(), &slots.footer_sources.by_lang, page_path);
+    strip_empty_footer(result, footer_left_has_content, footer_end_has_content, source.map(String::as_str))
 }
 
 /// How every slot marker begins.

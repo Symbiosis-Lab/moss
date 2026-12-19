@@ -1,0 +1,437 @@
+{
+ "source": "tests/render-gates/editor/editor-grammar.spec.ts",
+ "contexts": {
+  "site": "a site is open (preview mode)",
+  "folder": "a .md file opened on its own: its folder, no site (document mode)"
+ },
+ "nouns": [
+  {
+   "noun": "folder",
+   "how": "right-click a folder row",
+   "site": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     },
+     {
+      "verb": "Import from URL"
+     },
+     {
+      "verb": "Create home page"
+     }
+    ],
+    [
+     {
+      "verb": "Rename",
+      "kbd": "↩"
+     },
+     {
+      "verb": "Duplicate"
+     },
+     {
+      "verb": "Move to…"
+     },
+     {
+      "verb": "Versions…"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Delete",
+      "kbd": "⌘⌫"
+     }
+    ]
+   ],
+   "folder": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "Rename",
+      "kbd": "↩"
+     },
+     {
+      "verb": "Duplicate"
+     },
+     {
+      "verb": "Move to…"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Delete",
+      "kbd": "⌘⌫"
+     }
+    ]
+   ]
+  },
+  {
+   "noun": "home page",
+   "how": "right-click a folder's home page",
+   "site": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "Rename",
+      "kbd": "↩"
+     },
+     {
+      "verb": "Duplicate"
+     },
+     {
+      "verb": "Save as Template…"
+     },
+     {
+      "verb": "Move to…"
+     },
+     {
+      "verb": "Versions…"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Delete",
+      "kbd": "⌘⌫"
+     }
+    ]
+   ],
+   "folder": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "Rename",
+      "kbd": "↩"
+     },
+     {
+      "verb": "Duplicate"
+     },
+     {
+      "verb": "Move to…"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Delete",
+      "kbd": "⌘⌫"
+     }
+    ]
+   ]
+  },
+  {
+   "noun": "page",
+   "how": "right-click a page row",
+   "site": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "Rename",
+      "kbd": "↩"
+     },
+     {
+      "verb": "Duplicate"
+     },
+     {
+      "verb": "Save as Template…"
+     },
+     {
+      "verb": "Move to…"
+     },
+     {
+      "verb": "Versions…"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Delete",
+      "kbd": "⌘⌫"
+     }
+    ]
+   ],
+   "folder": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "Rename",
+      "kbd": "↩"
+     },
+     {
+      "verb": "Duplicate"
+     },
+     {
+      "verb": "Move to…"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Delete",
+      "kbd": "⌘⌫"
+     }
+    ]
+   ]
+  },
+  {
+   "noun": "image",
+   "how": "right-click an image row",
+   "site": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "Rename",
+      "kbd": "↩"
+     },
+     {
+      "verb": "Duplicate"
+     },
+     {
+      "verb": "Move to…"
+     },
+     {
+      "verb": "Versions…"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Delete",
+      "kbd": "⌘⌫"
+     }
+    ]
+   ],
+   "folder": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "Rename",
+      "kbd": "↩"
+     },
+     {
+      "verb": "Duplicate"
+     },
+     {
+      "verb": "Move to…"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Delete",
+      "kbd": "⌘⌫"
+     }
+    ]
+   ]
+  },
+  {
+   "noun": "new",
+   "how": "the ＋▾ create menu",
+   "site": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "note: From template"
+     },
+     {
+      "verb": "Essay"
+     }
+    ],
+    [
+     {
+      "verb": "Manage Templates…"
+     }
+    ],
+    [
+     {
+      "verb": "note: Creates in posts"
+     }
+    ]
+   ],
+   "folder": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "note: Creates in posts"
+     }
+    ]
+   ]
+  },
+  {
+   "noun": "site",
+   "how": "right-click the root in the path bar",
+   "site": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     },
+     {
+      "verb": "Import from URL"
+     },
+     {
+      "verb": "Create home page"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Versions…"
+     },
+     {
+      "verb": "Show internal files"
+     }
+    ]
+   ],
+   "folder": [
+    [
+     {
+      "verb": "New Page",
+      "kbd": "⌘N"
+     },
+     {
+      "verb": "New Folder",
+      "kbd": "⇧⌘N"
+     }
+    ],
+    [
+     {
+      "verb": "Copy path"
+     }
+    ],
+    [
+     {
+      "verb": "Show internal files"
+     }
+    ]
+   ]
+  }
+ ]
+}

@@ -227,7 +227,7 @@ fn shared_social_data_rejects_the_reserved_review_id() {
 /// first-party `review.json`, the legacy directory, no plugin identity — are
 /// not hand-duplicated here. This test and the TS mock's own test
 /// (`plugins/matters/src/__tests__/social-integration.test.ts`) both read
-/// `open/fixtures/social-data-fence-cases.json`, so the Rust guard and its
+/// `fixtures/social-data-fence-cases.json`, so the Rust guard and its
 /// TS mirror cannot silently drift the way the mock and the real guard once
 /// did (the regression this whole exception exists to fix).
 ///

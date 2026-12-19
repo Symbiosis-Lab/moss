@@ -7,8 +7,10 @@
 //! shortcode renderers.
 pub mod audio;
 pub mod cards;
+pub mod html_tags;
 pub mod iframe;
 pub mod image;
+pub mod markdown;
 pub mod model;
 pub mod pdf;
 pub mod placement;

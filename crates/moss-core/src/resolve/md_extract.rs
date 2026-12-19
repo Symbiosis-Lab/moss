@@ -196,7 +196,7 @@ fn strip_container_prefixes(line: &str) -> (&str, usize) {
 }
 
 /// `> ` (0-3 leading spaces, `>`, at most one following space or tab).
-fn blockquote_marker_len(s: &str) -> Option<usize> {
+pub(in crate::resolve) fn blockquote_marker_len(s: &str) -> Option<usize> {
     let bytes = s.as_bytes();
     let indent = bytes.iter().take(3).take_while(|&&b| b == b' ').count();
     if bytes.get(indent) != Some(&b'>') {
@@ -212,7 +212,7 @@ fn blockquote_marker_len(s: &str) -> Option<usize> {
 /// A bullet (`-`/`*`/`+`) or ordered (`1.`/`1)`, up to 9 digits) list-item
 /// marker (0-3 leading spaces), which CommonMark requires at least one
 /// trailing space or tab before the item's own content.
-fn list_item_marker_len(s: &str) -> Option<usize> {
+pub(in crate::resolve) fn list_item_marker_len(s: &str) -> Option<usize> {
     let bytes = s.as_bytes();
     let indent = bytes.iter().take(3).take_while(|&&b| b == b' ').count();
     let marker_end = match bytes.get(indent) {
@@ -229,6 +229,14 @@ fn list_item_marker_len(s: &str) -> Option<usize> {
         }
     };
     matches!(bytes.get(marker_end), Some(b' ') | Some(b'\t')).then_some(marker_end + 1)
+}
+
+/// A task-list box (`[ ]`, `[x]`, `[X]`) and the space or tab after it, as
+/// it opens a list item's text.
+pub(in crate::resolve) fn task_box_len(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let boxed = bytes.first() == Some(&b'[') && matches!(bytes.get(1), Some(b' ' | b'x' | b'X')) && bytes.get(2) == Some(&b']');
+    (boxed && matches!(bytes.get(3), Some(b' ' | b'\t'))).then_some(4)
 }
 
 fn parse_definition_line_inner(line: &str) -> Option<DefinitionLine> {

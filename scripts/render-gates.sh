@@ -13,14 +13,11 @@
 # rather than by name, so a gate wrongly filed in GATES_NOBUILD fails loudly
 # there instead of passing having never opened the binary it needed.
 #
-# This is the public half of the desktop repo's own `scripts/render-gates.sh`:
-# only the gates whose subject is a published page's CSS (site.css +
-# cascade).
-# App/editor/preview gates stay in the private desktop repo, because their
-# subject is the desktop app's own chrome, not anything this repo builds.
+# Only the gates whose subject is a published page's CSS (site.css + cascade).
+# The desktop app's own gates run from `apps/desktop/scripts/render-gates.sh`.
 #
 # `moss-cli build` opens no window, so no display wrapper is needed
-# even on Linux — unlike the desktop repo's app-UI gates. Builds are
+# even on Linux — unlike the desktop app's gates. Builds are
 # content-stamped, so a re-run with unchanged fixtures and an unchanged
 # binary skips straight to the assertions. The no-site gates cost seconds
 # either way.
@@ -38,13 +35,14 @@
 #   bash scripts/render-gates.sh --jobs auto            # as many as RENDER_GATES_MEM_GB allows; see "Sharding" below
 #   bash scripts/render-gates.sh --check                # every playwright/*.config.ts is classified exactly once; exit 1 and name it otherwise
 #   bash scripts/render-gates.sh comments-cascade       # one, by config name (positional args override the group)
+#   RENDER_GATES_TESTS=<file> bash scripts/render-gates.sh <gate>   # only the tests of one gate that <file> names, as Playwright's --test-list reads it
 #   MOSS_BIN=target/release/moss-cli bash scripts/render-gates.sh   # point at a release build instead of the debug default
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Every gate whose config, spec, helper, or a playwright/vite.*-harness.config.ts
 # named in its `webServer.command` reads MOSS_BIN or calls buildScratchSite.
-# nav-island and edge-clamp build no scratch SITE — they serve a static vite
+# edge-clamp and vertical-nav-chrome build no scratch SITE — they serve a static vite
 # harness — but that harness execs MOSS_BIN itself for its token table
 # (`moss-cli describe --json`), so both belong here rather than in
 # GATES_NOBUILD; same for vertical-nav-chrome, which serves the production
@@ -72,16 +70,22 @@ GATES_BUILD=(
   header-hit-areas
   lightbox-github-shapes
   grid-card-no-cover
+  grid-one-beside
   link-card-cover-slot
   grid-tile-scope
   nav-mobile
+  nav-menu-sheet
   nav-submenu
   grid-mobile-collapse
   collage
   card-cover-ratio
   card-cover-auto
   lead-listing
+  poster-listing
+  masonry-listing
+  frame-area
   listing-picture-strip
+  listing-rows
   stream-listing
   marquee
   field-place-end
@@ -92,18 +96,24 @@ GATES_BUILD=(
   hero-pause
   hero-caption-stack
   content-width-escape
+  section-bands
   hero-tone
   theme-floor-hooks
   hero-overlay-legibility
+  hero-image-property
   heading-anchor
+  code-copy
+  path-menu
   footnote-target
+  note-number
+  margin-notes
   share-card
   notebook-loads
-  nav-island
   contents-ruler
   contents-lens
   header-none
   page-chrome-none
+  header-width
   header-scroll
   folded-callouts
   embed-height
@@ -137,23 +147,26 @@ GATES_BUILD=(
   places-explorer-perf
   places-explorer-vertical
   places-explorer-single
+  places-explorer-region
   footer-end-space
   colophon-credit
   request-form
+  refused-submit
   facts-margin
   closing-picture
   content-grid
   wcag-output
-  archival-footer
+  reorder-invariance
   subscribed-state
   subscribe-questions
   subscribe-bodyless
+  theme-bot-check
   type-defaults
   diagrams
   browser-editor
-  focus-point
   address-bar
   progress-line
+  preview-morph
   series-nav
   card-min-token
 )
@@ -166,6 +179,7 @@ GATES_NOBUILD=(
   card-video-in-view
   bridge-capture
   iframe-open-url
+  embed-popover
   grid-block-rhythm
   newpage-stall
   term-index-layout
@@ -185,10 +199,11 @@ GATES_NOBUILD=(
   prose-spacing-ladder
   round-marks
   modal-alignment
+  preview-zoom
 )
 
 # Gates that assert timing which fails under load; --jobs runs them alone.
-SERIAL_GATES=(marquee places-explorer-ring browser-editor focus-point address-bar footnote-target)
+SERIAL_GATES=(marquee places-explorer-ring browser-editor preview-morph address-bar footnote-target note-number)
 
 # One linear-search helper, not three copies of the same loop. No namerefs —
 # this has to run under macOS's bash 3.2, not just CI's bash 5. `"$@"` after
@@ -209,11 +224,8 @@ contains() {
 # Configs deliberately not run by either array above, as "name:reason" pairs
 # — `--check` treats one of these the same as a GATES_BUILD/GATES_NOBUILD
 # membership, so every playwright/*.config.ts (bar the vite.* harnesses) is
-# accounted for exactly once. Empty here: every site/cascade gate this repo
-# carries a spec for is wired into one of the two arrays above. A gate the
-# private repo has not wired anywhere was not ported at all (see the C2a
-# report), so there is nothing orphaned here to excuse.
-EXCLUDED=()
+# accounted for exactly once.
+EXCLUDED=("early-stop-fixture:a browserless stand-in run only by scripts/__tests__/render-gates-early-stop.test.mjs")
 
 is_excluded_gate() {
   local candidate entry
@@ -331,6 +343,11 @@ case "$GROUP" in
     ;;
 esac
 [ ${#POSITIONAL[@]} -gt 0 ] && GATES=("${POSITIONAL[@]}")
+# --select would store the partial run as the gate's green, and another gate has no such tests.
+if [ -n "${RENDER_GATES_TESTS:-}" ] && { [ "$SELECT" = true ] || [ ${#POSITIONAL[@]} -ne 1 ]; }; then
+  echo "RENDER_GATES_TESTS needs exactly one named gate, and no --select" >&2
+  exit 1
+fi
 
 if [ "$DO_LIST" = true ]; then
   printf '%s\n' "${GATES[@]}"
@@ -361,12 +378,22 @@ if [ "$needs_bin" = true ]; then
       export MOSS_BIN="$PWD/target/release/moss-cli"
     fi
   fi
+  case "$MOSS_BIN" in /*) ;; *) export MOSS_BIN="$PWD/$MOSS_BIN" ;; esac  # gates build from other folders
   test -x "$MOSS_BIN" || {
     echo "no executable moss-cli at $MOSS_BIN — run \`bash scripts/build-moss-cli.sh\` (or \`bash scripts/build-moss-cli.sh --release\`), or set MOSS_BIN" >&2
     echo "  (most gates need no binary: bash scripts/render-gates.sh --group nobuild, or npx playwright test -c playwright/<name>.config.ts)" >&2
     exit 1
   }
 fi
+
+# One launch per engine before any gate: a browser that cannot start refuses
+# the run in seconds, not once per test. RENDER_GATES_LAUNCH_PROBE swaps the
+# probe for tests that stub Playwright and install no browser.
+# shellcheck disable=SC2086
+node "${RENDER_GATES_LAUNCH_PROBE:-scripts/browser-launch-probe.mjs}" ${PROJECT:-chromium webkit firefox} || {
+  echo "a browser above cannot launch; run the others with --project <engine>" >&2
+  exit 1
+}
 
 # A display wrapper is a Linux concern for a real windowed app; `moss-cli
 # build` opens none, so nothing here needs xvfb even on Linux CI.
@@ -377,7 +404,9 @@ fi
 # build-group gate builds its sites first, GATE_BUILD_JOBS (default 4) at a
 # time: `--list` loads the config, which builds, and each site's stamp lock
 # keeps two gates from building the same site at once.
+# Every run ends early once its first failures share one cause (playwright/one-cause-stop.ts).
 pw() {
+  set -- "$@" --reporter="line,$PWD/playwright/one-cause-stop.ts" ${RENDER_GATES_TESTS:+--test-list "$RENDER_GATES_TESTS"}
   if [ "$SELECT" = true ]; then
     GATE_INPUTS_OUT="$inputs" NODE_OPTIONS="--require $PWD/tests/support/gate-inputs.cjs${NODE_OPTIONS:+ $NODE_OPTIONS}" \
       npx playwright test "$@"
@@ -484,7 +513,7 @@ run_gate() {
     # nothing to say about the selected engine; config-load and scratch-build
     # errors must remain failures instead of becoming false skips.
     if list_output="$(npx playwright test -c "$cfg" --list --project="$PROJECT" 2>&1)"; then
-      if pw -c "$cfg" --project="$PROJECT" --reporter=line; then record_green; else result=1; fi
+      if pw -c "$cfg" --project="$PROJECT"; then record_green; else result=1; fi
     else
       case "$list_output" in
         *"Error: Project(s) \"$PROJECT\" not found. Available projects:"*)
@@ -498,7 +527,7 @@ run_gate() {
       esac
     fi
   else
-    if pw -c "$cfg" --reporter=line; then record_green; else result=1; fi
+    if pw -c "$cfg"; then record_green; else result=1; fi
   fi
   [ -n "$inputs" ] && rm -f "$inputs"
   return $result

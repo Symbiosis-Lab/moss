@@ -83,6 +83,14 @@ describe('Rust ↔ TS frontmatter-hint key parity', () => {
     ).toEqual([]);
   });
 
+  it('every field with a chip has a hint under the same name', () => {
+    const declared = new Set(fmHintKeys);
+    const unhinted = chipLabelKeys
+      .map((k) => k.replace(/^chip\.(.+)\.label$/, '$1'))
+      .filter((name) => !declared.has(`fm_hint.${name}`));
+    expect(unhinted, 'a field was renamed in one list of the dump: regen it (generate-artifacts i18n-keys)').toEqual([]);
+  });
+
   it('every fm_hint.* key in the TS tables belongs to a schema field (no orphans)', () => {
     const declared = new Set(fmHintKeys);
     const orphans: string[] = [];

@@ -115,7 +115,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "The message for a field the service refused; filled and shown by the form script.",
+        description: "A field's reason when a press is refused, by the form script before sending or by the service after; tied to the field with `aria-describedby`.",
     },
     ComponentEntry {
         class: "moss-form__status",
@@ -126,6 +126,6 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "The one live line under the button for errors that are not about a single field.",
+        description: "The one live line under the button: on a refused press, the names of what is still to fill in; otherwise errors that are not about a single field. A form a theme or plugin draws gets the same check by adding `data-moss-check` (see `moss guide authoring`).",
     },
 ];

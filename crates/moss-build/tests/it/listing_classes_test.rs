@@ -31,7 +31,7 @@ fn classes_of_lab(style: &str, event_start: &str) -> BTreeSet<String> {
 
 #[test]
 fn every_class_an_upcoming_listing_adds_is_a_listing_class() {
-    for style in ["summary", "list", "grid", "minimal"] {
+    for style in ["summary", "list", "lead", "grid", "poster", "masonry", "minimal"] {
         let with_entries = classes_of_lab(style, "2099-03-01 19:30");
         let empty = classes_of_lab(style, "2001-03-01 19:30");
         let added: Vec<&String> = with_entries.difference(&empty).collect();
@@ -52,7 +52,7 @@ mod listed_partial {
 
     fn site(extra: &[(&'static str, &'static str)]) -> Site {
         let mut files: Vec<(&str, &str)> = vec![
-            ("index.md", "---\ntitle: Home\nhome: true\nchildren: false\n---\n\n![[work/|style:summary,sort:weight]]\n"),
+            ("index.md", "---\ntitle: Home\nhome: true\nchildren: false\n---\n\n![[work/|style:summary,sort:order]]\n"),
             ("work/index.md", "---\ntitle: Work\n---\n"),
             ("work/harbour.md", "---\ntitle: Harbour\nweight: 1\nsector: shipping\n---\n\nThe case study.\n"),
             ("work/lantern.md", "---\ntitle: Lantern\nweight: 2\nsector: lighting\npartial: true\nlisted: true\n---\n"),
@@ -91,7 +91,11 @@ mod listed_partial {
             }
         }
         seen.sort();
-        assert_eq!(seen, ["index.html", "work/index.html"], "only the listings carry it");
+        assert_eq!(seen, ["index.html", "index.md", "work/index.html", "work/index.md"], "only the listings carry it");
+        for copy in ["index.md", "work/index.md"] {
+            let text = site.html(copy);
+            assert!(text.lines().any(|line| line == "- Lantern"), "{copy}: a row without a page is a name without a link: {text}");
+        }
     }
 
     fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
@@ -165,6 +169,11 @@ mod listed_partial {
             let hrefs = hrefs_in(&html);
             assert!(hrefs.contains(&"/work/brochure.pdf"), "{page}: the row links to the file: {hrefs:?}");
             assert!(hrefs.contains(&"/work/demo/"), "{page}: the row links to the folder: {hrefs:?}");
+        }
+        for (copy, file, folder) in [("index.md", "work/brochure.pdf", "work/demo/"), ("work/index.md", "brochure.pdf", "demo/")] {
+            let text = site.html(copy);
+            assert!(text.contains(&format!("[Brochure]({file})")), "{copy}: the row links to the file: {text}");
+            assert!(text.contains(&format!("[Demo]({folder})")), "{copy}: the row links to the folder: {text}");
         }
         assert!(!site.output("work/brochure/index.html").exists() && !site.output("work/demo-row/index.html").exists());
     }

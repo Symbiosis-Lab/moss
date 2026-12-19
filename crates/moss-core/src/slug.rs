@@ -62,6 +62,11 @@ pub fn normalize_separators(s: &str) -> String {
     s.replace('\\', "/")
 }
 
+/// A path as a `/`-separated string, the form every stored key and URL uses.
+pub fn slashed(path: &std::path::Path) -> String {
+    normalize_separators(&path.to_string_lossy())
+}
+
 /// Two names in composed (NFC) order, falling back to their bytes when they
 /// compose alike. Every walk and list whose order reaches the output sorts by
 /// this, so a folder reads in one order on every machine whatever its disk
@@ -171,6 +176,11 @@ mod tests {
         assert_eq!(normalize_separators("a/b/c"), "a/b/c");
         assert_eq!(normalize_separators("Sub Dir\\Winter-Song.mov"), "Sub Dir/Winter-Song.mov");
         assert_eq!(normalize_separators(""), "");
+    }
+
+    #[test]
+    fn slashed_turns_a_path_into_slashes() {
+        assert_eq!(slashed(std::path::Path::new("News\\2025/a.md")), "News/2025/a.md");
     }
 
     #[test]

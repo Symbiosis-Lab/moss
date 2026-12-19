@@ -39,7 +39,6 @@
 html[data-moss-embed] header,
 html[data-moss-embed] footer,
 html[data-moss-embed] .moss-colophon,
-html[data-moss-embed] .moss-nav-island,
 html[data-moss-embed] .moss-skip-link {
   display: none;
 }

@@ -29,3 +29,11 @@ export function sitePath(pathname: string): string {
   if (pathname === BASE.slice(0, -1)) return "/";
   return pathname.startsWith(BASE) ? pathname.slice(BASE.length - 1) : pathname;
 }
+
+/**
+ * A link's site path, decoded: a key as the build writes one (`/文档/a/`),
+ * where `URL.pathname` percent-encodes it.
+ */
+export function linkPath(link: { href: string }): string {
+  return sitePath(decodeURIComponent(new URL(link.href).pathname));
+}

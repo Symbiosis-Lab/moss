@@ -39,8 +39,8 @@ mod sections;
 pub use sections::{HeadingName, SectionEmission, SectionPart};
 
 use moss_core::ast::{
-    grid_parts::TileKind, Block, Document, GridCellParts, GridParts, GridShortcode, RenderHooks, Shortcode,
-    SubscribeShortcode,
+    grid_parts::TileKind, Block, Document, FormAction, FormShortcode, GridCellParts, GridParts, GridShortcode, RenderHooks,
+    Shortcode,
 };
 
 /// Where a page's place-map locator goes, chosen once per page.
@@ -118,7 +118,7 @@ pub enum BodySegment {
 /// rendered to.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SubscribeEmission {
-    pub args: SubscribeShortcode,
+    pub args: FormShortcode,
     pub html: String,
     /// The id of the text that names the form's email input, when there is one.
     pub labelled_by: Option<String>,
@@ -143,6 +143,8 @@ pub struct GridEmission {
     pub classes: String,
     /// `:::grid {collage}` with a count the collage takes.
     pub collage: bool,
+    /// [`GridShortcode::is_one_per_row`].
+    pub one_per_row: bool,
     /// `{rows=equal}`, which [`GridParts::assemble`] counts the cards' parts for.
     pub equal_rows: bool,
     /// The `sizes=` a card's cover takes in one of this grid's cells.
@@ -204,17 +206,6 @@ impl GridEmission {
     /// `grid_opener.contains("no-cards")` substring test could not tell apart.
     pub fn no_cards(&self) -> bool {
         self.classes.split_whitespace().any(|c| c == "no-cards")
-    }
-
-    /// True when the author asked for SUMMARY cards with `{.summary}`.
-    ///
-    /// Read the same way `no_cards` is — token-exact, off the typed class
-    /// list — because fence classes are one vocabulary, not a grab bag of
-    /// ad-hoc string tests. The variant replaces the grid's whole container
-    /// (see `render::grid_cells::apply_summary_grids`), so nothing downstream
-    /// reads this off the emitted opener.
-    pub fn summary(&self) -> bool {
-        self.classes.split_whitespace().any(|c| c == "summary")
     }
 }
 
@@ -351,6 +342,18 @@ impl BodyPlan {
             self.map_html(&|html| sections::add_heading_alias(html, kept, alias));
         }
         dropped.into_iter().map(|id| { let is_answered = answered.iter().any(|(_, alias)| *alias == id); (id, is_answered) }).collect()
+    }
+
+    /// Each folder-embed marker that sits right under a heading, with that
+    /// heading's id.
+    pub fn section_embeds(&self) -> Vec<(&str, &str)> {
+        let mut out = Vec::new();
+        for seg in &self.segments {
+            if let BodySegment::Section(section) = seg {
+                section.embeds(&mut out);
+            }
+        }
+        out
     }
 
     /// Every inline subscribe form in the body, for the Reduce pass that
@@ -577,7 +580,7 @@ pub fn opening_content(blocks: &[Block]) -> Option<Opening<'_>> {
 fn nearest_heading_label(preceding: &[Block]) -> Option<String> {
     for block in preceding.iter().rev() {
         if let Block::Heading { children, .. } = block {
-            let text = moss_core::ast::inlines_to_plain_text(children);
+            let text = moss_core::ast::heading_text(children);
             return if text.is_empty() { None } else { Some(text) };
         }
     }
@@ -682,15 +685,15 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
             flush(&mut buf, &mut segments);
             let mut render = |at: usize| {
                 let mut html = String::new();
-                let meta = doc.block_meta.get(at).copied().unwrap_or_default();
-                moss_core::ast::render_block_with_meta(hooks, &mut html, &doc.blocks[at], &meta, &mut fnotes);
+                let meta = doc.block_meta.get(at).cloned().unwrap_or_default();
+                moss_core::ast::render_block_with_meta(hooks, &mut html, &doc.blocks[at], &meta, &doc.source_files, &mut fnotes);
                 html
             };
             segments.push(BodySegment::Section(sections::build(&doc.blocks, i, end, &mut render)));
             section_until = end;
             continue;
         }
-        let meta = doc.block_meta.get(i).copied().unwrap_or_default();
+        let meta = doc.block_meta.get(i).cloned().unwrap_or_default();
         match block {
             Block::Shortcode(Shortcode::Grid(args)) => {
                 flush(&mut buf, &mut segments);
@@ -700,7 +703,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
             }
             Block::Paragraph(_) if doc.subscribe_labels.contains_key(&(i + 1)) => {
                 let mut html = String::new();
-                moss_core::ast::render_block_with_meta(hooks, &mut html, block, &meta, &mut fnotes);
+                moss_core::ast::render_block_with_meta(hooks, &mut html, block, &meta, &doc.source_files, &mut fnotes);
                 match html.strip_prefix("<p").filter(|rest| rest.starts_with(['>', ' '])) {
                     Some(rest) => {
                         buf.push_str(&format!("<p id=\"{}\"{rest}", doc.subscribe_labels[&(i + 1)]));
@@ -709,10 +712,10 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
                     None => buf.push_str(&html),
                 }
             }
-            Block::Shortcode(Shortcode::Subscribe(args)) => {
+            Block::Shortcode(Shortcode::Form(args)) if matches!(args.action, FormAction::Subscribe { .. }) => {
                 flush(&mut buf, &mut segments);
                 let mut html = String::new();
-                moss_core::ast::render_block_with_meta(hooks, &mut html, block, &meta, &mut fnotes);
+                moss_core::ast::render_block_with_meta(hooks, &mut html, block, &meta, &doc.source_files, &mut fnotes);
                 let members_lead = hooks.take_members_lead();
                 let form_id = hooks.take_form_id();
                 let above_is_paragraph = matches!(i.checked_sub(1).and_then(|p| doc.blocks.get(p)), Some(Block::Paragraph(_)));
@@ -726,7 +729,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
                     None => buf.push_str(&html),
                 }
             }
-            _ => moss_core::ast::render_block_with_meta(hooks, &mut buf, block, &meta, &mut fnotes),
+            _ => moss_core::ast::render_block_with_meta(hooks, &mut buf, block, &meta, &doc.source_files, &mut fnotes),
         }
     }
     // Flush and resolve the lede cut BEFORE rendering the footnote section: on
@@ -788,6 +791,7 @@ fn emission(args: &GridShortcode, parts: GridParts) -> GridEmission {
         open_tag: parts.open_tag,
         classes: args.classes.clone(),
         collage: args.is_collage(),
+        one_per_row: args.is_one_per_row(),
         equal_rows: parts.equal_rows,
         cell_sizes: args.cell_sizes(),
         cells: args

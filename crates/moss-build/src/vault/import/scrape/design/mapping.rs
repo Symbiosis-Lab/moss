@@ -38,8 +38,19 @@ pub(crate) fn map(facts: &StyleFacts, tokens: &Tokens) -> Overrides {
     };
     let mut out = Overrides::default();
 
-    for (token, family) in [("moss-font-body", &facts.body_family), ("moss-font-heading", &facts.heading_family), ("moss-font-mono", &facts.mono_family)] {
+    let families = [
+        ("moss-font-body", &facts.body_family),
+        ("moss-font-heading", &facts.heading_family),
+        ("moss-font-mono", &facts.mono_family),
+        ("moss-font-reading", &facts.reading_family),
+    ];
+    for (token, family) in families {
         let Some(Family { name, generic }) = family else { continue };
+        // The reading face has no default of its own: unset, it is the body face.
+        // Like every font token it is written as the source's first family in
+        // front of moss's stack of the same kind, which carries the fallbacks
+        // for a platform without that face and the faces for Han characters.
+        let own = if token == "moss-font-reading" { "moss-font-body" } else { token };
         // The stack's own kind decides the fallbacks: a sans heading keeps sans ones.
         let (kind, lead) = match generic_token(name) {
             Some(class) => (class, String::new()),
@@ -47,10 +58,10 @@ pub(crate) fn map(facts: &StyleFacts, tokens: &Tokens) -> Overrides {
                 out.residuals.push(format!("font family {name:?}: a name moss does not write into a stylesheet"));
                 continue;
             }
-            None => (generic.as_deref().and_then(generic_token).unwrap_or(token), format!("'{name}', ")),
+            None => (generic.as_deref().and_then(generic_token).unwrap_or(own), format!("'{name}', ")),
         };
         let stack = format!("{lead}{}", default(kind).0);
-        if stack == default(token).0 {
+        if own == token && stack == default(token).0 {
             continue;
         }
         if !lead.is_empty() {

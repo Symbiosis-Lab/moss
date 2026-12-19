@@ -51,7 +51,7 @@ describe("urlPathToDisplayPath", () => {
     ["deep nested index",    "posts/hello-world/index.html",     "/posts/hello-world/"],
 
     // Already-decoded UTF-8 in, unchanged out.
-    ["CJK dir + index",      "articles/2025年的珍珠/index.html", "/articles/2025年的珍珠/"],
+    ["CJK dir + index",      "articles/2025年的灯火/index.html", "/articles/2025年的灯火/"],
     ["CJK filename",         "文档/中文.html",                   "/文档/中文"],
 
     ["non-html file",        "feed.xml",                         "/feed.xml"],

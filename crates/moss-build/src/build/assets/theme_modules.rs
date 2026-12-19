@@ -70,6 +70,11 @@ impl ThemeModules {
         self.files.iter().find(|f| f.rel == ENTRY)
     }
 
+    /// The theme has a `script.mjs`.
+    pub fn has_entry(&self) -> bool {
+        self.entry().is_some()
+    }
+
     /// Every module hash, for the build-wide asset key: a page that skips
     /// re-rendering must not keep an import map naming an old file.
     pub fn hashes(&self) -> impl Iterator<Item = &str> {
@@ -81,8 +86,8 @@ impl ThemeModules {
     /// when `script.mjs` exists; `None` with neither) and the import map for
     /// `<head>`. One owner, so the article and folder-index render paths cannot
     /// drift.
-    pub fn shell_tags(&self, resolver: &PathResolver, has_user_js: bool) -> (Option<String>, String) {
-        (resolver.user_js_tag(has_user_js, &self.entry_tag()), self.importmap_tag())
+    pub fn shell_tags(&self, resolver: &PathResolver, has_user_js: bool, api_attrs: &str) -> (Option<String>, String) {
+        (resolver.user_js_tag(has_user_js, &self.entry_tag(), api_attrs), self.importmap_tag())
     }
 
     /// The `<script type="importmap">` tag for `<head>`, or `""` with no file.

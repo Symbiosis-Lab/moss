@@ -27,6 +27,8 @@ const FILES: &[(&str, &str)] = &[
     ("widgets/page.html", "x"),
     ("models/thing.glb", "x"),
     ("notes/essay.md", "# Essay\n\nOpening words.\n\n## Methods\n\nStep text.\n"),
+    ("notes/part.md", "---\ntitle: Part\n---\n\nFirst para.\n\nSecond para.\n"),
+    ("notes/bars.md", "Bar text.\n"),
     ("data/ledger.csv", "name,count\napples,3\npears,5\n"),
     ("lab/analysis.ipynb", NOTEBOOK),
     ("journal/one.md", "---\ntitle: First entry\n---\n\nOne body.\n"),
@@ -106,6 +108,10 @@ const REMOTE_IMG: &str = "https://example.com/pics/a.jpg";
 /// it "cover"). The word is both a valid caption and a valid keyword, so
 /// neither reading is chosen for the author.
 ///
+/// A picture's bare pixel size is spelled differently: `![[a.jpg|400]]` is
+/// 400 pixels wide, while `![400](a.jpg)` keeps "400" as its alt, so the
+/// standard twin of a bare size is `![|400](a.jpg)`.
+///
 /// (label, wiki spelling, standard spelling). Standard destinations are the
 /// site-relative path; the wiki side names the file the way an author would.
 fn embed_cases() -> Vec<(String, String, String)> {
@@ -128,20 +134,25 @@ fn embed_cases() -> Vec<(String, String, String)> {
     for (kind, wiki, path, attrs) in kinds {
         for a in attrs {
             let w = if a.is_empty() { format!("![[{wiki}]]\n") } else { format!("![[{wiki}|{a}]]\n") };
-            let s = format!("![{a}]({path})\n");
+            let s = format!("![{}]({path})\n", std_words(kind, a));
             v.push((format!("{kind} [{a}]"), w, s));
         }
     }
     for (kind, url, attrs) in [
         ("remote player", YT, &["", "640x360", "A title", "align-right 50%"][..]),
-        ("remote image", REMOTE_IMG, &["", "A caption", "400"][..]),
+        ("remote image", REMOTE_IMG, &["", "A caption", "400", "A caption|400"][..]),
     ] {
         for a in attrs {
             let w = if a.is_empty() { format!("![[{url}]]\n") } else { format!("![[{url}|{a}]]\n") };
-            v.push((format!("{kind} [{a}]"), w, format!("![{a}]({url})\n")));
+            v.push((format!("{kind} [{a}]"), w, format!("![{}]({url})\n", std_words(kind, a))));
         }
     }
     v
+}
+
+fn std_words(kind: &str, a: &str) -> String {
+    let bare_size = moss_core::media::parse_pixel_size(a).is_some();
+    if kind.ends_with("image") && bare_size { format!("|{a}") } else { a.to_string() }
 }
 
 fn link_cases() -> Vec<(String, String, String)> {
@@ -229,4 +240,49 @@ fn a_provider_url_renders_the_same_in_a_list_a_quote_a_gallery_and_a_hero() {
     }
     let list = render(&s, &format!("- {std}\n"));
     assert!(list.contains("<iframe") && !list.contains("<img"), "{list}");
+}
+
+/// A transcluded note renders inside the callout, quote or list item that
+/// holds the embed, as its own page renders it.
+#[test]
+fn a_note_embedded_in_a_container_renders_inside_it() {
+    let s = site();
+    let note = "<p>First para.</p>\n<p>Second para.</p>";
+    let callout = render(&s, "> [!note] Title\n> ![[part]]\n");
+    assert!(callout.contains("<div class=\"callout-title\">Title</div>"), "{callout}");
+    assert!(callout.contains(&format!("<div class=\"callout-content\">\n{note}\n</div>")), "{callout}");
+    let quote = render(&s, "> ![[part]]\n");
+    assert!(quote.contains(&format!("<blockquote>\n{note}\n</blockquote>")), "{quote}");
+    let list = render(&s, "- one\n- ![[part]]\n- three\n");
+    assert!(list.contains(&format!("<li>one</li>\n<li>\n{note}\n</li>\n<li>three</li>")), "{list}");
+    let nested = render(&s, "- one\n  - ![[part]]\n");
+    assert!(nested.contains(&format!("<ul>\n<li>\n{note}\n</li>\n</ul>\n</li>\n</ul>")), "{nested}");
+    let task = render(&s, "- [ ] ![[part]]\n");
+    assert!(task.contains("checkbox") && task.contains("First para.") && task.contains("<p>Second para.</p>\n</li>"), "{task}");
+    for html in [callout, quote, list, nested, task] {
+        assert!(!html.contains("moss-embed"), "{html}");
+    }
+    // Inside a code block the embed is the author's text.
+    let fenced = render(&s, "```\n> ![[part]]\n```\n\n> ![[part]]\n");
+    assert!(fenced.contains("<code>&gt; ![[part]]\n</code>"), "{fenced}");
+    assert!(fenced.contains(&format!("<blockquote>\n{note}\n</blockquote>")), "{fenced}");
+}
+
+/// A transcluded note never runs into the lines around the embed.
+#[test]
+fn a_note_embedded_between_lines_stays_a_block_of_its_own() {
+    let s = site();
+    let ruled = render(&s, "![[bars]]\n---\n");
+    assert!(ruled.contains("<p>Bar text.</p>") && ruled.contains("<hr") && !ruled.contains("<h2"), "{ruled}");
+    let between = render(&s, "Above.\n![[bars]]\nBelow.\n");
+    assert!(between.contains("<p>Above.</p>\n<p>Bar text.</p>\n<p>Below.</p>"), "{between}");
+    let callout = render(&s, "> [!note] Title\n> Intro.\n> ![[bars]]\n");
+    assert!(callout.contains("<p>Intro.</p>\n<p>Bar text.</p>"), "{callout}");
+    let list = render(&s, "- one\n- ![[bars]]\n- three\n");
+    assert!(list.contains("<li>one</li>\n<li>Bar text.</li>\n<li>three</li>"), "{list}");
+    // An indented embed continuing a paragraph is prose, never a code block.
+    let lazy = render(&s, "Para.\n    ![[part]]\n");
+    assert!(lazy.contains("<p>Para.</p>\n<p>First para.</p>\n<p>Second para.</p>") && !lazy.contains("<code>"), "{lazy}");
+    let deep = render(&s, "- a\n      ![[bars]]\n");
+    assert!(deep.contains("<p>Bar text.</p>\n</li>") && !deep.contains("<code>"), "{deep}");
 }

@@ -102,7 +102,7 @@ export function installQuoteFloat(opts: QuoteFloatOptions): QuoteFloat {
   return currentInstance;
 }
 
-// TODO: drop once moss-seta accepts a separate `quote_text` field on comment
+// TODO: drop once seta accepts a separate `quote_text` field on comment
 // POSTs — providers will pass the quote alongside content instead of inlining
 // it as a markdown blockquote.
 function formatQuoteAsBlockquote(text: string): string {

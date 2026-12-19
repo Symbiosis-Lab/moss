@@ -98,6 +98,10 @@ const HANDLE_PLUGIN: &str = r#"{"name":"skyhandle","version":"1.0.0","contribute
   "site_settings":{"settings":[{"key":"did","type":"string","label":"DID"}]},
   "identity":[{"file":".well-known/atproto-did","body":"{did}"}]}}"#;
 
+const SIGNED_IN_HANDLE_PLUGIN: &str = r#"{"name":"skyhandle","version":"1.0.0","contributes":{
+  "site_settings":{"settings":[{"key":"did","type":"string","label":"DID","pattern":"^did:(plc|web):\\S+$","pattern_message":"Starts with did:plc: or did:web:","from":"account"}]},
+  "identity":[{"file":".well-known/atproto-did","body":"{did}"}]}}"#;
+
 const SOCIAL_PLUGIN: &str = r#"{"name":"tootle","version":"1.0.0","contributes":{
   "site_settings":{"settings":[{"key":"account","type":"acct","label":"Account"}]},
   "identity":[
@@ -230,6 +234,25 @@ fn a_clean_build_of_a_signed_in_folder_writes_the_tags() {
     let site = Site::unbuilt("en", "", &borrowed);
     site.rebuild();
     assert!(creator(&site.html("index.html")));
+}
+
+#[test]
+fn a_string_setting_reads_the_signed_in_accounts_id_and_a_typed_one_wins() {
+    let state = "[accounts.skyhandle]\nid = \"did:plc:ana\"\nname = \"@ana.example\"\n";
+    let proof = |site: &LoggedSite| std::fs::read_to_string(site.output(".well-known/atproto-did"));
+    let site = site_with("", &[("skyhandle", SIGNED_IN_HANDLE_PLUGIN)]);
+    assert!(proof(&site).is_err(), "no account, no proof");
+    site.write(".moss/state.toml", state);
+    site.rebuild();
+    assert_eq!(proof(&site).unwrap(), "did:plc:ana");
+    site.write(".moss/state.toml", &state.replace("did:plc:ana", "7"));
+    site.rebuild();
+    assert!(proof(&site).is_err(), "an id off the setting's pattern writes no proof");
+
+    let typed = site_with("\n[services.skyhandle]\ndid = \"did:plc:typed\"\n", &[("skyhandle", SIGNED_IN_HANDLE_PLUGIN)]);
+    typed.write(".moss/state.toml", state);
+    typed.rebuild();
+    assert_eq!(proof(&typed).unwrap(), "did:plc:typed");
 }
 
 #[test]

@@ -42,11 +42,10 @@ fn cli_warn_increments_the_problem_counter() {
 #[test]
 fn duplicate_name_in_one_row_warns() {
     let kinds = vec![crate::build::terms::TermKind {
-        cards: false,
         key: "people".to_string(),
         fields: vec!["author".to_string(), "editor".to_string()],
         title: "People".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        ..Default::default()
     }];
     let mut docs = vec![crate::build::types::ParsedDocument {
         url_path: "posts/a/index.html".to_string(),
@@ -93,11 +92,10 @@ fn gazetteer_diagnostics_count_as_cli_problems() {
 #[test]
 fn unclaimed_typo_diagnostic_counts_as_a_cli_problem() {
     let kinds = vec![crate::build::terms::TermKind {
-        cards: false,
         key: "authors".to_string(),
         fields: vec!["author".to_string()],
         title: "Authors".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        ..Default::default()
     }];
     let mut docs = vec![crate::build::types::ParsedDocument {
         url_path: "about/kane/index.html".to_string(),
@@ -115,11 +113,10 @@ fn unclaimed_typo_diagnostic_counts_as_a_cli_problem() {
 #[test]
 fn declared_name_absent_from_any_byline_row_warns() {
     let kinds = vec![crate::build::terms::TermKind {
-        cards: false,
         key: "authors".to_string(),
         fields: vec!["author".to_string()],
         title: "Authors".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        ..Default::default()
     }];
     let mut docs = vec![crate::build::types::ParsedDocument {
         url_path: "posts/a/index.html".to_string(),
@@ -147,18 +144,17 @@ fn declared_name_absent_from_any_byline_row_warns() {
 fn place_names_never_warn_or_link_in_bylines() {
     let kinds = vec![
         crate::build::terms::TermKind {
-            cards: false,
             key: "authors".to_string(),
             fields: vec!["author".to_string()],
             title: "Authors".to_string(),
-            titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            ..Default::default()
         },
         crate::build::terms::TermKind {
-            cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
             title: "Places".to_string(),
-            titles: Vec::new(), counts: Vec::new(), is_place: true, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            is_place: true,
+            ..Default::default()
         },
     ];
     let mut docs = vec![crate::build::types::ParsedDocument {
@@ -194,18 +190,17 @@ fn place_names_never_warn_or_link_in_bylines() {
 fn place_name_present_in_a_byline_row_is_left_unlinked() {
     let kinds = vec![
         crate::build::terms::TermKind {
-            cards: false,
             key: "authors".to_string(),
             fields: vec!["author".to_string()],
             title: "Authors".to_string(),
-            titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            ..Default::default()
         },
         crate::build::terms::TermKind {
-            cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
             title: "Places".to_string(),
-            titles: Vec::new(), counts: Vec::new(), is_place: true, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            is_place: true,
+            ..Default::default()
         },
     ];
     let mut docs = vec![crate::build::types::ParsedDocument {
@@ -235,7 +230,6 @@ fn carrier_reporter_counts_a_plugin_needing_connection() {
     crate::ops::serve::events::CarrierReporter.report(
         &crate::build::progress::PipelineEvent::PluginNeedsConnection {
             plugin: "matters".into(),
-            project_path: "/tmp/vault".into(),
         },
     );
     assert_eq!(take_cli_problems(), 1, "a plugin that cannot run is a --strict problem");
@@ -637,4 +631,17 @@ fn a_phase_budget_overrun_is_not_a_problem() {
         assert!(!counts, "{line}");
         assert!(!line.starts_with("[WARN]"), "{line}");
     }
+}
+
+/// `moss migrate` holds `quiet` around its scratch build, and a build whose
+/// first pass encodes a video holds it again for the second pass; dropping the
+/// inner guard must leave the outer one in force, or the scratch build's own
+/// summary and problem count reach the author.
+#[test]
+fn a_nested_quiet_leaves_the_outer_one_in_force() {
+    let outer = quiet();
+    drop(quiet());
+    assert!(quiet_now(), "the inner guard turned the outer one off");
+    drop(outer);
+    assert!(!quiet_now());
 }

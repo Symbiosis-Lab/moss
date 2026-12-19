@@ -1,0 +1,29 @@
+[2026-01-05 09:15:48] WordPress, DB, and Tor client containers starting
+[2026-01-05 09:15:51] WordPress is installed
+[2026-01-05 09:15:51] Starting Tor containers...
+time="2026-01-05T09:15:51Z" level=warning msg="volume \"onionpress-arti-state\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container onionpress-db  Running
+ Container onionheaven  Running
+ Container onionpress-wordpress  Running
+ Container onionpress-tor  Creating
+ Container onionpress-tor  Created
+ Container onionpress-tor  Starting
+ Container onionpress-tor  Started
+[2026-01-05 09:15:51] Checking Internet Archive Wayback Machine Link Fixer plugin...
+[2026-01-05 09:15:51] Internet Archive plugin already installed, checking activation status...
+Activating plugin: internet-archive-wayback-machine-link-fixer/internet-archive-wayback-machine-link-fixer.php
+WordPress not yet configured, plugin will activate after setup
+[2026-01-05 09:15:51] Plugin will auto-activate after WordPress setup
+[2026-01-05 09:15:51] Checking Cache Enabler plugin...
+[2026-01-05 09:15:51] Cache Enabler already installed, checking activation...
+Activating plugin: cache-enabler/cache-enabler.php
+WordPress not yet configured, plugin will activate after setup
+[2026-01-05 09:15:51] Cache Enabler will auto-activate after WordPress setup
+[2026-01-05 09:15:58] ✓ Clearnet logging rules installed
+[2026-01-05 09:15:58] Waiting for services to be ready (polling with curl)...
+[2026-01-05 09:15:58] ✓ WordPress is responding on localhost:8080
+[2026-01-05 09:15:58] Waiting for Tor to bootstrap and onion service to be reachable (est. 30-90s)...
+[2026-01-05 09:18:04] WARNING: Services not fully ready after 120s (wp=true, onion=false)
+[2026-01-05 09:18:04] Port 8080 in use, trying offset 10000
+[2026-01-05 09:18:04] Port 8080 in use, trying offset 10000
+[2026-01-05 09:18:11] start: receiver already answering on port 8080 — stack is already running, nothing to do

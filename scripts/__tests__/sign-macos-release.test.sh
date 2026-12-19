@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Fake only external tools. Each failed signer corrupts the staged binary.
+set -euo pipefail
+script="$PWD/scripts/sign-macos-release.sh"
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+export RUNNER_TEMP=$PWD APP=. APPLE_SIGNING_IDENTITY=test CODE_SIGNING_ENABLED=true
+export PATH="$PWD:/usr/bin:/bin"
+cat > tool <<'STUB'
+#!/usr/bin/env bash
+set -eu
+case "$(basename "$0")" in
+  sleep) echo "wait-$1" >> events; exit ;;
+  ditto) cp -R "$1" "$2"; exit ;;
+  lipo) echo arm64 x86_64; exit ;;
+  tauri)
+    if [[ $1 == build ]]; then
+      [[ " $* " == *" --no-bundle "* && " $* " == *" --profile release-optimized "* ]] || exit 9
+      echo compile >> events
+      mkdir -p target/universal-apple-darwin/release-optimized
+      echo pristine > target/universal-apple-darwin/release-optimized/moss
+      exit
+    fi
+    [[ $1 == bundle ]] || exit 9
+    if [[ $CODE_SIGNING_ENABLED == false ]]; then
+      [[ " $* " == *" --no-sign "* ]] || exit 9
+    else
+      [[ " $* " != *" --no-sign "* ]] || exit 9
+    fi
+    binary="$CARGO_TARGET_DIR/universal-apple-darwin/release/moss"
+    mkdir -p "$(dirname "$binary")/bundle/macos/moss.app"
+    ;;
+  codesign)
+    case "$1" in
+      --verify) echo verify >> events; [[ $FAIL != invalid ]]; exit ;;
+      --display)
+        echo "$4" >> events
+        if [[ $FAIL == local && $4 == x86_64 ]]; then echo 'Signed Time=now'; else echo 'Timestamp=now'; fi
+        exit ;;
+    esac
+    [[ " $* " == *" --timestamp "* ]] || exit 9
+    binary="${!#}"
+    ;;
+esac
+grep -qx pristine "$binary"
+echo sign >> events
+echo changed > "$binary"
+case "$FAIL" in
+  identity) echo "no identity found" >&2; exit 7 ;;
+  once) if [[ $(grep -c sign events) -gt 1 ]]; then exit 0; fi ;;
+  persistent) ;;
+  *) exit 0 ;;
+esac
+echo "$binary: A timestamp was expected but was not found." >&2
+exit 8
+STUB
+chmod +x tool
+for name in sleep ditto lipo tauri codesign; do ln -s tool "$name"; done
+
+check() {
+  local status=0
+  : > events
+  echo pristine > cli
+  FAIL=$1 bash "$script" "$2" cli > log 2>&1 || status=$?
+  if [[ $status != "$3" || $(paste -sd ' ' events) != "$4" ]]; then
+    echo "$1 $2 failed with $status"
+    cat log events
+    exit 1
+  fi
+}
+check once bundle 0 'compile sign wait-30 sign verify arm64 x86_64'
+check once sign 0 'sign wait-30 sign verify arm64 x86_64'
+check persistent bundle 8 'compile sign wait-30 sign wait-120 sign'
+check identity bundle 7 'compile sign'
+check invalid bundle 1 'compile sign verify'
+check local bundle 1 'compile sign verify arm64 x86_64'
+CODE_SIGNING_ENABLED=false check none bundle 0 'compile sign'

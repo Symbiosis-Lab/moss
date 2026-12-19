@@ -48,14 +48,34 @@ pub enum KeyOnDisk {
     Current,
 }
 
+/// Where a folder's identity lives: `$MOSS_IDENTITY_DIR` when set, so a folder
+/// other people write in can publish without holding its key, else
+/// `.moss/identity/` inside the folder.
+pub(crate) fn identity_dir(project_path: &Path) -> PathBuf {
+    given_identity_dir().unwrap_or_else(|| project_path.join(".moss").join("identity"))
+}
+
+/// Read where it is used, not through the build's inputs: it decides which key
+/// signs a publish, never what a build writes.
+fn given_identity_dir() -> Option<PathBuf> {
+    std::env::var_os("MOSS_IDENTITY_DIR").map(PathBuf::from)
+}
+
+/// An identity given from outside the folder is only read: moss never makes,
+/// replaces or retires a key there, and never falls back to one in the folder.
+fn refuse_given_identity() -> Result<(), IdentityError> {
+    given_identity_dir().map_or(Ok(()), |dir| Err(IdentityError::GivenIdentity(dir)))
+}
+
 pub(crate) fn key_file_path(project_path: &Path) -> PathBuf {
-    project_path.join(".moss").join("identity").join("secret-key")
+    identity_dir(project_path).join("secret-key")
 }
 
 /// Write the hex-encoded private key, owner-only on Unix, through a synced
 /// sibling file renamed into place, so a crash never leaves an empty key.
 /// TODO: On Windows, restrict ACLs to current user only.
 pub(crate) fn save_key_to_file(path: &Path, key_bytes: &[u8]) -> Result<(), IdentityError> {
+    refuse_given_identity()?;
     crate::infra::atomic_write::write_private_atomic(path, hex::encode(key_bytes))
         .map_err(|e| IdentityError::FileWrite(std::io::Error::other(e)))
 }
@@ -126,7 +146,7 @@ pub struct PreviousKey {
 /// `public.json`, older moss versions included, rebuilds it from a fixed set of
 /// fields and would silently drop one it does not know.
 fn previous_keys_path(project_path: &Path) -> PathBuf {
-    project_path.join(".moss").join("identity").join("previous-keys.jsonl")
+    identity_dir(project_path).join("previous-keys.jsonl")
 }
 
 /// The keys this folder retired, oldest first. A torn last line is skipped.
@@ -144,6 +164,7 @@ pub fn read_previous_keys(project_path: &Path) -> Vec<PreviousKey> {
 /// it signed stays in force. Called before a new key is written: a crash in
 /// between lists a key that is still current, which trusts nothing new.
 pub fn retire_key(project_path: &Path, pubkey: &str, until: u64) -> Result<(), IdentityError> {
+    refuse_given_identity()?;
     let path = previous_keys_path(project_path);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|_| IdentityError::DirectoryCreation)?;
@@ -243,6 +264,9 @@ pub enum IdentityError {
 
     #[error("This identity was created with a newer version of moss.")]
     IncompatibleVersion,
+
+    #[error("No usable sign-in key in {0} (MOSS_IDENTITY_DIR), and moss writes none there. Put the folder's identity there, or unset MOSS_IDENTITY_DIR.")]
+    GivenIdentity(PathBuf),
 }
 
 impl From<serde_json::Error> for IdentityError {
@@ -480,7 +504,8 @@ impl Identity {
     /// rename so a reader never sees half a file. Never touches `secret-key`:
     /// for updating what the folder records about its key, not the key.
     pub fn save_public(&self, project_path: &Path) -> Result<(), IdentityError> {
-        let identity_dir = project_path.join(".moss").join("identity");
+        refuse_given_identity()?;
+        let identity_dir = identity_dir(project_path);
         if !identity_dir.exists() {
             fs::create_dir_all(&identity_dir).map_err(|_| IdentityError::DirectoryCreation)?;
         }
@@ -569,7 +594,7 @@ impl Identity {
 
     /// Get the path to the identity file.
     pub fn identity_path(project_path: &Path) -> PathBuf {
-        project_path.join(".moss").join("identity").join("public.json")
+        identity_dir(project_path).join("public.json")
     }
 
     /// Check if the signing key is already loaded in memory.

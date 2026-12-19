@@ -31,15 +31,17 @@ fn fill(page: &str, values: &[(&str, &str)]) -> String {
     values.iter().chain(&filled).fold(page.to_string(), |p, (k, v)| p.replace(&format!("{{{{{k}}}}}"), v))
 }
 
-fn casper_with(html_class: &str, post: bool) -> StyleFacts {
-    let values = [("html_class", html_class), ("body_class", "")];
+/// `html_attr` is spliced into `<html>` (` class="auto-color"`); `body_class`
+/// is appended to `<body>`'s classes, where Casper writes its font settings.
+fn casper_with(html_attr: &str, body_class: &str, post: bool) -> StyleFacts {
+    let values = [("html_class", html_attr), ("body_class", body_class)];
     let home = fill(CASPER_HOME, &values);
     let post = post.then(|| fill(CASPER_POST, &values));
     read(&home, post.as_deref(), &sheets(&home, CASPER_CSS))
 }
 
-fn casper(html_class: &str) -> StyleFacts {
-    casper_with(html_class, false)
+fn casper(html_attr: &str) -> StyleFacts {
+    casper_with(html_attr, "", false)
 }
 
 fn source(title_font: &str) -> StyleFacts {
@@ -108,6 +110,17 @@ fn one(html_body: &str, css: &str) -> StyleFacts {
 }
 
 #[test]
+fn the_reading_face_is_read_only_when_it_is_not_the_body_s() {
+    let text = r#"<p>Read <a href="/principles">the principles</a> first.</p>"#;
+    let mono = one(text, "body { font-family: Poppins, sans-serif } p { font-family: 'Lab Mono', monospace }");
+    assert_eq!(mono.reading_family, Some(Family { name: "Lab Mono".to_string(), generic: some("monospace") }));
+    assert_eq!(one(text, "body { font-family: Poppins, sans-serif } p { font-family: poppins, serif }").reading_family, None);
+    assert_eq!(one("<p>No link here.</p>", "p { font-family: 'Lab Mono' }").reading_family, None, "no reading paragraph");
+    assert_eq!(name(&casper_with("", "", true).reading_family), some("Georgia"), "Casper's post text is its serif");
+    assert_eq!(casper_with("", " has-sans-body", true).reading_family, None, "Casper's sans-body setting");
+}
+
+#[test]
 fn document_order_decides_and_other_conditions_are_skipped() {
     let css = "body.x { color: #111111 } body { color: #222222 }\n\
                @media (min-width: 40em) { body { color: #333333 } }\n\
@@ -147,7 +160,7 @@ fn var_fallbacks_shorthands_and_relative_sizes_resolve() {
 
 #[test]
 fn a_post_gives_the_reading_styles_the_home_page_lacks() {
-    let facts = casper_with("", true);
+    let facts = casper_with("", "", true);
     assert_eq!(facts.light.link, c("#ff1a75"), "Casper draws links in a post's text in the accent");
     assert_eq!((facts.base_size_px, facts.line_height), (Some(20.0), Some(1.6)), "a post paragraph's size, not the body's 16px");
     assert_eq!(facts.light.muted, c("#979797"), "the post's date");

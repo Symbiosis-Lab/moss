@@ -2,7 +2,7 @@
 //!
 //! moss publishes two ways — [`super::push`] for moss hosting and
 //! [`super::plugin_push`] for a deploy plugin (an OnionPress publish takes the
-//! second; both the app and `moss deploy` enter the same two bodies). Both owe
+//! second; both the app and `moss publish` enter the same two bodies). Both owe
 //! the same two things afterwards, and they live here rather than twice
 //! because the copies had already drifted:
 //! the plugin one gated its change-set clear on having a seal, the seta one
@@ -35,6 +35,17 @@ use crate::deploy::change_record::{self, PageChangeSummary};
 use crate::deploy::history::HistoryStore;
 use crate::moss_paths::MossPaths;
 
+/// What the host was sent, where that differs from the sealed build. Empty for
+/// a host that takes the build as it is.
+#[derive(Default)]
+pub struct Sent {
+    /// The id moss hosting gave the publish.
+    pub generation_id: Option<String>,
+    /// Output path → the entry the host kept serving in place of the sealed one
+    /// (`change_set::keep_published_renditions`).
+    pub kept: HashMap<String, String>,
+}
+
 /// Record what went live and recompute what is left to publish.
 ///
 /// `sealed` is required: both plugin callers go through
@@ -66,6 +77,7 @@ use crate::moss_paths::MossPaths;
 pub async fn record_landed(
     folder: &Path,
     sealed: &SealedManifest,
+    sent: &Sent,
     target: &str,
     ports: &dyn crate::build::ports::deploy::DeployPorts,
     history: &HistoryStore,
@@ -76,10 +88,10 @@ pub async fn record_landed(
     // not live before.
     let copies_before = crate::syndication::landing::Before::capture(&mp, sealed, Some(target));
     let published = live_baseline::from_sealed(sealed);
-    let live = match crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), sealed.generation_id()) {
+    let live = match ArticleMap::from_generation(&mp, sealed.generation_id()) {
         Some(map) => Some(map),
         // A generation sealed before its article map was kept beside it. Delete
-        // this arm, `read_live_article_map` and `pinned_to` once no such
+        // this arm and `read_live_article_map` once no such
         // generation can still be published.
         None => read_live_article_map(&mp).await.map(|map| pinned_to(map, &published)),
     };
@@ -92,7 +104,7 @@ pub async fn record_landed(
     // page as edited, and syndication updates its copies.
     let stamps = stamp_published_uids(folder, sealed).await;
 
-    let summary = record_what_is_live(&mp, sealed, target, history, live.as_ref(), published, &stamps.hashes).await;
+    let summary = record_what_is_live(&mp, sealed, target, history, live.as_ref(), published, &stamps.hashes, sent).await;
 
     if let Some(before) = copies_before {
         before.apply(folder, copies, live.as_ref(), &stamps.failed);
@@ -105,10 +117,13 @@ pub async fn record_landed(
 
 /// Record a publish that landed: the folder's deployment state, which is
 /// what reads as "published" afterwards, and what went live. `site_url` is
-/// the address the next build bakes in, when the host minted it.
+/// the address the next build bakes in, when the host minted it. `host` is
+/// the target as the folder's settings name it; a plugin may report its
+/// deployment under another word (the GitHub plugin says `github-pages`).
 pub async fn record_publish_landed(
     folder: &Path,
     sealed: &SealedManifest,
+    host: &str,
     deployment: &crate::plugins::types::DeploymentInfo,
     site_url: Option<String>,
     ports: &dyn crate::build::ports::deploy::DeployPorts,
@@ -122,15 +137,57 @@ pub async fn record_publish_landed(
         addresses: deployment.addresses.clone(),
         generation_id: Some(sealed.generation_id().to_string()),
     };
-    if let Err(e) = crate::vault::deployment_state::record_publish(&folder.to_string_lossy(), outcome) {
+    if let Err(e) = crate::vault::deployment_state::record_publish(&folder.to_string_lossy(), host, outcome) {
         log::warn!("failed to save deployment info to state.toml: {}", e);
     }
     // Keyed by `slot_for`, never the deployment URL: a target that re-mints
     // its URL on every publish would orphan the record it just wrote.
     if let Some(target) = crate::config::deployment::slot_for(&deployment.method, None) {
         let history = crate::deploy::history::HistoryStore::in_vault(folder);
-        record_landed(folder, sealed, &target, ports, &history).await;
+        record_landed(folder, sealed, &Sent::default(), &target, ports, &history).await;
     }
+    settle_services(folder, sealed, &deployment.url).await;
+}
+
+/// What a folder signed in to moss owes its services once another host has the
+/// site: where it is now, so they answer it there, and the records its readers
+/// left, brought home. Best effort, as everything after a landing is.
+async fn settle_services(folder: &Path, sealed: &SealedManifest, address: &str) {
+    let folder_str = folder.to_string_lossy();
+    let Ok(config) = crate::build::site_config::get_domain_config(&folder_str) else { return };
+    let Some(site_id) = config.seta_site_id() else { return };
+    let client = match crate::seta::client::MossSetaClient::for_folder(folder) {
+        Ok(client) => client,
+        Err(e) => return log::warn!("not telling moss's service about {address}: {e}"),
+    };
+    // Only a public https address can be proven.
+    if address.starts_with("https://") {
+        let files = service_settings(&MossPaths::new(folder), sealed);
+        match client.declare_address(site_id, address, &files).await {
+            Ok(()) => log::info!("moss's service accepts {address} for {site_id}"),
+            // No answer at all: the pull below would wait for the same silence once per part.
+            Err(crate::seta::client::SetaError::Http(e)) => return log::warn!("moss's service did not answer about {address}: {e}"),
+            Err(e) => log::warn!("moss's service did not accept {address} yet: {e}"),
+        }
+    }
+    let environment = crate::build::site_config::resolve_environment(&folder_str);
+    crate::vault::read_back::pull_after_publish(&client, &environment, site_id, folder, None).await;
+}
+
+/// The settings moss's service reads, by the path its server reads them at,
+/// as the build wrote them: moss hosting reads them from its own copy of the
+/// site, and for a site on another host this is the copy.
+fn service_settings(mp: &MossPaths, sealed: &SealedManifest) -> serde_json::Map<String, serde_json::Value> {
+    use crate::build::served_path::ServedPath;
+    let generation = mp.generation_dir(sealed.generation_id());
+    let files = sealed.files();
+    let fixed = [ServedPath::for_commerce_json(), ServedPath::for_members_json(), ServedPath::for_comments_json(), ServedPath::for_site_tokens(), ServedPath::for_web_manifest()];
+    // allow:raw_read the generation this publish just built, never the vault
+    let read = |path: &str| serde_json::from_slice(&std::fs::read(generation.join(path)).ok()?).ok();
+    let served = fixed.iter().map(ServedPath::as_str).filter(|path| files.contains_key(*path));
+    let mut settings: serde_json::Map<_, _> = served.filter_map(|path| Some((path.to_string(), read(path)?))).collect();
+    settings.extend(crate::build::manifest::service_files(&mp.generations_dir(), sealed.generation_id()));
+    settings
 }
 
 /// Write the publish record, including which note ID is live at which page.
@@ -159,6 +216,8 @@ pub async fn record_publish_landed(
 /// `stamped` is source path → the hash of the bytes the uid stamp left, for a
 /// page whose bytes were the sealed ones: the record takes that hash, so the
 /// next build sees the page unchanged and plans no resend for the stamp.
+///
+#[allow(clippy::too_many_arguments)]
 async fn record_what_is_live(
     mp: &MossPaths,
     sealed: &SealedManifest,
@@ -167,18 +226,17 @@ async fn record_what_is_live(
     live: Option<&ArticleMap>,
     published: live_baseline::LiveBaseline,
     stamped: &HashMap<String, String>,
+    sent: &Sent,
 ) -> PageChangeSummary {
     let now = chrono::Utc::now().to_rfc3339();
 
+    // This target's own last publish, read before `save` below moves it.
+    let prev_snapshot = published_record::load_for(mp, Some(target));
     let summary = match live {
         Some(live) => {
-            // Both pure reads of the standing record, made before `save`
-            // below moves it — `prev_snapshot` is this target's own last
-            // publish (what `change_set::classify` diffs against);
             // `prev_baseline` is the cross-target union `detect_renames`
             // reads, the same baseline `feeds::redirects::emit_redirect_table`
             // loads at build time for the identical reason.
-            let prev_snapshot = published_record::load_for(mp, Some(target));
             let prev_change_set = change_set::classify(prev_snapshot.as_ref(), sealed.site_hashes_view());
             // The list this build computed at its seal, against the baseline
             // the gate used. Recomputing here could disagree with it if another
@@ -213,6 +271,12 @@ async fn record_what_is_live(
     };
 
     let mut record = PublishedSnapshot::from_sealed(sealed, target, now.clone());
+    record.server_generation_id = sent.generation_id.clone();
+    record.files.extend(sent.kept.iter().map(|(path, entry)| (path.clone(), entry.clone())));
+    if target.starts_with("moss:") {
+        record.unconfirmed_pages =
+            super::public_pages::owed_pages(mp.project_root(), prev_snapshot.as_ref(), &record.source_to_output, &record.files);
+    }
     for (path, hash) in stamped {
         if let Some(recorded) = record.sources.get_mut(path) {
             recorded.clone_from(hash);
@@ -267,10 +331,13 @@ struct Stamps {
 /// Only a file that still holds the bytes that were published is stamped: one
 /// edited since the build may carry a newer uid, or an edit the record must
 /// still read as unpublished. It keeps the record's uid until a later publish
-/// stamps it.
+/// stamps it. A file in a plain folder is never written: a visitor may be
+/// typing in it, and a curator copies it. The record alone holds its uid.
 async fn stamp_published_uids(folder: &Path, sealed: &SealedManifest) -> Stamps {
+    let plain = crate::build::scan::members::plain_folders(folder);
     let pages: Vec<(String, String, String)> = sealed
         .published_uids()
+        .filter(|(source, _)| !plain.is_plain(source))
         .filter_map(|(source, meta)| Some((source.to_string(), meta.uid.clone()?, sealed.sources().get(source)?.hash.clone())))
         .collect();
     let root = folder.to_path_buf();
@@ -339,6 +406,7 @@ pub fn record_prebuilt_landed(folder: &Path, generation_id: &str, target: &str, 
     let standing = published_record::load_for(&mp, Some(target));
     let record = PublishedSnapshot {
         generation_id: generation_id.to_string(),
+        server_generation_id: Some(generation_id.to_string()),
         target: target.to_string(),
         published_at: chrono::Utc::now().to_rfc3339(),
         files: files.clone(),
@@ -370,16 +438,17 @@ async fn read_live_article_map(mp: &MossPaths) -> Option<ArticleMap> {
             return None;
         }
     };
-    serde_json::from_slice(&bytes)
+    serde_json::from_slice::<ArticleMap>(&bytes)
         .map_err(|e| log::warn!("deploy: the article map does not parse ({e})"))
         .ok()
+        .map(|map| map.read_from_latest(mp))
 }
 
 /// The article map cut to the generation being published: its articles only,
 /// at the addresses and under the uids it gave them. The map on disk belongs to
 /// the latest build, and a preview rebuild may have replaced it while this
 /// generation uploaded.
-fn pinned_to(mut map: ArticleMap, published: &live_baseline::LiveBaseline) -> ArticleMap {
+pub(crate) fn pinned_to(mut map: ArticleMap, published: &live_baseline::LiveBaseline) -> ArticleMap {
     let by_source: HashMap<&str, &live_baseline::LiveEntry> =
         published.entries.iter().map(|e| (e.source_path.as_str(), e)).collect();
     map.articles = std::mem::take(&mut map.articles)

@@ -44,11 +44,11 @@ moss sits with the second and third groups: it chose to keep its converted media
 
 ### Heal, at every build start (shipped)
 
-`migrate_build_tree` already runs at each build start and is idempotent, and its loop already harvested copies of the old build root. Copies of the store itself (`cache 2`, `cache 31`, or a Dropbox or Syncthing conflict copy) now go through the same loop, recognised by the same predicate as a copy of `.moss` (`is_sync_copy_of`), guarded by `sightings` as the old root is:
+`fold_store_copies` runs at each build start. For every copy of the store (`cache 2`, `cache 31`, or a Dropbox or Syncthing conflict copy), recognised by the same predicate as a copy of `.moss` (`is_sync_copy_of`):
 
-- **Objects.** Each blob the store lacks is moved in. A move is a metadata change, so a blob the service still holds only in the cloud moves without being downloaded; it is checked when it is first read, as every blob already is. A blob the store already has is dropped.
-- **Transform records.** A record the store lacks is moved in; one it already has is kept. No record is merged: the copies are older than the store every build has used since, and a missing entry costs one encode.
-- **Then** the emptied copy is removed. If removal fails, it is logged and retried at the next build start. If the service restores it, `sightings` leaves it until the next launch.
+- **Objects and transform records** the store lacks are copied in (a clone on APFS). What the store already has is kept, and no record is merged.
+- **An entry still in the cloud** is skipped, since copying it downloads it; it is taken at the first build start after it arrives.
+- **The copy stays as it is.** Its files may belong to another account, and a file removed by an account that does not own it lands in the owner's drive root.
 
 ### Prevention (withdrawn)
 
@@ -56,8 +56,8 @@ The proposal was to create `.moss/cache` in one place, after waiting for the pro
 
 ### Tests (shipped)
 
-- A folder with `cache`, `cache 2` and a Dropbox conflict copy: after a build start, every blob and record the copies held is in `cache`, the store's own record is kept, the copies are gone, and a second build start does nothing.
-- A copy the provider restores after removal: left alone on the second sighting (the existing old-root test).
+- A folder with `cache`, `cache 2` and a Dropbox conflict copy: after three build starts every blob and record the copies held is in `cache`, the store's own record is kept, and the copies are byte-identical.
+- An entry that arrives in a copy after the first start, and one still in the cloud, are taken once they are here.
 
 ## Open questions
 

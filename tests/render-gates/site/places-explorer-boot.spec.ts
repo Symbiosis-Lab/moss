@@ -126,8 +126,8 @@ test("a work missing byline, cover, date and description still reaches ready and
   await expect(figure.locator(".moss-card-title", { hasText: "Faro Notes" })).toHaveCount(1);
 });
 
-test("without JavaScript, the static figure remains and nothing swaps in", async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false });
+test("without JavaScript, the static figure remains and nothing swaps in", async ({ holder, baseURL }) => {
+  const context = await holder.newContext({ javaScriptEnabled: false });
   const page = await newPage(context);
   await page.goto(`${baseURL}places/`, { waitUntil: "domcontentloaded" });
   const figure = page.locator(FIGURE);

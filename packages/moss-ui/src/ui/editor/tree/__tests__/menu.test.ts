@@ -30,7 +30,7 @@ const {
   mockRevealEntry: vi.fn(),
   mockDuplicateEntry: vi.fn(),
   mockCreateFile: vi.fn(),
-  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: [] }),
+  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } }),
   mockCleanReferencesAndDelete: vi.fn().mockResolvedValue({ status: 'ok', data: null }),
   mockCreateFolder: vi.fn(),
   mockMoveEntries: vi.fn(),
@@ -38,6 +38,7 @@ const {
   mockImportSite: vi.fn(),
 }));
 
+vi.mock('../../template-menu', () => ({ promptSaveAsTemplate: vi.fn() }));
 vi.mock('../../../engine', () => ({
   engine: {
     createTemplate: vi.fn(),
@@ -104,7 +105,7 @@ function defaultTree() {
   // The backend emits the home DECISION per node (`TreeNode.is_home`, elected
   // in list_tree_inner_cached) and sorts the elected home first; the frontend
   // only consumes the flag. So in this mock payload the flag IS the contract:
-  // the root's `index.md` carries is_home → no "Create home file" item for the
+  // the root's `index.md` carries is_home → no "Create home page" item for the
   // root. `posts/` is depicted HOME-LESS (no flagged child) to exercise the
   // no-home branch — a real backend would alpha-fallback-elect alpha.md;
   // election realism is covered by the Rust is_home_* tests and
@@ -303,7 +304,7 @@ describe('file-tree context menu — N-aware', () => {
     // Override the global dialog mock: user picks a folder inside the project
     const targetDir = `${PROJECT_ROOT}/archive`;
     mockPickFolder.mockResolvedValue(targetDir);
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);
@@ -347,7 +348,7 @@ describe('file-tree context menu — N-aware', () => {
           { old_path: 'posts/alpha.md', new_path: 'archive/alpha.md', is_dir: false },
           { old_path: 'posts/beta.md', new_path: 'archive/beta.md', is_dir: false },
         ],
-        edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1',
+        edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1',
       },
     });
 
@@ -377,10 +378,8 @@ describe('file-tree context menu — N-aware', () => {
 
   test('"Move to…" of the ACTIVE file fires the rename lifecycle drag-drop fires', async () => {
     // Move to… and a drag-drop are the same move (tree/ops.ts moveEntriesTo).
-    // Until they shared an owner the menu path skipped editor:file-renaming —
-    // so editor-main never registered the pending pair, the watcher echo was
-    // not silenced, and the editor jumped to home — and never broadcast
-    // editor:rename-complete. Same assertions as file-tree.test.ts's
+    // Until they shared an owner the menu path skipped the rename events —
+    // so the editor jumped to home and never saw editor:rename-complete. Same assertions as file-tree.test.ts's
     // drag-drop regression, reached through the menu.
     const targetDir = `${PROJECT_ROOT}/archive`;
     mockPickFolder.mockResolvedValue(targetDir);
@@ -388,7 +387,7 @@ describe('file-tree context menu — N-aware', () => {
       status: 'ok',
       data: {
         moved: [{ old_path: 'posts/alpha.md', new_path: 'archive/alpha.md', is_dir: false }],
-        edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1',
+        edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1',
       },
     });
 
@@ -402,10 +401,8 @@ describe('file-tree context menu — N-aware', () => {
       const { oldPath, newPath } = (e as CustomEvent).detail;
       registry.rename(oldPath, newPath);
     });
-    const renaming = vi.fn();
     const renamed = vi.fn();
     const renameComplete = vi.fn();
-    container.addEventListener('editor:file-renaming', renaming);
     container.addEventListener('editor:file-renamed', renamed);
     container.addEventListener('editor:rename-complete', renameComplete);
 
@@ -414,12 +411,9 @@ describe('file-tree context menu — N-aware', () => {
     await vi.waitFor(() => expect(renameComplete).toHaveBeenCalledTimes(1));
 
     const detail = { oldPath: 'posts/alpha.md', newPath: 'archive/alpha.md' };
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual(detail);
     expect((renamed.mock.calls[0][0] as CustomEvent).detail).toEqual(detail);
     expect((renameComplete.mock.calls[0][0] as CustomEvent).detail).toEqual(detail);
-    // renaming BEFORE the move (so the pending pair is registered first),
-    // renamed after it.
-    expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(mockMoveEntries.mock.invocationCallOrder[0]);
+    // renamed fires after the move.
     expect(mockMoveEntries.mock.invocationCallOrder[0]).toBeLessThan(renamed.mock.invocationCallOrder[0]);
   });
 
@@ -512,7 +506,7 @@ describe('file-tree context menu — N-aware', () => {
     // Equality is containment: moving items to the root must not trip the
     // separator-guarded prefix check.
     mockPickFolder.mockResolvedValue(PROJECT_ROOT);
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);
@@ -559,7 +553,7 @@ describe('file-tree context menu — N-aware', () => {
     rightClick(rootSeg!);
 
     // The root HAS a home file (index.md carries the backend's is_home flag)
-    // → no "Create home file"; it is the OS-owned workspace folder → no
+    // → no "Create home page"; it is the OS-owned workspace folder → no
     // Rename/Duplicate/Move to…/Delete. "Versions…" is the View group's
     // first item (the root has no Organize group of its own) — one label
     // for every scope
@@ -572,7 +566,7 @@ describe('file-tree context menu — N-aware', () => {
     expect(['Show internal files', 'Hide internal files']).toContain(rows[8]);
   });
 
-  test('non-root folder menu: Add content (with Create home file), Organize, Filesystem, Delete', async () => {
+  test('non-root folder menu: Add content (with Create home page), Organize, Filesystem, Delete', async () => {
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/index.md`);
     enterDirMode(fileTree);
@@ -582,14 +576,14 @@ describe('file-tree context menu — N-aware', () => {
     expect(postsSeg).not.toBeNull();
     rightClick(postsSeg!);
 
-    // posts/ is home-less, so "Create home file" lands INSIDE Add content.
+    // posts/ is home-less, so "Create home page" lands INSIDE Add content.
     // "Versions…" is the Organize group's last item — the same label the
     // root's View group and a file's Organize group use
     // Scope is already fully determined by what was clicked,
     // so the label no longer repeats it back ("Folder versions…" here,
     // before).
     expect(ctxMenuRows()).toEqual([
-      'New Page', 'New Folder', 'Import from URL', 'Create home file', '—',
+      'New Page', 'New Folder', 'Import from URL', 'Create home page', '—',
       'Rename', 'Duplicate', 'Move to…', 'Versions…', '—',
       reveal(), 'Copy path', '—',
       'Delete',
@@ -893,7 +887,7 @@ function node(name: string, path: string, is_dir: boolean, children: unknown[] |
   return { name, path, is_dir, modified: null, publish_date: null, date_source: 'None', is_home, children };
 }
 
-describe('folder context menu — "Create home file" item', () => {
+describe('folder context menu — "Create home page" item', () => {
   let fileTree: FileTree;
   let registry: EntryRegistry;
   let container: HTMLElement;
@@ -946,11 +940,35 @@ describe('folder context menu — "Create home file" item', () => {
   test('home-less subfolder shows the item and dispatches editor:create-home with its abs path + name', async () => {
     await rightClickFolder(PROJECT_ROOT, defaultTree(), 'posts', 'index.md');
 
-    const item = findMenuItem('Create home file');
+    const item = findMenuItem('Create home page');
     expect(item).not.toBeNull();
 
     const events = clickAndCapture(item!);
     expect(events).toEqual([{ folderPath: `${PROJECT_ROOT}/posts`, folderName: 'posts' }]);
+  });
+
+  test('a folder with a home page saves itself as a template from its own menu', async () => {
+    const { promptSaveAsTemplate } = await import('../../template-menu');
+    const tree = node('my-site', PROJECT_ROOT, true, [
+      node('index.md', `${PROJECT_ROOT}/index.md`, false, null, true),
+      node('docs', `${PROJECT_ROOT}/docs`, true, [
+        node('docs.md', `${PROJECT_ROOT}/docs/docs.md`, false, null, true),
+        node('guide.md', `${PROJECT_ROOT}/docs/guide.md`, false),
+      ]),
+    ]);
+    await rightClickFolder(PROJECT_ROOT, tree, 'docs', 'index.md');
+
+    findMenuItem('Save as Template…')!.click();
+    expect(promptSaveAsTemplate).toHaveBeenCalledWith(
+      expect.anything(),
+      { absPath: `${PROJECT_ROOT}/docs/docs.md`, projectRoot: PROJECT_ROOT, isHome: true },
+      expect.anything(),
+    );
+  });
+
+  test('a home-less folder has no Save as template row: there is no page to template', async () => {
+    await rightClickFolder(PROJECT_ROOT, defaultTree(), 'posts', 'index.md');
+    expect(findMenuItem('Save as Template…')).toBeNull();
   });
 
   test('subfolder that HAS a self-named home file does NOT show the item', async () => {
@@ -966,7 +984,7 @@ describe('folder context menu — "Create home file" item', () => {
     await rightClickFolder(PROJECT_ROOT, tree, 'docs', 'index.md');
 
     expect(findMenuItem('New Page')).not.toBeNull();      // sanity: folder menu shown
-    expect(findMenuItem('Create home file')).toBeNull();  // has a home → no item
+    expect(findMenuItem('Create home page')).toBeNull();  // has a home → no item
   });
 
   test('root with a SELF-NAMED home note does NOT show the item (root home parity)', async () => {
@@ -974,7 +992,7 @@ describe('folder context menu — "Create home file" item', () => {
     // (NOT index.md). The backend's election runs with the real root basename
     // and emits is_home on it — the frontend just consumes the flag (the old
     // homeRank mirror once derived folderName='' here and missed it, wrongly
-    // offering "Create home file").
+    // offering "Create home page").
     const ROOT = '/sites/William Blake';
     const tree = node('William Blake', ROOT, true, [
       node('William Blake.md', `${ROOT}/William Blake.md`, false, null, true),
@@ -983,7 +1001,7 @@ describe('folder context menu — "Create home file" item', () => {
     await rightClickRoot(ROOT, tree);
 
     expect(findMenuItem('New Page')).not.toBeNull();      // sanity: root folder menu shown
-    expect(findMenuItem('Create home file')).toBeNull();  // self-named root home → no item
+    expect(findMenuItem('Create home page')).toBeNull();  // self-named root home → no item
   });
 
   test('home-less root shows the item and dispatches with the project-root basename', async () => {
@@ -997,7 +1015,7 @@ describe('folder context menu — "Create home file" item', () => {
     ]);
     await rightClickRoot(ROOT, tree);
 
-    const item = findMenuItem('Create home file');
+    const item = findMenuItem('Create home page');
     expect(item).not.toBeNull();
 
     const events = clickAndCapture(item!);
@@ -1116,7 +1134,7 @@ describe('Tree empty area + file-row Add content', () => {
   test('single-file "Move to…" opens the folder picker and moves the file', async () => {
     const targetDir = `${PROJECT_ROOT}/archive`;
     mockPickFolder.mockResolvedValue(targetDir);
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);
@@ -1162,7 +1180,7 @@ describe('context menu actions on the vault operations', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: [] });
+    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } });
     mockCleanReferencesAndDelete.mockResolvedValue({ status: 'ok', data: null });
     registry = new EntryRegistry();
     fileTree = new FileTree(registry);
@@ -1227,7 +1245,7 @@ describe('context menu actions on the vault operations', () => {
   test('deleting an empty folder that other pages link to opens the disclosure directly', async () => {
     mockScanReferencesForDelete.mockResolvedValue({
       status: 'ok',
-      data: [{ referencing_file: `${PROJECT_ROOT}/index.md`, ref_text: '[[assets]]', line: 3 }],
+      data: { hits: [{ referencing_file: `${PROJECT_ROOT}/index.md`, ref_text: '[[assets]]', line: 3 }], in_cloud: [] },
     });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
@@ -1241,7 +1259,8 @@ describe('context menu actions on the vault operations', () => {
     clickMenuItem('Delete');
 
     await vi.waitFor(() => expect(deleteModal()).not.toBeNull());
-    expect(deleteModal()!.querySelector('.moss-modal-title')?.textContent).toBe('Deleting this breaks 1 link');
+    expect(deleteModal()!.querySelector('.moss-modal-title')?.textContent).toBe('Move "assets" to Trash?');
+    expect(deleteModal()!.querySelector('.moss-modal-body')?.textContent).toBe('Deleting this breaks 1 link');
     expect(mockDeleteEntries).not.toHaveBeenCalled();
     answerDelete('cancel');
   });
@@ -1352,7 +1371,7 @@ describe('context menu actions on the vault operations', () => {
     expect(document.querySelectorAll('.moss-modal--delete-confirm').length).toBe(1);
 
     answerDelete('cancel');
-    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: [] });
+    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } });
   });
 
   test('reveal menu item calls revealEntry with the path', async () => {

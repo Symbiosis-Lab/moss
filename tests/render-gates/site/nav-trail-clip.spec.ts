@@ -12,7 +12,7 @@
  *   npx playwright test -c playwright/nav-trail-clip.config.ts
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "../../support/browser-test";
 
 const PAGE = "/journal/expeditions/winter-camp-records/day-twelve-on-the-ice/";
 

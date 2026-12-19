@@ -39,9 +39,22 @@ impl ObjectStore {
         candidates.into_iter().find(|path| self.holds_verified(path, oid))
     }
 
+    /// Whether the store holds `oid` with its own bytes here, or in the cloud.
+    pub(crate) fn holds_intact(&self, oid: &str) -> bool {
+        valid_oid(oid) && (self.ready_blob(oid).is_some() || Self::cloud_holds(&self.blob_path(oid)))
+    }
+
+    /// Whether the store has a file for `oid` that does not give its bytes back.
+    pub(crate) fn is_unreadable(&self, oid: &str) -> bool {
+        // No empty blob is ever ready, an empty file's own included.
+        valid_oid(oid) && oid != Self::oid_of(b"") && self.blob_path(oid).is_file() && !self.holds_intact(oid)
+    }
+
     /// Whether `path` holds `oid`'s bytes now. A blob verified earlier, by this
     /// store or by the pass it remembers, is taken by its stat; any other is
-    /// hashed, and removed if its bytes are not its name.
+    /// hashed. One whose bytes are not its name is left: it may be the only copy
+    /// of a published version, or another computer's. Storing the bytes again
+    /// writes over it.
     pub(super) fn holds_verified(&self, path: &Path, oid: &str) -> bool {
         use crate::build::io_utils::Presence;
         // One lstat answers residency, eviction and the stat the index is keyed by:
@@ -76,9 +89,7 @@ impl ObjectStore {
                 true
             },
             Ok(hash) => {
-                log::info!("[CAS] blob {} hashes to {} — removed, regenerating", oid, hash);
-                // allow:unlink a corrupt blob in an owned CAS directory
-                let _ = fs::remove_file(path);
+                log::info!("[CAS] blob {} hashes to {} — treating as missing", oid, hash);
                 false
             }
             Err(e) => {

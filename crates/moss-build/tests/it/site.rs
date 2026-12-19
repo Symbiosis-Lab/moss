@@ -84,6 +84,12 @@ pub fn turn() -> Turn {
     Turn { _guard: Guard::Quiet(guard) }
 }
 
+/// A turn no other build overlaps, for a test that reads process-wide state
+/// a parallel build would overwrite, such as the parse cache's stats.
+pub fn alone() -> Turn {
+    reading_turn().0
+}
+
 fn reading_turn() -> Reading {
     let guard = SEQUENTIAL.write().unwrap_or_else(PoisonError::into_inner);
     ready_logger();
@@ -116,7 +122,7 @@ fn full_config(folder_path: &str, trigger: moss_build::build::BuildTrigger) -> m
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(folder_path),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(folder_path))),
         trigger, reason: None,
         exits_after_build: true,
         site_url_override: None,
@@ -153,6 +159,19 @@ pub fn build_logged(folder_path: &str, trigger: moss_build::build::BuildTrigger)
 /// a turn.
 pub async fn run(_turn: &Turn, config: moss_build::build::PipelineConfig) -> Result<String, String> {
     moss_build::build::run_pipeline(config).await
+}
+
+/// The build a publish runs. Its closing line takes the problem count, so it needs a turn too.
+pub fn build_sealed(root: &std::path::Path) -> moss_build::build::manifest::SealedManifest {
+    let _turn = turn();
+    let root = moss_build::vault_root::VaultRoot::resolve(root);
+    tokio::runtime::Runtime::new().unwrap().block_on(moss_build::deploy::one_shot::build_sealed_now(&root)).unwrap()
+}
+
+/// The editor's rename, which scans the folder and so warns like a build.
+pub fn rename_with_refs(root: &std::path::Path, old: &str, new: &str) -> Result<moss_build::editor::rename_plan::RenameApplyResult, String> {
+    let _turn = turn();
+    moss_build::editor::ref_scan::rename_entry_with_refs_core(root.to_path_buf(), old, new)
 }
 
 pub struct Site {
@@ -308,13 +327,15 @@ fn run_pipeline_only_through_site_run() {
         .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     bypass.sort();
-    assert!(bypass.is_empty(), "these log outside a turn, so their warnings land in another test's capture: {bypass:?} (use site::build_full, or site::run, or hold a site::turn() around process_markdown_file)");
+    assert!(bypass.is_empty(), "these log outside a turn, so their warnings land in another test's capture: {bypass:?} (use site::build_full, site::build_sealed, site::run or site::rename_with_refs, or hold a site::turn() around process_markdown_file or scan_folder)");
 }
 
-/// A file that calls `run_pipeline` itself, or renders a page with
-/// `process_markdown_file` without taking a turn.
+/// A file that builds or renames without `site`, or renders a page or scans a
+/// folder without taking a turn.
 fn bypasses_a_turn(text: &str) -> bool {
-    text.contains("run_pipeline(") || (text.contains("process_markdown_file(") && !text.contains("site::turn()"))
+    let calls = |names: &[&str]| names.iter().any(|n| text.contains(n));
+    calls(&["run_pipeline(", "build_sealed_now(", "rename_entry_with_refs_core("])
+        || (calls(&["process_markdown_file(", "scan_folder("]) && !text.contains("site::turn()"))
 }
 
 #[test]
@@ -322,4 +343,7 @@ fn a_file_rendering_without_a_turn_is_caught() {
     assert!(bypasses_a_turn("let html = process_markdown_file(&doc);"));
     assert!(!bypasses_a_turn("let _turn = crate::site::turn();\nlet html = process_markdown_file(&doc);"));
     assert!(bypasses_a_turn("run_pipeline(config)"));
+    assert!(bypasses_a_turn("build_sealed_now(&root)"));
+    assert!(bypasses_a_turn("let ps = scan_folder(&root);"));
+    assert!(bypasses_a_turn("let _turn = crate::site::turn();\nrename_entry_with_refs_core(root, old, new)"));
 }

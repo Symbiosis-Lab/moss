@@ -16,10 +16,11 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use moss_core::ast::{FieldKind, FormField, FormShortcode, SubscribeShortcode};
+use moss_core::ast::{FieldKind, FormAction, FormField, FormShortcode};
 
 use crate::build::context::BuildContext;
 use crate::build::manifest::{link_audit, HashBucket, PendingManifest, SealedManifest};
+use crate::build::emit::members::Gates;
 use crate::build::served_path::ServedPath;
 use crate::build::types::ParsedDocument;
 use crate::config::services::{BookingService, FormsOff};
@@ -29,17 +30,26 @@ pub const COMMERCE_PATH: &str = "_moss/commerce.json";
 /// Every form of every page, in page order, repeated names included; and every
 /// subscribe form that asks questions, with its page's edition scope and URL
 /// path. Each page is parsed once for both.
-fn site_forms(documents: &[ParsedDocument]) -> (Vec<FormShortcode>, Vec<(String, String, SubscribeShortcode)>) {
+fn site_forms(documents: &[ParsedDocument]) -> (Vec<FormShortcode>, Vec<(String, String, FormShortcode)>, Gates) {
     let scopes = crate::build::features::email::site_scopes(documents);
     let mut forms = Vec::new();
     let mut subscribes = Vec::new();
-    for d in documents.iter().filter(|d| d.features.forms) {
+    let mut gates = Gates::new();
+    for d in documents.iter().filter(|d| d.features.forms || d.members_full.as_deref().is_some_and(|full| full.features.forms)) {
         let ast = moss_core::ast::parse(&d.content);
-        forms.extend(moss_core::ast::forms_recursive(&ast));
+        let mut found = moss_core::ast::forms_recursive(&ast);
+        // A form below the members-only marker is on the page too, under the page's rule.
+        if let Some(full) = d.members_full.as_deref() {
+            found.extend(moss_core::ast::forms_recursive(&moss_core::ast::parse(&full.content)));
+        }
+        if let Some(gate) = d.members_gate {
+            gates.extend(found.iter().filter_map(|f| Some((f.entry_name()?.to_string(), gate.to_string()))));
+        }
+        forms.extend(found);
         let scope = crate::build::features::email::detect_page_scope(&d.url_path, &scopes);
         subscribes.extend(moss_core::ast::question_subscribes_recursive(&ast).into_iter().map(|s| (scope.clone(), d.url_path.clone(), s)));
     }
-    (forms, subscribes)
+    (forms, subscribes, gates)
 }
 
 /// The fields as a service reads them; a choice's "Other" box follows its
@@ -49,7 +59,7 @@ fn described(fields: &[&FormField]) -> Vec<serde_json::Value> {
     fields
         .iter()
         .flat_map(|field| {
-            let mut o = serde_json::json!({"name": field.name, "type": field.kind, "required": field.required});
+            let mut o = serde_json::json!({"name": field.name, "label": field.label, "type": field.kind, "required": field.required});
             if !field.choices.is_empty() {
                 o["options"] = serde_json::json!(field.choices);
             }
@@ -63,7 +73,7 @@ fn described(fields: &[&FormField]) -> Vec<serde_json::Value> {
 /// subscribe address left out. Choices are the union across the forms and a
 /// question is required only where every form asks it as required; forms that
 /// disagree on a question's kind or choices are a problem.
-fn subscribe_fields(subscribes: &[(String, String, SubscribeShortcode)]) -> (serde_json::Value, Vec<String>) {
+fn subscribe_fields(subscribes: &[(String, String, FormShortcode)]) -> (serde_json::Value, Vec<String>) {
     let mut by_scope: BTreeMap<&str, (usize, Vec<(serde_json::Value, usize, &str)>)> = BTreeMap::new();
     let mut problems = Vec::new();
     for (scope, page, sub) in subscribes {
@@ -108,18 +118,27 @@ fn subscribe_fields(subscribes: &[(String, String, SubscribeShortcode)]) -> (ser
     (serde_json::Value::Object(fields), problems)
 }
 
-fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter: Option<serde_json::Value>, booking: Option<&BookingService>, hosted: bool) -> String {
+fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter: Option<serde_json::Value>, booking: Option<&BookingService>, site_id: Option<&str>, gates: &Gates) -> String {
+    let hosted = site_id.is_some();
     let mut seen = HashSet::new();
     let described: serde_json::Map<String, serde_json::Value> = forms
         .iter()
-        .filter_map(|f| f.name.as_ref().filter(|n| seen.insert((*n).clone())).map(|n| (n, f)))
-        .map(|(name, f)| {
+        .filter_map(|f| match &f.action {
+            FormAction::Entry { name: Some(name), next } if seen.insert(name) => Some((name, next, f)),
+            _ => None,
+        })
+        .map(|(name, next, f)| {
             let fields = described(&f.fields.iter().collect::<Vec<_>>());
-            (name.clone(), serde_json::json!({"fields": fields, "next": f.next, "turnstile": hosted}))
+            let mut form = serde_json::json!({"fields": fields, "next": next, "turnstile": hosted});
+            if let Some(gate) = gates.get(name) {
+                form["access"] = gate.as_str().into();
+            }
+            (name.clone(), form)
         })
         .collect();
     let mut out = serde_json::json!({ "forms": described });
-    if hosted {
+    if let Some(site_id) = site_id {
+        out["site_id"] = site_id.into();
         out["subscribe"] = serde_json::json!({"turnstile": true});
         if subscribe_fields.as_object().is_some_and(|f| !f.is_empty()) {
             out["subscribe"]["fields"] = subscribe_fields;
@@ -136,24 +155,18 @@ fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter
 
 /// The problems only the whole site can see: a name used by two forms or by a
 /// subscribe form's edition (their entries would share one file in the folder),
-/// forms with nowhere to post, and a booking offer or newsletter service that cannot be published.
-fn problems(forms: &[FormShortcode], scopes: &HashSet<&str>, endpoint: Result<&str, FormsOff>, booking: Option<&Result<BookingService, String>>, newsletter: Option<&Result<serde_json::Value, String>>) -> Vec<String> {
+/// and a booking offer or newsletter service that cannot be published.
+fn problems(forms: &[FormShortcode], scopes: &HashSet<&str>, booking: Option<&Result<BookingService, String>>, newsletter: Option<&Result<serde_json::Value, String>>) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out: Vec<String> = forms
         .iter()
-        .filter_map(|f| f.name.as_deref())
+        .filter_map(|f| f.entry_name())
         .filter(|n| !seen.insert(*n))
         .map(|n| format!("`:::form {{#{n}}}` is used by more than one form; a form name must be unique in the site."))
         .collect();
     let mut reported = HashSet::new();
-    let shared = forms.iter().filter_map(|f| f.name.as_deref()).filter(|n| scopes.contains(n) && reported.insert(*n));
+    let shared = forms.iter().filter_map(|f| f.entry_name()).filter(|n| scopes.contains(n) && reported.insert(*n));
     out.extend(shared.map(|n| format!("`:::form {{#{n}}}` has the name of the `{n}` edition's subscribe form, and both keep their entries in .moss/data/forms/{n}.csv; rename the form.")));
-    match endpoint {
-        _ if forms.is_empty() => {}
-        Ok(_) => {}
-        Err(FormsOff::SwitchedOff) => out.push("Request forms are switched off (`[services.forms] enabled = false`): published pages do not show them.".to_string()),
-        Err(FormsOff::NoEndpoint) => out.push("The site has request forms but no `[services.forms] endpoint` in .moss/config.toml, so they cannot send: published pages do not show them, and the preview simulates sending.".to_string()),
-    }
     if let Some(Err(problem)) = booking {
         out.push(format!("{problem}; the offer is left out of {COMMERCE_PATH} until it is fixed."));
     }
@@ -163,37 +176,55 @@ fn problems(forms: &[FormShortcode], scopes: &HashSet<&str>, endpoint: Result<&s
     out
 }
 
+/// Why published pages leave out the site's request forms. A note, not a
+/// problem: the folder cannot see where it will be served, and a starter or a
+/// site bound for another host has no endpoint yet.
+fn forms_note(forms: &[FormShortcode], endpoint: Result<&str, FormsOff>) -> Option<&'static str> {
+    if forms.is_empty() {
+        return None;
+    }
+    endpoint.err().map(|off| match off {
+        FormsOff::SwitchedOff => "Request forms are switched off (`[services.forms] enabled = false`): published pages do not show them.",
+        FormsOff::NoEndpoint => "The site has request forms but no `[services.forms] endpoint` in .moss/config.toml, so they cannot send: published pages do not show them, and the preview simulates sending.",
+    })
+}
+
 /// `subscribe.newsletter` as published, or why it is left out.
 fn destination(service: &Result<String, String>, hosted: bool) -> Result<serde_json::Value, String> {
     match service {
-        Ok(_) if !hosted => Err("[channels.email] provider is read only by the moss host, and this site is published elsewhere".to_string()),
+        Ok(_) if !hosted => Err("[channels.email] provider is read only by moss's service, and this folder has no site on moss's service".to_string()),
         s => s.clone().map(|provider| serde_json::json!({ "provider": provider })),
     }
 }
 
 /// The stage hook: reports the site's form problems and writes the description.
+/// Every build of a folder with a site on moss's service writes it, naming the
+/// site's id, so the service can tell the site's own address from any other.
 pub fn emit(
     documents: &[ParsedDocument],
     endpoint: Result<&str, FormsOff>,
     booking: Option<&Result<BookingService, String>>,
     newsletter: Option<&Result<String, String>>,
-    hosted: bool,
+    site_id: Option<&str>,
     output_dir: &Path,
     pending: &mut PendingManifest,
 ) -> Result<(), String> {
-    let (forms, subscribes) = site_forms(documents);
+    let (forms, subscribes, gates) = site_forms(documents);
     let (subscribe_fields, disagreements) = subscribe_fields(&subscribes);
-    let newsletter = newsletter.map(|n| destination(n, hosted));
+    let newsletter = newsletter.map(|n| destination(n, site_id.is_some()));
     let scopes: HashSet<&str> = subscribes.iter().map(|(scope, _, _)| scope.as_str()).collect();
-    for problem in problems(&forms, &scopes, endpoint, booking, newsletter.as_ref()).into_iter().chain(disagreements) {
+    for problem in problems(&forms, &scopes, booking, newsletter.as_ref()).into_iter().chain(disagreements) {
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
+    if let Some(note) = forms_note(&forms, endpoint) {
+        crate::build::cli_output::log_note!("{note}");
+    }
     let booking = booking.and_then(|b| b.as_ref().ok());
-    if forms.is_empty() && endpoint.is_err() && booking.is_none() && !hosted {
+    if forms.is_empty() && endpoint.is_err() && booking.is_none() && site_id.is_none() {
         return Ok(());
     }
     BuildContext::for_render(output_dir, pending)
-        .emit_held(&ServedPath::for_commerce_json(), json(&forms, subscribe_fields, newsletter.and_then(Result::ok), booking, hosted).into_bytes(), HashBucket::Files)
+        .emit_held(&ServedPath::for_commerce_json(), json(&forms, subscribe_fields, newsletter.and_then(Result::ok), booking, site_id, &gates).into_bytes(), HashBucket::Files)
         .map_err(|e| format!("Failed to emit {COMMERCE_PATH}: {e}"))
 }
 

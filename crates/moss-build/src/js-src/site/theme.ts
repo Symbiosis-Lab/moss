@@ -11,9 +11,11 @@
 export {};
 
 import { holdPageScroll } from "./viewport";
+import { siteSheetApplies } from "./nav/sheet";
 // Registers its listeners first, so Escape closes an open submenu before the mobile-menu handler below sees it.
 import "./nav/submenu";
 import { readStored, writeStored } from "./safe-storage";
+import { announceSignIn } from "./subscribe/reader";
 
 // Expose toggle functions globally for onclick handlers
 declare global {
@@ -24,35 +26,22 @@ declare global {
 }
 
 /**
- * The media query site.css's mobile-menu block (`@media (max-width: 20rem)`)
- * uses to collapse `.nav-links` to `max-height: 0; opacity: 0`. Below this
- * width a closed `.nav-links` is present but invisible; above it, `.nav-links`
- * is the plain always-on flex row and was never hidden by the toggle at all.
- * Both `syncMobileMenuInert` and the initial-load IIFE below key off the same
- * query so `inert` is only ever applied where the CSS is actually hiding
- * something — applying it above the breakpoint would make the always-visible
- * links unfocusable and unreadable by assistive tech even though they are
- * on screen.
- */
-const MOBILE_MENU_QUERY = "(max-width: 20rem)";
-
-/**
  * Keep `.nav-links`' `inert` in sync with whether it is actually hidden.
  *
  * `inert` (not just `aria-hidden`) removes the closed menu's links from the
  * tab order and from assistive-tech navigation — otherwise a keyboard user
  * could Tab into a link with `opacity: 0`, landing on nothing visible (WCAG
- * 2.4.7/2.4.3). Desktop nav must never be inert: `.nav-links` there is never
- * hidden, so this only sets it when the mobile-menu media query is the one
- * actually in effect.
+ * 2.4.7/2.4.3). Where the links sit in the header row they are on screen, so
+ * this sets it only while site.css's sheet rules apply.
  */
 function syncMobileMenuInert(navLinks: HTMLElement, open: boolean): void {
-  navLinks.inert = isMobileMenuActive() && !open;
+  navLinks.inert = isMobileMenuActive(navLinks) && !open;
 }
 
-/** True when `.nav-links`' visibility is governed by the mobile-menu CSS. */
-function isMobileMenuActive(): boolean {
-  return window.matchMedia?.(MOBILE_MENU_QUERY).matches ?? false;
+/** True while the links are a sheet: site.css's rules apply, or the header's
+ *  row has folded its words behind the menu button. */
+function isMobileMenuActive(navLinks: HTMLElement): boolean {
+  return navLinks.closest("header[data-menu-sheet]") !== null || siteSheetApplies(navLinks);
 }
 
 /**
@@ -67,9 +56,11 @@ function setMobileMenuOpen(open: boolean, returnFocus = false): void {
   const button = document.querySelector<HTMLElement>(".mobile-menu-button");
   if (!navLinks) return;
 
+  // `inert` first: its style read would otherwise flush a frame with neither
+  // `.mobile-open` nor `inert`, starting the header=over link colour transition.
+  syncMobileMenuInert(navLinks, open);
   navLinks.classList.toggle("mobile-open", open);
   button?.setAttribute("aria-expanded", String(open));
-  syncMobileMenuInert(navLinks, open);
 
   if (open) {
     holdPageScroll("menu", true);
@@ -81,10 +72,11 @@ function setMobileMenuOpen(open: boolean, returnFocus = false): void {
   }
 }
 
-/** Top edge of the sheet: the header's bottom edge, never above the viewport. */
+/** Top edge of the sheet, never above the viewport: the header's foot, or the
+ *  row's once it returns, since the header's own box is then out of the window. */
 function placeMobileMenu(navLinks: HTMLElement): void {
-  const header = navLinks.closest("header");
-  if (header) navLinks.style.top = `${Math.max(0, header.getBoundingClientRect().bottom)}px`;
+  const edge = navLinks.closest("header[data-row]") ? navLinks.closest(".main-nav") : navLinks.closest("header");
+  if (edge) navLinks.style.top = `${Math.max(0, edge.getBoundingClientRect().bottom)}px`;
 }
 
 function toggleMobileMenu(): void {
@@ -104,17 +96,26 @@ function syncMobileMenuToViewport(): void {
   if (!open) holdPageScroll("menu", false);
   if (!navLinks) return;
   // An open sheet (and its scroll lock) must not outlive the width that made it one.
-  if (open && !isMobileMenuActive()) setMobileMenuOpen(false);
+  if (open && !isMobileMenuActive(navLinks)) setMobileMenuOpen(false);
   else syncMobileMenuInert(navLinks, open);
 }
 
 syncMobileMenuToViewport();
-window.matchMedia?.(MOBILE_MENU_QUERY).addEventListener?.("change", syncMobileMenuToViewport);
+// A theme's own media query can turn the sheet on at any width.
+window.addEventListener("resize", syncMobileMenuToViewport);
 
 // idiomorph reconciles attributes, so a rebuild can drop `inert` (or the
 // open class) from the live menu with nothing else noticing; re-assert after
 // every patch.
 document.addEventListener("moss-morph-patched", syncMobileMenuToViewport);
+
+// The sign-out button of a list page's members-only version: end the session, then show the page's public version.
+document.addEventListener("click", (event: MouseEvent) => {
+  if (!(event.target instanceof Element) || !event.target.closest("[data-moss-signout]")) return;
+  event.preventDefault();
+  fetch("/_moss/account/signout", { method: "POST" }).finally(() => location.reload());
+});
+if (document.querySelector("[data-moss-signout]")) announceSignIn();
 
 /**
  * Toggle theme: light ↔ dark.
@@ -171,14 +172,13 @@ function toggleTheme(): void {
 }
 window.toggleTheme = toggleTheme;
 
-// Close mobile menu when clicking outside
+// Close the mobile menu on a click outside it, or on a link inside it: a same-page
+// #anchor link navigates nowhere, so nothing else would close the sheet.
 document.addEventListener("click", function (event: MouseEvent) {
-  const navLinks = document.querySelector<HTMLElement>(".nav-links");
-  const button = document.querySelector(".mobile-menu-button");
+  const navLinks = document.querySelector<HTMLElement>(".nav-links.mobile-open");
   const target = event.target as Element;
-  if (navLinks?.classList.contains("mobile-open") && !navLinks.contains(target) && !button?.contains(target)) {
-    setMobileMenuOpen(false);
-  }
+  if (!navLinks || document.querySelector(".mobile-menu-button")?.contains(target)) return;
+  if (!navLinks.contains(target) || target.closest("a[href]")) setMobileMenuOpen(false);
 });
 
 document.addEventListener("keydown", (event: KeyboardEvent) => {
@@ -395,12 +395,12 @@ initAmbientVideos();
 // theme.js is the nav-chrome runtime and is already on every page — a second
 // request for ~600 bytes would cost more than the code does. The module
 // self-wires on import (DOMContentLoaded + `moss-morph-patched`).
-import "./nav/breadcrumb-hint";
+import "./nav/trail/breadcrumb-hint";
 
 // The masthead breadcrumb folds like the island (breadcrumb-fold.ts is the
 // shared algorithm): middle segments fold whole into a `…` levels menu
 // instead of ellipsising to unreadable stubs. Self-wires on import.
-import "./nav/masthead-fold";
+import "./nav/trail/masthead-fold";
 
 // On a plain-site-name masthead that wraps, the toggle cluster stays on row 1
 // beside the name and the links take row 2 alone, spread edge to edge — a
@@ -414,24 +414,19 @@ import "./nav/nav-split";
 // references, so it needs no morph re-init.
 import "./nav/hint-place";
 
-// The floating nav island — reveal on scroll-up, measured folding,
-// the two panels, reading progress. Rides this bundle for the same reason the
-// hint above does: theme.js is the nav-chrome runtime and is already on every
-// page. Self-wires on import (DOMContentLoaded + `moss-morph-patched`), and
-// no-ops on a page whose markup carries no island, which is every page without
-// a breadcrumb trail.
-import "./nav/nav-island";
 
 // `[site].header_scroll` — measures the header for anchor clearance and, for
 // `hide`, slides it away while the reader scrolls down. Self-wires on import;
 // no-ops on a page whose <body> carries no `data-header-scroll`.
-import "./nav/header-scroll";
+import "./nav/header-row";
 
-// The blurred placeholder an image is painted with until it loads. Its own
-// module so the scan and the load listener can be tested without this
-// bundle's side effects; wired here because theme.js is on every page.
-import { initImagePlaceholders } from "./image-placeholder";
+// The blurred placeholder an image is painted with until it loads, and
+// `--moss-hero-image` once the hero's picture has. Their own module so the
+// load listeners can be tested without this bundle's side effects; wired here
+// because theme.js is on every page.
+import { initHeroImage, initImagePlaceholders } from "./image-placeholder";
 initImagePlaceholders();
+initHeroImage();
 
 // ==========================================================================
 // Vertical typesetting: remap wheel/trackpad to horizontal scroll

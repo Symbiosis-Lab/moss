@@ -22,7 +22,7 @@ pub struct BuildFolderIndex<'a> {
 
 impl BuildFolderIndex<'_> {
     /// The address a source folder is served at.
-    fn url_slug(&self, root_rel: &str) -> String {
+    pub(crate) fn url_slug(&self, root_rel: &str) -> String {
         slugify_path_segments(&crate::build::scan::page_map::resolve_path_with_overrides(root_rel, self.dir_overrides))
     }
 }
@@ -58,7 +58,7 @@ impl<'a> FolderIndex for BuildFolderIndex<'a> {
         //
         // Every OTHER directory still compares against `url_path`: that is
         // where `url:` overrides live (a source directory can be renamed for
-        // the URL, e.g. `評選/` → `awards/`), and `url_path` is the only
+        // the URL, e.g. `年鑑/` → `annals/`), and `url_path` is the only
         // place that renaming is recorded — re-deriving identity from the
         // source path there would silently stop matching an overridden
         // folder (see `reference_parity.rs`'s `build_and_editor_folder_index_agree`).

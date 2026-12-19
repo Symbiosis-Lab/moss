@@ -37,17 +37,39 @@ fn every_slot_reads_back_as_the_method_that_wrote_it() {
     }
 }
 
+/// A site id is a sign-in, for subscribers, visits or forms. Only the user's
+/// setting or a publish that landed on moss chooses a host.
 #[test]
-fn deploy_method_derives_from_hook_then_site_id() {
-    assert_eq!(derive_deploy_method(Some("onionpress"), None).as_deref(), Some("onionpress"));
-    assert_eq!(
-        derive_deploy_method(Some("onionpress"), Some("her-blog")).as_deref(),
-        Some("onionpress"),
-        "an explicit hook wins over a registered moss site"
-    );
-    assert_eq!(derive_deploy_method(None, Some("her-blog")).as_deref(), Some("moss"));
-    assert_eq!(derive_deploy_method(None, None), None);
-    assert_eq!(derive_deploy_method(Some("  "), Some("x")).as_deref(), Some("moss"));
+fn a_site_id_alone_chooses_no_host() {
+    let mut state = DeploymentState { site_id: Some("her-blog".into()), ..Default::default() };
+    assert_eq!(state.deploy_method(None), None);
+    assert_eq!(state.deploy_method(Some("  ")), None);
+    assert_eq!(state.deploy_method(Some("onionpress")).as_deref(), Some("onionpress"));
+    let view = state.flat_view(None, None);
+    assert!(!view.served_by_moss());
+    assert_eq!(view.publish_target().as_deref(), Some("moss:her-blog"), "`moss publish` still goes to moss");
+
+    state.targets.insert("github".into(), record("https://her.example.org"));
+    state.targets.insert("moss:an-older-site".into(), record("https://an-older-site.mosspub.com"));
+    assert_eq!(state.deploy_method(None), None, "a publish somewhere else is no publish of this site to moss");
+
+    state.targets.insert("moss:her-blog".into(), record("https://her-blog.mosspub.com"));
+    assert_eq!(state.deploy_method(None).as_deref(), Some("moss"));
+    assert_eq!(state.deploy_method(Some("onionpress")).as_deref(), Some("onionpress"), "the setting wins");
+}
+
+/// A first upload that was stopped after the host named its address: the next
+/// build reads that address, and the next publish still asks where.
+#[test]
+fn a_stopped_first_publish_keeps_its_address_and_chooses_no_host() {
+    let mut state = DeploymentState { site_id: Some("her-blog".into()), ..Default::default() };
+    let mut view = state.flat_view(None, None);
+    view.site_url = Some("https://her-blog.mosspub.page".into());
+    state.absorb(&view);
+    assert_eq!(state.deploy_method(None), None);
+    let view = state.flat_view(None, None);
+    assert_eq!(view.site_url_in(&HostingEnvironment::Production), Some("https://her-blog.mosspub.page"));
+    assert_eq!(view.site_url_in(&HostingEnvironment::Staging), None);
 }
 
 #[test]
@@ -351,6 +373,52 @@ fn live_custom_domain_url_none_for_blank_domain() {
 fn an_empty_site_id_is_no_site() {
     let state: DeploymentState = toml::from_str(r#"site_id = """#).unwrap();
     assert_eq!(state.site_id, None);
-    assert_eq!(derive_deploy_method(None, state.site_id.as_deref()), None, "no site, so not moss-hosted");
     assert_eq!(slot_for("moss", state.site_id.as_deref()), None, "and no moss target to file a record under");
+}
+
+fn dns(record_type: &str, name: &str, value: &str, ttl: Option<u32>) -> DnsRecord {
+    DnsRecord { record_type: record_type.into(), name: name.into(), value: value.into(), ttl }
+}
+
+#[test]
+fn github_records_for_a_name_inside_a_zone_are_one_cname_and_nothing_for_the_root() {
+    let github = [
+        dns("A", "@", "185.199.108.153", Some(3600)),
+        dns("A", "@", "185.199.109.153", Some(3600)),
+        dns("A", "@", "185.199.110.153", Some(3600)),
+        dns("A", "@", "185.199.111.153", Some(3600)),
+        dns("CNAME", "www", "owner.github.io", Some(600)),
+    ];
+    assert_eq!(
+        records_for(&github, "blog.example.com", "example.com"),
+        [dns("CNAME", "blog", "owner.github.io", Some(600))]
+    );
+    for (host, zone) in [
+        ("example.com", "example.com"),
+        ("www.example.com", "example.com"),
+        ("example.co.uk", "example.co.uk"),
+        ("blog.example.com", "blog.example.com"),
+    ] {
+        assert_eq!(records_for(&github, host, zone), github, "{host}");
+    }
+}
+
+#[test]
+fn records_relative_to_the_connected_name_come_out_relative_to_the_zone() {
+    let ipfs = [dns("TXT", "_dnslink", "dnslink=/ipns/k51", None), dns("CNAME", "@", "gateway.example", None)];
+    assert_eq!(
+        records_for(&ipfs, "notes.blog.example.com", "example.com"),
+        [
+            dns("TXT", "_dnslink.notes.blog", "dnslink=/ipns/k51", None),
+            dns("CNAME", "notes.blog", "gateway.example", None),
+        ]
+    );
+}
+
+#[test]
+fn a_www_row_that_names_no_host_goes_and_the_addresses_stay() {
+    for www in [dns("A", "www", "192.0.2.7", None), dns("CNAME", "www", "@", None), dns("CNAME", "www", "example.com.", None)] {
+        let stored = [dns("A", "@", "192.0.2.7", None), www];
+        assert_eq!(records_for(&stored, "blog.example.com", "example.com"), [dns("A", "blog", "192.0.2.7", None)]);
+    }
 }

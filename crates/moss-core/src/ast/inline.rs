@@ -16,7 +16,7 @@ pub mod tags;
 /// It visits one parse's runs: a shortcode body (a grid cell, a hero overlay)
 /// is its own parse and gets the same passes there, so a reader of the whole
 /// document, such as tag extraction, must descend into those bodies itself.
-fn for_each_inline_run_mut(doc: &mut Document, f: &mut impl FnMut(&mut Vec<Inline>)) {
+pub(crate) fn for_each_inline_run_mut(doc: &mut Document, f: &mut impl FnMut(&mut Vec<Inline>)) {
     for block in &mut doc.blocks {
         inline_runs_in_block(block, f);
     }
@@ -52,6 +52,6 @@ fn inline_runs_in_block(block: &mut Block, f: &mut impl FnMut(&mut Vec<Inline>))
                 f(cell);
             }
         }
-        Block::CodeBlock { .. } | Block::Shortcode(_) | Block::ThematicBreak | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::Shortcode(_) | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) => {}
     }
 }

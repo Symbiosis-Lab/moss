@@ -35,8 +35,8 @@ test("user rules beat moss rules at mobile width with no !important", async ({
       };
     });
 
-  // `domcontentloaded` does not guarantee both `<link rel="stylesheet">` tags
-  // are loaded and applied, and it is the second one (layer="themes") that
+  // `domcontentloaded` does not guarantee both stylesheets are loaded and
+  // applied, and it is the second one (in layer(themes)) that
   // carries both rules this gate checks. Poll the actual cascade result
   // instead of reading it once, so a still-loading stylesheet is never
   // mistaken for a resolved cascade, while a real regression still fails once

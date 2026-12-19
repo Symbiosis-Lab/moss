@@ -18,7 +18,6 @@ describe("comment widget copy resolution", () => {
     const c = withLang("zh-TW");
     expect(c).toBe(COPY["zh-hant"]);
     expect(c.posted).toBe("已發送");
-    expect(c.nameRequired).toBe("請填寫名字");
   });
 
   test("zh-Hant resolves to Traditional", () => {

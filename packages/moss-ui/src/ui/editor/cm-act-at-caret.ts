@@ -1,8 +1,7 @@
 // packages/moss-ui/src/ui/editor/cm-act-at-caret.ts
 //
 // Acting on the thing at the caret or under the pointer: a press on a task's
-// `[ ]` toggles it, a press on a rendered block (picture, card, player) selects
-// its source line, ⌘⏎ toggles a task or opens a comment, ⌘K opens the card of the
+// `[ ]` toggles it, ⌘⏎ toggles a task or opens a comment, ⌘K opens the card of the
 // link or picture at the caret. Every construct's characters are on screen, so
 // each of these finds its construct by position in the syntax tree; there is no
 // widget to step over or select first.
@@ -10,17 +9,14 @@
 import { EditorView, keymap } from '@codemirror/view';
 import { Prec, type EditorState, type Extension } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import { blockEmbedOnLine, embedAt } from './cm-block-embeds';
+import { embedAt } from './cm/embed/embed-lines';
 import { commentParsedField, openCommentPopover } from './cm-comment';
+import { problemAt } from './cm-problems';
 import { openCardAt } from './cm-reference-card';
 import { referenceSiteAt } from './cm-link-nav';
 
-// A press on a task's `[ ]` toggles it; a click on a rendered block (picture,
-// card, player) selects the embed's own source line, which is on screen just
-// above it. The block widgets' `ignoreEvent()` returns false, so their resize
-// handle (class `cm-lp-image-handle`, `createResizeController`'s default
-// `classPrefix`) is excluded here explicitly rather than by the widget
-// swallowing the event first.
+// A press on a task's `[ ]` toggles it. Nothing is drawn under an embed's line, so a press on
+// one is a press on its text.
 const mousePress = EditorView.domEventHandlers({
   mousedown(event, view) {
     const target = event.target as HTMLElement;
@@ -30,15 +26,6 @@ const mousePress = EditorView.domEventHandlers({
       if (event.button !== 0) return false;
       const task = taskAt(view.state, view.posAtDOM(target));
       return !!task && toggleTask(view, task);
-    }
-    if (target.closest('.cm-lp-image-handle')) return false;
-    const row = target.closest('.cm-lp-image-row');
-    if (row) {
-      const block = blockEmbedOnLine(view.state, view.posAtDOM(row));
-      if (!block) return false;
-      view.dispatch({ selection: { anchor: block.line.from, head: block.line.to } });
-      event.preventDefault();
-      return true;
     }
     return false;
   },
@@ -94,6 +81,7 @@ export function modK(view: EditorView): boolean {
   if (from === to) {
     const link = referenceSiteAt(view.state, from);
     if (link && !link.wiki) return openCardAt(view, link.from); // the link's own start, not the caret's
+    if (link?.wiki && problemAt(view.state, link.targetFrom)?.fixes.length) return openCardAt(view, link.targetFrom);
     const embed = embedAt(view.state, from);
     if (embed) return openCardAt(view, embed.parts.targetFrom); // the start of the embed's path, where the card providers look
   }

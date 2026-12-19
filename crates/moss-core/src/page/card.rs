@@ -98,6 +98,8 @@ pub struct CardFacts {
     /// Where the card links instead of the page: a valid `external_url:`, or
     /// for a page-less entry also a path on the site.
     pub outlet: Option<String>,
+    /// A stranger wrote the page, and so where its card links.
+    pub by_stranger: bool,
     /// `publisher:`, shown above the title.
     pub kicker: Option<String>,
     pub location: Vec<String>,
@@ -142,6 +144,16 @@ pub fn trimmed(s: Option<&str>) -> Option<String> {
 /// else the opening of the page's body.
 pub fn card_text(description: Option<&str>, first_byline: Option<&str>, opening: impl FnOnce() -> Option<String>) -> Option<String> {
     trimmed(description).or_else(|| trimmed(first_byline)).or_else(opening)
+}
+
+/// A card's overline: its `publisher:` and, on a card that leads off the
+/// site, the host it leads to.
+pub fn kicker(publisher: Option<&str>, outlet: Option<&str>) -> Option<String> {
+    let host = outlet.filter(|u| !u.starts_with('/')).map(crate::ast::link_card::extract_domain).filter(|h| !h.is_empty());
+    match (trimmed(publisher), host) {
+        (Some(p), Some(h)) if !p.eq_ignore_ascii_case(&h) => Some(format!("{p} · {h}")),
+        (p, h) => p.or(h),
+    }
 }
 
 /// Where a card links instead of its page: a valid `external_url:`, or for a
@@ -218,6 +230,10 @@ pub trait CardHost<P> {
     /// A site path as the card links or shows it.
     fn resolve_url(&self, path: &str) -> String;
     fn typesetting(&self) -> Option<&str>;
+    /// `[site] date_style`; a host without a site config writes the site default.
+    fn date_style(&self) -> dates::DateStyle {
+        dates::DateStyle::default()
+    }
     /// The minute events are compared with, `YYYY-MM-DDTHH:MM`.
     fn now(&self) -> &str;
     /// The UTC offset (`-08:00`) of the page's event zone at the wall-clock
@@ -235,10 +251,62 @@ pub trait CardHost<P> {
     fn place_names(&self, page: &P) -> Option<String>;
     /// The names a term kind with `cards = true` lists, as one span.
     fn credits(&self, page: &P) -> Option<String>;
+    /// The declared field a card draws first in its title, as its `moss-card-field` span.
+    fn title_kicker(&self, _page: &P) -> Option<String> {
+        None
+    }
     fn section(&self, page: &P) -> Option<SectionAccent>;
     /// The page's pictures after its cover, at most `n`, unresolved.
     fn pictures_after_cover(&self, _page: &P, _n: usize) -> Vec<String> {
         Vec::new()
+    }
+    /// The page's declared url fields a card draws as actions
+    /// ([`crate::fields::FieldDecl::card_action`]), each with the last day it
+    /// shows on (its `until` date), if any.
+    fn field_actions(&self, _page: &P) -> Vec<(CardAction, Option<String>)> {
+        Vec::new()
+    }
+    /// The page's rendered body, for a `style: stream` listing to draw whole;
+    /// `None` when it cannot be (its body lists folders itself).
+    fn listed_body(&self, _page: &P) -> Option<String> {
+        None
+    }
+}
+
+/// A link a listing card draws after its meta, beside the title link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardAction {
+    pub href: String,
+    pub kind: CardActionKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardActionKind {
+    /// An event's `tickets:` address while it is open.
+    Tickets,
+    /// An event's `online:` address.
+    Online,
+    /// A declared url field with `text`; the text is its label.
+    Field(String),
+}
+
+impl CardActionKind {
+    /// The link's classes, shared by the event page and its listing card.
+    pub fn class(&self) -> &'static str {
+        match self {
+            Self::Tickets => "moss-event-link moss-event-tickets",
+            Self::Online => "moss-event-link moss-event-online",
+            Self::Field(_) => "",
+        }
+    }
+
+    /// The link's label, as markup.
+    pub fn label(&self, lang: Language) -> String {
+        match self {
+            Self::Tickets => crate::i18n::t(lang, "event_tickets").to_string(),
+            Self::Online => crate::i18n::t(lang, "event_online").to_string(),
+            Self::Field(text) => html_escape(text),
+        }
     }
 }
 
@@ -278,12 +346,14 @@ pub struct ChildItemProps {
     /// The summary row links it from a `★` mark; the minimal row has no slot
     /// for a second anchor.
     pub permalink: Option<String>,
+    /// The `rel` attribute of every link to `url`, with a space before it, or nothing.
+    pub rel_attr: &'static str,
     /// The page's own `url_path`. Unlike `url`, neither `external_url:` nor a
     /// directory override changes it, so it is what breaks a tie between two
     /// cards on the same date.
     pub url_path: String,
-    /// The page's `weight:`, which orders cards on one date.
-    pub weight: Option<i32>,
+    /// The page's `order:`, which orders cards on one date.
+    pub order: Option<i32>,
     /// The page's resolved place, plain and unlinked, shown next to a leaf's
     /// date; never beside a folder's count, which is not a date.
     pub place: Option<String>,
@@ -297,11 +367,12 @@ pub struct ChildItemProps {
     /// pre-rendered `moss-card-credits` span. Shown in a leaf's meta after its
     /// date and place; `None` for a folder.
     pub credits: Option<String>,
-    /// An event's `tickets:` address while it is open. A card with a web
-    /// address here gets its own Tickets link and its title is the page link.
-    pub tickets: Option<String>,
-    /// An event's `online:` address; like `tickets`, its own link after Tickets.
-    pub online: Option<String>,
+    /// The declared `card = "kicker"` field, as its `moss-card-field` span; a
+    /// card draws it first in its title ([`Self::title_kicker_html`]).
+    pub title_kicker: Option<String>,
+    /// The card's own links, in order: tickets, online, then declared url
+    /// fields. A card with any gets its title as the page link.
+    pub actions: Vec<CardAction>,
     /// The accent colour of the section the page sits in, published on the
     /// card as `--moss-section-color` so a theme can tint cards by section.
     pub section_color: Option<SectionAccent>,
@@ -329,6 +400,11 @@ impl ChildItemProps {
         crate::i18n::card_count_label(lang, self.child_count?, typesetting, self.count_setting.as_ref())
     }
 
+    /// The title's first child: the declared kicker field, or nothing.
+    pub fn title_kicker_html(&self) -> String {
+        self.title_kicker.as_deref().map(|k| format!(r#"<span class="moss-card-kicker">{k}</span>"#)).unwrap_or_default()
+    }
+
     pub fn root_attrs(&self) -> String {
         root_attrs(self.source_file.as_deref(), self.when.as_ref())
     }
@@ -340,7 +416,7 @@ impl ChildItemProps {
     }
 
     pub fn date_sort_key(&self) -> crate::sort::DateSortKey<'_> {
-        crate::sort::DateSortKey { date: self.date_raw.as_deref(), is_folder: self.subfolder, label: &self.title, url_path: &self.url_path, weight: self.weight }
+        crate::sort::DateSortKey { date: self.date_raw.as_deref(), is_folder: self.subfolder, label: &self.title, url_path: &self.url_path, order: self.order }
     }
 }
 
@@ -420,7 +496,13 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
     let typesetting = host.typesetting();
     let now = host.now();
     let term = host.term_card(page);
-    let compact = |d: &str| dates::time_html(&dates::format_compact_date(d, lang, typesetting), d);
+    // A full date with its day reads as the article's date line writes it;
+    // a month or a year date is the same either way.
+    let drops_day = host.date_style().drops_day();
+    let compact = |d: &str| {
+        let shown = if drops_day { dates::format_compact_date(d, lang, typesetting) } else { dates::format_display_date(d, lang, typesetting) };
+        dates::time_html(&shown, d)
+    };
 
     // The card counts every listable page beneath the folder, at any depth,
     // whatever `children_depth` the folder's own page lists: "this many pages
@@ -474,10 +556,11 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
         marquee: false,
         cover_type: resolved_cover.as_ref().map(|(path, _)| detect_cover_type(path, facts.cover_type.as_deref())),
         cover,
-        kicker: facts.kicker.clone(),
+        kicker: kicker(facts.kicker.as_deref(), facts.outlet.as_deref()),
         permalink,
+        rel_attr: if facts.by_stranger { crate::frontmatter::plain_text::LINK_REL_ATTR } else { "" },
         url_path: page.url_path().to_string(),
-        weight: page.weight(),
+        order: page.order(),
         count_setting,
         // An event's place is shown even when it names no place page.
         place: host.place_names(page).or_else(|| event.and(Some(facts.location.join(", "))).filter(|p| !p.is_empty())),
@@ -492,8 +575,14 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
         }),
         when: event.map(|e| EventWhen::of(e, now).zoned(|at| host.event_offset(page, at))),
         credits: host.credits(page),
-        tickets: event.and_then(|e| when::open_tickets(facts.tickets.as_deref(), e, now)).map(str::to_string),
-        online: event.and(facts.online.clone()),
+        title_kicker: host.title_kicker(page),
+        actions: event
+            .and_then(|e| when::open_tickets(facts.tickets.as_deref(), e, now))
+            .map(|href| CardAction { href: href.to_string(), kind: CardActionKind::Tickets })
+            .into_iter()
+            .chain(event.and(facts.online.clone()).map(|href| CardAction { href, kind: CardActionKind::Online }))
+            .chain(host.field_actions(page).into_iter().filter(|(_, until)| !until.as_deref().is_some_and(|d| when::day_has_passed(d, now))).map(|(a, _)| a))
+            .collect(),
         section_color: host.section(page),
         source_file: page.source_path().map(str::to_string),
         subtitle: facts.subtitle.clone(),

@@ -4,7 +4,7 @@ use crate::build::assets::paths::{compute_content_hash, PathResolver};
 use crate::build::assets::theme_modules::ThemeModules;
 use crate::build::cloud_ledger::InputEvidence;
 use crate::build::components::nav::NavigationBuilder;
-use moss_core::page::nav::breadcrumb_segments;
+use moss_core::page::nav::TrailRule;
 use crate::build::emit::scripts::ScriptAssets;
 use crate::build::page::layout::LayoutConfig;
 use crate::build::page::meta::escape_html_attr;
@@ -49,34 +49,34 @@ pub(super) struct PageChromeContext<'a, 'd> {
     pub show_rss_in_footer: bool,
     pub emit_source_lines: bool,
     pub has_sidebar_layout: bool,
-    /// The home page's `breadcrumb:` value, read once per build.
-    pub home_breadcrumb: Option<moss_core::frontmatter_typed::BreadcrumbSetting>,
+    pub trail: TrailRule<'d>,
     /// The build's media lookup, for the logo's intrinsic size.
     pub media_lookup: &'a crate::build::media::dimensions::MediaDimensionLookup,
 }
 
 /// What the page's own render takes from the site's layout, folded into its
 /// fingerprint so a change reaches exactly the pages it affects.
-pub(crate) fn shell_facts(layout: &LayoutConfig, doc: &ParsedDocument) -> crate::build::facade::ShellFacts {
+pub(crate) fn shell_facts(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: &ParsedDocument) -> crate::build::facade::ShellFacts {
     crate::build::facade::ShellFacts {
-        nav_island: shows_nav_island(layout, Some(doc)),
+        path_menu: has_path_menu(layout, trail, Some(doc)),
         verify_link: layout.page_link(&doc.url_path).map(str::to_string),
     }
 }
 
-/// Whether a page that is not bare draws the floating nav island. The render
-/// verdict folds it into the page's fingerprint, so a `[site].floating_nav`
-/// toggle re-renders only the pages whose answer moved.
-pub(crate) fn shows_nav_island(layout: &LayoutConfig, doc: Option<&ParsedDocument>) -> bool {
-    let (contents_pictures, contents_list) = contents_lane(doc);
-    (layout.floating_nav && contents_list) || contents_pictures || layout.header == crate::build::components::nav::HeaderMode::None
+/// Whether the page's path follows the reader and its words open their
+/// folders: a `[site].floating_nav` site, and a page that draws a trail. The
+/// render verdict folds it into the page's fingerprint, so a toggle re-renders
+/// only the pages whose answer moved.
+pub(crate) fn has_path_menu(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: Option<&ParsedDocument>) -> bool {
+    layout.floating_nav && layout.header == crate::build::components::nav::HeaderMode::Brand
+        && doc.is_some_and(|d| !d.bare && trail.island_shows(d, layout.is_explorer_root(d)))
 }
 
 /// `contents: pictures`, and whether the island lists the page's sections:
 /// sections too short to navigate get no list unless `contents: pictures`
 /// asks for one. A bare page never takes `contents: pictures`.
 fn contents_lane(doc: Option<&ParsedDocument>) -> (bool, bool) {
-    let pictures = doc.is_some_and(|d| !d.bare && d.raw_frontmatter.get("contents").and_then(|v| v.as_str()) == Some("pictures"));
+    let pictures = doc.is_some_and(asks_for_pictures);
     (pictures, pictures || doc.is_some_and(|d| d.contents_list))
 }
 
@@ -104,11 +104,13 @@ impl PageChromeContext<'_, '_> {
         family: PageFamily,
         is_homepage: bool,
         force_breadcrumb: bool,
+        column: Option<&str>,
         site_url: &crate::build::site_url::SiteUrl,
     ) -> ShellVars {
         let generated = matches!(family, PageFamily::GeneratedFolder);
         let bare = doc.is_some_and(|d| d.bare);
         let (contents_pictures, contents_list) = contents_lane(doc);
+        let path_menu = has_path_menu(self.layout, &self.trail, doc);
         let site_title = self.site_title(doc);
         let ui_lang = doc.map(|d| d.lang).unwrap_or(self.site_lang);
         let page_lang_tag = doc.and_then(|d| d.lang_tag.clone())
@@ -141,9 +143,7 @@ impl PageChromeContext<'_, '_> {
             nav = nav.with_logo(logo);
         }
         if let Some(d) = doc {
-            if let Some(segments) = breadcrumb_segments(
-                d, self.documents, &site_title, self.project.has_content_folders, force_breadcrumb,
-            ) {
+            if let Some(segments) = self.trail.segments(d, self.documents, &site_title, force_breadcrumb) {
                 nav = nav.with_breadcrumb(segments, force_breadcrumb);
             }
             let roots = super::lang_roots::site_lang_roots(self.documents, self.site_lang);
@@ -151,10 +151,19 @@ impl PageChromeContext<'_, '_> {
             let links = crate::i18n::site_languages::other_language_links(
                 &page_lang_tag, &d.translations, &roots, multi,
             );
-            if contents_pictures { nav = nav.with_island_only(&d.title); }
             if !contents_list { nav = nav.without_island_sections(); }
             nav = nav.with_translations(ui_lang, &page_lang_tag, links);
         }
+        // The site's row is resolved once (`nav::resolve_row`); a page with
+        // `contents: pictures` asks for it on its own.
+        let headerless = self.layout.header == crate::build::components::nav::HeaderMode::None;
+        let header_scroll = match self.layout.header_scroll {
+            crate::build::components::nav::HeaderScroll::Static if contents_pictures => crate::build::components::nav::HeaderScroll::Hide,
+            scroll => scroll,
+        };
+        let has_header = !bare;
+        let row = has_header && (self.layout.floating_nav || contents_pictures);
+        nav = nav.with_row(row);
         // Gated like the canonical link: a relative hreflang misleads
         // crawlers, so absent is safer than wrong.
         let hreflang_links = doc.filter(|_| site_url.is_deployed()).and_then(|d| {
@@ -164,7 +173,9 @@ impl PageChromeContext<'_, '_> {
         });
         let paths = &self.assets.paths;
         let page_source = doc.and_then(|d| d.source_path.as_deref());
-        let (theme_js_tag, theme_importmap) = self.assets.theme_modules.shell_tags(paths, self.assets.has_user_js);
+        let (theme_js_tag, theme_importmap) = self.assets.theme_modules.shell_tags(
+            paths, self.assets.has_user_js, &self.assets.scripts.theme_api_attrs(&self.layout.assets),
+        );
         let indexable = doc.is_none_or(|d| d.is_indexable());
         let mut body_attrs = String::new();
         if self.emit_source_lines { body_attrs.push_str(" data-moss-preview"); }
@@ -182,12 +193,12 @@ impl PageChromeContext<'_, '_> {
         body_attrs.push_str(&format!(r#" data-path="{}""#, escape_html_attr(&address)));
         if contents_pictures { body_attrs.push_str(r#" data-contents="pictures""#); }
         if bare { body_attrs.push_str(r#" data-chrome="none""#); }
-        // The body names the mode only where the header really stays: a site
-        // with no header has nothing to keep, and a header laid over the
-        // page's opening hero or band scrolls away with it, so the island keeps its bar.
+        if path_menu { body_attrs.push_str(" data-path-menu"); }
+        // The body names the mode only where there is a header. One laid over
+        // the page's opening hero scrolls away with it rather than stay.
         let header_over = doc.is_some_and(|d| d.header_over.is_some());
-        if self.layout.header != crate::build::components::nav::HeaderMode::None && !header_over && !bare {
-            if let Some(value) = self.layout.header_scroll.attr_value() {
+        if has_header && !(header_over && header_scroll == crate::build::components::nav::HeaderScroll::Sticky) {
+            if let Some(value) = header_scroll.attr_value() {
                 body_attrs.push_str(&format!(r#" data-header-scroll="{value}""#));
             }
         }
@@ -204,27 +215,25 @@ impl PageChromeContext<'_, '_> {
         let analytics_home = if generated {
             self.documents.iter().find(|d| d.url_path == "index.html")
         } else { homepage };
-        let column = |w: &String| crate::build::page::default_width::column_preset(w).to_string();
-        let page_width = doc.and_then(|d| d.content_width.as_ref()).map(column);
-        let site_width = self.layout.content_width.as_ref().map(column);
+        let column = column.map(str::to_string);
         ShellVars {
             title: String::new(),
             css_path: paths.css_path(), js_path: paths.js_path(),
             lazy_chunk_attrs: self.assets.scripts.lazy_chunk_attrs(&self.layout.assets),
             navigation: nav.generate_navigation(),
-            has_header: !bare && self.layout.header != crate::build::components::nav::HeaderMode::None,
+            has_header,
             bare,
             colophon: self.layout.colophon,
             color_scheme: self.layout.color_scheme,
             theme_color: self.layout.theme_color.clone(),
             colophon_credit: self.layout.colophon_credit.clone(),
             // A bare page keeps only the controls, loose where a headerless
-            // site's island would put them at the top of the page.
-            nav_island: if bare { nav.nav_icons_html("") } else if shows_nav_island(self.layout, doc) { nav.generate_nav_island() } else { String::new() },
+            // site's header puts them at the top of the page.
+            bare_nav: if bare { nav.nav_icons_html("") } else { String::new() },
             footer: (!bare).then(|| nav.generate_footer(self.show_rss_in_footer)),
             favicon: Some(paths.favicon_link()),
             apple_touch_icon: paths.apple_touch_icon_link(),
-            head_alternates: Some([self.assets.head_alternates.unwrap_or_default(), self.layout.profile_links.as_str(), doc.and_then(|d| self.layout.page_link(&d.url_path)).unwrap_or_default()]
+            head_alternates: Some([self.assets.head_alternates.unwrap_or_default(), doc.and_then(crate::build::markdown::copy::head_link).as_deref().unwrap_or_default(), self.layout.profile_links.as_str(), doc.and_then(|d| self.layout.page_link(&d.url_path)).unwrap_or_default()]
                 .iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join("\n    "))
                 .filter(|tags| !tags.is_empty()),
             analytics: analytics_home.and_then(|d| d.analytics.as_ref()).map(|a| a.to_script_tag()),
@@ -233,8 +242,7 @@ impl PageChromeContext<'_, '_> {
             user_css_link: Some(format!(
                 "{}{}",
                 self.assets.has_user_css.then(|| format!(
-                    "{}<link rel=\"stylesheet\" href=\"{}\" layer=\"themes\">",
-                    if generated { "\n    " } else { "" }, paths.user_css_path(),
+                    "{}{}", if generated { "\n    " } else { "" }, themes_layer_import(&paths.user_css_path()),
                 )).unwrap_or_default(),
                 page_css_link,
             )).filter(|tags| !tags.is_empty()),
@@ -245,19 +253,19 @@ impl PageChromeContext<'_, '_> {
             )).filter(|tags| !tags.is_empty()),
             theme_importmap,
             has_sidebar_layout: self.has_sidebar_layout,
-            runtime_js_tags: self.assets.scripts.shell_tags(&self.layout.assets, paths),
+            runtime_js_tags: self.assets.scripts.shell_tags(&self.layout.assets, doc.map(|d| &d.features), paths),
             inline_js: self.assets.scripts.inline_tags(&self.layout.assets),
             nav_themed,
-            content_width_attr: resolve_data_attr(page_width.as_ref(), site_width.as_ref(), "content-width", None),
+            content_width_attr: resolve_data_attr(column.as_ref(), None, "content-width", None),
             typesetting_attr: resolve_data_attr(doc.and_then(|d| d.typesetting.as_ref()), self.layout.typesetting.as_ref(), "typesetting", Some("horizontal")),
             comments_attr: resolve_comments_attr(doc.and_then(|d| d.comments), self.layout.comments),
             homepage_content: String::new(), latest_list: None, latest_sidebar: None,
-            page_wrapper_class: String::new(), hero_section: None, header_attrs: String::new(),
+            page_wrapper_class: String::new(), hero_section: None, header_attrs: header_none_attr(headerless).to_string(),
             share_cover_attr: String::new(), share_qr_attr: String::new(), main_class: String::new(),
             date: None, formatted_date: None, date_line: None, short_date: None, content: None,
             description: None, og_tags: None, twitter_tags: None, canonical_link: None,
             hreflang_links, schema_json_ld: None, embed_head_assets: String::new(),
-            post_article: String::new(), lightbox: String::new(), robots_meta: self.layout.ai.robots_tag(!indexable).map(|t| format!("\n    {t}")),
+            post_article: String::new(), lightbox: String::new(), robots_meta: self.layout.ai.robots_tag(doc.is_some_and(|d| d.is_noindex())).map(|t| format!("\n    {t}")),
         }
     }
 }
@@ -318,14 +326,14 @@ impl PageOwnedAssets {
     }
 
     fn href(owned: &Owned, paths: &PathResolver) -> String {
-        escape_html_attr(&format!("{}?v={}", paths.resolve_url(&owned.source), owned.hash))
+        format!("{}?v={}", paths.resolve_url(&owned.source), owned.hash)
     }
 
-    /// The `<link>` for the page's stylesheet, with its leading indent, or `""`.
+    /// The import of the page's stylesheet, with its leading indent, or `""`.
     pub fn link(&self, page_source: Option<&str>, paths: &PathResolver) -> String {
         page_source.and_then(|p| self.by_page.get(p)).and_then(|pair| pair.css.as_ref()).map_or_else(
             String::new,
-            |css| format!("\n    <link rel=\"stylesheet\" href=\"{}\" layer=\"themes\">", Self::href(css, paths)),
+            |css| format!("\n    {}", themes_layer_import(&Self::href(css, paths))),
         )
     }
 
@@ -333,9 +341,54 @@ impl PageOwnedAssets {
     pub fn script(&self, page_source: Option<&str>, paths: &PathResolver) -> String {
         page_source.and_then(|p| self.by_page.get(p)).and_then(|pair| pair.js.as_ref()).map_or_else(
             String::new,
-            |js| format!("\n    <script type=\"module\" src=\"{}\"></script>", Self::href(js, paths)),
+            |js| format!("\n    <script type=\"module\" src=\"{}\"></script>", escape_html_attr(&Self::href(js, paths))),
         )
     }
+}
+
+/// A stylesheet imported into the `themes` cascade layer. Browsers ignore a
+/// `layer` attribute on `<link>`; `@import … layer()` is the standard form.
+/// `<style>` is raw text, so the URL is a CSS string and `<` is escaped so
+/// it can never close the element. It needs no `style-src` beyond the inline
+/// `<style>` moss already ships.
+pub(crate) fn themes_layer_import(href: &str) -> String {
+    let mut url = String::with_capacity(href.len());
+    for c in href.chars() {
+        match c {
+            '\\' | '"' => { url.push('\\'); url.push(c); }
+            '<' => url.push_str("\\3c "),
+            c if c.is_control() => url.push_str(&format!("\\{:x} ", u32::from(c))),
+            c => url.push(c),
+        }
+    }
+    format!(r#"<style>@import url("{url}") layer(themes);</style>"#)
+}
+
+/// The URL of every top-level `@import` in `css`, as written.
+pub(crate) fn css_import_urls(css: &str) -> Vec<String> {
+    use cssparser::Token;
+    let mut input = cssparser::ParserInput::new(css);
+    let mut parser = cssparser::Parser::new(&mut input);
+    let mut urls = Vec::new();
+    let mut after_import = false;
+    while let Ok(token) = parser.next() {
+        let url = match token.clone() {
+            Token::AtKeyword(name) => {
+                after_import = name.eq_ignore_ascii_case("import");
+                continue;
+            }
+            Token::UnquotedUrl(url) | Token::QuotedString(url) if after_import => Some(url.to_string()),
+            Token::Function(name) if after_import && name.eq_ignore_ascii_case("url") => parser
+                .parse_nested_block(|p| -> Result<String, cssparser::ParseError<'_, ()>> {
+                    Ok(p.expect_string()?.to_string())
+                })
+                .ok(),
+            _ => None,
+        };
+        after_import = false;
+        urls.extend(url);
+    }
+    urls
 }
 
 /// The members-only version of every members page among the `published`
@@ -348,13 +401,46 @@ pub(super) fn render_gated_pages<'d>(
     context: &super::html::RenderCtx<'_, 'd>,
     documents: &[crate::build::types::ParsedDocument],
     published: &std::collections::BTreeSet<String>,
-) -> Result<Vec<(crate::build::served_path::ServedPath, String)>, String> {
+) -> Result<Vec<(crate::build::served_path::ServedPath, String, Option<moss_core::frontmatter::members::Gate>)>, String> {
     let gated = documents.iter().filter(|doc| doc.draft != Some(true) && published.contains(&doc.url_path));
     gated.filter_map(|doc| Some((doc, doc.members_full.as_deref()?))).map(|(doc, full)| {
         let address = crate::build::served_path::ServedPath::from_source(&doc.url_path)
             .map_err(|e| format!("Failed to construct article URL path: {e}"))?;
         let whole = doc.with_body_of(full);
         let html = super::html::render_page(context, Some(&whole), crate::build::render::lang_roots::is_language_root(&doc.url_path), None)?;
-        Ok((address.gated(), html))
+        Ok((address.gated(), html, doc.members_gate))
     }).collect()
+}
+
+/// The header's mark under `[site].header = "none"`: the stylesheet takes it
+/// out of the flow and hides the name at the top.
+pub(crate) fn header_none_attr(headerless: bool) -> &'static str {
+    if headerless { r#" data-header="none""# } else { "" }
+}
+
+#[cfg(test)]
+mod theme_import_tests {
+    use super::{css_import_urls, themes_layer_import};
+
+    #[test]
+    fn the_import_reads_back_the_url_it_was_given() {
+        let href = r#"/a "b"\c</style>.css"#;
+        let tag = themes_layer_import(href);
+        assert!(!tag.trim_end_matches("</style>").contains("</style"), "{tag}");
+        let css = tag.strip_prefix("<style>").and_then(|t| t.strip_suffix("</style>")).unwrap();
+        assert!(css.ends_with(" layer(themes);"), "{css}");
+        assert_eq!(css_import_urls(css), vec![href.to_string()]);
+    }
+
+    #[test]
+    fn every_import_form_is_read_and_nothing_else() {
+        let css = r#"@charset "utf-8"; @import "/a.css"; @import url(/b.css) layer(x);
+            @IMPORT url( "/c.css" ); /* @import "/no.css"; */ p { background: url("/no.png") }"#;
+        assert_eq!(css_import_urls(css), vec!["/a.css", "/b.css", "/c.css"]);
+    }
+}
+
+/// The page asks for `contents: pictures`, which brings the row with it.
+pub(crate) fn asks_for_pictures(d: &ParsedDocument) -> bool {
+    !d.bare && d.raw_frontmatter.get("contents").and_then(|v| v.as_str()) == Some("pictures")
 }

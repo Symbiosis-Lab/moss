@@ -17,6 +17,10 @@
  *   npx playwright test -c playwright/places-explorer-cards.config.ts
  */
 import { test, expect, type Page } from "../../support/browser-test";
+import { worldDrawn } from "./rendering";
+
+// Nothing here reads a pixel, and at a scale of 2 WebKit draws four times the map before it renders a frame.
+test.use({ deviceScaleFactor: 1 });
 
 async function gotoReady(page: Page, search = ""): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -388,10 +392,12 @@ test.describe("an open card closes from the map", () => {
 // stays exactly where the reader left it.
 test("selecting a card leaves the camera where it was", async ({ page }) => {
   await gotoReady(page);
+  const opening = await worldDrawn(page);
   const box = (await page.locator(".moss-places-viewport").boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -250);
-  await page.waitForTimeout(600);
+  // The sharper map is drawn only once the wheel has settled, after the address has the camera.
+  await worldDrawn(page, opening);
   const cameraOf = () => page.evaluate(() => ["z", "x", "y"].map((k) => new URL(location.href).searchParams.get(k)).join(","));
   const before = await cameraOf();
   const cardsBefore = await page.locator(".moss-places-cards .moss-card").count();

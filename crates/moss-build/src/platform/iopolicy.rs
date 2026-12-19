@@ -146,19 +146,36 @@ fn set_policy(scope: c_int, policy: c_int) -> bool {
 mod tests {
     use super::*;
 
-    /// Not a behavioral test (no dataless file fixture in CI) — just proves
-    /// the syscall binding links and returns cleanly on this machine.
+    fn policy(scope: c_int) -> c_int {
+        // SAFETY: these scopes and policy constants are defined by the OS API.
+        unsafe { getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, scope) }
+    }
+
+    /// Puts back the process policy it found, even on a panic: every other test
+    /// in this process reads files under it.
+    struct RestoreProcessPolicy(c_int);
+
+    impl Drop for RestoreProcessPolicy {
+        fn drop(&mut self) { set_policy(IOPOL_SCOPE_PROCESS, self.0); }
+    }
+
     #[test]
-    fn set_dataless_fail_fast_does_not_panic() {
+    fn set_dataless_fail_fast_sets_the_process_policy_and_the_test_puts_it_back() {
         let _serial = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|error| error.into_inner());
-        let _ = set_dataless_fail_fast();
+        let _found = RestoreProcessPolicy(policy(IOPOL_SCOPE_PROCESS));
+        // A parent process can hand down fail-fast already; start from a policy the call changes.
+        assert!(set_policy(IOPOL_SCOPE_PROCESS, IOPOL_MATERIALIZE_DATALESS_FILES_ON));
+        {
+            let _restore = RestoreProcessPolicy(IOPOL_MATERIALIZE_DATALESS_FILES_ON);
+            assert!(set_dataless_fail_fast());
+            assert_eq!(policy(IOPOL_SCOPE_PROCESS), IOPOL_MATERIALIZE_DATALESS_FILES_OFF);
+        }
+        assert_eq!(policy(IOPOL_SCOPE_PROCESS), IOPOL_MATERIALIZE_DATALESS_FILES_ON);
     }
 
     #[test]
     fn generation_original_worker_policy_preserves_process_and_reader_thread() {
         let _serial = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|error| error.into_inner());
-        unsafe extern "C" { fn getiopolicy_np(iotype: c_int, scope: c_int) -> c_int; }
-        let policy = |scope| unsafe { getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, scope) };
         let process = policy(IOPOL_SCOPE_PROCESS);
         let caller = policy(IOPOL_SCOPE_THREAD);
         std::thread::spawn(move || {
@@ -174,5 +191,4 @@ mod tests {
         assert_eq!(policy(IOPOL_SCOPE_PROCESS), process);
         assert_eq!(policy(IOPOL_SCOPE_THREAD), caller);
     }
-
 }

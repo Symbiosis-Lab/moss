@@ -4,7 +4,7 @@
 //! The meta slot is sort-driven: it surfaces a date on Date-axis listings
 //! and is omitted entirely on Weight/Title axes (no empty div).
 
-use super::{event_card_links, CardPictures};
+use super::{card_links, CardPictures};
 use crate::i18n::dates::extract_year;
 use crate::media::html_escape;
 use crate::page::card::{ChildItemProps, CoverType};
@@ -19,9 +19,7 @@ use crate::page::excerpt::render_description_html_in_link;
 /// `date_display`; Weight and Title omit the meta slot entirely.
 ///
 /// The name says "sort", but every use of it below is about THE META SLOT —
-/// what the card says, not how the list was ordered. A caller with no sort at
-/// all (the hand-picked `:::grid {.summary}` fence) passes `Date` because a
-/// reader picks a piece by its date, and gets the author's cell order.
+/// what the card says, not how the list was ordered.
 pub fn render_with_sort(
     props: &ChildItemProps,
     lang: crate::i18n::Language,
@@ -112,11 +110,11 @@ pub fn render_with_sort(
         _ => String::new(),
     };
 
-    // An event with `tickets:` or `online:` is not one anchor (see
-    // `event_card_links`): its title is the page link and it carries its own
+    // A card with its own action links is not one anchor (see
+    // `card_links`): its title is the page link and it carries its own
     // action links. Linkblog cards keep their own per-part anchors and do not
     // take this shape.
-    let event_links = if is_linkblog { None } else { event_card_links(props, lang) };
+    let event_links = if is_linkblog { None } else { card_links(props, lang) };
 
     // Title: wrapped in an anchor for linkblog cards (so it stays
     // clickable now that the outer card is a `<div>`, not an `<a>`);
@@ -126,16 +124,17 @@ pub fn render_with_sort(
     let row_mark = super::lang_mark(props.lang.as_ref());
     let title_html = if is_linkblog {
         format!(
-            r#"<a class="moss-card-title-link" href="{}"><h3 class="moss-card-title"{}>{}{}</h3></a>"#,
+            r#"<a class="moss-card-title-link" href="{}"{}><h3 class="moss-card-title"{}>{}{}</h3></a>"#,
             outlet,
+            props.rel_attr,
             row_lang,
             html_escape(&props.title),
             row_mark,
         )
     } else if let Some(links) = &event_links {
-        format!(r#"<h3 class="moss-card-title"{}>{}{}</h3>"#, row_lang, links.title, row_mark)
+        format!(r#"<h3 class="moss-card-title"{}>{}{}{}</h3>"#, row_lang, props.title_kicker_html(), links.title, row_mark)
     } else {
-        format!(r#"<h3 class="moss-card-title"{}>{}{}</h3>"#, row_lang, html_escape(&props.title), row_mark)
+        format!(r#"<h3 class="moss-card-title"{}>{}{}{}</h3>"#, row_lang, props.title_kicker_html(), html_escape(&props.title), row_mark)
     };
 
     // Kicker, meta, title, in block flow directly inside `.moss-card-body`
@@ -154,8 +153,9 @@ pub fn render_with_sort(
         let desc_inner = format!(r#"<p class="moss-card-description"{}>{}</p>"#, row_lang, render_description_html_in_link(desc));
         if is_linkblog {
             body.push_str(&format!(
-                r#"<a class="moss-card-description-link" href="{}">{}</a>"#,
+                r#"<a class="moss-card-description-link" href="{}"{}>{}</a>"#,
                 outlet,
+                props.rel_attr,
                 desc_inner,
             ));
         } else {
@@ -169,8 +169,9 @@ pub fn render_with_sort(
 
     // One cover, or, when the listing asked for `pictures:N` and the page has
     // more than one, a strip of them. Each picture is a `.moss-card-cover`, so
-    // it takes the cover renderer and its CSS; only the first is named for
-    // assistive technology, since the card's link already carries the title.
+    // it takes the cover renderer and its CSS. Only the first can carry a
+    // name: a linkblog's cover is a link of its own, which it names.
+    let first_alt = super::cover_alt(&props.title, !is_linkblog);
     let draw = |url: &str, ct: CoverType, alt: &str| {
         let (cover_path, attrs_str) = crate::media::split_pipe(url);
         let cover_attrs = crate::media::parse_media_attrs(attrs_str);
@@ -178,7 +179,7 @@ pub fn render_with_sort(
     };
     let cover_inner = if let Some(first) = props.pictures.first() {
         let rest = props.pictures.iter().skip(1).map(|url| draw(url, CoverType::Image, ""));
-        let cells: String = std::iter::once(draw(first, props.cover_type.unwrap_or(CoverType::Image), &props.title)).chain(rest).collect();
+        let cells: String = std::iter::once(draw(first, props.cover_type.unwrap_or(CoverType::Image), first_alt)).chain(rest).collect();
         if props.marquee {
             // The second set closes the loop; it has no names and is out of reach.
             let copy: String = props.pictures.iter().map(|url| draw(url, CoverType::Image, "")).collect();
@@ -190,15 +191,16 @@ pub fn render_with_sort(
         }
     } else {
         match (&props.cover, CoverType::resolve(props.cover.as_deref(), props.cover_type)) {
-            (Some(url), Some(ct)) => draw(url, ct, &props.title),
+            (Some(url), Some(ct)) => draw(url, ct, first_alt),
             _ => String::new(),
         }
     };
     // Cover wrapped in an anchor for linkblog cards.
     let cover_html = if is_linkblog && !cover_inner.is_empty() {
         format!(
-            r#"<a class="moss-card-cover-link" href="{}">{}</a>"#,
+            r#"<a class="moss-card-cover-link" href="{}"{}>{}</a>"#,
             outlet,
+            props.rel_attr,
             cover_inner,
         )
     } else {
@@ -222,7 +224,7 @@ pub fn render_with_sort(
     // CLAUDE.md "Tooltips" rule applies to the editor UI only).
     if is_linkblog {
         format!(
-            r#"<div class="moss-card" data-linkblog{}{}><div class="moss-card-row"><div class="moss-card-body">{}</div>{}</div></div>"#,
+            r#"<div class="moss-card" data-shape="list" data-linkblog{}{}><div class="moss-card-row"><div class="moss-card-body">{}</div>{}</div></div>"#,
             props.root_attrs(),
             props.section_style_attr(),
             body,
@@ -230,7 +232,7 @@ pub fn render_with_sort(
         )
     } else if event_links.is_some() {
         format!(
-            r#"<div class="moss-card"{}{}><div class="moss-card-row"><div class="moss-card-body">{}</div>{}</div></div>"#,
+            r#"<div class="moss-card" data-shape="list"{}{}><div class="moss-card-row"><div class="moss-card-body">{}</div>{}</div></div>"#,
             props.root_attrs(),
             props.section_style_attr(),
             body,
@@ -240,7 +242,7 @@ pub fn render_with_sort(
         let (open, close) = super::link_or_box(
             props.url.as_deref(),
             "div",
-            &format!(r#" class="moss-card"{}{}"#, props.root_attrs(), props.section_style_attr()),
+            &format!(r#" class="moss-card" data-shape="list"{}{}{}"#, props.rel_attr, props.root_attrs(), props.section_style_attr()),
         );
         format!(r#"{open}<div class="moss-card-row"><div class="moss-card-body">{body}</div>{cover_html}</div>{close}"#)
     }

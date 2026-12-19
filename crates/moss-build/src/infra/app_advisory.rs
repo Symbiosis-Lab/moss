@@ -99,12 +99,13 @@ advisory_strings! {
     // this is the only sign the author gets; publish refuses instead.
     site_needs_newer_moss => { en: "This site needs moss {needed} or later; this is moss {running}, so some pages may look wrong here. Update moss to see the site as designed and to publish it.", zh_hans: "这个网站需要青苔 {needed} 或更新版本；当前是 {running}，因此这里的部分页面可能显示不正确。请更新青苔，以按设计查看并发布网站。", zh_hant: "這個網站需要青苔 {needed} 或更新版本；目前是 {running}，因此這裡的部分頁面可能顯示不正確。請更新青苔，以按設計檢視並發佈網站。", de: "Diese Website braucht moss {needed} oder neuer; dies ist moss {running}, daher sehen manche Seiten hier womöglich falsch aus. Aktualisiere moss, um die Website wie gestaltet zu sehen und sie zu veröffentlichen." },
     plugin_needs_newer_moss => { en: "The plugin ‘{plugin}’ in this site needs moss {needed} or later; this is moss {running}. Update moss to use it and to publish the site.", zh_hans: "这个网站的插件“{plugin}”需要青苔 {needed} 或更新版本；当前是 {running}。请更新青苔，以使用它并发布网站。", zh_hant: "這個網站的插件「{plugin}」需要青苔 {needed} 或更新版本；目前是 {running}。請更新青苔，以使用它並發佈網站。", de: "Das Plugin „{plugin}“ dieser Website braucht moss {needed} oder neuer; dies ist moss {running}. Aktualisiere moss, um es zu nutzen und die Website zu veröffentlichen." },
+    plugin_floor_unreadable => { en: "The plugin ‘{plugin}’ in this site names a moss version moss can't read: {floor}. Update or remove the plugin to publish the site.", zh_hans: "这个网站的插件“{plugin}”写的青苔版本号无法识别：{floor}。请更新或移除这个插件，才能发布网站。", zh_hant: "這個網站的插件「{plugin}」寫的青苔版本號無法識別：{floor}。請更新或移除這個插件，才能發佈網站。", de: "Das Plugin „{plugin}“ dieser Website nennt eine moss-Version, die moss nicht lesen kann: {floor}. Aktualisiere oder entferne das Plugin, um die Website zu veröffentlichen." },
     // Addresses the last publish served that this build does not, with no
     // deleted source to explain them. No " — " here: `groupNotices` splits on it.
     addresses_going_offline => {
-        en: "These pages would go offline if you published now: {list}. Run `moss deploy --dry-run` to see why, then add a redirect or accept it.",
-        zh_hans: "如果现在发布，这些页面将下线：{list}。用 `deploy --dry-run` 查看原因，然后添加重定向，或确认接受。",
-        zh_hant: "如果現在發佈，這些頁面將下線：{list}。用 `deploy --dry-run` 查看原因，然後新增重新導向，或確認接受。", de: "Diese Seiten würden offline gehen, wenn du jetzt veröffentlichst: {list}. Führe `moss deploy --dry-run` aus, um den Grund zu sehen, und füge dann eine Weiterleitung hinzu oder nimm es in Kauf."
+        en: "These pages would go offline if you published now: {list}. Run `moss publish --dry-run` to see why, then add a redirect or accept it.",
+        zh_hans: "如果现在发布，这些页面将下线：{list}。用 `moss publish --dry-run` 查看原因，然后添加重定向，或确认接受。",
+        zh_hant: "如果現在發佈，這些頁面將下線：{list}。用 `moss publish --dry-run` 查看原因，然後新增重新導向，或確認接受。", de: "Diese Seiten würden offline gehen, wenn du jetzt veröffentlichst: {list}. Führe `moss publish --dry-run` aus, um den Grund zu sehen, und füge dann eine Weiterleitung hinzu oder nimm es in Kauf."
     },
     // `duplicate_note_id` — the non-live half of this pair — stood here and was
     // deleted on 2026-08-30. It fired only when moss had picked correctly and
@@ -119,6 +120,10 @@ advisory_strings! {
     // The label on an `Acknowledge` affordance. Past tense, first person: the
     // button is her statement that she looked, not an instruction to look.
     acknowledged_label => { en: "I’ve checked", zh_hans: "我已确认", zh_hant: "我已確認", de: "Ich habe geprüft" },
+    held_copy => { en: "‘{copy}’ is a second copy of ‘{original}’, left by your cloud drive after both were edited. It isn’t on your site", zh_hans: "“{copy}”是“{original}”的第二份副本，是两边都改过之后云盘留下的。它不在你的网站上", zh_hant: "「{copy}」是「{original}」的第二份副本，是兩邊都改過之後雲端硬碟留下的。它不在你的網站上", de: "„{copy}“ ist eine zweite Kopie von „{original}“, die dein Cloud-Speicher hinterlassen hat, nachdem beide bearbeitet wurden. Sie ist nicht auf deiner Website" },
+    held_copy_comments => { en: "‘{copy}’ is a second copy of ‘{original}’, left by your cloud drive after both were edited. It isn’t on your site, and comments left on ‘{original}’ while the copy was there no longer show", zh_hans: "“{copy}”是“{original}”的第二份副本，是两边都改过之后云盘留下的。它不在你的网站上；副本在网站上期间“{original}”收到的评论不再显示", zh_hant: "「{copy}」是「{original}」的第二份副本，是兩邊都改過之後雲端硬碟留下的。它不在你的網站上；副本在網站上期間「{original}」收到的留言不再顯示", de: "„{copy}“ ist eine zweite Kopie von „{original}“, die dein Cloud-Speicher hinterlassen hat, nachdem beide bearbeitet wurden. Sie ist nicht auf deiner Website, und Kommentare zu „{original}“ aus der Zeit, als die Kopie dort war, werden nicht mehr angezeigt" },
+    held_copy_maybe => { en: "‘{copy}’ may be a second copy of ‘{original}’, left by your cloud drive. It isn’t on your site", zh_hans: "“{copy}”可能是“{original}”的第二份副本，由云盘留下。它不在你的网站上", zh_hant: "「{copy}」可能是「{original}」的第二份副本，由雲端硬碟留下。它不在你的網站上", de: "„{copy}“ ist vielleicht eine zweite Kopie von „{original}“, die dein Cloud-Speicher hinterlassen hat. Sie ist nicht auf deiner Website" },
+    publish_copy_label => { en: "Publish it as its own page", zh_hans: "作为单独的页面发布", zh_hant: "作為單獨的頁面發佈", de: "Als eigene Seite veröffentlichen" },
     // `shared_note_id_left_alone` stood here and was deleted on 2026-08-30,
     // one day after it was added. It named a frontmatter field no editor shows
     // the author ("note ID"), and its remedy was half wrong — a uid survives
@@ -148,16 +153,36 @@ advisory_strings! {
     not_signed_in => { en: "This folder isn't signed in to {host}. Sign it in again to publish it.", zh_hans: "这个文件夹没有登录到 {host}。请重新登录，再发布。", zh_hant: "這個資料夾沒有登入到 {host}。請重新登入，再發佈。", de: "Dieser Ordner ist nicht bei {host} angemeldet. Melde ihn erneut an, um ihn zu veröffentlichen." },
     name_taken => { en: "{address} is taken, or this folder can't claim it. Choose another name.", zh_hans: "{address} 已被占用，或者这个文件夹不能使用它。请换一个名字。", zh_hant: "{address} 已被佔用，或者這個資料夾不能使用它。請換一個名字。", de: "{address} ist vergeben, oder dieser Ordner kann die Adresse nicht übernehmen. Wähle einen anderen Namen." },
     stale_copy => { en: "Another copy of this folder published on {when}. Bring this folder up to date with it, then publish again.", zh_hans: "这个文件夹的另一个副本在 {when} 发布过。请先把这个文件夹更新到那个副本的内容，再发布。", zh_hant: "這個資料夾的另一個副本在 {when} 發佈過。請先把這個資料夾更新到那個副本的內容，再發佈。", de: "Eine andere Kopie dieses Ordners wurde am {when} veröffentlicht. Bring diesen Ordner auf ihren Stand und veröffentliche dann erneut." },
+    audience_refused => { en: "Not published: this host can't yet limit pages to their readers.", zh_hans: "未发布：这个托管还不能把页面只给指定的读者看。", zh_hant: "未發佈：這個託管還不能把頁面只給指定的讀者看。", de: "Nicht veröffentlicht: Dieser Host kann Seiten noch nicht auf ihre Leser beschränken." },
     registering_site => { en: "Registering site…", zh_hans: "正在注册网站……", zh_hant: "正在註冊網站……", de: "Website wird registriert …" },
     uploading => { en: "Uploading {name}", zh_hans: "正在上传 {name}", zh_hant: "正在上傳 {name}", de: "{name} wird hochgeladen" },
     rechecking => { en: "Rechecking...", zh_hans: "重新检查……", zh_hant: "重新檢查……", de: "Wird erneut geprüft …" },
     resending => { en: "Resending...", zh_hans: "重新发送……", zh_hant: "重新傳送……", de: "Wird erneut gesendet …" },
     plugin_could_not_run => { en: "Plugin ‘{name}’ could not run — {detail} (content sync may be stale)", zh_hans: "插件“{name}”无法运行 —— {detail}（内容同步可能已过期）", zh_hant: "插件「{name}」無法執行 —— {detail}（內容同步可能已過時）", de: "Plugin „{name}“ konnte nicht ausgeführt werden — {detail} (die Inhaltssynchronisierung ist womöglich veraltet)" },
+    deploy_plugin_unavailable => {
+        en: "No publishing plugin is available. Check the selected host, installed plugins and folder trust.",
+        zh_hans: "没有可用的发布插件。请检查托管选择、已安装的插件和文件夹信任设置。",
+        zh_hant: "沒有可用的發佈外掛。請檢查託管選擇、已安裝的外掛和資料夾信任設定。",
+        de: "Kein Plugin zum Veröffentlichen verfügbar. Prüfe den gewählten Host, die installierten Plugins und die Vertrauenseinstellung für den Ordner."
+    },
     // ── Notebook processing progress ─────────────────────────────────────────
     processing_notebook       => { en: "Processing notebook {n}/{total}: {name}",          zh_hans: "正在处理笔记本 {n}/{total}：{name}",                 zh_hant: "正在處理筆記本 {n}/{total}：{name}", de: "Notebook {n}/{total} wird verarbeitet: {name}" },
     processing_notebook_short => { en: "Processing notebook {n}/{total}",                  zh_hans: "正在处理笔记本 {n}/{total}",                         zh_hant: "正在處理筆記本 {n}/{total}", de: "Notebook {n}/{total} wird verarbeitet" },
     skipped_notebook          => { en: "Skipped notebook {n}/{total} after {secs}s timeout: {name}", zh_hans: "已跳过笔记本 {n}/{total}（{secs} 秒后超时）：{name}", zh_hant: "已略過筆記本 {n}/{total}（{secs} 秒後逾時）：{name}", de: "Notebook {n}/{total} nach {secs} s Zeitüberschreitung übersprungen: {name}" },
     empty_folder_not_published => { en: "‘{folder}’ holds nothing yet, so it is not on the site; it appears once a page is in it", zh_hans: "“{folder}”里还没有任何内容，所以没有出现在网站上；放进页面后就会出现", zh_hant: "「{folder}」裡還沒有任何內容，所以沒有出現在網站上；放進頁面後就會出現", de: "„{folder}“ enthält noch nichts, daher steht er nicht auf der Website; er erscheint, sobald eine Seite darin liegt" },
+    list_name_unusable => { en: "‘{file}’ is not a list a page can use: a list’s name cannot be empty, hold / \\ : * ? \" < > |, start with a dot, end with a dot or a space, be longer than 40 characters, or be a name moss keeps (such as everyone or subscribers) or a Windows device name (such as con)", zh_hans: "“{file}”不能作为名单使用：名单的名称不能为空，不能包含 / \\ : * ? \" < > |，不能以点开头，不能以点或空格结尾，不能超过 40 个字符，也不能是青苔保留的名称（如 everyone、subscribers）或 Windows 的设备名（如 con）", zh_hant: "「{file}」不能作為名單使用：名單的名稱不能為空，不能包含 / \\ : * ? \" < > |，不能以點開頭，不能以點或空格結尾，不能超過 40 個字元，也不能是青苔保留的名稱（如 everyone、subscribers）或 Windows 的裝置名（如 con）", de: "„{file}“ ist keine Liste, die eine Seite nutzen kann: Ein Listenname darf nicht leer sein, nicht / \\ : * ? \" < > | enthalten, nicht mit einem Punkt beginnen, nicht mit einem Punkt oder Leerzeichen enden, nicht länger als 40 Zeichen sein und kein von moss belegter Name (etwa everyone oder subscribers) oder Windows-Gerätename (etwa con) sein" },
+    list_file_unusable => { en: "‘{file}’ is not used as a list: {why}", zh_hans: "“{file}”没有作为名单使用：{why}", zh_hant: "「{file}」沒有作為名單使用：{why}", de: "„{file}“ wird nicht als Liste verwendet: {why}" },
+    list_why_no_email => { en: "its first row has no email column and its first cell is not an address", zh_hans: "首行没有 email 列，第一个单元格也不是邮箱地址", zh_hant: "首列沒有 email 欄，第一個儲存格也不是電子郵件地址", de: "ihre erste Zeile hat keine Spalte email und ihre erste Zelle ist keine Adresse" },
+    list_why_too_many => { en: "it has more than 5,000 rows", zh_hans: "超过 5000 行", zh_hant: "超過 5000 列", de: "sie hat mehr als 5.000 Zeilen" },
+    list_why_too_large => { en: "it is larger than 512 KB", zh_hans: "超过 512 KB", zh_hant: "超過 512 KB", de: "sie ist größer als 512 KB" },
+    list_why_unreadable => { en: "it cannot be read ({error})", zh_hans: "无法读取（{error}）", zh_hant: "無法讀取（{error}）", de: "sie lässt sich nicht lesen ({error})" },
+    list_exists => { en: "A list named ‘{name}’ already exists", zh_hans: "已有名为“{name}”的名单", zh_hant: "已有名為「{name}」的名單", de: "Eine Liste namens „{name}“ gibt es bereits" },
+    list_missing => { en: "There is no list named ‘{name}’", zh_hans: "没有名为“{name}”的名单", zh_hant: "沒有名為「{name}」的名單", de: "Es gibt keine Liste namens „{name}“" },
+    list_file_unchanged => { en: "‘{file}’ could not be changed: {error}", zh_hans: "无法更改“{file}”：{error}", zh_hant: "無法更改「{file}」：{error}", de: "„{file}“ ließ sich nicht ändern: {error}" },
+    list_not_trashed => { en: "‘{name}’ could not be moved to the Trash, so nothing was deleted", zh_hans: "无法将“{name}”移到废纸篓，名单没有删除", zh_hant: "無法將「{name}」移到垃圾桶，名單沒有刪除", de: "„{name}“ konnte nicht in den Papierkorb gelegt werden und wurde nicht gelöscht" },
+    list_page_unchanged => { en: "The access of ‘{file}’ could not be changed: {error}", zh_hans: "无法更改“{file}”的访问设置：{error}", zh_hant: "無法更改「{file}」的存取設定：{error}", de: "Der Zugriff von „{file}“ ließ sich nicht ändern: {error}" },
+    list_name_twin => { en: "‘{file}’ and ‘{other}’ are one list name once capitals and accents are folded, so neither is used; rename one of them", zh_hans: "“{file}”与“{other}”在不区分大小写和重音后是同一个名单名称，因此都不会使用；请重命名其中一个", zh_hant: "「{file}」與「{other}」在不分大小寫和重音後是同一個名單名稱，因此都不會使用；請重新命名其中一個", de: "„{file}“ und „{other}“ sind nach dem Angleichen von Groß-/Kleinschreibung und Akzenten derselbe Listenname, daher wird keine verwendet; benennen Sie eine um" },
+    list_rows_skipped => { en: "{count} rows of ‘{file}’ are not email addresses and are left out of the list, the first at row {first}", zh_hans: "“{file}”中有 {count} 行不是电子邮件地址，已从名单中略去，第一处在第 {first} 行", zh_hant: "「{file}」中有 {count} 列不是電子郵件地址，已從名單中略去，第一處在第 {first} 列", de: "{count} Zeilen in „{file}“ sind keine E-Mail-Adressen und fehlen in der Liste, die erste in Zeile {first}" },
     comments_need_service => { en: "‘{page}’ asks for comments, but this site has no comments service; add [services.comments] to .moss/config.toml to show them", zh_hans: "“{page}”开启了评论，但这个网站没有评论服务；在 .moss/config.toml 中加入 [services.comments] 后才会显示", zh_hant: "「{page}」開啟了評論，但這個網站沒有評論服務；在 .moss/config.toml 中加入 [services.comments] 後才會顯示", de: "„{page}“ möchte Kommentare, aber diese Website hat keinen Kommentardienst; füge [services.comments] in .moss/config.toml hinzu, damit sie erscheinen" },
     notebook_skip_advisory    => { en: "skipped after {secs}s of blocked I/O — next rebuild retries", zh_hans: "已跳过（{secs} 秒 I/O 阻塞后）—— 下次重新构建时重试", zh_hant: "已略過（{secs} 秒 I/O 阻塞後）—— 下次重新建置時重試", de: "nach {secs} s Blockade beim Lesen oder Schreiben übersprungen — der nächste Build versucht es erneut" },
     // ── Build completion ──────────────────────────────────────────────────────
@@ -168,7 +193,6 @@ advisory_strings! {
     rendered_pages            => { en: "Rendered {n} pages",                               zh_hans: "已生成 {n} 个页面",                                  zh_hant: "已產生 {n} 個頁面", de: "{n} Seiten erstellt" },
     // ── Domain DNS connect phases (orchestrator → Job model) ─────────────────
     dns_checking              => { en: "Checking DNS for {domain}…",                       zh_hans: "正在为 {domain} 检查 DNS……",                       zh_hant: "正在為 {domain} 檢查 DNS……", de: "DNS für {domain} wird geprüft …" },
-    dns_configuring           => { en: "Configuring DNS records…",                         zh_hans: "正在配置 DNS 记录……",                              zh_hant: "正在設定 DNS 記錄……", de: "DNS-Einträge werden eingerichtet …" },
     platform_setup            => { en: "Setting up platform…",                             zh_hans: "正在设置平台……",                                   zh_hant: "正在設定平台……", de: "Plattform wird eingerichtet …" },
     dns_waiting               => { en: "Waiting for {domain}… ({attempt}/{total})",        zh_hans: "正在等待 {domain}……（{attempt}/{total}）",          zh_hant: "正在等待 {domain}……（{attempt}/{total}）", de: "Warten auf {domain} … ({attempt}/{total})" },
     domain_connect_failed     => { en: "Couldn't connect {domain} — verify your email in Settings", zh_hans: "无法连接 {domain} —— 请在设置中验证你的邮箱", zh_hant: "無法連線 {domain} —— 請在設定中驗證你的信箱", de: "{domain} konnte nicht verbunden werden — bestätige deine E-Mail-Adresse in den Einstellungen" },
@@ -183,10 +207,11 @@ advisory_strings! {
     // ── Deploy error toast titles (shown verbatim by the frontend) ───────────
     deploy_err_plugin         => { en: "Plugin error",                                     zh_hans: "插件错误",                                         zh_hant: "插件錯誤", de: "Plugin-Fehler" },
     deploy_err_config         => { en: "Configuration error",                              zh_hans: "配置错误",                                         zh_hant: "設定錯誤", de: "Konfigurationsfehler" },
+    moss_hosting              => { en: "moss hosting", zh_hans: "青苔托管", zh_hant: "青苔託管", de: "moss-Hosting" },
     // Fallback for a plugin that reports failure without saying why. The
     // plugin owns the user-facing toast; this only names the terminal stage
     // for the progress panel.
-    publish_failed            => { en: "Publish failed",                                   zh_hans: "发布失败",                                         zh_hant: "發布失敗", de: "Veröffentlichung fehlgeschlagen" },
+    publish_failed            => { en: "Publish failed",                                   zh_hans: "发布失败",                                         zh_hant: "發佈失敗", de: "Veröffentlichung fehlgeschlagen" },
     deploy_err_custom_domain  => { en: "Custom domain required",                           zh_hans: "需要自定义域名",                                   zh_hant: "需要自訂網域", de: "Eigene Domain erforderlich" },
     site_limit_one            => { en: "Your mosspub.com hosting includes 1 site.", zh_hans: "你的 mosspub.com 托管包含 1 个网站。", zh_hant: "你的 mosspub.com 託管包含 1 個網站。", de: "Dein mosspub.com-Hosting umfasst 1 Website." },
     site_limit_many           => { en: "Your mosspub.com hosting includes {limit} sites.", zh_hans: "你的 mosspub.com 托管包含 {limit} 个网站。", zh_hant: "你的 mosspub.com 託管包含 {limit} 個網站。", de: "Dein mosspub.com-Hosting umfasst {limit} Websites." },
@@ -197,6 +222,9 @@ advisory_strings! {
     import_from_host          => { en: "Importing from {host}",                           zh_hans: "正在从 {host} 导入",                               zh_hant: "正在從 {host} 匯入", de: "Import von {host}" },
     import_from_host_pages_one  => { en: "Importing from {host} · 1 page",        zh_hans: "正在从 {host} 导入 · 1 页",        zh_hant: "正在從 {host} 匯入 · 1 頁",        de: "Import von {host} · 1 Seite" },
     import_from_host_pages_many => { en: "Importing from {host} · {count} pages", zh_hans: "正在从 {host} 导入 · {count} 页", zh_hant: "正在從 {host} 匯入 · {count} 頁", de: "Import von {host} · {count} Seiten" },
+    import_from_host_pages_of => { en: "Importing from {host} · {count} of {total} pages", zh_hans: "正在从 {host} 导入 · {count} / {total} 页", zh_hant: "正在從 {host} 匯入 · {count} / {total} 頁", de: "Import von {host} · {count} von {total} Seiten" },
+    import_stopped => { en: "Stopped · {count} pages imported", zh_hans: "已停止 · 已导入 {count} 页", zh_hant: "已停止 · 已匯入 {count} 頁", de: "Angehalten · {count} Seiten importiert" },
+    import_capped => { en: "Page limit reached · {count} pages imported, the site has more", zh_hans: "已达页数上限 · 已导入 {count} 页，网站还有更多", zh_hant: "已達頁數上限 · 已匯入 {count} 頁，網站還有更多", de: "Seitenlimit erreicht · {count} Seiten importiert, die Website hat mehr" },
 }
 
 /// Resolve an advisory/progress key to the process app language.
@@ -285,14 +313,14 @@ mod tests {
     ///
     /// `mosspub.com`, `.moss/config.toml`, `moss.log` and `moss-*` class names
     /// are identifiers, not the brand — a neighbouring `.`, `-`, `/`, `_` or
-    /// alphanumeric marks one. Lowercasing is ASCII-only, so byte indices into
+    /// alphanumeric marks one, and a backtick before it a command to type. Lowercasing is ASCII-only, so byte indices into
     /// the lowered copy still index the original.
     fn says_moss_in_prose(v: &str) -> bool {
         let attached = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '/' | '_');
         v.to_ascii_lowercase().match_indices("moss").any(|(i, _)| {
             let before = v[..i].chars().next_back();
             let after = v[i + 4..].chars().next();
-            !before.is_some_and(attached) && !after.is_some_and(attached)
+            !before.is_some_and(|c| c == '`' || attached(c)) && !after.is_some_and(attached)
         })
     }
 

@@ -19,7 +19,7 @@ describe('connector rail CSS contract', () => {
 
   it('stacks rows above the rail: .seg z-index 1 > rail z-index 0', () => {
     expect(FT_CSS).toMatch(/\.seg\s*\{[^}]*z-index:\s*1/);
-    expect(FT_CSS).toMatch(/\[role="group"\]::before\s*\{[^}]*z-index:\s*0/);
+    expect(FT_CSS).toMatch(/\[role="group"\][^{]*::before\s*\{[^}]*z-index:\s*0/);
   });
 
   it('ties the rail +9px half-icon to the 18px icon box', () => {
@@ -27,7 +27,7 @@ describe('connector rail CSS contract', () => {
     // box is 18px wide. If the icon width changes, this test forces the +9 too.
     expect(FT_CSS).toMatch(/\.chev\s*\{[^}]*width:\s*18px/);
     expect(FT_CSS).toMatch(/\.dot\s*\{[^}]*width:\s*18px/);
-    expect(FT_CSS).toMatch(/\[role="group"\]::before\s*\{[^}]*\+\s*9px/);
+    expect(FT_CSS).toMatch(/\[role="group"\][^{]*::before\s*\{[^}]*\+\s*9px/);
   });
 
   it('hosts the rail on a real box, never display:contents', () => {
