@@ -187,6 +187,10 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- If an embedded heading or paragraph can’t be found, moss shows “Embed unavailable” instead of including the entire page.
+
+“Written by Codex on behalf of Guo Liu.”
+
 - When several files match an embed, the editor shows a document icon alongside the warning instead of marking the file as missing.
 - In the editor, clicking a folder in the collapsed breadcrumb shows only that folder’s contents. Tree lines stay aligned when you resize the panel and stop when a folder’s only file already appears beside its name.
 - The editor and preview use the same note for a wikilink or embed. Paths starting with `./`, `../` or `/` point to one location. A name like `[[Status]]` or `![[Team/Status]]` must match just one note. If several match, the editor lists them and the preview leaves the reference unresolved.
