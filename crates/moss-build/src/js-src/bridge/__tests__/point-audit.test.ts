@@ -26,7 +26,7 @@ describe("the frame resizing under a resting pointer", () => {
     const p = document.getElementById("p")!;
     let width = 600;
     p.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 20, right: width, bottom: 20, x: 0, y: 0, toJSON() {} });
-    p.dispatchEvent(new MouseEvent("pointermove", { bubbles: true }));
+    p.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, altKey: true }));
     const before = posted.filter((m) => m.type === "moss-point-hover").length;
     width = 300; // the editor pane opened and the page reflowed
     window.dispatchEvent(new Event("resize"));

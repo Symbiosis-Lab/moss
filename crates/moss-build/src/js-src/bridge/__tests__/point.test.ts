@@ -6,13 +6,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { installPoint, isInteractive, nextMode, ownerNode, ownerOfLine, ownerTree, pointing, walk, widened, type PointInput, type PointMode, type Tree } from "../point";
 
 const run = (inputs: PointInput[], from: PointMode = { available: false, held: false }) => inputs.reduce(nextMode, from);
-const on: PointInput = { kind: "shell", available: true, flash: false };
+const on: PointInput = { kind: "shell", available: true };
 
 describe("the pointing mode", () => {
   it("points while the shell says it is available, and not otherwise", () => {
     expect(pointing(run([]))).toBe(false);
     expect(pointing(run([on]))).toBe(true);
-    expect(pointing(run([on, { kind: "shell", available: false, flash: false }]))).toBe(false);
+    expect(pointing(run([on, { kind: "shell", available: false }]))).toBe(false);
   });
 
   it("widens to every element only while Alt is held over the frame, never while unavailable", () => {
@@ -148,7 +148,7 @@ describe("installPoint", () => {
   function open() {
     vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
     installPoint(window);
-    shell({ type: "moss-point-available", on: true, flash: true });
+    shell({ type: "moss-point-available", on: true });
   }
 
   it("asks the shell, and points at nothing until it says the editor is open", () => {
@@ -161,11 +161,15 @@ describe("installPoint", () => {
     expect(document.documentElement.className).toBe("");
   });
 
-  it("outlines on hover and flashes once when the editor opens, with no key held", () => {
+  it("keeps ordinary hover quiet and clears Alt-hover on release without another move", () => {
     open();
-    expect(posted.find((m) => m.type === "moss-point")).toMatchObject({ on: true });
-    fire($("p"), "pointermove");
-    expect(hovers().at(-1)).toMatchObject({ at: { target: { kind: "body-line", line: 6, element: "p" } } });
+    expect(posted.find((m) => m.type === "moss-point")).toEqual({ type: "moss-point", on: true });
+    fire($("a"), "pointermove");
+    expect(hovers()).toEqual([]);
+    fire($("p"), "pointermove", { altKey: true });
+    expect(hovers().at(-1)).toMatchObject({ at: { target: { line: 6 } } });
+    fire(document.body, "keyup", { key: "Alt" });
+    expect(hovers().at(-1)).toMatchObject({ at: null, pin: null });
     expect(document.documentElement.className).toBe("");
   });
 
@@ -271,11 +275,15 @@ describe("installPoint", () => {
       fire($("p"), "click");
     }
 
-    it("keeps the label on the picked owner while hover outlines another", () => {
+    it("keeps the label on the picked owner while only Alt-hover outlines another", () => {
       pinned();
       expect(hovers().at(-1)).toMatchObject({ at: null, pin: { target: { line: 6 } } });
       fire($("h"), "pointermove");
+      expect(hovers().at(-1)).toMatchObject({ at: null, pin: { target: { line: 6 } } });
+      fire($("h"), "pointermove", { altKey: true });
       expect(hovers().at(-1)).toMatchObject({ at: { target: { line: 4 } }, pin: { target: { line: 6 } } });
+      shell({ type: "moss-point-release" });
+      expect(hovers().at(-1)).toMatchObject({ at: null, pin: { target: { line: 6 } } });
     });
 
     it("ends on Escape, and on another pick", () => {

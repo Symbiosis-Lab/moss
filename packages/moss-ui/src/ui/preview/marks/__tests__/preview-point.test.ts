@@ -4,7 +4,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { host } from '../../../host';
 import { bindPreviewPoint, isPointAvailable, isPointPick, originLabel, originTarget, pointAvailable, pointLabel, setPointAvailable } from '../preview-point';
-import { CARET_LINE } from '../../../editor/session/instrument-events';
+import { CARET_LINE, POINT_RELEASE } from '../../../editor/session/instrument-events';
 
 describe('pointLabel', () => {
   test('names the thing, its file and its line', () => {
@@ -70,16 +70,16 @@ describe('the frame is told whether pointing is available', () => {
     return { iframe, sent, point, fromFrame, end: () => { point.destroy(); iframe.remove(); setPointAvailable(false); } };
   }
 
-  test('on each request, without a flash, and on each change, with one', () => {
+  test('reports availability once per change without requesting a flash', () => {
     const { sent, fromFrame, end } = bound();
     setPointAvailable(false);
     fromFrame({ type: 'moss-point-request' });
-    expect(sent).toHaveBeenCalledWith({ type: 'moss-point-available', on: false, flash: false }, '*');
+    expect(sent).toHaveBeenCalledWith({ type: 'moss-point-available', on: false }, '*');
     setPointAvailable(true);
     expect(isPointAvailable()).toBe(true);
-    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true, flash: true }, '*');
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true }, '*');
     setPointAvailable(true);
-    expect(sent.mock.calls.filter(([m]) => (m as { flash?: boolean }).flash)).toHaveLength(1);
+    expect(sent.mock.calls.filter(([m]) => (m as { on?: boolean }).on)).toHaveLength(1);
     fromFrame({ type: 'moss-point-request' });
     expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'moss-point-line' }), '*');
     end();
@@ -91,6 +91,12 @@ describe('the frame is told whether pointing is available', () => {
     host.bus = { ...was, on: ((name: string, cb: (payload: unknown) => void) => { heard.set(name, cb); return () => heard.delete(name); }) as typeof was.on };
     const { sent, end } = bound();
     host.bus = was;
+    setPointAvailable(true);
+    heard.get(POINT_RELEASE)!({});
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-release' }, '*');
+    sent.mockClear();
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt' }));
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-release' }, '*');
     heard.get(CARET_LINE)!({ path: 'index.md', line: 6 });
     expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line: 6 }, '*');
     heard.get(CARET_LINE)!({ path: 'footer.md', line: 2 });

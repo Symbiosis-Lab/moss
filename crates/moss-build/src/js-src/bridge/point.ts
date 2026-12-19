@@ -2,14 +2,14 @@
  * The frame's half of pointing at the page.
  *
  * While pointing is available (the shell says so while the editor is open)
- * hover reports the source owner under the pointer (its target and box) to the
+ * Alt-hover reports the source owner under the pointer (its target and box) to the
  * shell, which draws the outline and the label above the frame, and a plain
  * click on content the page gives no click of its own reports a pick: the
  * editor's caret goes to that line, and nothing is written. Links, controls and
  * anything else interactive keep their click; Alt-click picks any of them, and
  * is the only click that is swallowed whole. A click that ends a drag with text
  * selected is no pick. A pick pins: the label stays on the picked owner, where
- * its second part can be clicked, while hover goes on outlining other owners;
+ * its second part can be clicked, while Alt-hover goes on outlining other owners;
  * Escape, the editor closing or another pick ends it. Alt with the arrow keys
  * walks the owners from the pick or the hover. Nothing is drawn in the page: its
  * only marks are a cursor stylesheet and, while Alt is held, two classes on `<html>`.
@@ -37,7 +37,7 @@ export interface PointMode {
 }
 
 export type PointInput =
-  | { kind: "shell"; available: boolean; flash: boolean }
+  | { kind: "shell"; available: boolean }
   /** A pointer event: the one input that can engage a held Alt. */
   | { kind: "pointer"; alt: boolean }
   /** A key event: it can only release Alt, since a pointer at rest is no pointing. */
@@ -187,7 +187,7 @@ export function installPoint(win: Window): void {
   };
   const pick = (el: Element) => {
     const target = ownersOf(el)[0];
-    current = el;
+    current = widened(mode) ? el : null;
     pinned = { el, target, style: styleOrigin(el) };
     postHover();
     post({ type: "moss-point-pick", target });
@@ -196,15 +196,18 @@ export function installPoint(win: Window): void {
   function apply(input: PointInput): void {
     const was = mode;
     mode = nextMode(mode, input);
-    if (widened(was) !== widened(mode)) marks(false);
+    if (widened(was) !== widened(mode)) {
+      marks(false);
+      if (!widened(mode) && current) {
+        current = null;
+        postHover();
+      }
+    }
     if (was.available === mode.available) return;
     if (!mode.available) current = pinned = null;
-    // Opening the editor flashes every owner in view once, so the person sees what can be picked.
-    const flash = mode.available && input.kind === "shell" && input.flash ? Array.from(doc.body?.querySelectorAll(ANNOTATED) ?? []).filter(ownsItself).map(boxOf).filter(inView) : [];
-    post({ type: "moss-point", on: mode.available, flash });
+    post({ type: "moss-point", on: mode.available });
     postCaret();
   }
-  const inView = (b: Box) => b.width > 0 && b.height > 0 && b.top < win.innerHeight && b.top + b.height > 0;
 
   function hover(el: Element | null): void {
     const node = ownerNode(el);
@@ -216,13 +219,10 @@ export function installPoint(win: Window): void {
 
   win.addEventListener("pointermove", (e) => {
     apply({ kind: "pointer", alt: e.altKey });
-    if (pointing(mode)) hover(e.target instanceof Element ? e.target : null);
+    if (widened(mode)) hover(e.target instanceof Element ? e.target : null);
   }, { capture: true, passive: true });
 
-  doc.documentElement.addEventListener("pointerleave", () => {
-    apply({ kind: "leave" });
-    if (current) { current = null; if (pointing(mode)) postHover(); }
-  });
+  doc.documentElement.addEventListener("pointerleave", () => apply({ kind: "leave" }));
 
   // Window capture runs before the document-capture link interceptor, the viewer guard and site scripts.
   const altOnly = (e: MouseEvent) => {
@@ -241,9 +241,8 @@ export function installPoint(win: Window): void {
     if (e.altKey) e.preventDefault();
     else if (!owner) return;
     e.stopImmediatePropagation();
-    current = owner;
     if (owner) pick(owner);
-    else postHover();
+    else hover(null);
   }, true);
   win.addEventListener("dblclick", altOnly, true);
   win.addEventListener("auxclick", altOnly, true);
@@ -276,8 +275,9 @@ export function installPoint(win: Window): void {
 
   win.addEventListener("message", (e: MessageEvent) => {
     if (e.source !== win.parent) return;
-    const d = e.data as { type?: unknown; on?: unknown; flash?: unknown; line?: unknown; file?: unknown } | null;
-    if (d?.type === "moss-point-available") apply({ kind: "shell", available: d.on === true, flash: d.flash === true });
+    const d = e.data as { type?: unknown; on?: unknown; line?: unknown; file?: unknown } | null;
+    if (d?.type === "moss-point-available") apply({ kind: "shell", available: d.on === true });
+    else if (d?.type === "moss-point-release") apply({ kind: "leave" });
     else if (d?.type === "moss-point-line") {
       caret = typeof d.line === "number" && Number.isInteger(d.line) && d.line > 0 ? { line: d.line, file: typeof d.file === "string" ? d.file : null } : null;
       postCaret();

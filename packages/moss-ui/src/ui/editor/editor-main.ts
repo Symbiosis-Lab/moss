@@ -8,6 +8,7 @@
 import { installLogBridge } from "../lib/install-log-bridge";
 import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
 import { engine } from '../engine';
+import { POINT_RELEASE } from './session/instrument-events';
 import { createRenameViaTree } from './session/rename-via-tree';
 import { mountPageComments, type PageCommentsFoot } from './page-comments';
 installLogBridge('action-panel');
@@ -132,6 +133,10 @@ function adjustEditorScale(delta: number): void {
 
 // AbortController lets us remove all keydown listeners on beforeunload
 const scaleAbort = new AbortController();
+
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'Alt') uiHost.bus.emit(POINT_RELEASE, {});
+}, { capture: true, signal: scaleAbort.signal });
 
 // Restore saved font size immediately (before CM6 mounts) + follow the shell.
 initEditorFontScale(document.documentElement);

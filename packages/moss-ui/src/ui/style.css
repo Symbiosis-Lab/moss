@@ -7037,10 +7037,8 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   pointer-events: auto;
 }
 
-/* Pointing at the page (preview-point.ts): a neutral outline and a label on
-   what the pointer is over and on what the editor's caret line produced, and one
-   flash of everything pickable when the editor opens. It stacks with the hints. Reach (preview-reach.ts)
-   draws in the same way: an outline on everything a theme token styles, and its count. */
+/* Alt-hover, a picked source and the editor caret share their outline geometry
+   with the elements a theme token styles. */
 .moss-point-layer,
 .moss-reach-layer {
   position: fixed;
@@ -7049,7 +7047,6 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   pointer-events: none;
 }
 .moss-point-outline,
-.moss-point-flash,
 .moss-reach-outline {
   --outset: var(--moss-space-2xs);
   position: absolute;
@@ -7062,14 +7059,6 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   box-sizing: border-box;
   border: 1.5px solid var(--moss-color-text-secondary);
   border-radius: calc(var(--moss-border-radius) / 2);
-}
-.moss-point-flash {
-  border-width: 1px;
-  animation: moss-point-flash 0.7s ease-out forwards;
-}
-@keyframes moss-point-flash {
-  from { opacity: 0.9; }
-  to { opacity: 0; }
 }
 .moss-point-label {
   position: absolute;
@@ -7099,9 +7088,6 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 .moss-point-label-origin:hover,
 .moss-point-label-origin:focus-visible {
   background: color-mix(in srgb, var(--moss-color-bg) 18%, transparent);
-}
-@media (prefers-reduced-motion: reduce) {
-  .moss-point-flash { animation: none; }
 }
 /* Many at once: thinner, with a ring of the page colour so it reads on any page. */
 .moss-reach-outline {
