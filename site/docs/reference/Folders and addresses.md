@@ -317,7 +317,7 @@ An agent: `moss guide authoring`.
 
 ## What travels with the folder
 
-A site is its folder, but not all of `.moss/` goes where the folder goes. What a copy carries depends on how it is copied: git leaves out what `.moss/.gitignore` lists, and a synced cloud folder (iCloud, Google Drive, Nextcloud, Dropbox) carries everything except build output.
+These lists assume the default rules in `.moss/.gitignore`. Git copies files you commit. Ignore rules leave already tracked files alone, and custom rules can change which new files Git sees. A synced folder can also carry private records and signing keys. Check what your provider syncs before sharing it.
 
 ### With git and with a synced folder
 
@@ -325,18 +325,18 @@ A site is its folder, but not all of `.moss/` goes where the folder goes. What a
 - `.moss/plugins/`, the site's plugins;
 - `.moss/state.toml`, which site the folder publishes to;
 - `.moss/redirects.json`, the addresses that forward;
-- `.moss/deploy/`, the record of what was published;
-- `.moss/data/social/` and `.moss/data/comment-sync-state.json`, the site's comments and hides.
+- `.moss/deploy/`, the record of what was published.
 
 ### Only with a synced folder
 
 - `.moss/identity/`, the folder's sign-in key: whoever has a copy of the folder can publish it. A folder other people write in can keep it outside: set `MOSS_IDENTITY_DIR` to the folder that holds it, and moss reads the key there and never writes one into the site;
 - `.moss/keys/`, the other keys a publish signs with;
 - `.moss/data/`, the visits, subscribers, form answers and other records ([[Data files]]);
+- `.moss/data/social/` and `.moss/data/comment-sync-state.json`, comments and their sync state, both covered by `data/*`;
 - `.moss/lists/`, the lists of readers a page can be for, one address per row;
 - `.moss/history/`, the earlier versions of pages;
 - `.moss/agents/`, `.moss/maps/`, `.moss/logs/` and `.moss/cache/`.
 
 ### Stays on this computer
 
-- `.moss/build.nosync/`, with `.moss/build.nosync/cache/`, `.moss/build.nosync/staging/` and `.moss/build.nosync/generations/`: the built site, made again by the next build.
+- `.moss/build.nosync/`, with `.moss/build.nosync/cache/`, `.moss/build.nosync/staging/` and `.moss/build.nosync/generations/`: build output from older versions of moss. Leave it in place if another computer still uses an older version. Current versions store build output outside the site folder.

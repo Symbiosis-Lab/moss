@@ -76,9 +76,8 @@
 //! replica. A cloud-only blob there is a miss, requested and recomputed without
 //! a wait. What an older moss built inside the folder stays where it is.
 //!
-//! **Tracked by git, except the rows marked `gitignore`.** Settings, theme and
-//! deploy records travel in a site's repository; identity, keys, caches and
-//! re-fetchable binaries do not (see [`moss_gitignore`]).
+//! Each `gitignore` row contributes a pattern to [`moss_gitignore`]. A more
+//! specific rule for watching a file does not undo its parent's exclusion.
 //!
 //! ## config.toml vs state.toml
 //!
@@ -918,7 +917,7 @@ pub struct MossPathRule {
     /// Who may write it. Outside `.moss/`, a path with no rule is the
     /// author's; inside, a path with no rule is moss's.
     pub writer: Writer,
-    /// Must never reach a commit — contributes a line to `.moss/.gitignore`.
+    /// Contributes a line to `.moss/.gitignore`. An ancestor may already cover this path.
     pub gitignore: bool,
     /// What a cloud provider may do with this path.
     ///
@@ -1310,6 +1309,11 @@ pub fn moss_gitignore() -> String {
     gitignore_rules().map(|(_, line)| format!("{line}\n")).collect()
 }
 
+/// A registered path can inherit an exclusion even when it adds no line of its own.
+fn covering_gitignore_rule(rel: &str) -> Option<&'static MossPathRule> {
+    MOSS_PATH_RULES.iter().find(|rule| rule.gitignore && rel.starts_with(rule.rel))
+}
+
 /// Each gitignored rule paired with the line it contributes.
 ///
 /// Public because the writer that consumes it — `ensure_moss_gitignore` — stays
@@ -1590,7 +1594,7 @@ mod tests {
             part.split('`').skip(1).step_by(2).collect()
         };
         for rule in MOSS_PATH_RULES.iter().filter(|r| r.rel.starts_with(".moss/")) {
-            let heading = match (rule.cloud.is_excluded(), rule.gitignore) {
+            let heading = match (rule.cloud.is_excluded(), covering_gitignore_rule(rule.rel).is_some()) {
                 (true, _) => HEADINGS[2],
                 (false, true) => HEADINGS[1],
                 (false, false) => HEADINGS[0],
@@ -2157,8 +2161,8 @@ pub(crate) fn note_hidden_moss_files(site_root: &std::path::Path) {
     }
     let tracked: Vec<&str> = MOSS_PATH_RULES
         .iter()
-        .filter(|r| !r.gitignore && !r.cloud.is_excluded() && r.rel.starts_with(".moss/"))
-        .filter(|r| !MOSS_PATH_RULES.iter().any(|o| o.gitignore && r.rel.starts_with(o.rel)))
+        .filter(|r| !r.cloud.is_excluded() && r.rel.starts_with(".moss/"))
+        .filter(|r| covering_gitignore_rule(r.rel).is_none())
         .map(|r| r.rel)
         .collect();
     let reincluded = |rel: &str| {
@@ -2232,7 +2236,7 @@ history/
         std::fs::create_dir_all(&moss_root).unwrap();
         ensure_moss_gitignore(&moss_root).unwrap();
 
-        let ignored = |rel: &str| git(&["check-ignore", "-q", rel]).status.success();
+        let ignored = |rel: &str| git(&["check-ignore", "--no-index", "-q", rel]).status.success();
         assert!(!ignored(".moss/redirects.json"), "the redirect history must be trackable");
         assert!(ignored(".moss/data/social/feed.json"), "comments pulled from other platforms stay local");
         assert!(ignored(".moss/data/comment-sync-state.json"));
