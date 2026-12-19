@@ -118,16 +118,13 @@ fn resolve_embeds_inner(
                 None => fail(format!("Embed target not found: '{file_path}'")),
                 Some(file_content) => 'note: {
                     let body = crate::frontmatter::body(&file_content);
-                    let (section, first_line) = match select_section(body, heading_anchor) {
-                        Some(section) => section,
-                        None => {
-                            let anchor = heading_anchor.unwrap_or_default();
-                            if anchor.starts_with('^') {
-                                break 'note fail(format!("Block reference '{anchor}' not found in '{file_path}'"));
-                            }
-                            fail(format!("Heading '#{anchor}' not found in '{file_path}'"));
-                            (body.to_string(), 0)
-                        }
+                    let Some((section, first_line)) = select_section(body, heading_anchor) else {
+                        let anchor = heading_anchor.unwrap_or_default();
+                        break 'note fail(if anchor.starts_with('^') {
+                            format!("Block reference '{anchor}' not found in '{file_path}'")
+                        } else {
+                            format!("Heading '#{anchor}' not found in '{file_path}'")
+                        });
                     };
                     let seed = map.is_some().then(|| {
                         let above_body = file_content.lines().count().saturating_sub(body.lines().count());
@@ -561,13 +558,7 @@ mod tests {
 
     #[test]
     fn test_heading_scoped_embed_raw_anchor() {
-        // Regression: the wikilink resolver emits the embed marker with the
-        // RAW, un-slugged anchor exactly as the author typed it — e.g.
-        // `![[slots#Template slots]]` becomes
-        // `<!-- moss-embed:slots.md#Template slots -->` (space + capital T).
-        // The resolver must slug the target anchor the same way it slugs each
-        // heading, or it falsely reports "Heading not found" and inlines the
-        // WHOLE file as a fallback (leaking every sibling section).
+        // Wikilinks preserve the raw heading, including spaces and case.
         let mut files = HashMap::new();
         files.insert(
             "slots.md".to_string(),
@@ -608,20 +599,28 @@ mod tests {
     }
 
     #[test]
-    fn test_heading_not_found() {
-        let mut files = HashMap::new();
-        files.insert(
-            "guide.md".to_string(),
-            "---\ntitle: Guide\n---\n# Intro\nIntro text.".to_string(),
-        );
+    fn a_missing_heading_shows_only_the_unavailable_marker() {
+        let files = HashMap::from([("guide.md".to_string(), "# Intro\nIntro text.".to_string())]);
+        let result = resolve_embeds("<!-- moss-embed:guide.md#Gone -->", "index.md", &mock_reader(&files));
 
-        let content = "<!-- moss-embed:guide.md#nonexistent -->";
-        let result = resolve_embeds(content, "index.md", &mock_reader(&files));
-
-        // Full body inlined when heading not found.
-        assert!(result.content.contains("Intro text."));
+        assert_eq!(result.content, r#"<div class="moss-embed-missing">Embed unavailable: guide.md#Gone</div>"#);
         assert_eq!(result.diagnostics.len(), 1);
-        assert!(result.diagnostics[0].message.contains("not found"));
+        assert_eq!(result.diagnostics[0].message, "Heading '#Gone' not found in 'guide.md'");
+    }
+
+    #[test]
+    fn a_missing_nested_heading_stops_before_following_unselected_embeds() {
+        let files = HashMap::from([
+            ("outer.md".to_string(), "Before\n\n<!-- moss-embed:guide.md#Gone -->\n\nAfter".to_string()),
+            ("guide.md".to_string(), "# Intro\n\n<!-- moss-embed:other.md -->".to_string()),
+        ]);
+        let result = resolve_embeds("<!-- moss-embed:outer.md -->", "index.md", &mock_reader(&files));
+
+        assert!(result.content.starts_with("Before") && result.content.ends_with("After"));
+        assert!(result.content.contains("Embed unavailable: guide.md#Gone"));
+        assert_eq!(result.diagnostics.len(), 1);
+        assert_eq!(result.diagnostics[0].source_path, "outer.md");
+        assert_eq!(result.embed_deps.len(), 2);
     }
 
     #[test]
