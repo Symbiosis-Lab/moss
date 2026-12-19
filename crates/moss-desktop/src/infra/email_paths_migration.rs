@@ -14,6 +14,7 @@
 //! It removes nothing. In a folder shared between computers a removal reaches
 //! all of them, and one that has not updated still reads the old files.
 
+use crate::build::icloud;
 use anyhow::{ensure, Result};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
@@ -32,45 +33,64 @@ pub fn migrate_legacy_paths(project_root: &Path) -> Result<()> {
     let target = dir.join("subscribers.csv");
     let mark = dir.join(MIGRATED_MARK);
     let source = data.join("subscribers.csv");
-    for path in [&moss, &data, &dir, &mark, &target, &source] {
+    for path in [&moss, &data, &dir, &mark] {
         match path.symlink_metadata() {
             Ok(meta) if meta.is_symlink() => return Ok(()),
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
             _ => {}
         }
     }
-    match read_or_defer(&mark) {
-        Some(Some(text)) if text == PENDING => {
-            ensure!(read_or_defer(&target) != Some(None), "{PENDING}");
-            return Ok(());
-        }
-        Some(None) => {}
-        _ => return Ok(()),
-    }
-    let Some(current) = read_or_defer(&target) else { return Ok(()) };
-    let Some(Some(legacy)) = read_or_defer(&source) else { return Ok(()) };
-    // An earlier copy can have stopped after installing the list. Seal it
-    // without interpreting either CSV, including a header-only current list.
-    if current.is_some() {
-        install(stage(&dir, MARK_TEXT.as_bytes())?, &mark)?;
+    if icloud::is_still_in_the_cloud(&mark) {
         return Ok(());
     }
+    let pending = match read_or_defer(&mark) {
+        Some(Some(text)) if text == PENDING => true,
+        Some(None) => false,
+        _ => return Ok(()),
+    };
+    // A local list, even an empty one, outranks a legacy file that might
+    // arrive later. Check readability without loading either list.
+    match target.symlink_metadata() {
+        Ok(meta) if meta.is_file() && !icloud::is_still_in_the_cloud(&target) => {
+            if std::fs::File::open(&target).is_err() {
+                return Ok(());
+            }
+            if pending {
+                return finish(&mark);
+            }
+            install(stage(&dir, MARK_TEXT.as_bytes())?, &mark)?;
+            return Ok(());
+        }
+        Err(e) if icloud::is_definitely_absent(&target, &e) => {}
+        _ => return Ok(()),
+    }
+    ensure!(!pending, "{PENDING}");
+    let Some(legacy) = read_legacy(&source) else { return Ok(()) };
     let bytes = upgrade_csv(&legacy)?;
     std::fs::create_dir_all(&dir)?;
     let list = stage(&dir, &bytes)?;
-    if read_or_defer(&source).flatten().as_ref() != Some(&legacy) {
-        return Ok(());
-    }
-    commit(&dir, list)
+    commit(&dir, list, &source, &legacy)
 }
 
-fn commit(dir: &Path, list: NamedTempFile) -> Result<()> {
+fn read_legacy(source: &Path) -> Option<String> {
+    if !source.symlink_metadata().ok()?.is_file() || icloud::is_still_in_the_cloud(source) {
+        return None;
+    }
+    read_or_defer(source).flatten()
+}
+
+fn finish(mark: &Path) -> Result<()> {
+    crate::infra::atomic_write::write_atomic(mark, MARK_TEXT).map_err(anyhow::Error::msg)
+}
+
+fn commit(dir: &Path, list: NamedTempFile, source: &Path, legacy: &str) -> Result<()> {
     let mark = dir.join(MIGRATED_MARK);
     if install(stage(dir, PENDING.as_bytes())?, &mark)? {
         #[cfg(unix)]
         std::fs::File::open(dir)?.sync_all()?;
+        ensure!(read_legacy(source).as_deref() == Some(legacy), "{PENDING}");
         install(list, &dir.join("subscribers.csv"))?;
-        crate::infra::atomic_write::write_atomic(&mark, MARK_TEXT).map_err(anyhow::Error::msg)?;
+        finish(&mark)?;
     }
     Ok(())
 }
@@ -254,6 +274,26 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_current_list_is_sealed_before_a_delayed_or_unreadable_source_returns() {
+        for unreadable in [false, true] {
+            let tmp = TempDir::new().unwrap();
+            let data = tmp.path().join(".moss/data");
+            let list = data.join("email/subscribers.csv");
+            let source = data.join("subscribers.csv");
+            write(&list, "");
+            if unreadable {
+                std::fs::write(&source, [0xff]).unwrap();
+            }
+            migrate_legacy_paths(tmp.path()).unwrap();
+            assert_eq!(std::fs::metadata(&list).unwrap().len(), 0);
+            std::fs::remove_file(&list).unwrap();
+            write(&source, LEGACY);
+            migrate_legacy_paths(tmp.path()).unwrap();
+            assert!(!list.exists());
+        }
+    }
+
+    #[test]
     fn only_an_interrupted_import_warns_and_neither_marker_allows_recopy() {
         let tmp = TempDir::new().unwrap();
         let data = tmp.path().join(".moss/data");
@@ -276,6 +316,35 @@ mod tests {
     }
 
     #[test]
+    fn a_source_changed_after_staging_is_never_installed() {
+        let tmp = TempDir::new().unwrap();
+        let data = tmp.path().join(".moss/data");
+        let dir = data.join("email");
+        let source = data.join("subscribers.csv");
+        write(&source, LEGACY);
+        std::fs::create_dir(&dir).unwrap();
+        let list = stage(&dir, &upgrade_csv(LEGACY).unwrap()).unwrap();
+        write(&source, "email,subscribed_at\n");
+        assert!(commit(&dir, list, &source, LEGACY).is_err());
+        assert!(migrate_legacy_paths(tmp.path()).is_err());
+        assert!(!dir.join("subscribers.csv").exists());
+    }
+
+    #[test]
+    fn a_pending_marker_with_a_current_list_finishes_without_recopy() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().join(".moss/data/email");
+        let list = dir.join("subscribers.csv");
+        write(&dir.join(MIGRATED_MARK), PENDING);
+        write(&list, "current");
+        migrate_legacy_paths(tmp.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), "current");
+        std::fs::remove_file(&list).unwrap();
+        migrate_legacy_paths(tmp.path()).unwrap();
+        assert!(!list.exists());
+    }
+
+    #[test]
     fn losing_the_staged_copy_leaves_an_actionable_marker() {
         let tmp = TempDir::new().unwrap();
         let data = tmp.path().join(".moss/data");
@@ -284,7 +353,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let list = stage(&dir, &upgrade_csv(LEGACY).unwrap()).unwrap();
         std::fs::remove_file(list.path()).unwrap();
-        assert!(commit(&dir, list).is_err());
+        assert!(commit(&dir, list, &data.join("subscribers.csv"), LEGACY).is_err());
         let warning = migrate_legacy_paths(tmp.path()).unwrap_err().to_string();
         assert!(warning.contains("consent"));
         assert!(!dir.join("subscribers.csv").exists());
@@ -296,18 +365,20 @@ mod tests {
         let dir = tmp.path();
         let mark = dir.join(MIGRATED_MARK);
         let list = dir.join("subscribers.csv");
+        let source = dir.join("legacy.csv");
+        write(&source, LEGACY);
         let pending = || stage(dir, &upgrade_csv(LEGACY).unwrap()).unwrap();
         std::fs::create_dir(&mark).unwrap();
-        let _ = commit(dir, pending());
+        let _ = commit(dir, pending(), &source, LEGACY);
         assert!(!list.exists());
         std::fs::remove_dir(&mark).unwrap();
         let first = pending();
         let second = pending();
         write(&list, "newer data");
-        commit(dir, first).unwrap();
+        commit(dir, first, &source, LEGACY).unwrap();
         assert_eq!(std::fs::read_to_string(&list).unwrap(), "newer data");
         std::fs::remove_file(&list).unwrap();
-        commit(dir, second).unwrap();
+        commit(dir, second, &source, LEGACY).unwrap();
         assert!(!list.exists());
     }
 
