@@ -9,55 +9,87 @@
 //! the server's `/subscribers` endpoint, which the CSV is a direct mirror of
 //! (the `Subscriber` Rust struct uses `#[serde(rename = "subscribedAt")]`).
 //!
-//! `migrate_legacy_paths()` runs from `HostStore::run_vault_migrations`, which
-//! is the one point both the GUI and `moss build` pass through, so a site is
-//! upgraded in place whoever opens it. It is idempotent — a second invocation
-//! is a no-op.
-//!
-//! It lives in `infra/` rather than beside the email channel because nothing
-//! it does is email: it copies a CSV into the new layout with a new header
-//! row. It never reads the email config and never sends anything.
+//! Desktop runs this on vault open. Standalone builds leave the files alone.
 //!
 //! It removes nothing. In a folder shared between computers a removal reaches
 //! all of them, and one that has not updated still reads the old files.
 
-use anyhow::Result;
+use anyhow::{ensure, Result};
+use std::io::{ErrorKind, Write};
 use std::path::Path;
+use tempfile::NamedTempFile;
 
-/// Written once the legacy list has been copied, and never removed by moss.
-/// It outlives the list, so a list the person later deletes is not rebuilt
-/// from the legacy file, which would subscribe again everyone who has left
-/// since. The `.moss/data/email/` folder cannot stand in for it: the build
-/// writes other files there first.
+// Older desktop versions check only for existence. Even a pending marker must
+// prevent a recopy: the missing target could have been deliberately deleted.
 const MIGRATED_MARK: &str = "legacy-subscribers-migrated";
-const MARK_TEXT: &str = "moss copied .moss/data/subscribers.csv into subscribers.csv here once, and will not copy it again.\n";
+const MARK_TEXT: &str = "moss will not import the legacy subscriber list again.\n";
+const PENDING: &str = "Subscriber import interrupted. Check current consent before recovering the list.\n";
 
-/// Migrate legacy email-channel paths under `project_root` to the current
-/// layout.
-///
-/// - Copies `.moss/data/subscribers.csv` to
-///   `.moss/data/email/subscribers.csv`, expanding the header from
-///   `email,subscribed_at` to `email,scope,status,subscribedAt,legacyPreScope`
-///   and backfilling `scope = ""` (empty — these rows pre-date the scope
-///   wire format), `status = "confirmed"`, and `legacyPreScope = true` for
-///   each existing row. The new column header is camelCase to match the
-///   `Subscriber` serde wire shape (and seta's `/subscribers` payload).
-///   The resolver falls through these legacy rows to every scope-tagged
-///   send so existing readers don't go silent during the migration window.
 pub fn migrate_legacy_paths(project_root: &Path) -> Result<()> {
-    let email_dir = project_root.join(".moss/data/email");
-    let target_csv = email_dir.join("subscribers.csv");
-    let mark = email_dir.join(MIGRATED_MARK);
-    for done in [&target_csv, &mark] {
-        if read_or_defer(done) != Some(None) {
-            return Ok(());
+    let moss = project_root.join(".moss");
+    let data = moss.join("data");
+    let dir = data.join("email");
+    let target = dir.join("subscribers.csv");
+    let mark = dir.join(MIGRATED_MARK);
+    let source = data.join("subscribers.csv");
+    for path in [&moss, &data, &dir, &mark, &target, &source] {
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_symlink() => return Ok(()),
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
         }
     }
-    let Some(Some(legacy_text)) = read_or_defer(&project_root.join(".moss/data/subscribers.csv")) else {
+    match read_or_defer(&mark) {
+        Some(Some(text)) if text == PENDING => {
+            ensure!(read_or_defer(&target) != Some(None), "{PENDING}");
+            return Ok(());
+        }
+        Some(None) => {}
+        _ => return Ok(()),
+    }
+    let Some(current) = read_or_defer(&target) else { return Ok(()) };
+    let Some(Some(legacy)) = read_or_defer(&source) else { return Ok(()) };
+    // An earlier copy can have stopped after installing the list. Seal it
+    // without interpreting either CSV, including a header-only current list.
+    if current.is_some() {
+        install(stage(&dir, MARK_TEXT.as_bytes())?, &mark)?;
         return Ok(());
-    };
-    upgrade_csv(&legacy_text, &target_csv)?;
-    crate::infra::atomic_write::write_atomic(&mark, MARK_TEXT).map_err(anyhow::Error::msg)
+    }
+    let bytes = upgrade_csv(&legacy)?;
+    std::fs::create_dir_all(&dir)?;
+    let list = stage(&dir, &bytes)?;
+    if read_or_defer(&source).flatten().as_ref() != Some(&legacy) {
+        return Ok(());
+    }
+    commit(&dir, list)
+}
+
+fn commit(dir: &Path, list: NamedTempFile) -> Result<()> {
+    let mark = dir.join(MIGRATED_MARK);
+    if install(stage(dir, PENDING.as_bytes())?, &mark)? {
+        #[cfg(unix)]
+        std::fs::File::open(dir)?.sync_all()?;
+        install(list, &dir.join("subscribers.csv"))?;
+        crate::infra::atomic_write::write_atomic(&mark, MARK_TEXT).map_err(anyhow::Error::msg)?;
+    }
+    Ok(())
+}
+
+fn stage(dir: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
+    let mut file = NamedTempFile::new_in(dir)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    Ok(file)
+}
+
+// A racing writer owns its file. Replacing even an empty list could revive
+// recipients, and only the writer that claimed the marker may install a list.
+fn install(file: NamedTempFile, path: &Path) -> Result<bool> {
+    match file.persist_noclobber(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.error.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e.error.into()),
+    }
 }
 
 /// The file's text, `Some(None)` when it is proven absent, or `None` when it
@@ -65,36 +97,22 @@ pub fn migrate_legacy_paths(project_root: &Path) -> Result<()> {
 /// the migration waits for a later run rather than write over a list.
 fn read_or_defer(path: &Path) -> Option<Option<String>> {
     crate::build::cloud_readiness::read_input_if_present(path)
-        .inspect_err(|e| {
-            log::warn!("email path migration deferred: {} is present but unreadable ({e})", path.display())
-        })
+        .inspect_err(|e| log::warn!("email path migration deferred: {:?}", e.kind()))
         .ok()
 }
 
-/// Rewrite legacy two-column CSV text (`email,subscribed_at`) into the
-/// five-column form (`email,scope,status,subscribedAt,legacyPreScope`) to
-/// `to`, backfilling missing columns. The `subscribedAt` column matches the
-/// serde-renamed field on `Subscriber`, so `csv::Reader::deserialize`
-/// accepts it directly. `legacyPreScope = true` marks the row so the
-/// audience resolver can fall through to every scope-tagged send.
-fn upgrade_csv(content: &str, to: &Path) -> Result<()> {
-    let mut out = String::from("email,scope,status,subscribedAt,legacyPreScope\n");
-    for (i, line) in content.lines().enumerate() {
-        if i == 0 {
-            // legacy header — discard, we wrote our own above
-            continue;
-        }
-        let parts: Vec<&str> = line.split(',').collect();
-        if parts.len() < 2 {
-            // malformed / empty — skip silently rather than abort the migration
-            continue;
-        }
-        out.push_str(&format!(
-            "{},,confirmed,{},true\n",
-            parts[0], parts[1]
-        ));
+/// Only the two-column legacy schema implies confirmation across scopes.
+fn upgrade_csv(content: &str) -> Result<Vec<u8>> {
+    let mut input = csv::Reader::from_reader(content.as_bytes());
+    ensure!(input.headers()?.iter().eq(["email", "subscribed_at"]), "unexpected legacy subscriber header");
+    let mut out = csv::Writer::from_writer(Vec::new());
+    out.write_record(["email", "scope", "status", "subscribedAt", "legacyPreScope"])?;
+    for record in input.records() {
+        let row = record?;
+        ensure!(!row[0].trim().is_empty() && !row[1].trim().is_empty(), "incomplete legacy subscriber");
+        out.write_record([&row[0], "", "confirmed", &row[1], "true"])?;
     }
-    crate::infra::atomic_write::write_atomic(to, out).map_err(anyhow::Error::msg)
+    Ok(out.into_inner()?)
 }
 
 #[cfg(test)]
@@ -114,11 +132,6 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let root = tmp.path();
         let legacy = root.join(".moss/data/subscribers.csv");
-        // The legacy on-disk header (written by newsletter.rs) was
-        // `email,subscribed_at`. The upgrade function discards the legacy
-        // header line and writes its own (`email,scope,status,subscribedAt,legacyPreScope`),
-        // so the exact column name in the legacy file doesn't matter — but
-        // we use the historically-accurate one here.
         write(
             &legacy,
             "email,subscribed_at\nalice@example.com,2025-01-01T00:00:00Z\nbob@example.com,2025-02-02T00:00:00Z\n",
@@ -129,7 +142,6 @@ mod tests {
         // A computer that has not updated still reads it.
         assert!(legacy.exists(), "legacy CSV stays in the folder");
 
-        // New file exists with extended header + backfilled rows.
         // The `subscribedAt` column name matches the serde-renamed field on
         // the `Subscriber` struct so csv::Reader::deserialize accepts it.
         // `legacyPreScope = true` marks pre-scope rows; the resolver falls
@@ -219,6 +231,105 @@ mod tests {
 
         migrate_legacy_paths(root).unwrap();
         assert_eq!(std::fs::read_to_string(&list).unwrap(), current);
+    }
+
+    const LEGACY: &str = "email,subscribed_at\nrevoked@example.invalid,2025-01-01\n";
+
+    #[test]
+    fn reopening_an_unmarked_list_seals_it_before_a_later_deletion() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        let data = root.join(".moss/data");
+        let list = data.join("email/subscribers.csv");
+        write(&data.join("subscribers.csv"), LEGACY);
+        let empty = "email,scope,status,subscribedAt,legacyPreScope\n";
+        write(&list, empty);
+        migrate_legacy_paths(root).unwrap();
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), empty);
+        std::fs::remove_file(&list).unwrap();
+        for _ in 0..2 {
+            migrate_legacy_paths(root).unwrap();
+            assert!(!list.exists());
+        }
+    }
+
+    #[test]
+    fn only_an_interrupted_import_warns_and_neither_marker_allows_recopy() {
+        let tmp = TempDir::new().unwrap();
+        let data = tmp.path().join(".moss/data");
+        let source = data.join("subscribers.csv");
+        let mark = data.join("email").join(MIGRATED_MARK);
+        write(&source, LEGACY);
+        for text in [PENDING, "earlier completed marker", MARK_TEXT] {
+            write(&mark, text);
+            let result = migrate_legacy_paths(tmp.path());
+            if text == PENDING {
+                let warning = result.unwrap_err().to_string();
+                assert!(warning.contains("consent") && !warning.contains('@'));
+            } else {
+                result.unwrap();
+            }
+            assert!(!data.join("email/subscribers.csv").exists());
+            assert_eq!(std::fs::read_to_string(&source).unwrap(), LEGACY);
+            assert_eq!(std::fs::read_to_string(&mark).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn losing_the_staged_copy_leaves_an_actionable_marker() {
+        let tmp = TempDir::new().unwrap();
+        let data = tmp.path().join(".moss/data");
+        let dir = data.join("email");
+        write(&data.join("subscribers.csv"), LEGACY);
+        std::fs::create_dir(&dir).unwrap();
+        let list = stage(&dir, &upgrade_csv(LEGACY).unwrap()).unwrap();
+        std::fs::remove_file(list.path()).unwrap();
+        assert!(commit(&dir, list).is_err());
+        let warning = migrate_legacy_paths(tmp.path()).unwrap_err().to_string();
+        assert!(warning.contains("consent"));
+        assert!(!dir.join("subscribers.csv").exists());
+    }
+
+    #[test]
+    fn a_failed_marker_or_another_writer_blocks_the_staged_copy() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path();
+        let mark = dir.join(MIGRATED_MARK);
+        let list = dir.join("subscribers.csv");
+        let pending = || stage(dir, &upgrade_csv(LEGACY).unwrap()).unwrap();
+        std::fs::create_dir(&mark).unwrap();
+        let _ = commit(dir, pending());
+        assert!(!list.exists());
+        std::fs::remove_dir(&mark).unwrap();
+        let first = pending();
+        let second = pending();
+        write(&list, "newer data");
+        commit(dir, first).unwrap();
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), "newer data");
+        std::fs::remove_file(&list).unwrap();
+        commit(dir, second).unwrap();
+        assert!(!list.exists());
+    }
+
+    #[test]
+    fn a_different_schema_cannot_grant_confirmation() {
+        let tmp = TempDir::new().unwrap();
+        let data = tmp.path().join(".moss/data");
+        write(&data.join("subscribers.csv"), "email,status\nrevoked@example.invalid,unsubscribed\n");
+        assert!(migrate_legacy_paths(tmp.path()).is_err());
+        assert!(!data.join("email").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_email_directory_is_left_alone() {
+        let tmp = TempDir::new().unwrap();
+        let data = tmp.path().join(".moss/data");
+        write(&data.join("subscribers.csv"), LEGACY);
+        let elsewhere = TempDir::new().unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), data.join("email")).unwrap();
+        migrate_legacy_paths(tmp.path()).unwrap();
+        assert_eq!(elsewhere.path().read_dir().unwrap().count(), 0);
     }
 
     #[cfg(unix)]
