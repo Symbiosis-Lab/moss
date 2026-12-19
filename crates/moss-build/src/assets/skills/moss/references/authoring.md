@@ -1859,8 +1859,8 @@ Sign in with the address that received your invitation.
 
 The marker keeps the form below the public introduction. The visibility settings keep the page out of listings and search. The list controls who can open and submit the form.
 
-Run `moss build <folder> --strict`. Report the distinct address count and skipped rows. Check that the public page omits the form. A successful static upload does not prove the form works. Never remove the restriction to make a publish succeed. After an authorized publish, test with a listed address and an unlisted one before inviting readers.
+Run `moss build <folder> --strict`. Report the distinct address count and skipped rows. Check that the public page omits the form. A successful static upload does not prove the form works. Never remove the restriction to make a publish succeed. After an authorized test publish, confirm that an unlisted address cannot open or submit the form. Sign in with a listed test address, submit once and verify receipt before inviting readers.
 
-To change access, edit the CSV and republish. Leave just the header to admit nobody. Before renaming or deleting a list, check every page and folder cascade that references it. Update those references together. A missing list stops the build. Removing `access` can expose the page. Use `--accept-removals` only with explicit permission to make the page public.
+To change access, edit the CSV and republish. Leave just the header to admit nobody. Before renaming or deleting a list, check every page and folder cascade that references it. Update those references together. A missing list stops the build. Removing `access` can expose the page. `--accept-removals` approves all pending removals. Review the entire set and obtain explicit approval for every change before using it.
 
 “Written by Codex on behalf of Guo Liu.”
