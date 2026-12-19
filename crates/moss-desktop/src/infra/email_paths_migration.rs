@@ -89,10 +89,26 @@ fn commit(dir: &Path, list: NamedTempFile, source: &Path, legacy: &str) -> Resul
         #[cfg(unix)]
         std::fs::File::open(dir)?.sync_all()?;
         ensure!(read_legacy(source).as_deref() == Some(legacy), "{PENDING}");
-        install(list, &dir.join("subscribers.csv"))?;
-        finish(&mark)?;
+        return complete_claim(dir, list);
     }
     Ok(())
+}
+
+fn complete_claim(dir: &Path, list: NamedTempFile) -> Result<()> {
+    let mark = dir.join(MIGRATED_MARK);
+    let target = dir.join("subscribers.csv");
+    // Another opener may have sealed a newer list while we read the
+    // source. Its later deletion must stand. A cloud stub also owns the name.
+    let Err(e) = target.symlink_metadata() else { return Ok(()) };
+    if !icloud::is_definitely_absent(&target, &e)
+        || !mark.symlink_metadata().is_ok_and(|meta| meta.is_file())
+        || icloud::is_still_in_the_cloud(&mark)
+        || read_or_defer(&mark).flatten().as_deref() != Some(PENDING)
+    {
+        return Ok(());
+    }
+    install(list, &target)?;
+    finish(&mark)
 }
 
 fn stage(dir: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
@@ -313,6 +329,23 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&source).unwrap(), LEGACY);
             assert_eq!(std::fs::read_to_string(&mark).unwrap(), text);
         }
+    }
+
+    #[test]
+    fn a_competing_opener_finished_the_claim_before_the_current_list_was_deleted() {
+        let tmp = TempDir::new().unwrap();
+        let data = tmp.path().join(".moss/data");
+        let dir = data.join("email");
+        let target = dir.join("subscribers.csv");
+        write(&data.join("subscribers.csv"), LEGACY);
+        std::fs::create_dir(&dir).unwrap();
+        let staged = stage(&dir, &upgrade_csv(LEGACY).unwrap()).unwrap();
+        write(&dir.join(MIGRATED_MARK), PENDING);
+        write(&target, "current");
+        migrate_legacy_paths(tmp.path()).unwrap();
+        std::fs::remove_file(&target).unwrap();
+        complete_claim(&dir, staged).unwrap();
+        assert!(!target.exists());
     }
 
     #[test]
