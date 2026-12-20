@@ -639,31 +639,28 @@ impl RefreshPlan {
     /// say so ([`still_served`]).
     /// Sends nothing when nothing is left to say. Returns whether the preview
     /// reloads: a save that renders identically still sends its source change.
-    pub(crate) fn announce(&self, new_hashes: &SiteHashes, on_disk: &SiteHashes, written: impl Fn(&str) -> bool, on_stage: impl Fn(&str) -> bool, render: u64) -> bool {
+    pub(crate) fn announce(&self, new_hashes: &SiteHashes, on_disk: &SiteHashes, written: impl Fn(&str) -> bool, on_stage: impl Fn(&str) -> bool, render: u64, restored: Option<String>) -> bool {
         let nothing = SiteHashes::default();
         let (baseline, from) = match &self.baseline {
             Baseline::Shown(stash) => (stash, "the shown render"),
             Baseline::Disk => (on_disk, "hashes.json"),
             Baseline::Gone => (&nothing, "nothing (no staging dir)"),
         };
-        let event = build_rebuild_event_with_renames(new_hashes, baseline, &self.asked.rename_pairs).and_then(|mut event| {
-            let files = event.changed_output_files.take().unwrap_or_default();
-            event.set_changed_output_files(files.into_iter().filter(|key| written(key)).collect());
-            event.deleted_paths = event.deleted_paths.take().map(|keys| keys.into_iter().filter(|key| !on_stage(key)).collect::<Vec<_>>()).filter(|keys| !keys.is_empty());
-            (!event.is_empty()).then_some(event)
-        });
-        match event {
-            Some(mut event) => {
-                event.render_seq = Some(render);
-                let reloads = event.changes_output();
-                self.asked.events.report(&crate::build::progress::PipelineEvent::FileChanged(event));
-                reloads
-            }
-            None => {
-                log::info!("Rebuild shown with no output changes against {from} (suppressing refresh)");
-                false
-            }
+        let mut event = build_rebuild_event_with_renames(new_hashes, baseline, &self.asked.rename_pairs)
+            .unwrap_or_else(FileChangeEvent::new);
+        let mut files = event.changed_output_files.take().unwrap_or_default();
+        if let Some(page) = restored.filter(|key| !files.contains(key)) { files.push(page); }
+        files.retain(|key| written(key));
+        event.set_changed_output_files(files);
+        event.deleted_paths = event.deleted_paths.take().map(|keys| keys.into_iter().filter(|key| !on_stage(key)).collect::<Vec<_>>()).filter(|keys| !keys.is_empty());
+        if event.is_empty() {
+            log::info!("Rebuild shown with no output changes against {from} (suppressing refresh)");
+            return false;
         }
+        event.render_seq = Some(render);
+        let reloads = event.changes_output();
+        self.asked.events.report(&crate::build::progress::PipelineEvent::FileChanged(event));
+        reloads
     }
 }
 

@@ -186,15 +186,21 @@ pub fn string_end(b: &[u8], start: usize, quote: u8) -> usize {
 /// parentheses and quotes (`url(data:…;…)` stays one value). A property is
 /// lowercased unless it is a custom one; `!important` is dropped.
 pub fn declarations(block: &str) -> Vec<(String, String)> {
+    declarations_with_priority(block).map(|(name, value, _)| (name, value)).collect()
+}
+
+/// Like [`declarations`], retaining whether each declaration has priority.
+pub fn declarations_with_priority(block: &str) -> impl Iterator<Item = (String, String, bool)> + '_ {
     split_top_level(block, ';')
         .into_iter()
         .filter_map(|d| d.split_once(':'))
         .map(|(p, v)| {
             let p = p.trim();
             let p = if p.starts_with("--") { p.to_string() } else { p.to_ascii_lowercase() };
-            (p, v.trim().trim_end_matches("!important").trim().to_string())
+            let v = v.trim();
+            let value = v.trim_end_matches("!important");
+            (p, value.trim().to_string(), value != v)
         })
-        .collect()
 }
 
 /// One style rule of a stylesheet, with the context needed to reproduce its effect.
@@ -285,8 +291,13 @@ pub fn split_top_level(list: &str, sep: char) -> Vec<&str> {
 impl StyleRule<'_> {
     /// The rule's declarations (see [`declarations`]).
     pub fn declarations(&self) -> Vec<(String, String)> {
+        declarations(&self.declaration_block())
+    }
+
+    /// The rule's own block, excluding nested rules and preserving priorities.
+    pub fn declaration_block(&self) -> String {
         let block = self.rule.split_once('{').map_or("", |(_, block)| block);
-        declarations(&without_nested_rules(block.strip_suffix('}').unwrap_or(block)))
+        without_nested_rules(block.strip_suffix('}').unwrap_or(block))
     }
 }
 

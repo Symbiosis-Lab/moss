@@ -1,7 +1,7 @@
 /**
  * The shell's half of pointing at the page. The frame finds what is under the
  * pointer and walks it (the bridge's `point.ts`); this draws the outline, the
- * label naming the thing and its source line, the flash on opening the editor,
+ * label naming the thing and its source line,
  * and the outline of the element the editor's caret line produced, in a layer
  * above the frame, so the previewed page stays the published one.
  * A pick goes to the editor through `EditorLink`, as a caret on the line, and
@@ -13,7 +13,7 @@
  */
 
 import { engine } from '../../engine';
-import { CARET_LINE, type CaretLine } from '../../editor/session/instrument-events';
+import { CARET_LINE, POINT_RELEASE, type CaretLine } from '../../editor/session/instrument-events';
 import { host } from '../../host';
 import { t } from '../../i18n/index';
 import { THEME_STYLE_PATH, fileName, sourceKind, type PreviewSourceTarget, type SourceKind } from '../preview-context-menu';
@@ -95,7 +95,6 @@ export function originTarget(target: PreviewSourceTarget, style: PointStyle | nu
 export const originLabel = (origin: PreviewSourceTarget): string =>
   origin.kind === 'tree' ? t('preview.point_in_tree') : t('preview.point_style', { origin: origin.token ?? origin.selector ?? '' });
 
-const FLASH_MS = 700;
 /** How long the label outlives the pointer leaving its element, so the pointer can cross to its second part. */
 const LABEL_GRACE_MS = 400;
 const LABEL_GAP = 6;
@@ -125,7 +124,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   };
 
   const fromFrame = (e: MessageEvent) => e.source !== null && e.source === iframe.contentWindow;
-  const sendAvailable = (flash: boolean) => iframe.contentWindow?.postMessage({ type: 'moss-point-available', on: available, flash }, '*');
+  const sendAvailable = () => iframe.contentWindow?.postMessage({ type: 'moss-point-available', on: available }, '*');
   /** The caret's line, with the file whose elements it names: null is the shown page's own. */
   const sendCaret = () => {
     const line = caretAt?.line ?? null;
@@ -136,6 +135,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
 
   function clear(): void {
     clearTimeout(dropTimer);
+    hovers++;
     overlay.clear();
     hovered = [];
     pinned = null;
@@ -246,22 +246,18 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     }
   }
 
-  function flash(rects: Box[]): void {
-    for (const r of rects) {
-      const el = overlay.outline(r, 'moss-point-flash');
-      setTimeout(() => el.remove(), FLASH_MS);
-    }
-  }
-
+  const release = () => {
+    if (available) iframe.contentWindow?.postMessage({ type: 'moss-point-release' }, '*');
+  };
+  const onKeyUp = (e: KeyboardEvent) => { if (e.key === 'Alt') release(); };
   const onMessage = (e: MessageEvent) => {
-    const data = e.data as { type?: unknown; on?: unknown; flash?: unknown; at?: unknown; pin?: unknown } | null;
+    const data = e.data as { type?: unknown; on?: unknown; at?: unknown; pin?: unknown } | null;
     if (!fromFrame(e) || typeof data?.type !== 'string') return;
     switch (data.type) {
-      case 'moss-point-request': above.clear(); sendAvailable(false); sendCaret(); break;
+      case 'moss-point-request': above.clear(); sendAvailable(); sendCaret(); break;
       case 'moss-point-caret': caret((data.at ?? null) as Box | null); break;
       case 'moss-point':
-        if (data.on === true && Array.isArray(data.flash)) flash(data.flash as Box[]);
-        else leave(clear);
+        if (!data.on) leave(clear);
         break;
       case 'moss-point-hover': hover((data.at ?? null) as Owner | null, (data.pin ?? null) as Owner | null); break;
       case 'moss-navigation': clear(); break;
@@ -269,13 +265,17 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   };
   window.addEventListener('message', onMessage);
   window.addEventListener('resize', clear);
-  const offAvailable = onPointAvailable(() => sendAvailable(true));
+  window.addEventListener('keyup', onKeyUp, true);
+  const offRelease = host.bus.on(POINT_RELEASE, release);
+  const offAvailable = onPointAvailable(sendAvailable);
   const offCaret = host.bus.on<CaretLine>(CARET_LINE, (at) => { caretAt = at; sendCaret(); });
 
   return {
     destroy: () => {
       window.removeEventListener('message', onMessage);
       window.removeEventListener('resize', clear);
+      window.removeEventListener('keyup', onKeyUp, true);
+      offRelease();
       offAvailable();
       offCaret();
       clear();

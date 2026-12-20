@@ -610,32 +610,29 @@ test.describe('launcher home', () => {
     });
   }
 
-  // One element draws every tooltip, the "Copied" answer among them, so its look is asked for once.
-  const LONG = `Library/Mobile Documents/iCloud~com~example~notes/Documents/${'A Long Folder Name/'.repeat(8)}Vault`;
-  for (const [trigger, path] of [['.launcher__site-open', 'Documents/Vault'], ['.launcher__site-open', LONG], ['#launcher-settings-button', 'Documents/Vault']]) {
-    test(`the tooltip on ${trigger} for ${path.length} characters is a small filled label inside the window`, async ({ page }) => {
-      await mountHome(page, [site('garden-records', path)], 'en');
-      await page.locator(trigger).first().hover();
-      const tip = page.locator('#moss-tooltip-singleton.visible');
-      await expect(tip).toBeVisible();
-      const look = await tip.evaluate((el) => {
-        const s = getComputedStyle(el);
-        const r = el.getBoundingClientRect();
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const t = range.getBoundingClientRect();
-        return { position: s.position, size: s.fontSize, filled: s.backgroundColor !== 'rgba(0, 0, 0, 0)', inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, cut: t.right > r.right + 0.5 || t.left < r.left - 0.5, w: r.width };
-      });
-      expect(look).toMatchObject({ position: 'fixed', size: '11px', filled: true, inside: true, cut: false });
+  test('the settings tooltip is a small filled label inside the window', async ({ page }) => {
+    await mountHome(page, [], 'en');
+    await page.locator('#launcher-settings-button').hover();
+    const tip = page.locator('#moss-tooltip-singleton.visible');
+    await expect(tip).toBeVisible();
+    const look = await tip.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const t = range.getBoundingClientRect();
+      return { position: s.position, size: s.fontSize, filled: s.backgroundColor !== 'rgba(0, 0, 0, 0)', inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, cut: t.right > r.right + 0.5 || t.left < r.left - 0.5, w: r.width };
     });
-  }
+    expect(look).toMatchObject({ position: 'fixed', size: '11px', filled: true, inside: true, cut: false });
+  });
 
+  const LONG = `Library/Mobile Documents/iCloud~com~example~notes/Documents/${'A Long Folder Name/'.repeat(8)}Vault`;
   for (const [what, path] of [['short', 'Documents/Vault'], ['long', LONG]]) {
-    test(`a real click on the middle of a site row opens it while its ${what} tooltip shows`, async ({ page }) => {
-      await mountHome(page, [site('garden-records', path)], 'en');
+    test(`a site with a ${what} path opens without a hover tooltip covering other rows`, async ({ page }) => {
+      await mountHome(page, [site('garden-records', path), site('another', 'Sites')], 'en');
       const row = page.locator('.launcher__site-open').first();
-      await row.hover();
-      await expect(page.locator('#moss-tooltip-singleton.visible')).toBeVisible();
+      await row.locator('.launcher__site-loc').hover();
+      await expect(page.locator('#moss-tooltip-singleton.visible')).toHaveCount(0);
       const box = (await page.locator('.launcher__site').first().boundingBox())!;
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       expect(await page.evaluate(() => (window as unknown as { __opened?: number }).__opened)).toBe(1);

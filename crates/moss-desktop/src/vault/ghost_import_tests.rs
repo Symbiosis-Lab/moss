@@ -157,14 +157,14 @@ async fn a_signed_in_import_carries_the_typed_address_as_the_own_site() {
     std::fs::create_dir(&site).unwrap();
     let typed = Some("http://10.0.0.7/".to_string());
     let public = import_export(Export::PublicOnly, typed.clone(), &root.path().join("data"), &site,
-        |_, options, _| async move { Ok::<_, String>(options.own_site) }).await.0.unwrap();
-    assert_eq!(public, typed);
+        |_, options, _| async move { Ok::<_, String>((options.own_site, options.capture_ghost_design)) }).await.0.unwrap();
+    assert_eq!(public, (typed.clone(), false));
     let bundle = bundle::Bundle::create(&root.path().join("cache")).unwrap();
     bundle.write("export.json", br#"{"db":[{"data":{"posts":[]}}]}"#).unwrap();
     bundle.write("site.json", br#"{"url":"http://10.9.9.9/"}"#).unwrap();
     let signed_in = import_export(Export::Bundle(bundle), typed.clone(), &root.path().join("data"), &site,
-        |_, options, _| async move { Ok::<_, String>(options.own_site) }).await.0.unwrap();
-    assert_eq!(signed_in, typed, "the export's own address grants nothing");
+        |_, options, _| async move { Ok::<_, String>((options.own_site, options.capture_ghost_design)) }).await.0.unwrap();
+    assert_eq!(signed_in, (typed, true), "the export's own address grants nothing");
 }
 
 #[cfg(unix)]
@@ -338,8 +338,12 @@ async fn ghost_live_journey() {
     assert!(reader_files(&folder).is_empty());
     assert!(reader_files(&cache).is_empty() && files_under(&cache).is_empty(), "staging is gone: {:?}", files_under(&cache));
     let handoff = bundle::pending_members(&data, &folder).unwrap().expect("readers waiting");
-    assert_eq!(handoff.readers, 2, "the test Ghost seeds two members");
-    assert_eq!(reader_files(&data).len(), 1);
+    let exports = reader_files(&data);
+    assert_eq!(exports.len(), 1);
+    let archive = std::fs::read_to_string(&exports[0]).unwrap();
+    assert!(archive.contains("reader@example.com") && archive.contains("quiet@example.com"));
+    assert_eq!(handoff.readers, 1, "only the subscribed reader can join the mailing list");
+    assert_eq!(bundle::pending_emails(&data, &folder, &handoff.id).unwrap(), ["reader@example.com"]);
     let kept = files_under(&data);
     println!("handoff: {} readers in {}: {}", handoff.readers, handoff.directory.display(), kept.join(", "));
     assert!(!handoff.directory.starts_with(&folder));

@@ -436,9 +436,11 @@ pub(crate) fn protect_current_before_rebuild(mp: &MossPaths) {
     let current = mp.current_ptr();
     if !current.exists() { return }
     let record = lock_for(mp);
-    if let Some(cell) = &record.state().served {
-        point(cell, mp, &current);
-    };
+    let st = record.state();
+    let Some(cell) = &st.served else { return };
+    let mut served = cell.write().unwrap_or_else(PoisonError::into_inner);
+    let folder = Served::folder_of(mp);
+    if served.folder == folder { served.select(Served { folder, dir: current }); }
 }
 
 /// Mint this render's number and, when it may be shown, point the preview at
@@ -573,6 +575,21 @@ impl Render {
         }
     }
 
+    /// The stash describes staging even if the frame reloaded the older copy.
+    /// Only the same page on the newly visible render needs another paint.
+    pub(crate) fn restored_output(&self, route: &str, hashes: &crate::types::content::SiteHashes) -> Option<String> {
+        let (loaded, entry) = {
+            let st = self.record.state();
+            if st.next_render != self.seq || st.shown_render != Some(self.seq) { return None; }
+            let mut served = st.served.as_ref()?.write().unwrap_or_else(PoisonError::into_inner);
+            if served.folder != Served::folder_of(&self.mp) || served.dir != self.mp.staging_dir() { return None; }
+            served.take_frame()?
+        };
+        if loaded != route { return None; }
+        let (key, fresh) = hashes.files.iter().find(|(key, _)| crate::build::served_path::served_address(key) == route)?;
+        (fresh != &entry).then(|| key.clone())
+    }
+
     /// Reveal this render once its required outputs became ready after its
     /// initial preview decision. A detached tail may do this only while its
     /// render is still the newest admitted one.
@@ -588,9 +605,7 @@ impl Render {
         // cannot land between the check and the write.
         let mut served = cell.write().unwrap_or_else(PoisonError::into_inner);
         if served.folder != Served::folder_of(&self.mp) { return false; }
-        if served.dir != staging {
-            served.dir = staging;
-        }
+        served.select(Served::of(&self.mp, staging));
         drop(served);
         state.shown_render = Some(self.seq);
         true

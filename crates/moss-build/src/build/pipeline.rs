@@ -1815,7 +1815,8 @@ fn build_inner(
         pending.note_shown();
         // A key the show names must already be bytes in staging: one registered
         // before it is written would be named early here and never by the tail.
-        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, super::watch::still_served(&stage_dir, &stale_keys), seq)
+        let restored = render.restored_output(&request.url_path, &content_hashes_for_watch);
+        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, super::watch::still_served(&stage_dir, &stale_keys), seq, restored)
     });
     log::debug!(target: "timing", "[build] staging: switch_to_stage: {:?}", build_start.elapsed());
 

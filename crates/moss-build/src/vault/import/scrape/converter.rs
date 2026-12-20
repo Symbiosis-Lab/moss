@@ -19,6 +19,7 @@ use url::Url;
 use super::extractor::extract_main_content;
 use crate::vault::import::media::{is_image_url, is_linked_content_file_url};
 use super::metadata::{derive, ArticleMetadata};
+use super::extractor::post_groups::{self, PostGroup};
 use super::scope::{is_same_origin, UrlScope};
 use super::design::{read_sized_headings, SizedHeading};
 use crate::vault::import::widgets::{carry_widgets, html_to_markdown, WidgetCount};
@@ -40,6 +41,9 @@ pub struct Article {
     /// Blocks the page draws as headings by font size alone, and whether each
     /// was written as one.
     pub sized_headings: Vec<SizedHeading>,
+    /// The groups of post cards left out of the markdown, which holds a mark
+    /// where each stood (see [`extract_article_without_feed`]).
+    pub(super) groups: Vec<PostGroup>,
 }
 
 /// What a per-site adapter can supply. Body may be pre-converted markdown
@@ -133,6 +137,16 @@ pub fn extract_article_with_snapshot(
     own: Option<&str>,
     base_url: &str,
 ) -> Article {
+    extract(html, snapshot, own, base_url, true)
+}
+
+/// The same page with its post cards left out, for a home page whose posts
+/// moss can show itself; `None` when it has none.
+pub(crate) fn extract_article_without_feed(html: &str, base_url: &str) -> Option<Article> {
+    Some(extract(html, None, None, base_url, false)).filter(|article| !article.groups.is_empty())
+}
+
+fn extract(html: &str, snapshot: Option<&str>, own: Option<&str>, base_url: &str, keep_feed: bool) -> Article {
     let base = Url::parse(base_url).ok();
 
     // Metadata is parsed from the raw HTML so JSON-LD / OG /
@@ -145,6 +159,7 @@ pub fn extract_article_with_snapshot(
     let (snapshot, own) = if members_only { (None, None) } else { (snapshot, own) };
     let mut widgets = WidgetCount::default();
     let mut sized_headings = Vec::new();
+    let mut groups = Vec::new();
 
     // Main content as markdown. Known sites whose DOM defeats the generic
     // scorer get an explicit adapter first (which may hand back ready
@@ -184,7 +199,10 @@ pub fn extract_article_with_snapshot(
                 let (promoted, read) = read_sized_headings(&carried);
                 sized_headings = read;
                 let carried = promoted.unwrap_or(carried);
-                let h = extract_main_content(&carried);
+                let mut h = extract_main_content(&carried, &page_url);
+                if let Some((rest, found)) = (!keep_feed).then(|| post_groups::without_feed(&h, &page_url)).flatten() {
+                    (h, groups) = (rest, found);
+                }
                 html_to_markdown(&h).unwrap_or_else(|_| h.clone())
             }
         },
@@ -197,6 +215,9 @@ pub fn extract_article_with_snapshot(
         let abs = resolve_url(og_url, &base).unwrap_or_else(|| og_url.clone());
         metadata.og_image = Some(crate::vault::import::media::original_media_url(&abs).unwrap_or(abs));
     }
+    // Without its feed, a page's own picture is not one of the cards'.
+    let cardless = (!groups.is_empty()).then(|| post_groups::without_cards(html));
+    let html = cardless.as_deref().unwrap_or(html);
     let markdown = match (&metadata.og_image, own) {
         (Some(cover), None) if !metadata.listing => match super::metadata::feature_picture::above_the_text(html, cover, &markdown, base_url) {
             Some(picture) => format!("{picture}\n\n{markdown}"),
@@ -251,6 +272,7 @@ pub fn extract_article_with_snapshot(
         metadata,
         widgets,
         sized_headings,
+        groups,
     }
 }
 
@@ -286,11 +308,13 @@ fn site_specific_content(html: &str, url: &str) -> Option<SiteContent> {
 /// FILES the import should localize — Drive direct-downloads and bare
 /// file-extension URLs. Provider embeds are excluded.
 fn extract_localizable_embed_urls(md: &str) -> Vec<String> {
-    WIKILINK_EMBED_PATTERN
-        .captures_iter(md)
-        .map(|c| c[1].to_string())
+    embed_urls(md)
         .filter(|u| crate::vault::import::media::is_localizable_file_url(u))
         .collect()
+}
+
+pub(crate) fn embed_urls(md: &str) -> impl Iterator<Item = String> + '_ {
+    WIKILINK_EMBED_PATTERN.captures_iter(md).map(|c| c[1].to_string())
 }
 
 /// Rewrite `![[URL]]` embeds through the same `remote → local` map the
@@ -340,15 +364,11 @@ fn link_dest<'a>(caps: &regex::Captures<'a>) -> &'a str {
     caps.get(1).or_else(|| caps.get(2)).map_or("", |m| m.as_str())
 }
 
-/// A markdown link destination that names a content file on the page's own
-/// site: its absolute URL without the fragment (the download and dedupe key)
-/// and the fragment to put back (`#page=2`). `None` for anything else — a
-/// page, another host, a stylesheet.
-fn linked_file_target(dest: &str, base: &Option<Url>, scope: &UrlScope) -> Option<(String, String)> {
+/// A same-site link, split into its download key and the fragment to put back.
+fn site_target(dest: &str, base: &Option<Url>, scope: &UrlScope) -> Option<(String, String)> {
     let mut url = Url::parse(&resolve_url(dest, base)?).ok()?;
     if !matches!(url.scheme(), "http" | "https")
         || !is_same_origin(scope, url.as_str())
-        || !is_linked_content_file_url(url.as_str())
     {
         return None;
     }
@@ -368,14 +388,31 @@ fn linked_file_target(dest: &str, base: &Option<Url>, scope: &UrlScope) -> Optio
 /// (`https://host/s/x.pdf`) or root-relative (`/s/x.pdf`) in the source, they
 /// resolve to the same URL.
 pub(crate) fn linked_file_urls(markdown: &str, page_url: &str, scope: &UrlScope) -> Vec<String> {
+    site_link_urls(markdown, page_url, scope).filter(|url| is_linked_content_file_url(url)).collect()
+}
+
+pub(crate) fn site_link_urls<'a>(markdown: &'a str, page_url: &str, scope: &'a UrlScope) -> impl Iterator<Item = String> + 'a {
     let base = Url::parse(page_url).ok();
     let mut seen = HashSet::new();
     LINK_DEST_PATTERN
         .captures_iter(markdown)
-        .filter_map(|c| linked_file_target(link_dest(&c), &base, scope))
-        .filter(|(url, _)| seen.insert(url.clone()))
+        .filter_map(move |c| site_target(link_dest(&c), &base, scope))
+        .filter(move |(url, _)| seen.insert(url.clone()))
         .map(|(url, _)| url)
-        .collect()
+}
+
+/// The pages of the site the content of `html` links to and its `markdown` does not.
+pub(crate) fn links_left_out(html: &str, markdown: &str, page_url: &str) -> Vec<String> {
+    let Ok(base) = Url::parse(page_url) else { return Vec::new() };
+    let kept: HashSet<String> = LINK_DEST_PATTERN
+        .captures_iter(markdown)
+        .filter_map(|c| {
+            let mut url = base.join(link_dest(&c)).ok()?;
+            url.set_fragment(None);
+            Some(url.to_string())
+        })
+        .collect();
+    super::extractor::content_links(html, &base).into_iter().filter(|url| !kept.contains(url)).collect()
 }
 
 /// Point every link to a downloaded file (`remote_to_local`, values already
@@ -390,7 +427,8 @@ pub(crate) fn rewrite_file_links(
     let base = Url::parse(page_url).ok();
     LINK_DEST_PATTERN
         .replace_all(markdown, |caps: &regex::Captures| {
-            let local = linked_file_target(link_dest(caps), &base, scope)
+            let local = site_target(link_dest(caps), &base, scope)
+                .filter(|(url, _)| is_linked_content_file_url(url))
                 .and_then(|(url, fragment)| Some((remote_to_local.get(&url)?, fragment)));
             match local {
                 Some((path, fragment)) => format!(
@@ -919,6 +957,15 @@ mod tests {
     }
 
     // ---- wechat article selector row ------------------------------------
+
+    #[test]
+    fn a_crawl_skips_empty_images_without_losing_lazy_images() {
+        let html = r#"<main><article><h1>Morning</h1><p>Listen to the bells.</p>
+            <img src="  " alt="absent"><img src="" data-src="lazy.jpg" alt="lazy">
+            <img src="" srcset="wide.jpg 2x" alt="wide"></article></main>"#;
+        let md = extract_article(html, "https://publication.example/reading/").markdown;
+        assert!(!md.contains("absent") && md.contains("lazy.jpg") && md.contains("wide.jpg"), "{md}");
+    }
 
     const WECHAT_ARTICLE: &str = r##"<html><head><title>Invented Post</title></head><body>
         <div id="page-content"><div id="js_content" style="visibility: hidden; opacity: 0;">

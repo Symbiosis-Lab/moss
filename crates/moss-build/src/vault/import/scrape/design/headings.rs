@@ -21,7 +21,7 @@ use super::style::{collect, length_px, Cascade, Computed, Gate, Rule, Sheet};
 use crate::vault::import::widgets::is_chrome_el;
 
 /// The viewports a size is read at: a phone and a desktop.
-const WIDTHS: [f32; 2] = [390.0, 1280.0];
+pub(super) const WIDTHS: [f32; 2] = [390.0, 1280.0];
 
 /// The browser's heading sizes in px, h1 first.
 const DEFAULT_PX: [f32; 6] = [32.0, 24.0, 18.72, 16.0, 13.28, 10.72];
@@ -92,7 +92,7 @@ impl fmt::Display for SizedHeading {
 }
 
 fn declares_size(rule: &Rule) -> bool {
-    rule.declarations.iter().any(|(p, _)| p == "font-size" || p == "font")
+    rule.declarations.iter().any(|(p, _, _)| p == "font-size" || p == "font")
 }
 
 impl HeadingScale {

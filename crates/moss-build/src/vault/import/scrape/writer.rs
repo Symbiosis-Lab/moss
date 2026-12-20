@@ -11,6 +11,7 @@ use std::io::Write;
 use moss_core::content_graph::normalize_path;
 use std::collections::{HashMap, HashSet};
 
+use super::extractor::post_groups::{self, HomePosts, PostGroup};
 use super::design::norm_url;
 use url::Url;
 
@@ -177,14 +178,46 @@ pub(crate) struct PendingPage {
     content: tempfile::TempPath,
     /// The page's own `origin:`, which says which page of the folder it is.
     origin: Option<String>,
+    /// The page with its post cards left out, and the groups they stood in.
+    groups: Option<(tempfile::TempPath, Vec<PostGroup>)>,
+}
+
+fn spool(content: &str) -> Result<tempfile::TempPath, String> {
+    let mut spool = tempfile::NamedTempFile::new().map_err(|e| format!("Cannot spool imported page: {e}"))?;
+    spool.write_all(content.as_bytes()).map_err(|e| format!("Cannot spool imported page: {e}"))?;
+    Ok(spool.into_temp_path())
 }
 
 impl PendingPage {
     pub fn new(source: &str, content: &str) -> Result<Self, String> {
-        let mut spool = tempfile::NamedTempFile::new().map_err(|e| format!("Cannot spool imported page: {e}"))?;
-        spool.write_all(content.as_bytes()).map_err(|e| format!("Cannot spool imported page: {e}"))?;
         let origin = field(&moss_core::frontmatter::frontmatter_map(content), "origin");
-        Ok(Self { source: source.to_string(), content: spool.into_temp_path(), origin })
+        Ok(Self { source: source.to_string(), content: spool(content)?, origin, groups: None })
+    }
+
+    /// Offer the page with its post cards left out, and the groups they stood in.
+    pub(super) fn with_groups(mut self, groups: Option<(String, Vec<PostGroup>)>) -> Result<Self, String> {
+        self.groups = groups.map(|(rest, groups)| Ok::<_, String>((spool(&rest)?, groups))).transpose()?;
+        Ok(self)
+    }
+
+    /// Show the posts of the page's cards moss's way if the folder has every
+    /// page the cards linked to, so no card goes without its page being there.
+    /// A page the folder already had never takes its cards: its empty body may
+    /// be one a feed left, and moss lists the posts there.
+    pub(super) fn place_posts(&mut self, paths: &OutputPaths, posts: &HashMap<String, String>, archives: &HashSet<String>, in_menu: Option<&str>) -> Result<HomePosts, String> {
+        let held = paths.get(&self.source).is_some_and(|path| paths.kept(path));
+        let Some((rest, groups)) = self.groups.take() else { return Ok(HomePosts::AsItWas) };
+        let mut links = groups.iter().flat_map(|group| &group.cards).flat_map(|card| &card.links);
+        if !held && !links.all(|link| paths.get(link).is_some()) { return Ok(HomePosts::AsItWas); }
+        // allow:raw_read a temporary spool written by this import, never a cloud-backed input
+        let note = std::fs::read_to_string(&rest).map_err(|e| format!("Cannot read spooled page: {e}"))?;
+        if held {
+            self.content = spool(&post_groups::without_marks(&note))?;
+            return Ok(HomePosts::AsItWas);
+        }
+        let Some((note, outcome)) = post_groups::put_back(&note, &groups, posts, archives, in_menu) else { return Ok(HomePosts::AsItWas) };
+        self.content = spool(&note)?;
+        Ok(outcome)
     }
 
     /// The page's `origin:` address, else where it was fetched.
@@ -294,6 +327,14 @@ impl OutputPaths {
 
     pub fn get(&self, source: &str) -> Option<&String> {
         self.pages.get(&source_key(source)?)
+    }
+
+    /// Only pages created by this run can receive the site's navigation and design.
+    pub fn fresh(&self, pages: &[PendingPage]) -> HashMap<String, String> {
+        pages.iter()
+            .filter_map(|page| Some((norm_url(&page.source)?, self.get(&page.source)?.clone())))
+            .filter(|(_, path)| !self.kept(path))
+            .collect()
     }
 
     /// The home page's file, when the crawl reached the scope root.
@@ -707,7 +748,9 @@ pub(super) fn map_link_targets(text: &str, mut rewrite: impl FnMut(&str) -> Opti
             };
             let inner = &line[i + open..i + open + len];
             let target = inner.split(|c: char| c.is_whitespace() || c == '|').next().unwrap_or("");
-            if let Some(new) = rewrite(target) {
+            // An embedded `/` is the whole folder's list, not a link to its home page.
+            let folder_list = open == 3 && target == "/";
+            if let Some(new) = (!folder_list).then(|| rewrite(target)).flatten() {
                 out.push_str(&line[last..i + open]);
                 out.push_str(&new);
                 out.push_str(&inner[target.len()..]);

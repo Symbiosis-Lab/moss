@@ -27,7 +27,7 @@ mod style;
 mod theme;
 mod write;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -138,6 +138,10 @@ pub(crate) struct Capture<'a> {
     pub out_dir: &'a Path,
     pub client: &'a Client,
     pub home: &'a HomePage,
+    pub keep_title: bool,
+    pub assets: Option<&'a super::crawl_state::AssetMap>,
+    /// Addresses of the dated feed that became the home page's own list.
+    pub listed: Option<&'a HashSet<String>>,
     /// A page whose text holds a link, for the reading styles.
     pub post: Option<&'a str>,
     /// Normalised URL ([`norm_url`]) → the note written for it, relative to
@@ -147,11 +151,17 @@ pub(crate) struct Capture<'a> {
     pub menu: &'a [NavEntry],
 }
 
+/// The files of `written` that `home`'s nav bar will hold, read before they are there.
+pub(crate) fn nav_bar(home: &HomePage, menu: &[NavEntry], written: &HashMap<String, String>) -> HashSet<String> {
+    let home_note = norm_url(&home.url).and_then(|key| written.get(&key));
+    write::nav_bar(written, &facts::read(&home.html, &home.url).nav, menu, home_note.map(String::as_str))
+}
+
 /// Make `menu` the nav bar of the pages in `written`, for pages no home page
 /// was read for.
 pub(crate) fn place_menu(out_dir: &Path, written: &HashMap<String, String>, menu: &[NavEntry]) -> Result<(), String> {
     let home = HomePage { url: String::new(), html: String::new(), is_start: false };
-    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, post: None, written, menu })
+    write::write_menu(&Capture { out_dir, client: &Client::no_own_site(), home: &home, keep_title: false, assets: None, listed: None, post: None, written, menu })
 }
 
 /// Read the home page's chrome and write it into the crawl's output folder.
@@ -160,9 +170,23 @@ pub(crate) async fn capture_site_chrome(
     pacer: &mut HostPacer,
 ) -> Result<ChromeSummary, String> {
     let facts = facts::read(&capture.home.html, &capture.home.url);
-    let mut summary = write::apply(capture, &facts, pacer).await?;
-    theme::apply(capture, pacer, &mut summary).await?;
+    let mut notes = Vec::new();
+    let sheets = theme::fetch_sheets(&capture.home.html, &capture.home.url, capture.client, pacer, &mut notes).await;
+    let listed = capture.listed.map(|links| (capture.home.url.as_str(), links));
+    let style = style::read(&capture.home.html, capture.post, &sheets, listed);
+    let mut summary = write::apply(capture, &facts, style.grid_feed, pacer).await?;
+    summary.residuals = notes;
+    theme::apply(capture, pacer, &mut summary, &style).await?;
     Ok(summary)
+}
+
+/// An export already has all the posts. Use the same chronology as a crawl
+/// to identify their layout, without importing a second copy of the cards.
+pub(in crate::vault::import) fn export_feed(html: &str, base: &url::Url, posts: &HashMap<String, String>, archives: &HashSet<String>) -> Option<HashSet<String>> {
+    use super::extractor::post_groups;
+    if posts.len() < 2 { return None; }
+    let groups = post_groups::read(&scraper::Html::parse_document(html), base);
+    post_groups::selected(&groups, posts, archives).map(|(_, links)| links)
 }
 
 #[cfg(test)]

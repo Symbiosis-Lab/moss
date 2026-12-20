@@ -55,7 +55,12 @@ fn directory_and_zip_import_keep_content_and_retain_readers_privately() {
         assert!(fs::read_to_string(out.join("members.md")).unwrap().contains(PRIVATE));
         assert_eq!(moss_core::frontmatter::frontmatter_map(&fs::read_to_string(out.join("paid.md")).unwrap())["access"].as_str(), Some("paid members"));
         assert!(fs::read_to_string(out.join("draft.md")).unwrap().contains("draft: true"));
-        assert!(out.join("tag/field-notes.md").exists());
+        for (file, field) in [("index.md", "logo"), ("index.md", "cover"), ("tag/field-notes.md", "cover")] {
+            let note = fs::read_to_string(out.join(file)).unwrap();
+            let fields = moss_core::frontmatter::frontmatter_map(&note);
+            let path = fields[field].as_str().unwrap();
+            assert!(out.join(file).parent().unwrap().join(path).is_file(), "{file}: {path}");
+        }
         assert!(fs::read_dir(out.join("assets/imported")).unwrap().next().is_some());
         let public = fs::read_to_string(out.join("public.md")).unwrap();
         assert!(public.contains("cover: \"./assets/imported/") && public.contains("](./assets/imported/"), "{public}");

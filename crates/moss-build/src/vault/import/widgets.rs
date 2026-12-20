@@ -27,7 +27,6 @@
 use ego_tree::{NodeId, NodeRef};
 use scraper::node::{Element, Text};
 use htmd::element_handler::Handlers;
-use htmd::HtmlToMarkdown;
 use scraper::{ElementRef, Html, Node, Selector};
 use std::borrow::Cow;
 use url::Url;
@@ -112,6 +111,7 @@ use Role::{Carry, Chrome, Embed};
 /// the images are read from inside it, so the lightbox copies the builder
 /// keeps beside the gallery are never picked up.
 pub(crate) const GALLERY_CONTAINER_CLASSES: &[&str] = &[
+    "kg-gallery-container",
     "gallery-strips",
     "gallery-grid",
     "gallery-masonry",
@@ -227,6 +227,8 @@ fn contains_ci(html: &str, needle: &str) -> bool {
 fn may_hold_widget(html: &str) -> bool {
     contains_ci(html, "<iframe")
         || contains_ci(html, "<video")
+        || contains_ci(html, "<audio")
+        || contains_ci(html, "semplice-marquee-inner")
         || GALLERY_CONTAINER_CLASSES.iter().any(|t| contains_ci(html, t))
         || LINK_CARD_CLASSES.iter().any(|r| contains_ci(html, r.card))
         || MAP_BLOCK_CLASSES.iter().any(|t| contains_ci(html, t))
@@ -246,13 +248,14 @@ fn has_hyphenated_tag(html: &str) -> bool {
 }
 
 enum Kind {
-    Gallery,
+    Gallery(&'static str),
     LinkCard(&'static LinkCardClasses),
     Map,
     Code,
     Custom,
     Iframe,
-    Video,
+    Media,
+    PlayerControls,
     Form,
     Token(&'static Row),
 }
@@ -290,7 +293,13 @@ fn mailto_address(href: &str) -> Option<String> {
 
 fn kind_of(el: &Element) -> Option<Kind> {
     if el.classes().any(|c| GALLERY_CONTAINER_CLASSES.contains(&c)) {
-        return Some(Kind::Gallery);
+        return Some(Kind::Gallery(GALLERY_TAG));
+    }
+    if el.classes().any(|c| matches!(c, "kg-audio-player" | "kg-video-player")) {
+        return Some(Kind::PlayerControls);
+    }
+    if el.classes().any(|c| c == "semplice-marquee-inner") {
+        return Some(Kind::Gallery(MARQUEE_TAG));
     }
     if let Some(row) = LINK_CARD_CLASSES.iter().find(|r| el.classes().any(|c| c == r.card)) {
         return Some(Kind::LinkCard(row));
@@ -303,7 +312,7 @@ fn kind_of(el: &Element) -> Option<Kind> {
     }
     match el.name() {
         "iframe" => return Some(Kind::Iframe),
-        "video" => return Some(Kind::Video),
+        "video" | "audio" => return Some(Kind::Media),
         "form" => return Some(Kind::Form),
         _ => {}
     }
@@ -373,6 +382,8 @@ fn link_html(href: &str, label: &str) -> String {
 /// (Plain text `![[url]]` would be escaped by the converter.)
 const EMBED_TAG: &str = "moss-embed";
 
+mod columns;
+
 /// htmd with these changes: a heading (h2 to h6) that is plainly a paragraph
 /// is written as one (see `is_paragraph_text`), a heading with a line break
 /// stays one line with `<br>` for the break, `<moss-embed data-url="…">` becomes the
@@ -380,18 +391,29 @@ const EMBED_TAG: &str = "moss-embed";
 /// attributes carry, an `<img>` is written by `image_line` (its alt kept as
 /// alt text, never a caption; an emoji's picture as its character), and builder residue (spacer
 /// paragraphs, a marquee's repeated pictures) is tidied (see `emit::tidy`).
+/// A link around several blocks becomes links inside them (see `link_blocks`).
 pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
-    HtmlToMarkdown::builder()
+    columns::builder(html)
         .skip_tags(vec!["script", "style"])
         .add_handler(vec!["img"], |handlers: &dyn Handlers, el: htmd::Element| {
-            let alt = el.attrs.iter().find(|a| &*a.name.local == "alt").map_or("", |a| &*a.value);
-            let class = el.attrs.iter().find(|a| &*a.name.local == "class").map_or("", |a| &*a.value);
-            if is_emoji_picture(class, alt) {
+            let value = |name: &str| el.attrs.iter().find(|a| &*a.name.local == name).map(|a| a.value.trim()).filter(|s| !s.is_empty());
+            let alt = value("alt").unwrap_or("");
+            if is_emoji_picture(value("class").unwrap_or(""), alt) {
                 return Some(alt.to_string().into());
             }
-            let src = el.attrs.iter().find(|a| &*a.name.local == "src");
-            match src {
-                Some(src) => Some(image_line(&src.value, alt).into()),
+            // An empty address resolves to the page itself.
+            let src = value("src")
+                .or_else(|| LAZY_SRC_ATTRS.iter().find_map(|attr| value(attr)))
+                .or_else(|| {
+                    let set = value("srcset").or_else(|| value("data-srcset"))?;
+                    set.split(',').next()?.split_whitespace().next()
+                })?;
+            Some(image_line(src, alt).into())
+        })
+        .add_handler(vec!["a"], |handlers: &dyn Handlers, el: htmd::Element| {
+            let href = el.attrs.iter().find(|a| &*a.name.local == "href").map_or("", |a| a.value.trim());
+            match link_blocks(&handlers.walk_children(el.node).content, href) {
+                Some(blocks) => Some(format!("\n\n{blocks}\n\n").into()),
                 None => handlers.fallback(el),
             }
         })
@@ -412,8 +434,8 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
             }
             handlers.fallback(el)
         })
-        .add_handler(vec![GALLERY_TAG, BUTTONS_TAG], |handlers: &dyn Handlers, el: htmd::Element| {
-            let name = el.tag.trim_start_matches("moss-");
+        .add_handler(vec![GALLERY_TAG, MARQUEE_TAG, BUTTONS_TAG], |handlers: &dyn Handlers, el: htmd::Element| {
+            let name = if el.tag == MARQUEE_TAG { "gallery marquee" } else { el.tag.trim_start_matches("moss-") };
             let inner = handlers.walk_children(el.node).content;
             let lines: Vec<&str> = inner.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
             (!lines.is_empty()).then(|| format!("\n\n:::{name}\n{}\n:::\n\n", lines.join("\n")).into())
@@ -435,6 +457,41 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
         .build()
         .convert(&without_comments(html))
         .map(|markdown| super::emit::tidy(&markdown))
+}
+
+/// Markdown has no link around blocks, only around one line of text: the
+/// heading and the pictures in `inner` carry the link to `href`, or the first
+/// text when there are none, and the rest is plain. With nothing to carry it,
+/// the address is a line of its own, last. `None` when `inner` is one line of
+/// text, which an ordinary link holds.
+fn link_blocks(inner: &str, href: &str) -> Option<String> {
+    let blocks: Vec<&str> = inner.split("\n\n").map(|b| b.trim_matches('\n')).filter(|b| !b.trim().is_empty()).collect();
+    let heading = |block: &str| {
+        let text = block.trim_start_matches('#');
+        let level = block.len() - text.len();
+        (1..=6).contains(&level).then(|| text.strip_prefix(' ')).flatten().map(|text| ("#".repeat(level), text.trim().to_string()))
+    };
+    if href.is_empty() || !(blocks.len() > 1 || blocks.iter().any(|b| heading(b).is_some())) {
+        return None;
+    }
+    let picture = |block: &str| block.starts_with("![") && !block.starts_with("![[") && !block.contains('\n') && block.ends_with(')');
+    // A list, quote, fence, table or a link already there cannot sit inside a link.
+    let text = |block: &str| {
+        !block.contains("](") && !block.starts_with(['>', '|', ':', '`', '~', '!']) && !["- ", "* ", "+ "].iter().any(|mark| block.starts_with(mark))
+    };
+    let target = wikilink_target(href).replace(' ', "%20");
+    let link = |label: &str| format!("[{label}]({target})");
+    let carried = blocks.iter().any(|b| picture(b) || heading(b).is_some_and(|(_, label)| text(&label)));
+    let first_text = blocks.iter().position(|b| !carried && text(b));
+    let mut linked: Vec<String> = blocks.iter().enumerate().map(|(i, block)| match heading(block) {
+        Some((marks, label)) if text(&label) => format!("{marks} {}", link(&label)),
+        _ if picture(block) || first_text == Some(i) => link(block),
+        _ => block.to_string(),
+    }).collect();
+    if !carried && first_text.is_none() {
+        linked.push(link(&target));
+    }
+    Some(linked.join("\n\n"))
 }
 
 /// Whether an `<img>` is a character drawn as a picture (WordPress and Twemoji
@@ -637,9 +694,9 @@ fn embed_html(url: &str) -> String {
     format!("<{EMBED_TAG} data-url=\"{}\"></{EMBED_TAG}>", moss_core::media::html_escape_attr(url))
 }
 
-/// A video file becomes moss's embed of that file, which the import downloads.
+/// Audio and video files become playable embeds.
 /// Its address may be on the element, lazy, or on its first `<source>`.
-fn video_outcome(node: NodeRef<Node>, el: &Element, base: &Url) -> Outcome {
+fn media_outcome(node: NodeRef<Node>, el: &Element, base: &Url) -> Outcome {
     let sources = node.children().filter_map(|c| match c.value() {
         Node::Element(s) if s.name() == "source" => Some(attr(s, "src")),
         _ => None,
@@ -651,7 +708,7 @@ fn video_outcome(node: NodeRef<Node>, el: &Element, base: &Url) -> Outcome {
         .find(|v| !v.is_empty() && !v.starts_with("data:"));
     match raw.and_then(|raw| http_url(base, raw)) {
         Some(url) => Outcome::Replace(embed_html(url.as_str())),
-        None => Outcome::Dropped(vec!["video".into()]),
+        None => Outcome::Dropped(vec![el.name().into()]),
     }
 }
 
@@ -679,6 +736,7 @@ fn iframe_outcome(el: &Element, base: &Url) -> Outcome {
 /// row of buttons (a paragraph per link); [`html_to_markdown`] folds each
 /// into the fence its name after `moss-` gives.
 const GALLERY_TAG: &str = "moss-gallery";
+const MARQUEE_TAG: &str = "moss-marquee";
 const BUTTONS_TAG: &str = "moss-buttons";
 
 /// Longest run of text a caption or a stray text node may hold inside a
@@ -728,9 +786,9 @@ fn holds_only_pictures(container: ElementRef) -> bool {
 /// image), so the picture is the `<img>`; a lazy-load attribute names the
 /// real file when `src` is absent or a placeholder. A container with prose
 /// or links of its own is a listing, and is left for the converter.
-fn gallery_outcome(node: NodeRef<Node>) -> Outcome {
+fn gallery_outcome(node: NodeRef<Node>, tag: &str) -> Outcome {
     let container = ElementRef::wrap(node).expect("an element node");
-    if !holds_only_pictures(container) {
+    if !holds_only_pictures(container) || (tag == MARQUEE_TAG && container.text().any(|t| !t.trim().is_empty())) {
         return Outcome::Leave;
     }
     let mut seen = std::collections::HashSet::new();
@@ -744,7 +802,7 @@ fn gallery_outcome(node: NodeRef<Node>) -> Outcome {
     if items.is_empty() {
         Outcome::Leave
     } else {
-        Outcome::Replace(format!("<{GALLERY_TAG}>{items}</{GALLERY_TAG}>"))
+        Outcome::Replace(format!("<{tag}>{items}</{tag}>"))
     }
 }
 
@@ -955,13 +1013,14 @@ pub fn carry_widgets(html: &str, base_url: &Url) -> (String, WidgetCount) {
         let node = doc.tree.get(*id).expect("scanned node");
         let Node::Element(el) = node.value() else { continue };
         let outcome = match kind {
-            Kind::Gallery => gallery_outcome(node),
+            Kind::Gallery(tag) => gallery_outcome(node, tag),
             Kind::LinkCard(row) => link_card_outcome(node, row),
             Kind::Map => map_outcome(node),
             Kind::Code => code_outcome(node, base_url),
             Kind::Custom => custom_outcome(node, el),
             Kind::Iframe => iframe_outcome(el, base_url),
-            Kind::Video => video_outcome(node, el, base_url),
+            Kind::PlayerControls => Outcome::Replace(String::new()),
+            Kind::Media => media_outcome(node, el, base_url),
             Kind::Form => form_outcome(node, el, base_url, &doc, &found),
             Kind::Token(row) => token_outcome(el, row, base_url),
         };
@@ -1010,5 +1069,5 @@ pub fn carry_widgets(html: &str, base_url: &Url) -> (String, WidgetCount) {
 }
 
 #[cfg(test)]
-#[path = "widgets_tests.rs"]
+#[path = "widgets/widgets_tests.rs"]
 mod tests;

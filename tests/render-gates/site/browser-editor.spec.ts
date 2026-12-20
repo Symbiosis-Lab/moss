@@ -67,7 +67,7 @@
  * without the stamp.
  *
  * Then pointing at the page, at a phone width and a desktop one: with Alt
- * held over the preview every pickable element flashes once, the element
+ * held over the preview the element
  * under the pointer is outlined above the frame with a label naming it and its
  * line (a nav link names the page it comes from), an element no source owns
  * stays unoutlined, a click puts the editor's
@@ -2587,21 +2587,30 @@ test.describe(POINT, () => {
   const caretOutline = (shell: Frame) => shell.locator('.moss-point-caret');
   /** Tell the frame what the shell would: pointing is, or is not, available. */
   const tell = (preview: Frame, on: boolean) => preview.evaluate((available) => {
-    window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { type: 'moss-point-available', on: available, flash: false } }));
+    window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { type: 'moss-point-available', on: available } }));
   }, on);
 
-  test('with the editor open a plain move outlines and labels what is under the pointer, with no key and no cursor change', async ({ page }) => {
-    const { shell, preview } = await onPoint(page, 1280);
+  test('only Alt-hover labels a source, and releasing Alt in the editor clears it', async ({ page }) => {
+    const { shell, preview, editor } = await onPoint(page, 1280);
+    await editor.locator('.cm-content').first().focus();
+    await moveTo(page, preview, 'h2');
+    expect(await pageMarks(preview)).toBe('');
+    await expect(label(shell)).toHaveCount(0);
+    await expect(outline(shell)).toHaveCount(0);
+    await page.keyboard.down('Alt');
     const heading = await moveTo(page, preview, 'h2');
     await expect(label(shell)).toHaveText('Heading · point.md:4');
     // Set off the heading's box by --moss-space-2xs on every side, clear of its glyphs.
     const drawn = (await outline(shell).boundingBox())!;
     const off = { x: -OUTSET, y: -OUTSET, width: 2 * OUTSET, height: 2 * OUTSET };
     for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(drawn[k] - heading[k] - off[k]), `the outline's ${k}`).toBeLessThan(1);
-    expect(await pageMarks(preview)).toBe('');
+    expect(await pageMarks(preview)).toContain('moss-pointing');
 
     await moveTo(page, preview, 'p:has(> a[href*="about"])');
     await expect(label(shell)).toHaveText('Paragraph · point.md:6');
+    await page.keyboard.up('Alt');
+    await expect(label(shell)).toHaveCount(0);
+    await expect(outline(shell)).toHaveCount(0);
 
     // The colophon is template chrome: no outline, and with Alt held the cursor says so.
     await preview.evaluate(() => document.querySelector('.moss-colophon')!.scrollIntoView({ block: 'center' }));
@@ -2641,26 +2650,19 @@ test.describe(POINT, () => {
     await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
   });
 
-  test('opening the editor flashes what can be pointed at once, and closing it clears every mark', async ({ page }) => {
+  test('opening the editor leaves the preview clear and closing it clears an active outline', async ({ page }) => {
     const { shell, preview } = await onPoint(page, 1280);
     await shell.click('#moss-edit-button');
     await moveTo(page, preview, 'h2');
     await expect(outline(shell)).toHaveCount(0);
-    // The flash is gone within moments, so a loaded machine can poll past it: count each one drawn.
-    await shell.evaluate(() => {
-      const w = window as unknown as { __flashes: number };
-      w.__flashes = 0;
-      new MutationObserver((records) => {
-        for (const r of records) for (const n of r.addedNodes) if (n instanceof Element && n.classList.contains('moss-point-flash')) w.__flashes++;
-      }).observe(document.body, { childList: true, subtree: true });
-    });
     await shell.click('#moss-edit-button');
-    await expect.poll(() => shell.evaluate(() => (window as unknown as { __flashes: number }).__flashes), { message: 'every pickable element flashes once on opening' }).toBeGreaterThanOrEqual(4);
-    await expect(shell.locator('.moss-point-flash')).toHaveCount(0, { timeout: 3_000 });
+    await expect(shell.locator('#moss-edit-button')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.down('Alt');
     await moveTo(page, preview, 'h2');
     await expect(outline(shell)).toHaveCount(1);
     await shell.click('#moss-edit-button');
     await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
+    await page.keyboard.up('Alt');
   });
 
   test('a plain click on text puts the caret on its line and outlines it; the page stays', async ({ page }) => {
@@ -2859,12 +2861,14 @@ test.describe(POINT, () => {
     expect(apart, `button ${JSON.stringify(button)}, pill ${JSON.stringify(pill)}`).toBe(true);
   });
 
-  test('a new document asks again: pointing outlines at once after a reload, and after a plain click on a link', async ({ page }) => {
+  test('after a reload Alt-hover still inspects and a plain click follows a link', async ({ page }) => {
     const { shell, preview } = await onPoint(page, 1280);
     await preview.evaluate(() => { (window as { stale?: true }).stale = true; location.reload(); });
     await preview.waitForFunction(() => !(window as { stale?: true }).stale && document.querySelector('.moss-grid'), null, { timeout: 30_000 });
+    await page.keyboard.down('Alt');
     await moveTo(page, preview, '.moss-grid-card p');
     await expect(label(shell)).toHaveText(/point\.md:9$/);
+    await page.keyboard.up('Alt');
     await preview.click(BODY_LINK);
     await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
   });
@@ -2872,9 +2876,11 @@ test.describe(POINT, () => {
   test("the footer is outlined, named by the file that fills it, and a plain click goes to that file", async ({ page }) => {
     const { shell, editor, preview } = await onPoint(page, 1280);
     await preview.evaluate(() => document.querySelector('footer')!.scrollIntoView({ block: 'center' }));
+    await page.keyboard.down('Alt');
     await moveTo(page, preview, 'footer p');
     await expect(outline(shell)).not.toHaveCount(0);
     await expect(label(shell)).toContainText('footer.md');
+    await page.keyboard.up('Alt');
     const at = await center(preview, 'footer p');
     await page.mouse.click(at.x, at.y);
     await expect(editor.locator('.cm-content')).toContainText('Tended by hand', { timeout: 15_000 });
@@ -2891,7 +2897,6 @@ test.describe(POINT, () => {
     await page.mouse.up();
     await moveTo(page, preview, PARA);
     await expect(marks).toHaveCount(2);
-    await expect(shell.locator('.moss-point-flash')).toHaveCount(0, { timeout: 3_000 });
 
     // The layer is placed from the frame's box: narrow the frame itself, as the editor opening does.
     const before = (await preview.evaluate(() => innerWidth));

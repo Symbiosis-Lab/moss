@@ -78,7 +78,6 @@ function renderRow(site: SiteRow, now: Date): HTMLLIElement {
   const open = el("button", "launcher__site-open");
   open.type = "button";
   open.dataset.act = "open";
-  open.setAttribute("data-tooltip", site.path);
   if (!ready) open.setAttribute("aria-disabled", "true");
   open.append(
     el("span", "launcher__site-name", site.name),

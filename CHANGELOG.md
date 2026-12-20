@@ -103,6 +103,17 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
+- Importing a home page keeps hand-picked groups of posts under their headings and lists the latest posts where the feed appeared. Short posts keep their own text even when the related posts below them are longer.
+- After you sign in to Ghost, moss reads the public homepage and a public post for the navigation, colours and typography. Importing an export from disk skips this step.
+- Imported themes use the reading column and article title sizes for phones and larger screens. A homepage can keep its recent posts in a grid independently of featured posts.
+- A homepage cover shown together with a tagline can become a hero using the saved picture.
+- Ghost imports bring over site logos, site and tag covers, photo galleries, audio, video and linked attachments in supported formats. The import report names attachments left on the old site. Semplice image marquees become scrolling galleries and complete rows keep their column proportions. Repeated pictures alone stay still.
+- Split introductions keep their picture on the indicated side. Fluid portfolio homepages can use the full page width and separate heading sizes for phones and larger screens.
+- Ghost database exports keep their publication times in ISO format. Empty image placeholders no longer embed their own page.
+- Imported fonts prefer a supported web font when a stylesheet lists a legacy format first.
+- Imported article titles keep their alignment, line height and letter spacing, including sizes that scale with the screen width. Responsive portfolio headings keep their letter spacing and can supply the heading font when the sampled article has no title.
+- Theme import respects `!important` when a phone style overrides a later default.
+- An imported article keeps its cover picture and caption when the header opens with a short introduction.
 - In the editor, a page whose site runs its own script now updates in place as you type, instead of reloading and flashing a page without the script's work. The page's script runs once more in a hidden copy and what changed is merged in, keeping the place you scrolled to and what you opened or typed on the page. A page the merge cannot keep whole (a script that listens for changes, a drawing the script made, a card with its own click handler that your edit adds) still reloads, and the log says which.
 
 - The menu a word in the path opens hangs from the line it stands on, with no gap, square on top. A folder of folders opens across the page's frame, its own page heading the columns over a rule and each folder's name in bold over its pages; a folder of pages opens with its rows' text under the word. The menu fits in the window and scrolls inside, opening at the top and scrolling only to show the current page; it fades in from the word, and not at all with reduced motion.
@@ -187,9 +198,10 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- Hovering over a site no longer covers other sites with the full folder path.
+- Opening the editor and moving the pointer over the preview leave the page clear. Hold Option (Alt on Windows and Linux) while hovering to see the source file.
+- The preview now shows the imported homepage even when another build briefly serves the empty starter page.
 - If an embedded heading or paragraph can’t be found, moss shows “Embed unavailable” instead of including the entire page.
-
-“Written by Codex on behalf of Guo Liu.”
 
 - When several files match an embed, the editor shows a document icon alongside the warning instead of marking the file as missing.
 - In the editor, clicking a folder in the collapsed breadcrumb shows only that folder’s contents. Tree lines stay aligned when you resize the panel and stop when a folder’s only file already appears beside its name.

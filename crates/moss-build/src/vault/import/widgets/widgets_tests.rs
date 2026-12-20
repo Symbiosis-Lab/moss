@@ -590,6 +590,7 @@ fn a_page_builders_spacers_marquee_copies_and_file_name_alts_are_tidied() {
 <p>&nbsp;</p><p><br></p>"#;
     let md = extract_article(&page("", main), PAGE).markdown;
     assert!(!md.contains("\n\n\n") && !md.contains('\u{a0}') && !md.contains('\u{200b}'), "{md:?}");
+    assert!(!md.contains(":::gallery"), "{md}");
     assert_eq!(md.matches("kiln").count(), 1, "{md}");
     assert_eq!(md.matches("glaze_02").count(), 1, "{md}");
     assert!(md.contains("![](https://site.example/u/kiln-1024x683.jpg)"), "{md}");
@@ -653,6 +654,13 @@ fn a_hosted_signup_in_the_footer_stays_dropped() {
 }
 
 #[test]
+fn a_link_around_blocks_that_cannot_hold_it_keeps_its_address() {
+    let markdown = html_to_markdown("<a href=\"/tin/\"><ul><li>Solder</li><li>Plate</li></ul><blockquote><p>Cold to the touch.</p></blockquote></a>").unwrap();
+    assert!(markdown.contains("Solder") && markdown.contains("> Cold to the touch."), "{markdown}");
+    assert!(markdown.trim_end().ends_with("\n\n[/tin/](/tin/)"), "{markdown}");
+}
+
+#[test]
 fn an_emoji_drawn_as_a_picture_comes_back_as_its_character() {
     let emoji = |alt: &str, size: &str| {
         format!(r#"<img class="emoji" role="img" draggable="false" {size} src="https://cdn.example.test/svg/25aa.svg" alt="{alt}">"#)
@@ -667,4 +675,40 @@ fn an_emoji_drawn_as_a_picture_comes_back_as_its_character() {
     let (md, _) = run(&page("", &body));
     assert!(md.contains("North Press ▪/ River Archive ▪/ Fern Camp"), "{md}");
     assert!(md.contains("![team badge|](https://cdn.example.test/svg/25aa.svg) hand ℹ\u{fe0f}"), "a picture with a worded alt stays a picture: {md}");
+}
+
+#[test]
+fn only_an_image_marquee_moves() {
+    let pictures = r#"<img src="/one.jpg" alt="One" caption=""/><img src="/two.jpg" alt="Two" caption=""/>"#;
+    let strip = format!(r#"<smp-content data-module="marquee"><div class="is-content semplice-marquee"><div class="semplice-marquee-inner" data-direction="ltr" data-options='{{"direction":"ltr","speed":{{"xl":"60"}},"mode":"image"}}'><span class="semplice-marquee-content semplice-marquee-image">{pictures}</span></div></div></smp-content>"#);
+    let md = run(&page("", &strip)).0;
+    assert!(md.contains(":::gallery marquee"), "{md}");
+    for class in ["kg-gallery-container", "gallery-grid"] {
+        let gallery = format!(r#"<div class="{class}">{pictures}{pictures}</div>"#);
+        let md = run(&page("", &gallery)).0;
+        assert_eq!(md.matches(":::gallery").count(), 1, "{md}");
+        assert!(!md.contains("marquee"), "{md}");
+    }
+}
+
+#[test]
+fn a_complete_row_keeps_column_proportions_and_links() {
+    let row = |width: &str, right: &str| format!(r#"<smp-row id="row_a">
+        <smp-column data-xl-width="7"><p>Introduction</p></smp-column>
+        <smp-column data-xl-width="{width}">{right}</smp-column></smp-row>"#);
+    let link = r#"<p>Visit <a href="/studio">The studio</a></p>"#;
+    let md = run(&page("", &row("5", link))).0;
+    assert!(md.contains(":::grid 2 7:5\nIntroduction\n+++\nVisit [The studio](/studio)\n:::"), "{md}");
+    let sentence = row("5", r#"<p><a href="https://project.example/">Read</a> the study.</p>"#);
+    assert!(run(&page("", &sentence)).0.contains(":::grid 2 7:5"));
+    for partial in [row("2", link), row("5", ""), row("bad", link), row("5", r#"<a href="https://other.example/">Elsewhere</a>"#)] {
+        let md = run(&page("", &partial)).0;
+        assert!(md.contains("Introduction") && !md.contains(":::grid"), "{md}");
+    }
+}
+
+#[test]
+fn unrecognised_split_introductions_stay_separate_paragraphs() {
+    let md = super::html_to_markdown(r#"Before<div class="hero-grid is-hero-image-right">In between</div>After"#).unwrap();
+    assert_eq!(md.trim(), "Before\n\nIn between\n\nAfter");
 }

@@ -9,6 +9,7 @@
 //! - the logo is the home note's `logo:`, the footer is `footer.md` at the
 //!   site root, the icon is `assets/favicon.<ext>`
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -31,6 +32,7 @@ const LOGO_EXTENSIONS: &[&str] = &["svg", "png", "jpg", "gif", "webp"];
 pub(super) async fn apply(
     capture: &Capture<'_>,
     facts: &Facts,
+    grid_feed: bool,
     pacer: &mut HostPacer,
 ) -> Result<ChromeSummary, String> {
     let mut summary = ChromeSummary { ran: true, ..Default::default() };
@@ -38,14 +40,10 @@ pub(super) async fn apply(
     let home_note = home_key.as_ref().and_then(|k| capture.written.get(k));
 
     let home = home_note.map(String::as_str);
-    // The page's own menu first; a source's menu (a WordPress export's) when the page shows none.
-    let mut targets = nav_targets(capture, &facts.nav, home);
-    if targets.len() < 2 && !capture.menu.is_empty() {
-        targets = nav_targets(capture, capture.menu, home);
-    }
+    let targets = menu_targets(capture.written, &facts.nav, capture.menu, home);
     write_nav(capture, &targets, home, &mut summary)?;
     if let (true, Some(rel)) = (capture.home.is_start, home_note) {
-        write_home_note(capture, facts, rel, pacer, &mut summary).await?;
+        write_home_note(capture, facts, grid_feed, rel, pacer, &mut summary).await?;
     }
     write_footer(capture, facts, &mut summary)?;
     write_favicon(capture, facts, pacer, &mut summary).await;
@@ -69,7 +67,7 @@ fn has_key(content: &str, key: &str) -> bool {
 /// A source's menu over pages written without a home page to read one from
 /// (a WordPress export whose site could not be reached).
 pub(super) fn write_menu(capture: &Capture<'_>) -> Result<(), String> {
-    let targets = nav_targets(capture, capture.menu, None);
+    let targets = nav_targets(capture.written, capture.menu, None);
     write_nav(capture, &targets, None, &mut ChromeSummary::default())
 }
 
@@ -79,11 +77,24 @@ struct NavTarget<'a> {
     label: &'a str,
 }
 
+/// The page's own menu first; a source's menu (a WordPress export's) when the page shows none.
+fn menu_targets<'a>(written: &'a HashMap<String, String>, nav: &'a [NavEntry], menu: &'a [NavEntry], home_note: Option<&str>) -> Vec<NavTarget<'a>> {
+    let targets = nav_targets(written, nav, home_note);
+    if targets.len() < 2 && !menu.is_empty() { nav_targets(written, menu, home_note) } else { targets }
+}
+
+/// The files [`apply`] would make the nav bar of, if `written` were the pages there.
+pub(super) fn nav_bar(written: &HashMap<String, String>, nav: &[NavEntry], menu: &[NavEntry], home_note: Option<&str>) -> HashSet<String> {
+    let targets = menu_targets(written, nav, menu, home_note);
+    if targets.len() < 2 { return HashSet::new(); }
+    targets.iter().map(|target| target.rel.to_string()).collect()
+}
+
 /// The written pages a menu links to, in its order, home excluded.
-fn nav_targets<'a>(capture: &Capture<'a>, nav: &'a [NavEntry], home_note: Option<&str>) -> Vec<NavTarget<'a>> {
+fn nav_targets<'a>(written: &'a HashMap<String, String>, nav: &'a [NavEntry], home_note: Option<&str>) -> Vec<NavTarget<'a>> {
     let mut targets: Vec<NavTarget<'a>> = Vec::new();
     for entry in nav {
-        let Some(rel) = norm_url(&entry.url).and_then(|k| capture.written.get(&k)) else {
+        let Some(rel) = norm_url(&entry.url).and_then(|k| written.get(&k)) else {
             continue;
         };
         if Some(rel.as_str()) != home_note && !targets.iter().any(|t| t.rel == rel) {
@@ -159,6 +170,7 @@ fn opt_out_of_auto_nav(
 async fn write_home_note(
     capture: &Capture<'_>,
     facts: &Facts,
+    grid_feed: bool,
     rel: &str,
     pacer: &mut HostPacer,
     summary: &mut ChromeSummary,
@@ -167,12 +179,18 @@ async fn write_home_note(
     let mut content = original.clone();
     let mut fields = FrontMatter::default();
 
+    if facts.fluid_columns && moss_core::frontmatter::body(&original).lines().any(|line| line.starts_with(":::grid ")) {
+        fields.content_width = Some("full".into());
+    }
+    if grid_feed && !has_key(&original, "children") {
+        fields.children_style = Some("grid".into());
+    }
     let former = moss_core::frontmatter::frontmatter_map(&original)
         .get("title")
         .and_then(moss_core::frontmatter::value_as_string)
         .map(|t| t.trim().to_string())
         .unwrap_or_default();
-    if let Some(name) = facts.site_name.as_deref().filter(|n| !n.is_empty() && *n != former) {
+    if let Some(name) = facts.site_name.as_deref().filter(|n| !capture.keep_title && !n.is_empty() && *n != former) {
         if let Some(next) = with_title(&content, name) {
             content = next;
             if !is_generic_title(&former, name) {
@@ -195,10 +213,34 @@ async fn write_home_note(
     if let Some(next) = with_fields_absent(&content, &fields) {
         content = next;
     }
+    if let Some(with_hero) = opening_hero(capture, facts, &content) {
+        content = with_hero;
+    }
     if content != original {
         rewrite_note(capture.out_dir, rel, &content)?;
     }
     Ok(())
+}
+
+/// Reuse only the file saved for this cover. A different sharing image,
+/// a failed download or an introduction already in the body stays as it is.
+fn opening_hero(capture: &Capture<'_>, facts: &Facts, note: &str) -> Option<String> {
+    let (src, text) = facts.hero.as_ref()?;
+    let assets = capture.assets?;
+    let file = assets.local(src).or_else(|| assets.local(&crate::vault::import::media::original_media_url(src)?))?;
+    let cover = moss_core::frontmatter::frontmatter_map(note).get("cover").and_then(moss_core::frontmatter::value_as_string)?;
+    let body = moss_core::frontmatter::body(note);
+    if cover.trim_start_matches("./") != file.trim_start_matches("./") || body.contains(text) || body.contains(&cover) || body.contains(":::hero") {
+        return None;
+    }
+    let head = note.strip_suffix(body)?;
+    let image = moss_core::resolve::fuzzy_path::escape_md_destination(&cover, false);
+    let mut title = String::new();
+    for c in text.chars() {
+        if matches!(c, '\\' | '[' | ']' | '*' | '_' | '`' | '<' | '>' | '#') { title.push('\\'); }
+        title.push(c);
+    }
+    Some(format!("{head}\n:::hero {{mobile=overlay}}\n![]({image})\n# {title}\n:::\n\n{}", body.trim_start()))
 }
 
 async fn download_logo(url: &str, capture: &Capture<'_>, pacer: &mut HostPacer) -> Option<String> {

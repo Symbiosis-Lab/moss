@@ -531,6 +531,9 @@ pub async fn start_server(
                     // Read current directory from shared state
                     // This is the key to zero-flicker: we resolve the path on each request
                     let served = state.read().unwrap().clone();
+                    if let Some(expected) = request.extensions().get::<super::iframe_bridge::RetryFolder>() {
+                        if expected.0 != served.folder { return axum::response::IntoResponse::into_response(http::StatusCode::CONFLICT); }
+                    }
                     let current_dir = served.dir.clone();
                     let path = request.uri().path().to_string();
                     let encoded = path.trim_start_matches('/');
@@ -687,6 +690,7 @@ pub async fn start_server(
                     let (mut parts, body) = request.into_parts();
                     parts.headers.remove(http::header::IF_MODIFIED_SINCE);
                     parts.headers.remove(http::header::IF_NONE_MATCH);
+                    let frame = parts.method == http::Method::GET && super::iframe_bridge::has_shell_marker(parts.uri.query());
                     let request = Request::from_parts(parts, body);
 
                     match serve_file(&served, session.as_ref(), &normalized, request).await {
@@ -730,7 +734,13 @@ pub async fn start_server(
                                 // bridge script injected, so navigation dies with it.
                                 match cloud_offline_response(&current_dir, &path, response.status()) {
                                     Some(offline) => offline,
-                                    None => response.map(|body| Body::new(body)),
+                                    None => {
+                                        let mut response = response.map(Body::new);
+                                        if frame && response.status() == http::StatusCode::OK {
+                                            super::iframe_bridge::track_frame(&mut response, state, served, normalized);
+                                        }
+                                        response
+                                    }
                                 }
                             }
                         },

@@ -19,6 +19,7 @@ const OWN_PROCESS: &[&str] = &[
     "guest_folder_test",
     "hash_index_tally_test",
     "hero_caption_links_test",
+    "home_feed_import_test", // allow_loopback changes the whole process
     "image_alt_warning_test",
     "image_display_words_test",
     "image_inline_width_note_test",
