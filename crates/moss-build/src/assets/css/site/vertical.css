@@ -129,6 +129,11 @@ body[data-typesetting="vertical"] article {
   letter-spacing: 0.05em;
 }
 
+/* Fill each column to its foot before starting the next. */
+body[data-typesetting="vertical"] article > :is(h1, h2, h3, h4, h5, h6, p:lang(en)):where(:not(.moss-card-title, .moss-folder-title)) {
+  text-wrap-style: auto;
+}
+
 /* The place-map locator is a column-block in the flow, not a float. site.css
    floats it to the "right", which beside horizontal text is the inline end
    and here is the BOTTOM of a column: the box (kept horizontal-tb, so it is
