@@ -44,6 +44,8 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- If an embedded heading is missing, moss shows “Embed unavailable” instead of including the entire page.
+- Reopening a site after an interrupted import no longer restores a subscriber list you deleted.
 - When several files match an embed, the editor shows a document icon alongside the warning instead of marking the file as missing.
 - Closing the file tree puts the page you have open in the path above the text, so Rename and Delete there act on that page and not on one opened before it.
 - The question before a delete always names the page, also when other pages link to it.
