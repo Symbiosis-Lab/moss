@@ -475,6 +475,12 @@ pub fn read_with_materialize_wait(path: &Path, deadline: Duration) -> std::io::R
     })
 }
 
+/// Probe without reading bytes or requesting a download. A refusal does
+/// not prove absence: a cloud provider may still own this name.
+pub fn is_locally_readable(path: &Path) -> bool {
+    !icloud::is_still_in_the_cloud(path) && std::fs::File::open(path).is_ok()
+}
+
 /// Bring a vault input's bytes down **before** the caller opens the file by
 /// hand, and say whether waiting helped.
 ///

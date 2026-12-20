@@ -14,7 +14,7 @@
 //! It removes nothing. In a folder shared between computers a removal reaches
 //! all of them, and one that has not updated still reads the old files.
 
-use crate::build::icloud;
+use crate::build::{cloud_readiness, icloud};
 use anyhow::{ensure, Result};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
@@ -51,10 +51,7 @@ pub fn migrate_legacy_paths(project_root: &Path) -> Result<()> {
     // A local list, even an empty one, outranks a legacy file that might
     // arrive later. Check readability without loading either list.
     match target.symlink_metadata() {
-        Ok(meta) if meta.is_file() && !icloud::is_still_in_the_cloud(&target) => {
-            if std::fs::File::open(&target).is_err() {
-                return Ok(());
-            }
+        Ok(meta) if meta.is_file() && cloud_readiness::is_locally_readable(&target) => {
             if pending {
                 return finish(&mark);
             }
@@ -87,6 +84,7 @@ fn commit(dir: &Path, list: NamedTempFile, source: &Path, legacy: &str) -> Resul
     let mark = dir.join(MIGRATED_MARK);
     if install(stage(dir, PENDING.as_bytes())?, &mark)? {
         #[cfg(unix)]
+        // allow:raw_read This directory handle only flushes the marker entry before the list becomes visible.
         std::fs::File::open(dir)?.sync_all()?;
         ensure!(read_legacy(source).as_deref() == Some(legacy), "{PENDING}");
         return complete_claim(dir, list);
@@ -132,7 +130,7 @@ fn install(file: NamedTempFile, path: &Path) -> Result<bool> {
 /// is present but unreadable. An evicted file is unreadable, not absent, so
 /// the migration waits for a later run rather than write over a list.
 fn read_or_defer(path: &Path) -> Option<Option<String>> {
-    crate::build::cloud_readiness::read_input_if_present(path)
+    cloud_readiness::read_input_if_present(path)
         .inspect_err(|e| log::warn!("email path migration deferred: {:?}", e.kind()))
         .ok()
 }
