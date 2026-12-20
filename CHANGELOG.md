@@ -22,6 +22,7 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
+- Article headings and image captions break across lines more evenly. Multiline captions have more space between lines, and supporting browsers try to keep a single word from ending up alone on the last line of an English paragraph.
 - Large sites build their sitemap with one pass over the documents to look up page dates and exclusions.
 - The menu a word in the path opens hangs from the line it stands on, with no gap, square on top. A folder of folders opens across the page's frame, its own page heading the columns over a rule and each folder's name in bold over its pages; a folder of pages opens with its rows' text under the word. The menu fits in the window and scrolls inside, opening at the top and scrolling only to show the current page; it fades in from the word, and not at all with reduced motion.
 - Sites with `archival` lose the edition line at the update, without the usual year of notice.
