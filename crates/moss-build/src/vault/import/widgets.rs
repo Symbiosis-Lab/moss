@@ -1069,5 +1069,5 @@ pub fn carry_widgets(html: &str, base_url: &Url) -> (String, WidgetCount) {
 }
 
 #[cfg(test)]
-#[path = "widgets_tests.rs"]
+#[path = "widgets/widgets_tests.rs"]
 mod tests;
