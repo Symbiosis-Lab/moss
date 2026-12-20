@@ -358,6 +358,10 @@ body[data-typesetting="vertical"] .moss-table-scroll {
 [data-typesetting="vertical"] .moss-grid-card figcaption {
   writing-mode: inherit;
 }
+[data-typesetting="vertical"] .moss-grid-card :where(.moss-image:not(.moss-grid[data-collage] *)) > figcaption {
+  text-wrap-style: auto;
+  line-height: 1.4;
+}
 
 /* A collage's tracks stay horizontal (site.css), so a tile that holds text
    takes the page's reading direction back. Its inline axis then runs down the

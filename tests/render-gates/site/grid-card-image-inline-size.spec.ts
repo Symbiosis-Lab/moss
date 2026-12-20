@@ -94,43 +94,20 @@ for (const [page_, url] of [
   });
 }
 
-/**
- * A grid-card caption is card copy — the same kind of text as
- * `.moss-card-title` — not a photo credit under a full-width plate, so it
- * should turn with the rest of a vertical-typesetting page instead of
- * following `site/vertical.css`'s `figure figcaption { writing-mode:
- * horizontal-tb }` exception, which exists for ordinary in-article figures.
- *
- * Since bbb3c0a5 only the internal whole-cell link card
- * (`a.moss-grid-card[data-kind="link"]`) still carries a `<figcaption>` at
- * all — its body is the author's own image markdown, rendered through the
- * ordinary figure path. The external card (`a.moss-card[data-external]`,
- * bbb3c0a5's unified shell) has no figcaption; its title lives in
- * `.moss-card-title`, an ordinary card-copy span with no horizontal-tb
- * carve-out of its own, so it is checked here instead — same claim
- * (card copy turns with the page), same regression this gate is for,
- * carried by the shape that now exists rather than the one that was
- * deleted. The standalone figure appended to the vertical fixture page is
- * the control — an ordinary article figure the horizontal exception still
- * applies to, unaffected by either grid-card shape.
- */
+// The internal link card renders its title as a figure caption. A standalone
+// caption stays horizontal even on a vertical page.
 test("grid-card copy runs vertical; an ordinary figure's caption still runs horizontal (vertical)", async ({
   page,
 }) => {
   await page.setViewportSize(DESKTOP);
   await page.goto("/vertical/");
 
-  const cardCaptions = await page.$$eval(".moss-grid > a.moss-grid-card[data-kind='link'] figcaption", (nodes) =>
-    nodes.map((node) => {
-      const rect = node.getBoundingClientRect();
-      return { writingMode: getComputedStyle(node).writingMode, width: rect.width, height: rect.height };
-    }),
-  );
-  expect(cardCaptions).toHaveLength(1);
-  for (const { writingMode, width, height } of cardCaptions) {
-    expect.soft(writingMode).toBe("vertical-rl");
-    expect.soft(height, "a vertical caption's box should read taller than wide").toBeGreaterThan(width);
-  }
+  const card = page.locator(".moss-grid > a.moss-grid-card[data-kind='link'] figcaption");
+  await expect(card).toHaveCount(1);
+  await expect(card).toHaveCSS("writing-mode", "vertical-rl");
+  await expect(card).toHaveCSS("text-wrap-style", "auto");
+  const { width, height } = await card.evaluate(node => node.getBoundingClientRect().toJSON());
+  expect.soft(height, "a vertical caption's box should read taller than wide").toBeGreaterThan(width);
 
   const externalTitle = await page.$eval(
     ".moss-grid > a.moss-card[data-external] .moss-card-title",
@@ -144,11 +121,16 @@ test("grid-card copy runs vertical; an ordinary figure's caption still runs hori
     .soft(externalTitle.height, "a vertical title's box should read taller than wide")
     .toBeGreaterThan(externalTitle.width);
 
-  const standaloneWritingMode = await page.$eval(
-    "article > figure.moss-image > figcaption",
-    (node) => getComputedStyle(node).writingMode,
-  );
-  expect(standaloneWritingMode).toBe("horizontal-tb");
+  const caption = page.locator("article > figure.moss-image > figcaption");
+  await expect(caption).toHaveCSS("writing-mode", "horizontal-tb");
+  await expect(caption).toHaveCSS("text-wrap-style", "balance");
+  for (const [element, leading] of [[card, 1.4], [caption, 1.5]] as const) {
+    const ratio = await element.evaluate(node => {
+      const style = getComputedStyle(node);
+      return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+    });
+    expect(ratio).toBeCloseTo(leading, 2);
+  }
 });
 
 /**
