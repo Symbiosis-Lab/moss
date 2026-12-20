@@ -596,8 +596,9 @@ article h6 { font-size: var(--moss-read-h6); }
  * mirrors. */
 article p { margin-block: 0 calc(var(--moss-read-line) * 0.75); }
 article p + p { margin-block-start: calc(var(--moss-read-line) * 0.75); }
-article > p:lang(en) { text-wrap-style: pretty; }
-article > :is(h1, h2, h3, h4, h5, h6):where(:not(.moss-card-title, .moss-folder-title)) {
+/* Vertical prose fills each column to its foot before starting the next. */
+:where(body:not([data-typesetting="vertical"])) article > p:lang(en) { text-wrap-style: pretty; }
+:where(body:not([data-typesetting="vertical"])) article > :is(h1, h2, h3, h4, h5, h6):where(:not(.moss-card-title, .moss-folder-title)) {
   text-wrap-style: balance;
 }
 
