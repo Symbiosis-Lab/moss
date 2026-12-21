@@ -293,6 +293,7 @@ impl CopyRuns {
             }
             if out {
                 c.facts.shut = true;
+                c.hint = None;
                 c.shown.notify_one();
             }
             c.found = Some(found);
@@ -538,6 +539,17 @@ mod tests {
             }
             held.asked(&Hint { id: "1".into(), url: String::new(), how: Hinted::Word }, Some(Standing::Published { url: "https://social.example/p/1".into() }));
             assert_eq!(held.found().is_some(), end == "neither", "{end}");
+        }
+    }
+
+    #[test]
+    fn a_publish_reply_retires_the_queued_opening_lookup() {
+        for reply in [Standing::Published { url: "https://ada.social.example/p/1".into() }, Standing::Scheduled] {
+            let (runs, holder, _held, _dir) = unfilled_runs();
+            assert!(runs.opened_draft(&holder, "https://ada.social.example/edit/88"));
+            assert_eq!(runs.with_copy(&holder, |c| c.hint.is_some()), Some(true));
+            runs.found_standing(&holder, reply);
+            assert_eq!(runs.with_copy(&holder, |c| c.hint.is_some()), Some(false));
         }
     }
 
