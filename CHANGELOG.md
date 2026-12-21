@@ -56,6 +56,8 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- Back and Forward in the preview keep the editor on the same page after you open an image or page from the file tree.
+- Clicking preview text moves the editor caret without covering the page with a label or border. Option-click (Alt-click on Windows and Linux) still shows the source and style.
 - Ghost sign-in keeps the site address, public-only option and draggable divider when the page opens before the new site window finishes loading.
 - If an embedded heading is missing, moss shows “Embed unavailable” instead of including the entire page.
 - Reopening a site after an interrupted import no longer restores a subscriber list you deleted.

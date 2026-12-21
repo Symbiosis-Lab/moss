@@ -266,6 +266,7 @@ export class NavigationManager {
 
   /** Record intent before assigning iframe.src, so late refresh work loses authority. */
   beginNavigation(url: string): void {
+    this.pendingNavType = null;
     this.pageRequest.bump();
     this.requestedUrl = withoutPreviewParams(url);
     pageSource.invalidate(extractDisplayPath(url));
@@ -828,11 +829,8 @@ export class NavigationManager {
     clearTimeout(this.navigationTimeout);
     if (!this.requestedUrl && currentUrl !== this.getCurrentUrl()) this.pageRequest.bump();
     this.requestedUrl = null;
-    // If this message is the echo of a navigation we just issued, consume the
-    // token. We still update display + activePage below; the isEcho flag
-    // suppresses new-navigation bookkeeping further down.
-    // The page shown until now. History can lag behind it: a page the editor
-    // opened is shown without being recorded.
+    // Setting iframe.src adds a browser history entry even when the editor
+    // initiated it. The echo token governs scroll ownership only.
     const historyUrl = this.history.getCurrentUrl();
     const previousUrl = this.activePage?.url ?? historyUrl;
     const isEcho = this.consumePendingEchoIfMatch(currentUrl);
@@ -898,38 +896,20 @@ export class NavigationManager {
           const idx = this.history._stack.lastIndexOf(currentUrl);
           if (idx >= 0) {
             this.history._index = idx;
-          } else if (!isEcho) {
+          } else {
             // Truly unknown traversal target (stack drifted earlier) —
             // last resort resync by pushing.
             this.history._onNewNavigation(currentUrl);
           }
         }
         debug(`✅ [NavigationManager] Traversal (real back_forward) to: ${currentUrl}`);
-      } else if (data.navType === "navigate" || data.navType === "reload") {
-        // The iframe REALLY loaded a new document — a stale pendingNavType
-        // (its traversal silently never happened) must NOT be consumed as
-        // one, or the index drifts from the iframe's session history.
-        if (!isEcho) {
-          this.history._onNewNavigation(currentUrl);
-          debug(`✅ [NavigationManager] New navigation: ${previousUrl} -> ${currentUrl}`);
-        } else {
-          debug(`✅ [NavigationManager] Echo ack for editor-driven nav: ${currentUrl}`);
-        }
-      } else if (this.pendingNavType === "back") {
-        // Legacy classification (no navType: same-document popstate/hash
-        // echoes, non-HTML fallback, older bundles).
+      } else if (!data.navType && this.pendingNavType === "back") {
+        // Restored documents and same-document traversals can omit navType.
         this.history._index--;
-        debug("✅ [NavigationManager] Back navigation completed");
-      } else if (this.pendingNavType === "forward") {
+      } else if (!data.navType && this.pendingNavType === "forward") {
         this.history._index++;
-        debug("✅ [NavigationManager] Forward navigation completed");
       } else {
-        if (!isEcho) {
-          this.history._onNewNavigation(currentUrl);
-          debug(`✅ [NavigationManager] New navigation: ${previousUrl} -> ${currentUrl}`);
-        } else {
-          debug(`✅ [NavigationManager] Echo ack for editor-driven nav: ${currentUrl}`);
-        }
+        this.history._onNewNavigation(currentUrl);
       }
       this.pendingNavType = null;
     } else if (currentUrl !== previousUrl) {
@@ -941,10 +921,6 @@ export class NavigationManager {
       // echo from a real page change (app.ts suppresses editor:load-source on
       // a reload so a home-page rebuild can't stomp a just-opened new file).
       isReload = true;
-      // A same-URL echo can be the completion of a traversal whose target
-      // equals the displayed URL (editor-driven navs update activePage
-      // without pushing history). Whatever it was, the pending traversal is
-      // over — a stale marker here would misclassify the next echo.
       this.pendingNavType = null;
       // Restore scroll to the editor's last known position so the preview
       // stays in sync — but only when the editor owns the scroll (a hash link

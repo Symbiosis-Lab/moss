@@ -8,7 +8,7 @@
  * editor's caret goes to that line, and nothing is written. Links, controls and
  * anything else interactive keep their click; Alt-click picks any of them, and
  * is the only click that is swallowed whole. A click that ends a drag with text
- * selected is no pick. A pick pins: the label stays on the picked owner, where
+ * selected is no pick. Only an Alt pick pins the label on the owner, where
  * its second part can be clicked, while Alt-hover goes on outlining other owners;
  * Escape, the editor closing or another pick ends it. Alt with the arrow keys
  * walks the owners from the pick or the hover. Nothing is drawn in the page: its
@@ -160,7 +160,8 @@ export function installPoint(win: Window): void {
   const post = (msg: object) => win.parent.postMessage(msg, "*");
   let mode: PointMode = { available: false, held: false };
   let current: Element | null = null;
-  /** The picked owner, with where its style comes from, which only the pinned label's second part uses. */
+  // A plain pick moves the editor caret. Don't outline its echo back in the preview.
+  let plainPick: Element | null = null;
   let pinned: { el: Element; target: Located | undefined; style: ReturnType<typeof styleOrigin> } | null = null;
   /** The editor's caret line, which the shell outlines the element of. */
   let caret: { line: number; file: string | null } | null = null;
@@ -183,12 +184,18 @@ export function installPoint(win: Window): void {
   });
   const postCaret = () => {
     const owner = caret && pointing(mode) ? ownerOfLine(doc, caret.line, caret.file) : null;
-    post({ type: "moss-point-caret", at: owner && boxOf(owner) });
+    if (caret && owner !== plainPick) plainPick = null;
+    post({ type: "moss-point-caret", at: owner && owner !== plainPick ? boxOf(owner) : null });
   };
-  const pick = (el: Element) => {
+  const pick = (el: Element, inspect: boolean) => {
     const target = ownersOf(el)[0];
     current = widened(mode) ? el : null;
-    pinned = { el, target, style: styleOrigin(el) };
+    pinned = inspect ? { el, target, style: styleOrigin(el) } : null;
+    plainPick = pinned ? null : el;
+    if (plainPick) {
+      caret = null;
+      postCaret();
+    }
     postHover();
     post({ type: "moss-point-pick", target });
   };
@@ -204,7 +211,7 @@ export function installPoint(win: Window): void {
       }
     }
     if (was.available === mode.available) return;
-    if (!mode.available) current = pinned = null;
+    if (!mode.available) current = pinned = plainPick = null;
     post({ type: "moss-point", on: mode.available });
     postCaret();
   }
@@ -241,7 +248,7 @@ export function installPoint(win: Window): void {
     if (e.altKey) e.preventDefault();
     else if (!owner) return;
     e.stopImmediatePropagation();
-    if (owner) pick(owner);
+    if (owner) pick(owner, e.altKey);
     else hover(null);
   }, true);
   win.addEventListener("dblclick", altOnly, true);
@@ -255,13 +262,13 @@ export function installPoint(win: Window): void {
       return;
     }
     const step = STEPS[e.key];
-    const from = pinned?.el ?? current;
+    const from = pinned?.el ?? current ?? plainPick;
     if (!step || !e.altKey || !pointing(mode) || !from || !doc.body) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     const next = walk(ownerTree(doc.body), from, step);
     next.scrollIntoView({ block: "nearest" });
-    pick(next);
+    pick(next, true);
   }, true);
   win.addEventListener("keyup", (e) => apply({ kind: "key", alt: e.altKey }), true);
   win.addEventListener("blur", () => apply({ kind: "leave" }));

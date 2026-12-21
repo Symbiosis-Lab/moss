@@ -177,6 +177,7 @@ describe("installPoint", () => {
     open();
     const click = fire($("p"), "click");
     expect(picks().at(-1)).toMatchObject({ target: { line: 6 } });
+    expect(hovers().at(-1)).toMatchObject({ at: null, pin: null });
     expect(click.defaultPrevented).toBe(false);
   });
 
@@ -268,11 +269,25 @@ describe("installPoint", () => {
     expect(caret()).toMatchObject({ at: null });
   });
 
-  describe("a pick pins the label", () => {
+  it("keeps a clicked paragraph clear when the editor echoes its line, then follows editor movement", () => {
+    open();
+    const caret = () => posted.filter((m) => m.type === "moss-point-caret").at(-1);
+    shell({ type: "moss-point-line", line: 6 });
+    fire($("p"), "click");
+    expect(caret()).toMatchObject({ at: null });
+    shell({ type: "moss-point-line", line: 6 });
+    expect(caret()).toMatchObject({ at: null });
+    shell({ type: "moss-point-line", line: 4 });
+    expect(caret()?.at).toBeTruthy();
+    shell({ type: "moss-point-line", line: 6 });
+    expect(caret()?.at).toBeTruthy();
+  });
+
+  describe("an Alt pick pins the label", () => {
     function pinned() {
       open();
       fire($("p"), "pointermove");
-      fire($("p"), "click");
+      fire($("p"), "click", { altKey: true });
     }
 
     it("keeps the label on the picked owner while only Alt-hover outlines another", () => {
@@ -291,10 +306,10 @@ describe("installPoint", () => {
       fire(document.body, "keydown", { key: "Escape" });
       expect(hovers().at(-1)).toMatchObject({ pin: null });
 
-      fire($("h"), "click");
+      fire($("h"), "click", { altKey: true });
       expect(hovers().at(-1)).toMatchObject({ pin: { target: { line: 4 } } });
       fire($("p"), "click");
-      expect(hovers().at(-1)).toMatchObject({ pin: { target: { line: 6 } } });
+      expect(hovers().at(-1)).toMatchObject({ at: null, pin: null });
     });
   });
 });
