@@ -1093,10 +1093,10 @@ fn parse_block_with_tag(
                 i += 1;
             }
             // The listing has no element to annotate until the build expands its marker.
-            use crate::resolve::embed_renderer::folder_list::{marker_body, MARKER_END};
-            if marker_body(html.trim_end()).is_some() {
+            use crate::resolve::embed_renderer::folder_list::{with_marker_token, MARKER_FOLDER_LIST};
+            if html.contains(MARKER_FOLDER_LIST) {
                 if let Some(host) = line_ctx.origin_at_event(start).map(LineMap::host_of).filter(|&n| n > 0) {
-                    html.insert_str(html.trim_end().len() - MARKER_END.len(), &format!("|host={host}"));
+                    html = with_marker_token(&html, &format!("host={host}"));
                 }
             }
             (Some(Block::Other(html)), i - start + 1)

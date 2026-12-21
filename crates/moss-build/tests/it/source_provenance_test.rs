@@ -216,7 +216,7 @@ fn site_of(host: &str, parts: &[(&str, &str)]) -> Site {
 #[test]
 fn folder_listings_belong_to_the_editor_line_that_included_them() {
     let site = site_of(
-        "\nIntro\n\n![[songs/|style:summary,sort:order]]\n\n## Between\n\n![[notes/|style:grid]]\n\n![[part]]\n\n![[empty/]]\n",
+        "\nIntro\n\n![[songs/|style:summary,sort:order]]\n\n## Between\n\n![[notes/|style:grid]]\n\n![[part]]\n\n![[empty/]]\n\n![[songs/]]![[notes/]]\n\n![[notes/]]<!-- note -->\n",
         &[
             ("songs/one.md", "---\ntitle: First\norder: 2\n---\nOne"),
             ("songs/two.md", "---\ntitle: Second\norder: 1\n---\nTwo"),
@@ -235,10 +235,15 @@ fn folder_listings_belong_to_the_editor_line_that_included_them() {
         (Some("4"), vec!["songs/two.md", "songs/one.md"]),
         (Some("8"), vec!["notes/n.md"]),
         (Some("10"), vec!["notes/n.md"]),
+        (Some("14"), vec!["songs/two.md", "songs/one.md"]),
+        (Some("14"), vec!["notes/n.md"]),
+        (Some("16"), vec!["notes/n.md"]),
     ]);
     let paths = moss_build::moss_paths::MossPaths::new(&site.root);
     let output = paths.generation_dir(&paths.current_generation_id().unwrap());
     let public = std::fs::read_to_string(output.join("index.html")).unwrap();
+    assert!(public.contains("<!-- note -->"));
+    assert!(!public.contains("|host="));
     assert!(!public.contains("data-source-host"));
 }
 

@@ -270,6 +270,11 @@ pub const LAZY_CARDS_TOKEN: &str = "lazy_cards";
 /// Mark every folder-list marker in `html` as lazy-carded, in place of the
 /// marker text only. Used by the page planner, which owns the one eager slot.
 pub fn mark_cards_lazy(html: &str) -> String {
+    with_marker_token(html, LAZY_CARDS_TOKEN)
+}
+
+pub(crate) fn with_marker_token(html: &str, token: &str) -> String {
+    let token = format!("|{token}");
     let mut out = String::with_capacity(html.len() + 16);
     let mut rest = html;
     while let Some(start) = rest.find(MARKER_FOLDER_LIST) {
@@ -278,9 +283,8 @@ pub fn mark_cards_lazy(html: &str) -> String {
         let (marker, tail) = after.split_at(end);
         out.push_str(before);
         out.push_str(marker);
-        if !marker.contains(&format!("|{LAZY_CARDS_TOKEN}")) {
-            out.push('|');
-            out.push_str(LAZY_CARDS_TOKEN);
+        if !marker.contains(&token) {
+            out.push_str(&token);
         }
         rest = tail;
     }
