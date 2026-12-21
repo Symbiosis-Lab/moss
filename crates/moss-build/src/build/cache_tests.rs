@@ -3496,26 +3496,30 @@ fn availability_new_merge_after_owned_full_intent_survives_unreadable_old_record
         let cache = TransformCache::for_site(&paths);
         let oid = "1".repeat(64);
         let path = cache.record_path(&oid);
-        let record = TransformRecord { source_oid: oid.clone(), source_size: 1, transforms: HashMap::new() };
-        cache.put(&record, RecordMode::Request).unwrap();
+        let entry = |hash: &str| TransformEntry { validation: None, oid: hash.into(), size: 1, params: serde_json::Value::Null };
+        let mut record = TransformRecord { source_oid: oid.clone(), source_size: 1, transforms: HashMap::new() };
+        write_record_file_for_test(&path, &record);
         let blocked = TestFault::install(cache.root(), &path, StorageOperation::CacheWrite, 1000, std::time::Duration::from_millis(20));
-        let _ = cache.put(&record, RecordMode::Request);
+        record.transforms.insert("replacement".into(), entry("kept"));
+        assert_eq!(cache.put_owned(&record).unwrap(), Ok(Merged::PendingOptionalCache));
+        assert!(blocked.watch().wait_for_first_refusal(), "the replacement must reach the blocked write");
+
         let read = TestFault::install(cache.root(), &path, StorageOperation::CacheRead, 1000, std::time::Duration::from_millis(20));
-        let mut edited = false;
-        let _ = cache.merge_via(&oid, 1, RecordMode::Request, &|_, _| Err(std::io::Error::from_raw_os_error(libc::EDEADLK)), |r| {
-            edited = true;
-            r.transforms.insert("reencoded".into(), TransformEntry { validation: None, oid: "fresh".into(), size: 1, params: serde_json::Value::Null });
+        let merged = cache.merge_via(&oid, 1, RecordMode::Request, &|_, _| Err(std::io::ErrorKind::PermissionDenied.into()), |r| {
+            assert_eq!(r, &record);
+            r.transforms.insert("reencoded".into(), entry("fresh"));
         });
-        assert!(edited, "an owned replacement supplies a complete baseline for the next edit");
+        assert_eq!(merged, Ok(Merged::PendingOptionalCache));
         drop(read);
         drop(blocked);
         let started = std::time::Instant::now();
-        loop {
-            let observed = fs::read(&path).ok().and_then(|b| serde_json::from_slice::<TransformRecord>(&b).ok());
-            if observed.is_some_and(|r| r.transforms.contains_key("reencoded")) { break; }
-            assert!(started.elapsed() < std::time::Duration::from_secs(30));
+        while crate::build::lifecycle::try_begin_cache_gc(&paths).is_err() {
+            assert!(started.elapsed() < std::time::Duration::from_secs(30), "record publication did not settle");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
+        let observed: TransformRecord = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(observed.transforms["replacement"].oid, "kept");
+        assert_eq!(observed.transforms["reencoded"].oid, "fresh");
     });
 }
 
