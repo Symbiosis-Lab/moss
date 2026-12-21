@@ -199,6 +199,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- When you paste a recognized website address, Continue opens the folder picker directly unless the site or sign-in address changes.
 - Nav settings opens the linked page and shows its navigation checkbox. Revealing a file in the tree keeps pending edits with the document they came from.
 
 - Back and Forward in the preview keep the editor on the same page after you open an image or page from the file tree.

@@ -3,10 +3,8 @@
  * site… > From an existing site, File > Import from URL…, `moss://import`, a
  * pasted or dropped address, a dropped export file).
  *
- * It shows the host before anything is fetched; Continue asks Rust what the
- * source is (`host · Ghost`, plus where Ghost's sign-in opens when that is
- * another host), and only Bring it in picks a folder and starts the import
- * through the one desktop entry.
+ * Show the host before fetching. A pasted site goes straight to the picker
+ * unless recognition finds another host or sign-in origin.
  */
 import type { ImportSource, WaitingChoice } from "../platform/site-creation";
 import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
@@ -58,8 +56,10 @@ const fileName = (path: string): string => path.split(/[\\/]/).pop() || path;
 export function describeSource(found: ImportSource, source: string): string {
   const parts = [found.host || found.title || fileName(source), kindName(found.kind)];
   if (found.local) parts.push(t("launcher.import.local"));
-  const admin = found.admin ? new URL(found.admin).host : null;
-  if (admin && admin !== found.host) parts.push(t("launcher.import.admin_host", { host: admin }));
+  const admin = found.admin ? new URL(found.admin) : null;
+  if (admin && (admin.hostname !== found.host || admin.origin !== new URL(source).origin)) {
+    parts.push(t("launcher.import.admin_host", { host: admin.origin }));
+  }
   return parts.join(" · ");
 }
 
@@ -153,16 +153,19 @@ export function mountImportDoor(host: HTMLElement, deps: ImportDoorDeps) {
     let from: string;
     try { from = source(); }
     catch { status.textContent = t("launcher.import.bad_address"); return; }
-    const found = phase.at === "recognised" ? phase.found : null;
+    let found = phase.at === "recognised" ? phase.found : null;
     enter({ at: found ? "starting" : "inspecting" });
     const stale = (): boolean => revision !== mine || form.hidden;
     void deps.exclusive(async () => {
       if (!found) {
-        const recognised = await deps.inspect(from, typed);
+        found = await deps.inspect(from, typed);
         if (stale()) return;
-        status.textContent = describeSource(recognised, from);
-        enter({ at: "recognised", found: recognised });
-        return;
+        status.textContent = describeSource(found, from);
+        const site = typed && !isFile() ? new URL(from) : null;
+        if (!site || site.hostname !== found.host || (found.admin && new URL(found.admin).origin !== site.origin)) {
+          return enter({ at: "recognised", found });
+        }
+        enter({ at: "starting" });
       }
       const path = await deps.pickTarget();
       if (!path || stale()) return enter({ at: "recognised", found });
