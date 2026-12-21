@@ -56,6 +56,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- Ghost sign-in keeps the site address, public-only option and draggable divider when the page opens before the new site window finishes loading.
 - If an embedded heading is missing, moss shows “Embed unavailable” instead of including the entire page.
 - Reopening a site after an interrupted import no longer restores a subscriber list you deleted.
 - When several files match an embed, the editor shows a document icon alongside the warning instead of marking the file as missing.

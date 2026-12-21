@@ -68,7 +68,7 @@ vi.mock("../../../bindings", () => ({
     readProjectFile: vi.fn().mockResolvedValue({ status: "ok", data: "body" }),
     // Guard against closing the ordinary editor during a publish abort.
     closeActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
-    browserPanelOpen: vi.fn().mockResolvedValue(false),
+    browserPanelOpen: vi.fn().mockResolvedValue(null),
     openActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     // buildOnionPressCommands' register adapter (site_url and onion_name
     // persistence).
@@ -3409,7 +3409,7 @@ describe("DeployHandler", () => {
         status: "ok",
         data: sent([{ source_path: "posts/test.md", channel: "linkedin", outcome: "held", why: "signed_out", reason: "signed out of linkedin" }]),
       });
-      (commands as any).browserPanelOpen.mockResolvedValue(true);
+      (commands as any).browserPanelOpen.mockResolvedValue({ title: "Browser" });
 
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["linkedin"], isOnArticle: true, articleSourcePath: "posts/test.md" });
@@ -3418,7 +3418,7 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => { expect((commands as any).sendCopies).toHaveBeenCalledTimes(1); });
       await vi.waitFor(() => { expect((commands as any).browserPanelOpen).toHaveBeenCalled(); });
       await new Promise((r) => setTimeout(r, 20));
-      (commands as any).browserPanelOpen.mockResolvedValue(false);
+      (commands as any).browserPanelOpen.mockResolvedValue(null);
       expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
     });
 

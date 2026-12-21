@@ -53,14 +53,19 @@ fn login_owner_survives_retry_and_resets_on_replacement_and_teardown() {
         filled: None,
     };
     record.open(Some("https://writer.example/ghost/".into()), None, Some(LoginKind::Ghost));
-    let (title, login) = record.chrome();
-    let open = super::super::window::opened_for_browser(400.0, title, login, None);
+    assert!(record.snapshot(400.0).is_none());
+    // The loading cover owns the slot before the webview exists.
+    record.load.begin_navigation(1);
+    let open = record.snapshot(400.0).unwrap();
     assert_eq!(open.login, Some(LoginKind::Ghost));
+    assert_eq!(open.cover, None);
+    assert!(open.shows_plugin_titlebar && open.hides_edit && open.is_below_titlebar);
+    assert!(record.load.reveal(1, true));
+    assert_eq!(record.snapshot(475.0).unwrap().width, 475.0);
     // Retry uses the same owned chrome after Ghost navigates to its dashboard.
     record.url = Some("https://writer.example/ghost/#/dashboard".into());
     record.load.begin_navigation(2);
-    let (title, login) = record.chrome();
-    let retry = super::super::window::opened_for_browser(400.0, title, login, None);
+    let retry = record.snapshot(400.0).unwrap();
     assert_eq!(retry.login, Some(LoginKind::Ghost));
     record.open(Some("https://matters.town/login".into()), None, Some(LoginKind::Matters));
     assert_eq!(record.chrome().1, Some(LoginKind::Matters));
@@ -68,6 +73,7 @@ fn login_owner_survives_retry_and_resets_on_replacement_and_teardown() {
     assert_eq!(record.chrome(), ("Example".into(), None));
     record.open(Some("https://writer.example/ghost/".into()), None, Some(LoginKind::Ghost));
     record.close();
+    assert!(record.snapshot(400.0).is_none());
     assert_eq!(record.chrome(), ("Plugin".into(), None));
     assert!(record.url.is_none());
     record.open(None, Some("Loading".into()), None);

@@ -16,7 +16,7 @@ import { pageSource } from '@symbiosis-lab/moss-ui/ui/preview/page-source';
 import { engine } from "@symbiosis-lab/moss-ui/ui/engine";
 import { invoke } from "../platform/invoke";
 import { setPointAvailable } from '@symbiosis-lab/moss-ui/ui/preview/marks/preview-point';
-import { animateEditorOpen, setOnSnapClose } from "../divider";
+import { animateEditorOpen, setOnSnapClose, setOnSnapFull } from "../divider";
 import * as composerPanel from "../editor/email-composer-panel-view";
 
 // ---------------------------------------------------------------------------
@@ -204,6 +204,7 @@ vi.mock("../action-panel-titlebar", () => ({
   hideActionPanelTitlebar: mockHideActionPanelTitlebar,
   refreshActionPanelChrome: mockRefreshActionPanelChrome,
   isLoginChromeActive: vi.fn().mockReturnValue(false),
+  isBrowserChromeActive: vi.fn().mockReturnValue(false),
 }));
 
 vi.mock("@symbiosis-lab/moss-ui/ui/engine", async () => ({ engine: (await import("../bindings")).commands }));
@@ -216,6 +217,7 @@ vi.mock("../bindings", () => mocks.bindings({
   resolvePageSource: vi.fn().mockResolvedValue({ status: 'ok', data: { source_path: null, is_article: false, syndicated: [], takeover: null } }),
   takePendingToasts: vi.fn().mockResolvedValue([]),
   previewTakeWorkspaceFeedback: vi.fn().mockResolvedValue([]),
+  setPanelFullWidth: vi.fn().mockResolvedValue({ status: "ok", data: null }),
   actionPanelLoadingPainted: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -298,6 +300,57 @@ describe("MossApp lifecycle", () => {
 
   afterEach(() => {
     document.body.innerHTML = "";
+  });
+
+  const ghost = { width: 440, title: "Ghost", login: "ghost", hides_edit: true, shows_plugin_titlebar: true, is_below_titlebar: true, cover: null } as const;
+
+  test("startup panel restores the Ghost toolbar and divider without replaying loading", async () => {
+    const bar = await vi.importActual<typeof import("../action-panel-titlebar")>("../action-panel-titlebar");
+    const { isBrowserChromeActive } = await import("../action-panel-titlebar");
+    vi.mocked(isBrowserChromeActive).mockImplementationOnce(bar.isBrowserChromeActive);
+    mockShowActionPanelTitlebar.mockImplementationOnce(bar.showActionPanelTitlebar);
+    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce(ghost);
+    const read = vi.spyOn(await import("../platform/action-panel"), "readPanelChrome").mockResolvedValue({
+      revision: 1, address: { host: "writer.example", display: "https://writer.example/ghost/", secure: true },
+      name: "Ghost", plugin_icon: null, favicon: null,
+    });
+    try {
+      await makeApp().initialize();
+      expect(document.querySelector(".moss-panel-chrome__label")?.textContent).toBe("writer.example");
+      expect(document.querySelector(".moss-panel-chrome__public")).not.toBeNull();
+      expect(document.getElementById("moss-edit-button")?.style.display).toBe("none");
+      expect(mockShowDivider).toHaveBeenCalledOnce();
+      expect(mockApplyPreviewTiling).toHaveBeenCalledWith(false, 440);
+      expect(mockUpdateDividerPosition).toHaveBeenCalledWith(440);
+      expect(panelLoadingVisible()).toBe(false);
+      expect(commands.actionPanelLoadingPainted).not.toHaveBeenCalled();
+      vi.mocked(setOnSnapFull).mock.lastCall![0]!();
+      expect(commands.setPanelFullWidth).toHaveBeenCalledWith(true, null);
+    } finally {
+      bar.hideActionPanelTitlebar();
+      read.mockRestore();
+    }
+  });
+
+  test("startup panel uses a newer divider width while reading Ghost", async () => {
+    (commands.browserPanelOpen as Mock).mockImplementationOnce(async () => {
+      fireMossEvent({ kind: "DividerPositionChanged", payload: { position: 512 } });
+      return ghost;
+    });
+    await makeApp().initialize();
+    expect(mockApplyPreviewTiling).toHaveBeenCalledWith(false, 512);
+    expect(mockUpdateDividerPosition).toHaveBeenLastCalledWith(512);
+  });
+
+  test.each(["ActionPanelClosed", "ActionPanelOpened"])("startup panel yields to %s during the read", async kind => {
+    (commands.browserPanelOpen as Mock).mockImplementationOnce(async () => {
+      fireMossEvent({ kind, payload: { ...ghost, login: "matters", title: "Matters" } });
+      return ghost;
+    });
+    await makeApp().initialize();
+    expect(mockShowActionPanelTitlebar).not.toHaveBeenCalledWith("Ghost", "ghost");
+    if (kind === "ActionPanelOpened") expect(mockShowActionPanelTitlebar).toHaveBeenCalledWith("Matters", "matters");
+    else expect(mockHideDivider).toHaveBeenCalled();
   });
 
   test("initialize sets isReady true", async () => {

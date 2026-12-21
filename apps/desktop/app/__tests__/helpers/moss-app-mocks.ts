@@ -170,7 +170,7 @@ const bindings = (overrides: Record<string, unknown> = {}) => ({
     setShellTheme: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     // The onboarding auto-open asks whether a browser panel holds the slot
     // before it opens the editor; a stub without it stops that path.
-    browserPanelOpen: vi.fn().mockResolvedValue(false),
+    browserPanelOpen: vi.fn().mockResolvedValue(null),
     ...overrides,
   },
 });

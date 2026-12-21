@@ -1725,7 +1725,7 @@ export class DeployHandler {
         announceCopy(platform, terminal);
       }
       this.finishShipIfComplete();
-      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => { if (!this.destroyed) returnRunSheet(tookPanel, panelOpen, true); });
+      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => { if (!this.destroyed) returnRunSheet(tookPanel, Boolean(panelOpen), true); });
     });
   }
 
