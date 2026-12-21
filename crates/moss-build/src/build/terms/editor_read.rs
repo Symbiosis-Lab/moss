@@ -58,8 +58,7 @@ mod tests {
         ArticleInfo {
             source_path: source_path.into(),
             title: String::new(),
-            content: String::new(),
-            html_content: None,
+            body: None,
             frontmatter: Default::default(),
             url_path: url_path.into(),
             date: None,
@@ -73,19 +72,17 @@ mod tests {
 
     fn kind(key: &str, fields: &[&str]) -> TermKind {
         TermKind {
-            cards: false,
             key: key.to_string(),
             fields: fields.iter().map(|f| f.to_string()).collect(),
             title: key.to_string(),
-            titles: Vec::new(), counts: Vec::new(), is_place: false,
-            parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            ..Default::default()
         }
     }
 
     fn map_with(kinds: Vec<TermKind>, terms: &[(&str, &str, Option<&str>)]) -> ArticleMap {
         let mut map = ArticleMap::new();
         map.kinds = kinds;
-        map.articles.insert("about/ma/".into(), article("about/ma.md", "about/ma/"));
+        map.articles.insert("about/jo/".into(), article("about/jo.md", "about/jo/"));
         for (key, display, claimed_by) in terms {
             map.terms.insert(
                 key.to_string(),
@@ -105,13 +102,13 @@ mod tests {
             vec![kind("people", &["author", "editor"]), kind("tags", &["tags"])],
             &[
                 ("tags/city", "City", None),
-                ("people/scarly", "Scarly", None),
+                ("people/sorrel", "Sorrel", None),
                 ("tags/prose", "Prose", Some("x/")),
             ],
         );
         let t = list_vault_terms_in(&map);
         assert_eq!(t.kinds["people"].fields, vec!["author", "editor"]);
-        assert_eq!(t.kinds["people"].names, vec!["Scarly"]);
+        assert_eq!(t.kinds["people"].names, vec!["Sorrel"]);
         assert_eq!(t.kinds["tags"].names, vec!["City", "Prose"]);
     }
 
@@ -119,9 +116,9 @@ mod tests {
     fn a_name_two_editions_use_is_listed_once() {
         let map = map_with(
             vec![kind("people", &["author"])],
-            &[("de/people/scarly", "Scarly", None), ("people/scarly", "Scarly", None), ("de/people/nur", "Nur", None)],
+            &[("de/people/sorrel", "Sorrel", None), ("people/sorrel", "Sorrel", None), ("de/people/nur", "Nur", None)],
         );
-        assert_eq!(list_vault_terms_in(&map).kinds["people"].names, vec!["Nur", "Scarly"]);
+        assert_eq!(list_vault_terms_in(&map).kinds["people"].names, vec!["Nur", "Sorrel"]);
     }
 
     #[test]

@@ -28,6 +28,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { editorBand } from '../editor-band';
 
 const {
@@ -82,7 +83,7 @@ const {
         unchanged: [],
       },
     }),
-    readVersion: vi.fn().mockResolvedValue({ status: 'ok', data: { kept: true, text: '# Older' } }),
+    readVersion: vi.fn().mockResolvedValue({ status: 'ok', data: { kept: true, unreadable: false, text: '# Older' } }),
     restoreVersion: vi.fn().mockResolvedValue({
       status: 'ok',
       data: { restored: ['content/posts/hello.md'], failed: [], trashed: [], undo_id: 'undo-1' },
@@ -90,6 +91,7 @@ const {
   };
   const mockOnWebviewDragDrop = vi.fn().mockResolvedValue(vi.fn());
   const MockChipBar = vi.fn().mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(),
     render: vi.fn(),
     destroy: vi.fn(),
@@ -104,7 +106,7 @@ const {
     editorBand();
     return {
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
     };
   });
@@ -220,6 +222,8 @@ function latestFileTree(): { setTitleBar: ReturnType<typeof vi.fn> } {
 }
 
 const drain = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+
+await loadEditorOnce();
 
 describe('Versions as an in-place mode of the editor body', () => {
   beforeEach(async () => {

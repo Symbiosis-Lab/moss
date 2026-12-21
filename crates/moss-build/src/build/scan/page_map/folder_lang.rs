@@ -91,7 +91,7 @@ impl FolderLangCache {
 /// components for all of them, so it can only ever agree.
 pub(crate) fn folder_of(file_path: &str) -> String {
     match Path::new(file_path).parent() {
-        Some(p) if !p.as_os_str().is_empty() => p.to_string_lossy().replace('\\', "/"),
+        Some(p) if !p.as_os_str().is_empty() => moss_core::slug::slashed(p),
         _ => String::new(),
     }
 }
@@ -152,7 +152,7 @@ pub(super) fn resolve_folder_languages_with(
                 match stat_then(&abs_path, |p| std::fs::read_to_string(p)) {
                     (Some(stat), Ok(c)) => {
                         stats.push((f.path.clone(), stat));
-                        bodies.push(detect::strip_frontmatter(&declarations.members_policy.public_source(&f.path, &c)));
+                        bodies.push(moss_core::frontmatter::body(&declarations.source_policy.public_source(&f.path, &c)).to_string());
                     }
                     _ => read_whole = false,
                 }
@@ -205,17 +205,17 @@ mod tests {
     #[test]
     fn editing_a_realistic_article_does_not_move_its_folder_language() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("awards/writing/s2/rainy-season-letter");
+        let folder = dir.path().join("annals/walking/s2/rainy-season-letter");
         std::fs::create_dir_all(&folder).unwrap();
         let article_path = folder.join("雨季裡的一封信.md");
         std::fs::write(&article_path, SYNTHETIC_TRAD_CHINESE_ARTICLE_BODY).unwrap();
 
-        let files = vec![file("awards/writing/s2/rainy-season-letter/雨季裡的一封信.md")];
+        let files = vec![file("annals/walking/s2/rainy-season-letter/雨季裡的一封信.md")];
         let mut cache = FolderLangCache::default();
 
         let before = resolve(&files, dir.path(), &mut cache);
         assert_eq!(
-            before.get("awards/writing/s2/rainy-season-letter"),
+            before.get("annals/walking/s2/rainy-season-letter"),
             Some(&Language::ZhHant)
         );
 
@@ -227,7 +227,7 @@ mod tests {
 
         let after = resolve(&files, dir.path(), &mut cache);
         assert_eq!(
-            after.get("awards/writing/s2/rainy-season-letter"),
+            after.get("annals/walking/s2/rainy-season-letter"),
             Some(&Language::ZhHant),
             "a body edit with an unchanged file set must not move the folder's resolved language"
         );
@@ -476,8 +476,7 @@ mod tests {
     /// A translation named by filename suffix (index.zh-hans.md) must not
     /// vote in its folder's inference: its language is already answered by
     /// rung 2, and its body voting here tipped a partially-translated
-    /// English site monolingual Chinese (caught by the nav-toggle-cluster
-    /// render gate on the v0.11.6 cut).
+    /// English site monolingual Chinese.
     #[test]
     fn a_suffix_named_translation_does_not_vote_in_folder_inference() {
         let dir = tempfile::tempdir().unwrap();

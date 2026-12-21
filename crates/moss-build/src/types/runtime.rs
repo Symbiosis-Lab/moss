@@ -138,12 +138,7 @@ impl SiteDirectoryState {
     /// `initial-build-complete` listener that drives it fires on every rebuild,
     /// not only the first.
     pub fn switch_to(&self, to: crate::moss_paths::Served) -> bool {
-        let mut current = self.current_dir.write().unwrap();
-        if *current == to {
-            return false;
-        }
-        *current = to;
-        true
+        self.current_dir.write().unwrap().select(to)
     }
 }
 
@@ -391,6 +386,9 @@ pub struct VideoConversionState {
     /// forward without ever re-entering `run_video_conversion`, mirroring
     /// `image::ImageLedger`'s twin field on the image side.
     item_advisories: std::sync::Mutex<HashMap<String, Vec<crate::advisory::Advisory>>>,
+    /// Videos whose encode failed with FFmpeg present, so their last delivery
+    /// was the source's own bytes and no thumbnail or poster exists to ask for.
+    failed_encodes: std::sync::Mutex<HashSet<String>>,
     /// What detached runs are converting and what they delivered, under one
     /// lock so every output key is in one set or the other at each instant.
     runs: std::sync::Mutex<RunLedger>,
@@ -431,6 +429,7 @@ impl VideoConversionState {
             conversion_id: AtomicU64::new(0),
             last_video_fingerprints: std::sync::Mutex::new(HashMap::new()),
             item_advisories: std::sync::Mutex::new(HashMap::new()),
+            failed_encodes: std::sync::Mutex::new(HashSet::new()),
             runs: std::sync::Mutex::new(RunLedger::default()),
         }
     }
@@ -477,6 +476,10 @@ impl VideoConversionState {
         self.last_video_fingerprints.lock().unwrap().insert(path.to_string(), fingerprint.to_string());
     }
 
+    pub fn encode_failed(&self, path: &str) -> bool {
+        self.failed_encodes.lock().unwrap().contains(path)
+    }
+
     /// Whether a fingerprint has ever been recorded for `path` in this process —
     /// the difference between a video dispatched because it is new and one
     /// dispatched because it changed, which only the dispatch log line needs.
@@ -506,6 +509,7 @@ impl VideoConversionState {
     pub fn retain_item_fingerprints(&self, keep: &HashSet<String>) -> bool {
         let mut map = self.last_video_fingerprints.lock().unwrap();
         map.retain(|k, _| keep.contains(k));
+        self.failed_encodes.lock().unwrap().retain(|k| keep.contains(k));
         let mut advisories = self.item_advisories.lock().unwrap();
         let mut dropped_advisory = false;
         advisories.retain(|k, v| {
@@ -543,7 +547,8 @@ impl VideoConversionState {
     /// `delivered` bytes for it, the fingerprint it was dispatched under is recorded
     /// as the one those bytes are for, alongside `advisories` — what this delivery
     /// has to say about `path`, possibly empty (which correctly overwrites a stale
-    /// prior advisory since fixed) — only by the run that owns the item, so a
+    /// prior advisory since fixed), and whether those bytes are the original
+    /// because the encode failed. Only the run that owns the item records, so a
     /// superseded run winding down cannot vouch for what its successor is encoding.
     pub fn end_item(
         &self,
@@ -551,6 +556,7 @@ impl VideoConversionState {
         epoch: u64,
         landed: impl IntoIterator<Item = String>,
         delivered: bool,
+        encode_failed: bool,
         advisories: &[crate::advisory::Advisory],
     ) {
         let mut runs = self.runs.lock().unwrap();
@@ -561,6 +567,8 @@ impl VideoConversionState {
             if let Some(item) = item.filter(|_| delivered) {
                 self.record_item_fingerprint(path, &item.fingerprint);
                 self.item_advisories.lock().unwrap().insert(path.to_string(), advisories.to_vec());
+                let mut failed = self.failed_encodes.lock().unwrap();
+                if encode_failed { failed.insert(path.to_string()); } else { failed.remove(path); }
             }
         }
     }
@@ -849,7 +857,7 @@ mod tests {
             dir: std::path::PathBuf::from("/new/path"),
         };
         handle.point_at(to.clone());
-        assert_eq!(*handle.site_dir.read().unwrap(), to);
+        assert_eq!(handle.site_dir.read().unwrap().clone(), to);
     }
 
     #[test]
@@ -880,7 +888,7 @@ mod tests {
     fn test_site_directory_state_new() {
         let state = SiteDirectoryState::new(served("/folder_a/.moss/build.nosync/current"));
         let current = state.current_dir.read().unwrap();
-        assert_eq!(*current, served("/folder_a/.moss/build.nosync/current"));
+        assert_eq!(current.clone(), served("/folder_a/.moss/build.nosync/current"));
     }
 
     #[test]
@@ -900,7 +908,7 @@ mod tests {
 
         let current = state.current_dir.read().unwrap();
         assert_eq!(
-            *current,
+            current.clone(),
             served("/folder_b/.moss/build.nosync/current"),
             "After switch_to, server should serve folder_b content"
         );
@@ -921,7 +929,7 @@ mod tests {
         // Server's reference should see the new directory
         let server_sees = server_ref.read().unwrap();
         assert_eq!(
-            *server_sees,
+            server_sees.clone(),
             served("/switched"),
             "Server's Arc reference should see the switched directory"
         );
@@ -1037,11 +1045,11 @@ mod tests {
         state.begin_run(1, [("a.mov".to_string(), "fp".to_string(), vec![])]);
         state.begin_run(2, [("a.mov".to_string(), "fp".to_string(), vec![])]);
 
-        state.end_item("a.mov", 1, [], false, &[]);
+        state.end_item("a.mov", 1, [], false, false, &[]);
         state.end_run(1);
         assert!(state.is_running("a.mov", "fp"));
 
-        state.end_item("a.mov", 2, [], false, &[]);
+        state.end_item("a.mov", 2, [], false, false, &[]);
         assert!(!state.is_running("a.mov", "fp"));
     }
 
@@ -1144,17 +1152,17 @@ mod tests {
         let dispatched = |epoch: u64, path: &str| state.begin_run(epoch, [(path.to_string(), "fp".to_string(), vec![])]);
 
         dispatched(1, "leaves.mov");
-        state.end_item("leaves.mov", 1, [], false, &[]);
+        state.end_item("leaves.mov", 1, [], false, false, &[]);
         assert!(!state.item_fingerprint_matches("leaves.mov", "fp"), "recorded for a run that delivered nothing");
 
         dispatched(1, "superseded.mov");
         dispatched(2, "superseded.mov");
-        state.end_item("superseded.mov", 1, [], true, &[]);
+        state.end_item("superseded.mov", 1, [], true, false, &[]);
         assert!(!state.item_fingerprint_matches("superseded.mov", "fp"), "recorded by a run that no longer owns the item");
         assert!(state.is_running("superseded.mov", "fp"), "and the successor still owns it");
 
         dispatched(3, "done.mov");
-        state.end_item("done.mov", 3, [], true, &[]);
+        state.end_item("done.mov", 3, [], true, false, &[]);
         assert!(state.item_fingerprint_matches("done.mov", "fp"));
     }
 
@@ -1202,11 +1210,11 @@ mod tests {
     fn end_item_records_advisories_only_when_delivered() {
         let state = VideoConversionState::new();
         state.begin_run(1, [("a.mov".to_string(), "fp".to_string(), vec![])]);
-        state.end_item("a.mov", 1, [], false, std::slice::from_ref(&test_advisory("broken")));
+        state.end_item("a.mov", 1, [], false, false, std::slice::from_ref(&test_advisory("broken")));
         assert!(state.item_advisories("a.mov").is_empty(), "a run that delivered nothing must not vouch for its advisory either");
 
         state.begin_run(2, [("a.mov".to_string(), "fp".to_string(), vec![])]);
-        state.end_item("a.mov", 2, [], true, std::slice::from_ref(&test_advisory("broken")));
+        state.end_item("a.mov", 2, [], true, false, std::slice::from_ref(&test_advisory("broken")));
         assert_eq!(state.item_advisories("a.mov"), vec![test_advisory("broken")]);
     }
 
@@ -1217,11 +1225,11 @@ mod tests {
     fn end_item_with_no_advisories_clears_a_previously_recorded_one() {
         let state = VideoConversionState::new();
         state.begin_run(1, [("a.mov".to_string(), "fp".to_string(), vec![])]);
-        state.end_item("a.mov", 1, [], true, std::slice::from_ref(&test_advisory("broken")));
+        state.end_item("a.mov", 1, [], true, false, std::slice::from_ref(&test_advisory("broken")));
         assert_eq!(state.item_advisories("a.mov").len(), 1);
 
         state.begin_run(2, [("a.mov".to_string(), "fp2".to_string(), vec![])]);
-        state.end_item("a.mov", 2, [], true, &[]);
+        state.end_item("a.mov", 2, [], true, false, &[]);
         assert!(state.item_advisories("a.mov").is_empty());
     }
 
@@ -1236,8 +1244,8 @@ mod tests {
             ("a.mov".to_string(), "fp-a".to_string(), vec![]),
             ("b.mov".to_string(), "fp-b".to_string(), vec![]),
         ]);
-        state.end_item("a.mov", 1, [], true, std::slice::from_ref(&test_advisory("broken")));
-        state.end_item("b.mov", 1, [], true, &[]);
+        state.end_item("a.mov", 1, [], true, false, std::slice::from_ref(&test_advisory("broken")));
+        state.end_item("b.mov", 1, [], true, false, &[]);
 
         // Dropping "b.mov" (no advisory) must not report a drop.
         assert!(!state.retain_item_fingerprints(&HashSet::from(["a.mov".to_string()])));

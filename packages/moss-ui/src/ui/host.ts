@@ -8,7 +8,7 @@
  * Read a member where it is used, never at module scope: a host fills the
  * record after this module has evaluated.
  */
-import type { EngineOut, EngineResult, EngineTransport, ProgressUpdate, SpamOutcome, Takeover, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
+import type { EngineOut, EngineResult, EngineTransport, ProgressUpdate, SpamOutcome, PickedRef, Takeover } from '@symbiosis-lab/moss-ui';
 import type { ToastSurface } from './shared/ui/toast/app-toast-render';
 
 /** What the empty folder's starter picker needs from the folder it opens in. */
@@ -172,13 +172,12 @@ export interface Documents {
   rename(from: string, to: string): Promise<EngineResult<EngineOut<'rename_entry_with_refs'>>>;
   /** Moves entries into a folder and rewrites the links to them. Absolute paths. */
   move(paths: string[], toDir: string): Promise<EngineResult<EngineOut<'move_entries'>>>;
-  /**
-   * The open document follows its file, root-relative paths: `starting`
-   * before the write, so its own echo is not read as an outside change, and
-   * `done` once the file is there.
-   */
-  retarget(from: string, to: string, phase: 'starting' | 'done'): void;
+  /** The open document follows its file, root-relative paths, once the file is there. */
+  retarget(from: string, to: string): void;
 }
+
+/** How the preview painted after an edit: one word, never a page. */
+export type Paint = 'morph' | 'reload' | 'morph_failed_reload' | 'none';
 
 export interface UiHost {
   /** The engine that owns the open folder. */
@@ -246,7 +245,7 @@ export interface UiHost {
    * page at root-relative `fromPage`; `null` when the file is outside the
    * folder or of a kind moss cannot reference.
    */
-  assetRefForPath?: (absPath: string, fromPage: string) => Promise<WikilinkCompletion | null>;
+  assetRefForPath?: (absPath: string, fromPage: string) => Promise<PickedRef | null>;
   /** Where the term `name`, in a field that feeds a kind of terms, has its page. */
   resolveTerm?: (field: string, name: string) => Promise<EngineResult<TermResolution>>;
   /** Builds the folder, serves it when `autoServe`, and keeps watching it; resolves with the build's message. */
@@ -281,6 +280,8 @@ export interface UiHost {
   };
   /** Where the UI's log lines go; the console where absent. */
   log?: (level: LogLevel, message: string) => Promise<void>;
+  /** How the preview answered an edit; the host times edit to paint. */
+  reportPaint?: (paint: Paint) => Promise<void>;
   /** The host's own documents, where its editor owns the text; moss's session otherwise. */
   documents?: Documents;
   /** "Try an example": choose a starter for an empty folder. */
@@ -304,10 +305,14 @@ export interface UiHost {
   toasts?: Pick<ToastSurface, 'take' | 'onAction'>;
   /** Tells the host which page the preview wants first, so its build serves that one early. */
   previewRequirement?: (folder: string, urlPath: string) => Promise<EngineResult<null>>;
+  /** The preview's Trust notice was pressed: the host asks its own trust question, from its own state. */
+  trustRequest?: () => void;
   /** Hands the OS absolute paths for a drop outside moss (Finder, Explorer). */
   dragOut?: (paths: string[]) => Promise<void>;
   /** Downloads a tool the build needs (ffmpeg, git). */
   downloadTool?: (tool: string) => Promise<EngineResult<null>>;
+  /** Stops a running task, such as an import, which keeps what it already brought in. */
+  cancelTask?: (taskId: string) => Promise<EngineResult<null>>;
 }
 
 /** Filled by `fillHost` before the UI mounts; read through it, never before. */

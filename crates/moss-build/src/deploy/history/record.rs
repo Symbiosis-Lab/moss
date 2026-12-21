@@ -44,12 +44,24 @@ pub enum Trigger {
     Displaced,
 }
 
+/// 2: every file under `.moss/theme/` is a recorded source. A version-1
+/// record may predate that, so its missing theme files say nothing.
+pub(crate) const RECORD_VERSION: u32 = 2;
+
+impl PublishRecord {
+    /// Whether a theme file absent from this record was absent from the site.
+    pub(crate) fn holds_theme(&self) -> bool {
+        self.version >= 2
+    }
+}
+
 /// One landed publish, author-named save, or pre-restore save: every source
 /// path that was live, with enough to find or explain its bytes. Serialized
 /// to `<site-dir>/publishes/<published_at with ':' -> '-'>-<generation_id>.json`
 /// — that filename stem is the record's id everywhere else in this module.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PublishRecord {
+    /// [`RECORD_VERSION`] when written; older records may lack theme files.
     pub version: u32,
     /// RFC3339, the same instant `deploy::landed` stamped on the deploy
     /// baseline for this publish (or, for a manual/restore save, the moment
@@ -202,10 +214,15 @@ fn write_snapshot(
         return Ok(None);
     }
 
-    let object_store = store::object_store(root);
+    // Remembered, so a publish reads only the blobs no earlier one checked.
+    let verified = crate::moss_paths::MossPaths::new(vault_root).cache_verified_history_blobs();
+    let object_store = store::object_store(root).remembering_verified(&verified);
     let entries = build_entries(vault_root, tree, &object_store, &crate::build::icloud::is_evicted);
+    if let Err(e) = object_store.save_verified_keeping_unchecked() {
+        log::info!("history: could not save the verified-blob record: {e}");
+    }
     let record = PublishRecord {
-        version: 1,
+        version: RECORD_VERSION,
         published_at: published_at.to_string(),
         target: target.to_string(),
         generation_id: tree.generation_id().to_string(),
@@ -231,7 +248,7 @@ pub(crate) fn snapshot_displaced(root: &Path, path: &str, bytes: &[u8]) -> Resul
         Entry { source_mtime: None, mode: MODE_FILE.to_string(), hash: hash.clone(), size: Some(bytes.len() as u64) },
     );
     let record = PublishRecord {
-        version: 1,
+        version: RECORD_VERSION,
         published_at: chrono::Utc::now().to_rfc3339(),
         // Published nowhere, so it matches no deploy target.
         target: String::new(),
@@ -314,7 +331,8 @@ pub(crate) fn record_one(
     // the manifest's own hash is still the honest answer to "what was
     // published".
     let oversize = manifest_size.is_some_and(|s| s > store::HISTORY_MEDIA_CEILING);
-    let already_kept = store.holds(manifest_hash);
+    // A damaged blob is written over; one the cloud holds is not.
+    let already_kept = store.holds_intact(manifest_hash);
     if !already_kept && !oversize && !is_evicted(&full) {
         match store.store_file(&full) {
             Ok(oid) if oid != manifest_hash => {

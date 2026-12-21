@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use super::channel::ChannelSpec;
 use super::shape::{absolute, page_url, ShapeOptions};
-use crate::build::scan::article_map::ArticleInfo;
+use crate::build::scan::article_bodies::BodiedArticle;
 use crate::build::emit::math_png::swap_math_svgs_for_email_imgs;
 use crate::build::served_path::MATH_PNG_PREFIX;
 
@@ -26,8 +26,8 @@ fn available(opts: &ShapeOptions, path: &str) -> bool {
 }
 
 /// Reuse the newsletter projection, retaining TeX when its PNG is unavailable.
-pub(super) fn article_html(post: &ArticleInfo, site: &str, opts: &ShapeOptions, max: usize) -> (String, usize, usize) {
-    let html = swap_math_svgs_for_email_imgs(post.html_content.as_deref().unwrap_or_default(), site);
+pub(super) fn article_html(post: &BodiedArticle<'_>, site: &str, opts: &ShapeOptions, max: usize) -> (String, usize, usize) {
+    let html = swap_math_svgs_for_email_imgs(post.html_content.unwrap_or_default(), site);
     let page = page_url(site, &post.url_path);
     let mut count = 0;
     let html = lol_html::rewrite_str(&html, lol_html::RewriteStrSettings {
@@ -54,7 +54,7 @@ pub(super) fn article_html(post: &ArticleInfo, site: &str, opts: &ShapeOptions, 
     (html, count.min(max), count.saturating_sub(max))
 }
 
-pub(super) fn collect(post: &ArticleInfo, spec: &ChannelSpec, site: &str, opts: &ShapeOptions) -> (Vec<Picture>, usize) {
+pub(super) fn collect(post: &BodiedArticle<'_>, spec: &ChannelSpec, site: &str, opts: &ShapeOptions) -> (Vec<Picture>, usize) {
     let mut pictures = Vec::new();
     // Rendered addresses have already resolved wiki embeds and source-relative paths.
     let (html, _, _) = article_html(post, site, opts, usize::MAX);
@@ -79,13 +79,13 @@ pub enum Block {
 }
 
 /// The article without what is not its own text: head elements, footnote
-/// back-links and a title heading that repeats the title go, and the notes get a
-/// heading. Embeds stay, for a network that shows them.
+/// back-links, the headings' permalinks and a title heading that repeats the
+/// title go, and the notes get a heading. Embeds stay, for a network that shows them.
 pub(super) fn clean(html: &str, title: &str) -> String {
     use lol_html::html_content::ContentType;
     let cleaned = lol_html::rewrite_str(html, lol_html::RewriteStrSettings {
         element_content_handlers: vec![
-            lol_html::element!("meta, base, link, script, style, a.moss-footnote-backref", |el| { el.remove(); Ok(()) }),
+            lol_html::element!("meta, base, link, script, style, a.moss-footnote-backref, .moss-footnote-number, a.moss-heading-anchor", |el| { el.remove(); Ok(()) }),
             lol_html::element!("section.moss-footnotes", |el| { el.before("<h2>Notes</h2>", ContentType::Html); Ok(()) }),
         ],
         ..Default::default()

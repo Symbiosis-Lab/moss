@@ -25,6 +25,11 @@ use lol_html::{element, HtmlRewriter, Settings};
 /// Bridge script loaded from separate JS file for editor support
 const IFRAME_BRIDGE_SCRIPT: &str = include_str!("js/iframe-bridge.js");
 
+/// Preview-only record of what the site's own scripts attach to the page (listeners, observers, shadow
+/// roots, writes), which the merge of a rebuilt page reads to tell what it can keep from what only a
+/// reload can. Injected first in `<head>` so it wraps the browser's calls before any site script runs.
+const MORPH_WATCHER_SCRIPT: &str = include_str!("js/morph-watcher.js");
+
 /// Preview-only blueprint placeholder for a file that isn't there yet.
 ///
 /// Built from the desktop app's asset-placeholder bridge script. Injected into `<head>`, not
@@ -559,7 +564,7 @@ fn inject_preview_assets(html: &str) -> String {
     )
 }
 
-/// Inject the blueprint placeholder immediately after the opening `<head>`.
+/// Inject the morph watcher and the blueprint placeholder immediately after the opening `<head>`.
 ///
 /// Everything else this module injects goes before `</body>`; this one cannot.
 /// The placeholder listens for image `error` events, and an image can fail
@@ -581,9 +586,62 @@ fn inject_placeholder_into_head(html: &str) -> String {
         return html.to_string();
     };
     format!(
-        "{before}<style id=\"moss-img-fallback-style\">{ASSET_PLACEHOLDER_STYLE}</style>\
+        "{before}<script id=\"moss-morph-watcher\" data-moss-permanent>{MORPH_WATCHER_SCRIPT}</script>\
+         <style id=\"moss-img-fallback-style\">{ASSET_PLACEHOLDER_STYLE}</style>\
          <script id=\"moss-img-fallback\" data-moss-permanent>{ASSET_PLACEHOLDER_SCRIPT}</script>{after}"
     )
+}
+
+use crate::moss_paths::{Served, ServedCell};
+
+#[derive(Clone)]
+pub(super) struct RetryFolder(pub crate::vault_root::VaultRoot);
+
+#[derive(Clone)]
+pub(super) struct FrameRead {
+    cell: ServedCell,
+    selected: Served,
+    route: String,
+    original: Option<String>,
+}
+
+pub(super) fn track_frame(response: &mut Response<Body>, cell: ServedCell, selected: Served, normalized: String) {
+    if selected.dir == crate::moss_paths::MossPaths::new(selected.folder.path()).current_ptr() {
+        let route = crate::build::served_path::served_address(&normalized);
+        response.extensions_mut().insert(FrameRead { cell, selected, route, original: None });
+    }
+}
+
+impl FrameRead {
+    pub(super) fn before_rewrite(&mut self, html: &[u8]) {
+        self.original = Some(crate::build::assets::paths::compute_binary_hash(html));
+    }
+
+    /// A restore between selecting the file and reading its bytes already
+    /// sent its refresh. Never deliver the older page over that refresh.
+    fn finish(self, html: &[u8]) -> Result<bool, StatusCode> {
+        let hash = self.original.unwrap_or_else(|| crate::build::assets::paths::compute_binary_hash(html));
+        let mut live = self.cell.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if live.folder != self.selected.folder { return Err(StatusCode::CONFLICT); }
+        if live.dir != self.selected.dir { return Ok(false); }
+        live.remember_frame(self.route, crate::types::content::file_entry(&hash));
+        Ok(true)
+    }
+}
+
+// A retry can read staging, which has no FrameRead. Check ownership again
+// after the last await, even when the response bypasses HTML injection.
+fn finish_response(
+    response: Response<Body>,
+    retry_owner: Option<(ServedCell, crate::vault_root::VaultRoot)>,
+) -> Result<Response<Body>, StatusCode> {
+    if let Some((cell, folder)) = retry_owner {
+        let live = cell.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if live.folder != folder {
+            return Err(StatusCode::CONFLICT);
+        }
+    }
+    Ok(response)
 }
 
 /// Axum middleware that injects the iframe bridge script into HTML responses
@@ -602,40 +660,32 @@ pub async fn inject_iframe_bridge(
     // `moss-shell-frame` class server-side. See SHELL_MARKER docs.
     let shell_mounted = has_shell_marker(request.uri().query());
 
-    // Get the response from the next middleware/handler
-    let response = next.run(request).await;
-
-    // Check if this is an HTML response
-    let is_html = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.starts_with("text/html"))
-        .unwrap_or(false);
-
-    // If not HTML, return response as-is
-    if !is_html {
-        return Ok(response);
-    }
-
-    // Extract response parts
-    let (parts, body) = response.into_parts();
-
-    // Read the body
-    let bytes = match body.collect().await {
-        Ok(collected) => collected.to_bytes(),
-        Err(_) => {
-            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    let (head, body) = request.into_parts();
+    let mut retry_owner = None;
+    let mut retry = (shell_mounted && head.method == axum::http::Method::GET).then(|| head.clone());
+    let mut request = Request::from_parts(head, body);
+    let (parts, html) = loop {
+        let response = next.clone().run(request).await;
+        if !response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/html")) {
+            return finish_response(response, retry_owner);
         }
-    };
-
-    // Convert to string
-    let html = match String::from_utf8(bytes.to_vec()) {
-        Ok(s) => s,
-        Err(_) => {
-            // If not valid UTF-8, return the original bytes
-            return Ok(Response::from_parts(parts, Body::from(bytes)));
+        let (mut parts, body) = response.into_parts();
+        let bytes = body.collect().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.to_bytes();
+        let Ok(html) = String::from_utf8(bytes.to_vec()) else {
+            return finish_response(Response::from_parts(parts, Body::from(bytes)), retry_owner);
+        };
+        if let Some(frame) = parts.extensions.remove::<FrameRead>() {
+            let folder = frame.selected.folder.clone();
+            let cell = frame.cell.clone();
+            if !frame.finish(&bytes)? {
+                let mut head = retry.take().ok_or(StatusCode::CONFLICT)?;
+                head.extensions.insert(RetryFolder(folder.clone()));
+                retry_owner = Some((cell, folder));
+                request = Request::from_parts(head, Body::empty());
+                continue;
+            }
         }
+        break (parts, html);
     };
 
     // Step 1: rewrite the baked comment form's server URL to the preview stub.
@@ -695,7 +745,7 @@ pub async fn inject_iframe_bridge(
     );
 
     // Create new response with modified body
-    Ok(Response::from_parts(parts, Body::from(injected_html)))
+    finish_response(Response::from_parts(parts, Body::from(injected_html)), retry_owner)
 }
 
 #[cfg(test)]

@@ -9,9 +9,7 @@
 // `EditorDiagnostic`, and `moss_core::validation` were all written and gated
 // and rendered nowhere, so everything they already detect — a wrong field
 // type, a missing required field, and the FOREIGN_FIELD_HINTS table that
-// answers `slug:` with "did you mean `url:`?" — was invisible to authors. The
-// `url:` collision that sent a real site's pages to /awards/comics-2/ just
-// made the gap concrete enough to close.
+// answers `slug:` with "did you mean `url:`?" — was invisible to authors.
 
 // The diagnostic shape this module reads. moss's generated `EditorDiagnostic`
 // satisfies it structurally, the same arrangement cm-problems uses for the

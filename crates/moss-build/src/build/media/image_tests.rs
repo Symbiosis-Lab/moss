@@ -122,6 +122,39 @@ fn orientation_8_rotate_90_ccw() {
     assert_eq!(out.to_rgb8().get_pixel(0, 0).0, expected);
 }
 
+/// `encode_lossy` at libwebp's default method is `Encoder::encode` byte for
+/// byte, so the method is the only setting it changes.
+#[test]
+fn encode_lossy_at_the_default_method_is_the_simple_encode() {
+    let rgba = image::RgbaImage::from_fn(301, 199, |x, y| {
+        image::Rgba([(x * 255 / 301) as u8, (y * 255 / 199) as u8, ((x ^ y) & 0xff) as u8, ((x + y) % 256) as u8])
+    });
+    let rgb = DynamicImage::ImageRgba8(rgba.clone()).to_rgb8();
+    let (w, h) = rgba.dimensions();
+    for encoder in [webp::Encoder::from_rgba(rgba.as_raw(), w, h), webp::Encoder::from_rgb(rgb.as_raw(), w, h)] {
+        let simple = encoder.encode(80.0).to_vec();
+        assert!(!simple.is_empty());
+        assert_eq!(encode_lossy(&encoder, 80, 4), simple);
+    }
+}
+
+/// Every picture encodes at method 2: about 43% less encode CPU than the
+/// default 4 for about 3% more bytes. The method is in the cache params, so
+/// a recorded encode says which one made it.
+#[test]
+fn encode_webp_uses_method_2_and_records_it() {
+    let rgba = image::RgbaImage::from_fn(301, 199, |x, y| {
+        image::Rgba([(x * 255 / 301) as u8, (y * 255 / 199) as u8, ((x ^ y) & 0xff) as u8, 255])
+    });
+    let (w, h) = rgba.dimensions();
+    let rgb = DynamicImage::ImageRgba8(rgba.clone()).to_rgb8();
+    let encoded = encode_webp(&DynamicImage::ImageRgb8(rgb.clone()), 80, None).unwrap();
+    let encoder = webp::Encoder::from_rgb(rgb.as_raw(), w, h);
+    assert_eq!(encoded, encode_lossy(&encoder, 80, 2));
+    assert_ne!(encoded, encode_lossy(&encoder, 80, 4));
+    assert_eq!(ImageCompressionConfig::default().to_params()["method"], 2);
+}
+
 // ----- validate_webp_output -----
 
 #[test]
@@ -1305,7 +1338,7 @@ fn convert_single_image_leaves_a_complete_placeholder_entry_unwritten() {
     let stat_key = "stat:photo.jpg:1000:2000";
     let meta = crate::build::cache::CachedMediaMeta { dimensions: Some((400, 300)), dominant_color: Some("#010203".into()), lqip_data_uri: Some("data:image/jpeg;base64,AA".into()), is_animated: false };
     let bytes = serde_json::to_vec(&meta).unwrap();
-    let entry = crate::build::cache::TransformEntry { kept_for: None, validation: None, oid: h.objects.store_bytes(&bytes).unwrap(), size: bytes.len() as u64, params: serde_json::json!({ "v": 4 }) };
+    let entry = crate::build::cache::TransformEntry { validation: None, oid: h.objects.store_bytes(&bytes).unwrap(), size: bytes.len() as u64, params: serde_json::json!({ "v": 4 }) };
     let record = crate::build::cache::TransformRecord { source_oid: stat_key.into(), source_size: 1, transforms: HashMap::from([("media/meta".to_string(), entry.clone())]) };
     h.transforms.put(&record, crate::build::cache::RecordMode::Request).unwrap();
 
@@ -1321,7 +1354,7 @@ const CURRENT: u64 = crate::build::scan::scan::MEDIA_META_VERSION as u64;
 /// Writes a `media/meta` record under `key` as a moss writing `version` would.
 fn put_placeholder_record(h: &TestHarness, key: &str, version: u64, meta: &crate::build::cache::CachedMediaMeta) -> crate::build::cache::TransformEntry {
     let bytes = serde_json::to_vec(meta).unwrap();
-    let entry = crate::build::cache::TransformEntry { kept_for: None, validation: None, oid: h.objects.store_bytes(&bytes).unwrap(), size: bytes.len() as u64, params: serde_json::json!({ "v": version }) };
+    let entry = crate::build::cache::TransformEntry { validation: None, oid: h.objects.store_bytes(&bytes).unwrap(), size: bytes.len() as u64, params: serde_json::json!({ "v": version }) };
     let record = crate::build::cache::TransformRecord { source_oid: key.into(), source_size: 1, transforms: HashMap::from([("media/meta".to_string(), entry.clone())]) };
     h.transforms.put(&record, crate::build::cache::RecordMode::Request).unwrap();
     entry
@@ -1485,7 +1518,6 @@ fn a_picture_made_with_an_older_recipe_keeps_its_bytes() {
             entry.oid = h.objects.store_bytes(&bytes).unwrap();
             entry.size = bytes.len() as u64;
             entry.params = serde_json::json!({ "quality": 79 });
-            entry.kept_for = None;
             planted.insert(name.clone(), entry.oid.clone());
         }
         h.transforms.put(&record, Request).unwrap();
@@ -1493,26 +1525,16 @@ fn a_picture_made_with_an_older_recipe_keeps_its_bytes() {
     };
 
     let planted = plant(1.0);
+    let planted_record = fs::read(h.transforms.record_path(&source_oid)).unwrap();
     let second = convert();
     assert_eq!(second.webp_oid.as_ref(), planted.get("image/webp"), "the base keeps its bytes");
     for rung in &second.rungs {
         assert_eq!(rung.oid.as_ref(), planted.get(&format!("image/webp-w{}", rung.width)), "rung {} keeps its bytes", rung.width);
     }
 
-    // The verdict is recorded, so the next build's skip path serves the kept
-    // files without sending the picture to the worker again.
-    let params = cfg.to_params();
-    let record = h.transforms.get_with(&source_oid, Request);
-    let mut links = staged_links(&h);
-    let skip = h._tmp.path().join("skip");
-    fs::create_dir_all(&skip).unwrap();
-    let mut healed = 0;
-    for (name, oid) in &planted {
-        assert_eq!(record.as_ref().unwrap().transforms[name].kept_for.as_ref(), Some(&params), "{name} records its verdict");
-        let path = skip.join(name.replace('/', "_"));
-        let (served, got) = heal_and_verify_variant(&h.objects, record.as_ref(), &params, &mut links, &path, name, false, &mut healed);
-        assert!(served && got.as_ref() == Some(oid), "{name} is served from the skip path");
-    }
+    // A keep is worked out again by each build and never written: in a synced
+    // folder a record write is an upload on every computer that opens it.
+    assert_eq!(fs::read(h.transforms.record_path(&source_oid)).unwrap(), planted_record, "keeping a picture leaves its record unwritten");
 
     let planted = plant(0.5);
     let third = convert();
@@ -1541,7 +1563,7 @@ fn convert_single_image_ignores_legacy_sentinel_and_writes_webp() {
     record.transforms.insert(
         "image/webp".to_string(),
         TransformEntry {
-            kept_for: None, validation: None,
+            validation: None,
             oid: String::new(),
             size: 0,
             params: serde_json::Value::Null,
@@ -1773,28 +1795,6 @@ fn a_heic_a_mac_encoded_builds_from_its_kept_encode_where_nothing_decodes_it() {
     fs::remove_file(h.staging.join("pic.heic.webp")).unwrap();
     let again = convert_single_image(&src, &oid, "pic.heic.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &cfg, None, None, &Default::default());
     assert!(again.error.is_none() && h.staging.join("pic.heic.webp").exists(), "{:?}", again.error);
-}
-
-/// The probe's verdict is worked out again from the source: adding it to a
-/// record the cloud holds would be an upload on every machine.
-#[cfg(unix)]
-#[test]
-fn format_probe_leaves_a_record_the_cloud_holds_unwritten() {
-    crate::infra::home::with_moss_home(|_| {
-        use std::os::unix::fs::MetadataExt;
-        let dir = tempfile::tempdir().unwrap();
-        let cache = crate::build::cache::TransformCache::for_site(&crate::moss_paths::MossPaths::new(dir.path()));
-        let src = dir.path().join("small.jpg");
-        make_big_jpeg(&src, 32, 32);
-        let oid = "c".repeat(64);
-        // The probe reads the record once to look, then once to merge.
-        let (_managed, _in_cloud, inode) = crate::build::cache::tests::cloud_held_owned_record(&cache, &oid, 2);
-
-        should_skip(&src, "jpg", fs::metadata(&src).unwrap().len(), &ImageCompressionConfig::default(), &cache, &oid, false);
-
-        crate::build::cloud_readiness::storage::drain_cache_publications(&mut |_| {});
-        assert_eq!(fs::metadata(cache.record_path(&oid)).unwrap().ino(), inode, "the record the cloud held is not replaced");
-    });
 }
 
 #[test]
@@ -2060,7 +2060,7 @@ fn should_skip_ignores_legacy_sentinel() {
     record.transforms.insert(
         "image/webp".to_string(),
         TransformEntry {
-            kept_for: None, validation: None,
+            validation: None,
             oid: String::new(),
             size: 0,
             params: serde_json::Value::Null,
@@ -2519,7 +2519,7 @@ fn a_stale_pre_fix_format_probe_entry_is_not_reused_after_the_version_bump() {
         transforms: std::collections::HashMap::from([(
             FORMAT_PROBE_TRANSFORM.to_string(),
             crate::build::cache::TransformEntry {
-                kept_for: None, validation: None,
+                validation: None,
                 oid: blob_oid,
                 size: json_bytes.len() as u64,
                 params: old_params,
@@ -2533,6 +2533,48 @@ fn a_stale_pre_fix_format_probe_entry_is_not_reused_after_the_version_bump() {
         Some(SkipReason::AlreadySmall),
         "an entry cached under the pre-fix version must not be served as current"
     );
+}
+
+/// After an update that changes the probe's rules, every picture is asked
+/// about again. The answer is this computer's to keep: rewriting each synced
+/// record would upload one file per picture on every machine.
+#[test]
+fn a_reprobe_after_an_update_rewrites_no_synced_record() {
+    crate::infra::home::with_moss_home(|_| {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = crate::build::cache::TransformCache::for_site(&MossPaths::new(dir.path()));
+        let src = dir.path().join("photo.jpg");
+        make_big_jpeg(&src, 400, 300);
+        let size = fs::metadata(&src).unwrap().len();
+        let cfg = ImageCompressionConfig::default();
+        let oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
+        let verdict = b"null";
+        let record = crate::build::cache::TransformRecord {
+            source_oid: oid.clone(),
+            source_size: size,
+            transforms: std::collections::HashMap::from([(
+                FORMAT_PROBE_TRANSFORM.to_string(),
+                crate::build::cache::TransformEntry {
+                    validation: None,
+                    oid: cache.objects().store_bytes(verdict).unwrap(),
+                    size: verdict.len() as u64,
+                    params: serde_json::json!({"min_size_kb": cfg.min_size_kb, "max_edge": cfg.max_edge, "ext": "jpg", "v": FORMAT_PROBE_VERSION - 1}),
+                },
+            )]),
+        };
+        cache.put(&record, crate::build::cache::RecordMode::Request).unwrap();
+        crate::build::cloud_readiness::storage::drain_cache_publications(&mut |_| {});
+        let synced = fs::read(cache.record_path(&oid)).unwrap();
+
+        assert_eq!(should_skip(&src, "jpg", size, &cfg, &cache, &oid, false), None);
+        crate::build::cloud_readiness::storage::drain_cache_publications(&mut |_| {});
+        assert_eq!(fs::read(cache.record_path(&oid)).unwrap(), synced, "the synced record is left as the older moss wrote it");
+
+        fs::remove_file(&src).unwrap();
+        forget_probes(&cache);
+        forget_probes(&cache.machine_local().unwrap());
+        assert_eq!(should_skip(&src, "jpg", size, &cfg, &cache, &oid, false), None, "the new verdict is kept on this computer");
+    });
 }
 
 #[test]
@@ -2729,7 +2771,7 @@ fn prime_cached_transform(
     });
     record.transforms.insert(
         transform.to_string(),
-        crate::build::cache::TransformEntry { kept_for: None, validation: None, oid: blob_oid.clone(), size: webp_bytes.len() as u64, params: params.clone() },
+        crate::build::cache::TransformEntry { validation: None, oid: blob_oid.clone(), size: webp_bytes.len() as u64, params: params.clone() },
     );
     transforms.put(&record, crate::build::cache::RecordMode::Request).expect("test transform-cache put");
     blob_oid
@@ -3329,6 +3371,86 @@ fn an_unchanged_image_with_no_promised_rung_is_still_skipped() {
 
     assert!(staging.join("photo.webp").exists(), "the base is carried forward");
     assert!(!staging.join("photo.w800.webp").exists(), "skipped: the worker never ran");
+}
+
+/// Records every `AssetReady` path a build reports.
+#[derive(Default)]
+struct ReadyPaths(std::sync::Mutex<Vec<String>>);
+
+impl crate::build::ports::reporter::BuildReporter for ReadyPaths {
+    fn report(&self, event: &PipelineEvent) {
+        if let PipelineEvent::AssetReady { path, .. } = event {
+            self.0.lock().unwrap().push(path.clone());
+        }
+    }
+}
+
+/// One carry-forward dispatch of `ctx` with `photo.webp` promised, and the paths it
+/// announced as ready.
+fn announced_by_a_dispatch(ctx: &BackgroundContext) -> Vec<String> {
+    let ready = std::sync::Arc::new(ReadyPaths::default());
+    let registry = std::sync::Arc::new(crate::types::assets::AssetRegistry::new());
+    registry.set_pending("photo.webp".to_string(), None, None);
+    registry.set_pending("photo.w800.webp".to_string(), None, None);
+    let mut services = BuildServices::headless();
+    services.reporter = ready.clone();
+    services.assets = Some(registry);
+    dispatch_image_conversions(Some(&services), ctx, None, None).unwrap();
+    let announced = ready.0.lock().unwrap().clone();
+    announced
+}
+
+/// A picture whose output the build had to link back into staging is announced, so
+/// a page that fetched it while it was missing swaps it in; the same picture on
+/// the next build is already staged, was always served, and is not announced, or
+/// every save would fetch every picture again.
+#[test]
+fn an_unchanged_picture_is_announced_ready_only_when_its_file_was_relinked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (700, 420));
+
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp"], "relinked from the store: announced");
+    assert!(staging.join("photo.webp").exists(), "premise: the first dispatch staged it");
+
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "already staged and unchanged: not announced");
+
+    fs::remove_file(staging.join("photo.webp")).unwrap();
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp"], "taken off and put back: announced again");
+}
+
+/// A smaller copy of a picture follows the base's rule: announced when this
+/// dispatch linked it back from the store, not when it was already staged.
+#[test]
+fn an_unchanged_rung_is_announced_ready_only_when_its_file_was_relinked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (1000, 600));
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp", "photo.w800.webp"], "premise: the first build stages both");
+
+    // The worker's own rung has no staging receipt yet: this build links it once.
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.w800.webp"], "premise: the first carry-forward links the worker's rung");
+
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "already staged and unchanged: not announced");
+
+    fs::remove_file(staging.join("photo.w800.webp")).unwrap();
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.w800.webp"], "taken off and put back: announced again");
+}
+
+/// A picture replaced by other bytes under the same name goes to the worker, which
+/// announces what it staged, so the page shows the new one at once.
+#[test]
+fn a_picture_replaced_under_its_name_is_announced_ready() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (1000, 600));
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp", "photo.w800.webp"], "premise: the first build announces its outputs");
+    announced_by_a_dispatch(&ctx); // links the worker's rung, which has no staging receipt yet
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "premise: an unchanged build announces nothing");
+
+    make_big_jpeg(&tmp.path().join("photo.jpg"), 1000, 601);
+    ctx.image_items[0].source_oid = crate::build::cache::ObjectStore::hash_file(&tmp.path().join("photo.jpg")).unwrap();
+    let mut announced = announced_by_a_dispatch(&ctx);
+    announced.sort();
+    assert_eq!(announced, ["photo.w800.webp", "photo.webp"], "the new bytes are announced for the base and its rung");
+    assert!(staging.join("photo.w800.webp").exists());
 }
 
 /// On a machine new to the folder the fingerprints say unchanged, while the
@@ -4885,6 +5007,27 @@ fn encode_sized_raster_leaves_small_images_uncapped_but_still_jpeg() {
 }
 
 #[test]
+fn a_sized_png_keeps_hidden_colour_out_of_its_edges() {
+    // White bars on clear black: an unweighted filter mixes the hidden black
+    // into every half-covered edge pixel, which then shows as a grey fringe.
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("bars.png");
+    image::RgbaImage::from_fn(3000, 1600, |x, _| {
+        if (x / 97) % 2 == 0 { image::Rgba([255; 4]) } else { image::Rgba([0; 4]) }
+    })
+    .save_with_format(&src, image::ImageFormat::Png)
+    .unwrap();
+
+    let bytes = encode_sized_raster(&src, FALLBACK_MAX_EDGE, SIZED_JPEG_QUALITY).expect("encode");
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).unwrap().to_rgba8();
+    assert_eq!((img.width(), img.height()), (1200, 640));
+    let edges: Vec<_> = img.pixels().filter(|p| (64..=191).contains(&p.0[3])).collect();
+    let grey = edges.iter().filter(|p| p.0[0] < 170).count();
+    assert!(edges.len() > 300, "only {} half-covered pixels to judge", edges.len());
+    assert!(grey * 10 < edges.len(), "{grey} of {} edge pixels turned grey", edges.len());
+}
+
+#[test]
 fn encode_sized_raster_png_preserves_transparency_and_caps_dimensions() {
     // The core bug fix: a transparent PNG larger than max_edge must come out
     // as a real PNG that is (a) still a PNG at the byte level, (b) has an
@@ -5069,7 +5212,6 @@ fn kept_recipe_a_sized_raster_of_todays_size_keeps_its_bytes() {
         entry.oid = objects.store_bytes(&bytes).unwrap();
         entry.size = bytes.len() as u64;
         entry.params = serde_json::json!({ "quality": 30 });
-        entry.kept_for = None;
         let oid = entry.oid.clone();
         transforms.put(&record, Request).unwrap();
         oid
@@ -5077,9 +5219,55 @@ fn kept_recipe_a_sized_raster_of_todays_size_keeps_its_bytes() {
 
     let planted = plant(1);
     assert_ne!(planted, first);
+    let planted_record = fs::read(transforms.record_path(&source_oid)).unwrap();
     assert_eq!(size(), planted, "a fallback of today's size keeps its bytes");
+    assert_eq!(fs::read(transforms.record_path(&source_oid)).unwrap(), planted_record, "keeping a fallback leaves its record unwritten");
     let planted = plant(2);
     assert_ne!(size(), planted, "a fallback of another size is made again");
+}
+
+/// A PNG fallback scaled before colour was weighted by alpha has grey edges,
+/// so it is made again even at today's size; one scaled since is kept.
+#[test]
+fn a_png_fallback_scaled_without_alpha_weighting_is_made_again() {
+    use crate::build::cache::{ObjectStore, RecordMode::Request, TransformCache};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let objects_root = tmp.path().join("objects");
+    let objects = ObjectStore::new(objects_root.clone());
+    let transforms = TransformCache::new(tmp.path().join("transforms"), ObjectStore::new(objects_root));
+    let src = tmp.path().join("logo.png");
+    make_transparent_png(&src, 3000, 2000);
+    let source_oid = objects.store_file(&src).unwrap();
+    let cfg = ImageCompressionConfig::default();
+    let size = || sized_raster_oid_for_original(&src, &source_oid, &objects, &transforms, &cfg, SIZED_JPEG_QUALITY, None).unwrap();
+    let first = size();
+    assert_ne!(first, source_oid, "the fixture needs a downscaled fallback");
+
+    // Today's size, other bytes, and the params the earlier recipe wrote.
+    let plant = |weighted: bool| {
+        let mut record = transforms.get_with(&source_oid, Request).unwrap();
+        let entry = record.transforms.get_mut("image/sized-raster").unwrap();
+        let mut img = image::load_from_memory(&fs::read(objects.get_path(&first).unwrap()).unwrap()).unwrap().to_rgba8();
+        img.put_pixel(0, 0, image::Rgba([1, 2, 3, 255]));
+        let mut bytes = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        entry.oid = objects.store_bytes(&bytes).unwrap();
+        entry.size = bytes.len() as u64;
+        entry.params.as_object_mut().unwrap().remove("alpha");
+        entry.params["quality"] = 30.into();
+        if weighted {
+            entry.params["alpha"] = "weighted".into();
+        }
+        let oid = entry.oid.clone();
+        transforms.put(&record, Request).unwrap();
+        oid
+    };
+
+    let planted = plant(false);
+    assert_ne!(size(), planted, "a PNG scaled without alpha weighting is made again");
+    let planted = plant(true);
+    assert_eq!(size(), planted, "a PNG scaled with alpha weighting keeps its bytes");
 }
 
 /// Overlapping builds each run their own asset walk. On a cold cache they must
@@ -5140,7 +5328,6 @@ fn a_source_over_the_cap_is_served_resized_even_when_not_smaller() {
             record.transforms.insert(
                 crate::build::media::fallback_raster::SIZED_RASTER_TRANSFORM.to_string(),
                 crate::build::cache::TransformEntry {
-                    kept_for: None,
                     validation: None,
                     oid: source_oid.clone(),
                     size: low_q.len() as u64,
@@ -5234,9 +5421,8 @@ fn sized_raster_oid_keeps_source_when_reencode_not_smaller() {
 
 /// Write an OPAQUE, photograph-like truecolour PNG: smooth diagonal gradients
 /// (the part a palette has to approximate) plus fine per-pixel noise (the part
-/// that defeats lossless compression). This is the shape of the real corpus's
-/// expensive files — 河灣's largest deployed assets are 2000×2500 photographs
-/// stored as PNG.
+/// that defeats lossless compression). This is the shape of a
+/// large site's expensive files: photographs stored as PNG.
 fn make_photographic_png(path: &Path, w: u32, h: u32) {
     let buf: ImageBuffer<Rgb<u8>, Vec<u8>> = ImageBuffer::from_fn(w, h, |x, y| {
         let noise = ((x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(40_503)) & 0x0f) as u8;
@@ -5257,7 +5443,7 @@ fn sized_raster_oid_shrinks_an_opaque_photographic_png() {
     // inside the fallback cap has nothing to gain from resizing, and a
     // TRUECOLOUR re-encode of it is always BIGGER than the author's own file —
     // so the keep-smaller guard used to win every time and moss shipped the
-    // original bytes verbatim. Measured on 河灣: 469 PNG originals, 133.5 MB of
+    // original bytes verbatim. On a site of mostly PNG originals, 133.5 MB of
     // source, 134.0 MB deployed — a 0% saving that looked deliberate but was
     // just a lost size comparison.
     //
@@ -5323,7 +5509,7 @@ fn sized_raster_oid_shrinks_an_opaque_photographic_png() {
 /// Write an OPAQUE, POSTER-like PNG: a grid of `block`-sized uniform squares,
 /// each a slightly different colour. 1,024 distinct colours over 147,456
 /// pixels is a ratio of 0.007 — the flat-artwork side of
-/// `PHOTOGRAPHIC_COLOR_RATIO`, and close to the 河灣 corpus's PNG median.
+/// `PHOTOGRAPHIC_COLOR_RATIO`.
 fn make_flat_art_png(path: &Path, blocks: u32, block: u32) {
     let side = blocks * block;
     let buf: ImageBuffer<Rgb<u8>, Vec<u8>> = ImageBuffer::from_fn(side, side, |x, y| {
@@ -5343,10 +5529,8 @@ fn flat_art_is_quantized_without_dither_speckle() {
     // 256 colours cannot express a sky, and wrong for a poster, where the
     // diffused error lands in large uniform regions and reads as speckle.
     //
-    // 河灣 is the case that made this concrete: all 469 of its PNGs are
-    // pngquant'd posters, comics and diagrams (every one already <=256 source
-    // colours), so gating on opacity alone would have dithered the entire PNG
-    // corpus of a site whose PNGs are exclusively flat artwork.
+    // Gating on opacity alone would dither every PNG of a site whose PNGs are
+    // pngquant'd posters, comics and diagrams.
     //
     // Pinning the OUTPUT rather than the predicate: each source block is one
     // colour, so each output block must still be one colour. Diffusion is
@@ -5391,7 +5575,7 @@ fn sized_raster_oid_keeps_png_verbatim_when_palette_cannot_beat_it() {
     // The other half of the guard: lossy must never mean "bigger". A tiny flat
     // graphic compresses to a few hundred bytes losslessly, while ANY indexed
     // PNG pays a fixed 768-byte PLTE chunk — so the palette encode loses, and
-    // the source must be kept verbatim (real: 河灣 has 3.7 KB PNGs whose
+    // the source must be kept verbatim (a 3.7 KB PNG whose
     // palette encode is 13 KB).
     use crate::build::cache::{ObjectStore, TransformCache};
 
@@ -6133,7 +6317,7 @@ fn heal_and_verify_variant_never_registers_a_zero_byte_suppressed_rung_as_presen
         "precondition: the stub exists on disk (the weaker .exists() check would pass)"
     );
 
-    let mut healed_count = 0usize;
+    let mut healed = std::collections::HashSet::new();
     let (present, oid) = heal_and_verify_variant(
         &h.objects,
         None,
@@ -6142,12 +6326,13 @@ fn heal_and_verify_variant_never_registers_a_zero_byte_suppressed_rung_as_presen
         &staged,
         "image/webp-w800",
         true,
-        &mut healed_count,
+        "photo.w800.webp",
+        &mut healed,
     );
 
     assert!(!present, "a 0-byte suppressed stub must not read as present");
     assert!(oid.is_none());
-    assert_eq!(healed_count, 0, "a suppressed check is never a heal");
+    assert!(healed.is_empty(), "a suppressed check is never a heal");
 }
 
 // ----- Commit 2: heal a just-dispatched batch's own output inline, at registration -----
@@ -6981,7 +7166,7 @@ fn an_unreadable_source_is_never_cached_as_not_an_image() {
     let src = h._tmp.path().join("evicted.png");
     fs::write(&src, real_png_bytes()).unwrap();
     if !make_unreadable(&src) {
-        eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
         return;
     }
 
@@ -7020,7 +7205,7 @@ fn a_source_that_becomes_readable_again_converts_normally() {
     let oid = "oid_for_a_source_that_arrives";
 
     if !make_unreadable(&src) {
-        eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
         return;
     }
     should_skip(&src, "png", 70, &cfg, &h.transforms, oid, false);
@@ -7074,7 +7259,7 @@ fn registration_over_an_unreadable_variant_reports_it_and_never_fails_it() {
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read_dir(&locked_dir).is_ok() {
         fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).unwrap();
-        eprintln!("skipped: this process can read a 0o000 directory (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 directory (running as root?)");
         return;
     }
 
@@ -8020,7 +8205,7 @@ async fn a_source_changed_under_a_worker_whose_hash_failed_is_encoded_by_the_nex
     fs::set_permissions(vault.pic(), fs::Permissions::from_mode(0o000)).unwrap();
     if fs::File::open(vault.pic()).is_ok() {
         fs::set_permissions(vault.pic(), fs::Permissions::from_mode(0o644)).unwrap();
-        eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
         return;
     }
     vault.dispatch(items, RewriteVault::app_services()).await;
@@ -8264,6 +8449,74 @@ async fn a_picture_waits_for_a_core_from_the_folder_budget() {
     drop(held);
     let cancelled = tokio::time::timeout(std::time::Duration::from_secs(60), batch).await.unwrap().unwrap();
     assert!(!cancelled);
+}
+
+/// Publish pressed while a picture begun in a hidden window is being encoded.
+/// Nothing can raise that thread until the picture is done, so it must not have
+/// been lowered.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::await_holding_lock)] // One publish latch per process.
+async fn a_publish_does_not_wait_for_a_picture_begun_at_background_class() {
+    /// The class of the thread that finished the picture, read on it.
+    struct Finished(std::sync::Mutex<Option<u32>>);
+    impl crate::build::ports::reporter::BuildReporter for Finished {
+        fn report(&self, event: &PipelineEvent) {
+            if matches!(event, PipelineEvent::BackgroundProgress { current: 1, completed: false, .. }) {
+                let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+                // SAFETY: reads the calling thread's own class into a local.
+                unsafe { libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, std::ptr::null_mut()) };
+                *self.0.lock().unwrap() = Some(class as u32);
+            }
+        }
+    }
+
+    let _latch = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().to_path_buf();
+    make_big_jpeg(&root.join("photo.jpg"), 3000, 2000);
+    let moss_dir = root.join(".moss");
+    let staging = MossPaths::from_moss_dir(moss_dir.clone()).staging_dir();
+    fs::create_dir_all(&staging).unwrap();
+    let run_ctx = ImageRunContext {
+        items: vec![ImageConversionItem {
+            source_path: PathBuf::from("photo.jpg"),
+            source_oid: String::new(),
+            ext: "jpg".to_string(),
+            dimensions: Some((3000, 2000)),
+            skip: None,
+            fingerprint: None,
+            scanned_without_colour: false,
+        }],
+        source_path: root.to_string_lossy().to_string(),
+        staging_dir: staging,
+        moss_dir,
+        config: ImageCompressionConfig { min_size_kb: 0, ..Default::default() },
+        dir_overrides: std::collections::HashMap::new(),
+        tx: None,
+        rung_plan: Default::default(),
+        carried_advisories: Vec::new(),
+        suppressed: Default::default(),
+        source_oids: Default::default(),
+    };
+    let session = crate::system::folder_session::FolderSession::new(root.clone());
+    let (_hidden, cadence) = tokio::sync::watch::channel(crate::ops::watch::cadence::Cadence::Background);
+    session.follow_cadence(cadence);
+    let finished = std::sync::Arc::new(Finished(Default::default()));
+    let mut services = BuildServices::headless();
+    services.session = Some(session);
+    services.reporter = finished.clone();
+
+    let batch = tokio::task::spawn_blocking(move || run_image_conversion(&services, &run_ctx));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let progress = crate::deploy::progress::silent();
+    crate::deploy::freeze::with_publish_guard(&progress, async {
+        batch.await.map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let class = finished.0.lock().unwrap().expect("the picture was finished");
+    assert_ne!(class, libc::qos_class_t::QOS_CLASS_BACKGROUND as u32);
 }
 
 /// A picture another machine encoded, whose record and blobs are still in the

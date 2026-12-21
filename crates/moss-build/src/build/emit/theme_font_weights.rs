@@ -15,7 +15,8 @@
 //! Headings keep the weight their faces draw. A heading stands apart by its
 //! size, and a theme drawn with a Regular heading was designed in that Regular.
 
-use crate::build::theme_lint::{strip_comments, style_rules, Layered};
+use moss_core::css::{strip_comments, style_rules};
+use crate::build::theme_lint::Layered;
 use crate::i18n::Language;
 
 /// The weight token the build may set, and the font token whose leading

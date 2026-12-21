@@ -31,7 +31,7 @@ fn build_for(root: &Path, mode: PluginMode, trigger: BuildTrigger) {
         plugins: mode,
         watch: false,
         start_server: false,
-        host: moss_build::cli::host::cli_host_ports(root.to_str().unwrap()),
+        host: moss_build::cli::host::cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(root.to_str().unwrap()))),
         trigger, reason: None,
         exits_after_build: true,
         site_url_override: Some("https://example.com".into()),

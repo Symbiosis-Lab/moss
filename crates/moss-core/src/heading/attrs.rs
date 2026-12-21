@@ -10,7 +10,8 @@
 
 use crate::inert_regions::{html_and_math_lines, inert_lines};
 
-/// One warning per ATX heading whose text ends in an attribute block.
+/// One warning per ATX heading whose text ends in an attribute block or a
+/// block id.
 /// `line_offset` is the number of file lines above `markdown`.
 pub(crate) fn warnings(markdown: &str, line_offset: usize) -> Vec<String> {
     let inert = inert_lines(markdown);
@@ -22,6 +23,9 @@ pub(crate) fn warnings(markdown: &str, line_offset: usize) -> Vec<String> {
         .filter(|(i, _)| !silent(*i))
         .filter_map(|(i, line)| {
             let text = heading_text(line)?;
+            if let Some((_, id)) = crate::resolve::block_ids::split_trailing(text) {
+                return Some(format!("line {}: a heading keeps no block id, so `^{id}` is dropped; link the heading by its name", line_offset + i + 1));
+            }
             let block = attribute_tail(text).filter(|_| heading_attrs(text).is_none())?;
             Some(format!(
                 "line {}: the heading's `{block}` is printed as text, in the heading and in its anchor id; moss reads only `{{contents=end}}`, `{{contents-label=\"Short name\"}}` and a lone `{{#id}}` on a heading, where an id is letters, digits and `-_.:`",

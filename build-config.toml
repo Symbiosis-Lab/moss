@@ -1,0 +1,43 @@
+# moss Build Configuration
+#
+# This file configures which plugins are bundled with moss at build time.
+# Edit this file to create different moss distributions (e.g., moss-hugo).
+#
+# build.rs downloads each plugin's pinned release from the registry into
+# bundled-plugins/{name}/ (again only when the pinned version changes), checks
+# it against `sha256`, and the app embeds it and extracts it to .moss/plugins/
+# on first project open. To move a pin, change `tag` and `sha256` together.
+
+[bundled.plugins.github]
+type = "javascript"
+github = "Symbiosis-Lab/moss-registry"
+tag = "github-v1.6.6"
+artifact = "github-{version}.zip"
+sha256 = "6ed6fda4d0fbd7e69a09123544744efa54226b243c0ae6cc9f03c85c1fe682ac"
+
+[bundled.plugins.matters]
+type = "javascript"
+github = "Symbiosis-Lab/moss-registry"
+tag = "matters-v1.8.2"
+artifact = "matters-{version}.zip"
+sha256 = "061fd0a7eb9ea2fe2393c12a380d3d3f2fbf0651a1f68a0bc3fd5f7dda6df52b"
+
+# OnionPress deploy plugin — bundled so its catalog tile exists offline. The
+# tile is where the machine-scoped OnionPress.app stack download surfaces
+# (install_channel_stack); the plugin itself is the .onion publish transport.
+[bundled.plugins.onionpress]
+type = "javascript"
+github = "Symbiosis-Lab/moss-registry"
+tag = "onionpress-v0.4.3"
+artifact = "onionpress-{version}.zip"
+sha256 = "869814e21d301268543b739d8c9ac66920485e652da3a04c8f984559c971abdf"
+
+# email, comment, and review are now native Rust features
+# (crates/moss-desktop/src/compile/features/). Config in .moss/config.toml.
+
+# [defaults]
+# Default generator: "" = use internal Rust generator
+# generator = ""
+
+# Default deployer: "" = no default (auto-detected when single plugin exists)
+# deployer = "github"

@@ -1,5 +1,5 @@
 //! A build whose site could not be written is a failed build: `moss build`
-//! says so and exits non-zero, and `moss deploy` says so before it refuses.
+//! says so and exits non-zero, and `moss publish` says so before it refuses.
 //! A script that reads the exit code would otherwise go on to use the site
 //! the build before it left. Run through the real CLI.
 #![cfg(unix)]
@@ -29,8 +29,8 @@ fn set_mode(dir: &Path, mode: u32) {
 }
 
 /// A built site whose next build renders and then has nowhere to put its
-/// site. `None` where the folder cannot be made read-only: root writes through
-/// the mode, so nothing would fail.
+/// site. `None`, named as a skip, where the folder cannot be made read-only:
+/// root writes through the mode, so nothing would fail.
 struct Unwritable {
     _tmp: tempfile::TempDir,
     home: tempfile::TempDir,
@@ -39,12 +39,13 @@ struct Unwritable {
 }
 
 impl Unwritable {
+    #[track_caller]
     fn new() -> Option<Self> {
         let home = tempfile::tempdir().unwrap();
         let tmp = tempfile::tempdir().unwrap();
         let site = std::fs::canonicalize(tmp.path()).unwrap();
         std::fs::write(site.join("index.md"), "---\ntitle: Home\n---\n\nFirst words.\n").unwrap();
-        // `moss deploy` asks for one before it builds.
+        // `moss publish` asks for one before it builds.
         assert!(moss(&["env", "local"], &site, home.path()).0.status.success());
 
         let (first, stderr) = moss(&["build", "--no-plugins"], &site, home.path());
@@ -55,6 +56,7 @@ impl Unwritable {
 
         set_mode(&made.generations, 0o555);
         if std::fs::write(made.generations.join("probe"), "").is_ok() {
+            crate::skipped::skipped("this process can write a read-only folder (running as root?)");
             return None;
         }
         std::fs::write(made.site.join("index.md"), "---\ntitle: Home\n---\n\nSecond words.\n").unwrap();
@@ -98,7 +100,7 @@ fn a_build_that_cannot_write_the_site_fails() {
 fn a_deploy_whose_build_cannot_write_the_site_says_so_before_it_refuses() {
     let Some(folder) = Unwritable::new() else { return };
 
-    let (dry, stderr) = folder.run(&["deploy", "--dry-run", "--json"]);
+    let (dry, stderr) = folder.run(&["publish", "--dry-run", "--json"]);
 
     assert_eq!(dry.status.code(), Some(1), "{stderr}");
     let report: serde_json::Value = serde_json::from_slice(&dry.stdout).unwrap_or_else(|e| panic!("{e}:\n{stderr}"));

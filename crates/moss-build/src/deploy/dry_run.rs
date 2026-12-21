@@ -1,4 +1,4 @@
-//! `moss deploy --dry-run`: what a deploy would do, as far as can be known
+//! `moss publish --dry-run`: what a deploy would do, as far as can be known
 //! without doing it.
 //!
 //! The build runs exactly as a deploy's build runs, plugins the flags allow
@@ -8,8 +8,9 @@
 //! Then it stops: no upload, no publish record, no acceptance, no site
 //! registered, no key created. The server is asked once, with the read a
 //! deploy starts with: may this folder's key publish its site, and did
-//! another copy publish since this one. The upload itself is not tried, and
-//! the report says so rather than promising the deploy goes ahead.
+//! another copy publish since this one, and does it serve this folder's last
+//! publish. The upload itself is not tried, and the report says so rather
+//! than promising the deploy goes ahead.
 
 use std::path::Path;
 
@@ -29,8 +30,24 @@ pub enum Transfer {
     /// No record of an earlier publish from this folder, so nothing to count
     /// against; only the server could say.
     NoRecord,
+    /// The server is serving another build than the one this folder's record
+    /// names (it lost the newest, or another server holds this site id), so a
+    /// count against the record would be wrong; the server decides what is sent.
+    ServerDiffers { recorded: String, live: String },
     /// A deploy plugin sends its own way and moss counts nothing.
     NotCounted,
+}
+
+impl Transfer {
+    /// This count, unless the server's live build is not the one `recorded`.
+    /// A server that names no live build says nothing either way.
+    fn against_server(self, recorded: Option<String>, live: Option<&crate::seta::sites::LiveGeneration>) -> Self {
+        let live = live.and_then(|l| l.generation_id.clone());
+        match (self, recorded, live) {
+            (Self::SinceLastPublish { .. }, Some(recorded), Some(live)) if recorded != live => Self::ServerDiffers { recorded, live },
+            (transfer, ..) => transfer,
+        }
+    }
 }
 
 /// May this folder's key publish its site, as the server answered the one
@@ -39,8 +56,11 @@ pub enum Transfer {
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Owner {
     Answered { site: String, access: SiteAccess },
-    /// Nothing was asked, or no answer came; the reason says which.
+    /// Nothing was asked; the reason says why.
     Unchecked { reason: String },
+    /// The server was asked and did not answer, so the publish check is not
+    /// complete.
+    Unreached { reason: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -95,7 +115,7 @@ pub struct DryRun {
 }
 
 impl DryRun {
-    /// What `moss deploy --dry-run --json` prints: every list in full. A field
+    /// What `moss publish --dry-run --json` prints: every list in full. A field
     /// named `output_path` is a file of the build output (`a/index.html`); one
     /// named `address`, `moved_to` or a move's `to` is what a visitor asks for
     /// (`/a/`); one named `source_path` is a file in the site folder.
@@ -135,6 +155,7 @@ impl DryRun {
         let transfer = match transfer {
             Transfer::SinceLastPublish { upload, removed } => json!({ "kind": "since_last_publish", "upload": upload, "removed_output_paths": removed }),
             Transfer::NoRecord => json!({ "kind": "no_record" }),
+            Transfer::ServerDiffers { recorded, live } => json!({ "kind": "server_differs", "recorded_generation": recorded, "live_generation": live }),
             Transfer::NotCounted => json!({ "kind": "not_counted" }),
         };
         json!({
@@ -192,6 +213,9 @@ impl DryRun {
             Transfer::NoRecord => out.push_str(
                 "Transfer: not known, because there is no record of an earlier publish from this folder.\n",
             ),
+            Transfer::ServerDiffers { recorded, live } => out.push_str(&format!(
+                "Transfer: not known, because the server is serving build {live}, not {recorded}, which this folder last published. A deploy sends whatever the server lacks.\n"
+            )),
             Transfer::NotCounted => out.push_str("Transfer: not counted for a deploy plugin.\n"),
         }
         if let Some(line) = crate::build::scan::members::public_scripts_line(self.public_scripts.as_deref()) {
@@ -212,10 +236,12 @@ impl DryRun {
             Owner::Answered { site, access: SiteAccess::NotSignedIn } => format!("Publishing: this folder isn't signed in to the site \"{site}\".\n"),
             Owner::Answered { site, access: SiteAccess::NotFound } => format!("Publishing: not known, because the server does not know the site \"{site}\".\n"),
             Owner::Unchecked { reason } => format!("Publishing: not asked, because {reason}: whether this folder's key may publish, and whether another copy published since.\n"),
+            Owner::Unreached { reason } => format!("Publishing: not known, because the server could not be asked ({reason}).\n"),
         });
-        match &self.refusal {
-            Some(r) => out.push_str(&format!("Publish check: a real deploy would be refused:\n{}\n", r.text)),
-            None => out.push_str("Publish check: passes.\n"),
+        match (&self.refusal, &self.owner) {
+            (Some(r), _) => out.push_str(&format!("Publish check: a real deploy would be refused:\n{}\n", r.text)),
+            (None, Owner::Unreached { .. }) => out.push_str("Publish check: not complete, because the server did not answer; a real deploy may still be refused.\n"),
+            (None, _) => out.push_str("Publish check: passes.\n"),
         }
         out.push_str("Not run: the upload itself, where a real deploy can still stop.\n");
         for c in &self.copies {
@@ -336,6 +362,7 @@ async fn check_locally(
     }
     let _phase = crate::build::phase::PhaseTrace::start("local_checks");
     let config = crate::build::site_config::get_domain_config(&folder_str)?;
+    crate::deploy::refuse_another_site(config.site_id.as_deref(), requested_site_id)?;
     let mut no_environment = None;
     let would_register = match &config.site_id {
         Some(_) => None,
@@ -344,9 +371,7 @@ async fn check_locally(
             None
         }
         None => {
-            let chosen = requested_site_id.map(str::to_string).unwrap_or_else(|| {
-                crate::deploy::derive_site_id_from_root(&crate::vault::paths::VaultRoot::resolve(folder))
-            });
+            let chosen = crate::deploy::first_publish_site_id(folder, requested_site_id);
             crate::deploy::validate_site_id(&chosen)?;
             Some(chosen)
         }
@@ -379,10 +404,12 @@ async fn check_locally(
 
 /// What the server's one answer refuses: a copy published since this one,
 /// known before the build, and a key that may not publish the site, known
-/// only at the upload.
+/// only at the upload. `live` is the build it serves, when the key owns it.
+#[derive(Default)]
 struct ServerRefusals {
     stale_copy: Option<crate::deploy::Refusal>,
     at_upload: Option<crate::deploy::Refusal>,
+    live: Option<crate::seta::sites::LiveGeneration>,
 }
 
 /// Ask the server, with the owner-gated read every deploy starts with,
@@ -391,27 +418,26 @@ struct ServerRefusals {
 async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Owner, ServerRefusals) {
     use crate::deploy::{Refusal, RefusalKind};
     use crate::seta::sites::Generation;
-    let none = || ServerRefusals { stale_copy: None, at_upload: None };
+    let none = ServerRefusals::default;
     let unchecked = |reason: String| (Owner::Unchecked { reason }, none());
-    let site = match &local.ask {
-        Ok(site) => site.clone(),
-        Err(reason) => return unchecked(reason.to_string()),
+    let site = match (&local.ask, &local.would_register) {
+        (Ok(site), _) => site.clone(),
+        (Err(reason), Some(name)) => return ask_name(folder, name, reason).await,
+        (Err(reason), None) => return unchecked(reason.to_string()),
     };
-    let identity = match crate::identity::Identity::load_for_signing(folder) {
-        Ok(identity) => identity,
+    let client = match crate::seta::client::MossSetaClient::for_folder(folder) {
+        Ok(client) => client,
         Err(e) => return unchecked(format!("the signing key could not be read ({e})")),
     };
-    let environment = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
-    let client = crate::seta::client::MossSetaClient::for_environment(&identity, &environment);
     let answered = |access| Owner::Answered { site: site.clone(), access };
-    let at_upload = |kind, text| ServerRefusals { stale_copy: None, at_upload: Some(Refusal::new(kind, text)) };
+    let at_upload = |kind, text| ServerRefusals { at_upload: Some(Refusal::new(kind, text)), ..Default::default() };
     match client.generation(&site, Some(std::time::Duration::from_secs(5))).await {
         Ok(Generation::Live(live)) => {
             let stale_copy = (!overwrite_newer)
                 .then(|| crate::deploy::stale_copy_against(folder, &site, &live))
                 .flatten()
                 .map(|text| Refusal::new(RefusalKind::StaleCopy, text));
-            (answered(SiteAccess::Authorized), ServerRefusals { stale_copy, at_upload: None })
+            (answered(SiteAccess::Authorized), ServerRefusals { stale_copy, at_upload: None, live: Some(live) })
         }
         Ok(Generation::NotOwner) => (
             answered(SiteAccess::NotOwner),
@@ -421,8 +447,30 @@ async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Own
             answered(SiteAccess::NotSignedIn),
             at_upload(RefusalKind::NotSignedIn, crate::identity::verify_email::not_signed_in(folder, &address)),
         ),
-        Ok(Generation::NotFound) => (answered(SiteAccess::NotFound), none()),
-        Err(e) => unchecked(format!("the server could not be asked ({e})")),
+        Ok(Generation::NotFound { .. }) => (answered(SiteAccess::NotFound), none()),
+        Err(e) => (Owner::Unreached { reason: e.to_string() }, none()),
+    }
+}
+
+/// Ask the server whether the name a first publish would register is free:
+/// the one question it can answer before the site exists.
+async fn ask_name(folder: &Path, name: &str, not_asked: &str) -> (Owner, ServerRefusals) {
+    use crate::deploy::{Refusal, RefusalKind};
+    let env = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
+    let client = crate::seta::client::MossSetaClient::new_for_environment(&env);
+    let owner = Owner::Unchecked { reason: not_asked.to_string() };
+    let none = ServerRefusals::default();
+    match client.check_site_id_available(name).await {
+        Ok(answer) if answer.available => (owner, none),
+        Ok(answer) => {
+            let taken = crate::deploy::PublishError::NameTaken { address: format!("{name}{}", env.site_suffix()) };
+            let text = match answer.reason {
+                Some(why) => format!("{}. {}", why.trim_end_matches('.'), taken.cli_text(folder)),
+                None => taken.cli_text(folder),
+            };
+            (owner, ServerRefusals { at_upload: Some(Refusal::new(RefusalKind::NameTaken, text)), ..Default::default() })
+        }
+        Err(e) => (Owner::Unreached { reason: e.to_string() }, none),
     }
 }
 
@@ -439,35 +487,36 @@ pub async fn run_dry_run(
     folder: &Path,
     route: &DeployRoute,
     requested_site_id: Option<&str>,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     overwrite_newer: bool,
 ) -> Result<DryRun, String> {
     let local = check_locally(folder, route, requested_site_id).await?;
 
     let folder_str = folder.to_string_lossy().to_string();
-    let _session = crate::system::folder_session::register_session(&folder_str);
+    let session = crate::system::folder_session::registry().open(std::path::Path::new(&folder_str)).await;
     let root = crate::vault::paths::VaultRoot::resolve(folder);
     // The seal already classified the build against the last publish; asking
     // again would walk the tree twice.
     let (sealed, change_set) =
-        super::one_shot::build_and_describe(&root, host_ports(&folder_str), plugins, false).await?;
+        super::one_shot::build_and_describe(&root, host_ports(&session), plugins, false).await?;
     let sealed = super::one_shot::require_sealed(sealed)?;
     let change_set = change_set.ok_or("the build produced no change set to describe")?;
 
-    let transfer = if matches!(route, DeployRoute::Plugin { .. }) {
-        Transfer::NotCounted
+    let (transfer, recorded) = if matches!(route, DeployRoute::Plugin { .. }) {
+        (Transfer::NotCounted, None)
     } else {
         let mp = MossPaths::new(folder);
         let target = backfill::publish_target(&mp);
         match published_record::load_for(&mp, target.as_deref()) {
-            Some(record) => {
+            Some(record) => (
                 Transfer::SinceLastPublish {
-                    upload: change_set::upload_count(&record.files, sealed.site_hashes_view()) as u32,
+                    upload: change_set::upload_count(&record, sealed.site_hashes_view()) as u32,
                     removed: change_set::removed_files(&record.files, sealed.site_hashes_view()),
-                }
-            }
-            None => Transfer::NoRecord,
+                },
+                Some(record.live_generation_id()),
+            ),
+            None => (Transfer::NoRecord, None),
         }
     };
     let page_address = |source: &str| sealed.site_url().map(|site| super::remote_pictures::page_address(site, sealed.source_to_output().get(source).map(String::as_str)));
@@ -475,6 +524,7 @@ pub async fn run_dry_run(
         ask_server(folder, &local, overwrite_newer),
         super::remote_pictures::check(&folder_str, &page_address),
     );
+    let transfer = transfer.against_server(recorded, server.live.as_ref());
     use crate::deploy::Refusal;
     let local_refusal = crate::deploy::removal_gate::refuse_output_collisions(&sealed).err()
         .map(|t| Refusal::new(crate::deploy::RefusalKind::OutputCollision, t))
@@ -538,6 +588,7 @@ pub async fn run_prebuilt_dry_run(
     };
 
     let manifest = super::prebuilt::build_manifest_from_dir(dir)?;
+    let (owner, server) = ask_server(folder, &local, overwrite_newer).await;
     super::profile::count("manifest_files", manifest.len() as u64);
     let (transfer, refusal) = match super::prebuilt::removed_against_last_publish(folder, &site_id, &manifest) {
         // The gate refuses for a lost public address; the transfer counts
@@ -547,11 +598,10 @@ pub async fn run_prebuilt_dry_run(
                 .then(|| crate::deploy::Refusal::new(crate::deploy::RefusalKind::Removals, crate::deploy::removal_gate::prebuilt_refusal(&offline)));
             let upload = change_set::upload_count_of(&baseline.files, &manifest) as u32;
             let removed = change_set::removed_files_of(&baseline.files, &manifest);
-            (Transfer::SinceLastPublish { upload, removed }, refusal)
+            (Transfer::SinceLastPublish { upload, removed }.against_server(Some(baseline.live_generation_id()), server.live.as_ref()), refusal)
         }
         None => (Transfer::NoRecord, None),
     };
-    let (owner, server) = ask_server(folder, &local, overwrite_newer).await;
     let moderation = crate::build::features::comment::link_block::refuse_prebuilt(folder, dir)
         .err()
         .map(|t| crate::deploy::Refusal::new(crate::deploy::RefusalKind::ModerationUnverified, t));
@@ -663,7 +713,7 @@ mod tests {
         let text = dry.render();
 
         assert!(text.contains("Pages: 0 added, 1 edited, 0 deleted, 79 restyled\n  edited   z-edited.md\n  restyled a-00.md\n"), "{text}");
-        assert!(text.contains("  and 60 more restyled; `moss deploy --dry-run --json` lists every one\n"), "{text}");
+        assert!(text.contains("  and 60 more restyled; `moss publish --dry-run --json` lists every one\n"), "{text}");
     }
 
     fn listing(pages: &[(PageVerb, usize)]) -> String {
@@ -683,12 +733,12 @@ mod tests {
         let text = listing(&[(PageVerb::Added, 18), (PageVerb::Edited, 4), (PageVerb::Deleted, 3), (PageVerb::Restyled, 5)]);
         assert!(text.contains("  edited   Edited-01.md\n"), "{text}");
         assert!(!text.contains("Edited-02") && !text.contains("  restyled "), "{text}");
-        assert!(text.ends_with("  and 10 more: 2 edited, 3 deleted, 5 restyled; `moss deploy --dry-run --json` lists every one\n"), "{text}");
+        assert!(text.ends_with("  and 10 more: 2 edited, 3 deleted, 5 restyled; `moss publish --dry-run --json` lists every one\n"), "{text}");
     }
 
     #[test]
     fn a_cut_of_one_verb_names_just_that_verb() {
-        assert!(listing(&[(PageVerb::Added, 25)]).ends_with("  and 5 more added; `moss deploy --dry-run --json` lists every one\n"));
+        assert!(listing(&[(PageVerb::Added, 25)]).ends_with("  and 5 more added; `moss publish --dry-run --json` lists every one\n"));
     }
 
     #[test]

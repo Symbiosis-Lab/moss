@@ -39,8 +39,8 @@ fn a_stream_home_draws_every_page_whole_with_its_date_as_a_link() {
     assert_eq!(s.matches("moss-stream-item").count(), 4, "{s}");
     assert!(s.contains("Second paragraph of it.") && s.contains("After the break."), "the body is drawn whole: {s}");
     assert!(s.contains("<hr"), "the thread break stays a break: {s}");
-    assert!(s.contains(r#"datetime="2026-01-02T09:10">January 2, 2026, 09:10</time>"#), "a post stamped with a time shows it: {s}");
-    assert!(s.contains(r#"datetime="2026-01-01">January 1, 2026</time>"#), "a post dated by its day alone shows the day: {s}");
+    assert!(s.contains(r#"datetime="2026-01-02T09:10">Jan 2, 2026, 09:10</time>"#), "a post stamped with a time shows it: {s}");
+    assert!(s.contains(r#"datetime="2026-01-01">Jan 1, 2026</time>"#), "a post dated by its day alone shows the day: {s}");
     assert!(s.contains("class=\"dt-published\"") && s.contains("class=\"moss-stream-date\"><a class=\"u-url\" href="), "{s}");
     assert_eq!(s.matches("moss-stream-title").count(), 1, "only the titled post has a heading: {s}");
     assert!(s.contains("Winter list"), "{s}");

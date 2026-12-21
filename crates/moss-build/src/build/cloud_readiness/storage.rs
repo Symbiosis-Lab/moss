@@ -16,7 +16,6 @@ pub enum StorageOperation {
     /// `WalkDir` reports the affected path but does not say which syscall
     /// failed; keep that uncertainty explicit.
     WalkEntry,
-    CacheRemove,
     CacheRead,
     CacheMkdir,
     CacheWrite,
@@ -97,7 +96,6 @@ impl fmt::Display for StorageFailure {
             StorageOperation::ReadDirNext => "reading next directory entry",
             StorageOperation::EntryMetadata => "reading directory-entry metadata",
             StorageOperation::WalkEntry => "walking directory entry",
-            StorageOperation::CacheRemove => "removing invalid cache record",
             StorageOperation::CacheRead => "reading current cache record",
             StorageOperation::CacheMkdir => "creating cache shard",
             StorageOperation::CacheWrite => "writing owned cache candidate",
@@ -345,7 +343,7 @@ pub(crate) fn await_publication_in(pool: &crate::build::cloud_prefetch::Prefetch
 /// while constructing this owned request.
 pub(crate) fn directory_operation(path: &Path, project: &Path, show_internal: bool) -> Operation {
     let root = path.to_path_buf();
-    let parent_policy = path.strip_prefix(project).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    let parent_policy = path.strip_prefix(project).map(moss_core::slug::slashed).unwrap_or_default();
     std::sync::Arc::new(move || {
             use crate::build::cloud_readiness::{StorageFailure, StorageOperation};
             let raw = crate::build::cloud_readiness::collect_directory_entries(&root, |p| std::fs::read_dir(p))?;
@@ -402,7 +400,12 @@ pub(crate) fn await_operation(
     let managed_context = managed_context(path);
     #[cfg(test)]
     let deadline = if deadline == UNTIL_CANCELLED { deadline } else { test_faults().roots.get(path).copied().unwrap_or(deadline) };
-    if managed_context && !crate::platform::dataless_reads_fail_fast() {
+    let reads_fail_fast = crate::platform::dataless_reads_fail_fast();
+    // A planted fault models a provider whose reads wait, whatever I/O policy
+    // the test process inherited from its parent (macOS defaults to fail-fast).
+    #[cfg(test)]
+    let reads_fail_fast = reads_fail_fast && !test_faults().roots.contains_key(path);
+    if managed_context && !reads_fail_fast {
         let operation = match policy { OperationPolicy::EditorDirectory { .. } => StorageOperation::ReadDirOpen, OperationPolicy::SourceWalk | OperationPolicy::SweepWalk { .. } => StorageOperation::WalkEntry, OperationPolicy::WatchTargets => StorageOperation::ReadDirOpen, OperationPolicy::CachePublication { .. } => StorageOperation::CachePublish };
         let waiting = Arc::new(StorageFailure::new(Some(path.to_path_buf()), operation,
             io::Error::new(io::ErrorKind::WouldBlock, "waiting for the cloud directory operation")));
@@ -434,12 +437,13 @@ pub(crate) enum OperationOwner {
 }
 
 impl OperationOwner {
-    /// The folder's registered session, looked up once at an entry point that
-    /// has no session of its own. A build passes the session it entered with
+    /// The open session, when it is `path`'s, for callers that reach a folder
+    /// through a path alone (the editor's listings, the sweep's walk, the
+    /// watch-target scan). A build passes the session it entered with
     /// ([`of`](Self::of)), so a close after entry still cancels it.
     pub fn for_folder(path: &Path) -> Self {
-        path.to_str().and_then(|path| crate::system::folder_session::registry().get(path))
-            .map(|session| Self::of(Some(&session))).unwrap_or(Self::Host)
+        let open = crate::system::folder_session::registry().current();
+        Self::of(open.as_ref().filter(|session| session.folder == path))
     }
 
     pub fn of(session: Option<&Arc<crate::system::folder_session::FolderSession>>) -> Self {
@@ -631,7 +635,7 @@ mod tests;
 struct TestFaults {
     roots: std::collections::HashMap<PathBuf, Duration>,
     refusals: std::collections::HashMap<(PathBuf, StorageOperation), (usize, i32)>,
-    holds: std::collections::HashMap<PathBuf, Arc<(Mutex<bool>, std::sync::Condvar)>>,
+    holds: std::collections::HashMap<PathBuf, Arc<(Mutex<HoldState>, std::sync::Condvar)>>,
 }
 
 #[cfg(test)]
@@ -644,7 +648,10 @@ fn test_faults() -> std::sync::MutexGuard<'static, TestFaults> {
 pub(crate) fn test_probe(path: &Path, operation: StorageOperation) -> Result<(), StorageFailure> {
     let hold = test_faults().holds.get(path).cloned();
     if let Some(hold) = hold {
-        let _released = hold.1.wait_while(hold.0.lock().unwrap(), |released| !*released).unwrap();
+        let mut state = hold.0.lock().unwrap();
+        state.reached.get_or_insert(operation);
+        hold.1.notify_all();
+        let _released = hold.1.wait_while(state, |state| !state.released).unwrap();
     }
     if let Some((remaining, errno)) = test_faults().refusals.get_mut(&(path.to_path_buf(), operation)) {
         if *remaining > 0 {
@@ -719,13 +726,21 @@ impl Drop for TestFault {
 pub(crate) struct TestHold {
     root: PathBuf,
     path: PathBuf,
-    gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
+    gate: Arc<(Mutex<HoldState>, std::sync::Condvar)>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct HoldState {
+    released: bool,
+    /// The first operation stopped at the hold.
+    reached: Option<StorageOperation>,
 }
 
 #[cfg(test)]
 impl TestHold {
     pub fn install(root: &Path, path: &Path) -> Self {
-        let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let gate = Arc::new((Mutex::new(HoldState::default()), std::sync::Condvar::new()));
         let mut faults = test_faults();
         faults.roots.insert(root.to_path_buf(), Duration::MAX);
         faults.holds.insert(path.to_path_buf(), gate.clone());
@@ -733,8 +748,14 @@ impl TestHold {
     }
 
     pub fn release(&self) {
-        *self.gate.0.lock().unwrap() = true;
+        self.gate.0.lock().unwrap().released = true;
         self.gate.1.notify_all();
+    }
+
+    /// Wait until an operation stops at the hold, and say which.
+    pub fn reached(&self, within: Duration) -> Option<StorageOperation> {
+        let (state, _) = self.gate.1.wait_timeout_while(self.gate.0.lock().unwrap(), within, |state| state.reached.is_none()).unwrap();
+        state.reached
     }
 }
 

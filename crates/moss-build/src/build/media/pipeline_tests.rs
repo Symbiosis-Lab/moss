@@ -270,7 +270,7 @@ fn a_finder_alias_in_a_folder_the_disk_spells_decomposed_is_published() {
 /// Integration test: a preserved symlink registers a manifest entry
 /// under MODE_SYMLINK so the deploy uploader will ship it as a symlink
 /// to seta. Without this, the symlink would be silently dropped from
-/// the deploy (the original `cities-heat-map` 404 bug).
+/// the deploy.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn copy_deferred_assets_registers_symlink_in_manifest() {
@@ -290,7 +290,7 @@ async fn copy_deferred_assets_registers_symlink_in_manifest() {
     fs::write(source.join("resources/app/index.html"), b"<h1>app</h1>").unwrap();
     // Use the same relative-path target the production code preserves.
     let target = "resources/app";
-    std::os::unix::fs::symlink(target, source.join("cities-heat-map")).unwrap();
+    std::os::unix::fs::symlink(target, source.join("harbor-tide-map")).unwrap();
 
     let ctx = crate::types::services::BackgroundContext {
         source_path: source.clone().to_string_lossy().to_string(),
@@ -315,7 +315,7 @@ async fn copy_deferred_assets_registers_symlink_in_manifest() {
 
     let entry = sealed
         .all_files()
-        .get("cities-heat-map")
+        .get("harbor-tide-map")
         .expect("symlink manifest entry must be registered");
     // `register_with_hash` preserves any existing mode prefix (`100644:` or
     // `120000:`); for entries without a prefix it adds `100644:`. The runner
@@ -348,43 +348,7 @@ fn copy_deferred_assets_resolves_finder_alias() {
     fs::create_dir_all(source.join("resources/app")).unwrap();
     fs::write(source.join("resources/app/index.html"), b"<h1>app</h1>").unwrap();
 
-    // Create a Finder Alias via osascript
-    let script = format!(
-        r#"tell application "Finder" to make alias to (POSIX file "{}" as alias) at (POSIX file "{}" as alias)"#,
-        source.join("resources/app").display(),
-        source.display()
-    );
-    let ok = std::process::Command::new("osascript")
-        .args(["-e", &script])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !ok {
-        eprintln!("skipping test: osascript unavailable");
-        return;
-    }
-    // Finder names it "<basename>" or "<basename> alias" depending on
-    // whether there's a naming conflict. Scan for any alias file created.
-    let alias_path = {
-        use crate::build::media::symlink::is_bookmark_alias_file;
-        let mut found = None;
-        if let Ok(entries) = fs::read_dir(&source) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if is_bookmark_alias_file(&p) {
-                    found = Some(p);
-                    break;
-                }
-            }
-        }
-        match found {
-            Some(p) => p,
-            None => {
-                eprintln!("skipping test: alias not created in source dir");
-                return;
-            }
-        }
-    };
+    let alias_path = crate::finder_alias::finder_alias(&source.join("resources/app"), &source, None);
 
     let ctx = crate::types::services::BackgroundContext {
         source_path: source.clone().to_string_lossy().to_string(),
@@ -1035,6 +999,56 @@ fn copy_deferred_assets_counts_broken_symlink_in_stats() {
     );
 }
 
+/// A preserved symlink inside a directory whose name has capital letters must
+/// survive `AssetWalkTally::prune` and land in the manifest and staging tree
+/// under its lowercased served path.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn copy_deferred_assets_keeps_symlink_in_capitalized_folder() {
+    use crate::build::coordinator::test_utils;
+    use crate::types::content::SiteHashes;
+    use std::fs;
+    use tempfile::TempDir;
+
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    let moss_dir = tmp.path().join(".moss");
+    let staging = moss_dir.join("build/site-stage");
+    fs::create_dir_all(source.join("Data")).unwrap();
+    fs::create_dir_all(source.join("Links")).unwrap();
+    fs::create_dir_all(&staging).unwrap();
+    fs::create_dir_all(moss_dir.join("cache/objects")).unwrap();
+
+    fs::write(source.join("Data/report.txt"), b"report").unwrap();
+    std::os::unix::fs::symlink("../Data/report.txt", source.join("Links/latest.txt")).unwrap();
+
+    let ctx = crate::types::services::BackgroundContext {
+        source_path: source.to_string_lossy().to_string(),
+        staging_dir: staging.clone(),
+        moss_dir: moss_dir.clone(),
+        ..crate::types::services::BackgroundContext::for_test()
+    };
+    let (tx, rx) = test_utils::build_test_coordinator();
+    let stats = tokio::task::spawn_blocking(move || {
+        copy_deferred_assets(&ctx, crate::build::ports::reporter::discarding(), tx, None)
+    })
+    .await
+    .unwrap();
+    let sealed = test_utils::drain_into_sealed(rx, SiteHashes::default()).await;
+
+    assert_eq!(stats.preserved_symlinks, 1, "symlink must be preserved");
+    assert_eq!(
+        sealed.all_files().get("links/latest.txt"),
+        Some(&crate::types::content::symlink_entry("../data/report.txt")),
+        "symlink in capitalized folder must remain in manifest after prune",
+    );
+    assert_eq!(
+        fs::read_link(staging.join("links/latest.txt")).unwrap(),
+        std::path::PathBuf::from("../data/report.txt"),
+        "symlink must be staged under its lowercased directory path",
+    );
+}
+
 /// A second walk over unchanged assets relinks none of them: each link is a
 /// temp-and-rename onto a fresh inode, so an inode that survives the walk is
 /// a link skipped because its record still vouched for the staged file. A
@@ -1081,6 +1095,50 @@ fn a_second_asset_walk_relinks_no_unchanged_asset() {
         .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(7)).unwrap();
     walk();
     assert_eq!(fs::read(&tampered).unwrap(), b"bytes of paper.pdf", "a staged asset rewritten in place must be relinked");
+}
+
+/// An original picture is announced `AssetReady` only when the walk linked it
+/// into staging: one the staged record still vouches for was already served,
+/// so announcing it would make the preview fetch it again on every save.
+///
+/// Ablate by dropping `linked &&` from `place_blob` and this goes red.
+#[cfg(unix)]
+#[test]
+fn place_blob_announces_a_picture_it_linked_and_not_one_already_staged() {
+    use crate::build::cache::ObjectStore;
+    use crate::build::lifecycle::cas_heal::StagedLinks;
+
+    struct Recording(std::sync::Mutex<Vec<PipelineEvent>>);
+    impl crate::build::ports::reporter::BuildReporter for Recording {
+        fn report(&self, event: &PipelineEvent) {
+            self.0.lock().unwrap().push(event.clone());
+        }
+        fn is_terminal(&self) -> bool {
+            true
+        }
+    }
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let staging = tmp.path().join("staging");
+    std::fs::create_dir_all(&staging).unwrap();
+    let objects = ObjectStore::new(tmp.path().join("objects"));
+    let record = tmp.path().join("staged-links.json");
+    let target = staging.join("photo.png");
+    let announced = |oid: &str| {
+        let reporter = Recording(std::sync::Mutex::new(Vec::new()));
+        let mut staged = StagedLinks::at(record.clone(), &staging);
+        let placement = BlobPlacement { link_oid: oid, target: &target, log_label: "photo.png", report_path: "photo.png", ext: "png", local: None };
+        assert!(place_blob(&objects, &mut staged, placement, &reporter, &mut AssetPipelineRunStats::default()));
+        staged.save();
+        let events = reporter.0.lock().unwrap();
+        events.iter().filter(|e| matches!(e, PipelineEvent::AssetReady { path, .. } if path == "photo.png")).count()
+    };
+
+    let first = objects.store_bytes(b"first bytes").unwrap();
+    assert_eq!(announced(&first), 1, "a picture linked into staging is announced");
+    assert_eq!(announced(&first), 0, "the same picture still staged is not announced again");
+    let other = objects.store_bytes(b"other bytes").unwrap();
+    assert_eq!(announced(&other), 1, "other bytes under the same name are linked and announced");
 }
 
 /// The summary line must name preserved symlinks and resolved
@@ -1755,8 +1813,8 @@ fn spa_test_cache(
 ) -> (crate::build::cache::ObjectStore, crate::build::cache::TransformCache) {
     use crate::build::cache::{ObjectStore, TransformCache};
     let paths = MossPaths::from_moss_dir(tmp.join(".moss"));
-    let objects = ObjectStore::new(paths.cache_objects());
-    let transforms = TransformCache::new(paths.cache_transforms(), ObjectStore::new(paths.cache_objects()));
+    let objects = ObjectStore::new(paths.cache_local_objects());
+    let transforms = TransformCache::new(paths.cache_local_transforms(), ObjectStore::new(paths.cache_local_objects()));
     (objects, transforms)
 }
 

@@ -1,0 +1,175 @@
+[2026-01-05 09:12:07] Starting bundled Colima...
+time="2026-01-05T09:12:07Z" level=info msg="starting colima"
+time="2026-01-05T09:12:07Z" level=info msg="runtime: docker"
+time="2026-01-05T09:12:08Z" level=info msg="starting ..." context=vm
+time="2026-01-05T09:12:09Z" level=info msg="Using the existing instance \"colima\""
+time="2026-01-05T09:12:09Z" level=info msg="Starting the instance \"colima\" with internal VM driver \"vz\""
+time="2026-01-05T09:12:09Z" level=info msg="[hostagent] Replacing \"http_proxy\" value \"http://127.0.0.1:8118\" with \"http://192.168.5.2:8118\""
+time="2026-01-05T09:12:09Z" level=info msg="[hostagent] Replacing \"https_proxy\" value \"http://127.0.0.1:8118\" with \"http://192.168.5.2:8118\""
+time="2026-01-05T09:12:09Z" level=info msg="[hostagent] Replacing \"HTTP_PROXY\" value \"http://127.0.0.1:8118\" with \"http://192.168.5.2:8118\""
+time="2026-01-05T09:12:09Z" level=info msg="[hostagent] Replacing \"HTTPS_PROXY\" value \"http://127.0.0.1:8118\" with \"http://192.168.5.2:8118\""
+time="2026-01-05T09:12:09Z" level=info msg="[hostagent] Replacing \"http_proxy\" value \"http://127.0.0.1:8118\" with \"http://192.168.5.2:8118\""
+time="2026-01-05T09:12:09Z" level=info msg="[hostagent] Replacing \"https_proxy\" value \"http://127.0.0.1:8118\" with \"http://192.168.5.2:8118\""
+time="2026-01-05T09:12:09Z" level=info msg="[hostagent] Replacing \"HTTP_PROXY\" value \"http://127.0.0.1:8118\" with \"http://192.168.5.2:8118\""
+time="2026-01-05T09:12:09Z" level=info msg="[hostagent] Replacing \"HTTPS_PROXY\" value \"http://127.0.0.1:8118\" with \"http://192.168.5.2:8118\""
+time="2026-01-05T09:12:10Z" level=info msg="[hostagent] hostagent socket created at /Users/alice/.onionpress/colima/_lima/colima/ha.sock"
+time="2026-01-05T09:12:10Z" level=info msg="[hostagent] Starting VZ (hint: to watch the boot progress, see \"/Users/alice/.onionpress/colima/_lima/colima/serial*.log\")"
+time="2026-01-05T09:12:10Z" level=info msg="[hostagent] [VZ] - vm state change: running"
+time="2026-01-05T09:12:14Z" level=info msg="[hostagent] SSH server does not seem to be running on vsock port, using usernet forwarder"
+time="2026-01-05T09:12:14Z" level=info msg="SSH Local Port: 62132"
+time="2026-01-05T09:12:14Z" level=info msg="[hostagent] Waiting for the essential requirement 1 of 4: \"ssh\""
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] The essential requirement 1 of 4 is satisfied"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Waiting for the essential requirement 2 of 4: \"user session is ready for ssh\""
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] The essential requirement 2 of 4 is satisfied"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Waiting for the essential requirement 3 of 4: \"sshfs binary to be installed\""
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] The essential requirement 3 of 4 is satisfied"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Waiting for the essential requirement 4 of 4: \"fuse to \\\"allow_other\\\" as user\""
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] The essential requirement 4 of 4 is satisfied"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Mounting \"/Users/alice/Library/Caches/colima\" on \"/Users/alice/Library/Caches/colima\""
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Mounting \"/Users/alice/.onionpress/shared\" on \"/Users/alice/.onionpress/shared\""
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Mounting \"/Users/alice/OnionPress\" on \"/Users/alice/OnionPress\""
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Waiting for the guest agent to be running"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Forwarding \"/var/run/docker.sock\" (guest) to \"/Users/alice/.onionpress/colima/default/docker.sock\" (host)"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Forwarding \"/var/run/docker.sock\" (guest) to \"/Users/alice/.onionpress/colima/docker.sock\" (host)"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Guest agent is running"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Waiting for the final requirement 1 of 1: \"boot scripts must have finished\""
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Not forwarding TCP 127.0.0.53:53"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Not forwarding TCP 127.0.0.54:53"
+time="2026-01-05T09:12:15Z" level=info msg="[hostagent] Not forwarding TCP [::]:22"
+time="2026-01-05T09:12:18Z" level=info msg="[hostagent] The final requirement 1 of 1 is satisfied"
+time="2026-01-05T09:12:18Z" level=info msg="READY. Run `limactl shell colima` to open the shell."
+bash: line 1: cd: /Users/alice/site: No such file or directory
+installing: 386 OK
+installing: amd64 OK
+{
+  "supported": [
+    "linux/arm64",
+    "linux/amd64",
+    "linux/386"
+  ],
+  "emulators": [
+    "python3.12",
+    "qemu-i386",
+    "qemu-x86_64"
+  ]
+}
+time="2026-01-05T09:12:18Z" level=info msg="provisioning ..." context=docker
+bash: line 1: cd: /Users/alice/site: No such file or directory
+bash: line 1: cd: /Users/alice/site: No such file or directory
+colima
+Successfully created context "colima"
+colima
+Current context is now "colima"
+Warning: DOCKER_HOST environment variable overrides the active context. To use "colima", either set the global --context flag, or unset DOCKER_HOST environment variable.
+time="2026-01-05T09:12:29Z" level=info msg="starting ..." context=docker
+bash: line 1: cd: /Users/alice/site: No such file or directory
+bash: line 1: cd: /Users/alice/site: No such file or directory
+time="2026-01-05T09:12:30Z" level=info msg=done
+[2026-01-05 09:12:30] Detected container runtime: [2026-01-05 09:12:07] Starting bundled Colima...
+colima-bundled
+[2026-01-05 09:12:30] Starting OnionPress containers...
+[2026-01-05 09:12:31] Pulling pre-built images...
+ tor Skipped - Image is already being pulled by onionheaven 
+ db Pulling 
+ wordpress Pulling 
+ onionheaven Pulling 
+ autoheal Pulling 
+ cda3d70ae7d7 Pulling fs layer 
+ ff9bc07105a9 Pulling fs layer 
+ 40274e600dda Pulling fs layer 
+ 7ea39d59b51c Pulling fs layer 
+ 62e9cd326166 Pulling fs layer 
+ 966f7800c15a Pulling fs layer 
+ 4b92c395e964 Pulling fs layer 
+ ac33aaef8212 Pulling fs layer 
+ edeaf2a0d865 Pulling fs layer 
+ 94dda7febf0c Pulling fs layer 
+ 1f66f0b165b3 Pulling fs layer 
+ 10bf69b070ae Pulling fs layer 
+ 9ea5a013ab84 Pulling fs layer 
+ ab430b916224 Pulling fs layer 
+ 4f4fb700ef54 Pulling fs layer 
+ e2976f3d12b1 Pulling fs layer 
+ 0462722a3259 Pulling fs layer 
+ e394e15e7557 Pulling fs layer 
+ e46954ed5c0e Pulling fs layer 
+ 6d506c6c404a Pulling fs layer 
+ df453d019a96 Pulling fs layer 
+ a983e1b37365 Pulling fs layer 
+ 651f77f2252f Pulling fs layer 
+ 1dec600a05f4 Pulling fs layer 
+ cfaeb934733c Pulling fs layer 
+ 15ddad5374bc Pulling fs layer 
+ 26939cb15e67 Pulling fs layer 
+ 3d1ee32f6979 Pulling fs layer 
+ 4a9362122045 Pulling fs layer 
+ 10a2d077d9b3 Pulling fs layer 
+ e9ed4246b819 Pulling fs layer 
+ a97f143ab1c0 Pulling fs layer 
+ 9c20bca6617f Pulling fs layer 
+ 5c1aad948a2e Pulling fs layer 
+ 1686a0b42738 Pulling fs layer 
+ 7ea39d59b51c Waiting 
+ 62e9cd326166 Waiting 
+ 966f7800c15a Waiting 
+ 4b92c395e964 Waiting 
+ ac33aaef8212 Waiting 
+ edeaf2a0d865 Waiting 
+ 94dda7febf0c Waiting 
+ 1f66f0b165b3 Waiting 
+ 10bf69b070ae Waiting 
+ 9ea5a013ab84 Waiting 
+ ab430b916224 Waiting 
+ 4f4fb700ef54 Waiting 
+ e2976f3d12b1 Waiting 
+ 0462722a3259 Waiting 
+ e394e15e7557 Waiting 
+ e46954ed5c0e Waiting 
+ 6d506c6c404a Waiting 
+ df453d019a96 Waiting 
+ a983e1b37365 Waiting 
+ 651f77f2252f Waiting 
+ 1dec600a05f4 Waiting 
+ cfaeb934733c Waiting 
+ 15ddad5374bc Waiting 
+ 26939cb15e67 Waiting 
+ 3d1ee32f6979 Waiting 
+ 4a9362122045 Waiting 
+ 10a2d077d9b3 Waiting 
+ e9ed4246b819 Waiting 
+ a97f143ab1c0 Waiting 
+ 9c20bca6617f Waiting 
+ 5c1aad948a2e Waiting 
+ 1686a0b42738 Waiting 
+ db Error Head "https://registry-1.docker.io/v2/library/mariadb/manifests/latest": Get "https://auth.docker.io/token?scope=repository%3Alibrary%2Fmariadb%3Apull&service=registry.docker.io": net/http: TLS handshake timeout
+ autoheal  Interrupted
+ onionheaven  Interrupted
+Error response from daemon: Head "https://registry-1.docker.io/v2/library/mariadb/manifests/latest": Get "https://auth.docker.io/token?scope=repository%3Alibrary%2Fmariadb%3Apull&service=registry.docker.io": net/http: TLS handshake timeout
+[2026-01-05 09:12:42] WARNING: Failed to pull images (will build locally)
+ wordpress Pulling 
+ onionheaven Pulling 
+ onionheaven Error Get "https://ghcr.io/v2/": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)
+ wordpress Error Get "https://ghcr.io/v2/": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)
+Error response from daemon: Get "https://ghcr.io/v2/": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)
+[2026-01-05 09:12:57] WARNING: 'docker compose up -d wordpress db onionheaven autoheal' failed (attempt 1/3). Check /Users/alice/.onionpress/onionpress.log for details.
+ wordpress Pulling 
+ onionheaven Pulling 
+ wordpress Error Get "https://ghcr.io/v2/": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)
+ onionheaven  Interrupted
+Error response from daemon: Get "https://ghcr.io/v2/": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)
+[2026-01-05 09:13:18] WARNING: 'docker compose up -d wordpress db onionheaven autoheal' failed (attempt 2/3). Check /Users/alice/.onionpress/onionpress.log for details.
+ onionheaven Pulling 
+ wordpress Pulling 
+ cda3d70ae7d7 Pulling fs layer 
+ ff9bc07105a9 Pulling fs layer 
+ 40274e600dda Pulling fs layer 
+ 7ea39d59b51c Pulling fs layer 
+ 62e9cd326166 Pulling fs layer 
+ 966f7800c15a Pulling fs layer 
+ 4b92c395e964 Pulling fs layer 
+ ac33aaef8212 Pulling fs layer 
+ edeaf2a0d865 Pulling fs layer 
+ 94dda7febf0c Pulling fs layer 
+ 1f66f0b165b3 Pulling fs layer 
+ 10bf69b070ae Pulling fs layer 
+ 9ea5a013ab84 Pulling fs layer 

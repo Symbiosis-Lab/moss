@@ -1,1 +1,1 @@
-{"members":[{"email":"private-reader@example.test","status":"free","email_suppression":{},"newsletters":[]}]}
+{"members": [{"email": "private-reader@example.test", "status": "free", "email_suppression": {}, "newsletters": []}, {"email": "paid-reader@example.test", "status": "paid", "email_suppression": {}, "newsletters": []}, {"email": "comped-reader@example.test", "status": "comped", "email_suppression": {}, "newsletters": []}]}

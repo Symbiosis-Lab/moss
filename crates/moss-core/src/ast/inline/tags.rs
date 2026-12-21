@@ -157,12 +157,12 @@ fn in_block(block: &Block, out: &mut Vec<String>) {
         // the module doc); Other is raw passthrough HTML.
         Block::CodeBlock { .. }
         | Block::Shortcode(
-            Shortcode::Subscribe(_)
-            | Shortcode::Buttons(_)
+            Shortcode::Buttons(_)
             | Shortcode::Gallery(_)
             | Shortcode::Recent(_) | Shortcode::Form(_),
         )
         | Block::ThematicBreak
+        | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_)
         | Block::Other(_) => {}
     }
 }
@@ -216,7 +216,7 @@ fn in_inlines_at(inlines: &[Inline], mut at_boundary: bool, out: &mut Vec<String
             Inline::LineBreak | Inline::TaskMarker(_) => at_boundary = true,
             // Code spans, images, footnote refs and raw HTML all end in a
             // non-whitespace source character (`` ` ``, `)`, `]`, `>`).
-            Inline::Image { .. } | Inline::Code(_) | Inline::FootnoteRef(_) | Inline::Other(_) => {
+            Inline::Image { .. } | Inline::Code(_) | Inline::FootnoteRef(_) | Inline::Embed(_) | Inline::Other(_) => {
                 at_boundary = false;
             }
         }

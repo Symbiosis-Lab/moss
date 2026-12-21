@@ -1,0 +1,1154 @@
+[
+ {
+  "name": "struct:'\\\\frac{a'",
+  "rc": 3,
+  "dt": 0.007,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 7: Unexpected end of input in a macro argument",
+  "inlen": 7
+ },
+ {
+  "name": "struct:'{'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 1: Expected '}', got 'EOF'",
+  "inlen": 1
+ },
+ {
+  "name": "struct:'}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '}'",
+  "inlen": 1
+ },
+ {
+  "name": "struct:'\\\\left('",
+  "rc": 3,
+  "dt": 0.005,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 6: Expected '\\right', got 'EOF'",
+  "inlen": 6
+ },
+ {
+  "name": "struct:'\\\\begin{matrix}'",
+  "rc": 3,
+  "dt": 0.005,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Expected & or \\\\ or \\cr or \\end, got 'EOF'",
+  "inlen": 14
+ },
+ {
+  "name": "struct:'\\\\right)'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '\\right'",
+  "inlen": 7
+ },
+ {
+  "name": "struct:'\\\\left(\\\\right'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Expected group as argument to '\\right'",
+  "inlen": 12
+ },
+ {
+  "name": "struct:'\\\\left'",
+  "rc": 3,
+  "dt": 0.005,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Expected group as argument to '\\left'",
+  "inlen": 5
+ },
+ {
+  "name": "struct:'\\\\right'",
+  "rc": 3,
+  "dt": 0.007,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '\\right'",
+  "inlen": 6
+ },
+ {
+  "name": "struct:'\\\\frac'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 5: Unexpected end of input in a macro argument",
+  "inlen": 5
+ },
+ {
+  "name": "struct:'\\\\frac{}{}'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 173,
+  "err": "",
+  "inlen": 9
+ },
+ {
+  "name": "struct:'\\\\begin{align} x'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Expected & or \\\\ or \\cr or \\end, got 'EOF'",
+  "inlen": 15
+ },
+ {
+  "name": "struct:'\\\\begin{a}x\\\\end{b}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: No such environment: a",
+  "inlen": 17
+ },
+ {
+  "name": "struct:'\\\\end{matrix}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '\\end'",
+  "inlen": 12
+ },
+ {
+  "name": "struct:'\\\\begin{matrix}\\\\end{pmatrix}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Mismatch: \\begin{matrix} matched by \\end{pmatrix}",
+  "inlen": 27
+ },
+ {
+  "name": "struct:'\\\\begin'",
+  "rc": 3,
+  "dt": 0.007,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 6: Unexpected end of input in a macro argument",
+  "inlen": 6
+ },
+ {
+  "name": "struct:'\\\\end'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '\\end'",
+  "inlen": 4
+ },
+ {
+  "name": "struct:'\\\\begin{}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: No such environment:",
+  "inlen": 8
+ },
+ {
+  "name": "struct:'\\\\left(\\\\frac{a}{\\\\right)'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 22: Unexpected end of input in a macro argument",
+  "inlen": 22
+ },
+ {
+  "name": "struct:'\\\\sqrt'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Expected group as argument to '\\sqrt'",
+  "inlen": 5
+ },
+ {
+  "name": "struct:'\\\\sqrt['",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 6: Unexpected end of input in a macro argument",
+  "inlen": 6
+ },
+ {
+  "name": "struct:'\\\\sqrt[3'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 7: Unexpected end of input in a macro argument",
+  "inlen": 7
+ },
+ {
+  "name": "struct:'^'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected group after '^'",
+  "inlen": 1
+ },
+ {
+  "name": "struct:'_'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected group after '_'",
+  "inlen": 1
+ },
+ {
+  "name": "struct:'\\\\frac{a}{b'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 10: Unexpected end of input in a macro argument",
+  "inlen": 10
+ },
+ {
+  "name": "struct:'\\\\text{'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 6: Unexpected end of input in a macro argument",
+  "inlen": 6
+ },
+ {
+  "name": "struct:'\\\\text'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 5: Unexpected end of input in a macro argument",
+  "inlen": 5
+ },
+ {
+  "name": "struct:'\\\\overbrace'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 10: Unexpected end of input in a macro argument",
+  "inlen": 10
+ },
+ {
+  "name": "struct:'\\\\substack{'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 10: Unexpected end of input in a macro argument",
+  "inlen": 10
+ },
+ {
+  "name": "struct:'\\\\begin{array}{c'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 15: Unexpected end of input in a macro argument",
+  "inlen": 15
+ },
+ {
+  "name": "struct:'\\\\begin{array}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 13: Unexpected end of input in a macro argument",
+  "inlen": 13
+ },
+ {
+  "name": "struct:'\\\\begin{cases}'",
+  "rc": 3,
+  "dt": 0.007,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Expected & or \\\\ or \\cr or \\end, got 'EOF'",
+  "inlen": 13
+ },
+ {
+  "name": "empty:''",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 93,
+  "err": "",
+  "inlen": 0
+ },
+ {
+  "name": "empty:' '",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 93,
+  "err": "",
+  "inlen": 1
+ },
+ {
+  "name": "empty:'\\t\\n  \\r\\n'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 93,
+  "err": "",
+  "inlen": 6
+ },
+ {
+  "name": "empty:'\\\\'",
+  "rc": 3,
+  "dt": 0.005,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\",
+  "inlen": 1
+ },
+ {
+  "name": "empty:'\\\\\\\\'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 93,
+  "err": "",
+  "inlen": 2
+ },
+ {
+  "name": "empty:'\\\\\\\\\\\\\\\\'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 95,
+  "err": "",
+  "inlen": 4
+ },
+ {
+  "name": "empty:'\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 95,
+  "err": "",
+  "inlen": 8
+ },
+ {
+  "name": "empty:'%comment'",
+  "rc": 0,
+  "dt": 0.005,
+  "out": 93,
+  "err": "",
+  "inlen": 8
+ },
+ {
+  "name": "empty:'% \\\\frac{a'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 93,
+  "err": "",
+  "inlen": 9
+ },
+ {
+  "name": "empty:'&'",
+  "rc": 3,
+  "dt": 0.005,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '&'",
+  "inlen": 1
+ },
+ {
+  "name": "empty:'&&&&'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '&'",
+  "inlen": 4
+ },
+ {
+  "name": "empty:'#'",
+  "rc": 0,
+  "dt": 0.007,
+  "out": 2079,
+  "err": "",
+  "inlen": 1
+ },
+ {
+  "name": "empty:'##1'",
+  "rc": 0,
+  "dt": 0.007,
+  "out": 5005,
+  "err": "",
+  "inlen": 3
+ },
+ {
+  "name": "empty:'~'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 93,
+  "err": "",
+  "inlen": 1
+ },
+ {
+  "name": "empty:'$'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Can't use function '$' in math mode",
+  "inlen": 1
+ },
+ {
+  "name": "empty:'$$'",
+  "rc": 0,
+  "dt": 0.007,
+  "out": 93,
+  "err": "",
+  "inlen": 2
+ },
+ {
+  "name": "empty:'@'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 2489,
+  "err": "",
+  "inlen": 1
+ },
+ {
+  "name": "unknown:'\\\\notacommand{x}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\notacommand",
+  "inlen": 15
+ },
+ {
+  "name": "unknown:'\\\\foo\\\\bar\\\\baz'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\foo",
+  "inlen": 12
+ },
+ {
+  "name": "unknown:'\\\\zzz'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\zzz",
+  "inlen": 4
+ },
+ {
+  "name": "unknown:'\\\\Frac{a}{b}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\Frac",
+  "inlen": 11
+ },
+ {
+  "name": "unknown:'\\\\begin{notanenv}x\\\\end{notanenv}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: No such environment: notanenv",
+  "inlen": 31
+ },
+ {
+  "name": "unknown:'\\\\csname\\\\endcsname'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\csname",
+  "inlen": 17
+ },
+ {
+  "name": "unknown:'\\\\def\\\\x{y}\\\\x'",
+  "rc": 0,
+  "dt": 0.007,
+  "out": 2261,
+  "err": "",
+  "inlen": 11
+ },
+ {
+  "name": "unknown:'\\\\newcommand{\\\\x}{y}\\\\x'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 2261,
+  "err": "",
+  "inlen": 20
+ },
+ {
+  "name": "unknown:'\\\\catcode`\\\\a=13'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\catcode",
+  "inlen": 14
+ },
+ {
+  "name": "unknown:'\\\\input{/etc/passwd}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\input",
+  "inlen": 19
+ },
+ {
+  "name": "unknown:'\\\\include{x}'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\include",
+  "inlen": 11
+ },
+ {
+  "name": "unknown:'\\\\write18{ls}'",
+  "rc": 3,
+  "dt": 0.007,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\write",
+  "inlen": 12
+ },
+ {
+  "name": "unknown:'\\\\expandafter\\\\x\\\\y'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\expandafter",
+  "inlen": 16
+ },
+ {
+  "name": "unknown:'\\\\let\\\\x\\\\y'",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 93,
+  "err": "",
+  "inlen": 8
+ },
+ {
+  "name": "unknown:'\\\\relax'",
+  "rc": 0,
+  "dt": 0.007,
+  "out": 93,
+  "err": "",
+  "inlen": 6
+ },
+ {
+  "name": "unknown:'\\\\par'",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Undefined control sequence: \\par",
+  "inlen": 4
+ },
+ {
+  "name": "nest:frac50",
+  "rc": 0,
+  "dt": 0.009,
+  "out": 99692,
+  "err": "",
+  "inlen": 501
+ },
+ {
+  "name": "nest:frac100",
+  "rc": 0,
+  "dt": 0.014,
+  "out": 202064,
+  "err": "",
+  "inlen": 1001
+ },
+ {
+  "name": "nest:frac500",
+  "rc": 0,
+  "dt": 0.12,
+  "out": 1066347,
+  "err": "",
+  "inlen": 5001
+ },
+ {
+  "name": "nest:frac1000",
+  "rc": 3,
+  "dt": 0.183,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 10001
+ },
+ {
+  "name": "nest:frac5000",
+  "rc": 3,
+  "dt": 1.139,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 50001
+ },
+ {
+  "name": "nest:brace100",
+  "rc": 0,
+  "dt": 0.008,
+  "out": 2244,
+  "err": "",
+  "inlen": 201
+ },
+ {
+  "name": "nest:brace1000",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 2001
+ },
+ {
+  "name": "nest:brace10000",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 20001
+ },
+ {
+  "name": "nest:brace50000",
+  "rc": 3,
+  "dt": 0.007,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 100001
+ },
+ {
+  "name": "nest:sqrt100",
+  "rc": 0,
+  "dt": 0.009,
+  "out": 97455,
+  "err": "",
+  "inlen": 701
+ },
+ {
+  "name": "nest:sup100",
+  "rc": 0,
+  "dt": 0.006,
+  "out": 4847,
+  "err": "",
+  "inlen": 302
+ },
+ {
+  "name": "nest:left100",
+  "rc": 0,
+  "dt": 0.01,
+  "out": 136199,
+  "err": "",
+  "inlen": 1301
+ },
+ {
+  "name": "nest:sqrt1000",
+  "rc": 3,
+  "dt": 0.007,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 7001
+ },
+ {
+  "name": "nest:sup1000",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 3002
+ },
+ {
+  "name": "nest:left1000",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 13001
+ },
+ {
+  "name": "nest:unbal_brace10000",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 10000
+ },
+ {
+  "name": "nest:unbal_frac1000",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 6000: Unexpected end of input in a macro argument",
+  "inlen": 6000
+ },
+ {
+  "name": "cjk:'\\\\text{\u7ebf\u6027\u56de\u5f52\u6cd5}'",
+  "rc": 0,
+  "dt": 0.298,
+  "out": 7382,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 22
+ },
+ {
+  "name": "cjk:'\u7ebf\u6027\u56de\u5f52\u6cd5'",
+  "rc": 0,
+  "dt": 0.084,
+  "out": 7382,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 15
+ },
+ {
+  "name": "cjk:'\\\\mathrm{\u56de\u5f52\u6cd5}'",
+  "rc": 0,
+  "dt": 0.098,
+  "out": 4092,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 18
+ },
+ {
+  "name": "cjk:'x_{\u7ebf\u6027}'",
+  "rc": 0,
+  "dt": 0.102,
+  "out": 5396,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 10
+ },
+ {
+  "name": "cjk:'x^{\u56de\u5f52\u6cd5}'",
+  "rc": 0,
+  "dt": 0.092,
+  "out": 6331,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 13
+ },
+ {
+  "name": "cjk:'\\\\frac{\u7ebf\u6027}{\u56de\u5f52\u6cd5}'",
+  "rc": 0,
+  "dt": 0.095,
+  "out": 7462,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 24
+ },
+ {
+  "name": "cjk:'\\\\text{\u65e5\u672c\u8a9e\u306e\u30c6\u30ad\u30b9\u30c8}'",
+  "rc": 0,
+  "dt": 0.098,
+  "out": 6314,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 31
+ },
+ {
+  "name": "cjk:'\\\\text{\ud55c\uad6d\uc5b4}'",
+  "rc": 0,
+  "dt": 0.099,
+  "out": 3182,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 16
+ },
+ {
+  "name": "cjk:'\\\\sqrt{\u4e2d\u6587}'",
+  "rc": 0,
+  "dt": 0.085,
+  "out": 2380,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 13
+ },
+ {
+  "name": "cjk:'\\\\mathbf{\u4e2d}'",
+  "rc": 0,
+  "dt": 0.078,
+  "out": 786,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 12
+ },
+ {
+  "name": "cjk:'\\\\text{\u4e2d English \u6df7\u6392}'",
+  "rc": 0,
+  "dt": 0.072,
+  "out": 16991,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 25
+ },
+ {
+  "name": "cjk:'\u7ebf'",
+  "rc": 0,
+  "dt": 0.079,
+  "out": 2065,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 3
+ },
+ {
+  "name": "cjk:'\\u3000'",
+  "rc": 0,
+  "dt": 0.008,
+  "out": 93,
+  "err": "",
+  "inlen": 3
+ },
+ {
+  "name": "cjk:'\\\\text{\\u3000}'",
+  "rc": 0,
+  "dt": 0.079,
+  "out": 265,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 10
+ },
+ {
+  "name": "cjk:'\\\\begin{matrix}\u4e2d&\u6587\\\\\\\\\u6d4b&\u8bd5\\\\end{matrix}'",
+  "rc": 0,
+  "dt": 0.081,
+  "out": 4804,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 42
+ },
+ {
+  "name": "uni:emoji",
+  "rc": 0,
+  "dt": 0.086,
+  "out": 32576,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 17
+ },
+ {
+  "name": "uni:emoji_text",
+  "rc": 0,
+  "dt": 0.086,
+  "out": 33983,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 15
+ },
+ {
+  "name": "uni:arabic",
+  "rc": 0,
+  "dt": 0.088,
+  "out": 7520,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 32
+ },
+ {
+  "name": "uni:hebrew",
+  "rc": 0,
+  "dt": 0.086,
+  "out": 3933,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 24
+ },
+ {
+  "name": "uni:rtl_mixed",
+  "rc": 0,
+  "dt": 0.081,
+  "out": 12193,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 25
+ },
+ {
+  "name": "uni:zwj",
+  "rc": 0,
+  "dt": 0.077,
+  "out": 7361,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 13
+ },
+ {
+  "name": "uni:combining",
+  "rc": 3,
+  "dt": 0.007,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got 'e\u0301\u0302\u0303\u0304\u0305'",
+  "inlen": 220
+ },
+ {
+  "name": "uni:combining_heavy",
+  "rc": -6,
+  "dt": 0.117,
+  "out": 0,
+  "err": "thread 'main' (1735634) has overflowed its stack\nfatal runtime error: stack overflow, aborting",
+  "inlen": 10001
+ },
+ {
+  "name": "uni:lone_surrogate_bytes",
+  "rc": 0,
+  "dt": 0.07,
+  "out": 2508,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 10
+ },
+ {
+  "name": "uni:invalid_utf8",
+  "rc": 0,
+  "dt": 0.073,
+  "out": 2508,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 10
+ },
+ {
+  "name": "uni:overlong",
+  "rc": 0,
+  "dt": 0.07,
+  "out": 3459,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 12
+ },
+ {
+  "name": "uni:bom",
+  "rc": 0,
+  "dt": 0.076,
+  "out": 3916,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 14
+ },
+ {
+  "name": "uni:rlo",
+  "rc": 0,
+  "dt": 0.071,
+  "out": 5121,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 9
+ },
+ {
+  "name": "uni:nul",
+  "rc": 3,
+  "dt": 0.007,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 7: Expected 'EOF', got '\u0000'",
+  "inlen": 13
+ },
+ {
+  "name": "uni:nul_only",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '\u0000'",
+  "inlen": 1
+ },
+ {
+  "name": "uni:ctrl",
+  "rc": 3,
+  "dt": 0.006,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '\u0001'",
+  "inlen": 11
+ },
+ {
+  "name": "uni:high_planes",
+  "rc": 0,
+  "dt": 0.066,
+  "out": 3063,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 12
+ },
+ {
+  "name": "uni:math_alnum",
+  "rc": 0,
+  "dt": 0.069,
+  "out": 7443,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 8
+ },
+ {
+  "name": "uni:tags",
+  "rc": 0,
+  "dt": 0.074,
+  "out": 433,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 8
+ },
+ {
+  "name": "uni:variation",
+  "rc": 0,
+  "dt": 0.065,
+  "out": 2324,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 12
+ },
+ {
+  "name": "uni:noncharacter",
+  "rc": 0,
+  "dt": 0.071,
+  "out": 431,
+  "err": "[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf\n[ratex-unicode-font] found via builtin path: /Library/Fonts/Arial Unicode.ttf",
+  "inlen": 6
+ },
+ {
+  "name": "long:1MB_xplus",
+  "rc": "TIMEOUT",
+  "dt": 10.0,
+  "out": 0,
+  "err": "",
+  "inlen": 1000000
+ },
+ {
+  "name": "long:100k_xplus",
+  "rc": 0,
+  "dt": 3.455,
+  "out": 161411817,
+  "err": "",
+  "inlen": 100000
+ },
+ {
+  "name": "path:bang1000",
+  "rc": 3,
+  "dt": 0.025,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Too many expansions: infinite loop or need to increase maxExpand setting",
+  "inlen": 2000
+ },
+ {
+  "name": "path:bang100k",
+  "rc": 3,
+  "dt": 0.017,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Too many expansions: infinite loop or need to increase maxExpand setting",
+  "inlen": 200000
+ },
+ {
+  "name": "path:carets",
+  "rc": 3,
+  "dt": 0.01,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected group after '^'",
+  "inlen": 100
+ },
+ {
+  "name": "path:carets10k",
+  "rc": 3,
+  "dt": 0.009,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected group after '^'",
+  "inlen": 10000
+ },
+ {
+  "name": "path:sub_open",
+  "rc": 3,
+  "dt": 0.01,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 10000
+ },
+ {
+  "name": "path:amp",
+  "rc": 3,
+  "dt": 0.009,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 0: Expected 'EOF', got '&'",
+  "inlen": 10000
+ },
+ {
+  "name": "path:backslash10k",
+  "rc": 0,
+  "dt": 0.013,
+  "out": 101,
+  "err": "",
+  "inlen": 10000
+ },
+ {
+  "name": "path:matrix_wide",
+  "rc": 0,
+  "dt": 0.161,
+  "out": 5448672,
+  "err": "",
+  "inlen": 4025
+ },
+ {
+  "name": "path:matrix_tall",
+  "rc": 0,
+  "dt": 0.145,
+  "out": 4915122,
+  "err": "",
+  "inlen": 6024
+ },
+ {
+  "name": "path:matrix_big",
+  "rc": 0,
+  "dt": 0.573,
+  "out": 28533807,
+  "err": "",
+  "inlen": 20124
+ },
+ {
+  "name": "path:rule_huge",
+  "rc": 0,
+  "dt": 0.012,
+  "out": 188,
+  "err": "",
+  "inlen": 27
+ },
+ {
+  "name": "path:hspace_huge",
+  "rc": 0,
+  "dt": 0.009,
+  "out": 107,
+  "err": "",
+  "inlen": 19
+ },
+ {
+  "name": "path:scriptsize_deep",
+  "rc": 3,
+  "dt": 0.011,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError: Recursion limit exceeded",
+  "inlen": 12001
+ },
+ {
+  "name": "path:genfrac",
+  "rc": 0,
+  "dt": 0.01,
+  "out": 3515,
+  "err": "",
+  "inlen": 22
+ },
+ {
+  "name": "path:huge_exp",
+  "rc": 0,
+  "dt": 0.02,
+  "out": 572128,
+  "err": "",
+  "inlen": 801
+ },
+ {
+  "name": "path:big_num",
+  "rc": 0,
+  "dt": 0.01,
+  "out": 163,
+  "err": "",
+  "inlen": 19
+ },
+ {
+  "name": "path:nan_size",
+  "rc": 3,
+  "dt": 0.009,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 7: Invalid size: 'nanpt'",
+  "inlen": 14
+ },
+ {
+  "name": "path:neg_size",
+  "rc": 0,
+  "dt": 0.009,
+  "out": 109,
+  "err": "",
+  "inlen": 20
+ },
+ {
+  "name": "path:array_cols",
+  "rc": 0,
+  "dt": 0.018,
+  "out": 2349,
+  "err": "",
+  "inlen": 10027
+ },
+ {
+  "name": "path:color_bad",
+  "rc": 3,
+  "dt": 0.01,
+  "out": 0,
+  "err": "PARSE_ERR: ParseError at position 6: Invalid color: '#zzzzzz'",
+  "inlen": 16
+ },
+ {
+  "name": "path:raisebox",
+  "rc": 0,
+  "dt": 0.009,
+  "out": 2009,
+  "err": "",
+  "inlen": 21
+ },
+ {
+  "name": "real:attn",
+  "rc": 0,
+  "dt": 0.01,
+  "out": 41941,
+  "err": "",
+  "inlen": 75
+ },
+ {
+  "name": "real:st",
+  "rc": 0,
+  "dt": 0.01,
+  "out": 42263,
+  "err": "",
+  "inlen": 78
+ },
+ {
+  "name": "real:ot",
+  "rc": 0,
+  "dt": 0.01,
+  "out": 26975,
+  "err": "",
+  "inlen": 51
+ }
+]

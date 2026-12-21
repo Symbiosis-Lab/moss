@@ -4,7 +4,7 @@
  *
  * The resolver batches BOTH embed targets (image-extract → is_embed:true) and
  * link targets (link-extract → is_embed:false) through one mocked
- * editorResolveReferences call, caches by the (text, is_embed) PAIR, and the
+ * editorResolveReferences call, caches by the (text, is_embed, is_wiki) key, and the
  * live-preview routes the embed widget by the classified ReferenceKind.
  */
 
@@ -46,7 +46,6 @@ function envelope(target: string, isEmbed: boolean, kind: ReferenceKind): Editor
     resolved_path: null,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 
@@ -61,11 +60,11 @@ describe('extractReferenceTargets', () => {
     const targets = extractReferenceTargets(state);
 
     // Embeds (is_embed:true)
-    expect(targets).toContainEqual({ text: 'pic.png', is_embed: true });
-    expect(targets).toContainEqual({ text: 'b.jpg', is_embed: true });
+    expect(targets).toContainEqual({ text: 'pic.png', is_embed: true, is_wiki: true });
+    expect(targets).toContainEqual({ text: 'b.jpg', is_embed: true, is_wiki: false });
     // Links (is_embed:false)
     expect(targets).toContainEqual({ text: 'page.md', is_embed: false });
-    expect(targets).toContainEqual({ text: 'Wiki', is_embed: false });
+    expect(targets).toContainEqual({ text: 'Wiki', is_embed: false, is_wiki: true });
     // ![[...]] must NOT also appear as a link target
     expect(targets).not.toContainEqual({ text: 'pic.png', is_embed: false });
   });
@@ -90,7 +89,7 @@ describe('createReferenceResolver', () => {
     await new Promise((r) => setTimeout(r, 40));
     expect(batch).toHaveBeenCalled();
     const sent = (batch as any).mock.calls.flatMap((c: any[]) => c[0]);
-    expect(sent).toContainEqual({ text: 'pic.png', is_embed: true });
+    expect(sent).toContainEqual({ text: 'pic.png', is_embed: true, is_wiki: true });
     expect(sent).toContainEqual({ text: 'page.md', is_embed: false });
     view.destroy();
     container.remove();
@@ -133,29 +132,32 @@ describe('createReferenceResolver', () => {
     const view = makeView('![[pic.png]]', resolver.extension, container);
 
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('pic.png', true)).toBeDefined(); // resolved + cached
+    expect(resolver.resolvedCache.get('pic.png', true, true)).toBeDefined(); // resolved + cached
 
     // FileChanged (e.g. the editor's own auto-save). The cache must STAY
     // populated (not cleared) so a rebuild in the debounce window still sees it.
     fileChangedHandler();
-    expect(resolver.resolvedCache.get('pic.png', true)).toBeDefined(); // was undefined pre-fix
+    expect(resolver.resolvedCache.get('pic.png', true, true)).toBeDefined(); // was undefined pre-fix
 
     // After the revalidation batch settles, the target is still resolved.
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('pic.png', true)).toBeDefined();
+    expect(resolver.resolvedCache.get('pic.png', true, true)).toBeDefined();
     view.destroy();
     container.remove();
   });
 
-  test('cache is keyed by (text, is_embed) — same text differs by context', async () => {
-    // `note` appears as BOTH an embed (![[note]]) and a link ([[note]]) — they
-    // classify differently and must occupy DISTINCT cache slots.
-    const batch: BatchResolveReferencesFn = vi.fn().mockImplementation(async (targets) =>
-      (targets as { text: string; is_embed: boolean }[]).map((t) =>
-        t.is_embed
-          ? envelope(t.text, true, { kind: 'folder-index-iframe' })
-          : envelope(t.text, false, { kind: 'link', data: { anchor: null } }),
-      ),
+  test('an immediate wiki reveal cannot borrow a Markdown answer', async () => {
+    const batch: BatchResolveReferencesFn = async (targets) => targets.map((t) =>
+      envelope(t.text, t.is_embed, t.is_wiki ? { kind: 'ambiguous-note' } : { kind: 'not-found' }));
+    const resolver = createReferenceResolver({ batchResolve: batch, getFromFile: () => '/x/p.md' });
+    expect((await resolver.resolve('note', true, true))?.kind.kind).toBe('ambiguous-note');
+  });
+
+  test('the same text has separate Markdown and wiki answers for both links and embeds', async () => {
+    const batch: BatchResolveReferencesFn = async (targets) => targets.map((t) =>
+      envelope(t.text, t.is_embed, t.is_wiki
+        ? { kind: 'ambiguous-note' }
+        : t.is_embed ? { kind: 'folder-index-iframe' } : { kind: 'link', data: { anchor: null } }),
     );
     const resolver = createReferenceResolver({
       batchResolve: batch,
@@ -164,15 +166,15 @@ describe('createReferenceResolver', () => {
     });
     const container = document.createElement('div');
     document.body.appendChild(container);
-    const view = makeView('![[note]] and [[note]]', resolver.extension, container);
+    const view = makeView('![[note]] and [[note]] and [text](note) and ![](note)', resolver.extension, container);
 
     await new Promise((r) => setTimeout(r, 40));
     const embedEnv = resolver.resolvedCache.get('note', true);
     const linkEnv = resolver.resolvedCache.get('note', false);
     expect(embedEnv?.kind.kind).toBe('folder-index-iframe');
     expect(linkEnv?.kind.kind).toBe('link');
-    expect(resolver.resolvedCache.get('note', true)).toBeDefined();
-    expect(resolver.resolvedCache.get('note', false)).toBeDefined();
+    expect(resolver.resolvedCache.get('note', true, true)?.kind.kind).toBe('ambiguous-note');
+    expect(resolver.resolvedCache.get('note', false, true)?.kind.kind).toBe('ambiguous-note');
     view.destroy();
     container.remove();
   });
@@ -218,7 +220,6 @@ function resolvedImageEnvelope(target: string): EditorReferenceResolution {
     resolved_path: null,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 
@@ -395,16 +396,16 @@ describe('createReferenceResolver — coordinator wiring', () => {
 
     // Wait for the initial batch to settle
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
+    expect(resolver.resolvedCache.get('x.jpg', true, true)).toBeDefined();
 
     // Fire the FileChanged handler — the cache must STAY populated (revalidate,
     // NOT clear), so a rebuild in the debounce window never drops the widget.
     const callsBefore = (batch as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
     fc[0]();
-    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
+    expect(resolver.resolvedCache.get('x.jpg', true, true)).toBeDefined();
     // ...and it still re-resolves (a fresh batch runs) so changed refs update.
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
+    expect(resolver.resolvedCache.get('x.jpg', true, true)).toBeDefined();
     expect((batch as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBeGreaterThan(callsBefore);
 
     view.destroy();
@@ -436,21 +437,21 @@ describe('createReferenceResolver — coordinator wiring', () => {
 
     // Wait for the initial batch to settle so cache is populated.
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
+    expect(resolver.resolvedCache.get('x.jpg', true, true)).toBeDefined();
 
     expect(assetBustQuery('/图片/摄影/X.jpeg')).toBe('');
     // Coordinator passes payload directly (no .payload wrapper)
     sac[0]({ path: '/图片/摄影/X.jpeg' });
     expect(assetBustQuery('/图片/摄影/X.jpeg'), 'the token waits for the re-resolved envelope').toBe('');
     // The cache must STAY populated (revalidate-and-swap — no empty window).
-    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
+    expect(resolver.resolvedCache.get('x.jpg', true, true)).toBeDefined();
     // ...then RE-RESOLVED — the handler reschedules a batch (scheduleBatch), NOT
     // a bare refsResolvedEffect dispatch. Without the re-resolve the image would
     // rebuild from the emptied cache and stay detached; the re-batch repopulates
     // the cache so it repaints with the bumped `?_t=`.
     const callsAfterClear = (batch as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
+    expect(resolver.resolvedCache.get('x.jpg', true, true)).toBeDefined();
     expect((batch as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBeGreaterThan(callsAfterClear);
     expect(assetBustQuery('/图片/摄影/X.jpeg')).toMatch(/^\?_t=\d+$/);
 
@@ -483,7 +484,7 @@ describe('createReferenceResolver — coordinator wiring', () => {
     fail = false;
     view.dispatch({ changes: { from: view.state.doc.length, insert: '\n![[y.jpg]]' } });
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('y.jpg', true), 'the typing batch ran').toBeDefined();
+    expect(resolver.resolvedCache.get('y.jpg', true, true), 'the typing batch ran').toBeDefined();
     sac[0]({ path: '/b.jpg' });
     await new Promise((r) => setTimeout(r, 40));
     expect(assetBustQuery('/b.jpg')).toMatch(/^\?_t=\d+$/);
@@ -528,13 +529,13 @@ describe('createReferenceResolver — coordinator wiring', () => {
     const view = makeView('![[photo.png]]', resolver.extension, container);
 
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('photo.png', true)?.kind.kind).toBe('not-found');
+    expect(resolver.resolvedCache.get('photo.png', true, true)?.kind.kind).toBe('not-found');
 
     // The Finder move lands: the watcher reports the folder rename.
     moved = true;
     sac[0]({ path: '/pics' }); // directory request path — no image extension
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('photo.png', true)?.kind.kind).toBe('image');
+    expect(resolver.resolvedCache.get('photo.png', true, true)?.kind.kind).toBe('image');
 
     view.destroy();
     container.remove();
@@ -565,12 +566,12 @@ describe('createReferenceResolver — coordinator wiring', () => {
     document.body.appendChild(container);
     const view = makeView('![[x.jpg]]', resolver.extension, container);
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('x.jpg', true)?.resolved?.rung_widths).toEqual([]);
+    expect(resolver.resolvedCache.get('x.jpg', true, true)?.resolved?.rung_widths).toEqual([]);
 
     rungs = [800, 1600];
     promoted[0]();
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('x.jpg', true)?.resolved?.rung_widths).toEqual([800, 1600]);
+    expect(resolver.resolvedCache.get('x.jpg', true, true)?.resolved?.rung_widths).toEqual([800, 1600]);
     // New rung URLs are new identities already; the source's bust is untouched.
     expect(assetBustQuery('/x.jpg')).toBe('');
 
@@ -650,7 +651,7 @@ describe('createReferenceResolver — follows incremental parse progress', () =>
     // Let the initial debounced batch fire against the partial tree. The tail
     // embed isn't in the tree yet, so it must NOT be resolved.
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.get('tail.jpg', true)).toBeUndefined();
+    expect(resolver.resolvedCache.get('tail.jpg', true, true)).toBeUndefined();
 
     // Advance the parse to the end — effect-only transactions, NO doc/selection
     // change (exactly what the background parse worker dispatches on open).
@@ -665,7 +666,7 @@ describe('createReferenceResolver — follows incremental parse progress', () =>
     // The resolver re-batched on parse-advance and resolved the now-parsed tail
     // embed WITHOUT any edit. Before the fix this stays false (the resolver
     // ignored the parse-advance transactions).
-    expect(resolver.resolvedCache.get('tail.jpg', true)).toBeDefined();
+    expect(resolver.resolvedCache.get('tail.jpg', true, true)).toBeDefined();
 
     view.destroy();
     container.remove();

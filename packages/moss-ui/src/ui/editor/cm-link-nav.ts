@@ -42,7 +42,7 @@ export interface ReferenceSite {
   targetFrom: number;
   targetTo: number;
   isEmbed: boolean;
-  /** True for `[[Page]]`; false for a markdown link or an embed. */
+  /** True for `[[Page]]` and `![[Page]]`. */
   wiki: boolean;
 }
 
@@ -157,7 +157,7 @@ function embedSiteAt(state: EditorState, pos: number, inside: (a: number, b: num
 /** An embed's site: its path is both the target and the destination. */
 function embedSite(state: EditorState, node: SiteNode): ReferenceSite | null {
   const parts = embedParts(node, state.doc);
-  return parts && { from: node.from, to: node.to, target: parts.target, targetFrom: parts.targetFrom, targetTo: parts.targetTo, isEmbed: true, wiki: false };
+  return parts && { from: node.from, to: node.to, target: parts.target, targetFrom: parts.targetFrom, targetTo: parts.targetTo, isEmbed: true, wiki: parts.syntax === 'wikilink-embed' };
 }
 
 /** A link's or wikilink's site, from its `Link` / `Wikilink` node: the one resolver that hover, follow and the inert marks all read. */
@@ -224,12 +224,12 @@ const inertPlugin = ViewPlugin.fromClass(class {
 }, { decorations: (v) => v.decorations });
 
 /**
- * A reference the user can follow: the text to look up, and which half of the
- * (text, is_embed) cache holds its envelope.
+ * A reference the user can follow: the text and syntax that identify its cached answer.
  */
 export interface FollowTarget {
   text: string;
   isEmbed: boolean;
+  wiki: boolean;
   /** Range of the whole construct, used to hit-test a position. */
   from: number;
   to: number;
@@ -262,7 +262,7 @@ export function followTargetAt(state: EditorState, pos: number, opts: { pointer?
   // From the caret (Mod-Enter) any character of the construct follows, being an
   // explicit command; under the pointer only the destination does (`hitSiteAt`).
   const site = opts.pointer ? hitSiteAt(state, pos, { follow: true }) : referenceSiteAt(state, pos, { strict: true, embeds: true });
-  return site ? { text: site.target, isEmbed: site.isEmbed, from: site.from, to: site.to } : null;
+  return site ? { text: site.target, isEmbed: site.isEmbed, wiki: site.wiki, from: site.from, to: site.to } : null;
 }
 
 /**
@@ -273,10 +273,9 @@ export function followTargetAt(state: EditorState, pos: number, opts: { pointer?
  * `click` for one gesture, so honouring Ctrl there would open a context menu
  * and then navigate out from under it before it could be read.
  *
- * Exported because THREE things must agree about it — this module's click
- * handler, the `cm-meta-held` class that paints the pointer, and the embed
- * card's own click handler (cm-media-embed.ts). A cursor that promises a follow
- * the click then refuses is the exact defect this branch started from.
+ * Exported because the click handler here and the `cm-meta-held` class that
+ * paints the pointer must agree about it: a cursor that promises a follow the
+ * click then refuses is a defect.
  */
 export function isFollowChord(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
   return isMacPlatform() ? e.metaKey : e.ctrlKey || e.metaKey;
@@ -390,9 +389,9 @@ export function followTarget(
 
 export function navigateToReference(
   resolvedCache: ReferenceCacheRead,
-  target: FollowTarget | { text: string; isEmbed: boolean },
+  target: { text: string; isEmbed: boolean; wiki?: boolean },
 ): boolean {
-  const dest = followTarget(resolvedCache.get(target.text, target.isEmbed));
+  const dest = followTarget(resolvedCache.get(target.text, target.isEmbed, target.wiki));
   if (!dest) return false;
   if ('file' in dest) {
     document.dispatchEvent(new CustomEvent('editor:file-selected', {
@@ -404,20 +403,6 @@ export function navigateToReference(
     void openExternal(dest.external);
   }
   return true;
-}
-
-/**
- * Follow a LINK target by text. The pre-embed form of `navigateToReference`,
- * kept because widgets that own their own click surface (the linked-embed image
- * block in cm-live-preview.ts) hold an href, not a document position.
- *
- * @returns true when a navigation was dispatched.
- */
-export function navigateToLinkTarget(
-  resolvedCache: ReferenceCacheRead,
-  target: string,
-): boolean {
-  return navigateToReference(resolvedCache, { text: target, isEmbed: false });
 }
 
 /**

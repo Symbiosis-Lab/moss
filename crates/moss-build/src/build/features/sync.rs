@@ -20,7 +20,7 @@
 //! the server about). This is the right tradeoff — a 90-minute hang is much worse than a
 //! one-cycle stale comments display.
 //!
-//! A build whose process exits when it returns (`moss build`, `moss deploy`)
+//! A build whose process exits when it returns (`moss build`, `moss publish`)
 //! has no next build, and its process ends the background task. It waits for
 //! the comment refresh instead, up to a time limit, and says when the comments
 //! it ships may be stale ([`refresh_comments_for_exiting_build`]).

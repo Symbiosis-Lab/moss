@@ -49,25 +49,16 @@ pub struct OgCoverInputs<'a> {
     pub share_cover: crate::build::page::cover::ShareCover,
 }
 
-/// The cover to emit, and its dimensions when moss knows them.
-pub fn resolve(
-    input: &OgCoverInputs<'_>,
-    mut og_outputs: Option<&mut OgSink<'_>>,
-) -> Option<OgCover> {
-    let OgCoverInputs {
-        doc,
-        project,
-        path_resolver,
-        source_root,
-        dir_overrides,
-        site_title,
-        is_homepage,
-        is_card_eligible,
-        ui_lang,
-        vertical_typesetting,
-        output_dir,
-        share_cover,
-    } = *input;
+/// The picture a page leads with: the first rung of the cover chain that has one.
+pub fn lead_cover(
+    doc: Option<&ParsedDocument>,
+    project: &ProjectStructure,
+    path_resolver: &PathResolver,
+    source_root: &std::path::Path,
+    dir_overrides: &std::collections::HashMap<String, String>,
+    share_cover: crate::build::page::cover::ShareCover,
+    filename_covers: &crate::build::page::cover::FilenameCovers,
+) -> Option<CoverRef> {
     let resolve_cover_url = |raw: &str| -> String {
         let (path_part, _) = moss_core::media::split_pipe(raw);
         path_resolver.resolve_url(path_part)
@@ -104,6 +95,37 @@ pub fn resolve(
         .and_then(|sp| std::path::Path::new(sp).parent())
         .map(|rel| crate::build::scan::path_collision::on_disk(source_root, &rel.to_string_lossy()));
     let bundle_dir_ref: Option<&std::path::Path> = bundle_dir.as_deref();
+    crate::build::page::cover::resolve_cover_chain(
+        &crate::build::page::cover::CoverChainInputs {
+            page_cover: page_cover_resolved.as_deref(),
+            page_hero_image_url,
+            body_cover_path: body_cover_for_chain,
+            bundle_dir: bundle_dir_ref,
+            source_root,
+            filename_covers,
+        },
+    )
+}
+
+/// The cover to emit, and its dimensions when moss knows them.
+pub fn resolve(
+    input: &OgCoverInputs<'_>,
+    mut og_outputs: Option<&mut OgSink<'_>>,
+) -> Option<OgCover> {
+    let OgCoverInputs {
+        doc,
+        project,
+        path_resolver,
+        source_root,
+        dir_overrides,
+        site_title,
+        is_homepage,
+        is_card_eligible,
+        ui_lang,
+        vertical_typesetting,
+        output_dir,
+        share_cover,
+    } = *input;
     // A render with no sink is a single page outside a build: nothing to share.
     let unshared_covers;
     let filename_covers = match og_outputs.as_deref() {
@@ -114,17 +136,7 @@ pub fn resolve(
         }
     };
 
-    // Try the cheap chain: the page's own picture.
-    let cheap_choice = crate::build::page::cover::resolve_cover_chain(
-        &crate::build::page::cover::CoverChainInputs {
-            page_cover: page_cover_resolved.as_deref(),
-            page_hero_image_url,
-            body_cover_path: body_cover_for_chain,
-            bundle_dir: bundle_dir_ref,
-            source_root,
-            filename_covers,
-        },
-    );
+    let cheap_choice = lead_cover(doc, project, path_resolver, source_root, dir_overrides, share_cover, filename_covers);
 
     // The homepage card shows the site name; every other listable page
     // (article, nav landing, folder index) shows its own page label. Both
@@ -136,7 +148,8 @@ pub fn resolve(
     };
     // Only render where there is a sink to track the path; otherwise we'd
     // orphan the PNG (no caller would register it for stale-cleanup).
-    let can_render_card = is_card_eligible
+    let can_render_card = share_cover.draws_cards()
+        && is_card_eligible
         && output_dir.is_some()
         && og_outputs.is_some()
         && !card_title.is_empty();
@@ -145,7 +158,7 @@ pub fn resolve(
     // the card's own colour check; an unset one is moss's own.
     let paper = theme.as_ref().and_then(|t| t.bg.as_deref()).unwrap_or(DEFAULT_OG_BG);
     let ink = theme.as_ref().and_then(|t| t.ink.as_deref()).unwrap_or(DEFAULT_OG_FG);
-    let mut render_card = |plate: Option<CardPlate>| {
+    let mut render_card = |plate: Option<&CardPlate>| {
         let inputs = CardInputs {
             title: card_title,
             site_name: site_title,
@@ -176,9 +189,7 @@ pub fn resolve(
         // cover no platform crop can hold becomes a PLATE — drawn whole
         // into a card moss composes — and everything else is handed over
         // as-is with the served file's size; `cover::plate_source`
-        // holds both decisions and their reasons. Failing to render the
-        // plate lands in the same arm as never wanting one: the file
-        // itself is what moss sent before plates existed.
+        // holds both decisions and their reasons.
         let plate = can_render_card
             .then(|| {
                 crate::build::page::cover::plate_source(
@@ -186,7 +197,7 @@ pub fn resolve(
                 )
             })
             .flatten();
-        match plate.as_ref().and_then(|p| render_card(Some(p.as_plate()))) {
+        match plate.as_ref().and_then(|p| render_card(Some(p))) {
             Some(card) => Some(OgCover { cover: card, dims: Some((1200u32, 630u32)), alt: None }),
             None => {
                 let dims = crate::build::page::cover::served_cover_dims(

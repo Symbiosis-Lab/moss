@@ -71,7 +71,7 @@ pub mod scope;
 pub use scope::{
     any_path_passes_filter, any_path_watchable, path_is_watchable, path_passes_filter,
 };
-pub use scope::{should_watch_file, should_watch_moss_file};
+pub use scope::should_watch_moss_file;
 
 use super::BuildTrigger;
 
@@ -613,6 +613,12 @@ enum Baseline {
     Gone,
 }
 
+/// What `RefreshPlan::announce` reads as `on_stage`: the file is in `stage_dir`
+/// and this build did not find it stale.
+pub(crate) fn still_served<'a>(stage_dir: &'a std::path::Path, stale: &'a std::collections::HashSet<String>) -> impl Fn(&str) -> bool + 'a {
+    move |key| !stale.contains(key) && stage_dir.join(key).exists()
+}
+
 impl RefreshPlan {
     pub(crate) fn before_build(folder_path: &str, paths: &crate::moss_paths::MossPaths, asked: RefreshRequest) -> Self {
         let baseline = match crate::system::build_records::records().content_hashes(folder_path) {
@@ -626,33 +632,35 @@ impl RefreshPlan {
     /// Send `FileChanged` for `render`: what changed against the baseline
     /// (`on_disk` is the build's read of `hashes.json`), with its output list
     /// cut to the keys `written` says are already in staging. A key whose
-    /// bytes the background writes later is the seal tail's to announce.
+    /// bytes the background writes later is the seal tail's to announce, and
+    /// one still `on_stage` is still served, so it is not named deleted.
+    /// `on_stage` must leave out a page this build found stale: with no sweep
+    /// licensed it stays in staging though it is dead, and only this show can
+    /// say so ([`still_served`]).
     /// Sends nothing when nothing is left to say. Returns whether the preview
     /// reloads: a save that renders identically still sends its source change.
-    pub(crate) fn announce(&self, new_hashes: &SiteHashes, on_disk: &SiteHashes, written: impl Fn(&str) -> bool, render: u64) -> bool {
+    pub(crate) fn announce(&self, new_hashes: &SiteHashes, on_disk: &SiteHashes, written: impl Fn(&str) -> bool, on_stage: impl Fn(&str) -> bool, render: u64, restored: Option<String>) -> bool {
         let nothing = SiteHashes::default();
         let (baseline, from) = match &self.baseline {
             Baseline::Shown(stash) => (stash, "the shown render"),
             Baseline::Disk => (on_disk, "hashes.json"),
             Baseline::Gone => (&nothing, "nothing (no staging dir)"),
         };
-        let event = build_rebuild_event_with_renames(new_hashes, baseline, &self.asked.rename_pairs).and_then(|mut event| {
-            let files = event.changed_output_files.take().unwrap_or_default();
-            event.set_changed_output_files(files.into_iter().filter(|key| written(key)).collect());
-            (!event.is_empty()).then_some(event)
-        });
-        match event {
-            Some(mut event) => {
-                event.render_seq = Some(render);
-                let reloads = event.changes_output();
-                self.asked.events.report(&crate::build::progress::PipelineEvent::FileChanged(event));
-                reloads
-            }
-            None => {
-                log::info!("Rebuild shown with no output changes against {from} (suppressing refresh)");
-                false
-            }
+        let mut event = build_rebuild_event_with_renames(new_hashes, baseline, &self.asked.rename_pairs)
+            .unwrap_or_else(FileChangeEvent::new);
+        let mut files = event.changed_output_files.take().unwrap_or_default();
+        if let Some(page) = restored.filter(|key| !files.contains(key)) { files.push(page); }
+        files.retain(|key| written(key));
+        event.set_changed_output_files(files);
+        event.deleted_paths = event.deleted_paths.take().map(|keys| keys.into_iter().filter(|key| !on_stage(key)).collect::<Vec<_>>()).filter(|keys| !keys.is_empty());
+        if event.is_empty() {
+            log::info!("Rebuild shown with no output changes against {from} (suppressing refresh)");
+            return false;
         }
+        event.render_seq = Some(render);
+        let reloads = event.changes_output();
+        self.asked.events.report(&crate::build::progress::PipelineEvent::FileChanged(event));
+        reloads
     }
 }
 
@@ -662,18 +670,19 @@ impl RefreshPlan {
 /// announce), plus the pages the repair rewrote under the preview. Diffing
 /// against the last seal rather than the show keeps the late bytes of a
 /// render whose own tail left to a newer one. Search shards are left out, as
-/// in the show's diff (see `compute_rebuild_event`). `previous` is `None` when
-/// only the repairs count: a first build, whose preview loads everything.
+/// in the show's diff (see `compute_rebuild_event`). A first build (`previous`
+/// empty) leaves out the image and video outputs too, which `AssetsSettled`
+/// swaps in place: naming them would reload the page just opened.
 pub(crate) fn changed_after_show(
     sealed: &SiteHashes,
-    previous: Option<&SiteHashes>,
+    previous: &SiteHashes,
     late: impl Fn(&str) -> bool,
     mut rewritten: Vec<String>,
 ) -> Vec<String> {
-    if let Some(previous) = previous {
-        let is_search = crate::build::served_path::ServedPath::is_search_asset;
-        rewritten.extend(sealed.files.iter().filter(|(key, entry)| previous.files.get(*key) != Some(entry) && !is_search(key) && late(key)).map(|(key, _)| key.clone()));
-    }
+    let is_search = crate::build::served_path::ServedPath::is_search_asset;
+    let first = previous.files.is_empty();
+    let swapped = |key: &String| first && (sealed.image_outputs.contains(key) || sealed.video_outputs.contains(key));
+    rewritten.extend(sealed.files.iter().filter(|(key, entry)| previous.files.get(*key) != Some(entry) && !is_search(key) && !swapped(key) && late(key)).map(|(key, _)| key.clone()));
     rewritten.sort();
     rewritten.dedup();
     rewritten
@@ -1179,7 +1188,7 @@ fn request_path_under_root(root: &Path, abs: &Path) -> Option<String> {
                 if crate::build::scan::classify::is_excluded_dir_name(&s_str) {
                     return None;
                 }
-                parts.push(s_str.replace('\\', "/"));
+                parts.push(moss_core::slug::normalize_separators(&s_str));
             }
             _ => return None,
         }
@@ -1242,7 +1251,7 @@ pub(crate) fn raw_create_key(root: &Path, abs: &Path) -> Option<String> {
     for comp in rel.components() {
         match comp {
             std::path::Component::Normal(s) => {
-                let s_str = s.to_string_lossy().replace('\\', "/");
+                let s_str = moss_core::slug::slashed(std::path::Path::new(s));
                 // `parent_relative` is exactly what `list_tree` passes when it filters
                 // this entry: "" at the project root, else the accumulated prefix.
                 // `show_internal: false` because the flash targets the default tree.

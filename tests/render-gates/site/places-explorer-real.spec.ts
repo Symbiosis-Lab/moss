@@ -7,6 +7,10 @@
  *   npx playwright test -c playwright/places-explorer-real.config.ts
  */
 import { test, expect, type Page } from "../../support/browser-test";
+import { worldDrawn } from "./rendering";
+
+// Nothing here reads a pixel, and at a scale of 2 WebKit draws four times the map before it renders a frame.
+test.use({ deviceScaleFactor: 1 });
 
 async function gotoReady(page: Page, search = "", viewport: { width: number; height: number } = { width: 1280, height: 800 }): Promise<void> {
   await page.setViewportSize(viewport);
@@ -59,6 +63,7 @@ test("the synthetic root's own heading is visually hidden, with the map directly
 
 test("dragging map imagery pans without native image drag, and dragging a label does not select its text", async ({ page }) => {
   await gotoReady(page);
+  await worldDrawn(page);
   const viewport = page.locator(".moss-places-viewport");
   const world = page.locator(".moss-places-world");
   const surface = page.locator(".moss-places-world-surface");

@@ -110,6 +110,10 @@ pub struct ReferenceScan {
     /// Each page's root-relative links by manifest key, from the bytes the
     /// scan read. Only the shipped-reference scan keys by manifest key.
     pub(crate) page_links: PageLinks,
+    /// What only the pages built for preview name, resolved like `resolved`:
+    /// a picture no published file names. Those pages' references are in
+    /// `tails` and `resolved` too, so the preview keeps its variants.
+    pub(crate) preview_only: HashSet<String>,
 }
 
 /// A page's manifest key to the root-relative references in its HTML.
@@ -241,6 +245,9 @@ pub(crate) struct Rescan {
     /// anything new to keep for the next process.
     read_any: bool,
     scan: ReferenceScan,
+    /// Manifest keys of the pages built for preview only, and what they name.
+    previews: HashSet<String>,
+    preview_refs: (HashSet<String>, HashSet<String>),
 }
 
 impl Rescan {
@@ -256,14 +263,27 @@ impl Rescan {
             kept: HashMap::new(),
             read_any: false,
             scan: ReferenceScan::default(),
+            previews: HashSet::new(),
+            preview_refs: Default::default(),
         }
     }
 
     /// A scan of what a sealed generation ships. It remembers apart from the
     /// stage walk: the two alternate every build over different files, so one
-    /// memo would only ever hold the other's.
-    pub(crate) fn shipped(stage_dir: &Path, memo_dir: Option<&Path>) -> Self {
-        Self::new(&SHIPPED, stage_dir, memo_dir)
+    /// memo would only ever hold the other's. `previews` are the manifest keys
+    /// of its pages built for preview only, whose references are kept apart
+    /// for [`ReferenceScan::preview_only`].
+    pub(crate) fn shipped(stage_dir: &Path, memo_dir: Option<&Path>, previews: HashSet<String>) -> Self {
+        Self { previews, ..Self::new(&SHIPPED, stage_dir, memo_dir) }
+    }
+
+    /// Where the references of `doc` go: apart when it is built for preview only.
+    fn refs_of(&mut self, doc: Option<&str>) -> (&mut HashSet<String>, &mut HashSet<String>) {
+        if doc.is_some_and(|d| self.previews.contains(d)) {
+            (&mut self.preview_refs.0, &mut self.preview_refs.1)
+        } else {
+            (&mut self.scan.tails, &mut self.scan.resolved)
+        }
     }
 
     /// Read every scannable file under `dir`, which is the stage or a subtree
@@ -272,7 +292,7 @@ impl Rescan {
         let (files, unreadable) = walk_files(dir, |_| false);
         self.scan.unreadable.extend(unreadable);
         for path in files.into_iter().filter(|p| is_scanned(p)) {
-            let doc = path.strip_prefix(&self.stage_dir).ok().and_then(|r| r.to_str()).map(|r| r.replace('\\', "/"));
+            let doc = path.strip_prefix(&self.stage_dir).ok().and_then(|r| r.to_str()).map(moss_core::slug::normalize_separators);
             if self.read_file(&path, doc.as_deref()).is_err() {
                 self.blind(path);
             }
@@ -295,8 +315,9 @@ impl Rescan {
         let stat = md.map(crate::build::stat::FileStat::of);
         let held = stat.as_ref().zip(self.last.remove(&key)).filter(|(stat, file)| file.stat.vouches_for(stat, file.read_at));
         if let Some((_, file)) = held {
-            self.scan.tails.extend(file.tails.iter().cloned());
-            self.scan.resolved.extend(file.resolved.iter().cloned());
+            let (tails, resolved) = self.refs_of(doc);
+            tails.extend(file.tails.iter().cloned());
+            resolved.extend(file.resolved.iter().cloned());
             self.note_links(doc, &file.hrefs);
             self.kept.insert(key, file);
             return Ok(());
@@ -312,8 +333,9 @@ impl Rescan {
             collect_references(text, doc, &mut tails, &mut resolved);
             hrefs = page_hrefs(doc, text);
         }
-        self.scan.tails.extend(tails.iter().cloned());
-        self.scan.resolved.extend(resolved.iter().cloned());
+        let (all_tails, all_resolved) = self.refs_of(doc);
+        all_tails.extend(tails.iter().cloned());
+        all_resolved.extend(resolved.iter().cloned());
         self.note_links(doc, &hrefs);
         if let Some(stat) = stat {
             self.kept.insert(key, FileRefs { stat, read_at, tails: tails.into_iter().collect(), resolved: resolved.into_iter().collect(), hrefs });
@@ -337,7 +359,8 @@ impl Rescan {
     /// remember them by.
     pub(crate) fn read_bytes(&mut self, doc: Option<&str>, bytes: &[u8]) {
         if let Ok(text) = std::str::from_utf8(bytes) {
-            collect_references(text, doc, &mut self.scan.tails, &mut self.scan.resolved);
+            let (tails, resolved) = self.refs_of(doc);
+            collect_references(text, doc, tails, resolved);
             self.note_links(doc, &page_hrefs(doc, text));
         }
     }
@@ -350,11 +373,15 @@ impl Rescan {
 
     /// The scan's answer; what it read is remembered for the next scan of its
     /// kind.
-    pub(crate) fn finish(self) -> ReferenceScan {
+    pub(crate) fn finish(mut self) -> ReferenceScan {
         if let Some(dir) = self.memo_dir.as_deref().filter(|_| self.read_any) {
             self.kind.file.write(dir, &self.kept.iter().collect::<Vec<_>>());
         }
         self.kind.memo.keep(&self.stage_dir, self.kept);
+        let (tails, resolved) = self.preview_refs;
+        self.scan.preview_only = resolved.iter().filter(|key| !self.scan.tails.contains(*key)).cloned().collect();
+        self.scan.tails.extend(tails);
+        self.scan.resolved.extend(resolved);
         self.scan
     }
 }
@@ -631,14 +658,9 @@ pub fn orphaned_webp_keys(
 /// normalizer ([`moss_core::resolve::fuzzy_path::decode_html_reference_path`]),
 /// which every pass deriving an asset key from emitted HTML must use so their
 /// keys cannot disagree. Returns `None` for anything that is not a same-site
-/// path (absolute URL, protocol-relative, `data:`, `mailto:`).
+/// path (an address in any URI scheme, or protocol-relative).
 fn decode_reference(raw: &str) -> Option<String> {
-    if raw.starts_with("http:")
-        || raw.starts_with("https:")
-        || raw.starts_with("//")
-        || raw.starts_with("data:")
-        || raw.starts_with("mailto:")
-    {
+    if moss_core::resolve::link_class::has_scheme(raw) || raw.starts_with("//") {
         return None;
     }
     let path_only = moss_core::resolve::fuzzy_path::decode_html_reference_path(raw);

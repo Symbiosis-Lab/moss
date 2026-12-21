@@ -14,7 +14,7 @@ use super::node::Block;
 /// `source_line` and `source_end_line` are set by the parser when
 /// [`crate::ast::ParseConfig::emit_source_lines`] is true. Other per-block
 /// annotations land here too when needed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct BlockMeta {
     /// 1-based source line where this block begins, or `None` when source
     /// tracking is off (or the block was synthesized — e.g. shortcode
@@ -33,6 +33,23 @@ pub struct BlockMeta {
     /// attribute and the range attribute names a shortcode's wrapper.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_end_line: Option<usize>,
+    /// Index into [`Document::source_files`] of the file the block was
+    /// written in; 0 is the page itself. With `source_line` the block's place
+    /// when it is transcluded from another note.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub source_file: u32,
+    /// For a block written in another file: the page's line of the embed
+    /// that brought it in.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub source_host: u32,
+    /// The Obsidian block id (`^id`) that names this block; the renderer
+    /// writes it as the `id` of the block's first element.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A parsed markdown document body.
@@ -55,6 +72,10 @@ pub struct Document {
     /// [`crate::ast::ParseConfig::emit_source_lines`]).
     #[serde(default)]
     pub block_meta: Vec<BlockMeta>,
+    /// Paths of the other files the blocks were written in, by
+    /// [`BlockMeta::source_file`]; index 0 stands for the page itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_files: Vec<String>,
     /// True if this document is a slot file (e.g. `footer.md`) — its
     /// content fills a layout slot rather than being rendered as an
     /// article. The renderer suppresses auto-injected article chrome
@@ -116,6 +137,7 @@ impl Document {
         Self {
             blocks,
             block_meta,
+            source_files: Vec::new(),
             slot_only: false,
             warnings: Vec::new(),
             advisories: Vec::new(),
@@ -134,6 +156,7 @@ impl Document {
         Self {
             blocks,
             block_meta,
+            source_files: Vec::new(),
             slot_only: false,
             warnings: Vec::new(),
             advisories: Vec::new(),
@@ -152,7 +175,7 @@ impl Document {
             .map(|f| f.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).chain(['-']).collect())
             .unwrap_or_default();
         self.subscribe_labels = (1..self.blocks.len())
-            .filter(|&i| matches!(self.blocks[i], Block::Shortcode(super::shortcode::Shortcode::Subscribe(_))))
+            .filter(|&i| matches!(&self.blocks[i], Block::Shortcode(super::shortcode::Shortcode::Form(f)) if matches!(f.action, super::extract_form::FormAction::Subscribe { .. })))
             .filter_map(|i| match &self.blocks[i - 1] {
                 Block::Paragraph(text) if super::plain_text::inlines_to_plain_text(text).chars().count() <= 120 => {
                     Some((i, format!("moss-subscribe-prompt-{scope}{}", i - 1)))

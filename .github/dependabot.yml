@@ -1,7 +1,4 @@
-# New file — the desktop's .github/dependabot.yml has nothing scoped to
-# open/ (F2's export recipe confirmed this). Mirrors that file's
-# groups.all-dependencies / monthly-schedule shape, for the three ecosystems this
-# repo root actually has.
+# One grouped pull request a month for each ecosystem.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -24,8 +21,9 @@ updates:
     open-pull-requests-limit: 5
     rebase-strategy: "disabled"
 
+  # Actions are pinned by SHA with the tag in a comment; dependabot moves both.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: "monthly"
     groups:

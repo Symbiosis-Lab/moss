@@ -1,11 +1,14 @@
-// Gives moss's frontmatter fields their Obsidian property types, so the Properties view shows a
-// checkbox, a date or a list where a page needs one. Obsidian has no API for the view itself;
-// its per-vault type table is `.obsidian/types.json`.
-import { Notice, type App } from "obsidian";
+// Gives moss's frontmatter fields their types in Obsidian's Properties view, never changing
+// a type the person set. See registerMossPropertyTypes.
+import type { App, Plugin } from "obsidian";
 import type { FieldSpec, MossSchema } from "./schema";
 
 export type PropertyType = "text" | "multitext" | "number" | "checkbox" | "date" | "tags";
 export type TypeTable = Record<string, string>;
+
+export type PropertyTypeRegistrar = Pick<Plugin, "app"> & {
+  registerPropertyType?: (name: string, type: string) => void;
+};
 
 /** Obsidian reserves the type `tags` for the property named `tags`. */
 export function propertyType(field: Pick<FieldSpec, "name" | "widget">): PropertyType {
@@ -18,42 +21,56 @@ export function propertyType(field: Pick<FieldSpec, "name" | "widget">): Propert
   }
 }
 
-/** The non-text types moss implies; a type the person already set is kept. */
-export function mergeTypes(existing: TypeTable, schema: MossSchema): { types: TypeTable; added: string[] } {
-  const types = { ...existing };
-  const added: string[] = [];
+/** The non-text types moss implies, as [name, type], leaving out any name the person already typed. */
+export function mergeTypes(existing: TypeTable, schema: MossSchema): [string, PropertyType][] {
+  const taken = new Set(Object.keys(existing).map((key) => key.toLowerCase()));
+  const added: [string, PropertyType][] = [];
   for (const field of schema.fields.values()) {
     const type = propertyType(field);
-    if (type === "text" || field.name in types) continue;
-    types[field.name] = type;
-    added.push(field.name);
+    if (type === "text" || taken.has(field.name.toLowerCase())) continue;
+    taken.add(field.name.toLowerCase());
+    added.push([field.name, type]);
   }
-  return { types, added };
+  return added;
+}
+
+/** Reads `.obsidian/types.json` without modifying it; returns null when the file cannot be parsed. */
+async function readUserTypes(app: App): Promise<TypeTable | null> {
+  const path = `${app.vault.configDir ?? ".obsidian"}/types.json`;
+  const adapter = app.vault.adapter;
+  if (!(await adapter.exists(path))) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await adapter.read(path));
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const types = (parsed as { types?: unknown }).types;
+  if (types === undefined) return {};
+  if (typeof types !== "object" || types === null || Array.isArray(types)) return null;
+  return types as TypeTable;
 }
 
 /**
- * Writes `types.json` and, when the app exposes its type manager, updates the open Properties view.
- * A `types.json` moss cannot read is left as it is: null, after a notice.
+ * Registers moss's non-text property types through `Plugin.registerPropertyType`, once per name per
+ * session. Never writes `.obsidian/types.json` or registers a name already typed there; does nothing
+ * where Obsidian lacks the method, or when that file cannot be read, since its types are then unknown.
  */
-export async function showMossFields(app: App, schema: MossSchema): Promise<string[] | null> {
-  const path = `${app.vault.configDir}/types.json`;
-  const adapter = app.vault.adapter;
-  let read: unknown = {};
-  if (await adapter.exists(path)) {
-    try {
-      read = JSON.parse(await adapter.read(path));
-    } catch {
-      read = null;
-    }
+export async function registerMossPropertyTypes(
+  plugin: PropertyTypeRegistrar,
+  schema: MossSchema,
+  registered: Set<string>,
+): Promise<void> {
+  if (typeof plugin.registerPropertyType !== "function") return;
+  const existing = await readUserTypes(plugin.app);
+  if (existing === null) {
+    console.warn(`[moss] Cannot read ${plugin.app.vault.configDir ?? ".obsidian"}/types.json; registered no property types.`);
+    return;
   }
-  if (typeof read !== "object" || read === null || Array.isArray(read)) {
-    new Notice(`Cannot read ${path}; left it unchanged.`);
-    return null;
+  for (const [name, type] of mergeTypes(existing, schema)) {
+    if (registered.has(name)) continue;
+    plugin.registerPropertyType(name, type);
+    registered.add(name);
   }
-  const saved = read as { types?: TypeTable };
-  const { types, added } = mergeTypes(saved.types ?? {}, schema);
-  if (added.length) await adapter.write(path, JSON.stringify({ ...saved, types }, null, 2));
-  const manager = (app as App & { metadataTypeManager?: { setType(name: string, type: string): unknown } }).metadataTypeManager;
-  for (const name of added) manager?.setType(name, types[name]);
-  return added;
 }

@@ -131,6 +131,19 @@ fn save_compare_and_restore_need_no_build() {
     assert_eq!(read_version(&vault, &undo, "a.md").unwrap().text.as_deref(), Some("second"));
 }
 
+#[test]
+fn a_damaged_copy_is_not_reported_as_not_kept() {
+    let (_dir, vault) = tmp_vault();
+    std::fs::write(vault.join("a.md"), b"published").unwrap();
+    let saved = save_version(&vault, None).unwrap();
+    let kept = crate::deploy::history::store::object_store(HistoryStore::in_vault(&vault).store_dir());
+    std::fs::write(kept.blob_path(&format!("{:x}", sha2::Sha256::digest(b"published"))), b"publi").unwrap();
+
+    let version = read_version(&vault, &saved.id, "a.md").unwrap();
+
+    assert!(!version.kept && version.unreadable && version.text.is_none());
+}
+
 /// A version id is joined into a filename by the store, so an id the store
 /// does not list must be refused before it reaches one. Over Tauri IPC the id
 /// is always a row moss listed; over the HTTP carrier it is whatever the

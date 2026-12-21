@@ -283,8 +283,7 @@ pub async fn unavailable_files_for(folder: &Path) -> Result<Vec<String>, String>
 ///   seal as is: another moss process built it, and the gate, which reads
 ///   only the stash, would drop an edit back to bytes this process built
 ///   while the other build is what is served;
-/// - the watcher would drop the edit: a file its filters skip but the scan
-///   reads (a `.docx`), a root agent file, a path moss writes.
+/// - the watcher would drop the edit: a root agent file, a path moss writes.
 pub(crate) fn request_for_drift(
     folder: &Path,
     report: &crate::build::watch::drift::DriftReport,
@@ -302,6 +301,25 @@ pub(crate) fn request_for_drift(
     let foreign_seal = walk::stashed_baseline(&folder.to_string_lossy()).is_some_and(|stash| judged_at > stash.captured_at);
     let gated = if foreign_seal { None } else { crate::ops::watch::request_for_writes(folder, paths.clone()) };
     gated.unwrap_or_else(|| ungated(BuildTrigger::ContentOnly(paths)))
+}
+
+/// The page sources edited since the shown build, judged against its stash
+/// alone, for a pass with no baseline (nothing sealed yet, or a seal landing).
+/// Only edited pages: the stash names no asset the deferred phase has not
+/// folded in, so anything else could read as a create (`drift::select_baseline`).
+/// `None` when there is none, so an empty report never certifies quiet; a
+/// blown deadline is dropped with it, and nothing is cached, so each pass
+/// re-hashes the touched pages again until the first seal lands.
+pub(crate) fn edited_pages(
+    stash: &crate::types::content::SiteHashes,
+    files: &[crate::build::watch::drift::WalkedFile],
+    folder: &Path,
+    deadline: std::time::Instant,
+) -> Option<crate::build::watch::drift::DriftReport> {
+    use crate::build::watch::drift;
+    let mut report = drift::detect_drift(stash, files, &[], folder, drift::probe_missing, Some(deadline), false);
+    report.drifted.retain(|rel, d| d.kind == drift::DriftKind::Edited && crate::build::manifest::is_page_source_key(rel));
+    (!report.drifted.is_empty()).then_some(report)
 }
 
 #[cfg(test)]

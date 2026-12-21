@@ -1,7 +1,7 @@
 ---
 title: Write
-weight: 2
-description: "Type, or press / for headings, pictures and other blocks. Drawings, films, songs, scans, notebooks: drop them in the folder."
+order: 2
+description: "Type, and press + in the margin for pictures, lists and blocks. Drop in drawings, films, songs, scans and notebooks."
 series: true
 ---
 

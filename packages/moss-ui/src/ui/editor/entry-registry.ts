@@ -109,6 +109,14 @@ export interface ReconcileResult {
 
 export interface ReconcileOptions {
   /**
+   * Where a path is being moved from by a command still running (`PendingRenames.movingFrom`).
+   * A snapshot that lists such a `to` and no longer its `from` carries the
+   * entry over instead of retiring it: file ids miss a move whose file is
+   * rewritten on the way, since the atomic write gives it a new inode.
+   */
+  movingFrom?: (to: string) => string | null;
+
+  /**
    * Path prefix that defines the snapshot's scope. Entries in the
    * registry whose path is NOT under this prefix are exempt from
    * retirement.
@@ -462,6 +470,17 @@ export class EntryRegistry {
         if (record) this.refresh(record, entry);
         preserved.push(existingByPath);
         continue;
+      }
+
+      const movedFrom = options.movingFrom?.(key) ?? undefined;
+      if (movedFrom !== undefined && !snapshotKeys.has(movedFrom)) {
+        const id = this.rename(movedFrom, entry.path);
+        const record = id === null ? undefined : this.byId.get(id);
+        if (record) {
+          this.refresh(record, entry);
+          preserved.push(record.id);
+          continue;
+        }
       }
 
       // No byPath match. Try byFileId for identity reuse (the rename case).

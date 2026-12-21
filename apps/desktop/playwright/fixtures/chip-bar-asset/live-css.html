@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>moss chip-bar asset chip — vertical-centering live-CSS harness</title>
+
+<!-- Load the REAL editor.css (which @imports tokens.css, editor-tokens.css,
+     primitives.css, etc.) so all production chip rules apply. Absolute path
+     resolves when served from apps/desktop. -->
+<link rel="stylesheet" href="/app/editor/editor.css">
+
+<style>
+  body { margin: 0; padding: 24px; background: #c9c7bf; }
+</style>
+</head>
+<body>
+
+<!--
+  Mirrors exactly what ChipBar.renderChipValue() emits for a file-picker field:
+    .chip > .chip-key + .chip-sep + .chip-value.chip-value-mono
+              > .chip-bar-asset > img.asset-thumb[style=object-fit] + .asset-path
+  A normal text chip is included so the spine is comparable. The thumbnail uses
+  a self-contained data-URI (no preview server needed) — the centering bug is
+  image-content-independent, so a plain swatch exercises it just as well.
+-->
+<div class="chip-bar">
+  <span class="chip">
+    <span class="chip-key">Title</span><span class="chip-sep"></span><span class="chip-value">Welcome</span>
+  </span>
+  <span class="chip" id="asset-chip">
+    <span class="chip-key">Logo</span><span class="chip-sep"></span><span class="chip-value chip-value-mono"><span class="chip-bar-asset"><img class="asset-thumb" alt="" style="object-fit: contain" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' fill='%23dfe6df'/%3E%3Cline x1='0' y1='14' x2='28' y2='14' stroke='%23b33' stroke-width='1.5'/%3E%3Ccircle cx='14' cy='14' r='3' fill='%232d5a2d'/%3E%3C/svg%3E"><span class="asset-path">assets/logo.svg</span></span></span>
+  </span>
+</div>
+
+</body>
+</html>

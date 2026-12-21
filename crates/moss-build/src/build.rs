@@ -315,7 +315,7 @@ impl BuildTrigger {
 ///
 /// The declarations live in `build/ports/` so the seam-width ratchet can see
 /// them; see that module for why.
-pub use ports::host::{HostPorts, HostStore, ServerFuture};
+pub use ports::host::{HostPorts, HostStore, ServerFuture, ShellPorts};
 
 /// Single configuration struct for all pipeline behavior.
 ///
@@ -532,7 +532,6 @@ fn collect_native_slots_for_documents(
     let services_config = crate::build::site_config::get_services_config(folder_path)
         .unwrap_or_default();
 
-    let is_moss_hosted = cached_domain_config.deploy_method.as_deref() == Some("moss");
     if let Err(problem) = services_config.validate() {
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
@@ -555,11 +554,11 @@ fn collect_native_slots_for_documents(
     // no-services early-return below, so the services-free case is covered
     // too; names and counts only. Logged when it changes, not on every build.
     let fingerprint = format!(
-        "site fingerprint: pages={}, email_installed={}, comments={}, moss_hosted={}, footer_md={}, inline_subscribe={}, analytics={}",
+        "site fingerprint: pages={}, email_installed={}, comments={}, seta_site={}, footer_md={}, inline_subscribe={}, analytics={}",
         pages.len(),
         email_channel_installed,
         comments_enabled,
-        is_moss_hosted,
+        cached_domain_config.seta_site_id().is_some(),
         has_footer_file,
         has_inline_subscribe,
         services_config.analytics.is_some(),
@@ -600,7 +599,7 @@ fn collect_native_slots_for_documents(
     if !(services_config.analytics.is_some()
         || services_config.comments.is_some()
         || services_config.email.is_some()
-        || is_moss_hosted
+        || cached_domain_config.seta_site_id().is_some()
         || comments_enabled
         || crate::build::features::should_inject_subscribe_assets(&pages, email_channel_installed)
         || has_footer_file
@@ -850,11 +849,10 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // the first attempt's handle took it down with it.
     let lifecycle_paths = crate::moss_paths::MossPaths::new(config.source());
     // A build with no place on this computer for its output stops here, so
-    // the output never lands in the folder. Then the output an older moss
-    // kept in the folder moves out, before anything below reads the records
-    // that came with it.
+    // the output never lands in the folder.
     let build_root = lifecycle_paths.resolve_build_root()?;
-    crate::build::lifecycle::tree_migration::move_output_out(&lifecycle_paths);
+    // A sweep an earlier run's exit cut off resumes during this build.
+    crate::build::store_gc::sweep_in_background(crate::build::store_gc::gone_dir(&lifecycle_paths.generations_dir()));
     log::info!(target: "build", "build.root {}", build_root.display());
     let cache_lease = std::sync::Arc::new(std::sync::Mutex::new(Some(
         crate::build::lifecycle::cache_write_lease(&lifecycle_paths),
@@ -882,7 +880,9 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // allow:raw_write `.moss` itself
     std::fs::create_dir_all(&moss_dir_path).map_err(|e| format!("Failed to create .moss directory: {}", e))?;
     let paths_at_start = crate::moss_paths::MossPaths::from_moss_dir(moss_dir_path.to_path_buf());
-    crate::build::lifecycle::tree_migration::migrate_build_tree(&paths_at_start);
+    // An edit's rebuild skips it; the next full build takes what synced since.
+    let full_build = !config.trigger.is_watch_batch();
+    if full_build { crate::build::lifecycle::tree_migration::fold_store_copies(&paths_at_start) }
     crate::infra::moss_paths::move_local_facts_out(&paths_at_start);
     crate::vault::synced_siblings::reconcile_synced_state(&paths_at_start);
 
@@ -901,7 +901,6 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     crate::infra::moss_paths::retire_legacy_roots(&lifecycle_paths);
 
     // Keep this project's coding-agent guidance current — see `SYNC_TRIGGERS`.
-    let full_build = !config.trigger.is_watch_batch();
     if !pass.repeat {
         crate::cli::agents::sync::sync_after_build(config.source(), full_build);
         if full_build { crate::platform::folder_icon::mark_moss_folder(config.source()) }
@@ -1010,7 +1009,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
         crate::system::build_records::records().install_publish_preflight(
             &folder_path, types::PublishPreflightProjection {
                 build_generation, missing_references: Vec::new(), unresolved_inputs: evidence.unresolved_structural(),
-                drafts_linked: Vec::new(), remote_pictures: Vec::new(),
+                drafts_linked: Vec::new(), remote_pictures: Vec::new(), unlinked_folders: Vec::new(),
             },
         );
         if matches!(&failure, scan::scan::ScanFailure::Storage(unavailable) if unavailable.pending.is_some()) {
@@ -1028,8 +1027,8 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     let (project_info, project_structure) = {
         let ps = scan::scan::scan_folder_with_dedup_emit_with_error(
             &folder_path,
-            config.host.metadata_dedup.as_deref(),
-            config.host.scan_events.as_ref(),
+            config.host.shell.as_ref().map(|s| &*s.metadata_dedup),
+            config.host.shell.as_ref().map(|s| &s.scan_events),
             config.defers_image_placeholders(),
             cloud_readiness::storage::OperationOwner::of(config.host.services.session.as_ref()),
         )
@@ -1076,8 +1075,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                 config.host.plugins.clone(),
                 &*config.host.spawner,
                 project_info.clone(),
-                // A detached run is the app opening the folder: its import.
-                if detach_process { crate::plugins::TriggerContext::SettingsManual } else { crate::plugins::TriggerContext::Background },
+                if detach_process { crate::plugins::hook_state::AskedBy::Person } else { crate::plugins::hook_state::AskedBy::Build },
             ))
         } else { None };
 
@@ -1253,7 +1251,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
         })
     };
 
-    let pipeline::PipelineRunOutput { is_empty: _is_empty, bg_handle: _bg_handle, build_documents, content_hashes, missing_references, remote_pictures, unresolved_inputs, cancelled, home_ready: _home_ready, publishable, reloads, render, unready_derivations, folder_lock, locked_at_nanos } = {
+    let pipeline::PipelineRunOutput { is_empty: _is_empty, bg_handle: _bg_handle, build_documents, content_hashes, missing_references, remote_pictures, unresolved_inputs, cancelled, home_ready: _home_ready, publishable, gave_way, reloads, render, unready_derivations, folder_lock, locked_at_nanos } = {
         // One attempt: its own clones, its own `SlotResolver`.
         let attempt = || {
             let root_owned = config.root.clone();
@@ -1342,7 +1340,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     let seal_evidence = crate::build::inputs::SealEvidence::of_render(&folder_path, !cancelled && unresolved_inputs.is_empty() && unready_derivations.pending == 0, &missing_references, &drafts_linked, &remote_pictures);
     crate::system::build_records::records().install_publish_preflight(
         &folder_path,
-        crate::build::types::PublishPreflightProjection { build_generation, missing_references, unresolved_inputs, drafts_linked, remote_pictures },
+        crate::build::types::PublishPreflightProjection { build_generation, missing_references, unresolved_inputs, drafts_linked, remote_pictures, unlinked_folders: scan::sort_inference::unlinked_folders(&build_documents) },
     );
 
     // Beside the other seal-time gate records: how many derived-text blocks
@@ -1368,7 +1366,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
     let mut media_rerender_owed = false;
     if let Some(handle) = _bg_handle {
-        if config.host.shell_attached || !config.exits_after_build {
+        if config.host.shell.is_some() || !config.exits_after_build {
             // A long-lived runtime takes the lock again for its materialize;
             // see `infra::folder_lock`'s module doc.
             drop(folder_lock);
@@ -1394,7 +1392,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
             // Acquire FolderSession clone so the spawned task can decrement
             // its UiBound counter once seal+persist completes.
-            let session_opt = crate::system::folder_session::registry().get(&folder_path);
+            let session_opt = services.session.clone();
 
             // Taken BEFORE spawning so wait_for_in_flight_work gates on this
             // task starting immediately (no window where has_ui_bound() is false).
@@ -1465,6 +1463,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                                 // the sweep, or not.
                                 sweep: crate::build::lifecycle::SealSweep::Serving(encodes),
                                 cache_lease,
+                                gave_way,
                                 // Long-lived runtime: the materialize is
                                 // debounced (`build::seal_phase`), and the
                                 // hand-off is non-blocking, so the `sealing` hold
@@ -1533,7 +1532,6 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                     #[cfg(test)]
                     let _ = ONE_SHOT_TAIL_TEST_HOOK.try_with(|hook| hook("rendered"));
                     let mp = crate::moss_paths::MossPaths::new(std::path::Path::new(&folder_path));
-                    let session = crate::system::folder_session::registry().get(&folder_path);
                     let Some(mut pending) = advertise_sealed(
                         &SealPorts {
                             events: config.host.events.clone(),
@@ -1545,7 +1543,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                         sealed,
                         assets_for_advertise.clone(),
                         std::sync::Arc::new(|_: &str| false),
-                        session.clone(),
+                        services.session.clone(),
                         promotion_epoch,
                         locked_at_nanos,
                         render,
@@ -1558,6 +1556,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                             // the manifest sealed here; the sweep keeps what
                             // that manifest names. Reclaim now or never.
                             sweep: crate::build::lifecycle::SealSweep::Final(crate::build::lifecycle::final_build_permit(&mp)),
+                            gave_way,
                             cache_lease,
                             handoff: Handoff::Caller,
                         },
@@ -1615,7 +1614,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 fn generated_message(config: &PipelineConfig, port: Option<u16>) -> String {
     use crate::ops::serve::ownership::{generated_line, preview_ready_line};
     let paths = crate::moss_paths::MossPaths::new(config.source());
-    let generated = generated_line(config.root.name_opt().unwrap_or("unnamed-site"), &paths.current_ptr(), &paths.staging_dir(), port.is_some());
+    let generated = generated_line(config.root.name_opt().unwrap_or("unnamed-site"), &paths.staging_dir(), port.is_some());
     match port {
         Some(port) => format!("{generated}\n{}", preview_ready_line(&format!("http://localhost:{port}"))),
         None => generated,
@@ -1816,6 +1815,9 @@ pub(crate) struct SealGuards {
     pub cache_lease: Option<crate::build::lifecycle::CacheWriteLease>,
     /// Where the finished seal goes; see [`Handoff`].
     pub handoff: Handoff,
+    /// The render gave way to a fresh walk and was not shown, so the
+    /// generation is withheld too (`WithholdReason::GaveWay`).
+    pub gave_way: bool,
 }
 
 /// Where `advertise_sealed` sends the seal it finishes.
@@ -2045,8 +2047,16 @@ async fn advertise_sealed(
     // It serializes WRITERS. It is not, and cannot be, a reader-side guard:
     // the preview server takes no lock, so the rule that keeps it whole is
     // that this phase unlinks only what the render on screen does not name.
+    // A session another opening replaced leaves without writing: the stage is
+    // the new opening's now (see `FolderSession::lock_stage_if_current`).
     let _stage_write_guard = match &session {
-        Some(s) => Some(crate::phase!("lock_wait", { s.lock_stage_write().await })),
+        Some(s) => {
+            let Some(guard) = crate::phase!("lock_wait", { s.lock_stage_if_current().await }) else {
+                log::info!("seal tail for a closed opening of this folder left without writing");
+                return None;
+            };
+            Some(guard)
+        }
         None => None,
     };
     // Tails that seal together queue on this lock. A newer sealed render's
@@ -2067,7 +2077,7 @@ async fn advertise_sealed(
     // here because it is the only thing in this phase that needs one — see
     // `degrade::repair_staged_html` for the four sources and why their order
     // is what it is.
-    let (mut presence_verdict, rewritten, page_links) = crate::phase!("seal_repair", { crate::build::degrade::repair_staged_html(
+    let (mut presence_verdict, mut rewritten, page_links) = crate::phase!("seal_repair", { crate::build::degrade::repair_staged_html(
         mp,
         stage_dir,
         &mut sealed,
@@ -2083,13 +2093,11 @@ async fn advertise_sealed(
     // Background assets have drained. Validate only the selected page's
     // direct local CSS/script outputs before writing hashes.json or scheduling
     // promotion; media and unrelated pages do not affect preview readiness.
-    let active_session = session.as_ref().filter(|s| {
-        !s.cancel.is_cancelled()
-            && crate::system::folder_session::registry()
-                .get(folder_path)
-                .is_some_and(|current| std::sync::Arc::ptr_eq(&current, s))
-    });
+    let active_session = session.as_ref().filter(|s| !s.cancel.is_cancelled() && s.is_current());
     let selected_requirement = active_session.and_then(|s| s.preview_requirement());
+    if guards.gave_way && matches!(&presence_verdict, crate::build::ship::ShipVerdict::Ship) {
+        presence_verdict = crate::build::ship::ShipVerdict::Withhold(crate::build::ship::WithholdReason::GaveWay);
+    }
     if matches!(&presence_verdict, crate::build::ship::ShipVerdict::Ship) {
         if let Some(requirement) = selected_requirement.as_ref() {
             if let Some(sample) = sealed.mark_missing_preview_outputs(requirement, stage_dir) {
@@ -2102,14 +2110,12 @@ async fn advertise_sealed(
             }
         }
     }
-    let selected_preview_ready = selected_requirement.as_ref().is_some_and(|requirement| {
-        sealed.preview_readiness_with_outputs(requirement, stage_dir)
-            == crate::build::manifest::PreviewReadiness::Usable
+    let revealed = render.as_ref().zip(selected_requirement.as_ref()).filter(|(render, request)| {
+        sealed.preview_readiness_with_outputs(request, stage_dir) == crate::build::manifest::PreviewReadiness::Usable
+            && render.reveal_if_latest()
     });
-    let revealed = active_session.is_some()
-        && selected_preview_ready
-        && render.as_ref().is_some_and(crate::build::lifecycle::Render::reveal_if_latest);
-    if revealed {
+    if let Some((render, request)) = revealed {
+        rewritten.extend(render.restored_output(&request.url_path, sealed.site_hashes_view()));
         if ports.events.shell_listening()
             && crate::build::cloud_readiness::take_gate(folder_path)
         {
@@ -2139,7 +2145,7 @@ async fn advertise_sealed(
     let guarded_ship = _stage_write_guard.is_some() && verdict == crate::build::ship::ShipVerdict::Ship;
     let serving = guards.sweep.serving_permit(render.as_ref().filter(|_| guarded_ship), std::path::Path::new(folder_path), guards.cache_lease.is_some());
     if let Some(permit) = guards.sweep.final_permit().or(serving.as_ref()) {
-        crate::phase!("seal_reclaim", { crate::build::pipeline::reclaim_staging(stage_dir, &sealed, previous_hashes.as_ref(), std::path::Path::new(folder_path), permit) });
+        crate::phase!("seal_reclaim", { crate::build::pipeline::reclaim_staging(stage_dir, &sealed, previous_hashes.as_ref(), std::path::Path::new(folder_path), crate::build::lifecycle::entered_swept(mp, locked_at_nanos), permit) });
         crate::build::lifecycle::note_tail_swept(mp, locked_at_nanos);
     }
     drop(serving);
@@ -2174,6 +2180,7 @@ async fn advertise_sealed(
     // sealed render's.
     sealed.set_media_settled(crate::build::inputs::media_settled(previous_hashes.as_ref(), sealed.site_hashes_view(), guards.handoff == Handoff::Caller));
     sealed.note_problems();
+    crate::system::build_records::records().record_pack_misses(folder_path, sealed.pack_misses());
     sealed.set_evidence(evidence.filter(|_| unfulfilled.is_empty()).map(|evidence| crate::build::inputs::SealEvidence { kept, ..evidence }));
     if verdict == crate::build::ship::ShipVerdict::Ship {
         if let Err(e) = crate::phase!("seal_write", { sealed.write_to_disk(hashes_path) }) {
@@ -2220,9 +2227,8 @@ async fn advertise_sealed(
     // A render revealed only now announced nothing yet, so every change counts.
     // Staging is what the preview serves, whatever the ship verdict. A render
     // the preview never serves sends none.
-    if sealed.was_shown() || revealed {
-        let previous = previous_hashes.as_ref().filter(|p| !p.files.is_empty());
-        let changed = watch::changed_after_show(view, previous, |key| sealed.landed_after_show(key), rewritten);
+    if sealed.was_shown() || revealed.is_some() {
+        let changed = watch::changed_after_show(view, &previous_hashes.unwrap_or_default(), |key| sealed.landed_after_show(key), rewritten);
         if !changed.is_empty() {
             let mut event = crate::types::events::FileChangeEvent::new();
             event.set_changed_output_files(changed);
@@ -2257,6 +2263,9 @@ async fn advertise_sealed(
         media_rerender_owed,
         parse: crate::build::parse_cache::take_for_seal(std::path::Path::new(folder_path)),
     };
+    // The standing change set describes the adopted generation; say it is
+    // stale now, since the tail that replaces it may be a debounce away.
+    if pending.verdict == crate::build::ship::ShipVerdict::Ship { ports.announcer.note_unadopted_seal(mp.project_root(), pending.sealed.generation_id()).await; }
     // Under the guard, so within one folder session the lane's requests
     // arrive in lock order and its last is the newest render's.
     #[cfg(test)]
@@ -2304,6 +2313,8 @@ pub(crate) fn collect_build_store(
     if let Err(e) = store_gc::gc_old_generations(&mp.generations_dir(), &mp.current_generation_marker(), &roots, keep) {
         log::info!("generation GC failed (non-fatal): {}", e);
     }
+    store_gc::sweep_in_background(store_gc::gone_dir(&mp.generations_dir()));
+    crate::build::manifest::publish_view::sweep_unclaimed_articles(&mp.build_dir());
     store_gc::record_store_size(&mp.build_dir());
     crate::infra::folder_store::touch_use(&mp.record_dir());
     store_gc::maybe_gc_cache(mp);

@@ -8,7 +8,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::vault::import::{import_source_in, ImportOptions, ImportSession};
-use crate::vault::import::scrape::run::{dropped_widgets, PageGap, ScrapeProgress, ScrapeResult};
+use crate::vault::import::scrape::design::written_as_headings;
+use crate::vault::import::scrape::run::{widget_kinds, PageGap, ScrapeProgress, ScrapeResult};
 use crate::vault::import::scrape::service::DEFAULT_MAX_PAGES;
 use crate::vault::import::source::is_remote_url;
 use crate::vault::import::widgets::grouped_kinds;
@@ -71,6 +72,8 @@ pub fn run(args: &[String]) -> i32 {
             export: parsed.export.as_ref().map(PathBuf::from),
             // The typed address is the person's own site; a --list file's lines are not.
             own_site: (parsed.url.as_deref() == Some(url.as_str()) && is_remote_url(url)).then(|| url.clone()),
+            table: parsed.table.clone(),
+            ..Default::default()
         }, &print_progress)).map(|result| {
             for line in result.report { eprintln!("  ↳ {line}"); }
             if let Some(handoff) = result.subscribers {
@@ -82,9 +85,12 @@ pub fn run(args: &[String]) -> i32 {
         match result {
             Ok(res) => {
                 eprintln!(
-                    "  ✓ {} page(s) imported{}, {} failed, {} skipped (non-HTML), {} duplicate(s) skipped",
-                    res.total_pages, noted(res.kept_pages, "already in the folder"), res.failed_pages, res.skipped_pages, res.duplicate_pages
+                    "  ✓ {} page(s) imported{}, {} not imported, {} broken on the source site, {} skipped (non-HTML), {} duplicate(s) skipped",
+                    res.total_pages, noted(res.kept_pages, "already in the folder"), res.failed_pages, res.broken_pages, res.skipped_pages, res.duplicate_pages
                 );
+                for line in failure_lines(&res, &folder) {
+                    eprintln!("{line}");
+                }
                 // A failed fetch of a query-string variant of a page already
                 // imported is neither `failed_pages` (the content isn't
                 // missing) nor `duplicate_pages` (it was never confirmed a
@@ -130,12 +136,16 @@ pub fn run(args: &[String]) -> i32 {
                 // Widgets a static site cannot run: say what was kept as a
                 // link and what had no static form (each of those also
                 // logged by page and kind).
-                let dropped = dropped_widgets(&res.widget_gaps);
-                if res.widgets_carried > 0 || dropped > 0 {
+                let (carried, dropped) = (widget_kinds(&res.widget_carries), widget_kinds(&res.widget_gaps));
+                if carried > 0 || dropped > 0 {
                     eprintln!(
                         "  ↳ {} widget(s) carried to their hosted page, {} with no static form",
-                        res.widgets_carried, dropped
+                        carried, dropped
                     );
+                }
+                let sized = sized_heading_count(&res.sized_headings);
+                if sized > 0 {
+                    eprintln!("  ↳ {sized} block(s) read as headings by size");
                 }
                 if let Some(line) = res.chrome.line() {
                     eprintln!("  ↳ {line}");
@@ -200,16 +210,22 @@ pub fn run(args: &[String]) -> i32 {
 
     // One line per page that lost a widget the importer cannot run, before
     // the closing line.
-    for line in widget_gap_lines(&totals.widget_gaps) {
+    for line in widget_gap_lines(&totals.widget_carries, "carried").into_iter().chain(widget_gap_lines(&totals.widget_gaps, "not carried")) {
         eprintln!("{line}");
     }
 
+    // One line per page with a block read by its size, those left as text too.
+    for gap in &totals.sized_headings {
+        eprintln!("  ↳ {}: {}", gap.page, gap.kinds.join("; "));
+    }
+
     eprintln!(
-        "Done: {} page(s) imported into {}{} ({} failed, {} skipped as non-HTML, {} duplicate(s) skipped{}{}{}{}{}{}{})",
+        "Done: {} page(s) imported into {}{} ({} not imported, {} broken on the source site, {} skipped as non-HTML, {} duplicate(s) skipped{}{}{}{}{}{}{}{})",
         totals.pages,
         folder.display(),
         noted(totals.kept_pages, "already in the folder"),
         totals.failed_pages,
+        totals.broken_pages,
         totals.skipped_pages,
         totals.duplicate_pages,
         noted(totals.unreachable_variants, "variant(s) unreachable"),
@@ -217,19 +233,48 @@ pub fn run(args: &[String]) -> i32 {
         noted(totals.left_by_redirect, "link(s) left the site by redirect"),
         noted(totals.linked_files_downloaded, "linked file(s) downloaded"),
         noted(totals.oversized_files, "oversized linked file(s) not downloaded"),
-        if totals.widgets_carried > 0 || totals.widgets_dropped() > 0 {
+        if totals.widgets_carried() > 0 || totals.widgets_dropped() > 0 {
             format!(
                 ", {} widget(s) carried to their hosted page, {} with no static form",
-                totals.widgets_carried,
+                totals.widgets_carried(),
                 totals.widgets_dropped()
             )
         } else {
             String::new()
         },
+        noted(sized_heading_count(&totals.sized_headings), "block(s) read as headings by size"),
         noted(totals.capped_leftovers, "left unimported by the page cap"),
     );
 
     totals.exit_code()
+}
+
+/// How many addresses of each kind the summary names before pointing at the report.
+const NAMED_FAILURES: usize = 5;
+
+/// The addresses that did not import, a few of each kind, then where the
+/// report lists them all with the pages that link to them.
+fn failure_lines(res: &ScrapeResult, folder: &std::path::Path) -> Vec<String> {
+    use crate::vault::import::scrape::failures::FailureKind;
+    let mut lines = Vec::new();
+    for (kind, what) in [(FailureKind::SourceBroken, "broken on the source site"), (FailureKind::Incomplete, "not imported, try again")] {
+        let of_kind: Vec<_> = res.failures.iter().filter(|f| f.kind == kind).collect();
+        for failure in of_kind.iter().take(NAMED_FAILURES) {
+            lines.push(format!("  ↳ {what}: {}", failure.url));
+        }
+        if of_kind.len() > NAMED_FAILURES {
+            lines.push(format!("  ↳ and {} more {what}", of_kind.len() - NAMED_FAILURES));
+        }
+    }
+    if !res.failures.is_empty() || !res.kept_stubs.is_empty() {
+        lines.push(format!("  ↳ report: {}", folder.join(".moss/data/import/report.md").display()));
+    }
+    lines
+}
+
+/// Blocks across `gaps` that were written as headings.
+fn sized_heading_count(gaps: &[PageGap]) -> usize {
+    gaps.iter().map(|g| written_as_headings(&g.kinds)).sum()
 }
 
 /// A count for a summary line, left out when it is zero.
@@ -239,15 +284,15 @@ fn noted(count: usize, what: &str) -> String {
 
 /// The summary's widget lines: one per page that lost a widget, then a count
 /// of the pages past the cap, so a site built from script widgets stays readable.
-fn widget_gap_lines(gaps: &[PageGap]) -> Vec<String> {
+fn widget_gap_lines(gaps: &[PageGap], what: &str) -> Vec<String> {
     const CAP: usize = 20;
     let mut lines: Vec<String> = gaps
         .iter()
         .take(CAP)
-        .map(|g| format!("  ↳ {}: not carried: {}", g.page, grouped_kinds(&g.kinds).join(", ")))
+        .map(|g| format!("  ↳ {}: {what}: {}", g.page, grouped_kinds(&g.kinds).join(", ")))
         .collect();
     if gaps.len() > CAP {
-        lines.push(format!("  ↳ and {} more page(s) with widgets not carried", gaps.len() - CAP));
+        lines.push(format!("  ↳ and {} more page(s) with widgets {what}", gaps.len() - CAP));
     }
     lines
 }
@@ -262,6 +307,7 @@ struct ImportTotals {
     pages: usize,
     kept_pages: usize,
     failed_pages: usize,
+    broken_pages: usize,
     skipped_pages: usize,
     duplicate_pages: usize,
     unreachable_variants: usize,
@@ -269,9 +315,12 @@ struct ImportTotals {
     left_by_redirect: usize,
     linked_files_downloaded: usize,
     oversized_files: usize,
-    widgets_carried: usize,
+    /// Pages that kept widgets in a static form, across every URL.
+    widget_carries: Vec<PageGap>,
     /// Pages that lost widgets with no static form, across every URL.
     widget_gaps: Vec<PageGap>,
+    /// Pages with blocks read as headings by font size, across every URL.
+    sized_headings: Vec<PageGap>,
     capped_leftovers: usize,
     hard_errors: usize,
 }
@@ -281,6 +330,7 @@ impl ImportTotals {
         self.pages += res.total_pages;
         self.kept_pages += res.kept_pages;
         self.failed_pages += res.failed_pages;
+        self.broken_pages += res.broken_pages;
         self.skipped_pages += res.skipped_pages;
         self.duplicate_pages += res.duplicate_pages;
         self.unreachable_variants += res.unreachable_variants;
@@ -288,19 +338,27 @@ impl ImportTotals {
         self.left_by_redirect += res.left_by_redirect;
         self.linked_files_downloaded += res.linked_files_downloaded;
         self.oversized_files += res.oversized_files;
-        self.widgets_carried += res.widgets_carried;
+        self.widget_carries.extend(res.widget_carries.iter().cloned());
         self.widget_gaps.extend(res.widget_gaps.iter().cloned());
+        self.sized_headings.extend(res.sized_headings.iter().cloned());
         if res.capped {
             self.capped_leftovers += res.remaining_urls;
         }
     }
 
-    fn widgets_dropped(&self) -> usize {
-        dropped_widgets(&self.widget_gaps)
+    fn widgets_carried(&self) -> usize {
+        widget_kinds(&self.widget_carries)
     }
 
+    fn widgets_dropped(&self) -> usize {
+        widget_kinds(&self.widget_gaps)
+    }
+
+    /// Pages the source serves broken do not make an import partial, unless
+    /// they are all it found.
     fn any_failed(&self) -> bool {
-        self.failed_pages > 0 || self.capped_leftovers > 0 || self.hard_errors > 0
+        let nothing_imported = self.pages + self.kept_pages == 0;
+        self.failed_pages > 0 || self.capped_leftovers > 0 || self.hard_errors > 0 || (nothing_imported && self.broken_pages > 0)
     }
 
     fn exit_code(&self) -> i32 {
@@ -321,6 +379,8 @@ struct ParsedArgs {
     /// A WordPress export added to the address.
     export: Option<String>,
     recursive: bool,
+    /// A table's title and key columns.
+    table: crate::vault::import::TableColumns,
 }
 
 fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
@@ -338,6 +398,11 @@ fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
             "--export" => {
                 i += 1;
                 out.export = Some(args.get(i).ok_or("--export requires a WordPress export file")?.clone());
+            }
+            "--title" | "--key" => {
+                i += 1;
+                let column = Some(args.get(i).ok_or_else(|| format!("{a} requires a column name"))?.clone());
+                if a == "--title" { out.table.title = column } else { out.table.key = column }
             }
             "--list" => {
                 i += 1;
@@ -449,7 +514,7 @@ fn print_progress(p: ScrapeProgress) {
         let _ = writeln!(
             io::stderr(),
             "    [{}] {}",
-            p.pages_scraped + p.pages_failed + 1,
+            p.pages_scraped + p.pages_failed + p.pages_broken + 1,
             redact_query(url)
         );
     }
@@ -473,6 +538,7 @@ fn redact_query(url: &str) -> String {
 fn print_usage() {
     eprintln!("Usage: moss import <url|file> [<folder>] [-r|--recursive]");
     eprintln!("       moss import <address> <folder> --export <export.xml>");
+    eprintln!("       moss import <table.csv|.tsv|address> <folder> [--title <column>] [--key <column>]");
     eprintln!("       moss import --list <file> [<folder>] [-r|--recursive]");
     eprintln!("       moss import <folder> [--with <derivation-id>]");
     eprintln!("       moss import --status [<site>] [--json]");
@@ -485,6 +551,10 @@ fn print_usage() {
     eprintln!("custom post types, dates, terms, the menu and the media library. moss crawls the");
     eprintln!("site it names first, so published pages keep the body visitors see; --export adds");
     eprintln!("an export to an address.");
+    eprintln!("A table (CSV or TSV, a file or a spreadsheet's CSV export address) becomes one page");
+    eprintln!("per row: --title names the column for the title (default the first), and every");
+    eprintln!("other column becomes a field. Importing it again updates the pages by --key");
+    eprintln!("(default the title) and keeps their text.");
     eprintln!("Reader lists stay in private app data; --members-dir selects a private directory.");
     eprintln!("A URL (http/https) is fetched and distilled with a defuddle-based");
     eprintln!("extractor; metadata is read from schema.org, OpenGraph, and <html lang>.");
@@ -514,11 +584,18 @@ fn print_usage() {
     eprintln!("backoff — for a bounded number of attempts before giving up. If the URL");
     eprintln!("that never came back is a variant of a page already imported (same path,");
     eprintln!("different query string), it is counted as \"variant(s) unreachable\"");
-    eprintln!("instead of getting a failure stub; a genuinely new page that never came");
-    eprintln!("back still gets one — unless its own extension already names a non-HTML");
-    eprintln!("file (a PDF, an image, ...), in which case it is counted as \"linked");
-    eprintln!("file(s) unreachable\" instead, same as a non-HTML response that was");
-    eprintln!("actually fetched.");
+    eprintln!("instead of being reported; a genuinely new page that never came back is");
+    eprintln!("listed as \"not imported\" — unless its own extension already names a");
+    eprintln!("non-HTML file (a PDF, an image, ...), in which case it is counted as");
+    eprintln!("\"linked file(s) unreachable\" instead, same as a non-HTML response that");
+    eprintln!("was actually fetched.");
+    eprintln!();
+    eprintln!("No page is written for an address that did not import. One the source");
+    eprintln!("site itself serves broken (404, 410, a redirect loop) is listed in the");
+    eprintln!("report, `.moss/data/import/report.md`, with the pages that link to it, and");
+    eprintln!("links to it stay pointing where the source pointed. One the import could");
+    eprintln!("not finish (still refused after retries, a failed connection, a page with");
+    eprintln!("no content found) is listed there to try again.");
     eprintln!();
     eprintln!("{}", super::import_folder::USAGE);
     eprintln!();
@@ -526,9 +603,11 @@ fn print_usage() {
     eprintln!("frontmatter as provenance, not as a claim that the content also lives");
     eprintln!("there. Import is for content you have the right to republish.");
     eprintln!();
-    eprintln!("Exit codes: 0 every page imported cleanly; 1 nothing was imported at all;");
-    eprintln!("2 partial — some pages failed, or a recursive crawl was stopped early by");
-    eprintln!("the page cap (a skipped non-HTML response alone does not cause exit 2).");
+    eprintln!("Exit codes: 0 every page the site serves was imported (addresses the site");
+    eprintln!("itself serves broken are reported and do not change it); 1 nothing was");
+    eprintln!("imported at all; 2 partial — some pages could not be imported, or a");
+    eprintln!("recursive crawl was stopped early by the page cap (a skipped non-HTML");
+    eprintln!("response alone does not cause exit 2).");
 }
 
 #[cfg(test)]
@@ -541,7 +620,7 @@ mod tests {
 
     #[test]
     fn is_remote_url_distinguishes_urls_from_local_paths() {
-        assert!(is_remote_url("https://book.douban.com/review/8218385/"));
+        assert!(is_remote_url("https://book.douban.com/review/1234567/"));
         assert!(is_remote_url("http://example.com"));
         assert!(is_remote_url("  HTTPS://Example.com  "));
         assert!(!is_remote_url("/Users/me/Downloads/note.mhtml"));
@@ -604,6 +683,30 @@ mod tests {
     }
 
     #[test]
+    fn pages_the_source_serves_broken_leave_the_exit_code_alone_unless_they_are_all_there_was() {
+        let mut totals = ImportTotals::default();
+        totals.record(&ScrapeResult { success: true, total_pages: 4, broken_pages: 2, ..Default::default() });
+        assert_eq!(totals.exit_code(), 0);
+        let mut nothing = ImportTotals::default();
+        nothing.record(&ScrapeResult { success: true, broken_pages: 1, ..Default::default() });
+        assert_eq!(nothing.exit_code(), 1);
+    }
+
+    #[test]
+    fn the_summary_names_a_few_addresses_of_each_kind_and_the_report() {
+        use crate::vault::import::scrape::failures::{FailureKind, PageFailure};
+        let failure = |n: usize, kind| PageFailure { url: format!("https://a.test/{n}/"), kind, reason: "x".into(), linked_from: Vec::new(), in_sitemap: false, no_content: false };
+        let mut res = ScrapeResult::default();
+        res.failures = (0..7).map(|n| failure(n, FailureKind::SourceBroken)).chain([failure(9, FailureKind::Incomplete)]).collect();
+        let lines = failure_lines(&res, std::path::Path::new("/site"));
+        assert_eq!(lines.iter().filter(|l| l.contains("broken on the source site: ")).count(), NAMED_FAILURES);
+        assert!(lines.contains(&"  ↳ and 2 more broken on the source site".to_string()), "{lines:?}");
+        assert!(lines.contains(&"  ↳ not imported, try again: https://a.test/9/".to_string()), "{lines:?}");
+        assert_eq!(lines.last().unwrap(), "  ↳ report: /site/.moss/data/import/report.md");
+        assert!(failure_lines(&ScrapeResult::default(), std::path::Path::new("/site")).is_empty());
+    }
+
+    #[test]
     fn rejects_url_with_list() {
         assert!(parse_args(&s(&["https://x.example/", "--list", "u.txt", "/tmp"])).is_err());
     }
@@ -618,14 +721,7 @@ mod tests {
         )
         .unwrap();
 
-        let parsed = ParsedArgs {
-            url: None,
-            folder: None,
-            list_file: Some(p.to_string_lossy().to_string()),
-            members_dir: None,
-            export: None,
-            recursive: false,
-        };
+        let parsed = ParsedArgs { list_file: Some(p.to_string_lossy().to_string()), ..Default::default() };
         let urls = collect_urls(&parsed).unwrap();
         assert_eq!(
             urls,
@@ -659,7 +755,7 @@ mod tests {
         let gaps: Vec<PageGap> = (0..25)
             .map(|i| PageGap { page: format!("/p{i}/"), kinds: vec!["contact form".into()] })
             .collect();
-        let lines = widget_gap_lines(&gaps);
+        let lines = widget_gap_lines(&gaps, "not carried");
         assert_eq!(lines.len(), 21);
         assert_eq!(lines[0], "  ↳ /p0/: not carried: contact form");
         assert_eq!(lines[19], "  ↳ /p19/: not carried: contact form");
@@ -670,6 +766,12 @@ mod tests {
     fn widget_gap_lines_fold_a_repeated_kind_with_its_count() {
         let kinds = vec!["script widget demo-row".into(), "script widget demo-row".into(), "script widget demo-row".into(), "script widget donate-widget".into()];
         let gaps = vec![PageGap { page: "/".into(), kinds }];
-        assert_eq!(widget_gap_lines(&gaps), ["  ↳ /: not carried: script widget demo-row (×3), script widget donate-widget"]);
+        assert_eq!(widget_gap_lines(&gaps, "not carried"), ["  ↳ /: not carried: script widget demo-row (×3), script widget donate-widget"]);
+    }
+
+    #[test]
+    fn widget_gap_lines_name_a_carried_widget_with_its_page() {
+        let gaps = vec![PageGap { page: "/about/".into(), kinds: vec!["newsletter signup as a link (switch it to :::subscribe once the list is in moss)".into()] }];
+        assert_eq!(widget_gap_lines(&gaps, "carried"), ["  ↳ /about/: carried: newsletter signup as a link (switch it to :::subscribe once the list is in moss)"]);
     }
 }

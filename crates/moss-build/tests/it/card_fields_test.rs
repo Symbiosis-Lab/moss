@@ -146,7 +146,7 @@ fn without_card_no_field_is_drawn_on_cards() {
 }
 
 #[test]
-fn card_takes_a_boolean() {
+fn card_takes_a_boolean_or_kicker() {
     let (decls, problems) = moss_build::config::ConfigFile::parse(
         &CONFIG.replace("card = true\nof", "card = \"yes\"\nof"),
     )
@@ -155,10 +155,10 @@ fn card_takes_a_boolean() {
     assert!(
         problems
             .iter()
-            .any(|p| p.contains("[fields.stage]") && p.contains("`card` must be true or false")),
+            .any(|p| p.contains("[fields.stage]") && p.contains("`card` must be true, false or \"kicker\"")),
         "{problems:?}"
     );
-    assert!(!decls.iter().find(|d| d.name == "stage").unwrap().card);
+    assert_eq!(decls.iter().find(|d| d.name == "stage").unwrap().card, None);
 }
 
 fn span(field: &str, value: &str) -> String {
@@ -207,6 +207,25 @@ fn list_rows_draw_card_fields_for_dated_dateless_and_event_pages() {
     );
 }
 
+/// A `card = true` field stays on a list row embedded with `dates:none` under year headings.
+#[test]
+fn list_rows_without_dates_draw_card_fields() {
+    let (_guard, out) = build_site(
+        "rows_no_dates",
+        &[
+            (".moss/config.toml", CONFIG),
+            ("index.md", "---\ntitle: Home\nchildren: false\n---\n\n![[rows/|style:list,group:year,dates:none]]\n"),
+            ("rows/index.md", "---\ntitle: Rows\nchildren: false\n---\n"),
+            ("rows/a.md", "---\ntitle: Row A\ndate: 2026-10-01\nholder: HFirst\n---\n\nA.\n"),
+            ("rows/b.md", "---\ntitle: Row B\ndate: 2025-10-01\nholder: HSecond\n---\n\nB.\n"),
+        ],
+    );
+    let page = fs::read_to_string(out.join("index.html")).unwrap();
+    for holder in ["HFirst", "HSecond"] {
+        assert!(page.contains(&span("holder", holder)), "{holder} is drawn:\n{page}");
+    }
+}
+
 #[test]
 fn a_card_field_follows_the_term_credits_with_one_separator() {
     let config = format!("{CONFIG}\n[terms.performers]\nfields = [\"conductor\"]\ntitle = \"Performers\"\ncards = true\n");
@@ -246,7 +265,7 @@ fn card_on_a_group_warns_and_draws_nothing() {
             .any(|p| p.contains("[fields.line]") && p.contains("group")),
         "{problems:?}"
     );
-    assert!(!decls.iter().find(|d| d.name == "line").unwrap().card);
+    assert_eq!(decls.iter().find(|d| d.name == "line").unwrap().card, None);
     let (_guard, out) = build_site(
         "group",
         &[
@@ -362,13 +381,13 @@ fn text_that_is_not_emphasis_stays_as_written() {
     );
 }
 
-/// A summary row on a weight- or title-sorted listing shows no date, but still
+/// A summary row on an order- or title-sorted listing shows no date, but still
 /// draws its card fields.
 #[test]
 fn summary_rows_sorted_by_weight_still_draw_card_fields() {
-    let (_guard, out) = build_site("weight", &[
+    let (_guard, out) = build_site("order", &[
         (".moss/config.toml", CONFIG),
-        ("index.md", "---\ntitle: Home\nchildren: false\n---\n\n![[work/|style:summary,sort:weight]]\n"),
+        ("index.md", "---\ntitle: Home\nchildren: false\n---\n\n![[work/|style:summary,sort:order]]\n"),
         ("work/index.md", "---\ntitle: Work\nchildren: false\n---\n"),
         ("work/a.md", "---\ntitle: Record A\nweight: 1\nholder: Example Archive\n---\n\nA.\n"),
         ("work/b.md", "---\ntitle: Record B\nweight: 2\nholder: Other Archive\n---\n\nB.\n"),
@@ -377,4 +396,193 @@ fn summary_rows_sorted_by_weight_still_draw_card_fields() {
     for holder in ["Example Archive", "Other Archive"] {
         assert!(page.contains(&span("holder", holder)), "{holder} is drawn:\n{page}");
     }
+}
+
+const ACTION_CONFIG: &str = r#"schema_version = 6
+
+[site]
+lang = "zh-Hant"
+
+[fields."報名連結"]
+type = "url"
+card = true
+text = "前往報名系統註冊"
+until = "截止日期"
+
+[fields."截止日期"]
+type = "date"
+
+[fields."網站"]
+type = "url"
+card = true
+"#;
+
+const SIGNUP: &str = r#"<a class="moss-card-action" href="https://example.org/signup">前往報名系統註冊<span class="visually-hidden">：漫畫獎第三季</span></a>"#;
+
+fn anchor_depth(html: &str) -> usize {
+    let (mut depth, mut max) = (0usize, 0usize);
+    for (i, _) in html.match_indices('<') {
+        let rest = html.get(i..).unwrap_or_default();
+        if rest.starts_with("<a ") {
+            depth += 1;
+            max = max.max(depth);
+        } else if rest.starts_with("</a>") {
+            depth = depth.saturating_sub(1);
+        }
+    }
+    max
+}
+
+/// An open call's signup address, declared once as a url field with `text`
+/// and `until`, is its card's own link on every card kind; past its deadline
+/// it is gone, and a url field without `text` stays plain meta.
+#[test]
+fn a_url_card_field_with_text_is_the_cards_own_action_until_its_deadline() {
+    for style in ["summary", "grid", "list"] {
+        let (_guard, out) = build_site("actions", &[
+            (".moss/config.toml", ACTION_CONFIG),
+            ("index.md", "---\ntitle: 首頁\n---\n\n首頁。\n"),
+            ("獎項/index.md", &format!("---\ntitle: 獎項\nchildren_style: {style}\nchildren_group: none\n---\n\n獎項。\n")),
+            ("獎項/漫畫獎第三季.md", "---\ntitle: 漫畫獎第三季\ndate: 2026-11-01\n報名連結: https://example.org/signup\n截止日期: 2999-12-31\n---\n\n徵件中。\n"),
+            ("獎項/漫畫獎第二季.md", "---\ntitle: 漫畫獎第二季\ndate: 2025-11-01\n報名連結: https://example.org/closed\n截止日期: 2000-01-01\n---\n\n已截止。\n"),
+            ("獎項/講座.md", "---\ntitle: 講座\ndate: 2026-10-01\n網站: https://example.org/site\n---\n\n講座。\n"),
+        ]);
+        let page = fs::read_to_string(out.join("獎項/index.html")).unwrap();
+        assert!(page.contains(SIGNUP), "{style}: the signup link is the card's own action:\n{page}");
+        assert!(page.contains(r#"class="moss-card-link""#), "{style}: the title is the page link:\n{page}");
+        assert_eq!(anchor_depth(&page), 1, "{style}: no anchor inside another:\n{page}");
+        assert!(!page.contains("https://example.org/closed"), "{style}: a past deadline draws no action:\n{page}");
+        assert!(!page.contains("前往報名系統註冊</span>"), "{style}: an action is not also meta text:\n{page}");
+        assert!(
+            page.contains(r#"<span class="moss-card-field" data-field="網站" data-value="https://example.org/site">https://example.org/site</span>"#),
+            "{style}: a url field without text stays plain meta:\n{page}"
+        );
+    }
+}
+
+#[test]
+fn until_on_a_field_that_is_not_a_card_action_or_naming_no_date_warns() {
+    let cfg = format!("{ACTION_CONFIG}\n[fields.\"其他\"]\ntype = \"text\"\nuntil = \"截止日期\"\n\n[fields.\"錯\"]\ntype = \"url\"\ncard = true\ntext = \"Go\"\nuntil = \"網站\"\n");
+    let (decls, problems) = moss_build::config::ConfigFile::parse(&cfg).unwrap().field_decls();
+    let until = |n: &str| decls.iter().find(|d| d.name == n).unwrap().until.clone();
+    assert_eq!(until("報名連結").as_deref(), Some("截止日期"));
+    assert_eq!(until("其他"), None);
+    assert_eq!(until("錯"), None);
+    assert!(problems.iter().any(|p| p.contains("[fields.其他] has `until`")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains("[fields.錯] `until` names \"網站\"")), "{problems:?}");
+}
+
+const KICKER_CONFIG: &str = r#"schema_version = 6
+
+[site]
+lang = "en"
+
+[fields.kind]
+type = "choice"
+card = "kicker"
+of = { Essay = "Essay", Review = "Review" }
+
+[fields.holder]
+type = "text"
+card = true
+"#;
+
+const KIND_ESSAY: &str = r#"<span class="moss-card-kicker"><span class="moss-card-field" data-field="kind" data-value="essay">Essay</span></span>"#;
+
+fn kicker_site(style: &str) -> String {
+    let (_guard, out) = build_site(
+        "kicker",
+        &[
+            (".moss/config.toml", KICKER_CONFIG),
+            ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+            ("notes/index.md", &format!("---\ntitle: Notes\nchildren_style: {style}\nchildren_group: none\n---\n\nNotes.\n")),
+            ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nkind: Essay\nholder: Example Archive\n---\n\nA.\n"),
+            ("notes/b.md", "---\ntitle: Record B\ndate: 2026-10-02\nholder: Other Archive\n---\n\nB.\n"),
+        ],
+    );
+    fs::read_to_string(out.join("notes/index.html")).unwrap()
+}
+
+/// A `card = "kicker"` field is the first child of the card's title, not part of its meta, on a grid and a summary card; a page without a value draws none.
+#[test]
+fn a_kicker_field_is_the_first_child_of_the_card_title() {
+    for (style, open) in [("grid", r#"<span class="moss-card-title">"#), ("summary", r#"<h3 class="moss-card-title">"#)] {
+        let page = kicker_site(style);
+        assert!(page.contains(&format!("{open}{KIND_ESSAY}Record A")), "{style}: the kicker leads the title:\n{page}");
+        assert_eq!(page.matches(r#"data-field="kind""#).count(), 1, "{style}: drawn once, not also in the meta:\n{page}");
+        assert_eq!(page.matches("moss-card-kicker").count(), 1, "{style}: a page without a value draws no kicker:\n{page}");
+        assert!(page.contains(&span("holder", "Example Archive")), "{style}: card = true stays in the meta:\n{page}");
+    }
+}
+
+/// A card with its own action links draws the kicker before the title link, never inside it.
+#[test]
+fn the_kicker_sits_before_the_title_link_on_a_card_with_actions() {
+    let config = format!("{KICKER_CONFIG}\n[fields.signup]\ntype = \"url\"\ncard = true\ntext = \"Sign up\"\n");
+    for style in ["grid", "summary"] {
+        let (_guard, out) = build_site("kicker_links", &[
+            (".moss/config.toml", &config),
+            ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+            ("notes/index.md", &format!("---\ntitle: Notes\nchildren_style: {style}\nchildren_group: none\n---\n\nNotes.\n")),
+            ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nkind: Essay\nsignup: https://example.org/signup\n---\n\nA.\n"),
+        ]);
+        let page = fs::read_to_string(out.join("notes/index.html")).unwrap();
+        assert!(page.contains(&format!(r#"{KIND_ESSAY}<a class="moss-card-link" href="/notes/a/">Record A</a>"#)), "{style}:\n{page}");
+        assert_eq!(anchor_depth(&page), 1, "{style}: the kicker is not inside the link:\n{page}");
+    }
+}
+
+#[test]
+fn a_kicker_on_a_url_field_with_text_is_refused() {
+    let config = format!("{KICKER_CONFIG}\n[fields.signup]\ntype = \"url\"\ncard = \"kicker\"\ntext = \"Sign up\"\n");
+    let (decls, problems) = moss_build::config::ConfigFile::parse(&config).unwrap().field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.signup]") && p.contains("kicker") && p.contains("card action")), "{problems:?}");
+    assert_eq!(decls.iter().find(|d| d.name == "signup").unwrap().card, None);
+    assert_eq!(decls.iter().find(|d| d.name == "kind").unwrap().card, Some(moss_core::fields::CardSlot::Kicker));
+}
+
+/// A page's `publisher:` keeps its own kicker above the meta; the declared field's kicker leads the title. Both draw.
+#[test]
+fn a_publisher_kicker_and_a_field_kicker_each_draw_in_their_own_slot() {
+    let (_guard, out) = build_site("kicker_both", &[
+        (".moss/config.toml", KICKER_CONFIG),
+        ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+        ("notes/index.md", "---\ntitle: Notes\nchildren_style: grid\nchildren_group: none\n---\n\nNotes.\n"),
+        ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nkind: Essay\npublisher: Example Press\n---\n\nA.\n"),
+    ]);
+    let page = fs::read_to_string(out.join("notes/index.html")).unwrap();
+    assert!(page.contains(&format!(r#"<span class="moss-card-title">{KIND_ESSAY}Record A"#)), "{page}");
+    assert!(page.contains(r#"<span class="moss-card-kicker">Example Press</span>"#), "{page}");
+    assert_eq!(page.matches("moss-card-kicker").count(), 2, "{page}");
+}
+
+/// With two kicker fields, the first one the page has a value for is drawn.
+#[test]
+fn of_two_kicker_fields_the_one_with_a_value_draws() {
+    let config = format!("{KICKER_CONFIG}\n[fields.section]\ntype = \"text\"\ncard = \"kicker\"\n");
+    let (_guard, out) = build_site("kicker_two", &[
+        (".moss/config.toml", &config),
+        ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+        ("notes/index.md", "---\ntitle: Notes\nchildren_style: grid\nchildren_group: none\n---\n\nNotes.\n"),
+        ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nsection: Reports\n---\n\nA.\n"),
+    ]);
+    let page = fs::read_to_string(out.join("notes/index.html")).unwrap();
+    assert!(page.contains(r#"<span class="moss-card-kicker"><span class="moss-card-field" data-field="section" data-value="Reports">Reports</span></span>Record A"#), "{page}");
+    assert_eq!(page.matches("moss-card-kicker").count(), 1, "{page}");
+}
+
+#[test]
+fn an_unknown_card_value_is_a_problem_and_draws_nothing() {
+    let config = KICKER_CONFIG.replace("card = \"kicker\"", "card = \"meta\"");
+    let (decls, problems) = moss_build::config::ConfigFile::parse(&config).unwrap().field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.kind]") && p.contains("`card` must be true, false or \"kicker\"")), "{problems:?}");
+    assert_eq!(decls.iter().find(|d| d.name == "kind").unwrap().card, None);
+    let (_guard, out) = build_site("kicker_meta", &[
+        (".moss/config.toml", &config),
+        ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+        ("notes/index.md", "---\ntitle: Notes\nchildren_style: grid\nchildren_group: none\n---\n\nNotes.\n"),
+        ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nkind: Essay\n---\n\nA.\n"),
+    ]);
+    let page = fs::read_to_string(out.join("notes/index.html")).unwrap();
+    assert!(!page.contains(r#"data-field="kind""#), "{page}");
 }

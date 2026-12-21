@@ -135,7 +135,7 @@ fn page_slug(page: &Value) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// `"2024-10-13T20:08:41.387-07:00"` → `"2024-10-13"`, with a shape check so
+/// `"2024-03-03T10:00:00.000-07:00"` → `"2024-03-03"`, with a shape check so
 /// garbage never lands in frontmatter.
 fn iso_date_prefix(s: &str) -> Option<String> {
     let d = s.get(..10)?;

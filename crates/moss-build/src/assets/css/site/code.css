@@ -1,0 +1,102 @@
+/* The copy button, shipped only when some page has code to copy.
+ *
+ * <div class="moss-code"><pre tabindex="0"><code>…</code></pre>[button]</div>
+ * <p class="moss-code-line"><code>…</code>[button]</p>
+ * [button] = <button class="moss-copy" aria-label="Copy" data-done="Copied" [data-copied]>, added by code-copy.js
+ */
+@layer shortcodes {
+  /* The wrapper carries the block's margin, so it is trimmed and spaced as the
+     block would be, and the button sits on the block's own corner. */
+  .moss-code {
+    position: relative;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    margin: 1.5rem 0;
+  }
+  .moss-code > pre {
+    margin: 0;
+  }
+
+  .moss-code-line:not(li > :first-child) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-block: 0.5rem;
+    padding-inline: 1rem 0.5rem;
+    border: 1px solid var(--moss-code-border);
+    border-radius: 6px;
+    background: var(--moss-code-background);
+    text-indent: 0;
+  }
+  .moss-code-line:not(li > :first-child) > code {
+    flex: 1;
+    min-inline-size: 0;
+    padding: 0;
+    background: none;
+    overflow-wrap: anywhere;
+  }
+  @media (scripting: none) {
+    .moss-code-line:not(li > :first-child) > code {
+      -webkit-user-select: all;
+      user-select: all;
+    }
+  }
+
+  /* Both words share one cell, so turning one into the other moves nothing. */
+  .moss-copy {
+    display: grid;
+    flex: none;
+    place-items: center;
+    min-block-size: 24px;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--moss-color-muted);
+    font: 600 0.75rem/1 var(--moss-font-body);
+    cursor: pointer;
+  }
+  .moss-copy::before,
+  .moss-copy::after {
+    grid-area: 1 / 1;
+    content: attr(aria-label);
+  }
+  .moss-copy::after {
+    content: attr(data-done);
+  }
+  .moss-copy:not([data-copied])::after,
+  .moss-copy[data-copied]::before {
+    visibility: hidden;
+  }
+  .moss-copy:is(:hover, :focus-visible, [data-copied]) {
+    color: var(--moss-color-text);
+  }
+
+  /* In the block's top padding, above the first line, so it covers no code. */
+  .moss-code > .moss-copy {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+  }
+  @media (hover: hover) {
+    .moss-code:not(:hover, :focus-within) > .moss-copy:not([data-copied]) {
+      opacity: 0;
+    }
+  }
+  @media (pointer: coarse) {
+    .moss-copy {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+    }
+    .moss-code > .moss-copy {
+      align-items: start;
+      padding-block-start: 0.4rem;
+    }
+  }
+
+  @media print {
+    .moss-copy {
+      display: none;
+    }
+  }
+}

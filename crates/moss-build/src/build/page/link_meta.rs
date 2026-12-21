@@ -185,20 +185,6 @@ fn extract_origin(url: &str) -> Option<String> {
     }
 }
 
-/// True when `href` already carries a URI scheme (`data:`, `mailto:`,
-/// `blob:`, `https:`, ...) per RFC 3986 §3.1: a letter, then letters,
-/// digits, `+`, `-`, or `.`, then `:`. Anything matching this is already
-/// absolute and must never be joined to an origin. Protocol-relative
-/// (`//host/...`) has no scheme and is handled separately.
-fn has_uri_scheme(href: &str) -> bool {
-    let Some(colon) = href.find(':') else {
-        return false;
-    };
-    let scheme = &href[..colon];
-    scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-}
-
 /// Raster favicon MIME types kept verbatim as a `data:` URL. SVG is
 /// deliberately excluded even though it is `image/*`: an SVG payload can
 /// carry `<script>` or an `onload` handler, and while every current
@@ -241,7 +227,7 @@ fn is_safe_favicon_url(url: &str) -> bool {
 
 /// Resolve a potentially relative URL against an origin.
 fn resolve_url(href: &str, origin: &Option<String>) -> String {
-    if has_uri_scheme(href) {
+    if moss_core::resolve::link_class::has_scheme(href) {
         // Already absolute: https:, http:, data:, mailto:, blob:, ... A
         // scheme means the href is opaque and self-contained — joining it
         // onto an origin produced `https://example.org/data:,` for a
@@ -443,8 +429,8 @@ fn link_agent_looking_up(
     timeout: std::time::Duration,
     lookup: impl Fn(&str) -> std::io::Result<Vec<std::net::SocketAddr>> + Send + Sync + 'static,
 ) -> ureq::Agent {
-    let (builder, proxied) = crate::system::proxy::proxied_agent_builder(url, timeout, 0);
-    let builder = builder.timeout_connect(timeout).timeout_read(timeout);
+    let (builder, proxied) = crate::system::proxy::builder(url);
+    let builder = builder.timeout(timeout).timeout_connect(timeout).timeout_read(timeout).redirects(0);
     if proxied {
         return builder.build();
     }
@@ -481,7 +467,7 @@ thread_local! {
 /// GET `url` through the system proxy, re-checking every redirect target with
 /// [`is_unsafe_fetch_target`] before it is requested. A refused hop is an
 /// `Err`, which every caller already degrades to "no card this build".
-fn get_checked(url: &str, timeout: std::time::Duration) -> Result<ureq::Response, ureq::Error> {
+fn get_checked(url: &str, timeout: std::time::Duration) -> Result<ureq::Response, crate::system::redirects::RedirectError> {
     #[cfg(test)]
     GET_CHECKED_CALLS.with(|n| n.set(n.get() + 1));
     let validate = |next: &str| {
@@ -602,6 +588,11 @@ const MAX_OG_IMAGE_DOWNLOAD_BYTES: u64 = 5 * 1024 * 1024;
 /// that ceiling rather than replacing it.
 const MAX_OG_IMAGE_DIMENSION: u32 = 10_000;
 
+/// The smallest picture a card draws as its cover, the 200×200 floor link
+/// previews elsewhere hold to. A smaller `og:image` is the site's icon, which
+/// the card already shows beside its host; stretched to a cover it is a blur.
+const MIN_OG_IMAGE_EDGE: u32 = 200;
+
 /// Download `image_url`, verify it is a raster image moss's pipeline can
 /// re-encode, and keep it in the site folder (`link_snapshot::store_cover`).
 /// Returns its `cover` name, whose extension is the SNIFFED format (magic
@@ -645,7 +636,7 @@ fn download_og_image(image_url: &str, moss_dir: &Path, timeout: std::time::Durat
         return Err(Gone);
     }
     let resp = get_checked(image_url, timeout).map_err(|e| match e {
-        ureq::Error::Status(404 | 410, _) => Gone,
+        crate::system::redirects::RedirectError::Http(ureq::Error::Status(404 | 410, _)) => Gone,
         _ => Retry,
     })?;
     // An explicit non-image Content-Type is something answering in the
@@ -683,7 +674,10 @@ fn download_og_image(image_url: &str, moss_dir: &Path, timeout: std::time::Durat
     let mut reader = image::ImageReader::new(std::io::Cursor::new(&buf));
     reader.set_format(format);
     reader.limits(limits);
-    reader.decode().map_err(|_| Gone)?;
+    let picture = reader.decode().map_err(|_| Gone)?;
+    if picture.width() < MIN_OG_IMAGE_EDGE || picture.height() < MIN_OG_IMAGE_EDGE {
+        return Err(Gone);
+    }
     link_snapshot::store_cover(moss_dir, &buf, ext).ok_or(Retry)
 }
 
@@ -1250,7 +1244,7 @@ mod tests {
     // page that links out to the fetched site (`render_external_card`). A
     // fetched page is untrusted input, so any scheme other than http(s) or
     // a small raster `data:` image must be dropped to `None` rather than
-    // handed to the sink — `has_uri_scheme`/`resolve_url` only decide
+    // handed to the sink — `has_scheme`/`resolve_url` only decide
     // whether to join to an origin, not whether the result is safe to emit.
     #[test]
     fn favicon_javascript_scheme_is_dropped() {
@@ -1774,10 +1768,9 @@ mod tests {
 
     // ── og:image download ───────────────────────────────────────────────
 
-    /// A tiny real (encoded) PNG, generated in-memory — a genuine decodable
-    /// image, not a hand-rolled byte guess.
-    fn tiny_png_bytes() -> Vec<u8> {
-        let img = image::RgbImage::from_pixel(2, 2, image::Rgb([200, 40, 40]));
+    /// A real (encoded) PNG of `width`×`height`, generated in-memory.
+    fn png_bytes(width: u32, height: u32) -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(width, height, image::Rgb([200, 40, 40]));
         let mut buf = std::io::Cursor::new(Vec::new());
         image::DynamicImage::ImageRgb8(img)
             .write_to(&mut buf, image::ImageFormat::Png)
@@ -1829,7 +1822,7 @@ mod tests {
 
     #[test]
     fn download_og_image_stores_a_real_image_and_returns_its_oid_and_format() {
-        let png = tiny_png_bytes();
+        let png = png_bytes(MIN_OG_IMAGE_EDGE, MIN_OG_IMAGE_EDGE);
         let (base, server) = spawn_byte_server(png.clone(), Some("image/png"));
         let (_site, tmp) = site_moss();
         let result = download_og_image(&format!("{base}/cover.png"), &tmp, std::time::Duration::from_secs(5));
@@ -1857,6 +1850,16 @@ mod tests {
         let (_site, tmp) = site_moss();
         let result = download_og_image(&format!("{base}/fake.jpg"), &tmp, std::time::Duration::from_secs(5));
         assert_eq!(result, Err(PictureFailed::Gone), "a lying Content-Type must not bypass the decode check");
+        let _ = server.join();
+    }
+
+    #[test]
+    fn download_og_image_turns_away_a_site_icon() {
+        // A pad names its 32×32 favicon (a PNG behind `favicon.ico`) as its og:image.
+        let (base, server) = spawn_byte_server(png_bytes(32, 32), Some("image/x-icon"));
+        let (_site, tmp) = site_moss();
+        let result = download_og_image(&format!("{base}/assets/favicon.ico"), &tmp, std::time::Duration::from_secs(5));
+        assert_eq!(result, Err(PictureFailed::Gone), "an icon is not a cover");
         let _ = server.join();
     }
 
@@ -1955,7 +1958,7 @@ mod tests {
         assert!(!is_unsafe_fetch_target("http://[::1]/"));
         assert!(!is_unsafe_fetch_target("http://localhost/"));
         assert!(!is_unsafe_fetch_target("https://example.com/post"));
-        assert!(!is_unsafe_fetch_target("https://slykiten.com/"));
+        assert!(!is_unsafe_fetch_target("https://lantern.example/"));
     }
 
     #[test]
@@ -2028,7 +2031,7 @@ mod tests {
     #[test]
     fn download_og_image_accepts_a_real_image_well_under_the_dimension_cap() {
         // Guards against an over-tight cap breaking the ordinary case.
-        let (base, server) = spawn_byte_server(tiny_png_bytes(), Some("image/png"));
+        let (base, server) = spawn_byte_server(png_bytes(MIN_OG_IMAGE_EDGE, MIN_OG_IMAGE_EDGE), Some("image/png"));
         let (_site, tmp) = site_moss();
         let result = download_og_image(&format!("{base}/cover.png"), &tmp, std::time::Duration::from_secs(5));
         assert!(result.is_ok(), "an ordinary small image must still download");
@@ -2050,7 +2053,7 @@ mod tests {
             .unwrap()
             .expect_err("a redirect to a link-local address must be refused");
         match err {
-            ureq::Error::Status(_, resp) => assert!(resp.status_text().contains("disallowed"), "{}", resp.status_text()),
+            crate::system::redirects::RedirectError::Http(ureq::Error::Status(_, resp)) => assert!(resp.status_text().contains("disallowed"), "{}", resp.status_text()),
             other => panic!("expected a refusal, got a transport error: {other}"),
         }
     }

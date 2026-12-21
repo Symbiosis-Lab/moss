@@ -225,9 +225,9 @@ describe('completion source — wiring', () => {
     expect(calls[0]).toMatchObject({ prefix: 'Get', page: 'Notes', syntax: 'wikilink' });
   });
 
-  it('uses the current file as the page target for same-page [[# and [](#', async () => {
+  it('keeps [[# distinct from a named page while [](# uses the current path', async () => {
     const wiki = await runSource('[[#Int', '[[#Int'.length, HEADINGS, 'guide/index.md');
-    expect(wiki.calls[0]).toMatchObject({ prefix: 'Int', page: 'guide/index.md' });
+    expect(wiki.calls[0]).toEqual({ prefix: 'Int', fromFile: 'guide/index.md', syntax: 'wikilink', page: '' });
     const inline = await runSource('[t](#Int', '[t](#Int'.length, HEADINGS, 'guide/index.md');
     expect(inline.calls[0]).toMatchObject({ prefix: 'Int', page: 'guide/index.md', syntax: 'inline' });
   });

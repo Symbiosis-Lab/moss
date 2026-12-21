@@ -499,6 +499,24 @@ async fn cancel_token_interrupts_sync_loop_hook() {
     engine.shutdown().await;
 }
 
+/// A lookup may run while the same plugin's send waits on its page: the first
+/// to end must leave the other the context its SDK calls read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hook_keeps_its_context_when_another_of_its_plugin_ends() {
+    let (engine, _dispatch_rx) = QuickJsEngine::new(None);
+    let bundle = r#""use strict"; var P = ({
+            async publish_copy() { for (let i = 0; i < 200 && !globalThis.__lookup_done; i++) { await new Promise(r => setTimeout(r, 10)); } return { at: globalThis.__MOSS_INTERNAL_CONTEXT__?.project_path ?? "gone" }; },
+            async find_copy() { globalThis.__lookup_done = true; return { ok: true }; }
+        });"#;
+    let held = engine.clone();
+    let send = tokio::spawn(async move { held.dispatch_hook_raw("p", bundle, "P", "publish_copy", "{}", "/site", "/site/.moss").await });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    engine.dispatch_hook_raw("p", bundle, "P", "find_copy", "{}", "/site", "/site/.moss").await.unwrap();
+    let out = tokio::time::timeout(std::time::Duration::from_secs(5), send).await.expect("the held hook must end").unwrap().unwrap();
+    assert!(out.contains("/site"), "got: {out}");
+    engine.shutdown().await;
+}
+
 /// Cancellation is scoped: cancelling plugin A's hook must not disturb
 /// plugin B's concurrently-parked hook.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

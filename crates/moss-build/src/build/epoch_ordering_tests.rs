@@ -53,7 +53,7 @@ fn cfg(folder: &std::path::Path, epoch: u64) -> PipelineConfig {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        // shell_attached: false + exits_after_build: true routes the seal
+        // No shell + exits_after_build: true routes the seal
         // (materialize_and_promote) through run_pipeline's
         // SYNCHRONOUS arm (build.rs's "No app context..." branch) instead of
         // a detached background task — the whole point here, since the test
@@ -215,7 +215,7 @@ fn folder_lock_is_free(folder: &std::path::Path) -> bool {
 }
 
 /// A second moss process that starts building a folder while a one-shot build
-/// of it (`moss build`, `moss deploy`) is between its render and its
+/// of it (`moss build`, `moss publish`) is between its render and its
 /// promotion must wait for that promotion.
 ///
 /// The stylesheet is named by its content hash, so two builds with different
@@ -529,6 +529,55 @@ async fn a_seal_reclaims_what_the_build_removed_without_walking_the_stage() {
     assert!(stage.join("unnamed.txt").exists(), "a normal seal walked the whole stage");
 }
 
+/// A first seal that swept the whole stage, then a new process: the state a
+/// one-shot CLI build starts from.
+async fn swept_then_new_process(fx: &SealFixture) {
+    let (render, _) = crate::build::lifecycle::show_render(&fx.mp, true);
+    crate::build::lifecycle::unless_tail_swept(&fx.mp, render.seq(), None);
+    serving_tail(fx, sealed_pages(&fx.mp.staging_dir(), &["index.html", "extra/index.html"]), render).await;
+    crate::build::lifecycle::forget_folder_for_test(&fx.mp);
+}
+
+/// A process's first build that entered after the last tail swept, in any
+/// process, reclaims without walking: the one-shot CLI's every build.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_first_seal_after_a_swept_tail_does_not_walk_the_stage() {
+    let fx = seal_fixture();
+    let stage = fx.mp.staging_dir();
+    swept_then_new_process(&fx).await;
+    std::fs::write(stage.join("unnamed.txt"), b"named by no manifest").unwrap();
+    let (render, _) = crate::build::lifecycle::show_render(&fx.mp, true);
+    crate::build::lifecycle::unless_tail_swept(&fx.mp, render.seq(), None);
+    serving_tail(&fx, sealed_pages(&stage, &["index.html"]), render).await;
+    assert!(!stage.join("extra").exists(), "the removed page's output survived the seal");
+    assert!(stage.join("unnamed.txt").exists(), "a build that entered a swept stage walked it at the seal");
+}
+
+/// A build that wrote staging and never sealed, by any writer, leaves the
+/// next build's seal walking, and so does one that entered after this build.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_seal_walks_the_stage_unless_its_build_entered_it_swept() {
+    let fx = seal_fixture();
+    let stage = fx.mp.staging_dir();
+    swept_then_new_process(&fx).await;
+    crate::build::lifecycle::unless_tail_swept(&fx.mp, 1, None);
+    std::fs::write(stage.join("crashed.txt"), b"a writer that never sealed").unwrap();
+    let (render, _) = crate::build::lifecycle::show_render(&fx.mp, true);
+    crate::build::lifecycle::unless_tail_swept(&fx.mp, render.seq(), None);
+    serving_tail(&fx, sealed_pages(&stage, &["index.html", "extra/index.html"]), render).await;
+    assert!(!stage.join("crashed.txt").exists(), "a build that entered an unswept stage reclaimed without walking");
+
+    let fx = seal_fixture();
+    let stage = fx.mp.staging_dir();
+    swept_then_new_process(&fx).await;
+    let (render, _) = crate::build::lifecycle::show_render(&fx.mp, true);
+    crate::build::lifecycle::unless_tail_swept(&fx.mp, render.seq(), None);
+    crate::build::lifecycle::unless_tail_swept(&fx.mp, render.seq() + 1, None);
+    std::fs::write(stage.join("later.txt"), b"a later build's writer").unwrap();
+    serving_tail(&fx, sealed_pages(&stage, &["index.html", "extra/index.html"]), render).await;
+    assert!(!stage.join("later.txt").exists(), "a build entered after this one and the seal did not walk");
+}
+
 /// A second seal in one process removes the keys the build removed and visits
 /// nothing else.
 #[test]
@@ -538,7 +587,7 @@ fn a_second_seal_in_one_process_removes_only_the_removed_keys() {
     let permit = crate::build::lifecycle::permit_for_test();
     let seal = |pages: &[&str], previous: Option<&crate::types::content::SiteHashes>| {
         let sealed = sealed_pages(&stage, pages);
-        let removed = crate::build::pipeline::reclaim_staging(&stage, &sealed, previous, &folder, &permit);
+        let removed = crate::build::pipeline::reclaim_staging(&stage, &sealed, previous, &folder, false, &permit);
         (sealed.site_hashes_view().clone(), removed)
     };
     let (first, _) = seal(&["index.html", "a/index.html", "b/index.html"], None);
@@ -614,7 +663,7 @@ async fn a_seal_removes_the_output_of_an_encode_whose_source_went() {
     let (kept, _) = crate::build::lifecycle::show_render(&fx.mp, true);
     serving_tail_with_encodes(&fx, sealed_pages(&stage, &["index.html", "extra/index.html"]), kept, encodes.clone()).await;
     assert!(stage.join("clip.mp4").is_file(), "a running encode's output was swept");
-    encodes.end_item("clip.mov", 1, [], false, &[]);
+    encodes.end_item("clip.mov", 1, [], false, false, &[]);
     encodes.end_run(1);
     let (render, _) = crate::build::lifecycle::show_render(&fx.mp, true);
     serving_tail_with_encodes(&fx, sealed_pages(&stage, &["index.html", "extra/index.html"]), render, encodes).await;

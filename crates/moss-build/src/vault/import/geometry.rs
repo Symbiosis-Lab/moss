@@ -99,6 +99,7 @@ mod tests {
         Block::Image {
             src: s.into(),
             alt: String::new(),
+            caption: String::new(),
         }
     }
     fn pos(top: f64, left: f64, item: Block) -> Positioned<Block> {

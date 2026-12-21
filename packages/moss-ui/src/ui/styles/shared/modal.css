@@ -113,8 +113,8 @@
    A former `left: calc(--action-panel-width + --moss-divider-width)` inset (design
    C1, meant to keep the divider grabbable under the scrim) pushed the scrim one
    `--moss-divider-width` past the seam, leaving that strip of preview undarkened.
-   The divider is not a valued drag target under a focus-trapped modal, so full
-   coverage wins over grabbability.
+   The app's shell lifts the divider above the scrim instead, so the line still
+   grabs under a modal.
 
    Only the DIALOG BOX still gets an override: it re-centers into the visible
    preview region and caps its width so a wide dialog never overflows the region
@@ -125,8 +125,13 @@
    a class only ever set on the shell body — inert in the editor webview, where the
    base `left: 50%` centering stands. */
 body.moss-action-panel-open .moss-modal {
-  left: calc(50% + var(--action-panel-width) / 2);
-  max-width: calc(100% - var(--action-panel-width) - 32px);
+  /* Margin at each side: 16px in a roomy band, none under 480px. The seam side never
+     drops below the divider's grab width, so the dialog never covers the grab zone;
+     the far side may touch the window's edge. */
+  --_modal-edge: clamp(0px, (100% - var(--action-panel-width) - 448px) / 2, 16px);
+  --_modal-seam: max(var(--_modal-edge), var(--moss-divider-width));
+  left: calc(50% + (var(--action-panel-width) + var(--_modal-seam) - var(--_modal-edge)) / 2);
+  max-width: calc(100% - var(--action-panel-width) - var(--_modal-seam) - var(--_modal-edge));
 }
 
 /* Shells reserve the title row only when they actually mount it. Editor
@@ -142,6 +147,9 @@ body:has(#moss-titlebar) {
   position: fixed;
   top: calc(50% + var(--moss-modal-titlebar-height, 0px) / 2);
   left: 50%;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - var(--moss-modal-titlebar-height, 0px) - 16px);
+  overflow-y: auto;
   transform: translate(-50%, -50%) scale(0.95);
   background: var(--moss-color-bg);
   border: 1px solid var(--moss-border-light);
@@ -190,6 +198,7 @@ body:has(#moss-titlebar) {
 }
 .moss-modal-actions {
   display: flex;
+  flex-wrap: wrap; /* three answers are wider than the dialog in German */
   align-items: center;
   gap: var(--moss-space-xs);
 }
@@ -241,8 +250,8 @@ body:has(#moss-titlebar) {
 }
 .moss-publish-preflight {
   --moss-stack-space: var(--moss-space-sm);
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
@@ -291,6 +300,14 @@ body:has(#moss-titlebar) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.moss-publish-preflight-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--moss-space-sm);
+}
+.moss-publish-preflight-cause:empty {
+  display: none;
+}
 .moss-publish-preflight-open {
   justify-self: start;
   min-height: 40px;
@@ -301,6 +318,11 @@ body:has(#moss-titlebar) {
 .moss-publish-preflight-open:focus-visible {
   outline: none;
   box-shadow: var(--moss-focus-ring);
+}
+/* A row action that waits keeps its label, so the row does not move. */
+.moss-publish-preflight-open[aria-busy="true"] {
+  opacity: 0.5;
+  cursor: progress;
 }
 
 /* ============================================================

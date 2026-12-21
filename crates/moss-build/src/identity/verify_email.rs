@@ -2,7 +2,7 @@
 //!
 //! Registering a site is refused until the folder's key is linked to an email
 //! the person has confirmed. The desktop app does that with a magic link; this
-//! is the same exchange for a terminal, run only when `moss deploy` was given
+//! is the same exchange for a terminal, run only when `moss publish` was given
 //! `--email`, because sending a message to an address is something the caller
 //! must ask for.
 
@@ -22,7 +22,7 @@ pub const WAIT_LIMIT: Duration = Duration::from_secs(15 * 60);
 pub fn not_signed_in(folder: &Path, host: &str) -> String {
     let root = crate::vault::paths::VaultRoot::resolve(folder);
     let name = root.name();
-    format!("{name} isn't signed in to {host}. Sign it in: moss deploy {} --email <address>", folder.display())
+    format!("{name} isn't signed in to {host}. Sign it in: moss publish {} --email <address>", folder.display())
 }
 
 /// A shape check, not a deliverability check: one `@`, something either side,
@@ -76,7 +76,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// server says is signed in to another site is a copy of another folder's
 /// key: the folder gets one of its own and the link is asked for again, after
 /// the wait the server names, if it names one (`on_wait` is told first).
-/// Returns the identity the link signs in.
+/// Returns what the server says beside the link.
 pub async fn request_sign_in(
     folder: &Path,
     client: &crate::seta::client::MossSetaClient,
@@ -84,8 +84,8 @@ pub async fn request_sign_in(
     session_id: &str,
     lang: Option<&str>,
     on_wait: impl Fn(Duration),
-) -> Result<super::keypair::Identity, crate::seta::client::SetaError> {
-    request_sign_in_naming(folder, &sign_in_folder(folder, None), client, email, session_id, lang, on_wait).await
+) -> Result<crate::seta::client::SignInSent, crate::seta::client::SetaError> {
+    request_sign_in_naming(folder, &sign_in_folder(folder, None), client, email, session_id, lang, on_wait).await.map(|(_, sent)| sent)
 }
 
 async fn request_sign_in_naming(
@@ -96,7 +96,7 @@ async fn request_sign_in_naming(
     session_id: &str,
     lang: Option<&str>,
     on_wait: impl Fn(Duration),
-) -> Result<super::keypair::Identity, crate::seta::client::SetaError> {
+) -> Result<(super::keypair::Identity, crate::seta::client::SignInSent), crate::seta::client::SetaError> {
     use crate::seta::client::SetaError;
     let identity_error = |e: super::keypair::IdentityError| SetaError::Identity(e.to_string());
     let mut service = super::service::IdentityService::new(folder);
@@ -110,13 +110,13 @@ async fn request_sign_in_naming(
                 Err(SetaError::TooSoon { retry_after, .. }) if retry_after <= LONGEST_WAIT => {
                     on_wait(retry_after);
                     tokio::time::sleep(retry_after).await;
-                    send().await?;
+                    send().await
                 }
-                other => other?,
+                other => other,
             }
-            Ok(own)
+            .map(|sent| (own, sent))
         }
-        other => other.map(|()| identity),
+        other => other.map(|sent| (identity, sent)),
     }
 }
 
@@ -143,10 +143,13 @@ pub async fn verify_folder_email(
     let client = crate::seta::client::MossSetaClient::new_for_environment(&env);
     let session_id = new_session_id();
     let waiting = |wait: Duration| eprintln!("Waiting {} s to send the sign-in link to {email}.", wait.as_secs());
-    let mut identity = request_sign_in_naming(folder, &sign_in_folder(folder, target), &client, email, &session_id, None, waiting)
+    let (mut identity, sent) = request_sign_in_naming(folder, &sign_in_folder(folder, target), &client, email, &session_id, None, waiting)
         .await
         .map_err(|e| format!("Could not send a sign-in link to {email}: {e}"))?;
     eprintln!("Sent a sign-in link to {email}. Open it to continue \u{2014} waiting (Ctrl-C to stop).");
+    if sent.new_accounts_limited {
+        eprintln!("New accounts are limited today.");
+    }
 
     let deadline = tokio::time::Instant::now() + limit;
     let mut last_error: Option<String> = None;
@@ -260,9 +263,7 @@ pub async fn refresh_recorded_email(
 /// Whether the hosting service says this folder's key belongs to no account,
 /// as a fresh key does until it is verified. False when it cannot be asked.
 async fn key_is_unlinked(folder: &Path) -> bool {
-    let Ok(identity) = super::keypair::Identity::load_for_signing(folder) else { return false };
-    let env = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
-    let client = crate::seta::client::MossSetaClient::for_environment(&identity, &env);
+    let Ok(client) = crate::seta::client::MossSetaClient::for_folder(folder) else { return false };
     client.whoami().await.is_ok_and(|who| who.email.is_none())
 }
 

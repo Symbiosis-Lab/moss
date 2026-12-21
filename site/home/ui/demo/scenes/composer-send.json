@@ -1,0 +1,1 @@
+{"surface": "composer", "steps": [{"write": {"target": "composer.bodyEnd", "text": {"en": "\n\nThe seed list is below.", "zh-hans": "\n\n种子清单在下面。", "zh-hant": "\n\n種子清單在下面。"}}, "reveals": 1}, {"click": "composer.send", "reveals": 4}]}

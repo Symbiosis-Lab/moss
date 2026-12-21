@@ -1,4 +1,4 @@
-//! The shapes moss-seta speaks on the domain endpoints.
+//! The shapes seta speaks on the domain endpoints.
 //!
 //! Split out of `domains.rs` so the endpoint methods and the vocabulary they
 //! parse are each readable on their own. The second half crossed from the
@@ -8,31 +8,6 @@
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
-
-/// Domain search result from moss-seta.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct DomainSearchResult {
-    pub domain: String,
-    pub available: bool,
-    pub price: Option<f64>,
-    pub currency: Option<String>,
-}
-
-/// Wrapper for domain search API response.
-/// Supports backward compatibility with old API format that only returns results.
-#[derive(Debug, Deserialize)]
-pub struct DomainSearchResponse {
-    pub results: Vec<DomainSearchResult>,
-    /// Phase of search (optional for backward compatibility with old API)
-    #[serde(default)]
-    pub phase: String,
-    /// Whether more TLDs are available to search (optional, defaults to false)
-    #[serde(rename = "hasMore", default)]
-    pub has_more: bool,
-    /// Count of available domains (optional, will be computed if missing)
-    #[serde(rename = "availableCount")]
-    pub available_count: Option<u32>,
-}
 
 /// Payment intent response for domain purchase.
 #[derive(Debug, Deserialize, Serialize)]
@@ -60,41 +35,20 @@ pub struct DomainRegistrationResponse {
     pub domain: String,
     pub registered: bool,
     pub expires_at: i64,
-}
-
-/// User domains response from moss-seta.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct UserDomainsResponse {
-    pub domains: Vec<UserDomain>,
-    /// Email the domains are associated with (if available)
-    pub email: Option<String>,
-}
-
-/// Individual domain in the user domains response.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct UserDomain {
-    pub domain: String,
-    pub registered_at: i64,
-    pub expires_at: i64,
+    /// True when the server also attached the domain to the site named in the
+    /// request. Absent from an older server and from any answer to a request
+    /// without a site, and either way read as false: the app's own link call
+    /// then follows.
     #[serde(default)]
-    pub dns_configured: bool,
-    #[serde(default = "default_true")]
-    pub auto_renew: bool,
-    #[serde(default = "default_active")]
-    pub status: String,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_active() -> String {
-    "active".to_string()
+    pub attached: bool,
+    /// Why `attached` is false, when the server says.
+    #[serde(default)]
+    pub attach_error: Option<String>,
 }
 
 /// Reference to the site a domain is assigned to. Object-shaped for
 /// forward-compatibility with a future `name` field (human-readable display
-/// label, see F5 follow-up). Today `id` is the site_id slug, which is already
+/// label). Today `id` is the site_id slug, which is already
 /// human-readable (e.g. "her-blog", "landing").
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct AssignedSiteRef {
@@ -117,6 +71,47 @@ pub struct AssignableDomain {
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct AssignableDomainsResponse {
     pub domains: Vec<AssignableDomain>,
+}
+
+/// Where the registrar stands on the buyer's contact email, as seta maps it.
+/// Only `confirm` and `paused` ask anything of the buyer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationState {
+    Verified,
+    /// The registrar's mail is waiting for a press; the name is suspended after `ends_on`.
+    Confirm,
+    /// Suspended until the buyer confirms.
+    Paused,
+    /// The registrar is reviewing it by hand.
+    Checking,
+    /// The registrar asks nothing, or seta could not tell.
+    #[serde(rename = "none")]
+    NotAsked,
+}
+
+/// The `verification` object on `GET /api/domains/:host`. `ends_on` is `YYYY-MM-DD`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct DomainVerification {
+    pub state: VerificationState,
+    #[serde(default)]
+    pub ends_on: Option<String>,
+}
+
+/// What the Domain row reads from `GET /api/domains/:host`. Each part is `None`
+/// when the answer lacks it, cannot be read, or has a shape this build does not
+/// know: the row then says nothing about it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct DomainView {
+    pub verification: Option<DomainVerification>,
+}
+
+impl DomainView {
+    pub fn from_domain_answer(answer: &serde_json::Value) -> Self {
+        Self {
+            verification: answer.get("verification").and_then(|v| serde_json::from_value(v.clone()).ok()),
+        }
+    }
 }
 
 /// DNS and TLS certificate status for an owned domain.
@@ -145,18 +140,6 @@ pub struct StoredPaymentMethodRemote {
     pub exp_year: u32,
 }
 
-/// Search phase for progressive TLD loading
-#[derive(Serialize, Deserialize, Debug, Clone, Type)]
-#[serde(rename_all = "lowercase")]
-pub enum SearchPhase {
-    /// Popular TLDs (com, net, org, io, etc.)
-    Popular,
-    /// Extended TLDs (online, site, store, etc.)
-    Extended,
-    /// All TLDs
-    All,
-}
-
 /// Response from domain suggest endpoint
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
 pub struct DomainSuggestResponse {
@@ -168,32 +151,14 @@ pub struct DomainSuggestResponse {
     #[serde(default, rename = "availableCount")]
     pub available_count: u32,
     /// Exact-TLD match pinned at top when the user typed a full domain.
-    /// Populated from moss-seta when the query contained a dot.
+    /// Populated from seta when the query contained a dot.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "exact_match")]
     pub exact_match: Option<DomainSuggestion>,
 }
 
-/// Result of authoritative domain availability check
-#[derive(Serialize, Deserialize, Debug, Clone, Type)]
-pub struct DomainAvailabilityResult {
-    /// The domain that was checked
-    pub domain: String,
-    /// Whether the domain is available for registration
-    pub available: bool,
-    /// Price in USD (if available from registrar)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub price: Option<f64>,
-    /// Currency code (e.g., "USD")
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub currency: Option<String>,
-    /// Error message if the check failed
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
 /// ICANN-required registrant contact information.
 ///
-/// New (2026-04-22) minimal shape: the server-side registrant resolver
+/// Minimal shape: the server-side registrant resolver
 /// derives city/state from postal code (US/CA/AU) and pulls postal_code +
 /// country from Stripe billing_details. We only forward fields the server
 /// genuinely needs from the user. Email is server-side (user's verified
@@ -292,22 +257,6 @@ pub struct SubscriptionStatus {
     pub expires_at: Option<u64>,
 }
 
-impl Default for SearchPhase {
-    fn default() -> Self {
-        SearchPhase::Popular
-    }
-}
-
-impl std::fmt::Display for SearchPhase {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SearchPhase::Popular => write!(f, "popular"),
-            SearchPhase::Extended => write!(f, "extended"),
-            SearchPhase::All => write!(f, "all"),
-        }
-    }
-}
-
 /// Domain suggestion from NAME_SUGGEST API
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
 pub struct DomainSuggestion {
@@ -334,7 +283,7 @@ impl SubscriptionStatus {
     /// Caveat: the fallback uses the local wall clock. If the user's system
     /// clock is skewed, this can disagree with the server. Accepted because
     /// this path only runs when the server didn't include the authoritative
-    /// flag, and moss-seta's whoami route now derives and returns it
+    /// flag, and seta's whoami route now derives and returns it
     /// (feat/whoami-active-field) — the fallback is belt-and-suspenders, not
     /// the primary contract.
     pub fn is_active(&self) -> bool {

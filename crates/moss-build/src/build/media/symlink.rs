@@ -40,7 +40,7 @@ pub(crate) fn is_bookmark_alias_file(path: &Path) -> bool {
 /// "bookmark, but resolution failed" (skip — never blob-copy) should use
 /// [`probe_alias`] instead. Collapsing both into `None` here is exactly what
 /// let an unresolvable iCloud-dehydrated alias fall through to a raw blob
-/// copy — the 2026-06-03 `city-heat-map` deploy failure.
+/// copy.
 ///
 /// Production now goes through [`probe_alias`]; this 2-state wrapper is
 /// retained for tests and as the documented "collapsed" contract.
@@ -201,7 +201,7 @@ pub enum SymlinkOutcome {
     /// broken / cross-volume targets). We MUST NOT fall through to copying
     /// the ~1 KB alias file verbatim: that publishes a garbage blob AND, for
     /// a path previously published as a symlink, collides with it on the
-    /// server (the 2026-06-03 `city-heat-map` EISDIR deploy failure). Skip +
+    /// server (EISDIR). Skip +
     /// warn + count instead, exactly like the non-macOS branch.
     #[allow(dead_code)] // only constructed on macOS
     SkippedUnresolvable { rel_path: String },
@@ -212,49 +212,22 @@ pub enum SymlinkOutcome {
 /// would surface as a raw download to the browser — worse than no entry).
 pub const PROCESSABLE_EXTENSIONS: &[&str] = &["md", "ipynb", "qmd"];
 
-/// Lowercase the directory segments of a relative symlink target so the
-/// stored target matches output paths emitted by `slugify_dir_path`. The
-/// output tree lowercases every dir segment of every emitted asset
-/// ([scan::slug::slugify_dir_path]); a symlink whose target keeps the
-/// source casing (e.g. `Resources/...`) points at a path that does not
-/// exist on the deployed (case-sensitive) filesystem and 404s.
-///
-/// If `target_is_dir`, every segment is a dir → all lowercased.
-/// Otherwise the basename is preserved verbatim — matches the
-/// "asset filenames preserved" rule in `slugify_dir_path` (third-party
-/// bundles load `MathJax_Main-Bold.woff` by exact name).
-///
-/// `.` / `..` and empty segments pass through unchanged. Absolute paths
-/// are returned as-is: an absolute symlink target embeds the build
-/// machine's path and is already broken-for-deploy regardless of case,
-/// out of scope for this normalization.
-fn slugify_symlink_target(target: &Path, target_is_dir: bool) -> PathBuf {
-    if target.is_absolute() {
-        return target.to_path_buf();
-    }
-    // Non-UTF-8 relative targets fall through unchanged. In practice
-    // unreachable (the source repos are git/iCloud-synced text paths) and
-    // matches the pre-fix verbatim status quo if it ever does occur.
-    let s = match target.to_str() {
-        Some(s) => s,
-        None => return target.to_path_buf(),
+/// The stored target of an output symlink: the path from the link's served
+/// folder to the target's served path, both mapped as a regular asset is
+/// (`dir_overrides`, then lowercased dirs), so the link lands on what was
+/// written. A directory target maps its last segment too.
+fn served_target(link_address: &str, canonical_target: &Path, canonical_root: &Path, dir_overrides: &std::collections::HashMap<String, String>) -> PathBuf {
+    use crate::build::scan::{page_map::resolve_path_with_overrides, slug::slugify_dir_path};
+    let rel = logical_path(canonical_target.strip_prefix(canonical_root).unwrap_or(canonical_target));
+    let served = if canonical_target.is_dir() {
+        let probe = slugify_dir_path(&resolve_path_with_overrides(&format!("{rel}/_"), dir_overrides));
+        probe.strip_suffix("/_").unwrap_or(&probe).to_string()
+    } else {
+        slugify_dir_path(&resolve_path_with_overrides(&rel, dir_overrides))
     };
-    let segments: Vec<&str> = s.split('/').collect();
-    let last_idx = segments.len().saturating_sub(1);
-    let out: Vec<String> = segments
-        .iter()
-        .enumerate()
-        .map(|(i, seg)| {
-            if seg.is_empty() || *seg == "." || *seg == ".." {
-                seg.to_string()
-            } else if !target_is_dir && i == last_idx {
-                seg.to_string()
-            } else {
-                seg.to_lowercase()
-            }
-        })
-        .collect();
-    PathBuf::from(out.join("/"))
+    let link_served = slugify_dir_path(link_address);
+    let link_dir = Path::new(&link_served).parent().map(Path::to_path_buf).unwrap_or_default();
+    pathdiff::diff_paths(&served, &link_dir).unwrap_or_else(|| PathBuf::from(served))
 }
 
 /// Preserve a symlink entry from the source tree to the output tree.
@@ -266,6 +239,7 @@ pub fn handle_symlink_entry(
     source_root: &Path,
     canonical_root: &Path,
     output_root: &Path,
+    dir_overrides: &std::collections::HashMap<String, String>,
 ) -> SymlinkOutcome {
     let rel_path = match entry_path.strip_prefix(source_root) {
         Ok(rel) => logical_path(rel),
@@ -277,12 +251,12 @@ pub fn handle_symlink_entry(
 
     #[cfg(unix)]
     {
-        handle_symlink_unix(entry_path, &rel_path, canonical_root, output_root)
+        handle_symlink_unix(entry_path, &rel_path, canonical_root, output_root, dir_overrides)
     }
 
     #[cfg(windows)]
     {
-        let _ = (canonical_root, output_root);
+        let _ = (canonical_root, output_root, dir_overrides);
         crate::build::cli_output::log_note!("[copy] Symlink preservation not supported on Windows; skipping {}", rel_path);
         SymlinkOutcome::SkippedUnsupportedPlatform { rel_path }
     }
@@ -294,11 +268,12 @@ fn handle_symlink_unix(
     rel_path: &str,
     canonical_root: &Path,
     output_root: &Path,
+    dir_overrides: &std::collections::HashMap<String, String>,
 ) -> SymlinkOutcome {
     use std::fs;
 
     // Step 1: read the symlink target as stored. Dir segments are lowercased
-    // by `slugify_symlink_target` below (Step 9) so the stored target matches
+    // by `served_target` below (Step 9) so the stored target matches
     // the output tree's `slugify_dir_path` casing; file basenames are
     // preserved verbatim.
     let target = match fs::read_link(entry_path) {
@@ -370,8 +345,11 @@ fn handle_symlink_unix(
         }
     }
 
-    // Step 7: compute disk destination path.
-    let dest_path = output_root.join(rel_path);
+    // Step 7: compute disk destination path using the lowercased served path so
+    // it matches the manifest key (`ServedPath::from_source`) on case-sensitive
+    // filesystems and avoids stale-file sweep mismatches.
+    let address = crate::build::scan::page_map::resolve_path_with_overrides(rel_path, dir_overrides);
+    let dest_path = output_root.join(crate::build::scan::slug::slugify_dir_path(&address));
 
     // Ensure parent directory exists.
     if let Some(parent) = dest_path.parent() {
@@ -386,7 +364,7 @@ fn handle_symlink_unix(
     // this, a symlink whose stored target preserves source casing
     // (e.g. `Resources/...`) points at a path that doesn't exist on the
     // deployed (case-sensitive) filesystem.
-    let slugified_target = slugify_symlink_target(&target, canonical_target.is_dir());
+    let slugified_target = served_target(&address, &canonical_target, canonical_root, dir_overrides);
 
     // Step 10: recreate the symlink, replacing whatever stands there without a
     // moment where the served alias is absent.
@@ -399,7 +377,7 @@ fn handle_symlink_unix(
     log::debug!("[copy] Preserved symlink: {} -> {}", rel_path, slugified_target.display());
 
     SymlinkOutcome::Preserved {
-        rel_path: rel_path.to_string(),
+        rel_path: address,
         target: slugified_target,
     }
 }
@@ -442,6 +420,7 @@ pub fn handle_alias_entry(
     source_root: &Path,
     canonical_root: &Path,
     output_root: &Path,
+    dir_overrides: &std::collections::HashMap<String, String>,
 ) -> Option<SymlinkOutcome> {
     let target = match probe_alias(entry_path) {
         // Genuine non-alias: caller falls through to regular-file copy.
@@ -542,9 +521,10 @@ pub fn handle_alias_entry(
     // Slugify dir segments so the stored target matches `slugify_dir_path`'s
     // lowercased output tree (the alias resolves on case-insensitive macOS
     // but 404s on case-sensitive deploy filesystems otherwise).
-    let relative_target = slugify_symlink_target(&relative_target, canonical_target.is_dir());
+    let address = crate::build::scan::page_map::resolve_path_with_overrides(&rel_path, dir_overrides);
+    let relative_target = served_target(&address, &canonical_target, canonical_root, dir_overrides);
 
-    let dest_path = output_root.join(&rel_path);
+    let dest_path = output_root.join(crate::build::scan::slug::slugify_dir_path(&address));
     if let Some(parent) = dest_path.parent() {
         if let Err(e) = crate::build::io_utils::create_output_dir_all(parent) {
             log::info!("[copy] failed to create parent dir for {}: {}", dest_path.display(), e);
@@ -562,7 +542,7 @@ pub fn handle_alias_entry(
         rel_path, relative_target.display()
     );
     Some(SymlinkOutcome::Preserved {
-        rel_path,
+        rel_path: address,
         target: relative_target,
     })
 }
@@ -573,6 +553,7 @@ pub fn handle_alias_entry(
     source_root: &Path,
     _canonical_root: &Path,
     _output_root: &Path,
+    _dir_overrides: &std::collections::HashMap<String, String>,
 ) -> Option<SymlinkOutcome> {
     // Detection runs on every platform; resolution is macOS-only. On
     // Linux/Windows, a Finder Alias file from a Mac-synced repo would
@@ -656,7 +637,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("myapp");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         assert!(matches!(outcome, SymlinkOutcome::Preserved { .. }), "expected Preserved, got {:?}", outcome);
         let out_link = output.join("myapp");
@@ -681,7 +662,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("escape");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         assert!(matches!(outcome, SymlinkOutcome::SkippedEscape { .. }), "expected SkippedEscape, got {:?}", outcome);
         assert!(!output.join("escape").exists(), "no output entry should exist for escape symlink");
@@ -696,7 +677,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("broken");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         assert!(matches!(outcome, SymlinkOutcome::SkippedBroken { .. }), "expected SkippedBroken, got {:?}", outcome);
         assert!(!output.join("broken").exists());
@@ -712,7 +693,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("featured.md");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         assert!(matches!(outcome, SymlinkOutcome::SkippedProcessable { ref ext, .. } if ext == "md"),
             "expected SkippedProcessable(md), got {:?}", outcome);
@@ -729,7 +710,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("latest.png");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         assert!(matches!(outcome, SymlinkOutcome::Preserved { .. }), "got {:?}", outcome);
         let out_link = output.join("latest.png");
@@ -757,7 +738,7 @@ mod tests {
 
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("alias");
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         // Replacing a directory would unlink its contents from the served
         // tree; the rename refuses, and the permitted sweep removes it.
@@ -777,7 +758,7 @@ mod tests {
 
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("alias.txt");
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         assert!(matches!(outcome, SymlinkOutcome::Preserved { .. }), "got {:?}", outcome);
         let meta = fs::symlink_metadata(output.join("alias.txt")).unwrap();
@@ -799,7 +780,7 @@ mod tests {
         std::os::unix::fs::symlink(&abs_target, source.join("alias")).unwrap();
         let entry = source.join("alias");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         assert!(
             matches!(outcome, SymlinkOutcome::SkippedAbsoluteTarget { .. }),
@@ -811,8 +792,8 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn target_spelling_is_round_tripped() {
-        // User wrote a relative target with `./` prefix — preserve it verbatim.
+    fn a_dot_prefixed_target_is_stored_without_the_dot() {
+        // The stored target is recomputed from served paths, so a `./` prefix drops.
         let (_tmp, source, output) = make_fixture(&[
             ("resources/app", FileSpec::Dir),
             ("resources/app/x.html", FileSpec::File("hi")),
@@ -821,40 +802,23 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("alias");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         assert!(matches!(outcome, SymlinkOutcome::Preserved { .. }), "got {:?}", outcome);
         let read_target = fs::read_link(output.join("alias")).unwrap();
-        assert_eq!(read_target, std::path::PathBuf::from("./resources/app"));
+        assert_eq!(read_target, std::path::PathBuf::from("resources/app"));
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn resolves_real_finder_alias() {
-        // Use osascript to create a real Finder alias — most reliable way to
-        // produce valid bookmark data without writing the format ourselves.
         let (_tmp, source, _output) = make_fixture(&[
             ("target", FileSpec::Dir),
             ("target/file.txt", FileSpec::File("hi")),
         ]);
         let target_path = source.join("target");
-        let alias_path = source.join("target alias");
+        let alias_path = crate::finder_alias::finder_alias(&target_path, &source, None);
 
-        let script = format!(
-            r#"tell application "Finder" to make alias to (POSIX file "{}" as alias) at (POSIX file "{}" as alias)"#,
-            target_path.display(),
-            source.display()
-        );
-        let status = std::process::Command::new("osascript")
-            .args(["-e", &script])
-            .status();
-        if status.map(|s| !s.success()).unwrap_or(true) {
-            // osascript not available or denied — skip rather than fail
-            eprintln!("skipping test: osascript unavailable");
-            return;
-        }
-
-        // Finder will have named it "target alias" (with trailing " alias")
         assert!(is_bookmark_alias_file(&alias_path));
         let resolved = try_resolve_alias(&alias_path).expect("alias should resolve");
         // The resolved path should canonicalize to our target dir
@@ -879,8 +843,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn unresolvable_bookmark_does_not_fall_through_to_blob_copy() {
-        // The 2026-06-03 `city-heat-map` deploy failure. A genuine Finder
-        // bookmark file (magic bytes match) whose target cannot be resolved
+        // A genuine Finder bookmark file (magic bytes match) whose target cannot be resolved
         // (iCloud-dehydrated in production; a garbage payload here). Pre-fix,
         // `handle_alias_entry` returned `None` for this case, so the caller
         // fell through and blob-copied the ~1 KB alias FILE as a regular
@@ -891,14 +854,14 @@ mod tests {
         let (_tmp, source, output) = make_fixture(&[]);
         let mut bytes = b"book\0\0\0\0".to_vec();
         bytes.extend_from_slice(&[0xFFu8; 200]);
-        let alias = source.join("city-heat-map");
+        let alias = source.join("port-tide-map");
         std::fs::write(&alias, &bytes).unwrap();
         // Precondition: a genuine-but-unresolvable bookmark (NOT a happy path).
         assert!(is_bookmark_alias_file(&alias), "fixture must be a genuine bookmark file");
         assert!(try_resolve_alias(&alias).is_none(), "fixture target must be unresolvable");
 
         let canonical_root = source.canonicalize().unwrap();
-        let outcome = handle_alias_entry(&alias, &source, &canonical_root, &output);
+        let outcome = handle_alias_entry(&alias, &source, &canonical_root, &output, &Default::default());
 
         assert!(
             outcome.is_some(),
@@ -913,7 +876,7 @@ mod tests {
         );
         // No output entry of any kind should be written for it.
         assert!(
-            fs::symlink_metadata(output.join("city-heat-map")).is_err(),
+            fs::symlink_metadata(output.join("port-tide-map")).is_err(),
             "no output entry should exist for an unresolvable alias"
         );
     }
@@ -928,7 +891,7 @@ mod tests {
         std::fs::write(&alias, &bytes).unwrap();
         let canonical_root = source.canonicalize().unwrap();
 
-        handle_alias_entry(&alias, &source, &canonical_root, &output);
+        handle_alias_entry(&alias, &source, &canonical_root, &output, &Default::default());
 
         assert!(
             !crate::infra::warn_once::should_warn_once(alias.clone(), warned_aliases()),
@@ -947,7 +910,7 @@ mod tests {
         ]);
         let canonical_root = source.canonicalize().unwrap();
         let outcome =
-            handle_alias_entry(&source.join("notes.txt"), &source, &canonical_root, &output);
+            handle_alias_entry(&source.join("notes.txt"), &source, &canonical_root, &output, &Default::default());
         assert!(
             outcome.is_none(),
             "a non-bookmark file must return None for caller fall-through; got {:?}",
@@ -986,7 +949,6 @@ mod tests {
     // slugified output tree. Source dirs like `Resources/` are emitted as
     // `resources/` by `slugify_dir_path`; if the symlink target keeps the
     // source casing, deploys to a case-sensitive filesystem 404.
-    // (Seen on a real site's city-heat-map page, 2026-05-18.)
 
     #[cfg(unix)]
     #[test]
@@ -999,7 +961,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("myapp");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         let target = match outcome {
             SymlinkOutcome::Preserved { target, .. } => target,
@@ -1024,7 +986,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("latest.png");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         let target = match outcome {
             SymlinkOutcome::Preserved { target, .. } => target,
@@ -1035,7 +997,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn dot_prefixed_relative_symlink_target_is_lowercased() {
+    fn relative_symlink_target_is_lowercased() {
         let (_tmp, source, output) = make_fixture(&[
             ("Resources/App", FileSpec::Dir),
             ("Resources/App/x.html", FileSpec::File("hi")),
@@ -1044,14 +1006,13 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("alias");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         let target = match outcome {
             SymlinkOutcome::Preserved { target, .. } => target,
             other => panic!("expected Preserved, got {:?}", other),
         };
-        // `./` prefix preserved, segments lowercased.
-        assert_eq!(target, std::path::PathBuf::from("./resources/app"));
+        assert_eq!(target, std::path::PathBuf::from("resources/app"));
     }
 
     #[cfg(unix)]
@@ -1070,7 +1031,7 @@ mod tests {
         std::os::unix::fs::symlink(&abs_target, source.join("alias")).unwrap();
         let entry = source.join("alias");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         assert!(
             matches!(outcome, SymlinkOutcome::SkippedAbsoluteTarget { .. }),
@@ -1095,7 +1056,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("alias");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         let target = match outcome {
             SymlinkOutcome::Preserved { target, .. } => target,
@@ -1119,7 +1080,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("here/alias");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         let target = match outcome {
             SymlinkOutcome::Preserved { target, .. } => target,
@@ -1142,7 +1103,7 @@ mod tests {
         let canonical_root = source.canonicalize().unwrap();
         let entry = source.join("alias.txt");
 
-        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output);
+        let outcome = handle_symlink_entry(&entry, &source, &canonical_root, &output, &Default::default());
 
         let target = match outcome {
             SymlinkOutcome::Preserved { target, .. } => target,
@@ -1151,46 +1112,11 @@ mod tests {
         assert_eq!(target, std::path::PathBuf::from("документы/file.txt"));
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn slugify_symlink_target_helper_keeps_absolute_input_verbatim() {
-        // Defensive: the `is_absolute()` short-circuit in the helper is now
-        // unreachable from the production call sites (both reject absolute
-        // before slugifying), but the helper is a small unit worth pinning.
-        let abs = Path::new("/Users/a/Resources/App");
-        assert_eq!(slugify_symlink_target(abs, true), PathBuf::from(abs));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn slugify_symlink_target_matches_slugify_dir_path_for_file_paths() {
-        // Drift guard: a file-mode symlink target must match what
-        // `slugify_dir_path` would emit for the same path. If the URL-slug
-        // rule changes (e.g. JupyterLite `@jupyter-notebook` carve-out at
-        // commit a21573395), this test fails until both sites are updated.
-        use crate::build::scan::slug::slugify_dir_path;
-        let cases = &[
-            "Resources/MathJax_Main-Bold.woff",
-            "@jupyter-notebook/scope.json",
-            "Posts/Sub Section/2024-Photo (1).jpg",
-            "文档/介绍.html",
-        ];
-        for input in cases {
-            let via_slugify_dir_path = slugify_dir_path(input);
-            let via_symlink_target = slugify_symlink_target(Path::new(input), false);
-            assert_eq!(
-                via_symlink_target.to_string_lossy(),
-                via_slugify_dir_path,
-                "drift detected for {:?}", input
-            );
-        }
-    }
-
     #[cfg(target_os = "macos")]
     #[test]
     fn finder_alias_target_lowercases_dir_segments() {
         // Real-site regression: a Finder Alias at the project root pointing
-        // at `Resources/cities-heat-map-app/` was deploying as a symlink whose
+        // at `Resources/harbor-tide-map-app/` was deploying as a symlink whose
         // target preserved the source casing `Resources/...`. The deploy tree
         // serves `resources/...` (lowercased by `slugify_dir_path`), so the
         // symlink 404s on case-sensitive filesystems.
@@ -1199,43 +1125,10 @@ mod tests {
             ("Resources/CitiesHeatMapApp/index.html", FileSpec::File("<h1>app</h1>")),
         ]);
         let target_path = source.join("Resources/CitiesHeatMapApp");
-
-        let script = format!(
-            r#"tell application "Finder" to make alias to (POSIX file "{}" as alias) at (POSIX file "{}" as alias)"#,
-            target_path.display(),
-            source.display()
-        );
-        let ok = std::process::Command::new("osascript")
-            .args(["-e", &script])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !ok {
-            eprintln!("skipping test: osascript unavailable");
-            return;
-        }
-
-        // Find the alias Finder created (named "<target>" or "<target> alias").
-        let alias_path = {
-            let mut found = None;
-            for entry in fs::read_dir(&source).unwrap().flatten() {
-                let p = entry.path();
-                if is_bookmark_alias_file(&p) {
-                    found = Some(p);
-                    break;
-                }
-            }
-            match found {
-                Some(p) => p,
-                None => {
-                    eprintln!("skipping test: alias not created");
-                    return;
-                }
-            }
-        };
+        let alias_path = crate::finder_alias::finder_alias(&target_path, &source, None);
 
         let canonical_root = source.canonicalize().unwrap();
-        let outcome = handle_alias_entry(&alias_path, &source, &canonical_root, &output)
+        let outcome = handle_alias_entry(&alias_path, &source, &canonical_root, &output, &Default::default())
             .expect("alias detection should fire");
 
         let target = match outcome {

@@ -1,13 +1,12 @@
 //! The site's design written where moss reads it: the token overrides in
 //! `.moss/theme/style.css`, the font files they name in `.moss/theme/fonts/`,
-//! and `color_scheme = "light"` for a source with no dark scheme. The
-//! stylesheet is written only when absent or free of `--moss-*` overrides, the
+//! and a fixed `color_scheme` (`dark` for a dark page, else `light`) for a source with no dark scheme. The
+//! stylesheet is written only when absent or free of token and article title overrides, the
 //! setting only when absent: a re-run never overwrites what the author shaped.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::sync::LazyLock;
 
 use scraper::Html;
 use url::Url;
@@ -15,18 +14,17 @@ use url::Url;
 use super::super::crawl_state::HostPacer;
 use super::super::crawler::host_of;
 use super::super::fetch::{Client, fetch_raw, fetch_raw_bytes, hash_url, linked_filename, observe_pace};
-use crate::build::theme_lint::{strip_comments, PROP_DECL};
+use moss_core::css::strip_comments;
+use moss_core::media::color::wcag::relative_luminance;
+use crate::build::components::color_extract::Rgba;
+use crate::build::theme_lint::PROP_DECL;
 use super::facts::sel;
 use super::mapping::{self, Overrides};
 use super::style::{self, FontFace, Sheet};
 use super::{Capture, ChromePart, ChromeSummary};
 
-pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary: &mut ChromeSummary) -> Result<(), String> {
-    let mut notes = Vec::new();
-    let sheets = fetch_sheets(&capture.home.html, &capture.home.url, capture.client, pacer, &mut notes).await;
-    let facts = style::read(&capture.home.html, capture.post, &sheets);
-    let overrides = mapping::map(&facts, &moss_core::contract::tokens::load_tokens()?);
-    summary.residuals = notes;
+pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary: &mut ChromeSummary, facts: &style::StyleFacts) -> Result<(), String> {
+    let overrides = mapping::map(facts, &moss_core::contract::tokens::load_tokens()?);
     summary.residuals.extend(overrides.residuals.iter().cloned());
     if overrides.is_empty() {
         return Ok(());
@@ -35,7 +33,7 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
     let style_path = theme_dir.join("style.css");
     // allow:raw_read the folder the import writes into, read once to keep the author's own stylesheet
     let existing = fs::read_to_string(&style_path).ok();
-    if existing.as_deref().is_some_and(overrides_a_token) {
+    if existing.as_deref().is_some_and(has_theme_overrides) {
         summary.theme = ChromePart::LeftUnchanged;
         return Ok(());
     }
@@ -48,7 +46,7 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
     // allow:raw_write the author's own source folder, not build output: the theme stylesheet
     fs::write(&style_path, css).map_err(|e| format!("Failed to write {}: {e}", style_path.display()))?;
     if facts.dark.is_none() {
-        light_scheme_unless_set(capture.out_dir)?;
+        fixed_scheme_unless_set(capture.out_dir, scheme_of(&facts.light))?;
     }
     summary.theme = ChromePart::Written;
     summary.tokens = token_count(&overrides);
@@ -57,27 +55,33 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
 }
 
 fn token_count(overrides: &Overrides) -> usize {
-    overrides.light.iter().chain(&overrides.dark).map(|(t, _)| t).collect::<HashSet<_>>().len()
+    overrides.light.iter().chain(&overrides.dark).chain(&overrides.home).map(|(t, _)| t).collect::<HashSet<_>>().len()
 }
 
-/// Whether a stylesheet declares a `--moss-*` property of its own, outside comments.
-fn overrides_a_token(css: &str) -> bool {
-    PROP_DECL.is_match(&strip_comments(css))
+/// Title alignment and leading can be the only imported rules.
+fn has_theme_overrides(css: &str) -> bool {
+    PROP_DECL.is_match(&strip_comments(css)) || moss_core::css::styles_subject(css, ".moss-article-title")
 }
 
 /// Every stylesheet of the home page in document order: each `<style>` as
-/// written, each linked one fetched. A sheet that cannot be fetched, and one
-/// a sheet `@import`s (not followed), leave the read incomplete; `notes` names
-/// each.
-async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut HostPacer, notes: &mut Vec<String>) -> Vec<Sheet> {
+/// written after the sheets it `@import`s, each linked one fetched. A sheet
+/// that cannot be fetched, and one a fetched sheet `@import`s (not followed),
+/// leave the read incomplete; `notes` names each.
+pub(super) async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut HostPacer, notes: &mut Vec<String>) -> Vec<Sheet> {
     let Ok(base) = Url::parse(page_url) else { return Vec::new() };
     let found: Vec<Result<String, Url>> = {
         let doc = Html::parse_document(html);
         doc.select(&sel("style, link[rel~=stylesheet][href]"))
             .filter(|e| e.value().attr("media").is_none_or(|m| !m.trim().eq_ignore_ascii_case("print")))
-            .filter_map(|e| match e.value().name() {
-                "style" => Some(Ok(e.text().collect())),
-                _ => e.value().attr("href").and_then(|h| base.join(h.trim()).ok()).filter(|u| matches!(u.scheme(), "http" | "https")).map(Err),
+            .flat_map(|e| -> Vec<Result<String, Url>> {
+                let fetch = |h: &str| base.join(h.trim()).ok().filter(|u| matches!(u.scheme(), "http" | "https")).map(Err);
+                match e.value().name() {
+                    "style" => {
+                        let css: String = e.text().collect();
+                        crate::build::render::css_import_urls(&css).iter().filter_map(|h| fetch(h)).chain([Ok(css)]).collect()
+                    }
+                    _ => e.value().attr("href").and_then(fetch).into_iter().collect(),
+                }
             })
             .collect()
     };
@@ -91,22 +95,19 @@ async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut H
                 let fetched = fetch_raw(url.as_str(), client).await;
                 observe_pace(pacer, &host, &fetched);
                 match fetched {
-                    Ok(css) => sheets.push(Sheet { css, base: url }),
+                    Ok(css) => {
+                        for imported in crate::build::render::css_import_urls(&css) {
+                            notes.push(format!("stylesheet {url} imports {imported}, which is not read"));
+                        }
+                        sheets.push(Sheet { css, base: url });
+                    }
                     Err(e) => notes.push(format!("stylesheet {url} could not be read ({e}), so what it styles is missing")),
                 }
             }
         }
     }
-    for sheet in &sheets {
-        for imported in IMPORT.captures_iter(&strip_comments(&sheet.css)) {
-            notes.push(format!("stylesheet {} imports {}, which is not read", sheet.base, &imported[1]));
-        }
-    }
     sheets
 }
-
-/// An `@import` statement, capturing what it names.
-static IMPORT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#"@import\s+(?:url\()?\s*["']?([^"')\s;]+)"#).unwrap());
 
 /// The most font bytes one import copies. A family that would pass it is not
 /// copied at all: a variable face and its subsets run to a few hundred KB, so
@@ -190,7 +191,7 @@ async fn copy_fonts(
 /// The `@font-face` rule serving `face` from `fonts/<file>`, with only plain
 /// values of the descriptors and formats moss carries.
 fn face_rule(face: &FontFace, file: &str) -> String {
-    let format = face.format.as_deref().filter(|f| FORMATS.contains(f)).map(|f| format!(" format(\"{f}\")")).unwrap_or_default();
+    let format = face.format.as_deref().filter(|f| style::FONT_FORMATS.iter().any(|(name, _)| name == f)).map(|f| format!(" format(\"{f}\")")).unwrap_or_default();
     let descriptors: String = face
         .descriptors
         .iter()
@@ -202,20 +203,38 @@ fn face_rule(face: &FontFace, file: &str) -> String {
 
 /// The `@font-face` descriptors carried over; values are checked to be plain.
 const DESCRIPTORS: &[&str] = &["font-style", "font-weight", "font-stretch", "font-display", "unicode-range"];
-const FORMATS: &[&str] = &["woff2", "woff", "truetype", "opentype"];
 
 /// Whether the bytes open as a font file: an error page served with a 200 is not one.
 fn is_font(bytes: &[u8]) -> bool {
     [b"wOF2".as_slice(), b"wOFF", b"OTTO", b"true", &[0, 1, 0, 0]].iter().any(|magic| bytes.starts_with(magic))
 }
 
-/// `[site] color_scheme = "light"`, unless the folder already says.
-fn light_scheme_unless_set(out_dir: &Path) -> Result<(), String> {
+/// Relative luminance at which black and white text have equal contrast (about 0.179).
+const CONTRAST_MIDPOINT: f32 = 0.18;
+
+/// The scheme a source with no dark variant is fixed to: `"dark"` when its
+/// page is dark and its text is light, else `"light"`, so the scheme agrees
+/// with the colour tokens written beside it. The page colour is blended over
+/// white by its alpha first, so a translucent wash over a light page reads light.
+fn scheme_of(colours: &style::Colours) -> &'static str {
+    // Text ignores its alpha: alpha 1.0 leaves its colour unblended.
+    let lum = |c: Rgba, alpha: f32| {
+        let channel = |v: u8| (f32::from(v) * alpha + 255.0 * (1.0 - alpha)) / 255.0;
+        relative_luminance(channel(c.rgb.0), channel(c.rgb.1), channel(c.rgb.2))
+    };
+    match (colours.background, colours.text) {
+        (Some(bg), Some(text)) if lum(bg, bg.alpha) < CONTRAST_MIDPOINT && lum(text, 1.0) >= CONTRAST_MIDPOINT && lum(text, 1.0) > lum(bg, bg.alpha) => "dark",
+        _ => "light",
+    }
+}
+
+/// `[site] color_scheme = <scheme>`, unless the folder already says.
+fn fixed_scheme_unless_set(out_dir: &Path, scheme: &str) -> Result<(), String> {
     let config = crate::vault::config::load_managed_toml(&out_dir.join(".moss").join("config.toml"))?;
     if config.root.get("site").and_then(|s| s.get("color_scheme")).is_some() {
         return Ok(());
     }
-    crate::vault::config::save_site_str(&out_dir.to_string_lossy(), "color_scheme", "light")
+    crate::vault::config::save_site_str(&out_dir.to_string_lossy(), "color_scheme", scheme)
 }
 
 #[cfg(test)]

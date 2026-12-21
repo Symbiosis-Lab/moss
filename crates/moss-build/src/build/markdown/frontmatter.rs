@@ -182,7 +182,7 @@ title: Simple Page
     #[test]
     fn test_frontmatter_series_field_list() {
         let markdown = r#"---
-title: "无用之旅"
+title: "无名之旅"
 series:
   - "[[1-from-yosemite]]"
   - "[[2-cost-of-civilization]]"
@@ -706,7 +706,7 @@ analytics: "https://analytics.mysite.com/script.js"
 
     #[test]
     fn order_alias_parses_into_sort_list() {
-        let fm: FrontMatter = serde_yaml::from_str("title: T\norder: [a, b]\n").unwrap();
+        let fm = moss_core::frontmatter::typed("---\ntitle: T\norder: [a, b]\n---\n");
         match fm.sort {
             Some(moss_core::sort::SortField::List(items)) => assert_eq!(items, vec!["a", "b"]),
             other => panic!("order: should alias to sort, got {:?}", other),
@@ -716,7 +716,7 @@ analytics: "https://analytics.mysite.com/script.js"
     #[test]
     fn order_with_wikilinks_parses_into_sort_list() {
         // Real-world form: order: ["[[Ch 1]]", "[[Ch 2]]"]
-        let fm: FrontMatter = serde_yaml::from_str("title: T\norder:\n  - \"[[Ch 1]]\"\n  - \"[[Ch 2]]\"\n").unwrap();
+        let fm = moss_core::frontmatter::typed("---\ntitle: T\norder:\n  - \"[[Ch 1]]\"\n  - \"[[Ch 2]]\"\n---\n");
         match fm.sort {
             Some(moss_core::sort::SortField::List(items)) => {
                 assert_eq!(items, vec!["[[Ch 1]]", "[[Ch 2]]"]);

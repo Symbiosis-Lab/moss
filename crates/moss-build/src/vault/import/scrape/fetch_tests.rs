@@ -72,7 +72,7 @@ fn parse_retry_after_rejects_a_past_http_date() {
 fn observe_pace_passes_the_typed_status_through_to_the_pacer() {
     let mut pacer = HostPacer::default();
     let err: Result<(), FetchError> =
-        Err(FetchError { status: Some(429), message: "429 Too Many Requests".to_string() });
+        Err(FetchError { status: Some(429), message: "429 Too Many Requests".to_string(), kind: FailureKind::Incomplete });
     observe_pace(&mut pacer, "example.test", &err);
     assert!(pacer.current_interval("example.test") > std::time::Duration::ZERO);
 }
@@ -89,6 +89,7 @@ fn observe_pace_matches_by_typed_status_not_message_wording() {
     let err: Result<(), FetchError> = Err(FetchError {
         status: Some(429),
         message: "fetch failed, server said: too many requests".to_string(),
+        kind: FailureKind::Incomplete,
     });
     observe_pace(&mut pacer, "example.test", &err);
     assert!(
@@ -219,9 +220,9 @@ fn no_redirect_test_agent(url: &str) -> ureq::Agent {
 /// `Display` only ever prints `"{url}: status code {code}"` (see
 /// `ureq::error::Error`'s impl), so a test asserting on the human-
 /// readable reason must read it off the wrapped `Response` directly.
-fn refusal_detail(err: &ureq::Error) -> String {
+fn refusal_detail(err: &crate::system::redirects::RedirectError) -> String {
     match err {
-        ureq::Error::Status(_, resp) => resp.status_text().to_string(),
+        crate::system::redirects::RedirectError::Http(ureq::Error::Status(_, resp)) => resp.status_text().to_string(),
         other => other.to_string(),
     }
 }
@@ -1071,14 +1072,20 @@ async fn behind_a_proxy_the_proxy_does_the_lookup() {
     let url = format!("http://printer.test:{}/page", port_of(&printer));
     let client = Client::no_own_site();
     let timeout = std::time::Duration::from_secs(5);
+    let proxied_builder = |via| {
+        let (builder, proxied) = crate::system::proxy::builder_via(via);
+        (builder.timeout(timeout).redirects(0), proxied)
+    };
 
-    let proxied = agent_for(crate::system::proxy::proxied_agent_builder_via(Some(&proxy.url()), timeout, 0), &client);
+    let proxy_url = proxy.url();
+    let proxied = agent_for(proxied_builder(Some(&proxy_url)), &client);
     let response = fetch_with_validated_redirects(&proxied, &url, &client, None, None, None).expect("the proxy answers");
     assert_eq!(response.into_string().unwrap(), "via proxy");
 
-    let unproxied = agent_for(crate::system::proxy::proxied_agent_builder_via(None, timeout, 0), &client);
+    let unproxied = agent_for(proxied_builder(None), &client);
     let err = fetch_with_validated_redirects(&unproxied, &url, &client, None, None, None).expect_err("the same name, looked up here");
-    assert!(refusal_in(&err).is_some(), "{err}");
+    let crate::system::redirects::RedirectError::Http(inner) = &err else { panic!("{err}") };
+    assert!(refusal_in(inner).is_some(), "{err}");
     via_proxy.assert_async().await;
     direct.assert_async().await;
 }
@@ -1088,4 +1095,38 @@ fn a_lookup_reads_a_bracketed_address_and_fails_on_one_without_a_port() {
     let client = Client::no_own_site();
     assert!(is_refusal(&client.resolve("[fd00::1]:80").unwrap_err()));
     assert!(!is_refusal(&client.resolve("nas.test").unwrap_err()));
+}
+
+#[test]
+fn a_picture_is_named_by_its_address_else_its_alt_text() {
+    let named = |url: &str, alt: &str| picture_name(url, alt);
+    let name = |stem: &str, ext: Option<&str>| Some((stem.to_string(), ext.map(str::to_string)));
+    assert_eq!(named("https://studio.example/media/red-door.JPG?w=800", "ignored"), name("red-door", Some("jpg")));
+    assert_eq!(named("https://studio.example/media/image.png", "A red door"), name("A red door", Some("png")));
+    assert_eq!(named("https://cdn.example/0f3a9c2be41d.webp", "Opening night"), name("Opening night", Some("webp")));
+    assert_eq!(named("https://cdn.example/p/0f3a9c2be41d", "Opening night"), name("Opening night", None));
+    let long = "word ".repeat(30);
+    let (capped, _) = named("https://studio.example/image.png", &long).unwrap();
+    assert!(capped.chars().count() < 60 && !capped.ends_with(' '), "{capped:?}");
+    assert_eq!(named("https://cdn.example/0f3a9c2be41d.webp", ""), None);
+    assert_eq!(named("https://studio.example/", "   "), None);
+}
+
+/// A picture from an address with no extension, served as plain bytes, is
+/// named by what it is: here a GIF from a content-addressed gateway.
+#[tokio::test]
+async fn a_picture_served_with_no_picture_type_is_named_by_its_bytes() {
+    let mut server = test_server().await;
+    let _m = server
+        .mock("GET", "/ipfs/QmaExampleHash")
+        .with_status(200)
+        .with_header("content-type", "application/octet-stream")
+        .with_body(b"GIF89a\x01\x00\x01\x00\x00\x00\x00;".as_slice())
+        .create_async()
+        .await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let url = format!("{}/ipfs/QmaExampleHash", server.url());
+    let name = download_asset(&url, tmp.path(), &Client::no_own_site(), None).await.unwrap();
+    assert!(name.ends_with(".gif"), "{name}");
 }

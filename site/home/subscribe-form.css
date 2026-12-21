@@ -241,9 +241,11 @@
 }
 
 .moss-subscribe-form[data-moss-hosted="true"] .moss-subscribe-subscribed { display: none; }
-:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"] > :not(.moss-subscribe-subscribed) { display: none; }
+:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"]:not([data-door="list"]) > :not(.moss-subscribe-subscribed) { display: none; }
+:root:not([data-moss-subscribed]) .moss-list-door[data-signed-in],
+:root[data-moss-subscribed] .moss-list-door:not([data-signed-in]) { display: none; }
 
-:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"] .moss-subscribe-subscribed {
+:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"]:not([data-door="list"]) .moss-subscribe-subscribed {
   display: flex;
   flex: 1;
   align-items: center;
@@ -269,6 +271,16 @@
 }
 .moss-subscribe-form[data-state="error"] .moss-subscribe-status__icon {
   color: var(--moss-error, #c85450);
+}
+
+.moss-subscribe-form[data-confirm] > :not(.moss-btn-slot, .moss-subscribe-status) { display: none; }
+.moss-subscribe-form[data-confirm] .moss-subscribe-status {
+  order: -1;
+  flex: 1;
+  min-inline-size: 0;
+  margin-block-start: 0;
+  opacity: 1;
+  transform: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

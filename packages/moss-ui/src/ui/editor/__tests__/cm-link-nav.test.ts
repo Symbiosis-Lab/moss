@@ -95,7 +95,6 @@ function linkEnvelope(target: string, resolvedPath: string | null): EditorRefere
     resolved_path: resolvedPath,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 
@@ -119,7 +118,6 @@ function embedEnvelope(
     resolved_path: opts.resolvedPath ?? null,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 
@@ -298,34 +296,34 @@ describe('linkNavExtension', () => {
     // page) is a deployed URL with no source file: following it shows the
     // page in the main preview instead of opening nothing.
     emitSpy.mockClear();
-    const doc = 'By [馬欣宜](/authors/馬欣宜/) here.';
+    const doc = 'By [江若汀](/authors/江若汀/) here.';
     createView(doc);
-    store.set('/authors/馬欣宜/ false', {
-      ...linkEnvelope('/authors/馬欣宜/', null),
+    store.set('/authors/江若汀/ false', {
+      ...linkEnvelope('/authors/江若汀/', null),
       kind: { kind: 'link', data: { anchor: null } },
-      url: '/authors/馬欣宜/',
+      url: '/authors/江若汀/',
     });
     const clickPos = doc.indexOf('/authors/') + 3;
     view.posAtCoords = () => clickPos;
     view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { metaKey: true, bubbles: true }));
 
     expect(dispatched).toHaveLength(0);
-    expect(emitSpy).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/authors/馬欣宜/' });
+    expect(emitSpy).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/authors/江若汀/' });
   });
 
   test('Cmd+Click on a moved link opens the page it lives at now', () => {
-    const doc = 'By [馬欣宜](/authors/馬欣宜/) here.';
+    const doc = 'By [江若汀](/authors/江若汀/) here.';
     createView(doc);
-    store.set('/authors/馬欣宜/ false', {
-      ...linkEnvelope('/authors/馬欣宜/', '/vault/about/ma.md'),
-      kind: { kind: 'moved', data: { canonical: '/about/ma/' } },
-      url: '/about/ma/',
+    store.set('/authors/江若汀/ false', {
+      ...linkEnvelope('/authors/江若汀/', '/vault/about/jo.md'),
+      kind: { kind: 'moved', data: { canonical: '/about/jo/' } },
+      url: '/about/jo/',
     });
     view.posAtCoords = () => doc.indexOf('/authors/') + 3;
     view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { metaKey: true, bubbles: true }));
 
     expect(dispatched).toHaveLength(1);
-    expect(dispatched[0].detail.filePath).toBe('/vault/about/ma.md');
+    expect(dispatched[0].detail.filePath).toBe('/vault/about/jo.md');
   });
 
   test('Cmd+Click on a not-found link does nothing', () => {
@@ -458,10 +456,10 @@ describe('following an embed', () => {
   }
 
   test('Mod-Enter on a folder embed opens its index source', () => {
-    const doc = 'x\n\n![[/awards/|style:grid]]\n';
-    // The folder publishes at /awards/ but its source is the CJK file — the
-    // slug-override case the backend resolves through FolderFacts.
-    store.set('/awards/ true', embedEnvelope('/awards/', {
+    const doc = 'x\n\n![[/annals/|style:grid]]\n';
+    // The folder publishes at /annals/ but its source is the CJK file — the
+    // slug-override case the backend resolves through the build's map.
+    store.set('/annals/ true', embedEnvelope('/annals/', {
       resolvedPath: '/project/獎項/獎項.md',
     }));
     createView(doc, doc.indexOf('![[') + 4);
@@ -597,8 +595,8 @@ describe('following an embed', () => {
   });
 
   test('Cmd+Click on the raw source of an embed follows it', () => {
-    const doc = '![[/awards/|style:grid]]\n';
-    store.set('/awards/ true', embedEnvelope('/awards/', {
+    const doc = '![[/annals/|style:grid]]\n';
+    store.set('/annals/ true', embedEnvelope('/annals/', {
       resolvedPath: '/project/獎項/獎項.md',
     }));
     createView(doc);
@@ -861,6 +859,17 @@ describe('hitSiteAt: the pointer is on a reference only over its destination', (
     }
   });
 
+  test.each(['[[note]]', '![[note]]'])('following %s cannot borrow a matching Markdown destination', (doc) => {
+    const cache: ReferenceCacheRead = {
+      get: (_, embed, wiki) => ({
+        kind: { kind: wiki ? 'ambiguous-note' : 'link' },
+        resolved_path: wiki && embed === doc.startsWith('!') ? null : '/other/note.md',
+        resolved: null, url: null,
+      } as EditorReferenceResolution),
+    };
+    expect(navigateToReference(cache, follow(doc, 4)!)).toBe(false);
+  });
+
   test('a markdown link follows its URL; a wikilink follows its page, label or not', () => {
     expect(follow('[text](a.md)', 8)).toMatchObject({ text: 'a.md', isEmbed: false });
     expect(follow('[[Page|Shown]]', 3)).toMatchObject({ text: 'Page', isEmbed: false });
@@ -958,7 +967,7 @@ describe('referenceSiteAt with embeds (what Mod-Enter follows)', () => {
 
   test('followTargetAt is this resolver, strict, mapped to its own shape', () => {
     const state = siteState('x ![[pic.png]] y');
-    expect(followTargetAt(state, 6)).toEqual({ text: 'pic.png', isEmbed: true, from: 2, to: 14 });
+    expect(followTargetAt(state, 6)).toEqual({ text: 'pic.png', isEmbed: true, wiki: true, from: 2, to: 14 });
     expect(followTargetAt(state, 14)).toBeNull();
   });
 });

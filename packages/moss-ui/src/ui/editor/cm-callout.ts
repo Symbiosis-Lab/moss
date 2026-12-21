@@ -13,6 +13,9 @@ import { Extension, RangeSetBuilder, StateField } from '@codemirror/state';
 import type { EditorState } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import type { SyntaxNode } from './cm-markdown-style';
+import { t } from '../i18n';
+import type { CtxMenuEntry } from '../shared/ui/ctx-menu';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -48,6 +51,65 @@ export function extractCalloutBlocks(state: EditorState): CalloutBlock[] {
     },
   });
   return blocks;
+}
+
+/** The callout kinds the quote's menu offers; any other kind typed by hand stays as written. */
+const CALLOUT_MENU_KINDS = ['note', 'tip', 'warning', 'danger', 'example'] as const;
+
+/** The first line of the outermost quote around `pos`, and its kind when it is a callout. */
+function quoteHead(state: EditorState, pos: number): { from: number; to: number; text: string; kind: string | null } | null {
+  let top: number | null = null;
+  for (let n: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) {
+    if (n.name === 'Blockquote') top = n.from;
+  }
+  if (top === null) return null;
+  const line = state.doc.lineAt(top);
+  return { from: line.from, to: line.to, text: line.text, kind: CALLOUT_OPEN.exec(line.text)?.[1].toLowerCase() ?? null };
+}
+
+/** The kind of the callout around `pos`; null in a plain quote or outside one. */
+function calloutKindAt(state: EditorState, pos: number): string | null {
+  return quoteHead(state, pos)?.kind ?? null;
+}
+
+/**
+ * Make the quote around `pos` a callout of `kind`, in one transaction: a callout's kind word is
+ * replaced, a plain quote gets `[!kind]` after its first `>`. False outside a quote, or when its first
+ * line opens a nested quote.
+ */
+function setCalloutKind(view: EditorView, pos: number, kind: string): boolean {
+  const head = quoteHead(view.state, pos);
+  if (!head) return false;
+  const m = CALLOUT_OPEN.exec(head.text);
+  const change = m
+    ? { from: head.from + m[0].length - m[1].length - 1, to: head.from + m[0].length - 1, insert: kind }
+    : (() => {
+        const at = head.text.indexOf('>') + 1;
+        const space = head.text[at] === ' ' ? 1 : 0;
+        // `> > x` opens with a nested quote; a kind written there would turn its `>` into text.
+        if (head.text[at + space] === '>') return null;
+        return { from: head.from + at + space, insert: space ? `[!${kind}] ` : ` [!${kind}] ` };
+      })();
+  if (!change) return false;
+  view.dispatch({ changes: change, userEvent: 'input.callout-kind' });
+  return true;
+}
+
+/** A quote's menu also names the callout kinds; choosing one writes it on the quote's first line. */
+export function calloutEntries(view: EditorView, lineFrom: number): CtxMenuEntry[] {
+  const now = calloutKindAt(view.state, lineFrom);
+  return [
+    { kind: 'separator' },
+    ...CALLOUT_MENU_KINDS.map((kind): CtxMenuEntry => ({
+      id: `callout-${kind}`,
+      label: t(`indicator.callout.${kind}`),
+      current: now === kind,
+      action: () => {
+        setCalloutKind(view, lineFrom, kind);
+        view.focus();
+      },
+    })),
+  ];
 }
 
 /**

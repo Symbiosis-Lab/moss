@@ -87,7 +87,13 @@ function draw(values: SettingTable, fields: SettingField[] = [SERVICE, OPEN]) {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
-const entry = (id: string) => container.querySelector<HTMLElement>(`[data-entry="services:${id}"]`)!;
+/** An entry's row, opened as a person opens it. */
+const entry = (id: string) => {
+  const el = container.querySelector<HTMLElement>(`[data-entry="services:${id}"]`)!;
+  const head = el.querySelector<HTMLElement>(".moss-disclosure__head")!;
+  if (head.getAttribute("aria-expanded") === "false") head.click();
+  return el;
+};
 const row = (scope: HTMLElement, key: string) => scope.querySelector<HTMLElement>(`[data-field="${key}"]`)!;
 const input = (scope: HTMLElement, key: string) => row(scope, key).querySelector<HTMLInputElement>("input")!;
 const select = (scope: HTMLElement, key: string) => row(scope, key).querySelector<HTMLSelectElement>("select")!;
@@ -119,7 +125,7 @@ describe("site settings form", () => {
   it("reads the kind of a service saved without one from the keys it holds", () => {
     draw({ services: { call: { name: "Call", minutes: 30, price: 0 } } });
     const card = entry("call");
-    expect(select(card, "charge").value).toBe("fixed");
+    expect(row(card, "charge").querySelector('[aria-checked="true"]')!.textContent).toBe("Fixed price");
     expect(row(card, "per_hour").hidden).toBe(true);
     expect(row(card, "minutes").hidden).toBe(false);
     expect(row(card, "minutes").textContent).toContain("minutes");
@@ -127,9 +133,7 @@ describe("site settings form", () => {
 
   it("switching the kind writes it, removes the other kind's keys and starts the new ones at their defaults", async () => {
     draw({ services: { call: { name: "Call", minutes: 30, price: 900 } } });
-    const choice = select(entry("call"), "charge");
-    choice.value = "hourly";
-    choice.dispatchEvent(new Event("change"));
+    row(entry("call"), "charge").querySelector<HTMLElement>('[data-value="hourly"]')!.click();
     await flush();
     expect(writes).toEqual([
       [["services", "call", "charge"], "hourly"],
@@ -169,15 +173,15 @@ describe("site settings form", () => {
     const order = (scope: Element) =>
       [...scope.children].map((el) => (el as HTMLElement).dataset.field ?? (el as HTMLElement).className.split(" ")[0] + ":" + el.textContent);
     const card = order(entry("walk").querySelector(".moss-info-grid")!);
-    expect(card.indexOf("moss-settings-section-title:Hours")).toBe(card.indexOf("min") - 1);
-    expect(card.indexOf("deposit")).toBe(card.indexOf("percent") - 1);
+    expect(card.filter((c) => c === "hours" || c === "deposit")).toEqual(["hours", "deposit"]);
+    expect(row(entry("walk"), "hours").querySelectorAll("[data-field]").length).toBe(2);
     const top = order(container.querySelector('[data-slot="site-settings-fields"]') ?? container);
     expect(top.indexOf("moss-settings-section-title:Offer")).toBeLessThan(top.indexOf("moss-settings-section-title:Services"));
   });
 
   it("removes a service by its path", async () => {
     draw({ services: { walk: { name: "Walk", per_hour: 100, hours: { min: 1, max: 2 } } } });
-    entry("walk").querySelector<HTMLButtonElement>(".moss-site-settings-entry__head button")!.click();
+    entry("walk").querySelector<HTMLButtonElement>('[data-action="remove"]')!.click();
     await flush();
     expect(writes).toEqual([[["services", "walk"], null]]);
     expect(container.querySelector('[data-entry="services:walk"]')).toBeNull();
@@ -185,12 +189,12 @@ describe("site settings form", () => {
 
   it("an optional table is added with its defaults and removed whole", async () => {
     draw({ services: { walk: { name: "Walk", per_hour: 100, hours: { min: 1, max: 2 } } } });
-    expect(row(entry("walk"), "percent").hidden).toBe(true);
+    expect(row(entry("walk"), "percent")).toBeNull();
     const sw = () => row(entry("walk"), "deposit").querySelector<HTMLElement>('[role="switch"]')!;
     sw().click();
     await flush();
     expect(writes).toEqual([[["services", "walk", "deposit"], { percent: 50 }]]);
-    expect(row(entry("walk"), "percent").hidden).toBe(false);
+    expect(row(entry("walk"), "percent")).not.toBeNull();
     sw().click();
     await flush();
     expect(writes[1]).toEqual([["services", "walk", "deposit"], null]);

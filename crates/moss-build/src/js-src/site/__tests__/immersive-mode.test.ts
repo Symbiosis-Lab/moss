@@ -85,6 +85,30 @@ describe("initImmersiveMode", () => {
     expect(wrapper!.querySelector(".immersive-fullscreen-btn")).not.toBeNull();
   });
 
+  test("wraps an iframe that is a top-level block inside a page's section", () => {
+    document.body.innerHTML = `
+      <main><article class="container">
+        <section class="moss-section" data-width="screen"><h2>A</h2><iframe src="./app/index.html"></iframe></section>
+      </article></main>`;
+
+    initImmersiveMode();
+
+    const wrapper = document.querySelector(
+      "main > article.container > section > .immersive-iframe-wrapper"
+    );
+    expect(wrapper).not.toBeNull();
+    expect(wrapper!.querySelector(":scope > iframe")).not.toBeNull();
+  });
+
+  test("leaves an iframe nested deeper in a section alone", () => {
+    document.body.innerHTML = `
+      <main><article class="container">
+        <section data-width="screen"><div class="band"><iframe src="./app/index.html"></iframe></div></section>
+      </article></main>`;
+    initImmersiveMode();
+    expect(document.querySelector(".immersive-iframe-wrapper")).toBeNull();
+  });
+
   test("does nothing when the article container has no direct-child iframe", () => {
     document.body.innerHTML = `<main><article class="container"><p>text</p></article></main>`;
     initImmersiveMode();

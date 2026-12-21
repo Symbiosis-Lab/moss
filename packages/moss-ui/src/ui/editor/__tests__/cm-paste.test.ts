@@ -16,6 +16,7 @@ import { EditorView } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
 import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import { handlePaste, type ClipboardLike } from '../cm-paste';
+import { pickedRef } from './mock-data';
 
 function makeView(doc: string, anchor = 0, head = anchor): EditorView {
   const container = document.createElement('div');
@@ -81,13 +82,15 @@ describe('paste clipboard image → save + insert', () => {
   // saveImage returns the stored file's project-relative path; the embed is
   // `![](dest)`, `dest` coming from the engine (asset_ref_for_path) as the
   // path from the page. Stubbed here for a page in `posts/`.
-  const destinationFor = vi.fn(async (target: string) =>
-    target.startsWith('posts/') ? target.slice('posts/'.length).replace(/ /g, '%20') : `../${target}`);
+  const refFor = vi.fn(async (target: string) => {
+    const insert = target.startsWith('posts/') ? target.slice('posts/'.length).replace(/ /g, '%20') : `../${target}`;
+    return pickedRef(insert, `![](${insert})`);
+  });
   const opts = (stored: string | null | string[]) => ({
     saveImage: Array.isArray(stored)
       ? stored.reduce((m, v) => m.mockResolvedValueOnce(v), vi.fn())
       : vi.fn().mockResolvedValue(stored),
-    destinationFor,
+    refFor,
   });
 
   test('image file is saved and ![](path) inserted at the cursor', async () => {
@@ -105,7 +108,7 @@ describe('paste clipboard image → save + insert', () => {
     expect(name).toMatch(/\.png$/);
     expect(typeof base64).toBe('string');
     expect(base64.length).toBeGreaterThan(0);
-    expect(destinationFor).toHaveBeenCalledWith('posts/pasted-image.png');
+    expect(refFor).toHaveBeenCalledWith('posts/pasted-image.png');
     view.destroy();
   });
 

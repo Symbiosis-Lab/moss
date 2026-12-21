@@ -180,6 +180,25 @@ describe('with preview features off, the preview is the published page', () => {
   });
 });
 
+describe("a picture's frame for the editor's focus point", () => {
+  test('is measured again on the page that replaced the one asked, so the dot still comes', async () => {
+    vi.mocked(host.bus.emit).mockClear();
+    let arrived = false;
+    const callBridge = vi.fn(async (method: string) => {
+      if (!arrived) throw new Error('the page asked is gone');
+      return method === 'document.querySelector' ? { boundingRect: { left: 0, top: 0, width: 300, height: 100 } } : true;
+    });
+    bound = bindPreviewInstruments({ callBridge } as never, null, () => 'p.md', () => true);
+    handlers.get(HERO_FRAME_REQUEST)!({ path: 'p.md', line: 7 });
+    await settle(); await settle();
+    expect(host.bus.emit).not.toHaveBeenCalled();
+    arrived = true;
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'moss-navigation', url: 'http://localhost/' } }));
+    await settle(); await settle();
+    expect(host.bus.emit).toHaveBeenCalledWith(HERO_FRAME, { line: 7, width: 300, height: 100 });
+  });
+});
+
 describe('pointOfCssPosition', () => {
   test.each([
     ['20% 62%', { x: 20, y: 62 }],
@@ -195,5 +214,24 @@ describe('pointOfCssPosition', () => {
     expect(pointOfCssPosition('')).toBeNull();
     expect(pointOfCssPosition('calc(10px) 2em')).toBeNull();
     expect(pointOfCssPosition('constructor')).toBeNull();
+  });
+});
+
+describe("the page's own elements", () => {
+  test('every question to the bridge names the page, so a block embedded from another file at the same line is not matched', async () => {
+    const callBridge = vi.fn(async (method: string) =>
+      method === 'document.querySelector' ? { boundingRect: { left: 0, top: 0, width: 400, height: 200 }, attributes: { style: '' } } : true);
+    bound = bindPreviewInstruments({ callBridge } as never, document.createElement('iframe'), () => 'p.md', () => true);
+    const emit = async (name: string, payload: unknown) => { handlers.get(name)!(payload); await settle(); await settle(); };
+    await emit(HERO_FRAME_REQUEST, { path: 'p.md', line: 3 });
+    await emit(HERO_IMAGE_FOCUS, { path: 'p.md', line: 3, position: '20% 30%' });
+    await emit(HERO_WORDS, { path: 'p.md', line: 3 });
+    const asked = callBridge.mock.calls.map(([method, ...args]) => [method, args.length, args.at(-1)]);
+    expect(new Set(asked.map(([method]) => method))).toEqual(new Set(['document.querySelector', 'element.setStyle']));
+    for (const [method, count, last] of asked) {
+      expect(count).toBe(method === 'element.setStyle' ? 4 : 2);
+      expect(last).toBeNull();
+    }
+    document.querySelectorAll('.moss-instrument-layer').forEach((n) => n.remove());
   });
 });

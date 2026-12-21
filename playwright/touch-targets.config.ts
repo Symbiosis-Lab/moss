@@ -6,8 +6,9 @@
  * resolving through custom properties and media queries, `::after` hit-area
  * geometry) is exactly what a Rust test reading emitted CSS cannot do.
  *
- * Two real scratch sites are built and served — one with an authored
- * footer.md, one relying on the generated fallback footer — because the
+ * Three real scratch sites are built and served — one with an authored
+ * footer.md list, one whose footer.md is a listing embed, one relying on
+ * the generated fallback footer — because the
  * footer fix has to reach whatever moss actually emits for each, not a
  * hand-written lookalike. Nav and subscribe stay stylesheet-injection: their
  * markup shape (plain `<a>`, `.active`, `.moss-btn`) carries no analogous
@@ -25,12 +26,16 @@ import { buildScratchSite } from '../tests/e2e/helpers/scratch-site';
 import {
   TOUCH_TARGETS_FOOTER_MD_GATE,
   TOUCH_TARGETS_FOOTER_FALLBACK_GATE,
+  TOUCH_TARGETS_FOOTER_LISTING_GATE,
+  TOUCH_TARGETS_NAV_THEME_GATE,
 } from '../tests/e2e/helpers/gate-sites';
 import { defineGateConfig } from './define-gate-config';
 import { gatePort } from './gate-ports';
 
 const footerMdServeDir = buildScratchSite(TOUCH_TARGETS_FOOTER_MD_GATE);
 const footerFallbackServeDir = buildScratchSite(TOUCH_TARGETS_FOOTER_FALLBACK_GATE);
+const footerListingServeDir = buildScratchSite(TOUCH_TARGETS_FOOTER_LISTING_GATE);
+const navThemeServeDir = buildScratchSite(TOUCH_TARGETS_NAV_THEME_GATE);
 
 export default defineGateConfig({
   gate: 'touch-targets',
@@ -38,5 +43,7 @@ export default defineGateConfig({
   webServer: [
     { serveDir: footerMdServeDir, port: gatePort('touch-targets:footer-md') },
     { serveDir: footerFallbackServeDir, port: gatePort('touch-targets:footer-fallback') },
+    { serveDir: footerListingServeDir, port: gatePort('touch-targets:footer-listing') },
+    { serveDir: navThemeServeDir, port: gatePort('touch-targets:nav-theme') },
   ],
 });

@@ -74,7 +74,7 @@
 //!   moss renders HTML before the video worker runs, so a render that precedes
 //!   the encode ships the single-src form with live hydration, and the ladder
 //!   appears in the render that follows it: the watch loop's re-render when
-//!   the media settles, or, for `moss build` and `moss deploy`, the second pass
+//!   the media settles, or, for `moss build` and `moss publish`, the second pass
 //!   the build runs itself before it exits. That ordering is also what keeps
 //!   the never-404 rule. A `<video>` does advance past a failed
 //!   `<source>` (that is what the MP4 last-resort below relies on), but only

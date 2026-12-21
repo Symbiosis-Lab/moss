@@ -10,7 +10,9 @@
 #   bash scripts/build-moss-cli.sh --release
 #   bash scripts/build-moss-cli.sh --locked --profile release-optimized \
 #     --target x86_64-apple-darwin --target aarch64-apple-darwin
+# MOSS_CARGO_BUILD names another build subcommand, such as `zigbuild` for the
+# static Linux binaries.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 pnpm --filter ./packages/moss-ui run build:browser
-MOSS_REQUIRE_UI_BUNDLE=1 cargo build -p moss-cli "$@"
+MOSS_REQUIRE_UI_BUNDLE=1 cargo "${MOSS_CARGO_BUILD:-build}" -p moss-cli "$@"

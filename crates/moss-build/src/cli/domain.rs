@@ -21,7 +21,7 @@
 
 use crate::build::site_config::site_id_for_folder;
 use crate::cli::{client_for_folder, emit, run_async, Outcome};
-use crate::seta::cdn::{CdnStatus, DomainCdn};
+use crate::seta::connect::{connect_domain, normalize_domain, required_records, ConnectError, ConnectedDomain, Hosting};
 use crate::seta::client::MossSetaClient;
 use crate::vault_root::VaultRoot;
 
@@ -110,39 +110,11 @@ EXAMPLES:
     );
 }
 
+fn source(host: &Hosting) -> &'static str {
+    if host.managed { "moss" } else { "external" }
+}
+
 const RERUN: &str = "Re-running the same command is safe: it reuses what already exists.";
-
-/// Whether moss or the owner runs a domain's DNS decides what is printed and
-/// which host visitors see.
-struct Hosting {
-    apex: String,
-    managed: bool,
-}
-
-impl Hosting {
-    fn source(&self) -> &'static str {
-        if self.managed { "moss" } else { "external" }
-    }
-
-    fn www(&self) -> String {
-        format!("www.{}", self.apex)
-    }
-
-    /// Moss-run domains are served at the apex; owner-run ones redirect the
-    /// apex to www.
-    fn canonical(&self) -> String {
-        if self.managed { self.apex.clone() } else { self.www() }
-    }
-
-    async fn of(client: &MossSetaClient, apex: &str) -> Result<Option<Self>, crate::seta::client::SetaError> {
-        let owned = client.get_assignable_domains().await?;
-        Ok(owned
-            .domains
-            .iter()
-            .find(|d| d.host == apex)
-            .map(|d| Hosting { apex: apex.to_string(), managed: d.source == "moss" }))
-    }
-}
 
 async fn cmd_list(folder: &str, json: bool) -> i32 {
     let root = VaultRoot::resolve(folder);
@@ -196,12 +168,7 @@ async fn cmd_link(folder: &str, domain: &str, json: bool) -> i32 {
         Ok(c) => c,
         Err(e) => return emit(Outcome::fail(json, 1, e)),
     };
-    let site_id = match site_id_for_folder(folder_path) {
-        Ok(s) => s,
-        Err(e) => return emit(Outcome::fail(json, 1, e)),
-    };
-    let target = LinkTarget { client: &client, config_folder: &folder_path.to_string_lossy(), shown_folder: folder, site_id: &site_id };
-    emit(link_flow(&target, domain, json).await)
+    emit(link_flow(&client, folder_path, folder, domain, json).await)
 }
 
 async fn cmd_status(folder: &str, domain: &str, json: bool) -> i32 {
@@ -213,87 +180,38 @@ async fn cmd_status(folder: &str, domain: &str, json: bool) -> i32 {
     emit(status_flow(&client, folder, domain, json, &records::SystemLookup).await)
 }
 
-/// Where a link goes and how the folder is named back to the user.
-pub(crate) struct LinkTarget<'a> {
-    pub client: &'a MossSetaClient,
-    /// The resolved folder, for reading and writing its config.
-    pub config_folder: &'a str,
-    /// The folder as the user typed it, for the next command we print.
-    pub shown_folder: &'a str,
-    pub site_id: &'a str,
-}
-
-/// Link the apex, learn whether moss or the owner runs its DNS, and for an
-/// owner-run domain start edge acceleration once and link `www.` too: the
-/// origin redirects a bare domain to www only when a `www.` link exists, and
-/// serves the edge's requests for www only under that same link. Every step
-/// is idempotent, so a failed run is repaired by running it again.
-pub(crate) async fn link_flow(t: &LinkTarget<'_>, input: &str, json: bool) -> Outcome {
-    let apex = match records::normalize_domain(input) {
-        Ok(d) => d,
-        Err(e) => return Outcome::fail(json, 1, e),
+/// `folder` is the resolved one; `shown_folder` is what the user typed, for the
+/// next command we print.
+pub(crate) async fn link_flow(client: &MossSetaClient, folder: &std::path::Path, shown_folder: &str, input: &str, json: bool) -> Outcome {
+    let failed = |e: &dyn std::fmt::Display| Outcome::fail(json, 2, format!("{} {}", e, RERUN));
+    let ConnectedDomain { host, site_id, linked, edge } = match connect_domain(client, folder, input).await {
+        Ok(c) => c,
+        Err(ConnectError::Refused(e)) => return Outcome::fail(json, 1, e),
+        Err(e) => return failed(&e),
     };
-    let fail = |code: i32, e: &dyn std::fmt::Display| Outcome::fail(json, code, format!("{} {}", e, RERUN));
-    let (client, folder) = (t.client, t.config_folder);
-
-    if let Err(e) = client.link_custom_domain(t.site_id, &apex).await {
-        return fail(2, &e);
-    }
-    // `resolve_site_url` reads `[site].url`; without this write a
-    // linked site keeps resolving og:url/canonical/sitemap to its subdomain.
-    if let Err(e) = crate::vault::config::set_domain_in_config(folder, &apex) {
-        return fail(2, &format!("domain linked, but failed to record it locally: {}", e));
-    }
-    let host = match Hosting::of(client, &apex).await {
-        Ok(Some(h)) => h,
-        Ok(None) => return fail(2, &"the hosting service linked the domain but does not list it"),
-        Err(e) => return fail(2, &e),
+    let cdn = match edge.transpose() {
+        Ok(c) => c,
+        Err(e) => return failed(&e),
     };
-
-    let mut linked = vec![apex.clone()];
-    let mut cdn: Option<DomainCdn> = None;
-    let mut connect = None;
-    if host.managed {
-        crate::vault::deployment_state::observe_and_record_cdn(client, &apex, folder).await;
-    } else {
-        // Starting acceleration spends a quota shared by every user and mints
-        // fresh validation values, so a re-run reuses what is already there.
-        let current = match client.get_domain_cdn(&apex).await {
-            Ok(c) => c,
-            Err(e) => return fail(2, &e),
-        };
-        let started = if current.records.is_empty() || matches!(current.cdn_status, CdnStatus::Disabled | CdnStatus::Failed) {
-            match client.start_domain_cdn(&apex).await {
-                Ok(c) => c,
-                Err(e) => return fail(2, &e),
-            }
-        } else {
-            current
-        };
-        if let Err(e) = client.link_custom_domain(t.site_id, &host.www()).await {
-            return fail(2, &e);
-        }
-        linked.push(host.www());
-        if let Some(word) = started.cdn_status.wire_word() {
-            let _ = crate::vault::deployment_state::record_cdn_status(folder, word);
-        }
-        cdn = Some(started);
-        // Optional: a service without the route, or a provider without the
-        // flow, leaves the records table as the whole answer.
-        connect = client.get_domain_connect(&apex).await.unwrap_or_else(|e| {
-            log::debug!(target: "seta", "no one-step setup link for {}: {}", apex, e);
+    // Optional: a service without the route, or a provider without the flow,
+    // leaves the records table as the whole answer.
+    let connect = match cdn {
+        Some(_) => client.get_domain_connect(&host.apex).await.unwrap_or_else(|e| {
+            log::debug!(target: "seta", "no one-step setup link for {}: {}", host.apex, e);
             None
-        });
-    }
-    let rows = cdn.as_ref().map(|c| records::required_records(&c.records)).unwrap_or_default();
-    let (apex, site_id, www, canonical) = (&host.apex, t.site_id, host.www(), host.canonical());
-    let next = format!("moss domain status {} {}", t.shown_folder, apex);
+        }),
+        None => None,
+    };
+    let unread = cdn.as_ref().is_some_and(|c| c.records.is_empty());
+    let rows = cdn.as_ref().filter(|_| !unread).map(|c| required_records(&c.records)).unwrap_or_default();
+    let (apex, www, canonical) = (&host.apex, host.www(), host.canonical());
+    let next = format!("moss domain {} {} {}", if unread { "link" } else { "status" }, shown_folder, apex);
 
     let out = if json {
         let v = serde_json::json!({
             "domain": apex,
             "site_id": site_id,
-            "source": host.source(),
+            "source": source(&host),
             "canonical_host": canonical,
             "linked": linked,
             "cdn_status": cdn.as_ref().and_then(|c| c.cdn_status.wire_word()),
@@ -308,6 +226,8 @@ pub(crate) async fn link_flow(t: &LinkTarget<'_>, input: &str, json: bool) -> Ou
         format!(
             "Linked {apex} to site {site_id}.\n\nThis domain was bought through moss, so moss manages its DNS. There is nothing to add.\n"
         )
+    } else if unread {
+        format!("Linked {apex} and {www} to site {site_id}.\n\nThe hosting service could not read the DNS records just now. Run `{next}` again to see them.\n")
     } else {
         let intro = match &connect {
             Some(c) => format!(
@@ -334,7 +254,7 @@ pub(crate) async fn status_flow(
     json: bool,
     lookup: &dyn records::Lookup,
 ) -> Outcome {
-    let apex = match records::normalize_domain(input) {
+    let apex = match normalize_domain(input) {
         Ok(d) => d,
         Err(e) => return Outcome::fail(json, 1, e),
     };
@@ -361,7 +281,7 @@ pub(crate) async fn status_flow(
         };
         (Vec::new(), records::managed_verdict(dns_ok, cdn.cdn_status, &retry))
     } else {
-        let required = records::required_records(&cdn.records);
+        let required = required_records(&cdn.records);
         let checks = records::check_records(&apex, &required, cdn.cdn_status, lookup);
         let verdict = records::verdict(&checks, cdn.records.len(), cdn.cdn_status, &retry);
         (checks, verdict)
@@ -371,7 +291,7 @@ pub(crate) async fn status_flow(
     let out = if json {
         let v = serde_json::json!({
             "domain": apex,
-            "source": host.source(),
+            "source": source(&host),
             "canonical_host": canonical,
             "verdict": verdict.word(),
             "reason": match &verdict { records::Verdict::Failed(w) => Some(w.clone()), _ => None },

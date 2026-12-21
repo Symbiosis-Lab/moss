@@ -1,10 +1,13 @@
 //! The site's navigation bar and breadcrumb trail: which pages each lists, in
 //! what order, and their markup. The build and every host draw both from here.
 
+use std::collections::BTreeSet;
+
 use super::site_page::SitePage;
 use crate::frontmatter_typed::BreadcrumbSetting;
 use crate::i18n::Language;
 use crate::media::{html_escape, html_escape_attr};
+use crate::sort::{inferred_sort, sort_by_resolved, ResolvedSort, SortField, SortableDoc, SortableLabel};
 
 pub mod footer;
 pub mod slot;
@@ -146,42 +149,98 @@ pub fn nav_bar_pages<'a, P: SitePage>(pages: &'a [P], lang: Language, edition: &
         .collect()
 }
 
-/// One header entry: its sort keys and its link or group.
+/// One header entry: its link or group, and what the listing sort reads of the
+/// page (or term kind) behind it.
 pub struct NavItem<'a> {
-    pub weight: Option<i32>,
-    /// Plain-text label, the alphabetical tiebreak.
+    pub order: Option<i32>,
+    /// Plain-text label shown for the entry.
     pub label: &'a str,
     pub html: String,
+    sort_label: &'a str,
+    date: Option<&'a str>,
+    url_path: String,
+    stem: &'a str,
+    match_name: &'a str,
+    is_folder: bool,
 }
 
-/// Header order, for both levels: weighted entries first by weight, then the
-/// rest, ties by label, so the order does not follow the folder walk.
-pub fn sort_nav_items(items: &mut [NavItem<'_>]) {
-    items.sort_by(|a, b| match (a.weight, b.weight) {
-        (Some(aw), Some(bw)) => aw.cmp(&bw).then_with(|| a.label.cmp(b.label)),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => a.label.cmp(b.label),
+impl<'a> NavItem<'a> {
+    fn page<P: SitePage + ?Sized>(page: &'a P, html: String) -> Self {
+        Self {
+            order: page.order(), label: page.nav_text(), html, sort_label: page.label(), date: page.date(),
+            url_path: page.url_path().to_string(), stem: page.clean_stem(), match_name: page.order_match_name(),
+            is_folder: page.is_folder_index(),
+        }
+    }
+
+    /// The entry of a term kind's root, which no page backs: a folder with no date.
+    pub fn term(key: &'a str, label: &'a str, order: Option<i32>, html: String) -> Self {
+        Self { order, label, html, sort_label: label, date: None, url_path: format!("{key}/index.html"), stem: key, match_name: key, is_folder: true }
+    }
+}
+
+impl SortableDoc for NavItem<'_> {
+    fn url_path(&self) -> &str { &self.url_path }
+    fn date(&self) -> Option<&str> { self.date }
+    fn order(&self) -> Option<i32> { self.order }
+    fn declared_sort(&self) -> Option<&SortField> { None }
+    fn clean_stem(&self) -> &str { self.stem }
+    fn is_folder_index(&self) -> bool { self.is_folder }
+    fn order_match_name(&self) -> &str { self.match_name }
+}
+
+impl SortableLabel for NavItem<'_> {
+    fn label(&self) -> &str { self.sort_label }
+}
+
+/// The top level of a nav bar in the order of the root's own listing, except
+/// that unless the home declares an axis, an entry with an `order` (a term
+/// kind's, in the config) makes the bar hand-ordered by `order` alone, wherever
+/// its page lies. The root's cards go by pins, then date, so the bar clears the
+/// whole scope, not only its pins: a kept scope would still drop the `order` of
+/// entries in other folders.
+pub fn sort_root_nav_items<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[P], edition: &str) -> Vec<NavItem<'a>> {
+    let home = pages.iter().find(|p| p.edition() == edition && crate::home::is_language_root(p.url_path()));
+    let resolved = home.and_then(|h| h.direct_children_sort().cloned()).map(|sort| {
+        let axis_declared = matches!(home.and_then(|h| h.declared_sort()), Some(SortField::Axis(_)));
+        if !axis_declared && items.iter().any(|i| i.order.is_some()) {
+            return sort.by_order_alone();
+        }
+        sort
     });
+    sort_nav_items(items, resolved.as_ref())
+}
+
+/// Header order, for both levels: the order of the folder's own listing under
+/// `resolved`, so the nav and the folder's cards agree but for a pinned root
+/// ([`sort_root_nav_items`]). A folder with
+/// no resolved sort is ordered by the axis its entries imply.
+pub fn sort_nav_items<'a>(items: Vec<NavItem<'a>>, resolved: Option<&ResolvedSort>) -> Vec<NavItem<'a>> {
+    let order: Vec<usize> = {
+        let refs: Vec<&NavItem<'a>> = items.iter().collect();
+        let resolved = resolved.cloned().unwrap_or_else(|| inferred_sort(&refs));
+        sort_by_resolved(&refs, &resolved).into_iter().filter_map(|r| items.iter().position(|i| std::ptr::eq(i, r))).collect()
+    };
+    let mut slots: Vec<Option<NavItem<'a>>> = items.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|i| slots[i].take()).collect()
 }
 
 /// The nav bar's page entries for the page at `current_url`, a header page
 /// inside a header folder grouped under that folder's entry, unsorted at the
 /// top level so a caller can add entries of its own before
-/// [`sort_nav_items`]. `pages` is [`nav_bar_pages`]. `nav_mode` is
-/// `[site].header = "nav"`, which has no trail, so the entry of the section
-/// the page is in is marked current too.
-pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, nav_mode: bool, lang: Language) -> Vec<NavItem<'a>> {
+/// [`sort_nav_items`]. `pages` is [`nav_bar_pages`]. The entry of the section
+/// the page is in is marked current too: a site with a nav bar shows no trail
+/// by default.
+pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, lang: Language) -> Vec<NavItem<'a>> {
     let parents = parent_indices(pages);
-    let items = pages.iter().enumerate().map(|(i, &page)| {
+    let items = pages.iter().map(|&page| {
         let href = match page.nav_link() {
             Some(url) => html_escape(url),
             None => format!("/{}", crate::resolve::output_url::to_pretty_url(page.url_path()).trim_start_matches('/')), // allow:served-path-url-construct (nav href to user content page, not a framework asset)
         };
-        let is_parent = parents.contains(&Some(i));
         let attrs = if current_url == Some(page.url_path()) {
             r#" class="active" aria-current="page""#
-        } else if (nav_mode || is_parent) && is_current_section(page, current_url) {
+        } else if is_current_section(page, current_url) {
             r#" class="active" aria-current="true""#
         } else {
             ""
@@ -190,35 +249,36 @@ pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, na
         let source = page.source_path()
             .map(|path| format!(r#" data-source-file="{}" data-source-fm="nav""#, html_escape(path)))
             .unwrap_or_default();
-        NavItem { weight: page.weight(), label: page.nav_text(), html: format!(r#"<a href="{href}"{attrs}{source}>{}</a>"#, html_escape(page.nav_text())) }
+        let cta = if page.nav_cta() { " data-nav-cta" } else { "" };
+        NavItem::page(page, format!(r#"<a href="{href}"{attrs}{cta}{source}>{}</a>"#, html_escape(page.nav_text())))
     }).collect();
-    nest(items, &parents, lang)
+    nest(items, pages, &parents, lang)
 }
 
 /// Whether the current page is inside the folder entry `page`, at any depth,
 /// but not the entry itself, which is `aria-current="page"` instead.
 fn is_current_section<P: SitePage + ?Sized>(page: &P, current_url: Option<&str>) -> bool {
-    let Some(current) = current_url.filter(|c| page.is_folder_index() && *c != page.url_path()) else {
-        return false;
-    };
-    page.url_path().strip_suffix("index.html").is_some_and(|folder| current.starts_with(folder))
+    current_url.is_some_and(|c| c != page.url_path() && section_dir(page).is_some_and(|dir| c.starts_with(dir)))
+}
+
+/// The directory a folder entry stands for. A home holds every page of its
+/// edition, so it is never a section.
+fn section_dir<P: SitePage + ?Sized>(p: &P) -> Option<&str> {
+    if !p.is_folder_index() || crate::home::is_language_root(p.url_path()) {
+        return None;
+    }
+    p.url_path().strip_suffix("index.html")
 }
 
 /// For each header page, the index of the header folder it is listed under:
 /// the outermost one (same edition, not a language root) whose directory holds
 /// it, so a third level joins the same list.
 fn parent_indices<P: SitePage>(pages: &[&P]) -> Vec<Option<usize>> {
-    fn folder_dir<P: SitePage + ?Sized>(p: &P) -> Option<&str> {
-        if !p.is_folder_index() || crate::home::is_language_root(p.url_path()) {
-            return None;
-        }
-        p.url_path().strip_suffix("index.html").filter(|dir| !dir.is_empty())
-    }
     pages.iter()
         .map(|page| {
             (0..pages.len())
                 .filter(|&j| pages[j].edition() == page.edition() && pages[j].url_path() != page.url_path())
-                .filter_map(|j| folder_dir(pages[j]).map(|dir| (j, dir)))
+                .filter_map(|j| section_dir(pages[j]).map(|dir| (j, dir)))
                 .filter(|(_, dir)| page.url_path().starts_with(dir))
                 .min_by_key(|(_, dir)| dir.len())
                 .map(|(j, _)| j)
@@ -227,7 +287,7 @@ fn parent_indices<P: SitePage>(pages: &[&P]) -> Vec<Option<usize>> {
 }
 
 /// Top-level items, each parent's link replaced by its group.
-fn nest<'a>(items: Vec<NavItem<'a>>, parents: &[Option<usize>], lang: Language) -> Vec<NavItem<'a>> {
+fn nest<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[&P], parents: &[Option<usize>], lang: Language) -> Vec<NavItem<'a>> {
     let mut slots: Vec<Option<NavItem<'a>>> = items.into_iter().map(Some).collect();
     let mut kids: Vec<Vec<NavItem<'a>>> = (0..slots.len()).map(|_| Vec::new()).collect();
     for (i, parent) in parents.iter().enumerate() {
@@ -238,9 +298,9 @@ fn nest<'a>(items: Vec<NavItem<'a>>, parents: &[Option<usize>], lang: Language) 
     }
     let mut group = 0;
     let mut top = Vec::new();
-    for (mut item, mut children) in slots.into_iter().zip(kids).filter_map(|(s, k)| s.map(|s| (s, k))) {
+    for (i, mut item, mut children) in slots.into_iter().zip(kids).enumerate().filter_map(|(i, (s, k))| s.map(|s| (i, s, k))) {
         if !children.is_empty() {
-            sort_nav_items(&mut children);
+            children = sort_nav_items(children, pages[i].direct_children_sort());
             group += 1;
             item.html = group_html(&item, &children, group, lang);
         }
@@ -276,6 +336,77 @@ pub fn home_breadcrumb_setting<P: SitePage>(pages: &[P]) -> Option<BreadcrumbSet
     pages.iter().find(|p| p.url_path() == "index.html").and_then(|p| p.breadcrumb())
 }
 
+/// Which pages of a site show a trail. What depends on the whole site is read
+/// once, so asking about a page reads only that page and builds no trail.
+pub struct TrailRule<'a> {
+    home: Option<BreadcrumbSetting>,
+    /// The editions whose nav bar lists a page.
+    with_nav: BTreeSet<&'a str>,
+    /// The folders whose page translates the home.
+    home_roots: BTreeSet<&'a str>,
+}
+
+impl<'a> TrailRule<'a> {
+    pub fn of<P: SitePage>(pages: &'a [P], has_content_folders: bool) -> Self {
+        let mut with_nav = BTreeSet::new();
+        for page in pages {
+            if !with_nav.contains(page.edition()) && is_nav_bar_page(page, has_content_folders) {
+                with_nav.insert(page.edition());
+            }
+        }
+        Self {
+            home: home_breadcrumb_setting(pages),
+            with_nav,
+            home_roots: pages.iter().filter(|p| p.translates_home()).filter_map(|p| p.url_path().strip_suffix("/index.html"))
+                .filter(|folder| !folder.contains('/')).collect(),
+        }
+    }
+
+    /// The home page's `breadcrumb:`.
+    pub fn home_setting(&self) -> Option<BreadcrumbSetting> {
+        self.home
+    }
+
+    /// Whether `page` shows one; `force` is [`breadcrumb_segments`]'s.
+    pub fn shows<P: SitePage>(&self, page: &P, force: bool) -> bool {
+        self.enabled(page, force, false)
+    }
+
+    /// Whether the path menu offers `page`'s path: `breadcrumb: label`
+    /// swaps only the header's trail for a parent link, so the menu keeps it.
+    pub fn island_shows<P: SitePage>(&self, page: &P, force: bool) -> bool {
+        self.enabled(page, force, true)
+    }
+
+    fn enabled<P: SitePage>(&self, page: &P, force: bool, label_is_on: bool) -> bool {
+        let has_nav = self.with_nav.contains(page.edition());
+        let enabled = match self.home {
+            Some(BreadcrumbSetting::On) => true,
+            Some(BreadcrumbSetting::Label) if label_is_on => true,
+            Some(_) => force && !has_nav,
+            None => !has_nav,
+        };
+        enabled && page.breadcrumb() != Some(BreadcrumbSetting::Off) && self.is_below_home(page.url_path())
+    }
+
+    /// [`breadcrumb_segments`] for a caller that asks about many pages.
+    pub fn segments<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str, force: bool) -> Option<Vec<BreadcrumbSegment>> {
+        self.shows(page, force).then(|| self.trail(page, pages, site_title)).flatten()
+    }
+
+    fn trail<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str) -> Option<Vec<BreadcrumbSegment>> {
+        let (home_url, tail) = trail_tail(page, pages)?;
+        let mut segments = vec![BreadcrumbSegment { title: site_title.to_string(), url: home_url, is_current: false }];
+        segments.extend(tail);
+        Some(segments)
+    }
+
+    /// Whether the address has a folder left after the language's own.
+    fn is_below_home(&self, url_path: &str) -> bool {
+        url_path.rsplit_once('/').is_some_and(|(folder, _)| !self.home_roots.contains(folder))
+    }
+}
+
 /// The breadcrumb trail of `page`, or `None` where it shows none.
 ///
 /// It shows where the home page says `breadcrumb: true`, or where the page's
@@ -296,19 +427,7 @@ pub fn breadcrumb_segments<P: SitePage>(
     has_content_folders: bool,
     force: bool,
 ) -> Option<Vec<BreadcrumbSegment>> {
-    let has_nav = has_nav_items(pages, page.edition(), has_content_folders);
-    let enabled = match home_breadcrumb_setting(pages) {
-        Some(BreadcrumbSetting::On) => true,
-        Some(BreadcrumbSetting::Off | BreadcrumbSetting::Label) => force && !has_nav,
-        None => !has_nav,
-    };
-    if !enabled || page.breadcrumb() == Some(BreadcrumbSetting::Off) {
-        return None;
-    }
-    let (home_url, tail) = trail_tail(page, pages)?;
-    let mut segments = vec![BreadcrumbSegment { title: site_title.to_string(), url: home_url, is_current: false }];
-    segments.extend(tail);
-    Some(segments)
+    TrailRule::of(pages, has_content_folders).segments(page, pages, site_title, force)
 }
 
 /// The link to the folder holding `page`, shown above its title where the home
@@ -337,7 +456,8 @@ fn folder_name<P: SitePage>(pages: &[P], url_folder: &str) -> Option<String> {
         .find_map(|p| p.source_path()?.split('/').nth(depth - 1).map(crate::heading::filename_text))
 }
 
-/// What the trail reads about one page.
+/// What the trail reads about one page. `label` is [`SitePage::nav_text`], the
+/// name the nav bar shows too.
 #[derive(Clone, Copy)]
 struct Crumb<'a> {
     url_path: &'a str,
@@ -347,7 +467,7 @@ struct Crumb<'a> {
 }
 
 fn crumb<P: SitePage>(p: &P) -> Crumb<'_> {
-    Crumb { url_path: p.url_path(), label: p.label(), translates_home: p.translates_home(), passthrough_root: p.passthrough_root() }
+    Crumb { url_path: p.url_path(), label: p.nav_text(), translates_home: p.translates_home(), passthrough_root: p.passthrough_root() }
 }
 
 /// The trail below the site name, each folder above the page and then the
@@ -431,13 +551,23 @@ pub fn fold_more_fragment(class: &str, more_label: &str) -> String {
     )
 }
 
+/// Where the trail draws the current page's crumb.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CurrentCrumb {
+    /// Not at all: the page's own `<h1>` says where the reader is.
+    Skipped,
+    /// Only in the returning row, where the page's title has scrolled away.
+    Row,
+    /// Always, for a page whose own title is hidden.
+    Shown,
+}
+
 /// What the masthead's trail is drawn around.
 pub struct TrailMarkup<'a> {
     /// Where the site name links, compared with each segment's address.
     pub home_path: &'a str,
     pub logo_html: &'a str,
-    /// Draw the current page's crumb, for a page whose own title is hidden.
-    pub current_visible: bool,
+    pub current: CurrentCrumb,
     /// Editor preview: name the field that toggles the trail.
     pub source_fm: bool,
     pub lang: Language,
@@ -445,24 +575,26 @@ pub struct TrailMarkup<'a> {
 
 /// The masthead's `.nav-left` for a non-empty trail.
 ///
-/// The current page's crumb is skipped unless `current_visible`: the page's
-/// own `<h1>` already says where the reader is. A folder segment's label is in
+/// The current page's crumb is drawn as `current` says; a row-only crumb
+/// carries `data-row-word`, which the stylesheet hides at the top. A folder segment's label is in
 /// its own `<span>`, which clips with an ellipsis, so the `<a>`'s hint can
 /// paint outside it; its full text is in `data-hint-label`, which the theme
 /// script turns into a tooltip only while the label is cut off. Every crumb
 /// carries `data-trail-crumb`, the fold script's handle. A trail of three or
-/// more crumbs folds its middle behind a `…`, whose panel is a sibling of
-/// `.nav-left` because `.nav-left` clips its own overflow.
+/// more crumbs folds its middle behind a `…`, whose panel the theme script makes.
 pub fn trail_html(segments: &[BreadcrumbSegment], m: &TrailMarkup<'_>) -> String {
     let mut parts = Vec::new();
     for segment in segments {
         if segment.is_current {
-            if m.current_visible {
-                parts.push(format!(
-                    r#"<span class="breadcrumb-segment breadcrumb-current" aria-current="page" data-trail-crumb><span class="breadcrumb-label">{}</span></span>"#,
-                    segment.title
-                ));
-            }
+            let row_word = match m.current {
+                CurrentCrumb::Skipped => continue,
+                CurrentCrumb::Row => " data-row-word",
+                CurrentCrumb::Shown => "",
+            };
+            parts.push(format!(
+                r#"<span class="breadcrumb-segment breadcrumb-current" aria-current="page" data-trail-crumb{row_word}><span class="breadcrumb-label">{}</span></span>"#,
+                segment.title
+            ));
             continue;
         }
         let is_home = segment.url == m.home_path;
@@ -483,7 +615,7 @@ pub fn trail_html(segments: &[BreadcrumbSegment], m: &TrailMarkup<'_>) -> String
             let more_label = html_escape_attr(crate::i18n::t(m.lang, "nav_hidden_levels"));
             let more = fold_more_fragment("moss-breadcrumb-more", &more_label);
             format!(
-                r#"<div class="nav-left"{fm_attr}>{first}{SEPARATOR}{more}{}</div><div class="moss-breadcrumb-menu" hidden></div>"#,
+                r#"<div class="nav-left"{fm_attr}>{first}{SEPARATOR}{more}{}</div>"#,
                 rest.join(SEPARATOR)
             )
         }

@@ -1,0 +1,13 @@
+{
+  "after": "new-folder",
+  "steps": [
+    {
+      "context": "tree.openFolder",
+      "reveals": 8
+    },
+    {
+      "click": "tree.createHomeFile",
+      "reveals": 2
+    }
+  ]
+}

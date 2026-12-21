@@ -22,7 +22,6 @@ const UI_NODE_TESTS = [
   'src/ui/editor/tree/__tests__/selection.test.ts',
   'src/ui/editor/__tests__/file-types.test.ts',
   'src/ui/editor/__tests__/frontmatter-store.test.ts',
-  'src/ui/editor/__tests__/heading-routing.test.ts',
   'src/ui/editor/__tests__/narrator.test.ts',
   'src/ui/editor/tree/__tests__/spine-projection.test.ts',
   'src/ui/editor/__tests__/os-drag-in.test.ts',
@@ -56,12 +55,18 @@ const UI_NODE_TESTS = [
 const UI_TESTS = ['src/ui/**/*.test.ts'];
 const UI_SETUP = ['./src/ui/test-setup-ui.ts'];
 
+/** As build-demo.mjs loads the demo's sample pages. */
+const MARKDOWN_AS_TEXT = {
+  name: 'markdown-as-text',
+  transform: (code: string, id: string) => (id.endsWith('.md') ? `export default ${JSON.stringify(code)}` : undefined),
+};
+
 export default defineConfig({
   test: {
     globals: true,
     maxWorkers: 8,
     projects: [
-      { extends: true, test: { name: 'contract', environment: 'node', include: ['src/__tests__/**/*.test.ts'] } },
+      { extends: true, plugins: [MARKDOWN_AS_TEXT], test: { name: 'contract', environment: 'node', include: ['src/__tests__/**/*.test.ts', 'src/demo/**/*.test.ts'] } },
       { extends: true, test: { name: 'scripts', environment: 'node', include: ['scripts/__tests__/**/*.test.mjs'] } },
       { extends: true, test: { name: 'browser', environment: 'jsdom', include: ['src/browser/**/*.test.ts'], setupFiles: UI_SETUP } },
       { extends: true, test: { name: 'ui-node', environment: 'node', include: UI_NODE_TESTS, setupFiles: UI_SETUP } },

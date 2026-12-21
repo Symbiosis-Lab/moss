@@ -215,16 +215,13 @@ impl ImageCompressionConfig {
             "quality": self.quality,
             "max_edge": self.max_edge,
             "strip_exif": self.strip_exif,
-            // Was `"flatten_alpha": true` unconditionally, which silently
-            // discarded transparency; the key name changed along with the
-            // fix so a cached pre-fix (flattened) blob is never reused.
             "alpha_preserved": true,
-            // Which deploy resize rule produced the cached pixels. 2 =
-            // `deployed_long_edge`'s short-edge floor (2026-09); without it a
-            // cached 2400×104 handscroll base would outlive the rule change.
-            // Every image re-encodes once on the bump; up to 2:1 the output
-            // is the same bytes.
+            // 2 = `deployed_long_edge`'s short-edge floor. A kept entry made
+            // under another rule is reused only while its pixel size still
+            // fits (`Fit::Kept`); these keys force a re-encode only under
+            // `Fit::Exact`.
             "resize_policy": 2,
+            "method": WEBP_METHOD,
         })
     }
 }
@@ -360,7 +357,8 @@ fn image_magic(path: &Path) -> MagicVerdict {
 }
 
 /// Transform name under which `should_skip`'s cached verdict is stored in
-/// [`crate::build::cache::TransformCache`]. Not a real converted-image
+/// this computer's records
+/// ([`crate::build::cache::TransformCache::machine_local`]). Not a real converted-image
 /// output — the "output blob" is a tiny JSON encoding of the `Option<SkipReason>`
 /// verdict itself, stored via `ObjectStore::store_bytes` so it can reuse the
 /// exact same content-addressed, params-aware, existence-verified cache
@@ -374,7 +372,7 @@ const FORMAT_PROBE_TRANSFORM: &str = "format-probe";
 /// `image/sized-raster` caches — whose entire behavior is parameterized by
 /// `ImageCompressionConfig`, so a config change is already a cache miss —
 /// this cache's verdict also depends on Rust code that isn't expressed as a
-/// config value. `.moss/cache/transforms/` persists across moss
+/// config value. The records persist across moss
 /// upgrades, so without a version in the key, a future logic change would
 /// silently keep serving the OLD verdict for every unchanged file, forever.
 /// Folded into `params` below so a version bump is an ordinary cache miss,
@@ -549,13 +547,20 @@ pub(crate) fn should_skip(
     // unrelated file's result if two different unresolved-OID images are
     // probed in the same build. Falling through just means this file
     // recomputes fresh, same as before this cache existed.
-    let probe_key = (transforms.root().to_path_buf(), source_oid.to_string(), params.to_string());
+    //
+    // Verdicts live in this computer's records, never the synced ones: cheap
+    // to recompute (header reads), costly to sync (a rule change would rewrite
+    // one synced record per picture). Older entries in the synced records are
+    // left unread.
+    let local = transforms.machine_local();
+    let verdicts = local.as_ref().unwrap_or(transforms);
+    let probe_key = (verdicts.root().to_path_buf(), source_oid.to_string(), params.to_string());
     if !source_oid.is_empty() {
         // A record whose blob vanished or is corrupt falls through to a fresh
         // probe below, whose write-back repairs the entry.
         let known = PROBED.get(&probe_key).or_else(|| {
-            let cached_oid = transforms.find_cached_output(source_oid, FORMAT_PROBE_TRANSFORM, &params, crate::build::cache::RecordMode::Request)?;
-            serde_json::from_slice::<Option<SkipReason>>(&fs::read(transforms.objects().get_path(&cached_oid)?).ok()?).ok()
+            let cached_oid = verdicts.find_cached_output(source_oid, FORMAT_PROBE_TRANSFORM, &params, crate::build::cache::RecordMode::Request)?;
+            serde_json::from_slice::<Option<SkipReason>>(&fs::read(verdicts.objects().get_path(&cached_oid)?).ok()?).ok()
         });
         if let Some(verdict) = known {
             PROBED.put(probe_key, verdict.clone());
@@ -576,20 +581,16 @@ pub(crate) fn should_skip(
         return verdict;
     }
 
-    // Whole-record read-modify-write, same non-atomic pattern as the
-    // `image/webp`/`image/sized-raster` writers below (mirrors the WebP
-    // pass) — a benign race with a concurrent writer for the same
-    // `source_oid` can at worst drop one entry, forcing a re-probe/re-encode
-    // next build. Self-healing, never wrong: this call's own verdict is
-    // still returned immediately regardless of whether the write-back lands.
+    // A lost write-back costs one re-probe next build; this call's verdict
+    // is returned either way.
     if !source_oid.is_empty() {
         if let Ok(json_bytes) = serde_json::to_vec(&verdict) {
-            if let Ok(blob_oid) = transforms.objects().store_bytes(&json_bytes) {
-                let merged = transforms.merge(source_oid, file_size, crate::build::cache::RecordMode::Recomputable, |record| {
+            if let Ok(blob_oid) = verdicts.objects().store_bytes(&json_bytes) {
+                let merged = verdicts.merge(source_oid, file_size, crate::build::cache::RecordMode::Recomputable, |record| {
                     record.transforms.insert(
                         FORMAT_PROBE_TRANSFORM.to_string(),
                         crate::build::cache::TransformEntry {
-                            kept_for: None, validation: None,
+                            validation: None,
                             oid: blob_oid,
                             size: json_bytes.len() as u64,
                             params,
@@ -841,11 +842,12 @@ pub(crate) fn apply_exif_orientation(img: image::DynamicImage, orientation: u32)
 ///
 /// Returns 1 (identity) if absent, unreadable, or not applicable.
 pub(crate) fn read_exif_orientation(path: &Path) -> u32 {
-    let Ok(file) = fs::File::open(path) else {
-        return 1;
-    };
-    let mut bufreader = std::io::BufReader::new(&file);
-    let Ok(exif) = exif::Reader::new().read_from_container(&mut bufreader) else {
+    fs::File::open(path).map_or(1, |file| exif_orientation(std::io::BufReader::new(file)))
+}
+
+/// [`read_exif_orientation`] of a picture already open.
+pub(crate) fn exif_orientation(mut picture: impl std::io::BufRead + std::io::Seek) -> u32 {
+    let Ok(exif) = exif::Reader::new().read_from_container(&mut picture) else {
         return 1;
     };
     if let Some(field) = exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY) {
@@ -895,6 +897,21 @@ pub(crate) fn flatten_alpha_to_white(img: image::DynamicImage) -> image::Dynamic
 // WebP encoding
 // ---------------------------------------------------------------------------
 
+/// libwebp's speed/size trade-off, 0 (fastest) to 6; its default is 4. At 2
+/// the encode takes about 43% less CPU for about 3% more bytes, with no change
+/// a person sees at the quality moss uses.
+pub(crate) const WEBP_METHOD: i32 = 2;
+
+/// `webp::Encoder::encode`'s lossy settings, with `method` set.
+pub(crate) fn encode_lossy(encoder: &webp::Encoder, quality: u8, method: i32) -> Vec<u8> {
+    let Ok(mut config) = webp::WebPConfig::new() else { return Vec::new() };
+    config.lossless = 0;
+    config.alpha_compression = 1;
+    config.quality = f32::from(quality);
+    config.method = method;
+    encoder.encode_advanced(&config).map(|m| m.to_vec()).unwrap_or_default()
+}
+
 /// Encode a `DynamicImage` as a WebP byte vector.
 ///
 /// We explicitly feed raw pixel buffers to `webp::Encoder::from_rgb` /
@@ -920,12 +937,10 @@ pub(crate) fn encode_webp(
 
     let encoded = if has_alpha {
         let rgba = img.to_rgba8();
-        let encoder = webp::Encoder::from_rgba(rgba.as_raw(), width, height);
-        encoder.encode(quality as f32).to_vec()
+        encode_lossy(&webp::Encoder::from_rgba(rgba.as_raw(), width, height), quality, WEBP_METHOD)
     } else {
         let rgb = img.to_rgb8();
-        let encoder = webp::Encoder::from_rgb(rgb.as_raw(), width, height);
-        encoder.encode(quality as f32).to_vec()
+        encode_lossy(&webp::Encoder::from_rgb(rgb.as_raw(), width, height), quality, WEBP_METHOD)
     };
 
     if encoded.is_empty() {
@@ -1108,11 +1123,10 @@ pub(crate) fn convert_single_image(
             };
         } else {
             log::info!(
-                "Cached WebP for {} failed size check (recorded={}, actual={}) — evicting",
+                "Cached WebP for {} failed size check (recorded={}, actual={}) — encoding again",
                 filename, recorded_size, actual_size
             );
-            transforms.remove(source_oid).ok();
-            // Fall through to re-encode.
+            // The record stays: the re-encode replaces this entry, and the others may be another computer's.
         }
     }
 
@@ -1309,7 +1323,7 @@ pub(crate) fn convert_single_image(
         record.transforms.insert(
             "image/webp".to_string(),
             TransformEntry {
-                kept_for: None, validation: None,
+                validation: None,
                 oid: oid.clone(),
                 size: encoded_len,
                 params: params.clone(),
@@ -2140,7 +2154,8 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
             .unwrap_or(4)
             .min(n_items.max(1));
         let mp_budget = MegapixelBudget::new(decode_budget_mp());
-        // Encodes keep running while the window is hidden, at background QoS.
+        // Encodes keep running while the window is hidden, at their own class:
+        // a publish waits for the ones under way.
         let gate = services.derived_work_gate();
         let work = crate::build::cache::LocalFirst::new(n_items);
         let encodes = AtomicUsize::new(0);
@@ -2150,7 +2165,6 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
                 scope.spawn(|| loop {
                     let Some(ticket) = work.take() else { break };
                     let index = ticket.index;
-                    gate.pace_this_thread();
                     let item = &ctx.items[index];
                     // The whole of one image's decision. Every exit is a value,
                     // never a `return` with teardown attached — see `ItemStep`.
@@ -2635,16 +2649,17 @@ fn heal_and_verify_variant(
     staging_path: &Path,
     transform: &str,
     suppressed: bool,
-    healed_count: &mut usize,
+    key: &str,
+    healed: &mut std::collections::HashSet<String>,
 ) -> (bool, Option<String>) {
     if suppressed {
         return (crate::build::io_utils::output_present(staging_path), None);
     }
-    // Today's recipe, or a variant the worker already found to fit it; one
-    // not yet measured is sent to the worker, which checks its pixel size.
-    match rematerialize_with_record(heal_objects, record, heal_params, crate::build::cache::Fit::Kept(&|| None), staged, staging_path, transform) {
+    // Today's recipe only; a kept variant goes to the worker, which measures
+    // it each build and writes nothing.
+    match rematerialize_with_record(heal_objects, record, heal_params, crate::build::cache::Fit::Exact, staged, staging_path, transform) {
         HealOutcome::Healed { oid } => {
-            *healed_count += 1;
+            healed.insert(key.to_string());
             (true, Some(oid))
         }
         HealOutcome::AlreadyPresent { oid } => {
@@ -2755,7 +2770,7 @@ pub(crate) fn dispatch_image_conversions_at(
         // once those workers are done, so this build's seal holds them.
         let mut parked: Vec<(String, Arc<ImageFingerprint>, Vec<String>)> = Vec::new();
         let mut current_paths: HashSet<String> = HashSet::new();
-        let mut healed_count: usize = 0;
+        let mut healed: HashSet<String> = HashSet::new();
         // Sizes sent back to the worker to be produced; see `redispatch_note`.
         let mut redispatched: Vec<(String, String)> = Vec::new();
         // Advisories re-emitted on behalf of an image this dispatch skips
@@ -2848,7 +2863,8 @@ pub(crate) fn dispatch_image_conversions_at(
                 &staging_path,
                 "image/webp",
                 false, // a suppressed base never gets here — see the `continue` above
-                &mut healed_count,
+                &relative_webp,
+                &mut healed,
             );
 
             // The promised rungs are part of "unchanged and present": one that is neither on
@@ -2866,7 +2882,8 @@ pub(crate) fn dispatch_image_conversions_at(
                             &ctx.staging_dir.join(&rung_rel),
                             &format!("image/webp-w{}", rung),
                             heal_suppressed.contains(&rung_rel),
-                            &mut healed_count,
+                            &rung_rel,
+                            &mut healed,
                         );
                         (rung_rel, present, oid)
                     })
@@ -2894,15 +2911,14 @@ pub(crate) fn dispatch_image_conversions_at(
                 // for it.
                 carried_advisories.extend(image_item_advisories(&ctx.source_path, &rel_source));
                 if let Some(ref asset_reg) = svc.assets {
-                    // Relay an AssetReady swap ONLY when set_ready actually
-                    // flips the asset Pending→Ready — e.g. a just-re-dropped
-                    // / re-viewed image whose .webp is already on disk
-                    // (2026-07-02). Gating on the transition (not merely
-                    // "present") is essential: on a text-only rebuild every
-                    // on-disk .webp is already Ready, so an ungated emit
-                    // would re-fetch+decode every on-page image on EVERY
-                    // save, scaling with image count.
-                    if asset_reg.set_ready(relative_webp.clone()) {
+                    // Relay an AssetReady swap only for a file this dispatch
+                    // linked back into staging: a fetch before the link got
+                    // the pending answer and needs the swap. A file already
+                    // staged was always served, and the registry is rebuilt
+                    // each build, so every picture flips Pending→Ready: an
+                    // emit on that flip alone would fetch every on-page
+                    // picture again on every save.
+                    if asset_reg.set_ready(relative_webp.clone()) && healed.contains(&relative_webp) {
                         svc.reporter.report(&PipelineEvent::AssetReady {
                             path: relative_webp,
                             asset_type: "image".to_string(),
@@ -2916,7 +2932,7 @@ pub(crate) fn dispatch_image_conversions_at(
                     if rung_present {
                         skip_paths.push((rung_rel.clone(), rung_oid));
                         if let Some(ref asset_reg) = svc.assets {
-                            if asset_reg.set_ready(rung_rel.clone()) {
+                            if asset_reg.set_ready(rung_rel.clone()) && healed.contains(&rung_rel) {
                                 svc.reporter.report(&PipelineEvent::AssetReady {
                                     path: rung_rel,
                                     asset_type: "image".to_string(),
@@ -2964,10 +2980,10 @@ pub(crate) fn dispatch_image_conversions_at(
         // ONE line, not one per file: the per-file form was 96% of an upload.
         // Counts real links only: a staged file still vouched for as the
         // blob last linked there is left alone (`StagedLinks`).
-        if healed_count > 0 {
+        if !healed.is_empty() {
             log::info!(
                 "[image] carried forward {} staged .webp file(s) from CAS",
-                healed_count
+                healed.len()
             );
         }
         // Emit the manifest registrations so seal+stale-cleanup preserves

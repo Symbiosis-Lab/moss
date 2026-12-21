@@ -302,3 +302,28 @@ fn generated_files_and_pictures_are_never_removed_addresses() {
     let now = PendingManifest::new(SiteHashes::default());
     assert_eq!(removed_for_seal(&mp, now.seal().site_hashes_view()), vec![]);
 }
+
+/// The file of a page that was emptied or grew too large is still there, which
+/// refuses the publish of any other page. In a guest folder one visitor could
+/// hold back the whole site that way. A page its owner chose still refuses it.
+#[test]
+fn a_page_gone_from_a_guest_folder_refuses_no_publish() {
+    use crate::build::manifest::change_set::{PublishedSnapshot, RemovalReason};
+    let vault = tempfile::tempdir().unwrap();
+    let mp = MossPaths::new(vault.path());
+    let mut last = PendingManifest::new(SiteHashes::default());
+    for source in ["gifts/b.md", "gifts/new/a.md", "posts/c.md"] {
+        std::fs::create_dir_all(vault.path().join(source).parent().unwrap()).unwrap();
+        std::fs::write(vault.path().join(source), "").unwrap();
+        let served = ServedPath::from_source(&format!("{}/index.html", source.trim_end_matches(".md"))).unwrap();
+        last.register(&served, source.as_bytes(), HashBucket::Files);
+        last.register_source_mapping(source.to_string(), &served);
+    }
+    std::fs::create_dir_all(vault.path().join(".moss")).unwrap();
+    std::fs::write(vault.path().join(".moss/config.toml"), "schema_version = 7\n[build]\nplain = [\"gifts\"]\nguest = [\"gifts/new\"]\n").unwrap();
+    published_record::save(&mp, &PublishedSnapshot::from_sealed(&last.seal(), "moss:site-1", "2026-11-05T00:00:00Z".into())).unwrap();
+    let now = PendingManifest::new(SiteHashes::default());
+    let reasons: Vec<_> = removed_for_seal(&mp, now.seal().site_hashes_view()).into_iter().map(|r| (r.source.unwrap(), r.reason)).collect();
+    assert_eq!(reasons, [("gifts/b.md", RemovalReason::Unexplained), ("gifts/new/a.md", RemovalReason::AuthorRemoved), ("posts/c.md", RemovalReason::Unexplained)]
+        .map(|(source, reason)| (source.to_string(), reason)));
+}

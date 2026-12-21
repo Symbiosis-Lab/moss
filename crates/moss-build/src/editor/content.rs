@@ -58,7 +58,7 @@ pub use moss_core::page::content_hash;
 /// Everything the editor webview needs for first paint, in one IPC round trip.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
 pub struct EditorBootstrap {
-    /// Composed content schema (builtin + plugin fields) — same source as `get_schema`.
+    /// Composed content schema (builtin + plugin fields) — same source as `validate_content`.
     pub schema: moss_core::schema::ContentSchema,
     /// Project root, or None when no project is open (the editor still boots;
     /// the file tree is skipped).
@@ -84,6 +84,8 @@ pub struct EditorBootstrap {
     /// nothing about that folder is a site — and emitting `project_path` for it
     /// would be a lie the preview and deploy paths would act on.
     pub editor_root: Option<String>,
+    /// The build's token table by group, as `moss describe` lists it: what a theme's token widget offers for a token the file does not declare.
+    pub tokens: std::collections::BTreeMap<String, Vec<moss_core::contract::tokens::TokenEntry>>,
 }
 
 // ── Reading a source file (the pending-read seam) ─────────────────────────────
@@ -95,14 +97,21 @@ pub struct EditorBootstrap {
 /// `commands::read_vault_text_off_runtime`) or from a genuinely synchronous
 /// context — never directly from an `async` command body.
 pub fn read_vault_text(file_path: &str) -> Result<Option<String>, String> {
+    read_vault_text_within(file_path, crate::build::cloud_readiness::INTERACTIVE_DEADLINE)
+}
+
+/// [`read_vault_text`] with the wait bounded by `deadline`: a caller that reads
+/// several files shares one budget, and a keystroke's lookup waits less.
+pub fn read_vault_text_within(file_path: &str, deadline: std::time::Duration) -> Result<Option<String>, String> {
     let path = std::path::Path::new(file_path);
-    classify_source_read(
-        path,
-        crate::build::cloud_readiness::read_to_string_with_materialize_wait(
-            path,
-            crate::build::cloud_readiness::INTERACTIVE_DEADLINE,
-        ),
-    )
+    classify_source_read(path, crate::build::cloud_readiness::read_to_string_with_materialize_wait(path, deadline))
+}
+
+/// Reads a vault page without waiting, for a pass over many pages. `Ok(None)`
+/// is a page still in the cloud: its download has been asked for, and the
+/// caller reports the page, never skips it.
+pub fn read_vault_text_no_wait(path: &std::path::Path) -> std::io::Result<Option<String>> {
+    crate::build::cloud_readiness::probe_input_with(path, |p| std::fs::read_to_string(p))
 }
 
 /// The editor's ONE translation of a failed source read.
@@ -228,6 +237,7 @@ pub fn assemble_bootstrap(
         initial_file,
         root_name,
         editor_root,
+        tokens: moss_core::contract::describe::token_table(&moss_core::contract::tokens::load_tokens().unwrap_or_else(|e| panic!("tokens.json must parse: {e}"))),
     }
 }
 
@@ -290,10 +300,10 @@ pub fn get_file_info_inner(file_path: &str) -> Result<EditorFileInfo, String> {
 /// overwritten. When they cannot be kept nothing is written
 /// ([`SaveResult::NotKept`]).
 ///
-/// The file is read, checked and rewritten through one handle, in place: the
-/// page keeps its inode, mode, extended attributes and links, and the watcher
-/// sees a content change, which keeps the incremental rebuild. A write by
-/// another program in the moment between the read and the truncate is still
+/// The page is replaced by [`replace_page`](crate::infra::atomic_write::replace_page),
+/// so a reader sees the old text or the new, never an empty or partial page,
+/// and the page keeps its mode, extended attributes and creation date. A write
+/// by another program in the moment between the read and the replace is still
 /// replaced, and nothing notices it afterwards; closing that needs a lock every
 /// writer honours, and agents and sync clients do not take ours.
 pub fn persist_editor_content(
@@ -302,27 +312,27 @@ pub fn persist_editor_content(
     body: &str,
     expected_hash: &str,
     keep_displaced: bool,
+    order: &[String],
 ) -> Result<SaveResult, String> {
     use std::io::Read;
-    let fail = |e: std::io::Error| format!("Failed to write file '{}': {}", file_path, e);
+    // Every failure, the read included, is the save's: what the person did.
+    let fail = |e: &dyn std::fmt::Display| format!("Failed to write file '{}': {}", file_path, e);
     // Opened without `create`: renamed or deleted outside moss a moment ago
     // (or its folder was), a save would put the old file back beside the
     // renamed one.
-    // allow:raw_write vault user state, not .moss/build.nosync output
-    let mut file = match std::fs::OpenOptions::new().read(true).write(true).open(file_path) {
+    let mut file = match std::fs::File::open(file_path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return match moss_core::source_edit::decide_save(None, Some(expected_hash), frontmatter, body)? {
+            return match moss_core::source_edit::decide_save(None, Some(expected_hash), frontmatter, body, order)? {
                 moss_core::source_edit::SaveDecision::Gone => Ok(SaveResult::Gone),
                 other => Err(format!("A save of the missing file '{}' was not refused: {:?}", file_path, other)),
             };
         }
-        Err(e) => return Err(fail(e)),
+        Err(e) => return Err(fail(&e)),
     };
     let mut on_disk = String::new();
-    file.read_to_string(&mut on_disk)
-        .map_err(|e| format!("Failed to read file '{}': {}", file_path, e))?;
-    let content = match moss_core::source_edit::decide_save(Some(on_disk.as_bytes()), Some(expected_hash), frontmatter, body)? {
+    file.read_to_string(&mut on_disk).map_err(|e| fail(&e))?;
+    let content = match moss_core::source_edit::decide_save(Some(on_disk.as_bytes()), Some(expected_hash), frontmatter, body, order)? {
         moss_core::source_edit::SaveDecision::AlreadySaved => return Ok(SaveResult::Saved {
             hash: content_hash(on_disk.as_bytes()), displaced: None,
         }),
@@ -337,12 +347,9 @@ pub fn persist_editor_content(
         },
         false => None,
     };
-    if let Err(e) = rewrite(&mut file, &content) {
-        // A full disk can fail the write after the truncate: put back what was
-        // there, so the next read is not a torn file taken for an outside edit.
-        let _ = rewrite(&mut file, on_disk.as_bytes());
-        return Err(fail(e));
-    }
+    drop(file);
+    crate::infra::atomic_write::replace_page(std::path::Path::new(file_path), &content)
+        .map_err(|e| fail(&e))?;
     Ok(SaveResult::Saved { hash: content_hash(&content), displaced })
 }
 
@@ -363,18 +370,18 @@ fn site_page(file_path: &str) -> Option<(crate::vault_root::VaultRoot, String)> 
     Some((site, rel))
 }
 
-fn rewrite(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::{Seek, Write};
-    file.set_len(0)?;
-    file.rewind()?;
-    file.write_all(bytes)
-}
-
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bootstrap_carries_the_spacing_group_of_the_token_table() {
+        let tokens = assemble_bootstrap(None, None, moss_core::schema::builtin_schema(), None).tokens;
+        let spacing: Vec<_> = tokens["spacing"].iter().map(|t| (t.name.as_str(), t.value.as_str())).collect();
+        assert!(spacing.contains(&("moss-space-md", "1.5rem")) && spacing.len() == 6, "{spacing:?}");
+    }
 
     /// Create a temp directory inside `target/test-tmp/` (project convention).
     /// Never uses `/tmp` or `$HOME` — see MEMORY.md "Test temp folders" rule.
@@ -399,7 +406,7 @@ mod tests {
         std::fs::write(&file, "old").unwrap();
         std::fs::rename(&file, dir.path().join("field-notes.md")).unwrap();
 
-        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "typed", &content_hash(b"old"), false)
+        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "typed", &content_hash(b"old"), false, &[])
             .expect("a vanished file is an outcome, not a write failure");
         assert_eq!(outcome, SaveResult::Gone);
         assert!(!file.exists(), "the old name must not come back");
@@ -413,7 +420,7 @@ mod tests {
         let before = "---\n# shown on the card\ntitle: \"Harbour\"\nweight: 22\nratio: 1.0\ndate: 2024-01-15\nuid: \"a1b2c3d4\"\n---\nold body\n";
         std::fs::write(&file, before).unwrap();
         let fm = serde_json::json!({ "title": "Harbour", "weight": 23, "ratio": 1, "date": "2024-01-15", "uid": "a1b2c3d4", "stage": "Pier 4" });
-        persist_editor_content(&file.to_string_lossy(), &fm, "new body\n", &base(&file), false).unwrap();
+        persist_editor_content(&file.to_string_lossy(), &fm, "new body\n", &base(&file), false, &[]).unwrap();
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             "---\n# shown on the card\ntitle: \"Harbour\"\nweight: 23\nratio: 1.0\ndate: 2024-01-15\nuid: \"a1b2c3d4\"\nstage: Pier 4\n---\nnew body\n"
@@ -425,7 +432,7 @@ mod tests {
         let dir = make_test_tmpdir();
         let file = dir.path().join("note.md");
         std::fs::write(&file, "---\ntitle: [unclosed\n---\nbody\n").unwrap();
-        persist_editor_content(&file.to_string_lossy(), &serde_json::json!({ "title": "Fixed" }), "body\n", &base(&file), false).unwrap();
+        persist_editor_content(&file.to_string_lossy(), &serde_json::json!({ "title": "Fixed" }), "body\n", &base(&file), false, &[]).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "---\ntitle: Fixed\n---\nbody\n");
     }
 
@@ -434,9 +441,38 @@ mod tests {
         let dir = make_test_tmpdir();
         let file = dir.path().join("note.md");
         std::fs::write(&file, "a much longer body than the one that replaces it").unwrap();
-        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "short", &base(&file), false).unwrap();
+        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "short", &base(&file), false, &[]).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "short");
         assert_eq!(outcome, SaveResult::Saved { hash: content_hash(b"short"), displaced: None });
+    }
+
+    /// A build, preview or sync client reading the page while it is saved sees
+    /// the old text or the new, never an empty or half-written page.
+    #[test]
+    fn a_reader_never_sees_a_page_empty_or_partial_while_it_is_saved() {
+        let dir = make_test_tmpdir();
+        let file = dir.path().join("note.md");
+        let texts = ["a".repeat(4_000_000), "b".repeat(3_000_000)];
+        std::fs::write(&file, &texts[0]).unwrap();
+        let shortest = texts.iter().map(String::len).min().unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let torn = std::thread::scope(|s| {
+            let reader = s.spawn(|| {
+                let mut torn = Vec::new();
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let len = std::fs::read(&file).unwrap().len();
+                    if len < shortest { torn.push(len); }
+                }
+                torn
+            });
+            for round in 1..=40 {
+                let (before, after) = (&texts[(round + 1) % 2], &texts[round % 2]);
+                persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), after, &content_hash(before.as_bytes()), false, &[]).unwrap();
+            }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            reader.join().unwrap()
+        });
+        assert!(torn.is_empty(), "a reader saw {} torn reads, lengths {:?}", torn.len(), &torn[..torn.len().min(5)]);
     }
 
     /// The editor read the file, an agent then rewrote it, and the editor's
@@ -450,7 +486,7 @@ mod tests {
         let agent = "---\ntitle: Harbour\n---\nFirst.\n\nSecond, revised by an agent.\n";
         std::fs::write(&file, agent).unwrap();
 
-        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({ "title": "Harbour" }), "First. Typed.\n\nSecond.\n", &read, false).unwrap();
+        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({ "title": "Harbour" }), "First. Typed.\n\nSecond.\n", &read, false, &[]).unwrap();
 
         assert_eq!(std::fs::read_to_string(&file).unwrap(), agent, "the agent's edit must survive");
         let SaveResult::Conflict { disk } = outcome else { panic!("expected a conflict, got {outcome:?}") };
@@ -467,10 +503,10 @@ mod tests {
         std::fs::write(&file, "---\ntitle: Harbour\n---\nFirst.\n").unwrap();
         let read = base(&file);
         let fm = serde_json::json!({ "title": "Harbour" });
-        let first = persist_editor_content(&file.to_string_lossy(), &fm, "First. Typed.\n", &read, false).unwrap();
+        let first = persist_editor_content(&file.to_string_lossy(), &fm, "First. Typed.\n", &read, false, &[]).unwrap();
         let SaveResult::Saved { hash, .. } = first else { panic!("expected the first save to land, got {first:?}") };
 
-        let retry = persist_editor_content(&file.to_string_lossy(), &fm, "First. Typed.\n", &read, false).unwrap();
+        let retry = persist_editor_content(&file.to_string_lossy(), &fm, "First. Typed.\n", &read, false, &[]).unwrap();
 
         assert_eq!(retry, SaveResult::Saved { hash, displaced: None });
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "---\ntitle: Harbour\n---\nFirst. Typed.\n");
@@ -484,11 +520,11 @@ mod tests {
         std::fs::write(&file, "---\ntitle: Harbour\n---\nFirst.\n").unwrap();
         let read = base(&file);
         let fm = serde_json::json!({ "title": "Harbour" });
-        persist_editor_content(&file.to_string_lossy(), &fm, "First. Typed.\n", &read, false).unwrap();
+        persist_editor_content(&file.to_string_lossy(), &fm, "First. Typed.\n", &read, false, &[]).unwrap();
         let agent = "---\ntitle: Harbour\n---\nFirst. Typed, then an agent wrote.\n";
         std::fs::write(&file, agent).unwrap();
 
-        let retry = persist_editor_content(&file.to_string_lossy(), &fm, "First. Typed.\n", &read, false).unwrap();
+        let retry = persist_editor_content(&file.to_string_lossy(), &fm, "First. Typed.\n", &read, false, &[]).unwrap();
 
         assert!(matches!(retry, SaveResult::Conflict { .. }), "got {retry:?}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), agent, "the agent's text must survive");
@@ -509,7 +545,7 @@ mod tests {
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let inode = std::fs::metadata(&real).unwrap().ino();
 
-        persist_editor_content(&link.to_string_lossy(), &serde_json::json!({}), "after", &content_hash(b"before"), false).unwrap();
+        persist_editor_content(&link.to_string_lossy(), &serde_json::json!({}), "after", &content_hash(b"before"), false, &[]).unwrap();
 
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "after");
@@ -526,7 +562,7 @@ mod tests {
         let file = dir.path().join("note.md");
         std::fs::write(&file, "---\r\ntitle: Harbour\r\n---\r\nbody\r\n").unwrap();
         let parsed = parse_frontmatter_at(&file.to_string_lossy()).unwrap();
-        let outcome = persist_editor_content(&file.to_string_lossy(), &parsed.frontmatter, &parsed.body, &parsed.hash, false).unwrap();
+        let outcome = persist_editor_content(&file.to_string_lossy(), &parsed.frontmatter, &parsed.body, &parsed.hash, false, &[]).unwrap();
         assert!(matches!(outcome, SaveResult::Saved { .. }), "got {outcome:?}");
     }
 
@@ -707,7 +743,7 @@ mod tests {
         let theirs = "First, as the agent wrote it.\n\nSecond.\n";
         let (dir, file) = site_with_page(theirs);
 
-        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "First, mine.\n\nSecond.\n", &content_hash(theirs.as_bytes()), true).unwrap();
+        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "First, mine.\n\nSecond.\n", &content_hash(theirs.as_bytes()), true, &[]).unwrap();
 
         let SaveResult::Saved { displaced: Some(id), .. } = &outcome else { panic!("expected a kept version, got {outcome:?}") };
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "First, mine.\n\nSecond.\n");
@@ -729,7 +765,7 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, theirs).unwrap();
 
-        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Mine.\n", &content_hash(theirs.as_bytes()), true).unwrap();
+        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Mine.\n", &content_hash(theirs.as_bytes()), true, &[]).unwrap();
 
         assert!(matches!(
             displaced_event(&file.to_string_lossy(), &outcome),
@@ -741,9 +777,9 @@ mod tests {
     fn the_writer_whose_text_was_kept_has_its_next_save_refused_with_the_person_s_text() {
         let theirs = "Agent line.\n";
         let (_dir, file) = site_with_page(theirs);
-        persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Person line.\n", &content_hash(theirs.as_bytes()), true).unwrap();
+        persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Person line.\n", &content_hash(theirs.as_bytes()), true, &[]).unwrap();
 
-        let agent = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Agent line, again.\n", &content_hash(theirs.as_bytes()), false).unwrap();
+        let agent = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Agent line, again.\n", &content_hash(theirs.as_bytes()), false, &[]).unwrap();
 
         let SaveResult::Conflict { disk } = agent else { panic!("the agent's save must be refused, got {agent:?}") };
         assert_eq!(disk.body, "Person line.\n");
@@ -754,14 +790,14 @@ mod tests {
         let theirs = "Theirs.\n";
         let (dir, file) = site_with_page(theirs);
         std::fs::write(dir.path().join(".moss/config.toml"), "[history]\nenabled = false\n").unwrap();
-        let off = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Mine.\n", &content_hash(theirs.as_bytes()), true).unwrap();
+        let off = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Mine.\n", &content_hash(theirs.as_bytes()), true, &[]).unwrap();
         assert_eq!(off, SaveResult::NotKept, "history off");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
 
         let loose = make_test_tmpdir();
         let file = loose.path().join("loose.md");
         std::fs::write(&file, theirs).unwrap();
-        let no_site = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Mine.\n", &content_hash(theirs.as_bytes()), true).unwrap();
+        let no_site = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "Mine.\n", &content_hash(theirs.as_bytes()), true, &[]).unwrap();
         assert_eq!(no_site, SaveResult::NotKept, "a file in no site");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
     }
@@ -769,7 +805,7 @@ mod tests {
     #[test]
     fn an_ordinary_save_keeps_nothing() {
         let (dir, file) = site_with_page("Before.\n");
-        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "After.\n", &content_hash(b"Before.\n"), false).unwrap();
+        let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "After.\n", &content_hash(b"Before.\n"), false, &[]).unwrap();
         assert_eq!(outcome, SaveResult::Saved { hash: content_hash(b"After.\n"), displaced: None });
         assert!(displaced_event(&file.to_string_lossy(), &outcome).is_none());
         assert!(crate::deploy::history::HistoryStore::in_vault(dir.path()).list_records().is_empty());
@@ -785,7 +821,7 @@ mod saved_retry_tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("note.md");
         std::fs::write(&file, "already there").unwrap();
-        let result = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "already there", "old hash", true).unwrap();
+        let result = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "already there", "old hash", true, &[]).unwrap();
         assert_eq!(result, SaveResult::Saved { hash: content_hash(b"already there"), displaced: None });
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "already there");
     }

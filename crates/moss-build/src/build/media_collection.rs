@@ -88,12 +88,13 @@ pub fn extract_media_items(blocks: &[moss_core::ast::Block], article_url: &str, 
 /// [`extract_media_items`] for one block sequence, descending into a
 /// container where it stands so nested media keeps its place in the page.
 fn collect_media(sequence: &[moss_core::ast::Block], article_url: &str, lang: crate::i18n::Language, items: &mut Vec<MediaItem>) {
-    use moss_core::ast::{Block, MediaMarker};
-    // Consecutive raw HTML blocks, read together: a hand-written `<video>`
+    use moss_core::ast::{Block, Embedded, MediaMarker};
+    // Consecutive HTML blocks, read together: a film (embedded, or a hand-written `<video>`)
     // and the marker on the line after it can arrive as two blocks.
     let mut raw = String::new();
+    let sequence = moss_core::ast::without_marks(sequence);
     for (i, block) in sequence.iter().enumerate() {
-        if let Some(marked) = moss_core::ast::marked_media_at(sequence, i) {
+        if let Some(marked) = moss_core::ast::marked_media_at(&sequence, i) {
             items.extend(media_in_html(&std::mem::take(&mut raw), article_url, lang));
             let href = marked.href.as_str();
             items.push(match marked.marker {
@@ -107,7 +108,7 @@ fn collect_media(sequence: &[moss_core::ast::Block], article_url: &str, lang: cr
                 // A marker this build does not collect for yet.
                 _ => continue,
             });
-        } else if let Block::Other(html) = block {
+        } else if let Block::Other(html) | Block::Embed(Embedded { html, .. }) = block {
             raw.push_str(html);
             raw.push('\n');
         } else {
@@ -285,13 +286,13 @@ pub(crate) fn lightbox_html(lang: crate::i18n::Language) -> String {
   <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="{viewer_label}" hidden tabindex="-1">
     <button class="lightbox-close" aria-label="{close_label}">&times;</button>
     <div class="lightbox-content">
-      <img class="lightbox-image" src="" alt="" hidden />
+      <img class="lightbox-image" alt="" hidden />
       <video class="lightbox-video" controls playsinline hidden></video>
       <iframe class="lightbox-iframe" hidden></iframe>
     </div>
     <div class="lightbox-caption">
       <p class="lightbox-title"></p>
-      <a class="lightbox-article-link" href="" data-article-label="{view_in_article} &rarr;" data-page-label="{open_its_page} &rarr;">{view_in_article} &rarr;</a>
+      <a class="lightbox-article-link" data-article-label="{view_in_article} &rarr;" data-page-label="{open_its_page} &rarr;">{view_in_article} &rarr;</a>
     </div>
     <button class="lightbox-nav lightbox-prev" aria-label="{previous_label}">&lsaquo;</button>
     <button class="lightbox-nav lightbox-next" aria-label="{next_label}">&rsaquo;</button>
@@ -779,7 +780,6 @@ mod tests {
                 title: "Post 1".to_string(),
                 label: "Post 1".to_string(),
                 url_path: "posts/post1.html".to_string(),
-                reading_time: 1,
                 slug: "post1".to_string(),
                 permalink: "/posts/post1".to_string(),
                 media_items: vec![
@@ -798,7 +798,6 @@ mod tests {
                 title: "Post 2".to_string(),
                 label: "Post 2".to_string(),
                 url_path: "posts/post2.html".to_string(),
-                reading_time: 1,
                 slug: "post2".to_string(),
                 permalink: "/posts/post2".to_string(),
                 media_items: vec![

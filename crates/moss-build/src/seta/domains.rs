@@ -1,4 +1,4 @@
-//! Domain search, purchase, and ownership endpoints for moss-seta.
+//! Domain search, purchase, and ownership endpoints for seta.
 //!
 //! The types these methods speak live in the sibling `wire` module and are
 //! re-exported here, so `seta::domains::X` keeps naming them.
@@ -12,66 +12,6 @@ pub use wire::*;
 
 impl MossSetaClient {
     // ========== Public (Unauthenticated) Domain Endpoints ==========
-
-    /// Search for domain availability (public, no auth required).
-    ///
-    /// The `phase` parameter controls which TLDs to search:
-    /// - `SearchPhase::Popular`: Search 14 popular TLDs (com, net, org, io, etc.)
-    /// - `SearchPhase::Extended`: Search 14 extended TLDs (online, site, store, etc.)
-    /// - `SearchPhase::All`: Search all 28 TLDs
-    ///
-    /// This endpoint does not require authentication. It can be called
-    /// with either an authenticated or unauthenticated client.
-    pub async fn search_domains(
-        &self,
-        query: &str,
-        phase: &SearchPhase,
-    ) -> Result<DomainSearchResponse, SetaError> {
-        let url = self.secure_url("/api/domains/search");
-
-        let response = self.client
-            .get(url)
-            .query(&[("q", query), ("phase", &phase.to_string())])
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(SetaError::from_failed_response(response).await);
-        }
-
-        let mut result: DomainSearchResponse = response.json().await
-            .map_err(|e| SetaError::Parse(e.to_string()))?;
-
-        // Fill in defaults for backward compatibility with old API
-        if result.phase.is_empty() {
-            result.phase = phase.to_string();
-        }
-        if result.available_count.is_none() {
-            result.available_count = Some(result.results.iter().filter(|r| r.available).count() as u32);
-        }
-
-        Ok(result)
-    }
-
-    /// Search for domain suggestions using NAME_SUGGEST API (public, no auth required).
-    ///
-    /// Returns both exact-match availability (lookup) and AI-generated
-    /// alternatives (suggestions) in a single API call.
-    pub async fn suggest_domains(&self, query: &str) -> Result<DomainSuggestResponse, SetaError> {
-        let url = self.secure_url("/api/domains/suggest");
-
-        let response = self.client
-            .get(url)
-            .query(&[("q", query)])
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(SetaError::from_failed_response(response).await);
-        }
-
-        response.json().await.map_err(|e| SetaError::Parse(e.to_string()))
-    }
 
     /// Fast domain suggestions - popular TLDs only (~1s response, public, no auth required).
     ///
@@ -105,33 +45,6 @@ impl MossSetaClient {
             .query(&[("q", query)])
             .send()
             .await?;
-
-        if !response.status().is_success() {
-            return Err(SetaError::from_failed_response(response).await);
-        }
-
-        response.json().await.map_err(|e| SetaError::Parse(e.to_string()))
-    }
-
-    /// Check domain availability using authoritative LOOKUP (public, no auth required).
-    ///
-    /// This is more reliable than NAME_SUGGEST as it queries the actual registry.
-    /// Use this before showing the payment form to ensure the domain is available.
-    ///
-    /// # Arguments
-    /// * `domain` - The full domain name to check (e.g., "example.com")
-    pub async fn check_domain_availability(&self, domain: &str) -> Result<DomainAvailabilityResult, SetaError> {
-        let url = self.secure_url("/api/domains/check-availability");
-
-        log::debug!(target: "seta", "GET {} domain={}", url, domain);
-
-        let response = self.client
-            .get(&url)
-            .query(&[("domain", domain)])
-            .send()
-            .await?;
-
-        log::debug!(target: "seta", "Response status: {}", response.status());
 
         if !response.status().is_success() {
             return Err(SetaError::from_failed_response(response).await);
@@ -212,35 +125,34 @@ impl MossSetaClient {
         Ok(envelope.payment_methods)
     }
 
-    /// Get user's owned domains.
-    ///
-    /// Returns all domains associated with the authenticated user's email.
-    pub async fn get_domains(&self) -> Result<UserDomainsResponse, SetaError> {
-        self.get_json("/api/domains").await
-    }
-
     /// Register a domain after payment is confirmed.
     ///
     /// # Arguments
     /// * `domain` - The domain to register
     /// * `payment_intent_id` - Stripe payment intent ID to verify
     /// * `registrant` - ICANN-required contact information
+    /// * `site_id` - the site to attach the domain to in the same step; a
+    ///   server that predates it ignores it and the answer lacks `attached`
     pub async fn register_domain(
         &self,
         domain: &str,
         payment_intent_id: &str,
         registrant: &RegistrantContact,
+        site_id: Option<&str>,
     ) -> Result<DomainRegistrationResponse, SetaError> {
         // The server derives city and state from the payment's postal code
         // and uses the account's verified email, so only what the user typed
         // is sent. It reads the domain from the payment, so `domain` is only
         // logged.
         log::debug!(target: "seta", "POST /api/domains/register domain={}", domain);
-        self.post_json("/api/domains/register", &serde_json::json!({
+        let mut body = serde_json::json!({
             "payment_intent_id": payment_intent_id,
             "registrant": registrant,
-        }))
-        .await
+        });
+        if let Some(site_id) = site_id {
+            body["site_id"] = site_id.into();
+        }
+        self.post_json("/api/domains/register", &body).await
     }
 
     /// Get all domains owned by the authenticated user.
@@ -271,6 +183,25 @@ impl MossSetaClient {
         }
 
         Ok(())
+    }
+
+    /// The Domain row's view of an owned domain, from one `GET /api/domains/:host`.
+    /// A failed request reads as an empty view, so the row shows nothing extra.
+    pub async fn get_domain_view(&self, host: &str) -> DomainView {
+        self.get_json::<serde_json::Value>(&format!("/api/domains/{}", urlencoding::encode(host)))
+            .await
+            .map(|answer| DomainView::from_domain_answer(&answer))
+            .unwrap_or_default()
+    }
+
+    /// Ask the registrar to send its confirmation mail again. A 429 means one
+    /// went out minutes ago, which is what the buyer asked for, so it is `Ok`.
+    pub async fn resend_registrant_verification(&self, host: &str) -> Result<(), SetaError> {
+        let path = format!("/api/domains/{}/verification/resend", urlencoding::encode(host));
+        match self.post_json::<_, serde_json::Value>(&path, &serde_json::json!({})).await {
+            Ok(_) | Err(SetaError::Api { status: 429, .. } | SetaError::TooSoon { .. }) => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
     /// Get DNS and TLS certificate status for an owned domain.

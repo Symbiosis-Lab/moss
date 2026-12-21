@@ -14,7 +14,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 }
 
 fn migrate(root: &Path, home: &Path, args: &[&str]) -> Output {
-    Command::new(MOSS).arg("migrate").arg(root).args(args).env("MOSS_HOME", home).output().unwrap()
+    Command::new(MOSS).arg("migrate").arg(root).args(args).env("MOSS_HOME", home).env("HOME", home).output().unwrap()
 }
 
 fn stdout(o: &Output) -> String {
@@ -68,6 +68,39 @@ fn lift_apply_saves_a_version_holding_the_old_pages_then_writes() {
 }
 
 #[test]
+fn an_old_grid_spelling_is_listed_by_a_dry_run_and_apply_saves_a_version_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
+    std::fs::create_dir_all(&home).unwrap();
+    write(&root, ".moss/config.toml", "[site]\nlang = \"en\"\n");
+    let before = "---\ntitle: Home\nuid: \"a1b2c3d7\"\n---\n\n:::grid {.summary}\n[Pier 1](piers/p1/)\n+++\n[Pier 2](piers/p2/)\n:::\n";
+    write(&root, "index.md", before);
+    write(&root, "piers/p1.md", "---\ntitle: Pier 1\nuid: \"a1b2c3d8\"\n---\nText.\n");
+    write(&root, "piers/p2.md", "---\ntitle: Pier 2\nuid: \"a1b2c3d9\"\n---\nText.\n");
+
+    let o = migrate(&root, &home, &["--json"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let report: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("stdout is one JSON value");
+    assert!(report["changes"].to_string().contains("index.md"), "{report}");
+    assert_eq!(std::fs::read_to_string(root.join("index.md")).unwrap(), before, "a dry run writes nothing");
+
+    let o = migrate(&root, &home, &["--apply", "--json"]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let report: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("stdout is one JSON value");
+    let id = report["saved_version"].as_str().expect("a saved version").to_string();
+    assert_eq!(std::fs::read_to_string(root.join("index.md")).unwrap(), before.replace("{.summary}", "1"));
+
+    let restored = Command::new(MOSS)
+        .current_dir(&root)
+        .args(["history", "index.md", "--restore", "--at", &id])
+        .env("MOSS_HOME", &home)
+        .output()
+        .unwrap();
+    assert!(restored.status.success(), "{}", String::from_utf8_lossy(&restored.stderr));
+    assert_eq!(std::fs::read_to_string(root.join("index.md")).unwrap(), before);
+}
+
+#[test]
 fn a_usage_error_under_json_is_json() {
     let tmp = tempfile::tempdir().unwrap();
     let o = migrate(tmp.path(), tmp.path(), &["--lift", "x", "--json"]);
@@ -95,13 +128,13 @@ fn a_folder_ordered_by_weight_keeps_its_previous_and_next_links() {
     let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
     std::fs::create_dir_all(&home).unwrap();
     write(&root, ".moss/config.toml", "[site]\nlang = \"en\"\n");
-    write(&root, "Journal/Journal.md", "---\ntitle: Journal\nsort: weight\n---\n\nEntries.\n");
+    write(&root, "Journal/Journal.md", "---\ntitle: Journal\nsort: order\n---\n\nEntries.\n");
     write(&root, "Journal/one.md", "---\ntitle: One\nweight: 1\n---\n\nFirst.\n");
     write(&root, "Journal/two.md", "---\ntitle: Two\nweight: 2\n---\n\nSecond.\n");
     let o = migrate(&root, &home, &["--apply"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let journal = std::fs::read_to_string(root.join("Journal/Journal.md")).unwrap();
-    assert_eq!(journal, "---\ntitle: Journal\nsort: weight\nseries: true\n---\n\nEntries.\n");
+    assert_eq!(journal, "---\ntitle: Journal\nsort: order\nseries: true\n---\n\nEntries.\n");
     let again = migrate(&root, &home, &["--json"]);
     let report: serde_json::Value = serde_json::from_str(&stdout(&again)).expect("stdout is one JSON value");
     assert_eq!(report["changes"].as_array().unwrap().len(), 0, "{report}");
@@ -124,43 +157,135 @@ fn a_stray_closer_is_deleted_in_the_same_change_as_the_page_s_other_rewrites() {
     assert_eq!(talks, "---\ntitle: Talks\nsort: [b, a]\nseries: true\n---\n\nPoster.\n10/25 · Hall\n");
 }
 
+/// Rewrites each seal record under `dir` as a moss without the list wrote it,
+/// and returns how many it changed.
+fn forget_unlinked_folders(dir: &Path) -> usize {
+    std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()).map(|path| {
+        if path.is_dir() && !path.is_symlink() {
+            return forget_unlinked_folders(&path);
+        }
+        if path.file_name().is_none_or(|name| name != "hashes.json") {
+            return 0;
+        }
+        let mut seal: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let evidence = seal.pointer_mut("/build_inputs/evidence").and_then(|e| e.as_object_mut());
+        let forgot = evidence.is_some_and(|e| e.remove("unlinked_folders").is_some());
+        std::fs::write(&path, seal.to_string()).unwrap();
+        usize::from(forgot)
+    }).sum()
+}
+
+/// A folder carried to a new computer has no record of an older moss, and the
+/// second run finds nothing changed and renders nothing: both still say it.
 #[test]
-fn the_first_build_after_an_older_moss_names_the_folder_migrate_then_links() {
+fn every_build_and_publish_names_a_folder_that_lost_its_links_until_its_home_answers() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
-    std::fs::create_dir_all(&home).unwrap();
+    let temporary = home.join("tmp");
+    std::fs::create_dir_all(&temporary).unwrap();
     write(&root, ".moss/config.toml", "[site]\nlang = \"en\"\n");
-    write(&root, "Shelf/Shelf.md", "---\ntitle: Shelf\ncascade:\n  sort: weight\n---\n\nShelf.\n");
-    write(&root, "Shelf/Books/Books.md", "---\ntitle: Books\n---\n\nBooks.\n");
-    write(&root, "Shelf/Books/a.md", "---\ntitle: A\n---\n\nA.\n");
-    write(&root, "Shelf/Books/b.md", "---\ntitle: B\n---\n\nB.\n");
-    // Only the cascade orders the folder. Each build reads a changed page, so none ends at the generation it already has.
-    let build = |n: usize| {
-        write(&root, "Shelf/Books/a.md", &format!("---\ntitle: A\n---\n\nA, take {n}.\n"));
+    write(&root, "Walks/a.md", "---\ntitle: A\n---\n\nA.\n");
+    write(&root, "Walks/b.md", "---\ntitle: B\n---\n\nB.\n");
+    let walks = |series: &str| write(&root, "Walks/Walks.md", &format!("---\ntitle: Walks\norder: [b, a]\n{series}---\n\nWalks.\n"));
+    let run = |args: &[&str]| {
         let o = Command::new(MOSS)
-            .args(["build", root.to_str().unwrap(), "--no-plugins"])
+            .args(args)
             .env("MOSS_HOME", &home)
             .env("HOME", &home)
             .env("XDG_CACHE_HOME", home.join(".cache"))
+            // A folder under the temporary directory has its records in a place
+            // every such folder shares, which this test must not rewrite.
+            .env("TMPDIR", &temporary)
             .output()
             .unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        String::from_utf8_lossy(&o.stderr).into_owned()
+        (o.status.success(), format!("{}{}", stdout(&o), String::from_utf8_lossy(&o.stderr)))
     };
-    let note = "Pages in `Shelf/Books` no longer link to the previous and next page";
-    let first = build(1);
-    assert!(!first.contains("no longer link"), "a folder never built before is not told");
+    let moss = |args: &[&str]| {
+        let (ok, said) = run(args);
+        assert!(ok, "{said}");
+        said
+    };
+    let site = root.to_str().unwrap();
+    let build = || moss(&["build", site, "--no-plugins"]);
+    let note = "Pages in `Walks` don't link to the previous and next page";
 
-    // The profile sits beside the build's output, wherever the folder's store is.
-    let current = first.lines().find_map(|l| l.split("Site generated at ").nth(1)).expect("the build names its output");
-    let profile = Path::new(current.trim()).parent().unwrap().join("profile.jsonl");
-    let mut records = std::fs::read_to_string(&profile).unwrap();
-    records.push_str("{\"kind\":\"build\",\"moss_version\":\"0.15.29\"}\n");
-    std::fs::write(&profile, records).unwrap();
-    assert!(build(2).contains(note), "the first build after 0.15.29 names the folder");
-    assert!(!build(3).contains("no longer link"), "the next build does not repeat it");
+    walks("");
+    let first = build();
+    assert!(first.contains(note), "a first build on this computer names the folder: {first}");
+    let again = build();
+    assert!(again.contains("Unchanged since the last build") && again.contains(note), "a build with nothing to render names it too: {again}");
+    // The folder has no site, so each dry run ends refused, after its build.
+    let publish = || run(&["publish", site, "--dry-run"]).1;
+    let rendered = publish();
+    assert!(rendered.contains(note), "a publish names it: {rendered}");
+    let kept = publish();
+    assert!(kept.contains("Unchanged since the last build") && kept.matches(note).count() == 1, "a publish with nothing to render names it once: {kept}");
+    assert!(forget_unlinked_folders(tmp.path()) > 0, "the seal keeps the list");
+    let older = build();
+    assert!(older.contains(note), "a seal from a moss that kept no list is not read as no folders: {older}");
 
-    let o = Command::new(MOSS).arg("migrate").arg(&root).arg("--apply").env("MOSS_HOME", &home).env("HOME", &home).env("XDG_CACHE_HOME", home.join(".cache")).output().unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(std::fs::read_to_string(root.join("Shelf/Books/Books.md")).unwrap(), "---\ntitle: Books\nseries: true\n---\n\nBooks.\n");
+    for answer in ["series: true\n", "series: false\n"] {
+        walks(answer);
+        let said = build();
+        assert!(!said.contains("link to the previous and next page"), "{answer} ends the note: {said}");
+    }
+    walks("");
+    moss(&["migrate", site, "--apply"]);
+    assert!(std::fs::read_to_string(root.join("Walks/Walks.md")).unwrap().contains("\nseries: true\n"));
+}
+
+#[test]
+fn archival_is_rewritten_as_publish_source_by_apply() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
+    std::fs::create_dir_all(&home).unwrap();
+    write(&root, ".moss/config.toml", "[site]\nlang = \"en\"\narchival = true\n");
+    write(&root, "index.md", "---\ntitle: Home\n---\n\nText.\n");
+
+    let o = migrate(&root, &home, &["--apply", "--json"]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let config = std::fs::read_to_string(root.join(".moss/config.toml")).unwrap();
+    assert!(config.contains("publish_source = true") && !config.contains("archival"), "{config}");
+}
+
+/// Every rule the plain run applies, each given its old form, settles in one
+/// run: a second `--apply` finds nothing and copies no pack. Borders, which
+/// downloads, keeps its own second-run test. The translationKeys stay: the
+/// other rewrites change the scratch build, and a key dropped later would show.
+#[test]
+fn a_second_run_after_every_rule_changes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
+    std::fs::create_dir_all(&home).unwrap();
+    let config = "[site]\nlang = \"en\"\nheader_scroll = \"hide\"\nfloating_nav = false\narchival = true\n\n[terms.places]\ntype = \"place\"\nfields = [\"location\"]\n\n[terms.authors]\nnav = true\nweight = 4\n";
+    let pages = [
+        (".moss/config.toml", config),
+        ("index.md", "---\ntitle: Home\n---\nHello\n"),
+        ("en/about.md", "---\ntitle: About\ntranslationKey: about\n---\nUs\n"),
+        ("de/about.md", "---\ntitle: Über uns\ntranslationKey: about\n---\nWir\n"),
+        ("Journal/Journal.md", "---\ntitle: Journal\nsort: order\n---\n\nEntries.\n"),
+        ("Journal/one.md", "---\ntitle: One\nweight: 1\n---\n\nFirst.\n"),
+        ("Journal/two.md", "---\ntitle: Two\nweight: 2\n---\n\nSecond.\n"),
+        ("fences.md", "---\ntitle: t\n---\n\nPoster line.\n:::\n\n:::grid 2\na\n+++\nb\n:::\n"),
+        ("forms.md", "---\ntitle: t\ndescription: |\n  :::grid {.summary}\n---\n\n:::grid {.summary}\n[[a]]\n+++\n[[b]]\n:::\n"),
+    ];
+    for (rel, text) in pages {
+        write(&root, rel, text);
+    }
+    let run = || {
+        let o = migrate(&root, &home, &["--apply", "--json"]);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        serde_json::from_str::<serde_json::Value>(&stdout(&o)).expect("stdout is one JSON value")
+    };
+    let first = run();
+    let mut changed: Vec<&str> = first["changes"].as_array().unwrap().iter().map(|c| c["path"].as_str().unwrap()).collect();
+    changed.sort();
+    assert_eq!(
+        changed,
+        [".moss/config.toml", "Journal/Journal.md", "Journal/one.md", "Journal/two.md", "fences.md", "forms.md"],
+        "{first}"
+    );
+    let again = run();
+    assert_eq!(again["changes"].as_array().unwrap().len(), 0, "{again}");
+    assert_ne!(again["pack"], true, "{again}");
 }

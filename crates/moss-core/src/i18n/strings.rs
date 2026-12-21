@@ -118,6 +118,8 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // Collection counter (singular)
         "article_counter_singular" => ["article", "Artikel", "篇", "篇"],
 
+        // The last line of a page's markdown copy, linking the file the author wrote.
+        "source_file" => ["Source file", "Quelldatei", "源文件", "原始檔"],
         // Navigation
         "toggle_dark_mode" => ["Toggle dark mode", "Dunkelmodus umschalten", "切换深色模式", "切換深色模式"],
         "nav_menu" => ["Menu", "Menü", "菜单", "選單"],
@@ -126,6 +128,9 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // `[site] header = "nav"` masthead: the link list's leading item,
         // replacing the brand link that mode drops.
         "nav_home" => ["Home", "Startseite", "首页", "首頁"],
+        // The forwarding page a moved address serves: its title and its sentence.
+        "redirect_title" => ["Redirecting…", "Weiterleitung…", "正在跳转…", "正在跳轉…"],
+        "redirect_moved_to" => ["This page has moved to", "Diese Seite ist umgezogen nach", "此页面已移至", "此頁面已移至"],
         // Skip link (WCAG 2.4.1): the first focusable element on
         // every page, visually hidden until it receives keyboard focus, and
         // jumping straight to <main id="main-content"> — see shell.html and
@@ -140,6 +145,7 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         "thread_label" => ["Thread", "Verlauf", "这一串", "這一串"],
         "thread_more" => ["{n} more", "{n} weitere", "还有 {n} 条", "還有 {n} 條"],
         "in_reply_to" => ["In reply to", "Antwort auf", "回复", "回覆"],
+        "bars_part_of" => ["{n} of {total}", "{n} von {total}", "{n}（共 {total}）", "{n}（共 {total}）"],
         "series_position" => ["{n} of {total}", "{n} von {total}", "第 {n} 篇，共 {total} 篇", "第 {n} 篇，共 {total} 篇"],
         // Floating nav island. All three name a control that has no
         // visible text of its own: the trail's landmark, the "…" that stands in
@@ -200,11 +206,15 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // RSS / Subscribe
         "subscribe" => ["Subscribe", "Abonnieren", "订阅", "訂閱"],
         "members_subscribers" => ["Subscribers only.", "Nur für Abonnenten.", "仅供订阅者阅读。", "僅供訂閱者閱讀。"],
+        "members_list" => ["Only people on the list can read this. Sign in with your email.", "Nur für Personen auf der Liste. Melden Sie sich mit Ihrer E-Mail an.", "仅供名单上的人阅读。请用邮箱登录。", "僅供名單上的人閱讀。請用信箱登入。"],
+        "members_list_other" => ["The email you signed in with isn’t on the list. Sign in with another.", "Die E-Mail, mit der Sie angemeldet sind, steht nicht auf der Liste. Melden Sie sich mit einer anderen an.", "你登录用的邮箱不在名单上。请换一个邮箱登录。", "你登入用的信箱不在名單上。請換一個信箱登入。"],
+        "sign_in" => ["Sign in", "Anmelden", "登录", "登入"],
+        "sign_out" => ["Sign out", "Abmelden", "退出登录", "登出"],
         "members_paid" => ["Paid members only.", "Nur für zahlende Mitglieder.", "仅供付费会员阅读。", "僅供付費會員閱讀。"],
         // Request forms
         "form_send" => ["Send", "Senden", "发送", "送出"],
         "form_optional" => ["Optional", "freiwillig", "选填", "選填"],
-        "form_required" => ["This field is required.", "Dieses Feld ist erforderlich.", "此项必填。", "此項必填。"],
+        "form_required" => ["Fill this in.", "Bitte ausfüllen.", "请填写。", "請填寫。"],
         "form_pick_several" => ["Select all that apply.", "Mehrere Antworten möglich.", "可多选。", "可複選。"],
         "form_pick_one" => ["Select at least one.", "Wählen Sie mindestens eine Antwort.", "请至少选一项。", "請至少選一項。"],
         "form_email" => ["Enter an email address like name@example.com.", "Geben Sie eine E-Mail-Adresse wie name@example.com ein.", "请输入邮箱地址，例如 name@example.com。", "請輸入電子郵件地址，例如 name@example.com。"],
@@ -218,13 +228,10 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         "add_to_calendar" => ["Add to calendar", "Zum Kalender hinzufügen", "添加到日历", "加入行事曆"],
         "download_calendar" => ["Download calendar", "Kalender herunterladen", "下载日历", "下載行事曆"],
         "subscribe_to_calendar" => ["Subscribe to calendar", "Kalender abonnieren", "订阅日历", "訂閱行事曆"],
-        "edition" => ["Edition", "Ausgabe", "版本", "版本"],
         // Between a row's title and its description in a data file's list.
         "data_item_separator" => [", ", ", ", "，", "，"],
-        // Between the names of a page's authors in its citation.
+        // Between two names in a list.
         "name_separator" => [", ", ", ", "、", "、"],
-        "cite_this_page" => ["Cite this page", "Diese Seite zitieren", "引用本页", "引用本頁"],
-        "source_files" => ["Source files", "Quelldateien", "源文件", "原始檔案"],
         "rss" => ["RSS", "RSS", "RSS", "RSS"],
         "subscribe_via_rss" => ["Subscribe via RSS", "Per RSS abonnieren", "通过 RSS 订阅", "透過 RSS 訂閱"],
         "follow_via" => ["Subscribe via", "Abonnieren über", "通过以下方式订阅", "透過以下方式訂閱"],
@@ -239,12 +246,12 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // Country map
         "country_map_as_of" => ["As of {date}", "Stand: {date}", "截至 {date}", "截至 {date}"],
         "country_map_not_rated" => ["Not rated", "Nicht bewertet", "未评级", "未評級"],
-        "country_map_search" => ["Search a country or city", "Land oder Stadt suchen", "搜索国家或城市", "搜尋國家或城市"],
+        "country_map_search" => ["Search a country", "Land suchen", "搜索国家", "搜尋國家"],
         "country_map_search_region" => ["Search a region", "Region suchen", "搜索地区", "搜尋地區"],
         "country_map_no_match_region" => ["No region matches \u{201c}{q}\u{201d}.", "Keine Region passt zu \u{201e}{q}\u{201c}.", "没有与“{q}”匹配的地区。", "沒有與「{q}」相符的地區。"],
         "country_map_result_one" => ["{n} result", "{n} Treffer", "{n} 个结果", "{n} 個結果"],
         "country_map_result_other" => ["{n} results", "{n} Treffer", "{n} 个结果", "{n} 個結果"],
-        "country_map_no_match" => ["No country or city matches \u{201c}{q}\u{201d}.", "Kein Land und keine Stadt passt zu \u{201e}{q}\u{201c}.", "没有与“{q}”匹配的国家或城市。", "沒有與「{q}」相符的國家或城市。"],
+        "country_map_no_match" => ["No country matches \u{201c}{q}\u{201d}.", "Kein Land passt zu \u{201e}{q}\u{201c}.", "没有与“{q}”匹配的国家。", "沒有與「{q}」相符的國家。"],
         "country_map_see_list" => ["See the full list below.", "Siehe die ganze Liste unten.", "请查看下方的完整列表。", "請查看下方的完整列表。"],
         "country_map_controls" => ["Map controls", "Kartensteuerung", "地图控制", "地圖控制"],
         "country_map_zoom_in" => ["Zoom in", "Vergrößern", "放大地图", "放大地圖"],
@@ -262,6 +269,9 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         "pause_motion" => ["Pause motion", "Bewegung anhalten", "暂停动态", "暫停動態"],
         "play_motion" => ["Play motion", "Bewegung abspielen", "播放动态", "播放動態"],
         // Gallery image link name; {n} is the 1-based position, {m} the total.
+        "form_inbox" => ["Inbox", "Eingang", "收件箱", "收件匣"],
+        "form_held" => ["On hold", "Zurückgestellt", "暂缓", "暫緩"],
+        "form_rejected" => ["Rejected", "Abgelehnt", "已拒绝", "已拒絕"],
         "gallery_open_image" => ["Open image {n} of {m}", "Bild {n} von {m} öffnen", "打开第 {n} 张图片，共 {m} 张", "開啟第 {n} 張圖片，共 {m} 張"],
         "opens_new_tab" => [" (opens in a new tab)", " (öffnet in neuem Tab)", "（在新标签页中打开）", "（在新分頁開啟）"],
         "view_in_article" => ["View in article", "Im Artikel ansehen", "在文章中查看", "在文章中查看"],

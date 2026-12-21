@@ -19,6 +19,7 @@ fn parses_basic_callout_with_inline_title() {
         Block::Callout {
             unknown_kind: _,
             group: _,
+            heading: _,
             kind,
             fold,
             title,
@@ -28,6 +29,38 @@ fn parses_basic_callout_with_inline_title() {
             assert!(fold.is_none(), "non-foldable callout");
             assert_eq!(title.as_deref(), Some("Heads up"));
             assert!(!children.is_empty(), "body should remain");
+        }
+        other => panic!("expected Callout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_callout_title_written_as_a_heading_is_that_heading() {
+    match first_block("> [!faq]- ### What is it?\n> Body.\n") {
+        Block::Callout { title, heading, .. } => {
+            assert_eq!(title.as_deref(), Some("What is it?"));
+            let heading = heading.expect("a heading title");
+            assert_eq!((heading.level, heading.id.as_deref()), (3, Some("what-is-it")));
+        }
+        other => panic!("expected Callout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_callout_heading_shares_the_page_id_counter() {
+    let doc = parse("## What is it?\n\n> [!faq]- ## What is it?\n> Body.\n");
+    match &doc.blocks[1] {
+        Block::Callout { heading: Some(h), .. } => assert_eq!(h.id.as_deref(), Some("what-is-it-1")),
+        other => panic!("expected a heading callout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_hash_without_a_space_is_not_a_callout_heading() {
+    match first_block("> [!note] #tag title\n") {
+        Block::Callout { title, heading, .. } => {
+            assert_eq!(title.as_deref(), Some("#tag title"));
+            assert!(heading.is_none());
         }
         other => panic!("expected Callout, got {other:?}"),
     }
@@ -50,6 +83,7 @@ fn parses_titleless_callout() {
         Block::Callout {
             unknown_kind: _,
             group: _,
+            heading: _,
             kind,
             fold,
             title,
@@ -337,6 +371,14 @@ fn parses_h1_heading() {
 }
 
 #[test]
+fn a_heading_marker_with_no_text_draws_nothing() {
+    let doc = parse("Last words.\n\n## \n");
+    assert_eq!(doc.blocks.len(), 1, "{:?}", doc.blocks);
+    assert!(matches!(&doc.blocks[0], Block::Paragraph(_)), "{:?}", doc.blocks);
+    assert!(parse("##\n\n#\n\n# ###\n").blocks.is_empty());
+}
+
+#[test]
 fn heading_contents_end_is_a_flag_not_text() {
     match first_block("## Proposals {contents=end}\n") {
         Block::Heading { children, id, contents_end, .. } => {
@@ -361,7 +403,7 @@ fn heading_contents_end_leaves_no_trailing_space_after_inline_markup() {
         &parse("## **Bold** {contents=end}\n"),
         &crate::ast::hooks::DefaultHooks::new(),
     );
-    assert!(html.starts_with(r#"<h2 id="bold" data-contents-end><strong>Bold</strong></h2>"#), "{html}");
+    assert!(html.starts_with(r#"<h2 id="bold" data-contents-end><strong>Bold</strong><a "#), "{html}");
     match first_block("## **Bold** {contents=end}\n") {
         Block::Heading { children, id, .. } => {
             assert_eq!(id.as_deref(), Some("bold"));
@@ -555,6 +597,33 @@ fn parser_link_inherits_wikilink_from_pulldown_cmark() {
             _ => panic!("expected Link"),
         },
         _ => panic!("expected Paragraph"),
+    }
+}
+
+#[test]
+fn an_email_autolink_gets_a_mailto_url_and_bare_text() {
+    match first_block("<name@example.org>\n") {
+        Block::Paragraph(children) => match &children[0] {
+            Inline::Link { url, children, .. } => {
+                assert_eq!(url, &Url::unresolved("mailto:name@example.org".to_string()));
+                assert!(matches!(&children[0], Inline::Text(t) if t == "name@example.org"));
+            }
+            other => panic!("expected Link, got {other:?}"),
+        },
+        other => panic!("expected Paragraph, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_inline_email_link_keeps_its_url_as_written() {
+    match first_block("[x](a@b.org)\n") {
+        Block::Paragraph(children) => match &children[0] {
+            Inline::Link { url, .. } => {
+                assert_eq!(url, &Url::unresolved("a@b.org".to_string()));
+            }
+            other => panic!("expected Link, got {other:?}"),
+        },
+        other => panic!("expected Paragraph, got {other:?}"),
     }
 }
 
@@ -957,15 +1026,44 @@ fn heading_id_with_inline_code_includes_code_payload() {
     );
 }
 
+/// A line break inside a heading, however it is written, is a space in the
+/// heading's text and so a hyphen in its id; the id that ran the two lines
+/// together still answers, with or without an attribute block after it.
 #[test]
-fn heading_id_with_inline_html_strips_html() {
-    // `# HELLO,<br>AND GOODBYE` — the `<br>` is Event::InlineHtml
-    // and must NOT appear in the slug. Production's slug for this is
-    // derived from "HELLO,AND GOODBYE".
-    let id = heading_id("# HELLO,<br>AND GOODBYE\n").expect("heading id");
-    // No `<br>` or `br` injected; the comma is dropped.
-    assert!(!id.contains("br"), "got: {id}");
-    assert_eq!(id, "helloand-goodbye");
+fn a_line_break_in_a_heading_is_a_space_in_its_text_and_id() {
+    for md in [
+        "#### Title<br>Sub\n",
+        "## Title<br/>Sub\n",
+        "### Title<BR>Sub\n",
+        "### Title<br class=\"x\">Sub\n",
+        "Title\nSub\n===\n",
+        "Title  \nSub\n---\n",
+        "## Title<br>Sub {contents=end}\n",
+        "## Title<br>Sub {contents-label=\"Short\"}\n",
+    ] {
+        let blocks = parse(md).blocks;
+        let Block::Heading { children, id, legacy_id, .. } = &blocks[0] else {
+            panic!("expected a heading for {md:?}, got {:?}", blocks[0]);
+        };
+        assert_eq!(crate::ast::plain_text::heading_text(children).split_whitespace().collect::<Vec<_>>(), ["Title", "Sub"], "{md:?}");
+        assert_eq!(id.as_deref(), Some("title-sub"), "{md:?}");
+        assert_eq!(legacy_id.as_deref(), Some("titlesub"), "{md:?}");
+    }
+}
+
+/// A one-line heading keeps the alias from before punctuation was dropped.
+#[test]
+fn a_one_line_heading_keeps_its_punctuation_alias() {
+    let blocks = parse("## Klein, hell.\n").blocks;
+    let Block::Heading { id, legacy_id, .. } = &blocks[0] else { panic!("expected a heading") };
+    assert_eq!(id.as_deref(), Some("klein-hell"));
+    assert_eq!(legacy_id.as_deref(), Some("klein,-hell."));
+}
+
+#[test]
+fn heading_id_reads_an_inline_br_as_a_space_and_keeps_other_html_out() {
+    assert_eq!(heading_id("# HELLO,<br>AND GOODBYE\n").as_deref(), Some("hello-and-goodbye"));
+    assert_eq!(heading_id("# Hello <span>big</span> world\n").as_deref(), Some("hello-big-world"));
 }
 
 #[test]
@@ -979,7 +1077,8 @@ fn heading_id_cjk_preserved() {
 #[test]
 fn heading_id_obsidian_strip_chars() {
     // Pipes / brackets / hashes / backslashes / carets are stripped.
-    assert_eq!(heading_id("# Note ^ref\n"), Some("note-ref".to_string()));
+    // A caret mid-heading; at the end, ` ^ref` is a block id and is dropped.
+    assert_eq!(heading_id("# Note ^ref here\n"), Some("note-ref-here".to_string()));
     assert_eq!(heading_id("# A | B\n"), Some("a-b".to_string()));
 }
 
@@ -1129,15 +1228,6 @@ fn collect_heading_ids_recursive(blocks: &[Block], out: &mut Vec<String>) {
             _ => {}
         }
     }
-}
-
-#[test]
-fn heading_id_empty_text_yields_empty_slug() {
-    // Edge case: `# ###` strips to empty slug; suffix counter still ticks.
-    // (obsidian_heading_anchor("") == "")
-    let md = "# ###\n";
-    let id = heading_id(md);
-    assert_eq!(id, Some(String::new()));
 }
 
 #[test]
@@ -1408,8 +1498,8 @@ fn parses_subscribe_block_into_typed_shortcode() {
     }
     let sc = found.expect("expected Block::Shortcode");
     match sc {
-        Shortcode::Subscribe(args) => {
-            assert_eq!(args.placeholder.as_deref(), Some("you@domain.com"));
+        Shortcode::Form(args) => {
+            assert_eq!(args.placeholder(), Some("you@domain.com"));
             assert_eq!(args.button.as_deref(), Some("Sign me up"));
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -1487,7 +1577,7 @@ fn parse_with_source_lines_assigns_1_based_line_numbers() {
             blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1504,17 +1594,14 @@ fn parse_with_source_lines_assigns_1_based_line_numbers() {
 }
 
 #[test]
-fn source_line_offset_is_applied_additively() {
-    // The parser applies `source_line_offset` additively to every block's
-    // body-relative line. What the offset MEANS (how it maps the body back
-    // to the editor's CM6 buffer) is decided by the caller in pipeline.rs —
-    // this test only pins the additive mechanism, not a coordinate model.
+fn the_line_map_numbers_every_block() {
     let md = "# H1\n\npara on line 3\n";
+    let map = crate::resolve::embeds::line_map::LineMap::page_from(8, 3);
     let config = ParseConfig {
             blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 7,
+        source_lines: Some(crate::resolve::embeds::line_map::SourceLines { map: &map, skip: 0 }),
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1523,12 +1610,12 @@ fn source_line_offset_is_applied_additively() {
     assert_eq!(
         doc.block_meta[0].source_line,
         Some(8),
-        "H1 body-line 1 + offset 7"
+        "H1 on mapped line 8"
     );
     assert_eq!(
         doc.block_meta[1].source_line,
         Some(10),
-        "P body-line 3 + offset 7"
+        "P on mapped line 10"
     );
 }
 
@@ -1545,7 +1632,7 @@ fn source_lines_not_collapsed_across_multiline_shortcode() {
             blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1571,7 +1658,7 @@ fn parse_with_source_lines_lists_and_blockquotes() {
             blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1596,7 +1683,7 @@ fn parse_with_source_lines_populates_item_lines_on_list() {
             blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1654,7 +1741,7 @@ fn parse_with_source_lines_populates_row_lines_on_table() {
             blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1835,7 +1922,7 @@ fn parse_with_source_lines_handles_list_after_blank_line_offset() {
             blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1872,7 +1959,7 @@ fn parse_implicit_figure_off_leaves_image_paragraph_unpromoted() {
             blocks: None,
         emit_source_lines: false,
         implicit_figure: false,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1980,7 +2067,7 @@ fn implicit_figure_caption_carries_link_and_math_nodes() {
             blocks: None,
         emit_source_lines: false,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: true,
         hard_line_breaks: false,
@@ -2022,7 +2109,7 @@ fn implicit_figure_caption_only_math_is_a_math_node() {
             blocks: None,
         emit_source_lines: false,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: true,
         hard_line_breaks: false,
@@ -2067,20 +2154,20 @@ fn implicit_figure_empty_alt_still_yields_no_caption() {
 
 #[test]
 fn line_lookup_offset_zero_is_line_one() {
-    let lookup = LineLookup::build("hello\nworld\n", 0, Vec::new());
+    let lookup = LineLookup::build("hello\nworld\n", None, Vec::new());
     assert_eq!(lookup.line_at(0), 1);
 }
 
 #[test]
 fn line_lookup_after_first_newline_is_line_two() {
-    let lookup = LineLookup::build("hello\nworld\n", 0, Vec::new());
+    let lookup = LineLookup::build("hello\nworld\n", None, Vec::new());
     // Byte 6 is the 'w' of "world", which is on line 2.
     assert_eq!(lookup.line_at(6), 2);
 }
 
 #[test]
 fn line_lookup_handles_multiline_block_starts() {
-    let lookup = LineLookup::build("line1\nline2\nline3\n", 0, Vec::new());
+    let lookup = LineLookup::build("line1\nline2\nline3\n", None, Vec::new());
     // First non-newline byte of each line.
     assert_eq!(lookup.line_at(0), 1, "byte 0 → line 1");
     assert_eq!(lookup.line_at(6), 2, "byte 6 → line 2");
@@ -2089,7 +2176,7 @@ fn line_lookup_handles_multiline_block_starts() {
 
 #[test]
 fn line_lookup_empty_source() {
-    let lookup = LineLookup::build("", 0, Vec::new());
+    let lookup = LineLookup::build("", None, Vec::new());
     assert_eq!(lookup.line_at(0), 1, "empty source still has line 1");
 }
 
@@ -2602,7 +2689,8 @@ fn inline_image_in_prose_keeps_its_trailing_pipe() {
 }
 
 fn tracked_html(md: &str, offset: usize) -> String {
-    let config = ParseConfig { emit_source_lines: true, source_line_offset: offset, ..ParseConfig::default() };
+    let map = crate::resolve::embeds::line_map::LineMap::page_from(offset + 1, md.lines().count());
+    let config = ParseConfig { emit_source_lines: true, source_lines: Some(crate::resolve::embeds::line_map::SourceLines { map: &map, skip: 0 }), ..ParseConfig::default() };
     let doc = parse_with_config(md, &config);
     crate::ast::render::render_document(&doc, &crate::ast::hooks::DefaultHooks::new())
 }
@@ -2708,7 +2796,7 @@ fn heading_contents_label_is_an_attribute_not_text() {
     ] {
         let html = crate::ast::render::render_document(&parse(src), &crate::ast::hooks::DefaultHooks::new());
         assert!(
-            html.starts_with(r#"<h2 id="hours" data-contents-label="Opening hours">Opening hours of the reading room<"#),
+            html.starts_with(r#"<h2 id="hours" data-contents-label="Opening hours"><span class="moss-heading-end">Opening hours of the reading room<"#),
             "{src:?}: {html}"
         );
         assert!(parse(src).warnings.is_empty(), "{src:?}");
@@ -2795,7 +2883,8 @@ fn blocks_in_and_after_a_classed_div_report_their_own_lines() {
 
 /// Each top-level block's first and last line, as the parser records them.
 fn block_lines(md: &str, offset: usize) -> Vec<(Option<usize>, Option<usize>)> {
-    let config = ParseConfig { emit_source_lines: true, source_line_offset: offset, ..Default::default() };
+    let map = crate::resolve::embeds::line_map::LineMap::page_from(offset + 1, md.lines().count());
+    let config = ParseConfig { emit_source_lines: true, source_lines: Some(crate::resolve::embeds::line_map::SourceLines { map: &map, skip: 0 }), ..Default::default() };
     parse_with_config(md, &config).block_meta.iter().map(|m| (m.source_line, m.source_end_line)).collect()
 }
 
@@ -2831,4 +2920,32 @@ fn a_block_over_several_lines_names_its_last_line_beside_its_first() {
     assert!(html.contains(r#"<ul data-source-line="4" data-source-end="5">"#), "{html}");
     assert!(html.contains(r#"<p data-source-line="7">One."#), "a one-line block has no end: {html}");
     assert!(html.contains(r#"data-source-line="9" data-source-end="11""#), "a fence ends on its closing line: {html}");
+}
+
+#[test]
+fn a_block_id_equal_to_a_heading_id_goes_to_the_heading() {
+    let doc = parse("## Nodes\n\nPara ^nodes\n");
+    let html = super::super::render::render_document(&doc, &super::super::hooks::DefaultHooks::new());
+    assert_eq!(html.matches(r#"id="nodes""#).count(), 1, "{html}");
+    assert!(html.contains(r#"<h2 id="nodes""#), "the heading came first: {html}");
+    assert!(doc.warnings.iter().any(|w| w.contains("^nodes")), "{:?}", doc.warnings);
+}
+
+#[test]
+fn a_heading_keeps_its_id_against_an_earlier_block_id() {
+    let doc = parse("Para ^nodes\n\n## Nodes\n");
+    let html = super::super::render::render_document(&doc, &super::super::hooks::DefaultHooks::new());
+    assert!(html.contains(r#"<h2 id="nodes""#), "{html}");
+    assert!(html.contains("<p>Para</p>"), "the paragraph goes unnamed: {html}");
+    assert_eq!(html.matches(r#"id="nodes""#).count(), 1, "{html}");
+    assert_eq!(doc.warnings.iter().filter(|w| w.contains("^nodes")).count(), 1, "{:?}", doc.warnings);
+}
+
+#[test]
+fn a_block_id_on_a_heading_is_dropped_before_the_slug() {
+    let doc = parse("## Title ^id\n");
+    let html = super::super::render::render_document(&doc, &super::super::hooks::DefaultHooks::new());
+    assert!(html.contains(r#"<h2 id="title">"#) && html.contains(">Title<a"), "{html}");
+    assert!(!html.contains("^id") && !html.contains(r#"id="id""#), "{html}");
+    assert_eq!(doc.warnings.iter().filter(|w| w.contains("^id")).count(), 1, "{:?}", doc.warnings);
 }

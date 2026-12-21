@@ -23,7 +23,7 @@ import { Table } from '@lezer/markdown';
 import { forceParsing, syntaxTreeAvailable } from '@codemirror/language';
 import { wikilinkConfig, shortcodeBlockConfig } from '@symbiosis-lab/moss-syntax';
 import { shortcodeBlockExtension } from '@symbiosis-lab/moss-syntax/cm6';
-import { blockEmbedsExtension } from '../cm-block-embeds';
+import { embedTilesExtension } from '../cm/embed/embed-tiles';
 
 // Large enough that state creation's time-budgeted initial parse cannot reach
 // the tail (sanity-checked in the test so a faster machine can't silently
@@ -36,7 +36,7 @@ const FILLER = 'lorem ipsum dolor sit amet, consectetur adipiscing elit.\n\n'.re
 // large-document fixture but is not itself asserted on here.
 const TAIL =
   '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n' +
-  '![alt](p.jpg)\n\n' + //                       image → cm-block-embeds' block field
+  '![alt](p.jpg)\n\n' + //                       image → the embed tile
   ':::note\nbody\n:::\n'; //                     shortcode block → shortcodeBlockField
 const DOC = FILLER + TAIL;
 
@@ -69,7 +69,7 @@ describe('block fields follow incremental parse progress', () => {
         doc: DOC,
         extensions: [
           markdown({ extensions: [Table, shortcodeBlockConfig, wikilinkConfig] }),
-          blockEmbedsExtension({
+          embedTilesExtension({
             resolveImage: () => ({ url: 'http://x/p.jpg', width: 40, height: 30 }),
           }),
           shortcodeBlockExtension(),

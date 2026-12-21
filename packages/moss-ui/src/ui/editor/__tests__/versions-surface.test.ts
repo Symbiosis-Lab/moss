@@ -164,12 +164,12 @@ describe("renderVersionsSurface", () => {
 
   test("folder scope passes the folder's own path through, never null", async () => {
     mockListVersions.mockResolvedValueOnce(ok(list([])));
-    mount("folder", "文字/纽约诸法门", "纽约诸法门");
+    mount("folder", "文字/海港诸风物", "海港诸风物");
     await drain();
 
     // Before this redesign, any non-page scope silently discarded its path
     // and always asked for the whole site — this is the fix.
-    expect(mockListVersions).toHaveBeenCalledWith({ kind: "folder", path: "文字/纽约诸法门" }, null);
+    expect(mockListVersions).toHaveBeenCalledWith({ kind: "folder", path: "文字/海港诸风物" }, null);
   });
 
   test("site scope opens on the root path", async () => {
@@ -195,6 +195,19 @@ describe("renderVersionsSurface", () => {
     expect(toggle).toBeTruthy();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(root.querySelector(".moss-versions__save-field")).toBeFalsy();
+  });
+
+  test("Save a version and its confirm say what they do in words on screen, not a bare + and ✓", async () => {
+    mockListVersions.mockResolvedValueOnce(ok(list([])));
+    const { root } = mount();
+    await drain();
+
+    const toggle = root.querySelector<HTMLButtonElement>(".moss-versions__save-toggle")!;
+    const shown = () => toggle.querySelector(".moss-versions__save-label [data-shown]")?.textContent;
+    expect(shown()).toBe("Save a version");
+    openSaveControl(root);
+    expect(shown()).toBe("Cancel");
+    expect(root.querySelector(".moss-versions__save-confirm")?.textContent).toBe("Save");
   });
 
   test("the toggle morphs into a field; Escape cancels without writing anything", async () => {
@@ -234,7 +247,7 @@ describe("renderVersionsSurface", () => {
     const toggle = root.querySelector<HTMLButtonElement>(".moss-versions__save-toggle")!;
     const marks = () => [...toggle.querySelectorAll(".moss-add-glyph__mk")].map((p) => p.getAttribute("d"));
     expect(toggle.querySelectorAll(".moss-add-glyph__mk").length).toBe(2);
-    expect(toggle.textContent?.trim()).toBe(""); // no "+"/"×" text character anywhere
+    expect(toggle.textContent).not.toMatch(/[+×✕]/); // the glyph is never a text character
     const plus = marks();
 
     openSaveControl(root);
@@ -303,10 +316,10 @@ describe("renderVersionsSurface", () => {
     expect(titleBar().querySelector(".mode-subject-name")?.textContent).toBe("harbor.md");
 
     mockListVersions.mockResolvedValueOnce(ok(list([])));
-    const { root: folderRoot } = mount("folder", "文字/纽约诸法门", "纽约诸法门");
+    const { root: folderRoot } = mount("folder", "文字/海港诸风物", "海港诸风物");
     await drain();
     expect(folderRoot.querySelector(".moss-versions__caption")?.textContent).toBe("Versions");
-    expect(titleBar().querySelector(".mode-subject-name")?.textContent).toBe("纽约诸法门");
+    expect(titleBar().querySelector(".mode-subject-name")?.textContent).toBe("海港诸风物");
 
     mockListVersions.mockResolvedValueOnce(ok(list([])));
     const { root: siteRoot } = mount("site", "", "blog");
@@ -324,7 +337,7 @@ describe("renderVersionsSurface — screen two, a page's version", () => {
     const { root } = mount("page", "notes/harbor.md");
     await drain();
 
-    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, text: "# Notes from the harbor" }));
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, unreadable: false, text: "# Notes from the harbor" }));
     root.querySelector<HTMLElement>('[data-id="v1"]')!.click();
     await drain();
 
@@ -352,7 +365,7 @@ describe("renderVersionsSurface — screen two, a page's version", () => {
     const { root } = mount("page", "notes/harbor.md");
     await drain();
 
-    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, text: "# Notes" }));
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, unreadable: false, text: "# Notes" }));
     root.querySelector<HTMLElement>('[data-id="v1"]')!.click();
     await drain();
 
@@ -373,12 +386,28 @@ describe("renderVersionsSurface — screen two, a page's version", () => {
     const { root } = mount("page", "notes/harbor.md");
     await drain();
 
-    mockReadVersion.mockResolvedValueOnce(ok({ kept: false, text: null }));
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: false, unreadable: false, text: null }));
     root.querySelector<HTMLElement>('[data-id="v1"]')!.click();
     await drain();
 
     expect(root.querySelector(".moss-versions__not-kept")?.textContent).toBe(
       "The bytes of this file were not kept, so this version cannot be restored.",
+    );
+    expect(titleBar().querySelector<HTMLButtonElement>(".moss-versions__restore")!.disabled).toBe(true);
+    expect(root.querySelector(".moss-versions__source")).toBeFalsy();
+  });
+
+  test("a saved copy that cannot be read says so, and Restore is disabled", async () => {
+    mockListVersions.mockResolvedValueOnce(ok(list([row({ id: "v1" })])));
+    const { root } = mount("page", "notes/harbor.md");
+    await drain();
+
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: false, unreadable: true, text: null }));
+    root.querySelector<HTMLElement>('[data-id="v1"]')!.click();
+    await drain();
+
+    expect(root.querySelector(".moss-versions__not-kept")?.textContent).toBe(
+      "The saved copy of this file cannot be read, so this version cannot be restored.",
     );
     expect(titleBar().querySelector<HTMLButtonElement>(".moss-versions__restore")!.disabled).toBe(true);
     expect(root.querySelector(".moss-versions__source")).toBeFalsy();
@@ -430,7 +459,7 @@ describe("renderVersionsSurface — screen three, a site version", () => {
       unchanged: ["home.md"],
     });
 
-    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, text: "old content" }));
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, unreadable: false, text: "old content" }));
     root.querySelector<HTMLElement>(".moss-versions__row")!.click();
     await drain();
 
@@ -462,7 +491,7 @@ describe("renderVersionsSurface — screen three, a site version", () => {
 
     expect(document.querySelector(".moss-modal-title")?.textContent).toBe("Restore the whole site to Sep 13, 11:20?");
     expect(document.querySelector(".moss-modal-body")?.textContent).toBe(
-      "2 pages go back to how they were then. 1 pages added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.",
+      "2 pages go back to how they were then. 1 files added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.",
     );
 
     mockRestoreVersion.mockResolvedValueOnce(
@@ -511,7 +540,7 @@ describe("renderVersionsSurface — folder scope", () => {
    *  `folderRow`, with the drill-down resolved to `detail`. */
   async function openFolderVersion(folderRow: VersionRow, detail: Partial<VersionList> = {}) {
     mockListVersions.mockResolvedValueOnce(ok(list([folderRow])));
-    const { root } = mount("folder", "文字/纽约诸法门", "纽约诸法门");
+    const { root } = mount("folder", "文字/海港诸风物", "海港诸风物");
     await drain();
 
     mockListVersions.mockResolvedValueOnce(ok(list([], detail)));
@@ -524,24 +553,24 @@ describe("renderVersionsSurface — folder scope", () => {
     const folderRow = row({ id: "f1", published_at: new Date(2026, 8, 13, 11, 20).toISOString() });
     const { root } = await openFolderVersion(folderRow, {
       changed_since: [
-        changedPage({ source_path: "文字/纽约诸法门/藏传佛教寺庙里的瑜伽.md", verb: "edited" }),
-        changedPage({ source_path: "文字/纽约诸法门/新.md", verb: "added" }),
-        changedPage({ source_path: "文字/纽约诸法门/新.png", verb: "added" }),
+        changedPage({ source_path: "文字/海港诸风物/旧港灯塔守夜人的日记.md", verb: "edited" }),
+        changedPage({ source_path: "文字/海港诸风物/新.md", verb: "added" }),
+        changedPage({ source_path: "文字/海港诸风物/新.png", verb: "added" }),
       ],
-      unchanged: ["文字/纽约诸法门/冬至的饺子.md"],
-      to_trash: ["文字/纽约诸法门/新.md"],
+      unchanged: ["文字/海港诸风物/冬至的姜茶.md"],
+      to_trash: ["文字/海港诸风物/新.md"],
     });
 
-    expect(mockListVersions).toHaveBeenLastCalledWith({ kind: "folder", path: "文字/纽约诸法门" }, "f1");
+    expect(mockListVersions).toHaveBeenLastCalledWith({ kind: "folder", path: "文字/海港诸风物" }, "f1");
     const names = Array.from(root.querySelectorAll(".moss-versions__row .moss-versions__name")).map(
       (n) => n.textContent,
     );
-    expect(names).toEqual(["藏传佛教寺庙里的瑜伽.md", "新.md", "新.png", "冬至的饺子.md"]);
+    expect(names).toEqual(["旧港灯塔守夜人的日记.md", "新.md", "新.png", "冬至的姜茶.md"]);
 
     // The added picture stays on disk, so only the added page is counted.
     titleBar().querySelector<HTMLButtonElement>(".moss-versions__restore")!.click();
     expect(document.querySelector(".moss-modal-body")?.textContent).toBe(
-      "1 pages go back to how they were then. 1 pages added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.",
+      "1 pages go back to how they were then. 1 files added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.",
     );
   });
 
@@ -554,7 +583,7 @@ describe("renderVersionsSurface — folder scope", () => {
   test("restoring a folder version restores the folder and names it", async () => {
     const folderRow = row({ id: "f1", published_at: new Date(2026, 8, 13, 11, 20).toISOString() });
     await openFolderVersion(folderRow, {
-      changed_since: [changedPage({ source_path: "文字/纽约诸法门/藏传佛教寺庙里的瑜伽.md", verb: "edited" })],
+      changed_since: [changedPage({ source_path: "文字/海港诸风物/旧港灯塔守夜人的日记.md", verb: "edited" })],
       unchanged: [],
     });
 
@@ -563,18 +592,18 @@ describe("renderVersionsSurface — folder scope", () => {
       "The pages in this folder go back to that moment; everything outside it is untouched. Saved as a version first, so you can undo.",
     );
     restoreBtn.click();
-    expect(document.querySelector(".moss-modal-title")?.textContent).toBe('Restore "纽约诸法门" to Sep 13, 11:20?');
+    expect(document.querySelector(".moss-modal-title")?.textContent).toBe('Restore "海港诸风物" to Sep 13, 11:20?');
 
     mockRestoreVersion.mockResolvedValueOnce(
-      ok({ restored: ["文字/纽约诸法门/藏传佛教寺庙里的瑜伽.md"], failed: [], trashed: [], undo_id: "undo-f1" }),
+      ok({ restored: ["文字/海港诸风物/旧港灯塔守夜人的日记.md"], failed: [], trashed: [], undo_id: "undo-f1" }),
     );
     document.querySelector<HTMLButtonElement>('[data-action="confirm"]')!.click();
     await drain();
 
-    const folder = { kind: "folder", path: "文字/纽约诸法门" };
+    const folder = { kind: "folder", path: "文字/海港诸风物" };
     expect(mockRestoreVersion).toHaveBeenCalledWith("f1", folder, "in_place");
     expect(mockOnExit).toHaveBeenCalledWith(
-      { undoId: "undo-f1", scope: folder, message: 'Restored 纽约诸法门 from Sep 13, 11:20' },
+      { undoId: "undo-f1", scope: folder, message: 'Restored 海港诸风物 from Sep 13, 11:20' },
     );
   });
 });

@@ -25,10 +25,9 @@ export interface ToggleOptions {
   /** When true the toggle is non-interactive (opacity + pointer-events). */
   disabled?: boolean;
   /**
-   * Accessible name for the switch element, for the body-less case where no
-   * `label`/`description` is given here — a sibling in the caller's own
-   * markup (e.g. a row's `.moss-label`) carries the visible text instead.
-   * Leaves the labelled path (`label`/`description` given) untouched.
+   * Accessible name for the switch element where no `label` is given here: a
+   * sibling in the caller's own markup (e.g. a row's `.moss-label`) carries
+   * the visible text instead. Defaults to `label`.
    */
   ariaLabel?: string;
 }
@@ -98,8 +97,9 @@ export function createToggle(options: ToggleOptions): HTMLElement {
   if (disabled) {
     switchEl.setAttribute("aria-disabled", "true");
   }
-  if (ariaLabel) {
-    switchEl.setAttribute("aria-label", ariaLabel);
+  const name = ariaLabel ?? label;
+  if (name) {
+    switchEl.setAttribute("aria-label", name);
   }
 
   // Internal mutable state

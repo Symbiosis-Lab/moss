@@ -5,6 +5,7 @@
 
 use super::Language;
 pub use moss_core::page::site_sources::SiteLang;
+use moss_core::i18n::passage::PassageMarks;
 use crate::build::scan::path_collision::on_disk;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -81,6 +82,26 @@ fn detect_reliable(text: &str) -> Option<Language> {
     }
 }
 
+/// The marks of one page, whose language is the tag `<html lang>` gets: its
+/// own, or the site's (`lang_roots::fill_missing_lang_tags`).
+pub fn passage_marks(declared: Option<&str>, site_lang: &str) -> PassageMarks {
+    PassageMarks::new(&declared.map_or_else(|| super::lang_tag(site_lang), str::to_string), passage_language)
+}
+
+/// The language of one passage in a single script, for
+/// [`moss_core::i18n::passage`]: the edition of a Chinese one when its
+/// characters tell, otherwise whatlang's verdict. `None` when unsure.
+fn passage_language(text: &str) -> Option<Language> {
+    if text.chars().any(is_cjk) {
+        return match script_evidence(text) {
+            (t, s) if t > s => Some(Language::ZhHant),
+            (t, s) if s > t => Some(Language::ZhHans),
+            _ => None,
+        };
+    }
+    detect_reliable(text)
+}
+
 static FENCED_CODE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)```.*?```").expect("valid regex"));
 static INLINE_CODE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`[^`]*`").expect("valid regex"));
@@ -103,10 +124,10 @@ static HEADING_LIST_MARKER_RE: LazyLock<Regex> =
 /// Reduce markdown source to something closer to what a reader actually
 /// reads, for the purpose of language detection.
 ///
-/// A real vault article is often majority markup by byte count: shortcode
+/// An article is often majority markup by byte count: shortcode
 /// directives (`:::hero {image=…}`), wikilink/image targets
 /// (`![[assets/…jpg]]`), slugs in link destinations
-/// (`/awards/writing/s4/…`). whatlang scores trigrams over the whole input
+/// (`/journal/notes/2024/…`). whatlang scores trigrams over the whole input
 /// with no notion that a filename or URL isn't a word, so a CJK article
 /// whose markup happens to outweigh its prose reads as English — not
 /// because the prose is English, but because the plumbing is Latin script.
@@ -197,10 +218,8 @@ fn strip_html_comments(text: &str) -> String {
 /// that quotes CJK material at length (translation notes, literary
 /// criticism, a glossary) can legitimately carry a large minority share of
 /// CJK characters while still being an English document, and a low
-/// threshold would misclassify it. The real vault article this override was
-/// built for is ~92% CJK by character count even after the ASCII marker
-/// that triggered the bug — nowhere near this boundary — so requiring a
-/// majority still closes the reported bug with wide margin while leaving
+/// threshold would misclassify it. A CJK article stays far above this boundary even
+/// with ASCII markers in it, so a majority catches it while leaving
 /// CJK-quoting English content alone.
 fn is_cjk_dominant(text: &str) -> bool {
     let mut cjk_count = 0usize;
@@ -226,9 +245,8 @@ fn is_cjk_dominant(text: &str) -> bool {
 /// It used to count only Traditional-specific characters against a 5%-of-CJK
 /// threshold, which made the test asymmetric: it could prove Traditional and
 /// never Simplified, so everything it failed to prove was reported as
-/// Simplified. A real user's vault was pinned to `zh-hans` that way — none of
-/// 測, 試 or 場, the discriminating characters in their own text, were on the
-/// one-sided list.
+/// Simplified. Text whose only discriminating characters were 測, 試
+/// or 場 was pinned to `zh-hans` that way.
 ///
 /// A tie — including the no-evidence case — is Simplified, matching the
 /// shorthand [`Language::from_code`] already applies to a bare `"zh"`.
@@ -332,32 +350,13 @@ fn detect_project_language(
             }
             let content = std::fs::read_to_string(abs_path).ok()?;
             // Strip frontmatter to avoid YAML polluting detection
-            Some(strip_frontmatter(&policy.public_source(&f.path, &content)))
+            Some(moss_core::frontmatter::body(&policy.public_source(&f.path, &content)).to_string())
         })
         .take(20)
         .collect();
 
     let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
     site_language_vote(&refs)
-}
-
-/// Strip YAML frontmatter (--- delimited) from markdown content.
-///
-/// `pub(crate)` so folder-level language inference
-/// (`build::scan::page_map::folder_lang`) can sample the same
-/// frontmatter-free prose this module's own site-level detectors sample,
-/// rather than re-deriving the split.
-pub(crate) fn strip_frontmatter(content: &str) -> String {
-    // Language is detected from BODY text. Leaked field lines skew the vote, so
-    // the boundary is `frontmatter_span`'s call for both dialects — this used to
-    // see the YAML dialect only, and match the first `\n---` anywhere in the
-    // file rather than a standalone delimiter line.
-    match moss_core::frontmatter::frontmatter_span(content) {
-        #[allow(clippy::string_slice)]
-        // Char-aligned: `body` is a line-boundary offset from the splitter.
-        Some(span) => content[span.body..].to_string(),
-        None => content.to_string(),
-    }
 }
 
 /// The language of `text`, if any, and how much prose the question rests on.
@@ -374,7 +373,7 @@ pub(crate) fn classify(text: &str) -> (Option<Language>, usize) {
 /// What a host with this detector gives core's folder vote for one page:
 /// its language and prose weight, read without its frontmatter.
 pub fn detected(text: &str) -> moss_core::i18n::vote::Detected {
-    let (lang, weight) = classify(&strip_frontmatter(text));
+    let (lang, weight) = classify(moss_core::frontmatter::body(text));
     moss_core::i18n::vote::Detected { lang: lang.map(|l| l.code().to_string()), weight }
 }
 
@@ -466,12 +465,23 @@ mod tests {
         false
     }
 
+    #[test]
+    fn a_passage_names_its_edition_only_when_its_characters_tell() {
+        assert_eq!(passage_language("獎學金開放申請"), Some(Language::ZhHant));
+        assert_eq!(passage_language("奖学金开放申请"), Some(Language::ZhHans));
+        assert_eq!(passage_language("山水"), None);
+        assert_eq!(
+            passage_language("The fellowship supports independent writers who report from the places where they live."),
+            Some(Language::En)
+        );
+    }
+
     /// The floor: a stub is not evidence about anything but itself. Both
     /// halves matter — the stub still classifies, and it still does not get to
     /// decide what the folder around it is written in.
     #[test]
     fn a_stub_classifies_itself_but_does_not_vote() {
-        let stub = "第二遍測試";
+        let stub = "第二回測試";
         assert_eq!(
             detect_language(stub),
             Some(Language::ZhHant),
@@ -495,7 +505,7 @@ mod tests {
     /// fallen every page in it through to the site default.
     #[test]
     fn many_short_documents_are_evidence_even_though_none_is_alone() {
-        let posts: Vec<&str> = vec!["第二遍測試，記一下這個。"; 30];
+        let posts: Vec<&str> = vec!["第二回測試，記一下這個。"; 30];
         assert_eq!(site_language_vote(&posts[..1]), None, "one of them is not evidence");
         assert_eq!(site_language_vote(&posts), Some(Language::ZhHant), "thirty of them are");
     }
@@ -504,7 +514,7 @@ mod tests {
     /// one real page outweighs one stub rather than tying with it.
     #[test]
     fn a_real_page_outweighs_a_stub_beside_it() {
-        let stub = "第二遍測試";
+        let stub = "第二回測試";
         let page = "This is an article about software engineering and web development, \
                     covering the techniques used to build modern applications.";
         assert_eq!(site_language_vote(&[stub, page]), Some(Language::En));
@@ -524,7 +534,7 @@ mod tests {
     fn a_list_of_chinese_links_with_spaced_destinations_votes_chinese() {
         let page = "## 相關文章\n\n\
                     [山城的雨季：寫給離開的人](/community/blog/mountain-town-rain/ )\n\
-                    [回不去的港口]( /awards/writing/s2/harbour-we-left/ )\n\
+                    [回不去的港口]( /journal/notes/y2/harbour-we-left/ )\n\
                     [祖母的廚房 | 從家常菜看一個家族的遷徙](/community/events/grandmothers-kitchen-launch/ )\n";
         assert_eq!(site_language_vote(&[page]), Some(Language::ZhHant));
     }
@@ -554,9 +564,8 @@ mod tests {
         assert_eq!(detect_language(""), None);
     }
 
-    /// Realistic Traditional Chinese body text (~1,250 bytes, shaped like a
-    /// real vault article that surfaced this bug), including a couple of
-    /// ASCII URLs — exactly the mix a real article carries.
+    /// Realistic Traditional Chinese body text (~1,250 bytes), including a
+    /// couple of ASCII URLs, the mix an article carries.
     const REALISTIC_ZH_HANT_ARTICLE: &str = "雨季裡的一封信：在漂泊的日子裡，寫信的人面臨著前所未有的猶豫與掙扎。他們必須在沉默與傾訴之間做出艱難的抉擇，究竟是選擇把話留在心裡，還是繼續提筆記錄下這段旅程的真相。許多人選擇了後者，即使明知這樣的選擇可能為他們帶來風險，他們依然堅持用文字對抗遺忘。這段經歷提醒著我們，書信從來不只是問候，而是見證與陪伴的重要方式。相關資料可參考 https://example.com/archive/rainy-season-letters 與 https://example.com/archive/writers-on-the-road 這兩個典藏網站，裡面收錄了大量珍貴的第一手訪談與手稿掃描檔案，對於研究這段旅程的讀者而言，是不可多得的重要資源，值得反覆閱讀與深入探討，也期盼未來有更多讀者投入相關領域的整理工作。";
 
     /// The bug this fix closes: appending a short English sentence to a real
@@ -624,7 +633,7 @@ mod tests {
         let page = ":::hero {image=cover.jpg}\n:::\n\n\
             The city council met on Tuesday to discuss the new budget proposal \
             and infrastructure spending for the coming fiscal year.\n\n\
-            :::grid 3 {.fs-parts}\n\
+            :::grid 3 {.parts}\n\
             ![[assets/photo-one.jpg]]\n\n\
             Part one\n\n\
             ### [Council debates road repair funding](/news/2024/road-repair-funding/)\n\
@@ -660,7 +669,7 @@ mod tests {
     #[test]
     fn near_zero_prose_markup_only_page_still_resolves_to_english() {
         let page = ":::hero {image=cover.jpg}\n:::\n\n\
-            :::grid 3 {.fs-parts}\n\
+            :::grid 3 {.parts}\n\
             ![[assets/photo-one.jpg]]\n\
             ![[assets/photo-two.jpg]]\n\
             ![[assets/photo-three.jpg]]\n\
@@ -744,16 +753,14 @@ mod tests {
         );
     }
 
-    /// The reported vault's filename shape (client name stood in for). Both
-    /// strings are short, and NEITHER contains a character from the old
-    /// one-sided 60-char list — which is exactly why that vault was pinned
-    /// to `zh-hans` for four days. The paired table scores 測/試 and 場
+    /// Both strings are short, and their discriminating characters are 測, 試
+    /// and 場. The paired table scores 測/試 and 場
     /// against zero Simplified evidence, so these resolve to Traditional
     /// rather than merely "not Simplified".
     #[test]
     fn short_traditional_titles_are_traditional_not_simplified() {
-        assert_eq!(detect_language("第二遍測試"), Some(Language::ZhHant));
-        assert_eq!(detect_language("青苔-現場文件"), Some(Language::ZhHant));
+        assert_eq!(detect_language("第二回測試"), Some(Language::ZhHant));
+        assert_eq!(detect_language("青苔-操場文件"), Some(Language::ZhHant));
     }
 
     /// The other direction, and the reason the table is paired: Simplified
@@ -789,29 +796,6 @@ mod tests {
     fn nothing_to_go_on_is_no_answer_rather_than_english() {
         assert_eq!(site_language_vote(&[]), None, "no documents at all");
         assert_eq!(site_language_vote(&["hi", "ok", ""]), None, "documents with no prose in them");
-    }
-
-    #[test]
-    fn test_strip_frontmatter_removes_yaml() {
-        // The body starts AFTER the closing delimiter's newline. The old local
-        // scan split on the first `\n---` anywhere and handed back a stray
-        // leading newline with it.
-        let content = "---\ntitle: Hello\nlang: en\n---\nThis is the body text.";
-        assert_eq!(strip_frontmatter(content), "This is the body text.");
-    }
-
-    #[test]
-    fn strip_frontmatter_removes_the_simplified_dialect_too() {
-        // Language is a majority vote over body text. These field lines used to
-        // survive into it and skew the count.
-        let content = "nav\ntitle: Hello\n---\nThis is the body text.";
-        assert_eq!(strip_frontmatter(content), "This is the body text.");
-    }
-
-    #[test]
-    fn test_strip_frontmatter_no_frontmatter() {
-        let content = "Just plain text with no frontmatter.";
-        assert_eq!(strip_frontmatter(content), content);
     }
 
     #[test]
@@ -877,7 +861,7 @@ mod tests {
         );
     }
 
-    /// The client's bug: on a cold cloud vault, `.take(20)` used to run BEFORE
+    /// On a cold cloud vault, `.take(20)` used to run BEFORE
     /// the eviction filter, so the first 20 file-list slots being dataless
     /// collapsed the whole sample to nothing even though real prose sat right
     /// behind them. The budget must be 20 files actually read, not the first

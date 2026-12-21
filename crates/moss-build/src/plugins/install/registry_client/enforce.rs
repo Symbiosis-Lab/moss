@@ -317,8 +317,13 @@ impl Refusal {
     /// way in — a direction override inside the version would otherwise
     /// reverse moss's sentence, at whatever length the manifest chose.
     pub fn sentence(&self, manifest: &PluginManifest) -> String {
-        let name = bounded(&manifest.name, MAX_NAME);
-        let version = bounded(&manifest.version, MAX_NAME);
+        self.sentence_for(&manifest.name, &manifest.version)
+    }
+
+    /// [`Refusal::sentence`] for a manifest only partly read.
+    pub(crate) fn sentence_for(&self, name: &str, version: &str) -> String {
+        let name = bounded(name, MAX_NAME);
+        let version = bounded(version, MAX_NAME);
         match self {
             Refusal::Revoked { reason } => {
                 format!("{name} {version} was withdrawn by the plugin registry: {reason}")
@@ -625,19 +630,22 @@ pub fn carried(folder: &Path) -> Vec<(PathBuf, Option<String>)> {
         .collect()
 }
 
-/// The names of the plugins in `folder` that the installed check refuses only
-/// because the folder is not trusted.
-pub fn waiting_on_trust(folder: &Path) -> Vec<String> {
+/// The plugins in `folder` that the installed check refuses only because the
+/// folder is not trusted, each with the listing styles it contributes, by name.
+pub fn waiting_on_trust(folder: &Path) -> Vec<(String, Vec<String>)> {
     let Ok(entries) = std::fs::read_dir(folder.join(".moss").join("plugins")) else { return Vec::new() };
-    let mut names: Vec<String> = entries
+    let mut waiting: Vec<(String, Vec<String>)> = entries
         .flatten()
         .map(|entry| canonical(&entry.path()))
         .filter_map(|dir| Some((crate::plugins::bundled::read_installed_manifest(&dir)?, dir)))
         .filter(|(manifest, dir)| matches!(verdict(manifest, dir), Some(Refusal::Untrusted)))
-        .map(|(manifest, _)| manifest.name)
+        .map(|(manifest, _)| {
+            let styles = manifest.contributes.iter().filter_map(|c| c.listing_styles.as_ref()).flat_map(|s| s.keys().cloned()).collect();
+            (manifest.name, styles)
+        })
         .collect();
-    names.sort();
-    names
+    waiting.sort();
+    waiting
 }
 
 /// What the registry's last accepted index says about a plugin directory.
@@ -715,8 +723,13 @@ pub(crate) fn incompatible_sentence(name: &str, version: &str, needs: &str, host
 /// floor cannot be compared may need host functions this moss lacks, and
 /// running it would fail the same deep, unreadable way the floor exists to
 /// prevent. The sentence names the unreadable value, so the author can fix it.
-fn outran_its_host(manifest: &PluginManifest) -> Option<Refusal> {
-    let floor = manifest.min_moss_version.as_deref()?;
+pub(crate) fn outran_its_host(manifest: &PluginManifest) -> Option<Refusal> {
+    floor_refusal(manifest.min_moss_version.as_deref()?)
+}
+
+/// What a plugin's floor alone refuses: the one reading of it, shared by the
+/// loader and the site's outward doors.
+pub(crate) fn floor_refusal(floor: &str) -> Option<Refusal> {
     // The floor is publisher-authored inside the artifact (the hash pins
     // provenance, not intent) and it lands in an `aria-label`, so it is
     // bounded like a revocation reason. `host` is moss's own and needs none.

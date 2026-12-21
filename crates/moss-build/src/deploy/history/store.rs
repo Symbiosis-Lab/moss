@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::record::PublishRecord;
+use super::record::{Entry, PublishRecord};
 use crate::build::cache::ObjectStore;
 
 /// Above this size a regular file is recorded by hash only — no blob is kept.
@@ -89,6 +89,17 @@ pub fn is_live(record: &PublishRecord, live_generation_id: Option<&str>) -> bool
     live_generation_id.is_some_and(|gid| gid == record.generation_id)
 }
 
+/// Why `entry`'s content cannot be given back.
+pub(crate) fn unreadable_reason(store: &ObjectStore, entry: &Entry) -> String {
+    if store.is_unreadable(&entry.hash) {
+        "the copy kept of this version cannot be read".to_string()
+    } else if entry.size.is_some_and(|s| s > HISTORY_MEDIA_CEILING) {
+        "the content at this version was not kept (over the size ceiling)".to_string()
+    } else {
+        "the content at this version was not kept".to_string()
+    }
+}
+
 /// Read one path's bytes as they stood at one version — the raw content
 /// behind "Show in Finder" and a page's read-only source view. For a
 /// symlink entry this is the target string, the same bytes `record_one`
@@ -97,9 +108,7 @@ pub(crate) fn read_version(root: &Path, id: &str, path: &str) -> Result<Vec<u8>,
     let record = load_record(root, id).ok_or_else(|| format!("no such version: {id}"))?;
     let entry = record.entries.get(path).ok_or_else(|| format!("{path} is not in this version"))?;
     let store = object_store(root);
-    let blob = store
-        .ready_blob(&entry.hash)
-        .ok_or_else(|| format!("the content of {path} at this version was not kept"))?;
+    let blob = store.ready_blob(&entry.hash).ok_or_else(|| unreadable_reason(&store, entry))?;
     // allow:raw_read .moss/history/ — cloud-synced now, but content-addressed and write-once: a missing/evicted blob already reads as "not kept," never silently as fresh
     std::fs::read(&blob).map_err(|e| format!("could not read {}: {e}", blob.display()))
 }

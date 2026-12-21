@@ -31,8 +31,7 @@ fn site(root: &Path, state: State, account: Option<&str>) -> (Records, ArticleMa
     let mut r = CopyRecord::due(UID, "acct", SOURCE, "a/");
     r.state = state;
     r.account = account.map(str::to_string);
-    // A refused copy keeps no attempt, as `discard_attempt` leaves it.
-    if !matches!(state, State::Due | State::Refused) {
+    if state != State::Due {
         r.form = Some(super::super::channel::Form::Short);
     }
     if state == State::Posted {
@@ -40,11 +39,11 @@ fn site(root: &Path, state: State, account: Option<&str>) -> (Records, ArticleMa
         r.update_due = true;
     }
     records.save(&r).unwrap();
-    let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+    let post = crate::syndication::record::PublishedPost::fixture(serde_json::json!({
         "source_path": SOURCE, "title": "A", "content": "Body.\n", "url_path": "a/", "date": null, "uid": UID, "syndicate": ["acct"]
-    })).unwrap();
+    }));
     let mut articles = ArticleMap::default();
-    articles.articles.insert(post.url_path.clone(), post);
+    post.put_in(root, &mut articles);
     (records, articles)
 }
 
@@ -91,7 +90,7 @@ async fn a_send_cut_off_under_one_account_waits_for_that_account() {
     // said to be held again the next time the other account is signed in.
     channel(root, Some("did:a"), "find_copy: async function () { return { success: true, copy: null }; }");
     let back = run(root, &articles).await;
-    assert!(matches!(&back[..], [Outcome::Unconfirmed { reason }] if !reason.contains(OTHER_ACCOUNT)), "{back:?}");
+    assert!(matches!(&back[..], [Outcome::Unconfirmed { reason, .. }] if !reason.contains(OTHER_ACCOUNT)), "{back:?}");
     switch_to_b().await;
 
     channel(root, Some("did:a"), "find_copy: async function () { return { success: true, copy: { absent: true } }; }, \
@@ -103,11 +102,11 @@ async fn a_send_cut_off_under_one_account_waits_for_that_account() {
 /// Every piece of pending work on a copy sent from one account waits while
 /// the channel is signed in to another: a resend of an interrupted send (the
 /// same key would not stop a second copy on another account), a lookup, an
-/// update, a handed-off copy. Work with nothing on the network goes ahead
+/// update. Work with nothing on the network goes ahead
 /// under the new account.
 #[tokio::test]
 async fn pending_work_on_another_accounts_copy_waits() {
-    for state in [State::Sending, State::Unconfirmed, State::Posted, State::HandedOff] {
+    for state in [State::Sending, State::Unconfirmed, State::Posted] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (records, articles) = site(root, state, Some("did:a"));
@@ -120,10 +119,28 @@ async fn pending_work_on_another_accounts_copy_waits() {
     }
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let (records, articles) = site(root, State::Refused, Some("did:a"));
+    let (records, articles) = site(root, State::Due, Some("did:a"));
     channel(root, Some("did:b"), "publish_copy: async function () { return { success: true, copy: { id: '3', url: 'https://social.example.net/3' } }; }");
     assert_eq!(run(root, &articles).await, [Outcome::Posted { url: "https://social.example.net/3".into() }]);
     assert_eq!(records.get(UID, "acct").unwrap().account.as_deref(), Some("did:b"));
+}
+
+/// Pressing Try again on a copy another account made waits for that account:
+/// a new draft there would be a second copy on the wrong account.
+#[tokio::test]
+async fn a_press_on_another_accounts_copy_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::Unconfirmed, Some("did:a"));
+    let before = records.get(UID, "acct").unwrap();
+    channel(root, Some("did:b"), REFUSE_ALL);
+    let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
+    let emit = |_: &Sent| {};
+    let retry = ["acct".to_string()];
+    let opts = SendOptions { retry: &retry, only_source: Some(SOURCE), ..SendOptions::test("https://example.org", &emit) };
+    let outcomes: Vec<_> = send_due(root, &manager, &articles, &opts).await.into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect();
+    assert_eq!(outcomes, [other_account()]);
+    assert_eq!(CopyRecord { held_for_account: false, ..records.get(UID, "acct").unwrap() }, before);
 }
 
 /// A channel that answers with no account, as when the author posts by hand,
@@ -150,13 +167,13 @@ async fn nothing_is_sent_while_the_signed_in_account_is_unknown() {
     assert_eq!(records.get(UID, "acct").unwrap().state, State::Due);
 }
 
-/// A handed-off copy has nothing to send, so an account that cannot be asked
+/// A scheduled copy has nothing to send, so an account that cannot be asked
 /// holds it without a word.
 #[tokio::test]
-async fn a_resting_handoff_says_nothing_while_the_account_is_unknown() {
+async fn a_scheduled_copy_says_nothing_while_the_account_is_unknown() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let (records, articles) = site(root, State::HandedOff, Some("did:a"));
+    let (records, articles) = site(root, State::Scheduled, Some("did:a"));
     let before = records.get(UID, "acct").unwrap();
     channel(root, None, REFUSE_ALL);
     assert_eq!(run(root, &articles).await, []);
@@ -203,4 +220,50 @@ async fn a_run_with_no_app_leaves_the_sign_in_record_alone() {
     assert!(matches!(&held[..], [Outcome::Held { why: HeldWhy::Failed, .. }]), "{held:?}");
     assert_eq!(records.get(UID, "acct").unwrap().state, State::Due);
     assert_eq!(sign_ins.get("acct").unwrap(), before);
+}
+
+/// The channel loads its queue before reporting the missing page. Block the
+/// second record's save then, without permissions, clocks or a racing task.
+async fn expect_failed_save(root: &Path, records: &Records, articles: &ArticleMap) {
+    records.save(&CopyRecord::due("first", "acct", "missing.md", "0/")).unwrap();
+    let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
+    let emit = |s: &Sent| {
+        assert_ne!(s.outcome, Outcome::Sending, "no publication may start");
+        if s.source_path == "missing.md" {
+            assert!(matches!(s.outcome, Outcome::Held { why: HeldWhy::NotPublished, .. }));
+            let copies = crate::moss_paths::MossPaths::new(root).deploy_dir().join("copies");
+            std::fs::rename(&copies, root.join("saved")).unwrap();
+            std::fs::write(copies, "").unwrap();
+        }
+    };
+    let sent = send_due(root, &manager, articles, &SendOptions::test("https://example.org", &emit)).await;
+    assert!(matches!(&sent[..], [_, Sent { source_path, outcome: Outcome::Held { why: HeldWhy::NotRecorded, .. }, .. }] if source_path == SOURCE), "{sent:?}");
+}
+
+#[tokio::test]
+async fn save_failure_running_an_account_switch_holds_the_update() {
+    for (account, was_held) in [("did:b", false), ("did:a", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (records, articles) = site(root, State::Posted, Some("did:a"));
+        let mut record = records.get(UID, "acct").unwrap();
+        record.held_for_account = was_held;
+        records.save(&record).unwrap();
+        channel(root, Some(account), REFUSE_ALL);
+        expect_failed_save(root, &records, &articles).await;
+    }
+}
+
+#[tokio::test]
+async fn save_failure_running_an_unchanged_update_holds_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::Due, None);
+    channel(root, Some("did:a"), &super::retry_tests::publishes("1"));
+    assert!(matches!(&run(root, &articles).await[..], [Outcome::Posted { .. }]));
+    let mut record = records.get(UID, "acct").unwrap();
+    record.update_due = true;
+    records.save(&record).unwrap();
+    channel(root, Some("did:a"), REFUSE_ALL);
+    expect_failed_save(root, &records, &articles).await;
 }

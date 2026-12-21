@@ -14,7 +14,7 @@ fn an_edit_under_watch_reaches_the_reload_stream() {
     std::fs::create_dir_all(&site).unwrap();
     std::fs::write(site.join("index.md"), "# Home\n\nFirst text.\n").unwrap();
 
-    let watched = spawn_served_build(&site, moss_home.path(), &["--watch", "--no-plugins"]);
+    let watched = spawn_served_build(&site, moss_home.path(), &["--no-plugins"]);
     let port = port_from_url_line(&watched.wait_for_access_line(Duration::from_secs(60)));
     wait_for_line(&watched.stderr, "seal+persist", Duration::from_secs(60))
         .unwrap_or_else(|| panic!("the first build never sealed; stderr:\n{}", joined(&watched.stderr)));

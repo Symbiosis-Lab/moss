@@ -3131,6 +3131,30 @@ async fn reload_stream_tells_a_page_of_a_rebuild_and_nothing_else() {
     let _ = shutdown_tx.send(());
 }
 
+/// A seal tail that names only files no page loads (a markdown copy, the
+/// feeds, the sitemap) sends no frame: the show already reloaded every tab.
+#[test]
+fn a_change_naming_only_files_no_page_loads_reloads_no_tab() {
+    let _streams = viewer_signal_lock();
+    use crate::ops::serve::events;
+    use crate::types::events::{FileChangeEvent, MossEvent};
+    let named = |keys: &[&str]| {
+        let mut changed = FileChangeEvent::new();
+        changed.changed_output_files = Some(keys.iter().map(|k| k.to_string()).collect());
+        MossEvent::FileChanged(changed)
+    };
+
+    let mut rebuilt = events::reloads().subscribe();
+    events::publish(&named(&["index.md", "posts/a/index.md", "rss.xml", "feed.json", "sitemap.xml", "llms.txt", ".nojekyll"]));
+    assert!(!rebuilt.has_changed().unwrap(), "a tail of files no page loads reloaded the tabs");
+
+    events::publish(&named(&["index.md", "style.css"]));
+    assert!(rebuilt.has_changed().unwrap(), "a stylesheet a page loads must reload the tabs");
+    rebuilt.mark_unchanged();
+    events::publish(&named(&["index.html"]));
+    assert!(rebuilt.has_changed().unwrap(), "a page must reload the tabs");
+}
+
 /// An event stream counts while a browser holds it open and stops counting
 /// once it disconnects, and both moments are activity — the signal a host
 /// waits on to tell whether anyone is watching outside its own window.
@@ -3561,11 +3585,10 @@ async fn mutate_carrier_scan_references_for_delete_finds_hits_and_refuses_outsid
         )
         .expect("control: an in-vault scan must succeed");
     assert_eq!(resp.status(), 200);
-    let hits: Vec<serde_json::Value> = resp.into_json().expect("a hit list");
+    let scan: crate::editor::ref_scan::ReferenceScan = resp.into_json().expect("a reference scan");
     assert!(
-        hits.iter()
-            .any(|h| h["referencing_file"].as_str().is_some_and(|f| f.contains("referrer"))),
-        "must report referrer.md as a referencing file: {hits:?}"
+        scan.hits.iter().any(|h| h.referencing_file.contains("referrer")),
+        "must report referrer.md as a referencing file: {scan:?}"
     );
 
     // The escape: scan a sibling of the vault.
@@ -3749,5 +3772,27 @@ async fn the_comment_list_read_is_answered_in_preview() {
     let resp = ureq::get(&url).set("Sec-Fetch-Dest", "empty").timeout(std::time::Duration::from_secs(5)).call().expect("the list read succeeds");
     let body: serde_json::Value = resp.into_json().unwrap();
     assert_eq!(body["comments"], serde_json::json!([]));
+    let _ = shutdown_tx.send(());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_service_directory_is_never_served_by_the_preview() {
+    let vault = tempfile::TempDir::new_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let site_dir = MossPaths::new(vault.path()).current_ptr();
+    std::fs::create_dir_all(site_dir.join(".moss-lists")).unwrap();
+    std::fs::write(site_dir.join(".moss-lists/applicants.json"), b"[\"a@example.org\"]").unwrap();
+    std::fs::write(site_dir.join("index.html"), b"<h1>Home</h1>").unwrap();
+    let state = crate::moss_paths::Served::test_cell(site_dir);
+    let (port, _, shutdown_tx) = start_server(ServeConfig::new(state, 58650)).await.expect("Server should start");
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(5)).build();
+    let status = |path: &str| match agent.get(&format!("http://localhost:{port}/{path}")).call() {
+        Ok(r) => r.status(),
+        Err(ureq::Error::Status(code, _)) => code,
+        Err(e) => panic!("preview did not answer: {e}"),
+    };
+    assert_eq!(status(".moss-lists/applicants.json"), 404);
+    assert_eq!(status("%2Emoss-lists/applicants.json"), 404);
+    assert_eq!(status(".moss-email/sender.json"), 404);
+    assert_eq!(status(""), 200);
     let _ = shutdown_tx.send(());
 }

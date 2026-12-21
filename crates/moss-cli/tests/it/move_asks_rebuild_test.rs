@@ -45,7 +45,7 @@ impl Served {
         command
             .args(["build"])
             .arg(&site)
-            .args(["--serve", "--watch", "--no-plugins"])
+            .args(["--serve", "--no-plugins"])
             .env("MOSS_TEST_WATCH_BLIND", "1")
             .env("MOSS_TEST_SWEEP_TICK_MS", "600000");
         let child = spawn_piped(command, home.path());

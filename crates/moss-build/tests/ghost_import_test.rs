@@ -53,9 +53,14 @@ fn directory_and_zip_import_keep_content_and_retain_readers_privately() {
         assert_eq!(result.scrape.total_pages, 7);
         assert!(fs::read_to_string(out.join("members.md")).unwrap().contains("<!--members-only-->"));
         assert!(fs::read_to_string(out.join("members.md")).unwrap().contains(PRIVATE));
-        assert_eq!(moss_core::frontmatter::frontmatter_map(&fs::read_to_string(out.join("paid.md")).unwrap())["members"].as_str(), Some("paid"));
+        assert_eq!(moss_core::frontmatter::frontmatter_map(&fs::read_to_string(out.join("paid.md")).unwrap())["access"].as_str(), Some("paid members"));
         assert!(fs::read_to_string(out.join("draft.md")).unwrap().contains("draft: true"));
-        assert!(out.join("tag/field-notes.md").exists());
+        for (file, field) in [("index.md", "logo"), ("index.md", "cover"), ("tag/field-notes.md", "cover")] {
+            let note = fs::read_to_string(out.join(file)).unwrap();
+            let fields = moss_core::frontmatter::frontmatter_map(&note);
+            let path = fields[field].as_str().unwrap();
+            assert!(out.join(file).parent().unwrap().join(path).is_file(), "{file}: {path}");
+        }
         assert!(fs::read_dir(out.join("assets/imported")).unwrap().next().is_some());
         let public = fs::read_to_string(out.join("public.md")).unwrap();
         assert!(public.contains("cover: \"./assets/imported/") && public.contains("](./assets/imported/"), "{public}");
@@ -75,7 +80,7 @@ fn directory_and_zip_import_keep_content_and_retain_readers_privately() {
             #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600); assert_eq!(fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700); }
         }
         drop(rt);
-        let config = format!("{config}\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\narchival = true\n[ai]\nllms_txt = true\n");
+        let config = format!("{config}\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\npublish_source = true\n[ai]\nllms_txt = true\n");
         fs::write(out.join(".moss/config.toml"), config).unwrap();
         site::build_sync(out.to_str().unwrap(), moss_build::build::BuildTrigger::Full).unwrap();
         let stage = MossPaths::new(&out).staging_dir();
@@ -120,8 +125,8 @@ fn collision_links_follow_the_shared_reserved_destination() {
 /// moss below it, or from before the floor existed, refuses to publish.
 #[test]
 fn an_import_with_members_pages_sets_the_folder_floor() {
-    let cli = include_str!("../../moss-cli/Cargo.toml");
-    let version = cli.lines().find_map(|l| l.strip_prefix("version = ")).unwrap().trim_matches('"');
+    let workspace = include_str!("../../../Cargo.toml");
+    let version = workspace.lines().find_map(|l| l.strip_prefix("version = ")).unwrap().trim_matches('"');
     assert_eq!(moss_build::system::floor_met(MEMBERS_MOSS, version), Some(true), "the floor names a released or current moss");
     for (existing, floor) in [
         (None, MEMBERS_MOSS),
@@ -235,7 +240,9 @@ fn an_address_import_then_the_export_keeps_the_members_text_private() {
     let base = server.url();
     let page = |body: &str| format!("<html><head><title>Copper Journal</title></head><body><article><h1>Members</h1>{body}</article></body></html>");
     let _home = rt.block_on(server.mock("GET", "/").with_header("content-type", "text/html")
-        .with_body(page(&format!("<p><a href=\"{base}/members/\">Members</a> and enough words for the content scorer to keep this page body.</p>"))).create_async());
+        .with_body(page(&format!("<p><a href=\"{base}/members/\">Members</a>, <a href=\"{base}/paid/\">Paid</a> and enough words for the content scorer to keep this page body.</p>"))).create_async());
+    let _paid = rt.block_on(server.mock("GET", "/paid/").with_header("content-type", "text/html")
+        .with_body(page("<aside class=\"gh-post-upgrade-cta\">Subscribe to read</aside>").replace("<h1>Members</h1>", "")).create_async());
     let _members = rt.block_on(server.mock("GET", "/members/").with_header("content-type", "text/html")
         .with_body(page("<p>The public opening.</p><aside class=\"gh-post-upgrade-cta\">Subscribe to read</aside>")).create_async());
     let temp = tempfile::tempdir().unwrap();
@@ -245,11 +252,20 @@ fn an_address_import_then_the_export_keeps_the_members_text_private() {
 
     let options = || ImportOptions { recursive: true, private_members_dir: Some(temp.path().join("private")), ..Default::default() };
     rt.block_on(import_source(&format!("{base}/"), &out, options(), |_| {})).unwrap();
-    assert!(!fs::read_to_string(out.join("members.md")).unwrap().contains(PRIVATE));
+    let crawled = moss_core::frontmatter::parse(&fs::read_to_string(out.join("paid.md")).unwrap());
+    assert!(crawled.frontmatter["members"] == "subscribers" && crawled.body.trim().is_empty(), "the crawl read only the lock");
+    let preview = fs::read_to_string(out.join("members.md")).unwrap();
+    assert!(preview.contains("The public opening.") && !preview.contains("Subscribe to read") && !preview.contains(PRIVATE), "{preview}");
     rt.block_on(import_source(bundle.to_str().unwrap(), &out, options(), |_| {})).unwrap();
 
     let members = fs::read_to_string(out.join("members.md")).unwrap();
     assert!(members.contains(PRIVATE) && members.contains("members: \"subscribers\""), "{members}");
+    assert_eq!(access_of(&temp, "members.md"), None);
+    let paid = moss_core::frontmatter::parse(&fs::read_to_string(out.join("paid.md")).unwrap());
+    assert!(!paid.body.trim().is_empty(), "the export brings the paid text");
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid members"));
+    assert!(!paid.frontmatter.contains_key("members"), "a free subscriber must not read a paid post: {:?}", paid.frontmatter);
+    assert_eq!(members.matches("The public opening.").count(), 1, "the opening the crawl read stays: {members}");
     assert!(!out.join("members 2.md").exists());
     let config = fs::read_to_string(out.join(".moss/config.toml")).unwrap();
     assert!(config.contains("min_moss_version"), "{config}");
@@ -261,6 +277,54 @@ fn an_address_import_then_the_export_keeps_the_members_text_private() {
         let bytes = fs::read(entry.path()).unwrap();
         assert!(!bytes.windows(PRIVATE.len()).any(|v| v == PRIVATE.as_bytes()), "{}", entry.path().display());
     }
+}
+
+/// A theme may print an excerpt before the lock box of a post whose export
+/// has no public-preview divider: the whole text goes under that opening.
+/// When the author rewrote the page instead, theirs stays and the report
+/// says the members' text was left out.
+#[test]
+fn an_export_without_a_divider_still_brings_the_members_text() {
+    let rt = runtime();
+    moss_build::vault::import::scrape::fetch::allow_loopback();
+    let mut server = rt.block_on(mockito::Server::new_async());
+    let base = server.url();
+    let page = |body: &str| format!("<html><head><title>Copper Journal</title></head><body><article><h1>Paid</h1>{body}</article></body></html>");
+    let _home = rt.block_on(server.mock("GET", "/").with_header("content-type", "text/html")
+        .with_body(page(&format!("<p><a href=\"{base}/paid/\">Paid</a> and enough words for the content scorer to keep this page body.</p>"))).create_async());
+    let _paid = rt.block_on(server.mock("GET", "/paid/").with_header("content-type", "text/html")
+        .with_body(page("<p>The excerpt the theme prints.</p><aside class=\"gh-post-upgrade-cta\">Subscribe to read</aside>")).create_async());
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle"); copy_fixture(&bundle);
+    fs::write(bundle.join("site.json"), format!("{{\"url\":\"{base}/\",\"title\":\"Copper Journal\"}}")).unwrap();
+    let options = || ImportOptions { recursive: true, private_members_dir: Some(temp.path().join("private")), ..Default::default() };
+    let crawl = |name: &str| {
+        let out = temp.path().join(name); fs::create_dir(&out).unwrap();
+        rt.block_on(import_source(&format!("{base}/"), &out, options(), |_| {})).unwrap();
+        out
+    };
+    let export = |out: &Path| rt.block_on(import_source(bundle.to_str().unwrap(), out, options(), |_| {})).unwrap().report;
+    let left_out = |report: &[String]| report.iter().filter(|line| line.contains("paid.md")).count();
+
+    let out = crawl("untouched");
+    let report = export(&out);
+    let paid = fs::read_to_string(out.join("paid.md")).unwrap();
+    let (opening, members) = paid.split_once("<!--members-only-->").expect("the mark stays");
+    assert!(opening.contains("The excerpt the theme prints.") && !opening.contains(PRIVATE), "{paid}");
+    assert!(members.contains(PRIVATE), "the members' text is under the opening: {paid}");
+    let fields = moss_core::frontmatter::frontmatter_map(&paid);
+    assert_eq!(fields.get("access").and_then(|v| v.as_str()), Some("paid members"), "{paid}");
+    assert!(!fields.contains_key("members"), "a free subscriber must not read a paid post: {paid}");
+    assert_eq!(left_out(&report), 0, "{report:?}");
+    assert_eq!(left_out(&export(&out)), 0, "a second export has nothing to add");
+    assert_eq!(fs::read_to_string(out.join("paid.md")).unwrap(), paid);
+
+    let out = crawl("rewritten");
+    let edited = fs::read_to_string(out.join("paid.md")).unwrap().replace("<!--members-only-->", "My own ending.");
+    fs::write(out.join("paid.md"), &edited).unwrap();
+    let report = export(&out);
+    assert!(!fs::read_to_string(out.join("paid.md")).unwrap().contains(PRIVATE), "the author's page stays theirs");
+    assert_eq!(left_out(&report), 1, "{report:?}");
 }
 
 /// A page written empty that takes an export's text takes the export's
@@ -310,4 +374,212 @@ fn a_bundle_imported_again_writes_nothing_and_counts_every_page_as_the_folders()
     let again = run();
     assert_eq!((again.scrape.total_pages, again.scrape.kept_pages), (0, 7));
     assert_eq!(again.report.last().map(String::as_str), Some("Pages written: 0; pages the folder already had, their text kept: 7."));
+}
+
+/// Ghost's own export holds no site address, so its pages carry no `origin:`.
+#[test]
+fn an_export_with_no_address_imported_again_keeps_one_file_per_page() {
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle"); copy_fixture(&bundle);
+    fs::remove_file(bundle.join("site.json")).unwrap();
+    let out = temp.path().join("site"); fs::create_dir(&out).unwrap();
+    let rt = runtime();
+    let run = || rt.block_on(import_source(bundle.to_str().unwrap(), &out, ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() }, |_| {})).unwrap();
+    let pages = || {
+        let mut pages: Vec<(String, String)> = walkdir::WalkDir::new(&out).into_iter().map(Result::unwrap)
+            .filter(|e| e.path().extension().is_some_and(|x| x == "md") && !e.path().components().any(|c| c.as_os_str() == ".moss"))
+            .map(|e| (e.path().strip_prefix(&out).unwrap().to_string_lossy().into_owned(), fs::read_to_string(e.path()).unwrap())).collect();
+        pages.sort();
+        pages
+    };
+    let names = |pages: &[(String, String)]| pages.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    // A page the person made for one of the export's tags is that tag's page, and stays theirs.
+    let own = "---\ntitle: My notes\ntag_page: Field notes\n---\n\nMine.\n";
+    fs::write(out.join("notes.md"), own).unwrap();
+    let first = run();
+    assert!(first.report.iter().any(|l| l.contains("no site address")), "{:?}", first.report);
+    assert_eq!(fs::read_to_string(out.join("notes.md")).unwrap(), own);
+    assert_eq!(pages().iter().filter(|(_, text)| text.contains("tag_page: Field notes")).count(), 1);
+    assert!(first.report.iter().any(|l| l == "notes.md: your own text stays; the export's description was not added."), "{:?}", first.report);
+    // A page the person moved and retitled is still the one its post became.
+    fs::create_dir(out.join("Essays")).unwrap();
+    let moved = fs::read_to_string(out.join("public.md")).unwrap().replacen("title:", "subtitle: Mine\ntitle:", 1);
+    fs::write(out.join("Essays/renamed.md"), moved).unwrap();
+    fs::remove_file(out.join("public.md")).unwrap();
+    let before = pages();
+    let again = run();
+    let after = pages();
+    assert_eq!(names(&after), names(&before));
+    assert_eq!(after, before);
+    // A post found by its id still gets a field its page lacks.
+    let post = out.join("Essays/renamed.md");
+    let whole = fs::read_to_string(&post).unwrap();
+    let without: String = whole.lines().filter(|l| !l.starts_with("date:")).map(|l| format!("{l}\n")).collect();
+    assert_ne!(without, whole);
+    fs::write(&post, without).unwrap();
+    run();
+    assert!(fs::read_to_string(&post).unwrap().contains("\ndate:"));
+    assert_eq!(again.scrape.total_pages, 0, "{:?}", again.report);
+}
+
+/// The same for an export that names its address: the person's page is the tag's one page.
+#[test]
+fn a_persons_own_tag_page_keeps_its_bytes() {
+    let temp = tempfile::tempdir().unwrap();
+    let out = temp.path().join("site"); fs::create_dir(&out).unwrap();
+    let own = "---\ntitle: My notes\ntag_page: Field notes\n---\n\nMine.\n";
+    fs::write(out.join("notes.md"), own).unwrap();
+    let rt = runtime();
+    for _ in 0..2 {
+        rt.block_on(import_source(fixture().to_str().unwrap(), &out, ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() }, |_| {})).unwrap();
+        assert_eq!(fs::read_to_string(out.join("notes.md")).unwrap(), own);
+        assert!(!out.join("tag/field-notes.md").exists());
+    }
+}
+
+#[test]
+fn an_export_says_which_feature_images_are_in_cover_only() {
+    let line = "Feature images in cover: only, not shown on their page: 1.";
+    let rt = runtime();
+    let run = |bundle: &Path| {
+        let temp = tempfile::tempdir().unwrap();
+        let out = temp.path().join("site"); fs::create_dir(&out).unwrap();
+        rt.block_on(import_source(bundle.to_str().unwrap(), &out, ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() }, |_| {})).unwrap().report
+    };
+    let shown = run(&fixture());
+    assert!(!shown.iter().any(|l| l.starts_with("Feature images")), "the post's text shows its cover: {shown:?}");
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle");
+    copy_fixture(&bundle);
+    let export = fs::read_to_string(bundle.join("export.json")).unwrap();
+    fs::write(bundle.join("export.json"), export.replace(r#"<img src=\"__GHOST_URL__/content/images/cover.svg\">"#, "")).unwrap();
+    let hidden = run(&bundle);
+    assert!(hidden.iter().any(|l| l == line), "{hidden:?}");
+}
+
+/// Imports the fixture after `edit` changes its export tables.
+fn import_edited(edit: impl FnOnce(&mut serde_json::Value)) -> (tempfile::TempDir, moss_build::vault::import::ImportResult) {
+    import_with(edit, |_| {})
+}
+/// Imports the fixture after `edit` changes its export tables and `members` its members file.
+fn import_with(edit: impl FnOnce(&mut serde_json::Value), members: impl FnOnce(&mut serde_json::Value)) -> (tempfile::TempDir, moss_build::vault::import::ImportResult) {
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle");
+    copy_fixture(&bundle);
+    let mut export: serde_json::Value = serde_json::from_str(&fs::read_to_string(bundle.join("export.json")).unwrap()).unwrap();
+    edit(&mut export["db"][0]["data"]);
+    fs::write(bundle.join("export.json"), export.to_string()).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&fs::read_to_string(bundle.join("members.json")).unwrap()).unwrap();
+    members(&mut file);
+    fs::write(bundle.join("members.json"), file.to_string()).unwrap();
+    let out = temp.path().join("site"); fs::create_dir(&out).unwrap();
+    let options = ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() };
+    let result = runtime().block_on(import_source(bundle.to_str().unwrap(), &out, options, |_| {})).unwrap();
+    (temp, result)
+}
+
+#[test]
+fn a_tag_no_post_uses_gets_no_tag_page() {
+    let (temp, _) = import_edited(|data| {
+        data["tags"].as_array_mut().unwrap().push(serde_json::json!({ "id": "t2", "slug": "unused", "name": "Unused", "visibility": "public" }));
+    });
+    assert!(temp.path().join("site/tag/field-notes.md").exists());
+    assert!(!temp.path().join("site/tag/unused.md").exists());
+}
+
+#[test]
+fn the_report_counts_one_restricted_post_in_the_singular() {
+    let (_, one) = import_edited(|data| {
+        for post in data["posts"].as_array_mut().unwrap() {
+            if post["visibility"] == "members" { post["visibility"] = "public".into(); }
+        }
+    });
+    assert!(one.report.iter().any(|l| l == "1 restricted post retains its full source; builds publish only its public preview."), "{:?}", one.report);
+    let (_, two) = import_edited(|_| {});
+    assert!(two.report.iter().any(|l| l == "2 restricted posts retain their full source; builds publish only their public previews."), "{:?}", two.report);
+}
+
+const LIST: &str = "site/.moss/lists/paid members.csv";
+fn access_of(temp: &tempfile::TempDir, page: &str) -> Option<String> {
+    let text = fs::read_to_string(temp.path().join("site").join(page)).unwrap();
+    moss_core::frontmatter::frontmatter_map(&text).get("access").and_then(|v| v.as_str()).map(str::to_string)
+}
+
+#[test]
+fn a_paid_post_is_gated_by_a_list_of_the_paid_and_comped_addresses() {
+    let (temp, result) = import_edited(|_| {});
+    let list = fs::read_to_string(temp.path().join(LIST)).unwrap();
+    assert_eq!(list, "email\ncomped-reader@example.test\npaid-reader@example.test\n");
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid members"));
+    assert!(access_of(&temp, "members.md").is_none());
+    let line = result.report.iter().find(|l| l.contains("paid members.csv")).expect("a line names the list");
+    assert!(line.contains("2 addresses") && line.contains("paid"), "{line}");
+    assert!(!result.report.iter().any(|l| l.contains("not available yet")), "{:?}", result.report);
+}
+
+#[test]
+fn an_imported_paid_post_builds_a_stub_that_asks_the_reader_to_sign_in() {
+    let (temp, _) = import_edited(|_| {});
+    let out = temp.path().join("site");
+    let config = fs::read_to_string(out.join(".moss/config.toml")).unwrap_or_default();
+    fs::write(out.join(".moss/config.toml"), format!("{config}\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\n")).unwrap();
+    fs::write(out.join(".moss/state.toml"), "[deployment]\nsite_id = \"harbor-notes\"\ndeploy_method = \"moss\"\n").unwrap();
+    site::build_sync(out.to_str().unwrap(), moss_build::build::BuildTrigger::Full).unwrap();
+    let stub = fs::read_to_string(MossPaths::new(&out).staging_dir().join("paid/index.html")).unwrap();
+    assert!(stub.contains(r#"data-door="list""#), "{stub}");
+    assert!(!stub.contains(PRIVATE));
+}
+
+#[test]
+fn a_list_the_person_already_keeps_is_not_overwritten_by_a_reimport() {
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle");
+    copy_fixture(&bundle);
+    let out = temp.path().join("site");
+    fs::create_dir_all(out.join(".moss/lists")).unwrap();
+    fs::write(out.join(".moss/lists/paid members.csv"), "email\nkept-by-hand@example.test\n").unwrap();
+    let options = ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() };
+    let result = runtime().block_on(import_source(bundle.to_str().unwrap(), &out, options, |_| {})).unwrap();
+    assert_eq!(fs::read_to_string(temp.path().join(LIST)).unwrap(), "email\nkept-by-hand@example.test\n");
+    let line = result.report.iter().find(|l| l.contains("paid members.csv")).expect("a line names the list");
+    assert!(line.contains("kept"), "{line}");
+}
+
+#[test]
+fn a_list_over_the_cap_is_written_empty_and_reported() {
+    let (temp, result) = import_with(|_| {}, |file| {
+        let members = file["members"].as_array_mut().unwrap();
+        for i in 0..5_000 { members.push(serde_json::json!({ "email": format!("reader{i}@example.test"), "status": "paid", "newsletters": [] })); }
+    });
+    assert_eq!(fs::read_to_string(temp.path().join(LIST)).unwrap(), "email\n");
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid members"));
+    let line = result.report.iter().find(|l| l.contains("paid members.csv")).unwrap();
+    assert!(line.contains("5002") && line.contains("5000") && line.contains("512 KB") && line.contains("paid"), "{line}");
+}
+
+#[test]
+fn a_tier_post_gets_a_list_of_the_members_holding_its_tiers() {
+    let (temp, result) = import_with(|data| {
+        data["products"] = serde_json::json!([{ "id": "gold-id", "name": "Gold" }, { "id": "tin-id", "name": "Tin" }]);
+        data["posts_products"] = serde_json::json!([{ "post_id": "3", "product_id": "gold-id" }]);
+        for post in data["posts"].as_array_mut().unwrap() { if post["slug"] == "paid" { post["visibility"] = "tiers".into(); } }
+    }, |file| {
+        for member in file["members"].as_array_mut().unwrap() {
+            let tier = if member["status"] == "paid" { "gold-id" } else { "tin-id" };
+            member["tiers"] = serde_json::json!([{ "id": tier }]);
+        }
+    });
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid gold"));
+    assert_eq!(fs::read_to_string(temp.path().join("site/.moss/lists/paid gold.csv")).unwrap(), "email\npaid-reader@example.test\n");
+    assert!(!temp.path().join(LIST).exists());
+    assert!(!result.report.iter().any(|l| l.contains("limited to some tiers")), "{:?}", result.report);
+}
+
+#[test]
+fn a_tier_post_without_member_tiers_is_reported_as_widened() {
+    let (temp, result) = import_edited(|data| {
+        for post in data["posts"].as_array_mut().unwrap() { if post["slug"] == "paid" { post["visibility"] = "tiers".into(); } }
+    });
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid members"));
+    assert!(result.report.iter().any(|l| l.starts_with("paid: limited to some tiers")), "{:?}", result.report);
 }

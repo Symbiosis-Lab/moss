@@ -15,7 +15,8 @@ fn hit_area_rule(site: &Site) -> String {
         .find(|p| p.extension().is_some_and(|x| x == "css") && p.file_name().unwrap().to_string_lossy().starts_with("style"))
         .expect("a built stylesheet");
     let css = std::fs::read_to_string(sheet).unwrap();
-    let at = css.find("footer.container a:where(:not(.moss-colophon a))::after{").expect("the footer hit-area rule ships");
+    let rule_start = css.find("footer.container a:where(:not(.moss-colophon a").expect("the footer hit-area rule ships");
+    let at = rule_start + css[rule_start..].find("::after{").expect("the footer hit-area rule ships");
     let body = &css[at..];
     body[..body.find('}').unwrap()].to_string()
 }

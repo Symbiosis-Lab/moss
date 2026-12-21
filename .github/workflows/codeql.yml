@@ -1,10 +1,5 @@
-# CodeQL for the open repo. Lifted from the desktop's maint.yml `codeql`
-# (maint.yml:441-472) and `codeql-rust` (maint.yml:476-526) jobs, onto a
-# `push` trigger instead of maint.yml's weekly cron — plan §2's CI-placement
-# table names this as the reason to move it: 727 runs/30 days on the private
-# repo, free on the public one. `codeql-rust`'s "Build frontend" step
-# (maint.yml:511-512) is dropped; nothing under this repo needs a frontend
-# build.
+# CodeQL on every pull request and every push to main: Actions minutes are
+# free for a public repository, so it needs no weekly cron to ration it.
 
 name: CodeQL
 
@@ -32,18 +27,18 @@ jobs:
       matrix:
         language: [javascript-typescript, actions]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: ${{ matrix.language }}
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: '/language:${{ matrix.language }}'
 
@@ -56,12 +51,12 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: rust
 
@@ -69,6 +64,6 @@ jobs:
         run: cargo build
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: '/language:rust'

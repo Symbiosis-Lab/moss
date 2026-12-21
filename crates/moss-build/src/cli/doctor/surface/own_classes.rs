@@ -26,7 +26,7 @@ use regex::Regex;
 use scraper::{Html, Selector};
 
 use super::theme_rules::NOT_SELECTOR_BLOCKS;
-use crate::build::theme_lint::{strip_comments, style_rules};
+use moss_core::css::{strip_comments, style_rules};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnClass {
@@ -47,7 +47,7 @@ fn selector_classes(css: &str) -> BTreeMap<String, usize> {
         if rule.conditions.iter().any(|c| NOT_SELECTOR_BLOCKS.iter().any(|b| c.to_ascii_lowercase().contains(b))) {
             continue;
         }
-        let selector = without_attribute_selectors(&strip_comments(rule.prelude));
+        let selector = without_attribute_selectors(&strip_comments(&rule.prelude));
         for class in class_idents(&selector) {
             out.entry(class).or_insert_with(|| css[..rule.start].matches('\n').count() + 1);
         }
@@ -154,7 +154,7 @@ fn imported_sheets(folder: &Path, sheets: &[(String, String)]) -> Vec<(String, S
                     _ => {}
                 }
             }
-            let rel_import = path.to_string_lossy().replace('\\', "/");
+            let rel_import = moss_core::slug::slashed(&path);
             if !seen.insert(rel_import.clone()) {
                 continue;
             }

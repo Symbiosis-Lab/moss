@@ -34,9 +34,13 @@ interface Masthead {
   iconsStart: number;
 }
 
-/** `forceSplit` sets the split in the same task as the reading, so the script cannot undo it in between. */
-async function masthead(page: Page, forceSplit = false): Promise<Masthead> {
-  return page.evaluate((force) => {
+/**
+ * `forceSplit` sets the split in the same task as the reading, so the script cannot undo it in between.
+ * `nextFrame` reads after two frames, in the same round trip.
+ */
+async function masthead(page: Page, forceSplit = false, nextFrame = false): Promise<Masthead> {
+  return page.evaluate(async ([force, frame]) => {
+    if (frame) await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     if (force) document.querySelector(".nav-content")!.setAttribute("data-nav-split", "");
     const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
     const band = (s: string): [number, number] => [box(s).top, box(s).bottom];
@@ -51,7 +55,7 @@ async function masthead(page: Page, forceSplit = false): Promise<Masthead> {
       linksStart: box(".nav-links").left,
       iconsStart: box(".nav-icons").left,
     };
-  }, forceSplit);
+  }, [forceSplit, nextFrame] as const);
 }
 
 // A plain name under a theme that holds the masthead to one row, with its own
@@ -159,14 +163,15 @@ for (const javaScriptEnabled of [false, true]) {
 // beside them. Fractional widths make a near-fit row wrap at some widths and not others, so every width is tried.
 for (const path of [LONG_TRAIL, SHORT_TRAIL]) {
   test(`on ${path} the toggles share the trail's row, level with any link beside them, at every width`, async ({ page }) => {
+    // 671 resizes outlast the default 30 s while other gates share the machine.
+    test.slow();
     await page.setViewportSize({ width: 1000, height: 900 });
     await page.goto(path, { waitUntil: "load" });
     await settle(page);
     const misfits: string[] = [];
     for (let width = 330; width <= 1000; width += 1) {
       await page.setViewportSize({ width, height: 900 });
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const m = await masthead(page);
+      const m = await masthead(page, false, true);
       if (!overlaps(m.icons, m.trail)) misfits.push(`${width}px ${m.mode}`);
       const dy = (m.link[0] + m.link[1] - m.icons[0] - m.icons[1]) / 2;
       if (overlaps(m.link, m.icons) && Math.abs(dy) > 1.5) misfits.push(`${width}px link ${dy.toFixed(1)}`);

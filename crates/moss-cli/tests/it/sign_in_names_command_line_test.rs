@@ -79,7 +79,7 @@ fn a_sign_in_from_the_command_line_names_it_and_the_computer() {
     };
     let folder = site.to_str().unwrap();
     assert!(moss(&["env", "staging", folder]).status.success());
-    let out = moss(&["deploy", folder, "--email", "reader@example.com"]);
+    let out = moss(&["publish", folder, "--email", "reader@example.com"]);
 
     let bodies = seen.lock().unwrap().clone();
     assert_eq!(bodies.len(), 1, "one sign-in request; stderr: {}", String::from_utf8_lossy(&out.stderr));

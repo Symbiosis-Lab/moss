@@ -1,0 +1,18 @@
+# Vite emits these from crates/moss-desktop/src/compile/ts/ on every frontend rebuild.
+# If the tauri-cli watcher sees them it kills cargo and restarts dev. Vite
+# writes ~8 files per build, so a single dev startup can trigger 8+ cargo
+# restarts and the build often never reaches `Finished`. Rust picks up new
+# JS at the next cargo run via include_str!, so the watcher does not need
+# to track them.
+src/assets/js/
+
+# build.rs writes this capability file when built with --features mcp and
+# deletes it when built without (see the cfg branches near the end of build.rs).
+# It is generated (gitignored) and is consumed by tauri_build::build() within
+# the same build, so the watcher never needs to see it. Without this ignore,
+# alternating an mcp build (e.g. scripts/moss-claude.sh / moss-test.sh) with a
+# plain no-mcp `pnpm run dev` on the same checkout flips the file's existence;
+# each create/delete makes the watcher kill the running app and rebuild (and
+# concurrent builds then also serialize on cargo's artifact-directory lock).
+# Net effect: the dev instance appears to quit unexpectedly.
+capabilities/mcp.json

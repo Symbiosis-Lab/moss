@@ -143,6 +143,7 @@ pub(crate) fn seta_error(error: &crate::seta::client::SetaError) {
         SetaError::DeploySuperseded { .. } => refusal("conflict"),
         SetaError::MassRemoval { .. } => refusal("mass_removal"),
         SetaError::StaleCopy { .. } => refusal("stale_copy"),
+        SetaError::GatedNotEnforceable { .. } => refusal("audience_refused"),
         SetaError::Api { status: 401 | 403, .. } | SetaError::NotSignedIn { .. } => refusal("access"),
         SetaError::Api { status: 409, .. } => refusal("conflict"),
         SetaError::Api { status: 413, .. } => refusal("size_limit"),
@@ -158,6 +159,7 @@ pub(crate) fn profiled_refusal(error: crate::seta::client::SetaError) -> Publish
     match error {
         crate::seta::client::SetaError::NotSignedIn { site } => PublishError::NotSignedIn { host: site },
         crate::seta::client::SetaError::StaleCopy { deployed_at } => PublishError::StaleCopy { deployed_at },
+        crate::seta::client::SetaError::GatedNotEnforceable { .. } => PublishError::AudienceRefused,
         e => e.to_string().into(),
     }
 }

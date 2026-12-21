@@ -3,9 +3,19 @@
 // setup on top.
 
 import { afterEach, vi } from 'vitest';
+import { ParseContext } from '@codemirror/language';
 import { resetTestHost } from './__tests__/helpers/test-host';
 
 resetTestHost();
+
+// CodeMirror's parse on creating or changing a state stops after 20 ms by the
+// clock. Here it stops at its character limit only, so a loaded machine parses
+// what an idle one does. A test that mocks `Date.now` to stop a parse still does.
+const parser = ParseContext.prototype as unknown as { work(until: number | (() => boolean), upto?: number): boolean };
+const work = parser.work;
+parser.work = function (until, upto) {
+  return work.call(this, typeof until === 'number' && !vi.isMockFunction(Date.now) ? () => false : until, upto);
+};
 
 if (typeof window !== 'undefined') {
   // jsdom ships HTMLCanvasElement.getContext as a "Not implemented" stub that

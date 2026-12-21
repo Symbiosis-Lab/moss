@@ -20,6 +20,9 @@ pub(crate) struct Seta {
     sign_in_replies: Arc<Mutex<std::collections::VecDeque<Reply>>>,
     /// The body of an unverified key's 403 on opening a deploy.
     sync_refusal: Arc<Mutex<&'static str>>,
+    /// Replies to the next questions about a site's generation, in order, as
+    /// (status line, body); an empty queue answers a 404 that is not seta's.
+    generation_replies: Arc<Mutex<std::collections::VecDeque<(&'static str, &'static str)>>>,
 }
 
 type Reply = (&'static str, &'static str, &'static str);
@@ -47,6 +50,8 @@ impl Seta {
         let sync_refusal = Arc::new(Mutex::new(r#"{"error":"Not authorized for this site"}"#));
         let (l, p, a, r, sr) = (log.clone(), polls.clone(), account.clone(), sign_in_replies.clone(), sync_refusal.clone());
         let named = open_names_account.clone();
+        let generation_replies: Arc<Mutex<std::collections::VecDeque<_>>> = Arc::default();
+        let g = generation_replies.clone();
         tokio::spawn(async move {
             loop {
                 let (mut stream, _) = listener.accept().await.unwrap();
@@ -79,6 +84,9 @@ impl Seta {
                     } else {
                         ("403 Forbidden", sr.lock().unwrap().to_string())
                     }
+                } else if path.ends_with("/generation") {
+                    let (code, json) = g.lock().unwrap().pop_front().unwrap_or(("404 Not Found", "{}"));
+                    (code, json.to_string())
                 } else if path == "/auth/whoami" {
                     let email = a.lock().unwrap().map_or("null".to_string(), |e| format!("\"{e}\""));
                     ("200 OK", format!(r#"{{"pubkey":"pk","email":{email}}}"#))
@@ -98,7 +106,11 @@ impl Seta {
                 crate::test_respond_and_close(&mut stream, resp.as_bytes()).await;
             }
         });
-        Seta { log, polls, url, account, open_names_account, sign_in_replies, sync_refusal }
+        Seta { log, polls, url, account, open_names_account, sign_in_replies, sync_refusal, generation_replies }
+    }
+
+    pub(crate) fn reply_to_generation(&self, status: &'static str, body: &'static str) {
+        self.generation_replies.lock().unwrap().push_back((status, body));
     }
 
     fn reply_to_sign_in(&self, status: &'static str, headers: &'static str, body: &'static str) {
@@ -153,7 +165,7 @@ impl Folder {
         Folder { dir, _env: env, _publishing: publishing, prev_url }
     }
 
-    fn pubkey(&self) -> String {
+    pub(crate) fn pubkey(&self) -> String {
         crate::identity::Identity::read_pubkey(self.dir.path()).unwrap()
     }
 
@@ -379,8 +391,7 @@ fn a_deployed_folder_names_its_site_and_never_its_path() {
     let parent = tempfile::tempdir().unwrap();
     let dir = parent.path().join("Blog");
     std::fs::create_dir(&dir).unwrap();
-    let config = crate::config::deployment::DomainDeploymentConfig { site_id: Some("her-blog".into()), ..Default::default() };
-    crate::vault::deployment_state::save_domain_config(dir.to_str().unwrap(), &config).unwrap();
+    crate::vault::deployment_state::record_site_id(dir.to_str().unwrap(), "her-blog").unwrap();
 
     let named = sign_in_folder(&dir, None);
     assert_eq!(named.site_id.as_deref(), Some("her-blog"));
@@ -438,7 +449,7 @@ async fn a_folder_not_signed_in_to_its_site_is_signed_in_by_email() {
     let identity = crate::identity::Identity::load_for_signing(folder.dir.path()).unwrap();
     let client = crate::seta::client::MossSetaClient::for_environment(&identity, &crate::build::site_config::resolve_environment(&folder.dir.path().to_string_lossy()));
     let sync = || async {
-        client.open_deploy("my-site", &Default::default(), &Default::default(), false, None, &[]).await.map(|_| ()).map_err(crate::deploy::profile::profiled_refusal)
+        client.open_deploy("my-site", &Default::default(), &Default::default(), false, None, &[], &Default::default()).await.map(|_| ()).map_err(crate::deploy::profile::profiled_refusal)
     };
 
     let err = sync().await.expect_err("not signed in");

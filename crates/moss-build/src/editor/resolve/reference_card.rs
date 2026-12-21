@@ -53,7 +53,11 @@ pub fn reference_card_for(
         });
     }
 
-    let link = RefTarget { text: target.to_string(), is_embed: false };
+    // The editor sends an already selected wiki note as a rooted source
+    // path. Do not look up its stem again when loading card metadata.
+    let is_wiki = target.starts_with('/') && moss_core::source_edit::policy::is_page_path(
+        Path::new(target.split('#').next().unwrap_or(target)));
+    let link = RefTarget { is_wiki, text: target.to_string(), is_embed: false };
     let resolved = resolve_references_batch(&[link], from_file, &canonical_root, EditorScope::Site).remove(0);
     let source_path = resolved.resolved_path.as_deref().map(|abs| {
         Path::new(abs).strip_prefix(&canonical_root).map_or(abs.to_string(), logical_path)
@@ -80,7 +84,7 @@ pub fn reference_card_for(
     let parsed = parse_frontmatter_of(content)?;
     let title_str = json_str(&parsed.frontmatter, "title");
     let description_fm = json_str(&parsed.frontmatter, "description");
-    let heading_state = compute_heading_state_inner(&rel, &parsed.frontmatter, &parsed.body);
+    let heading_state = compute_heading_state_inner(&rel, canonical_root.file_name().and_then(|n| n.to_str()), &parsed.frontmatter, &parsed.body);
     let heading = anchor.as_deref().and_then(|slug| heading_text_for_slug(&parsed.body, slug));
     // moss's own `[site].math` setting changes only whether `$…$` is read as
     // math in the excerpt; a card is not worth a full config load for that

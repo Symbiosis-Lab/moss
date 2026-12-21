@@ -1,10 +1,10 @@
-# The open moss CLI (open-CLI slice 3): `moss build` with no
+# The open moss CLI: `moss build` with no
 # window system anywhere in the dependency graph. check-crate-dag.mjs arms its
 # moss-cli rule on this crate's existence — no tauri/wry, and never the app
 # crate.
 [package]
 name = "moss-cli"
-version = "0.15.31"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -46,6 +46,8 @@ base64 = "0.21"
 flate2 = "1"
 
 [dev-dependencies]
+# `MOSS_PACK_DIR` as the only pack source, which lets a test see a missing data pack that the compiled-in copy would hide.
+moss-build = { path = "../moss-build", features = ["test-fixtures"] }
 tempfile = "3.0"
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "signal", "time"] }
 # Drives a served `moss edit` over HTTP in the socket tests; already in the lock
@@ -56,3 +58,6 @@ ureq = { version = "2", features = ["json"] }
 # lock — no new crate, no version bump.
 flate2 = "1"
 tar = "0.4"
+# Reads a markdown copy back as a CommonMark reader would; already in the lock.
+pulldown-cmark = "0.13"
+url = "2"

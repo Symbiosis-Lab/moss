@@ -1,12 +1,12 @@
-//! `chrome: none` draws one page without the site's frame: no header, nav
-//! island, footer or skip link. It keeps its title, the controls and the
+//! `chrome: none` draws one page without the site's frame: no header, footer
+//! or skip link. It keeps its title, the controls and the
 //! colophon, and every other page keeps the frame.
 
 use crate::site;
 
 use site::{LoggedSite, Site};
 
-// Two sections of 80 words: enough text for the floating nav island.
+// Two sections of 80 words: enough text for a contents list.
 macro_rules! words80 {
     () => {
         "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"

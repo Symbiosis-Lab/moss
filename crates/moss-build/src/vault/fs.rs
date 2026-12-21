@@ -664,7 +664,7 @@ impl PluginPath {
             ));
         }
         relative_segment_rules(relative_path)?;
-        let normalized = relative_path.replace('\\', "/");
+        let normalized = moss_core::slug::normalize_separators(relative_path);
         let segments: Vec<&str> = normalized
             .split('/')
             .filter(|seg| !seg.is_empty() && *seg != ".")
@@ -719,8 +719,7 @@ impl PluginPath {
         // First, so `storage("ipfs", "../../manifest.json")` is reported as
         // the traversal it is rather than as the named file it was aimed at.
         relative_segment_rules(relative_path)?;
-        let leaf = relative_path
-            .replace('\\', "/")
+        let leaf = moss_core::slug::normalize_separators(relative_path)
             .rsplit('/')
             .next()
             .unwrap_or(relative_path)
@@ -878,11 +877,23 @@ fn relative_segment_rules(relative_path: &str) -> Result<(), String> {
 /// way, and compares case-insensitively so `.MOSS/x` does too (macOS and
 /// Windows both have case-insensitive filesystems in the default setup).
 fn first_segment_is_moss(relative_path: &str) -> bool {
-    let normalized = relative_path.replace('\\', "/");
+    let normalized = moss_core::slug::normalize_separators(relative_path);
     normalized
         .split('/')
         .find(|seg| !seg.is_empty() && *seg != ".")
         .is_some_and(|first| first.eq_ignore_ascii_case(".moss"))
+}
+
+/// Set `series:` on the page `home`, a path in `folder`, leaving the rest of
+/// the file as written.
+pub fn set_series(folder: &std::path::Path, home: &str, links: bool) -> Result<(), String> {
+    use moss_core::frontmatter::{edit_fields, FieldEdit};
+    crate::build::cloud_readiness::rewrite_input(&crate::build::scan::path_collision::on_disk(folder, home), |bytes| {
+        let content = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+        let after = edit_fields(content, &[FieldEdit::Set { key: "series".to_string(), value: serde_yaml::Value::Bool(links) }])?;
+        Ok((after != content).then_some(after))
+    })
+    .map(|_| ())
 }
 
 #[cfg(test)]

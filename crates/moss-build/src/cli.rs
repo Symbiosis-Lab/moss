@@ -50,7 +50,7 @@ pub mod import;
 pub mod import_folder;
 // `moss expand`: write embeds out as text.
 pub mod expand;
-// `moss deploy --prebuilt` over the shared driver in `deploy::prebuilt`; the
+// `moss publish --prebuilt` over the shared driver in `deploy::prebuilt`; the
 // app's own deploy mode calls the same one with a Tauri sink instead of a
 // printing one (track C4c).
 pub mod deploy;
@@ -62,8 +62,6 @@ pub mod host;
 // folder and how they print a result.
 use std::path::Path;
 
-use crate::build::site_config::resolve_environment;
-use crate::identity::keypair::Identity;
 use crate::seta::client::MossSetaClient;
 
 /// Build a MossSetaClient for `folder`, loading the project's identity.
@@ -71,18 +69,13 @@ pub(crate) fn client_for_folder(folder: &Path) -> Result<MossSetaClient, String>
     if !folder.exists() {
         return Err(format!("folder does not exist: {}", folder.display()));
     }
-    // Loads the signing key now, so a missing key fails here rather than at
-    // the first signed request. It never regenerates one: a new pubkey would
-    // make seta stop recognizing this account as the owner of the site.
-    let identity = Identity::load_for_signing(folder).map_err(|e| {
+    MossSetaClient::for_folder(folder).map_err(|e| {
         format!(
             "signing key unavailable: {} (expected identity at {}/.moss/identity/secret-key)",
             e,
             folder.display()
         )
-    })?;
-    let env = resolve_environment(&folder.to_string_lossy());
-    Ok(MossSetaClient::for_environment(&identity, &env))
+    })
 }
 
 pub(crate) fn run_async<F: std::future::Future<Output = i32>>(fut: F) -> i32 {

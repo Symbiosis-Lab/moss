@@ -831,8 +831,10 @@ fn get_css_rule_in_media(css: &str, media_query: &str, selector: &str) -> Option
 
 #[test]
 fn test_css_mobile_nav_links_are_a_single_column() {
-    // Narrow breakpoint (<20rem) uses hamburger with a sheet over the page.
-    let rule = get_css_rule_in_media(DEFAULT_CSS, "@media (max-width: 20rem)", ".nav-links")
+    // The phone menu is a sheet over the page, behind the `sheet` state of the
+    // nav-menu property (moss sets it below 20rem; a theme sets it at its own width).
+    const SHEET: &str = "@container style(--moss-nav-menu: sheet)";
+    let rule = get_css_rule_in_media(DEFAULT_CSS, SHEET, ".nav-links")
         .expect(".nav-links mobile CSS rule should exist");
     assert!(
         rule.contains("position: fixed"),
@@ -868,12 +870,8 @@ fn test_css_mobile_nav_links_are_a_single_column() {
 
     // The open sheet fills the viewport below the header and scrolls inside
     // itself — no height number decides how many nav items an author may have.
-    let open = get_css_rule_in_media(
-        DEFAULT_CSS,
-        "@media (max-width: 20rem)",
-        ".nav-links.mobile-open",
-    )
-    .expect(".nav-links.mobile-open rule should exist");
+    let open = get_css_rule_in_media(DEFAULT_CSS, SHEET, ".nav-links.mobile-open")
+        .expect(".nav-links.mobile-open rule should exist");
     assert!(
         open.contains("max-height: none"),
         "open .nav-links should lift the closed panel's zero height, got: {}",
@@ -1616,7 +1614,7 @@ fn make_test_vars(has_sidebar_layout: bool) -> ShellVars {
         navigation: "".to_string(),
         has_header: true,
         bare: false,
-        nav_island: String::new(),
+        bare_nav: String::new(),
         homepage_content: "".to_string(),
         latest_list: None,
         latest_sidebar: None,
@@ -1885,30 +1883,13 @@ fn template_marks_series_nav_as_source_none_in_preview_mode() {
 }
 
 #[test]
-fn template_marks_main_nav_and_nav_island_as_source_none_in_preview_mode() {
-    // The floating nav island is emitted before <header> and contains a
-    // <nav> of its own, so it comes first in the document. Both it and the
-    // main nav are chrome; marking whichever <nav> happens to be first left
-    // the main nav unmarked whenever the island was on.
+fn template_marks_main_nav_as_source_none_in_preview_mode() {
     let processor = ShellProcessor::new();
     let mut vars = make_test_vars(false);
     vars.body_attrs = " data-moss-preview".to_string();
     vars.navigation = "<a href=\"/\">Home</a>".to_string();
-    vars.nav_island = concat!(
-        r#"<div class="moss-nav-island"><div class="moss-nav-island-bar">"#,
-        r#"<nav class="moss-nav-island-trail" aria-label="Breadcrumb"></nav>"#,
-        r#"</div></div>"#,
-    )
-    .to_string();
     let result = processor.process(ShellType::Article, vars);
-    assert!(
-        result.contains(r#"<nav data-source-none class="main-nav container">"#),
-        "main nav must carry data-source-none when the nav island is on"
-    );
-    assert!(
-        result.contains(r#"<div class="moss-nav-island" data-source-none>"#),
-        "the nav island must carry data-source-none"
-    );
+    assert!(result.contains(r#"<nav data-source-none class="main-nav container">"#), "{result}");
 }
 
 /// Pagefind indexes the page body, so the skip link's "Skip to content" text
@@ -2076,17 +2057,17 @@ fn test_css_content_width_escape_rules() {
     // (not a copy) so the band stays aligned with nav/footer .container.
     assert!(
         DEFAULT_CSS
-            .contains(r#"article.container > [data-width="wide"]   { --moss-escape: var(--moss-width-wide); }"#),
+            .contains(r#":is(article.container, :where(article.container > section.moss-section)) > [data-width="wide"]   { --moss-escape: var(--moss-width-wide); }"#),
         "wide band missing"
     );
     assert!(
         DEFAULT_CSS
-            .contains(r#"article.container > [data-width="page"]   { --moss-escape: var(--moss-site-max-width); }"#),
+            .contains(r#":is(article.container, :where(article.container > section.moss-section)) > [data-width="page"]   { --moss-escape: var(--moss-site-max-width); }"#),
         "page band missing"
     );
     assert!(
         DEFAULT_CSS
-            .contains(r#"article.container > [data-width="screen"] { --moss-escape: 100cqi; }"#),
+            .contains(r#":is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"] { --moss-escape: 100cqi; }"#),
         "screen band missing"
     );
     // The shared rule clamps to the container: cqi, never vw (100vw
@@ -2094,7 +2075,7 @@ fn test_css_content_width_escape_rules() {
     // body{overflow-x:hidden} — the rejected option B failure mode).
     // The band's geometry, in both writing modes, is checked by
     // tests/render-gates/site/content-width-escape.spec.ts.
-    let rule = get_css_rule(DEFAULT_CSS, "article.container > [data-width]")
+    let rule = get_css_rule(DEFAULT_CSS, ":is(article.container, :where(article.container > section.moss-section)) > [data-width]")
         .expect("shared data-width escape rule must exist");
     assert!(
         rule.contains("inline-size: min(var(--moss-escape, 100%), 100cqi)"),
@@ -2111,6 +2092,28 @@ fn test_css_content_width_escape_rules() {
         !rule.contains("left:") && !rule.contains("transform"),
         "the escape must centre with inline margins, not a paint offset, got: {rule}"
     );
+}
+
+/// A page's `sections` put its blocks one level down, so every rule on a
+/// direct child of the article also takes the child of a section, with the
+/// second parent inside `:where()`: `:is()` weighs as its heaviest argument,
+/// which stays the article, and a theme rule that wins by order alone keeps
+/// winning. The only other rules naming a section are the band's own.
+#[test]
+fn every_direct_child_rule_also_reaches_a_section_without_gaining_weight() {
+    let css = blanked(DEFAULT_CSS);
+    let [top, section] = crate::build::page::default_width::PARENTS;
+    let article = format!(":is({top}, :where({section})) > ");
+    let immersive = format!(":is(main > {top}, :where(main > {section})) > ");
+    assert!(css.contains(&article), "the article's direct-child rules");
+    assert!(css.contains(&immersive), "the immersive direct-child rules");
+    let rest = css
+        .replace(&article, "")
+        .replace(&immersive, "")
+        .replace(&format!(":where({section}) > :not([data-width])"), "")
+        .replace(&format!("{section} {{"), "");
+    let left: Vec<&str> = rest.lines().filter(|l| l.contains("article.container >")).collect();
+    assert!(left.is_empty(), "a direct-child rule that misses a section's children: {left:?}");
 }
 
 #[test]
@@ -2142,44 +2145,16 @@ fn test_css_default_content_width_is_font_stable() {
     );
 }
 
-// =========================================================================
-// Nav width: decoupled from content width via --moss-nav-width
-// =========================================================================
-
 #[test]
 fn test_css_nav_width_not_aliased_in_root() {
-    // --moss-nav-width must NOT be pre-bound to content-width in :root.
-    // Custom properties resolve at their declaring element, so a :root alias
-    // `--moss-nav-width: var(--moss-content-width)` freezes at :root's value
-    // (67ch) and the <body>-level content_width=wide preset never reaches the
-    // nav. It is now an opt-in escape hatch: unset by default, settable in
-    // custom.css. The nav tracks content via the fallback in .main-nav.
-    //
-    // Scope the check to the :root block — a bare `DEFAULT_CSS.contains`
-    // would also match the .main-nav comment that mentions `--moss-nav-width:`
-    // while explaining this history, and the fallback
-    // `var(--moss-nav-width, ...)` references the name without declaring it.
     let root_block = get_css_rule(DEFAULT_CSS, ":root").expect(":root block should exist");
-    assert!(
-        !root_block.contains("--moss-nav-width:"),
-        "--moss-nav-width must not be declared in :root by default (opt-in escape hatch); \
-             a :root alias freezes it and breaks the wide preset, got :root: {}",
-        root_block
-    );
+    assert!(!root_block.contains("--moss-nav-width:"));
 }
 
 #[test]
-fn test_css_main_nav_falls_back_to_content_width() {
-    // The nav reads --moss-nav-width with --moss-content-width as the
-    // fallback, so with --moss-nav-width unset the nav inherits the
-    // (possibly per-page-overridden) content width and aligns with article
-    // text. Setting --moss-nav-width in custom.css overrides it.
+fn test_css_main_nav_falls_back_to_site_width() {
     let rule = get_css_rule(DEFAULT_CSS, ".main-nav").expect(".main-nav CSS rule should exist");
-    assert!(
-        rule.contains("var(--moss-nav-width, var(--moss-content-width))"),
-        ".main-nav max-width should be var(--moss-nav-width, var(--moss-content-width)), got: {}",
-        rule
-    );
+    assert!(rule.contains("var(--moss-nav-width, var(--moss-site-max-width))"));
 }
 
 #[test]
@@ -2195,36 +2170,6 @@ fn test_css_footer_uses_content_width() {
             "footer.container should use --moss-content-width for max-width (mirroring article.container), got: {}",
             rule
         );
-}
-
-#[test]
-fn test_css_content_width_wide_does_not_set_nav_width() {
-    // body[data-content-width="wide"] sets --moss-content-width on <body>; it
-    // must NOT also set --moss-nav-width. The nav reads
-    // var(--moss-nav-width, var(--moss-content-width)) and inherits this
-    // <body>-level content width through the fallback, so the nav tracks the
-    // wider column automatically. Setting --moss-nav-width here would override
-    // the user's opt-in escape hatch.
-    let rule = get_css_rule(DEFAULT_CSS, r#"body[data-content-width="wide"]"#)
-        .expect(r#"body[data-content-width="wide"] CSS rule should exist"#);
-    assert!(
-        !rule.contains("--moss-nav-width"),
-        r#"body[data-content-width="wide"] should NOT set --moss-nav-width (nav inherits content-width via fallback), got: {}"#,
-        rule
-    );
-}
-
-#[test]
-fn test_css_content_width_full_does_not_set_nav_width() {
-    // body[data-content-width="full"] must NOT set --moss-nav-width — the nav
-    // inherits --moss-content-width via the fallback in .main-nav.
-    let rule = get_css_rule(DEFAULT_CSS, r#"body[data-content-width="full"]"#)
-        .expect(r#"body[data-content-width="full"] CSS rule should exist"#);
-    assert!(
-        !rule.contains("--moss-nav-width"),
-        r#"body[data-content-width="full"] should NOT set --moss-nav-width (nav inherits content-width via fallback), got: {}"#,
-        rule
-    );
 }
 
 // =========================================================================
@@ -2981,7 +2926,7 @@ fn test_template_includes_colophon_text_placeholder() {
 #[test]
 fn test_template_skip_link_is_first_in_body_and_localized() {
     // Skip link (WCAG 2.4.1): must be the very first thing after
-    // <body ...>, before {nav_island}, and localized rather than
+    // <body ...>, before {bare_nav}, and localized rather than
     // hardcoded — same reasoning as the colophon text above.
     let body_open = SHELL_TEMPLATE
         .find("<body")
@@ -3251,7 +3196,7 @@ fn test_css_vertical_grid_card_layout_is_site_css() {
         "the vertical card measure token is gone: the grid's own tracks size the card"
     );
     let grid = r#"[data-typesetting="vertical"] :is(.moss-cards[data-layout="grid"], .moss-grid)"#;
-    for part in ["moss-card", "moss-card-cover", "moss-card-content"] {
+    for part in ["moss-card", "moss-card-cover", "moss-card-body"] {
         let rule = get_css_rule(&css, &format!("{grid} .{part}")).unwrap_or_default();
         // Declaration starts, not substrings: `min-block-size` is a floor being
         // removed, not a size being set.
@@ -3435,14 +3380,8 @@ fn test_css_vertical_no_physical_layout_props() {
     // `border-bottom`). Anchored line patterns, not substrings, so
     // `padding-block-end` and `margin-inline` pass. The body sizing block, the
     // html viewport-centring block and the scrollbar are the named exclusions
-    // (2026-09-11: vertical.css's own comment on that block says why the
-    // centring trick has to be physical). The phone-width `.moss-card-content`
-    // band is a fourth: it re-establishes its OWN `writing-mode: vertical-rl`
-    // inside a card that opted back out to `horizontal-tb` (2026-09-14, "Grid
-    // cards, phone width" block), so `min-block-size` on that element binds
-    // its physical WIDTH, not height — the floor genuinely has to be spelled
-    // `min-height` to mean height. Same shape as the other three: a rotation
-    // rule for a box that isn't rotating along with its container.
+    // (vertical.css's own comment on that block says why the centring trick
+    // has to be physical).
     let vertical = crate::build::emit::stylesheet::CSS_PARTIALS
         .iter()
         .find(|p| p.name == "vertical")
@@ -3457,8 +3396,7 @@ fn test_css_vertical_no_physical_layout_props() {
         }
         let excluded = selector == r#"body[data-typesetting="vertical"]"#
             || selector == r#"html:has(body[data-typesetting="vertical"])"#
-            || selector.contains("::-webkit-scrollbar")
-            || selector.ends_with(".moss-card-content");
+            || selector.contains("::-webkit-scrollbar");
         if excluded {
             continue;
         }

@@ -15,7 +15,8 @@ export const VERIFYING: Record<Lang, string> = {
  * token itself, so moss never sees the site key or the token, and clears the
  * visitor's IP. `quiet=1` asks the page to render the widget only when
  * Turnstile needs the visitor; it then tells this window `interactive`, the
- * only time the frame shows, as a modal, and later `passed`.
+ * only time the frame shows, as a modal in the top layer, so it opens over a
+ * page's own modal dialog, and later `passed`.
  *
  * A person always gets through: when the check cannot finish (the page says
  * `failed`, says nothing within `QUIET_MS`, or nothing within `OPEN_MS` of
@@ -30,35 +31,32 @@ export const OPEN_MS = 60000;
 export function solveCaptcha(pageUrl: string): Promise<boolean> {
   const label = VERIFYING[langBucket(document.documentElement.lang)];
   return new Promise<boolean>((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", label);
-    overlay.style.cssText =
-      "position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;" +
-      "justify-content:center;background:rgba(0,0,0,.5);visibility:hidden";
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-label", label);
+    // Laid out while still closed, which the browser would hide, so the frame has its size from the start.
+    dialog.style.cssText =
+      "position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;" +
+      "display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);visibility:hidden";
     const frame = document.createElement("iframe");
     frame.title = label;
     frame.src = pageUrl + "?quiet=1&t=" + Date.now();
     frame.style.cssText =
       "width:340px;max-width:92vw;height:240px;border:0;border-radius:12px;" +
       "background:var(--moss-color-surface,#fff);box-shadow:var(--moss-elevation-3)";
-    overlay.appendChild(frame);
-    document.body.appendChild(overlay);
-    const returnFocus = document.activeElement as HTMLElement | null;
+    dialog.appendChild(frame);
+    document.body.appendChild(dialog);
 
     // Removes every listener and the timer, so it runs at most once.
     const finish = (act: () => void): void => {
       window.clearTimeout(timer);
       window.removeEventListener("message", onMessage);
-      overlay.removeEventListener("click", onClick);
-      document.removeEventListener("keydown", onKey);
-      const hadFocus = overlay.contains(document.activeElement);
-      overlay.remove();
-      if (hadFocus) returnFocus?.focus();
+      dialog.removeEventListener("click", onClick);
+      dialog.removeEventListener("close", cancel);
+      // Closing, not removing, is what gives focus back.
+      if (dialog.open) dialog.close();
+      dialog.remove();
       act();
     };
-    const shown = (): boolean => overlay.style.visibility !== "hidden";
     const cancel = (): void => finish(() => resolve(false));
     // A no-cors form post: the service hears it from any page, and its answer is not needed.
     const failOpen = (): void => finish(() => {
@@ -67,10 +65,7 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
         .then(() => resolve(true));
     });
     const onClick = (ev: Event): void => {
-      if (ev.target === overlay) cancel();
-    };
-    const onKey = (ev: KeyboardEvent): void => {
-      if (ev.key === "Escape" && shown()) cancel();
+      if (ev.target === dialog) cancel();
     };
     const onMessage = (ev: MessageEvent): void => {
       if (ev.source !== frame.contentWindow) return;
@@ -79,8 +74,8 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
         // A puzzle the visitor is solving gets the long wait.
         window.clearTimeout(timer);
         timer = window.setTimeout(failOpen, OPEN_MS);
-        // A modal takes focus while open and gives it back when it closes.
-        overlay.style.visibility = "";
+        dialog.style.visibility = "";
+        dialog.showModal();
         frame.focus();
       } else if (state === "passed") finish(() => resolve(true));
       else if (state === "failed") failOpen();
@@ -88,8 +83,8 @@ export function solveCaptcha(pageUrl: string): Promise<boolean> {
       else if (state === "cancelled") cancel();
     };
     window.addEventListener("message", onMessage);
-    overlay.addEventListener("click", onClick);
-    document.addEventListener("keydown", onKey);
+    dialog.addEventListener("click", onClick);
+    dialog.addEventListener("close", cancel);
     let timer = window.setTimeout(failOpen, QUIET_MS);
   });
 }

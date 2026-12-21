@@ -36,7 +36,7 @@ fn an_escaping_symlink_is_a_note_unless_a_page_links_to_it() {
     let _ = fs::remove_dir_all(&linked);
 }
 
-/// A Finder alias made with osascript; the test is skipped where Finder is unavailable.
+/// An alias that leads outside the folder is skipped with a note, like a symlink.
 #[cfg(target_os = "macos")]
 #[test]
 fn an_escaping_finder_alias_is_a_note_too() {
@@ -44,19 +44,10 @@ fn an_escaping_finder_alias_is_a_note_too() {
     fs::create_dir_all(&outside).unwrap();
     let root = site_with_escaping_link("Welcome.");
     fs::remove_file(root.join("outside-link")).unwrap();
-    let script = format!(
-        r#"tell application "Finder" to make alias to (POSIX file "{}" as alias) at (POSIX file "{}" as alias)"#,
-        outside.display(),
-        root.display()
-    );
-    let made = std::process::Command::new("osascript").args(["-e", &script]).status().map(|s| s.success()).unwrap_or(false);
-    if !made {
-        eprintln!("skipping test: Finder alias could not be made");
-    } else {
-        let built = build(&root);
-        assert!(built.logged.iter().any(|l| l.contains("Skipping alias") && l.contains("Remove it")), "{:?}", built.logged);
-        assert!(built.problems.is_empty(), "{:?}", built.problems);
-    }
+    crate::finder_alias::finder_alias(&outside, &root, None);
+    let built = build(&root);
+    assert!(built.logged.iter().any(|l| l.contains("Skipping alias") && l.contains("Remove it")), "{:?}", built.logged);
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
     let _ = fs::remove_dir_all(&root);
     let _ = fs::remove_dir_all(&outside);
 }
@@ -70,23 +61,14 @@ fn a_copied_folder_publishes_its_alias_from_its_own_file() {
     fs::remove_file(original.join("outside-link")).unwrap();
     fs::create_dir_all(original.join("assets")).unwrap();
     fs::write(original.join("assets/scale-compare.html"), "<p>scales</p>\n").unwrap();
-    let script = format!(
-        r#"tell application "Finder" to set name of (make alias to (POSIX file "{}" as alias) at (POSIX file "{}" as alias)) to "scales.html""#,
-        original.join("assets/scale-compare.html").display(),
-        original.display()
-    );
-    let made = std::process::Command::new("osascript").args(["-e", &script]).status().map(|s| s.success()).unwrap_or(false);
+    crate::finder_alias::finder_alias(&original.join("assets/scale-compare.html"), &original, Some("scales.html"));
     let copy = original.with_file_name(format!("{}-copy", original.file_name().unwrap().to_string_lossy()));
-    if !made {
-        eprintln!("skipping test: Finder alias could not be made");
-    } else {
-        assert!(std::process::Command::new("cp").arg("-R").arg(&original).arg(&copy).status().unwrap().success());
-        fs::write(copy.join("assets/scale-compare.html"), "<p>the copy's scales</p>\n").unwrap();
-        let built = build(&copy);
-        assert!(built.logged.iter().all(|l| !l.contains("Skipping alias")), "{:?}", built.logged);
-        let served = moss_build::moss_paths::MossPaths::new(&copy).staging_dir().join("scales.html");
-        assert_eq!(fs::read_to_string(&served).unwrap(), "<p>the copy's scales</p>\n");
-    }
+    assert!(std::process::Command::new("cp").arg("-R").arg(&original).arg(&copy).status().unwrap().success());
+    fs::write(copy.join("assets/scale-compare.html"), "<p>the copy's scales</p>\n").unwrap();
+    let built = build(&copy);
+    assert!(built.logged.iter().all(|l| !l.contains("Skipping alias")), "{:?}", built.logged);
+    let served = moss_build::moss_paths::MossPaths::new(&copy).staging_dir().join("scales.html");
+    assert_eq!(fs::read_to_string(&served).unwrap(), "<p>the copy's scales</p>\n");
     let _ = fs::remove_dir_all(&original);
     let _ = fs::remove_dir_all(&copy);
 }

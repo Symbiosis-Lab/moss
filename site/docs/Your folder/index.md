@@ -1,8 +1,6 @@
 ---
 title: Your folder
-weight: 1
-description: "Make a folder and open it in moss. Writing in Obsidian? Open your vault in moss. Already have a site? Bring it in."
+order: 1
+description: "Make a folder and open it in moss, or bring in a site you already have."
 series: true
 ---
-
-

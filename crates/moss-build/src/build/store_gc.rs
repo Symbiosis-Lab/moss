@@ -18,7 +18,7 @@
 //!   [`effective_keep_generations`] clamps `n` when the probe says there is no
 //!   reflink. See [`supports_cow`].
 //!
-//! - **The content-addressed cache** — `cache::gc` is a correct mark-and-sweep
+//! - **This computer's content-addressed store** — `cache::gc` is a correct mark-and-sweep
 //!   that used to have no automatic caller at all: the only entry point
 //!   was the `run_cache_gc` Tauri command, which nothing in the app's UI ever
 //!   invoked. Measured on a real site: 10,143 objects on disk against 923
@@ -175,8 +175,7 @@ pub struct GenerationWriteLock {
     handle: same_file::Handle,
     path: PathBuf,
     /// This lock created its file, so no earlier copy of this id was left
-    /// unfinished. False when a file was found left behind, or when the
-    /// filesystem cannot lock and nothing can be concluded.
+    /// unfinished. False when a file was found left behind.
     fresh: bool,
 }
 
@@ -186,9 +185,9 @@ enum Take {
     Locked(GenerationWriteLock),
     /// Another handle holds the lock.
     Busy,
-    /// The file exists but this filesystem cannot lock at all; `true` when
-    /// this call created it.
-    Unlockable(GenerationWriteLock, bool),
+    /// The file exists but this filesystem cannot lock at all; the lock is
+    /// `fresh` when this call created it.
+    Unlockable(GenerationWriteLock),
 }
 
 impl GenerationWriteLock {
@@ -196,19 +195,24 @@ impl GenerationWriteLock {
         match Self::take(generations_dir, gen_id, false)? {
             Take::Locked(lock) => Ok(Some(lock)),
             Take::Busy => Ok(None),
-            Take::Unlockable(_, _) => Err(std::io::Error::other("generation identities require a lock")),
+            Take::Unlockable(lock) => {
+                if lock.fresh() {
+                    lock.finish();
+                }
+                Err(std::io::Error::other("generation identities require a lock"))
+            }
         }
     }
 
     /// Take `gen_id`'s write lock for a copy, waiting while anyone else holds
     /// it. If the filesystem cannot lock at all, the file is still created
-    /// and the copy proceeds: GC cannot lock there either, so it keeps the
-    /// directory. Any other lock failure is returned, failing the copy
+    /// and the copy proceeds: GC keeps a directory whose lock file it did not
+    /// create. Any other lock failure is returned, failing the copy
     /// before it starts and leaving `current` where it was.
     pub fn acquire(generations_dir: &Path, gen_id: &str) -> std::io::Result<Self> {
         crate::build::io_utils::create_output_dir_all(generations_dir)?;
         match Self::take(generations_dir, gen_id, true)? {
-            Take::Locked(lock) | Take::Unlockable(lock, _) => Ok(lock),
+            Take::Locked(lock) | Take::Unlockable(lock) => Ok(lock),
             Take::Busy => Err(std::io::Error::other("generation lock reported busy on a blocking lock")),
         }
     }
@@ -235,7 +239,7 @@ impl GenerationWriteLock {
             let handle = same_file::Handle::from_file(file)?;
             let attempt = || if wait { handle.as_file().lock() } else { handle.as_file().try_lock().map_err(std::io::Error::from) };
             #[cfg(test)]
-            let attempt = || INJECTED_LOCK_ERRORS.with(|q| q.borrow_mut().pop_front()).map_or_else(attempt, Err);
+            let attempt = || crate::infra::folder_lock::injected_lock_error().map_or_else(attempt, Err);
             let locked = loop {
                 match attempt() {
                     // A signal cut a blocking lock short: nothing is held yet.
@@ -246,10 +250,10 @@ impl GenerationWriteLock {
             match locked {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(Take::Busy),
-                Err(e) if wait && !cannot_lock_here(&e) => return Err(e),
+                Err(e) if wait && !crate::infra::folder_lock::cannot_lock_here(&e) => return Err(e),
                 Err(e) => {
                     log::info!("generation {gen_id}: cannot lock {}: {e}", path.display());
-                    return Ok(Take::Unlockable(Self { handle, path, fresh: false }, created));
+                    return Ok(Take::Unlockable(Self { handle, path, fresh: created }));
                 }
             }
             if same_file::Handle::from_path(&path).is_ok_and(|at_path| at_path == handle) {
@@ -306,7 +310,7 @@ impl GenerationWriteLock {
         let lock = match Self::take(generations_dir, &base.id, false) {
             Ok(Take::Locked(lock)) if lock.fresh() => lock,
             // Left behind, a file this call made would mark the base abandoned.
-            Ok(Take::Unlockable(lock, true)) => {
+            Ok(Take::Unlockable(lock)) if lock.fresh() => {
                 lock.finish();
                 return false;
             }
@@ -544,25 +548,8 @@ fn prune_dir(
     Ok(empty)
 }
 
-/// Whether `e` means this filesystem has no working locks at all (a network
-/// share without a lock manager), as opposed to one lock attempt failing.
-/// Only then may a copy run unlocked, because every GC there fails the same
-/// way and keeps the directory. Raw errnos as well as the kind: macOS's
-/// `ENOTSUP` and `ENOLCK` map to no specific `ErrorKind`.
-fn cannot_lock_here(e: &std::io::Error) -> bool {
-    #[cfg(unix)]
-    if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::ENOLCK)) {
-        return true;
-    }
-    e.kind() == std::io::ErrorKind::Unsupported
-}
-
 #[cfg(test)]
 thread_local! {
-    /// Test-only: errors the next lock attempts on this thread return
-    /// instead of locking, in order.
-    pub(crate) static INJECTED_LOCK_ERRORS: std::cell::RefCell<std::collections::VecDeque<std::io::Error>> =
-        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
     /// Test-only: called by [`gc_old_generations`] just before it removes a
     /// directory, with that directory's lock held.
     pub(crate) static BEFORE_GENERATION_REMOVAL: std::cell::RefCell<Option<Box<dyn FnMut(&Path)>>> =
@@ -619,6 +606,14 @@ pub fn gc_old_generations(
     // Sort newest first.
     entries.sort_by(|a, b| b.0.cmp(&a.0));
 
+    let gone = gone_dir(generations_dir);
+    // Back-pressure: while a sweep is still emptying `gone`, removal happens
+    // in place, so at most one generation ever waits for the sweep.
+    let mut may_rename = match gone.symlink_metadata() {
+        Ok(meta) => meta.is_dir() && std::fs::read_dir(&gone).is_ok_and(|mut d| d.next().is_none()),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
+
     let mut removed: Vec<String> = Vec::new();
     for (idx, (_, path)) in entries.iter().enumerate() {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -631,12 +626,15 @@ pub fn gc_old_generations(
         }
         let lock = match GenerationWriteLock::take(generations_dir, name, false) {
             // Its copy finished between the check above and the lock.
-            Ok(Take::Locked(lock)) if retained && lock.fresh() => {
+            Ok(Take::Locked(lock) | Take::Unlockable(lock)) if retained && lock.fresh() => {
                 lock.finish();
                 continue;
             }
             Ok(Take::Locked(lock)) => lock,
-            Ok(Take::Busy | Take::Unlockable(..)) | Err(_) => continue, // copying, or cannot tell
+            // No lock file was there, so the copy was sealed.
+            // A writer starting this id now races the removal; accepted.
+            Ok(Take::Unlockable(lock)) if lock.fresh() => lock,
+            Ok(Take::Busy | Take::Unlockable(_)) | Err(_) => continue, // copying, or cannot tell
         };
         // Under the lock no copy of this id is running and none can start.
         match std::fs::read_to_string(current_marker) {
@@ -654,14 +652,14 @@ pub fn gc_old_generations(
                 hook(path);
             }
         });
-        // allow:unlink an old or abandoned generation that is neither current,
-        // pinned by a deploy, nor being indexed, removed under its write lock
-        match crate::build::io_utils::remove_output_dir_all(path) {
-            Ok(()) => {
+        match take_out(path, &gone, may_rename) {
+            Ok(renamed) => {
+                may_rename &= !renamed;
                 for receipt in [
                     crate::build::manifest::preview_originals::receipt_path(generations_dir, name),
                     crate::build::manifest::publish_view::receipt_path(generations_dir, name),
                     crate::build::manifest::publish_view::articles_path(generations_dir, name),
+                    crate::build::manifest::publish_view::service_path(generations_dir, name),
                     WholeGeneration::record_path(generations_dir, name),
                     crate::infra::folder_lock::promotion_record_path(generations_dir, name),
                 ] {
@@ -669,7 +667,7 @@ pub fn gc_old_generations(
                     let _ = std::fs::remove_file(receipt);
                 }
                 lock.finish();
-                removed.push(name.to_string());
+                removed.push(if renamed { name.to_string() } else { format!("{name} (in place)") });
             }
             // Dropped without finishing: the lock file stays, so the next GC
             // retries this half-removed directory as abandoned.
@@ -682,6 +680,97 @@ pub fn gc_old_generations(
         log::info!("generation GC: removed [{}], kept roots [{}]", removed.join(", "), kept.join(", "));
     }
     Ok(())
+}
+
+/// Where [`gc_old_generations`] moves the generations it dooms, for a sweep
+/// to remove off the build's path. Beside `generations/`, so the move is a
+/// rename on one volume.
+pub(crate) fn gone_dir(generations_dir: &Path) -> PathBuf {
+    generations_dir.with_file_name("generations-gone")
+}
+
+/// Take a doomed generation out of `generations/`, under its write lock:
+/// renamed into `gone` when `rename` allows, else removed in place, as also
+/// when the rename fails (an open handle on Windows). Whether it was renamed.
+fn take_out(path: &Path, gone: &Path, rename: bool) -> std::io::Result<bool> {
+    if rename {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("generation");
+        let to = gone.join(format!("{name}.{}", uuid::Uuid::new_v4().simple()));
+        // allow:unlink an old or abandoned generation that is neither current,
+        // pinned by a deploy, nor being indexed, moved out under its write lock
+        if crate::build::io_utils::create_output_dir_all(gone).and_then(|()| std::fs::rename(path, &to)).is_ok() {
+            return Ok(true);
+        }
+    }
+    // allow:unlink the same generation, removed in place
+    crate::build::io_utils::remove_output_dir_all(path).map(|()| false)
+}
+
+/// Files [`remove_tree_paced`] unlinks between pauses. Each unlink is an
+/// event the file-system indexers (`fseventsd`, Spotlight) process.
+const SWEEP_BATCH: usize = 2048;
+const SWEEP_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Remove the tree at `root`, pausing between batches of files. Another
+/// remover may work on the same tree at once, so a path already gone counts
+/// as removed. Never follows a symlink.
+pub(crate) fn remove_tree_paced(root: &Path) -> std::io::Result<()> {
+    match root.symlink_metadata() {
+        // allow:unlink only the retired store link outside staging, never its target
+        Ok(meta) if meta.is_symlink() => crate::build::io_utils::remove_output_dir_all(root),
+        Ok(_) => remove_paced(root, &mut 0),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn remove_paced(dir: &Path, removed: &mut usize) -> std::io::Result<()> {
+    let gone = |r: std::io::Result<()>| match r {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            remove_paced(&path, removed)?;
+            continue;
+        }
+        // allow:unlink a file of a tree already taken out of the build output
+        gone(std::fs::remove_file(&path))?;
+        *removed += 1;
+        if removed.is_multiple_of(SWEEP_BATCH) {
+            std::thread::sleep(SWEEP_PAUSE);
+        }
+    }
+    // allow:unlink the emptied directory of that tree
+    gone(std::fs::remove_dir(dir))
+}
+
+/// [`remove_tree_paced`] on a background thread at background priority,
+/// unless this process is already removing `root`. The tree is its own
+/// progress record: a sweep cut off by the process exiting resumes on the next.
+pub(crate) fn sweep_in_background(root: PathBuf) {
+    static SWEEPING: std::sync::LazyLock<std::sync::Mutex<HashSet<PathBuf>>> = std::sync::LazyLock::new(Default::default);
+    let sweeping = || SWEEPING.lock().unwrap_or_else(|e| e.into_inner());
+    if root.symlink_metadata().is_err() || !sweeping().insert(root.clone()) {
+        return;
+    }
+    let key = root.clone();
+    let spawned = std::thread::Builder::new().name("moss-tree-sweep".into()).spawn(move || {
+        #[cfg(target_os = "macos")]
+        crate::infra::qos::set_background();
+        if let Err(e) = remove_tree_paced(&root) {
+            log::info!("could not remove {}: {e}", root.display());
+        }
+        sweeping().remove(&root);
+    });
+    if spawned.is_err() {
+        sweeping().remove(&key);
+    }
 }
 
 /// A store's recorded size, beside its generations.
@@ -723,7 +812,11 @@ pub fn trim_to_current(build_dir: &Path, last_deployed: Option<&str>) -> std::io
     let marker = build_dir.join("current.generation");
     let current = std::fs::read_to_string(&marker)?;
     let roots = gc_roots(current.trim(), &HashSet::new(), last_deployed);
-    gc_old_generations(&build_dir.join("generations"), &marker, &roots, 0)?;
+    let generations = build_dir.join("generations");
+    gc_old_generations(&generations, &marker, &roots, 0)?;
+    // A trim runs because the store is over budget or the disk is short, so
+    // what it took out is gone before it returns.
+    remove_tree_paced(&gone_dir(&generations))?;
     record_store_size(build_dir);
     Ok(())
 }
@@ -739,23 +832,20 @@ pub fn trim_to_current(build_dir: &Path, last_deployed: Option<&str>) -> std::io
 /// the worst case is one extra sweep.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct GcWatermark {
-    objects_after_gc: usize,
-    /// Set by a sweep that moves source copies out of the synced store. A
-    /// watermark without it reads as "never swept", so that sweep runs once.
-    #[serde(default)]
-    sources_local: bool,
+    /// An older moss's `objects_after_gc` counted the synced store too; a
+    /// watermark with only that reads as "never swept".
+    local_objects_after_gc: usize,
 }
 
 fn load_watermark(path: &Path) -> Option<usize> {
     let raw = std::fs::read_to_string(path).ok()?;
     serde_json::from_str::<GcWatermark>(&raw)
         .ok()
-        .filter(|w| w.sources_local)
-        .map(|w| w.objects_after_gc)
+        .map(|w| w.local_objects_after_gc)
 }
 
-fn save_watermark(path: &Path, objects_after_gc: usize) {
-    let Ok(json) = serde_json::to_string(&GcWatermark { objects_after_gc, sources_local: true }) else {
+fn save_watermark(path: &Path, local_objects_after_gc: usize) {
+    let Ok(json) = serde_json::to_string(&GcWatermark { local_objects_after_gc }) else {
         return;
     };
     // `.moss/build.nosync/**` is regenerable output, so this goes through io_utils:
@@ -802,7 +892,7 @@ fn should_gc_cache(objects_on_disk: usize, watermark: Option<usize>) -> bool {
     }
 }
 
-/// Run `cache::gc` if the object store has grown past its watermark and no
+/// Run `cache::gc` if this computer's object store has grown past its watermark and no
 /// build or detached encode of the folder is writing it.
 ///
 /// Returns the result when a sweep ran, `None` when the threshold was not met
@@ -812,7 +902,7 @@ fn should_gc_cache(objects_on_disk: usize, watermark: Option<usize>) -> bool {
 /// Blocking — walks and unlinks. Async callers wrap it in `spawn_blocking`.
 pub fn maybe_gc_cache(mp: &crate::moss_paths::MossPaths) -> Option<cache::GcResult> {
     let watermark = mp.gc_watermark();
-    let before = count_objects(&mp.cache_objects()) + count_objects(&mp.cache_local_objects());
+    let before = count_objects(&mp.cache_local_objects());
     if !should_gc_cache(before, load_watermark(&watermark)) {
         return None;
     }
@@ -874,10 +964,6 @@ pub fn supports_cow(dir: &Path) -> bool {
 fn probe_cow(dir: &Path) -> Option<bool> {
     use std::os::unix::io::AsRawFd;
 
-    // FICLONE — _IOW(0x94, 9, int). Clones src's extents into dst; fails with
-    // EOPNOTSUPP (EINVAL on some stacks) when the filesystem has no reflink.
-    const FICLONE: libc::c_ulong = 0x4009_4409;
-
     crate::build::io_utils::create_output_dir_all(dir).ok()?;
     let src = dir.join(".moss-cow-probe-src");
     let dst = dir.join(".moss-cow-probe-dst");
@@ -886,7 +972,9 @@ fn probe_cow(dir: &Path) -> Option<bool> {
     let src_f = std::fs::File::open(&src).ok()?;
     // allow:raw_write probe scratch, not an output artifact — deleted below
     let dst_f = std::fs::File::create(&dst).ok()?;
-    let rc = unsafe { libc::ioctl(dst_f.as_raw_fd(), FICLONE, src_f.as_raw_fd()) };
+    // FICLONE clones src's extents into dst; fails with EOPNOTSUPP (EINVAL on
+    // some stacks) when the filesystem has no reflink.
+    let rc = unsafe { libc::ioctl(dst_f.as_raw_fd(), libc::FICLONE, src_f.as_raw_fd()) };
     drop(src_f);
     drop(dst_f);
     // allow:unlink probe files this call created

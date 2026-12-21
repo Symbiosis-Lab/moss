@@ -9,22 +9,44 @@
    or document-mode surface, --moss-editor-line-inset > the 16px spine) a
    `right: 0` tint runs hundreds of px past the text it is supposed to be
    backing, and the block reads as full-bleed chrome instead of content. */
-/* Cell divider (`+++` between grid/buttons cells): drawn as a soft DASHED rule
-   under the hung `+++` text, distinct from a solid rule, so a cell break never
-   reads as a thematic break. */
+/* Cell divider (`+++` between grid/buttons cells): a soft dashed rule through the middle of the row, so a cell break never reads as a thematic break; the hung `+++` mark is centred on it. The rule is one more layer of the line's own background, above the block's rails and shade (cm-markdown-style.css); the line's `::before` carries the grid's "Cell N" label. The rule starts at the text column, right of the mark, and ends where the shade does. */
 .moss-editor-cm .cm-line.cm-sc-line-divider {
   position: relative;
-  opacity: 0.55;
+  min-height: 1.9em;
+  cursor: pointer;
+  background-image:
+    repeating-linear-gradient(90deg, var(--moss-border-medium, #d1cdc4) 0 4px, transparent 4px 7px),
+    linear-gradient(var(--sc-here-colour, transparent), var(--sc-here-colour, transparent)),
+    repeating-linear-gradient(90deg, var(--sc-rail) 0 var(--sc-w), transparent var(--sc-w) var(--sc-gap)),
+    linear-gradient(var(--sc-fill, transparent), var(--sc-fill, transparent));
+  background-position:
+    var(--sc-inset) 50%,
+    calc(var(--sc-x0) + (min(var(--sc-here, 1), var(--sc-cap)) - 1) * var(--sc-gap)) 0,
+    var(--sc-x0) 0,
+    var(--sc-shade-left) 0;
+  background-size:
+    calc(100% - var(--sc-inset) - var(--sc-shade-end)) 1px,
+    var(--sc-w) 100%,
+    calc((min(var(--sc-depth), var(--sc-cap)) - 1) * var(--sc-gap) + var(--sc-w)) 100%,
+    calc(100% - var(--sc-shade-left) - var(--sc-shade-end)) 100%;
 }
-.moss-editor-cm .cm-line.cm-sc-line-divider::before {
-  content: "";
+.moss-editor-cm .cm-line.cm-sc-line-divider > .cm-hang {
+  top: 50%;
+  line-height: 1;
+  transform: translate(calc(-100% - 0.35 * var(--moss-editor-reading-size)), -50%) scale(var(--moss-hang-scale, 0.8));
+  transform-origin: 100% 50%;
+}
+.moss-editor-cm .cm-line.cm-sc-line-divider[data-label]::before {
+  content: attr(data-label);
   position: absolute;
-  left: var(--moss-editor-line-inset, 28px);
-  right: var(--moss-editor-line-inset, 28px);
-  top: 0;
-  bottom: 0;
-  background: rgba(120, 120, 138, 0.06);
-  border-top: 1px dashed var(--moss-border-medium, #d1cdc4);
+  right: calc(var(--moss-editor-line-inset, 28px) - 2px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 6px;
+  font: 11px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--moss-color-muted, #676c76);
+  background: var(--moss-color-bg, #fff);
+  border-radius: var(--moss-radius-sm);
   pointer-events: none;
 }
 /* Deprecated cell divider (`---` inside a grid). It still builds, so this is a
@@ -37,11 +59,10 @@
 .moss-editor-cm .cm-line.cm-sc-line-legacy-divider::before {
   content: "";
   position: absolute;
-  left: var(--moss-editor-line-inset, 28px);
+  left: var(--sc-shade-left, var(--moss-editor-line-inset, 28px));
   right: var(--moss-editor-line-inset, 28px);
   top: 0;
   bottom: 0;
-  background: rgba(120, 120, 138, 0.06);
   border-left: 2px solid rgba(176, 132, 44, 0.55);
   pointer-events: none;
 }
@@ -72,17 +93,16 @@
 .cm-sc-name { color: var(--moss-hl-keyword, #7a5834); font-weight: 600; }
 .cm-sc-attr-key { color: var(--moss-hl-attr, #5a6a4a); }
 
+/* A named block is shaded whole, fences included, from its own rail to the reading column's edge: one shade, a named block inside it one step darker, to four. The shade is a layer of the line's own background (cm-markdown-style.css), so a line paints it once and nothing doubles. A nameless block has no `cm-sc-shaded` line, so no shade. */
+.moss-editor-cm .cm-line.cm-sc-shaded { --sc-fill: rgba(120, 120, 138, calc(0.06 * min(var(--sc-shade), 4))); }
 .moss-editor-cm .cm-line.cm-sc-line-fence,
 .moss-editor-cm .cm-line.cm-sc-line-body {
   position: relative;
 }
-.moss-editor-cm .cm-line.cm-sc-line-body::before {
-  content: "";
-  position: absolute;
-  left: var(--moss-editor-line-inset, 28px);
-  right: var(--moss-editor-line-inset, 28px);
-  top: 0;
-  bottom: 0;
-  background: rgba(120, 120, 138, 0.06);
-  pointer-events: none;
+
+/* A block pressed on its `:::` is one highlight: every line of it, fence to fence, takes the pick fill from the block's own rail, in place of the shade, so nested shades and nameless blocks read as one rectangle. The selection's own rectangles are not drawn then. */
+.moss-editor-cm .cm-line.cm-sc-rail.cm-sc-picked {
+  --sc-fill: color-mix(in srgb, var(--moss-color-accent) 18%, transparent);
+  --sc-shade-left: calc(var(--sc-x0) + (min(var(--sc-pick), var(--sc-cap)) - 1) * var(--sc-gap));
 }
+.moss-editor-cm .cm-editor.cm-sc-block-picked .cm-selectionLayer .cm-selectionBackground { background: transparent !important; }

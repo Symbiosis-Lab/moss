@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn probe_verify_and_cover_when_a_font_is_present() {
         let Some(font) = probe_and_verify() else {
-            eprintln!("skip: no system CJK font on this machine — CJK math degrades to source");
+            crate::skipped::skipped("no system CJK font on this machine — CJK math degrades to source");
             return;
         };
         // sha256 of the whole file: 64 lowercase hex.
@@ -202,8 +202,8 @@ mod tests {
         let again = probe_and_verify().expect("second probe must also find a font");
         assert_eq!(font.sha256(), again.sha256(), "same machine ⇒ same font sha256");
 
-        // Covers the reported live equation's glyphs.
-        assert!(font.covers_all_cjk("线性注意力"), "pinned font must cover the live CJK");
+        // Covers an ordinary label's glyphs.
+        assert!(font.covers_all_cjk("环形灯塔群"), "pinned font must cover common CJK");
         // Pure-ASCII math has no CJK to cover ⇒ trivially true.
         assert!(font.covers_all_cjk("x^2"));
     }

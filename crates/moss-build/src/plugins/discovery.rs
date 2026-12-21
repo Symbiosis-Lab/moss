@@ -132,7 +132,9 @@ pub struct InstalledPlugins {
 }
 
 /// [`discover_installed_plugins`] that reports the plugins that do not load
-/// instead of logging them, for a command that must stop on them.
+/// instead of logging them, for a command that must stop on them. Both lists
+/// are in id order, which is the order the app's rail shows channels in and a
+/// send opens them in.
 pub fn scan_installed_plugins(project_path: &str) -> Result<InstalledPlugins, String> {
     let plugins_dir = Path::new(project_path).join(".moss").join("plugins");
     let mut found = InstalledPlugins { loaded: Vec::new(), refused: Vec::new() };
@@ -161,6 +163,8 @@ pub fn scan_installed_plugins(project_path: &str) -> Result<InstalledPlugins, St
             Err(e) => found.refused.push((path, e)),
         }
     }
+    found.loaded.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
+    found.refused.sort();
 
     Ok(found)
 }
@@ -193,7 +197,7 @@ pub struct Declaring {
     pub untrusted: Vec<Plugin>,
 }
 
-fn not_switched_off(project_path: &str, plugin: &Plugin) -> bool {
+pub(crate) fn not_switched_off(project_path: &str, plugin: &Plugin) -> bool {
     get_plugin_config(project_path, &plugin.manifest.name)
         .map_or(true, |config| config.get("enabled") != Some(&serde_json::Value::Bool(false)))
 }
@@ -218,14 +222,18 @@ pub fn load_plugin(plugin_dir: &Path) -> Result<Plugin, String> {
         return Err(refusal);
     }
 
-    // Validate entry point exists (a derivation-only plugin has none)
-    if let Some(entry) = &manifest.entry {
-        if !plugin_dir.join(entry).exists() {
-            return Err(format!("Entry point '{entry}' not found"));
-        }
+    if let Some(missing) = missing_entry(plugin_dir, manifest) {
+        return Err(missing);
     }
 
     Ok(plugin)
+}
+
+/// The entry file the manifest names, when the folder lacks it; a
+/// derivation-only plugin names none.
+pub(crate) fn missing_entry(plugin_dir: &Path, manifest: &PluginManifest) -> Option<String> {
+    let entry = manifest.entry.as_ref()?;
+    (!plugin_dir.join(entry).exists()).then(|| format!("Entry point '{entry}' not found"))
 }
 
 /// A plugin's manifest and folder, before anyone has asked whether it may run.
@@ -241,12 +249,7 @@ pub(crate) fn read_plugin(plugin_dir: &Path) -> Result<Plugin, String> {
     let manifest_content = crate::build::cloud_readiness::read_to_string_with_materialize_wait(&manifest_path, crate::build::cloud_readiness::INTERACTIVE_DEADLINE)
         .map_err(|e| format!("Failed to read manifest.json: {}", e))?;
 
-    // A manifest written for a newer moss fails the full parse; its floor says why.
-    let manifest: PluginManifest = PluginManifest::parse(&manifest_content).map_err(|e| {
-        super::bundled::ManifestFloor::parse(&manifest_content)
-            .and_then(|floor| floor.unmet())
-            .unwrap_or_else(|| format!("Failed to parse manifest.json: {}", e))
-    })?;
+    let manifest = super::bundled::parse_manifest(&manifest_content)?;
 
     // A plugin named after a built-in target would be shadowed by it at
     // publish, so it never loads.
@@ -543,21 +546,12 @@ pub struct HookConfig {
     pub deploy: Option<String>,
 }
 
-/// Check whether a login-capable plugin needs connection for the given project:
-/// the folder records no account for it
+/// Whether the folder records no account for the plugin
 /// ([`account_binding`](crate::plugins::manager::accounts::account_binding))
-/// and the person has neither dismissed the sign-in (`login_dismissed` in the
-/// plugin's config) nor signed the folder out.
-///
-/// This is the signal the manager's process run reports as
-/// `PipelineEvent::PluginNeedsConnection` before the hooks execute.
+/// and was not signed out of one by the person.
 pub fn plugin_needs_connection(project_path: &str, plugin_id: &str) -> bool {
-    let dismissed = get_plugin_config(project_path, plugin_id)
-        .ok()
-        .and_then(|c| c.get("login_dismissed").and_then(|v| v.as_bool()))
-        .unwrap_or(false);
     use crate::plugins::manager::accounts::{account_binding, marked_signed_out};
-    account_binding(project_path, plugin_id).is_none() && !dismissed && !marked_signed_out(project_path, plugin_id)
+    account_binding(project_path, plugin_id).is_none() && !marked_signed_out(project_path, plugin_id)
 }
 
 // The `[hooks]` writer, `save_hook_config`, lives in `domain::config`
@@ -577,6 +571,7 @@ pub fn merge_plugin_config_values(
     // The file is hand-editable like the vault's, so the edit is rendered over
     // the bytes it was read from, and an absent file is only ever stood in for
     // one proven absent: an evicted one must not be rewritten from an empty table.
+    let _held = crate::vault::config::hold_config();
     let crate::vault::config::ManagedToml { original, root: mut table } = crate::vault::config::load_managed_toml(&path)?;
     for (key, value) in values {
         if value.is_null() {
@@ -614,6 +609,22 @@ mod tests {
         let values = read_plugin_config_json(&config).expect("the file arrives while the read waits");
         download.join().unwrap();
         assert_eq!(values.get("title"), Some(&serde_json::json!("Notes")));
+    }
+
+    #[test]
+    fn installed_plugins_are_listed_in_id_order_whatever_order_the_disk_gives() {
+        let dir = TempDir::new().unwrap();
+        for id in ["xcom", "linkedin", "bluesky", "wechat", "threads", "substack", "mastodon"] {
+            crate::syndication::test_channel(dir.path(), id, "{}");
+        }
+        for id in ["zine", "broken", "moon", "early"] {
+            fs::create_dir_all(dir.path().join(".moss/plugins").join(id)).unwrap();
+        }
+        let found = scan_installed_plugins(dir.path().to_str().unwrap()).unwrap();
+        let loaded: Vec<_> = found.loaded.iter().map(|p| p.manifest.name.as_str()).collect();
+        assert_eq!(loaded, ["bluesky", "linkedin", "mastodon", "substack", "threads", "wechat", "xcom"]);
+        let refused: Vec<_> = found.refused.iter().map(|(dir, _)| dir.file_name().unwrap().to_str().unwrap()).collect();
+        assert_eq!(refused, ["broken", "early", "moon", "zine"]);
     }
 
     /// Hook contexts must see manifest-declared defaults for fields the user
@@ -712,8 +723,15 @@ mod tests {
         let refused = load_plugin(&plugin_dir).err().expect("refused");
         assert!(refused.starts_with("social 2.0.0 needs moss 98.0.0 or newer"), "{refused}");
 
-        // A floor this moss meets leaves the parse error, the real fault.
+        // A floor set too low still leaves a manifest from a newer moss: the
+        // name this moss doesn't know says so, not a parse error.
         fs::write(plugin_dir.join("manifest.json"), manifest("0.0.1")).unwrap();
+        let refused = load_plugin(&plugin_dir).err().expect("refused");
+        assert!(refused.starts_with("social 2.0.0 needs a newer moss"), "{refused}");
+        assert!(refused.contains("`a-type-from-the-future`"), "{refused}");
+
+        // A file that is not a manifest at all is still a parse error.
+        fs::write(plugin_dir.join("manifest.json"), r#"{"name":"social","version":"#).unwrap();
         let refused = load_plugin(&plugin_dir).err().expect("refused");
         assert!(refused.starts_with("Failed to parse manifest.json"), "{refused}");
     }
@@ -1195,54 +1213,12 @@ lang = "en"
 
     // ─── plugin_needs_connection ───────────────────────────────────────────────
 
-    /// No config.json → no bound user → needs connection.
     #[test]
-    fn test_needs_connection_no_config_file() {
+    fn a_folder_with_no_account_bound_needs_connection() {
         let dir = TempDir::new().unwrap();
-        // No .moss/plugins/matters/ dir → get_plugin_config returns empty map.
-        // plugin_needs_connection returns false because boundUserName is absent
-        // AND no config at all means the plugin may not even be installed.
-        // Correct: returns false (no config = plugin not yet installed/configured;
-        // Rust can't meaningfully tell "needs connection" from "not installed").
-        let result = plugin_needs_connection(
-            dir.path().to_str().unwrap(),
-            "matters",
-        );
-        // With no config.json, boundUserName is absent ↔ has_bound_user=false,
-        // and dismissed=false (default) → returns true (needs connection).
-        assert!(result, "No config at all → plugin_needs_connection should return true");
-    }
-
-    /// Config has boundUserName → does NOT need connection.
-    #[test]
-    fn test_needs_connection_with_bound_user() {
-        let dir = TempDir::new().unwrap();
+        let project = dir.path().to_str().unwrap();
+        assert!(plugin_needs_connection(project, "matters"));
         write_plugin_config(&dir, "matters", r#"{"boundUserName":"@alice"}"#);
-        assert!(
-            !plugin_needs_connection(dir.path().to_str().unwrap(), "matters"),
-            "boundUserName present → needs_connection should be false"
-        );
-    }
-
-    /// login_dismissed=true → does NOT need connection even without boundUserName.
-    #[test]
-    fn test_needs_connection_dismissed_flag() {
-        let dir = TempDir::new().unwrap();
-        write_plugin_config(&dir, "matters", r#"{"login_dismissed":true}"#);
-        assert!(
-            !plugin_needs_connection(dir.path().to_str().unwrap(), "matters"),
-            "login_dismissed=true → needs_connection should be false"
-        );
-    }
-
-    /// No boundUserName + login_dismissed=false → needs connection.
-    #[test]
-    fn test_needs_connection_no_user_no_dismiss() {
-        let dir = TempDir::new().unwrap();
-        write_plugin_config(&dir, "matters", r#"{"login_dismissed":false}"#);
-        assert!(
-            plugin_needs_connection(dir.path().to_str().unwrap(), "matters"),
-            "login_dismissed=false + no boundUserName → needs_connection should be true"
-        );
+        assert!(!plugin_needs_connection(project, "matters"));
     }
 }

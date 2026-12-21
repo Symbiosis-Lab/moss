@@ -9,6 +9,7 @@
 //! - Date format validation (YYYY-MM-DD)
 //! - Unknown fields (reported as `Hint`)
 
+use crate::frontmatter::members::ListName;
 use crate::schema::{ContentSchema, FieldType};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -54,9 +55,8 @@ const FOREIGN_FIELD_HINTS: &[(&str, &str)] = &[
     ("language", "lang"),
     ("locale", "lang"),
     // Manual ordering.
-    ("order", "weight"),
-    ("menuorder", "weight"),
-    ("sortorder", "weight"),
+    ("menuorder", "order"),
+    ("sortorder", "order"),
 ];
 
 /// Fold a frontmatter key to the form [`FOREIGN_FIELD_HINTS`] is keyed by:
@@ -82,32 +82,10 @@ pub fn foreign_field_suggestion(name: &str) -> Option<&'static str> {
         .map(|(_, moss_field)| *moss_field)
 }
 
-/// [`foreign_field_suggestion`], aware of the one name that is foreign only for
-/// some values: `order` with a list is the documented alias for `sort` and
-/// works, so it earns no hint; any other `order` value is ignored and does.
-/// `value` is `None` where the caller has only the key (the simplified dialect).
-pub fn foreign_field_suggestion_for(
-    name: &str,
-    value: Option<&serde_yaml::Value>,
-) -> Option<&'static str> {
-    if name == "order" && matches!(value, Some(serde_yaml::Value::Sequence(_))) {
-        return None;
-    }
-    foreign_field_suggestion(name)
-}
-
 /// The build's warning for a foreign key, or `None` when it earns none.
-///
-/// Owns the wording so a caller loops over keys with no per-key cases: the
-/// `order` alias exception and its tailored advice live here, next to the table
-/// they come from.
-pub fn foreign_field_warning(name: &str, value: Option<&serde_yaml::Value>) -> Option<String> {
-    let moss_field = foreign_field_suggestion_for(name, value)?;
-    Some(if name == "order" {
-        "'order' is only read as a list (an alias for 'sort'); this value was ignored — use 'weight: <number>' to position the page, or 'sort: [a, b]' to order a folder's children.".to_string()
-    } else {
-        format!("'{name}' has no meaning to moss and was ignored — did you mean '{moss_field}'? (Harmless if it is your own field.)")
-    })
+pub fn foreign_field_warning(name: &str) -> Option<String> {
+    let moss_field = foreign_field_suggestion(name)?;
+    Some(format!("'{name}' has no meaning to moss and was ignored — did you mean '{moss_field}'? (Harmless if it is your own field.)"))
 }
 
 /// Diagnostic severity levels (LSP-compatible integer values).
@@ -182,6 +160,8 @@ pub fn validate_frontmatter(
                     });
                 }
             }
+            // An older spelling moss still reads, such as `sort: weight`.
+            Some(value) if crate::contract::retired::value_row(name, value).is_some() => {}
             Some(value) => {
                 // Type check.
                 if !value_matches_def(value, def) && !is_false_opt_out(name, value) {
@@ -202,7 +182,9 @@ pub fn validate_frontmatter(
                 // Enum constraint check.
                 if let Some(ref allowed) = def.enum_values {
                     if let Some(s) = value.as_str() {
-                        if !allowed.contains(&s.to_string()) {
+                        // A list is matched by its key, so `access: Applicants` finds `applicants.csv`.
+                        let same = |a: &str| a == s || (name == "access" && ListName::fold(a) == ListName::fold(s));
+                        if !allowed.iter().any(|a| same(a)) {
                             diags.push(Diagnostic {
                                 severity: Severity::Error,
                                 message: format!(
@@ -278,12 +260,13 @@ pub fn validate_frontmatter(
     for key in fm.keys() {
         if schema.frontmatter.fields.contains_key(key)
             || schema.frontmatter.internal_fields.contains(key)
+            || crate::contract::retired::find(crate::contract::retired::RetiredKind::FrontMatter, key).is_some_and(|r| r.aliased)
         {
             continue;
         }
         // Name a moss equivalent when the key is one another generator uses,
         // so the hint is actionable instead of merely true.
-        let message = match foreign_field_suggestion_for(key, fm.get(key)) {
+        let message = match foreign_field_suggestion(key) {
             Some(moss_field) => format!(
                 "unknown field '{}' is not defined in the schema — did you mean '{}'?",
                 key, moss_field
@@ -609,13 +592,13 @@ mod tests {
         let schema = builtin_schema();
         let fm = make_fm(&[
             ("title", str_val("Test")),
-            ("weight", str_val("heavy")), // should be integer
+            ("order", serde_yaml::Value::Bool(true)), // should be integer
         ]);
 
         let diags = validate_frontmatter(&fm, &schema);
         let type_errs: Vec<_> = diags
             .iter()
-            .filter(|d| d.severity == Severity::Error && d.message.contains("weight"))
+            .filter(|d| d.severity == Severity::Error && d.message.contains("order"))
             .collect();
         assert_eq!(type_errs.len(), 1);
     }
@@ -635,6 +618,18 @@ mod tests {
             .collect();
         assert_eq!(enum_errs.len(), 1);
         assert!(enum_errs[0].message.contains("table"));
+    }
+
+    #[test]
+    fn a_list_named_in_another_case_is_still_a_list() {
+        let mut schema = builtin_schema();
+        let access = schema.frontmatter.fields.get_mut("access").unwrap();
+        access.enum_values.get_or_insert_with(Vec::new).push("Applicants 2".to_string());
+        let errors = |value: &str| validate_frontmatter(&make_fm(&[("title", str_val("T")), ("access", str_val(value))]), &schema)
+            .iter().filter(|d| d.severity == Severity::Error && d.message.contains("access")).count();
+        assert_eq!(errors("applicants 2"), 0);
+        assert_eq!(errors("APPLICANTS 2"), 0);
+        assert_eq!(errors("nobody"), 1);
     }
 
     #[test]
@@ -684,6 +679,19 @@ mod tests {
             .collect();
         assert_eq!(enum_errs.len(), 1);
         assert!(enum_errs[0].message.contains("card"));
+    }
+
+    #[test]
+    fn a_block_width_that_is_not_a_width_word_is_reported() {
+        let schema = builtin_schema();
+        let errs = |value: &str| -> Vec<String> {
+            let fm = make_fm(&[("title", str_val("Test")), ("block_width", str_val(value))]);
+            validate_frontmatter(&fm, &schema).into_iter().filter(|d| d.severity == Severity::Error).map(|d| d.message).collect()
+        };
+        assert!(errs("huge").iter().any(|m| m.contains("invalid value 'huge'")), "{:?}", errs("huge"));
+        for word in ["body", "wide", "page", "screen"] {
+            assert!(errs(word).is_empty(), "{word}: {:?}", errs(word));
+        }
     }
 
     #[test]
@@ -952,23 +960,11 @@ mod tests {
     }
 
     #[test]
-    fn order_with_a_list_is_the_sort_alias_and_earns_no_hint() {
-        let list: serde_yaml::Value = serde_yaml::from_str("[a, b]").unwrap();
-        let num: serde_yaml::Value = serde_yaml::from_str("3").unwrap();
-        assert_eq!(foreign_field_suggestion_for("order", Some(&list)), None);
-        assert_eq!(foreign_field_suggestion_for("order", Some(&num)), Some("weight"));
-        assert_eq!(foreign_field_suggestion_for("order", None), Some("weight"));
-        // Only `order` is an alias; other foreign names are unaffected by a list.
-        assert_eq!(foreign_field_suggestion_for("slug", Some(&list)), Some("url"));
-    }
-
-    #[test]
-    fn order_warning_says_what_to_use_and_other_names_keep_the_hint() {
-        let num: serde_yaml::Value = serde_yaml::from_str("3").unwrap();
-        let w = foreign_field_warning("order", Some(&num)).unwrap();
-        assert!(w.contains("'weight: <number>'") && w.contains("'sort: [a, b]'"), "{w}");
-        assert!(foreign_field_warning("slug", None).unwrap().contains("did you mean 'url'"));
-        assert_eq!(foreign_field_warning("bogus", None), None);
+    fn foreign_ordering_names_point_at_order() {
+        assert_eq!(foreign_field_suggestion("menu_order"), Some("order"));
+        assert_eq!(foreign_field_suggestion("order"), None);
+        assert!(foreign_field_warning("slug").unwrap().contains("did you mean 'url'"));
+        assert_eq!(foreign_field_warning("bogus"), None);
     }
 
     #[test]

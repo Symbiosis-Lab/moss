@@ -50,14 +50,45 @@ fn links_html(links: &str) -> String {
     }
 }
 
-/// The plain label a field's role carries: the translated copy for a
-/// built-in, the field's name as a label for a declared one.
-pub fn term_role_label(lang: Language, field: &str) -> String {
+/// The plain label `field`'s role carries in `kind`: its declared label, else
+/// the translated copy for a built-in, else the field's name as a label.
+pub fn term_role_label(kind: &TermKind, lang: Language, field: &str) -> String {
+    role_label(field, kind.roles.get(field).map_or(&[], Vec::as_slice), lang)
+}
+
+/// The role the site declared for `field` in `lang`, when it has one there.
+pub fn declared_role<'a>(kind: &'a TermKind, lang: Language, field: &str) -> Option<&'a str> {
+    kind.roles.get(field).and_then(|labels| crate::fields::label_in(labels, lang.code()))
+}
+
+fn role_label(field: &str, declared: &[(String, String)], lang: Language) -> String {
+    if let Some(label) = crate::fields::label_in(declared, lang.code()) {
+        return label.to_string();
+    }
     match field {
         "author" | "tags" | "editor" | "jury" | "location" => crate::i18n::t(lang, &format!("term_role_{field}")).to_string(),
         declared => crate::fields::name_label(declared),
     }
 }
+
+/// The field a group of a term page's listing was named through, with that
+/// field's declared labels.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TermRole {
+    pub field: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<(String, String)>,
+}
+
+impl TermRole {
+    pub fn label(&self, lang: Language) -> String {
+        role_label(&self.field, &self.labels, lang)
+    }
+}
+
+/// One group of a term page's listing and its members' `url_path`s; no role
+/// for the trailing group a hand-authored `also_in` adds.
+pub type TermSection = (Option<TermRole>, Vec<String>);
 
 /// The page's lines, in kind then field order.
 pub fn term_lines<P: SitePage>(page: &P, index: &TermIndex, site_lang: Language) -> Vec<TermLine> {
@@ -109,7 +140,7 @@ fn term_line<P: SitePage>(page: &P, index: &TermIndex, kind: &TermKind, field: &
     Some(TermLine {
         term: kind.key.clone(),
         field: field.to_string(),
-        label: term_role_label(lang, field),
+        label: term_role_label(kind, lang, field),
         separator: crate::i18n::t(lang, "term_line_separator").to_string(),
         links: links.join(", "),
         is_place: kind.is_place,

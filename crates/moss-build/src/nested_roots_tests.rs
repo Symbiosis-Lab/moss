@@ -74,6 +74,19 @@ fn published_root_carries_site_id() {
     assert_eq!(report.nested[0].site_id.as_deref(), Some("my-blog"));
 }
 
+/// A synced copy keeps `config.toml` but not the publishing computer's `state.toml`.
+#[test]
+fn a_copy_without_its_publish_record_is_published_by_its_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let blog = tmp.path().join("blog");
+    make_root(&blog, None);
+    fs::write(blog.join(".moss/config.toml"), "[deploy.moss]\nsite = \"my-blog\"\n").unwrap();
+
+    let report = find_nested_roots(tmp.path(), None, &limits());
+    assert_eq!(report.nested[0].published, Some(true));
+    assert_eq!(report.nested[0].site_id.as_deref(), Some("my-blog"));
+}
+
 #[test]
 fn empty_site_id_is_preview_only() {
     let tmp = tempfile::tempdir().unwrap();
@@ -404,7 +417,22 @@ fn classify_home_system_special_and_filesystem_root() {
         RootClass::SystemSpecial("Downloads".into())
     );
     assert_eq!(classify_root(Path::new("/"), Some(home)), RootClass::FilesystemRoot);
+    // Whole-drive shapes that are not `/` itself.
+    assert_eq!(classify_root(Path::new("/Volumes"), Some(home)), RootClass::FilesystemRoot);
+    assert_eq!(classify_root(Path::new("/Volumes/Archive"), Some(home)), RootClass::FilesystemRoot);
+    assert_eq!(classify_root(Path::new("/Users"), Some(home)), RootClass::SystemSpecial("Users".into()));
+    let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
+    assert_eq!(
+        classify_root(&icloud, Some(home)),
+        RootClass::CloudProviderRoot { provider: "iCloud Drive".into() }
+    );
+    assert_eq!(
+        classify_root(&home.join("Library/Mobile Documents"), Some(home)),
+        RootClass::CloudProviderRoot { provider: "iCloud Drive".into() }
+    );
     // Deep normal folders stay normal.
+    assert_eq!(classify_root(&icloud.join("blog"), Some(home)), RootClass::Normal);
+    assert_eq!(classify_root(Path::new("/Volumes/Archive/blog"), Some(home)), RootClass::Normal);
     assert_eq!(
         classify_root(&home.join("Sites/blog"), Some(home)),
         RootClass::Normal
@@ -491,6 +519,31 @@ fn sync_copy_names_of_any_entry() {
     for name in ["cache", "cached 2", "cache-host", "cache.removed-20261030", "cache (a/b)", "cache ()"] {
         assert!(!is_sync_copy_of(name, "cache"), "{name}");
     }
+    assert!(is_sync_copy("My Book 2"), "the mark is read from the end, not the first space");
+}
+
+#[test]
+fn a_file_copy_names_its_original_and_how_it_was_marked() {
+    use CopyKind::*;
+    for (name, original, kind) in [
+        ("About 2.md", "About.md", Numbered),
+        ("About (1).md", "About.md", Numbered),
+        ("About (conflicted copy 2026-12-03).md", "About.md", Marked),
+        ("About (Ana's conflicted copy 2026-12-03).md", "About.md", Marked),
+        ("About (conflicted copy 2026-12-03 101010).md", "About.md", Marked),
+        ("About.sync-conflict-20261203-101010-ABCDEFG.md", "About.md", Marked),
+        ("My Book 2.md", "My Book.md", Numbered),
+        ("Recipe (vegan).md", "Recipe.md", Annotated),
+        ("state 2.toml", "state.toml", Numbered),
+        ("cursor 2", "cursor", Numbered),
+        ("v1.5 2", "v1.5", Numbered),
+        (".moss.sync-conflict-20261203-101010-ABCDEFG", ".moss", Marked),
+    ] {
+        assert_eq!(file_copy_of(name), Some((original.to_string(), kind)), "{name}");
+    }
+    for name in ["About.md", "Chapter2.md", "About 2a.md", ".md", "About ().md"] {
+        assert_eq!(file_copy_of(name), None, "{name}");
+    }
 }
 
 fn filled_copy(root: &Path, name: &str, state: Option<&str>, dirs: usize) {
@@ -527,6 +580,11 @@ fn a_set_aside_counts_only_when_it_records_a_published_site() {
     assert_eq!(report.moss_copies.len(), 1);
     assert!(!report.moss_copies[0].is_site_data(), "an unpublished folder set aside on purpose stays set aside");
     assert_eq!(report.dirs_visited, 1, "and its cache is still not walked");
+
+    let tmp = tempfile::tempdir().unwrap();
+    filled_copy(tmp.path(), ".moss.removed-20261030", None, 1);
+    fs::write(tmp.path().join(".moss.removed-20261030/config.toml"), "[deploy.moss]\nsite = \"real-site\"\n").unwrap();
+    assert!(find_nested_roots(tmp.path(), None, &limits()).moss_copies[0].is_site_data(), "the site named in its config");
 }
 
 /// A set-aside is unpublished only when every trace a publish leaves is

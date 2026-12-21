@@ -29,8 +29,7 @@ pub enum BuildReason {
 impl BuildReason {
     /// The reason for a change to `[site]` key `key`.
     pub fn setting(key: &str) -> Self {
-        let known = crate::config::site_settings::site_settings();
-        Self::Setting(known.iter().map(|s| s.name).find(|&name| name == key).unwrap_or("other"))
+        Self::Setting(crate::config::site_settings::SITE_SETTINGS.iter().map(|s| s.name).find(|&name| name == key).unwrap_or("other"))
     }
 
     /// Why a config change asked for a build: the one `[site]` key that changed,
@@ -74,7 +73,7 @@ impl BuildReason {
     /// Every token a build can carry, for a reader that checks it accepts them all.
     pub fn every() -> Vec<Self> {
         use BuildReason::{Config, Manual, Open, Plugins, Publish, SiteAddress, Watch};
-        let settings = crate::config::site_settings::site_settings().into_iter().map(|s| Self::Setting(s.name));
+        let settings = crate::config::site_settings::SITE_SETTINGS.iter().map(|s| Self::Setting(s.name));
         [Open, Watch, Manual, Publish, Config, Plugins, SiteAddress].into_iter().chain(settings).chain([Self::Setting("other")]).collect()
     }
 }

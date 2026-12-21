@@ -1,0 +1,14 @@
+{
+  "bundle": {
+    "resources": {
+      "macos/en.lproj/InfoPlist.strings": "en.lproj/InfoPlist.strings",
+      "macos/en.lproj/ServicesMenu.strings": "en.lproj/ServicesMenu.strings",
+      "macos/de.lproj/InfoPlist.strings": "de.lproj/InfoPlist.strings",
+      "macos/de.lproj/ServicesMenu.strings": "de.lproj/ServicesMenu.strings",
+      "macos/zh-Hans.lproj/InfoPlist.strings": "zh-Hans.lproj/InfoPlist.strings",
+      "macos/zh-Hans.lproj/ServicesMenu.strings": "zh-Hans.lproj/ServicesMenu.strings",
+      "macos/zh-Hant.lproj/InfoPlist.strings": "zh-Hant.lproj/InfoPlist.strings",
+      "macos/zh-Hant.lproj/ServicesMenu.strings": "zh-Hant.lproj/ServicesMenu.strings"
+    }
+  }
+}

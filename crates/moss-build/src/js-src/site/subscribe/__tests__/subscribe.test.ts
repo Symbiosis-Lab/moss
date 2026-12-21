@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, test, vi, type MockInstance } 
 import { hydrateSubscribeForm } from '../subscribe.js';
 import '../../forms/forms.js';
 import { COPY, langBucket } from '../i18n.js';
+import { stubDialog } from '../../__tests__/dialog-stub.js';
 import { OPEN_MS, QUIET_MS, VERIFYING } from '../captcha.js';
 
 function mount(lang = 'en'): HTMLFormElement {
@@ -175,6 +176,21 @@ describe('hydrateSubscribeForm', () => {
     expect(checkEmail.textContent).toBe(COPY.en.checkEmail);
   });
 
+  test('a form written without field markup never sends an address that is not one', async () => {
+    const form = mount('en');
+    hydrateSubscribeForm(form);
+    const input = form.querySelector('input')!;
+    input.scrollIntoView = vi.fn(); // jsdom has none
+    input.value = 'invalid';
+
+    form.requestSubmit();
+    await Promise.resolve();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(form.dataset.state).toBe('idle');
+    expect(document.activeElement).toBe(input);
+  });
+
   test('sends the page it is on, so the mailed link brings the reader back here', async () => {
     window.history.replaceState(null, '', '/notes/first/?ref=x#comments');
     const form = mount('en');
@@ -220,11 +236,28 @@ describe('hydrateSubscribeForm', () => {
     expect(err.textContent).toBe(COPY.en.error);
   });
 
-  test('empty input: submit is a no-op, fetch not called, state stays idle', () => {
+  test('a service that takes no sign-ups for now says to try again later, in the page\'s language', async () => {
+    for (const lang of ['en', 'de', 'zh-hans', 'zh-hant'] as const) {
+      const form = mount(lang);
+      hydrateSubscribeForm(form);
+      form.querySelector('input')!.value = 'later@example.com';
+      fetchSpy.mockResolvedValue(new Response(JSON.stringify({ error: 'Too many sign-ups' }), { status: 429 }));
+      form.requestSubmit();
+      await vi.waitFor(() => expect(form.dataset.state, lang).toBe('error'));
+      expect(form.querySelector<HTMLElement>('[data-copy="error"]')!.textContent, lang).toBe(COPY[lang].tryLater);
+      form.remove();
+    }
+  });
+
+  test('empty input: goes to the field, fetch not called, state stays idle', () => {
     const form = mount('en');
     hydrateSubscribeForm(form);
-    form.querySelector('input')!.value = '   ';
+    const input = form.querySelector('input')!;
+    input.value = '   ';
+    input.scrollIntoView = vi.fn(); // jsdom has none
     form.requestSubmit();
+    expect(document.activeElement).toBe(input);
+    expect(input.scrollIntoView).toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(form.dataset.state).toBe('idle');
   });
@@ -370,6 +403,7 @@ describe('the service asks for its bot check', () => {
   let reports: RequestInit[];
   let fetchSpy: MockInstance<typeof fetch>;
   beforeEach(() => {
+    stubDialog();
     vi.useFakeTimers();
     posts = 0;
     reports = [];
@@ -387,7 +421,7 @@ describe('the service asks for its bot check', () => {
     document.body.innerHTML = '';
   });
 
-  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const dialog = () => document.querySelector('dialog');
   const tell = (state: string) =>
     window.dispatchEvent(new MessageEvent('message', { data: { moss_captcha: state }, source: dialog()!.querySelector('iframe')!.contentWindow }));
   const submit = async (): Promise<HTMLFormElement> => {
@@ -418,6 +452,7 @@ describe('the service asks for its bot check', () => {
     await submit();
     tell('interactive');
     expect(dialog()!.style.visibility).toBe('');
+    expect(dialog()!.open).toBe(true);
     expect(dialog()!.contains(document.activeElement)).toBe(true);
   });
 
@@ -498,7 +533,7 @@ describe('the service asks for its bot check', () => {
   test('closing the check returns the form to idle without an error', async () => {
     const form = await submit();
     tell('interactive');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    dialog()!.close(); // what the browser does on Escape
     await vi.advanceTimersByTimeAsync(0);
     expect(form.dataset.state).toBe('idle');
     expect(posts).toBe(1);

@@ -22,7 +22,9 @@ use crate::types::events::MossEvent;
 use rename_undo::RenameUndoStore;
 
 pub mod derivations;
+pub mod fields;
 pub mod files;
+pub mod lists;
 pub mod reads;
 pub mod rename_undo;
 pub mod templates;
@@ -83,12 +85,15 @@ pub trait CommandHost: Send + Sync {
     fn editor_schema(&self) -> moss_core::schema::ContentSchema {
         match self.scope() {
             EditorScope::Site => crate::editor::validation::schema_on_disk(self.root()),
-            EditorScope::Folder => crate::editor::validation::compose_schema(&[], &[]),
+            EditorScope::Folder => crate::editor::validation::compose_schema(&[], &Default::default()),
         }
     }
 
     /// Where the preview is serving the folder's current build from.
     fn served_dir(&self) -> PathBuf;
+
+    /// The loopback origin of the preview server of that build (`http://localhost:8080`), read live; `None` while none runs.
+    fn preview_origin(&self) -> Option<String>;
 
     /// Tell the folder's listeners what a command did.
     fn publish(&self, event: &MossEvent);
@@ -153,6 +158,18 @@ impl From<String> for VaultPath {
 /// travels as written. With none open, only the commands that read the file
 /// they are given run, and the path is taken as given.
 pub(crate) fn resolve(host: &dyn CommandHost, path: &VaultPath) -> Result<PathBuf, String> {
+    resolve_unless(host, path, crate::build::scan::classify::is_moss_internal)
+}
+
+/// [`resolve`] for the commands that open and save one document, which an
+/// access list is. Commands that move, copy or delete a file use [`resolve`]:
+/// a list is renamed and deleted by name, where the pages it is for are checked.
+pub(crate) fn resolve_document(host: &dyn CommandHost, path: &VaultPath) -> Result<PathBuf, String> {
+    use crate::{build::scan::classify::is_moss_internal, config::lists::is_list_file};
+    resolve_unless(host, path, |relative| is_moss_internal(relative) && !is_list_file(relative))
+}
+
+fn resolve_unless(host: &dyn CommandHost, path: &VaultPath, refused: fn(&Path) -> bool) -> Result<PathBuf, String> {
     let Some(root) = host.folder() else {
         return Ok(PathBuf::from(path.as_written()));
     };
@@ -160,18 +177,23 @@ pub(crate) fn resolve(host: &dyn CommandHost, path: &VaultPath) -> Result<PathBu
     let lexical = crate::vault::fs::validate_entry_path(root, &joined.to_string_lossy())?;
     let resolved = lexical.canonicalize().unwrap_or(lexical);
     if host.refuses_moss_dir() {
-        refuse_moss_internal(root, &resolved, path.as_written())?;
+        refuse_where(root, &resolved, path.as_written(), refused)?;
     }
     Ok(resolved)
 }
 
-/// Refuses `path` when it lies in moss's own files, judged on where it really
-/// leads: a symlinked folder is followed even for a file not created yet.
+/// Refuses `path` when it lies in moss's own files.
 pub(crate) fn refuse_moss_internal(root: &Path, path: &Path, as_written: &str) -> Result<(), String> {
+    refuse_where(root, path, as_written, crate::build::scan::classify::is_moss_internal)
+}
+
+/// Judges `path` on where it really leads: a symlinked folder is followed even
+/// for a file not created yet.
+fn refuse_where(root: &Path, path: &Path, as_written: &str, refused: fn(&Path) -> bool) -> Result<(), String> {
     let canonical = crate::vault::fs::canonicalize_allowing_missing(root, path)?;
     let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let relative = canonical.strip_prefix(&canonical_root).unwrap_or(&canonical);
-    if crate::build::scan::classify::is_moss_internal(relative) {
+    if refused(relative) {
         return Err(format!("'{as_written}' is one of moss's own files"));
     }
     Ok(())
@@ -373,6 +395,7 @@ tier! {
         editor_resolve_asset => reads::editor_resolve_asset,
         editor_resolve_references => reads::editor_resolve_references,
         set_image_width => reads::set_image_width,
+        frame_area => reads::frame_area,
     }
 }
 
@@ -390,6 +413,7 @@ tier! {
         page_facts => reads::page_facts,
         page_comments => reads::page_comments,
         resolve_url_for_file => reads::resolve_url_for_file,
+        built_page => reads::built_page,
         validate_content => reads::validate_content,
         get_publish_preflight => reads::get_publish_preflight,
         list_vault_terms => reads::list_vault_terms,
@@ -404,6 +428,7 @@ tier! {
         asset_ref_for_path => reads::asset_ref_for_path,
         list_section_folders => reads::list_section_folders,
         resolve_url_for_folder => reads::resolve_url_for_folder,
+        page_destination => files::page_destination,
         resolve_expected_url_for_file => reads::resolve_expected_url_for_file,
         resolve_asset_url_for_file => reads::resolve_asset_url_for_file,
         get_all_pages => reads::get_all_pages,
@@ -412,6 +437,8 @@ tier! {
         site_languages => templates::site_languages,
         page_translations => templates::page_translations,
         derivation_state => derivations::derivation_state,
+        read_lists => lists::read_lists,
+        check_list => lists::check_list,
     }
 }
 
@@ -425,6 +452,7 @@ tier! {
         delete_entries => files::delete_entries,
         duplicate_entry => files::duplicate_entry,
         rename_entry_with_refs => files::rename_entry_with_refs,
+        create_for_page => files::create_for_page,
         move_entries => files::move_entries,
         scan_references_for_delete => files::scan_references_for_delete,
         clean_references_and_delete => files::clean_references_and_delete,
@@ -435,6 +463,11 @@ tier! {
         write_editor_file_binary => files::write_editor_file_binary,
         expand_derived => reads::expand_derived,
         set_folder_derivation => derivations::set_folder_derivation,
+        declare_field => fields::declare_field,
+        publish_copy_as_page => fields::publish_copy_as_page,
+        create_list => lists::create_list,
+        rename_list => lists::rename_list,
+        delete_list => lists::delete_list,
         create_template => templates::create_template,
         rename_template => templates::rename_template,
         delete_template => templates::delete_template,

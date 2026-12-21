@@ -242,7 +242,7 @@ pub fn get_plugin_env_var_impl(
 ) -> Option<String> {
     // Allow-list — keep tight. Anything not here returns None even if
     // the var is set in the process environment.
-    const ALLOWED: &[&str] = &["MOSS_MATTERS_TEST_PROFILE", "MOSS_MATTERS_DOMAIN"];
+    const ALLOWED: &[&str] = &["MOSS_MATTERS_TEST_PROFILE", "MOSS_MATTERS_DOMAIN", "MOSS_ATPROTO_PLC"];
     if !ALLOWED.contains(&name) {
         log::warn!("get_plugin_env_var: refusing non-allow-listed var '{}'", name);
         return None;
@@ -251,7 +251,37 @@ pub fn get_plugin_env_var_impl(
     if name == "MOSS_MATTERS_DOMAIN" {
         return resolve_matters_domain(env, explicit);
     }
+    if name == "MOSS_ATPROTO_PLC" {
+        return explicit.filter(|v| url::Url::parse(v).ok().is_some_and(|u| u.host().is_some_and(|h| crate::system::proxy::is_loopback(&h))));
+    }
     explicit
+}
+
+/// An AT Protocol account directory a test network runs on this computer,
+/// standing in for plc.directory. Only a loopback one is honoured: a
+/// directory elsewhere would let the environment name who an account is.
+pub(crate) fn atproto_plc() -> Option<String> {
+    get_plugin_env_var_impl("MOSS_ATPROTO_PLC", &HostingEnvironment::Production)
+}
+
+#[cfg(test)]
+mod plugin_env_var_tests {
+    use super::*;
+
+    #[test]
+    fn an_atproto_directory_is_passed_on_only_when_it_is_on_this_computer() {
+        // Only this test reads or writes the variable.
+        let read = |value: &str| {
+            std::env::set_var("MOSS_ATPROTO_PLC", value);
+            get_plugin_env_var_impl("MOSS_ATPROTO_PLC", &HostingEnvironment::Production)
+        };
+        assert_eq!(read("http://localhost:2582").as_deref(), Some("http://localhost:2582"));
+        assert_eq!(read("http://127.0.0.1:2582").as_deref(), Some("http://127.0.0.1:2582"));
+        assert_eq!(read("https://plc.directory"), None);
+        assert_eq!(read("http://localhost.example.org"), None);
+        assert_eq!(read("not a url"), None);
+        std::env::remove_var("MOSS_ATPROTO_PLC");
+    }
 }
 
 // ============================================================================
@@ -620,7 +650,7 @@ pub fn report_plugin_task_lifecycle(
                     // file is unoptimized") is NOT a failure root cause and must
                     // not present as one. If none qualifies, synthesize the
                     // advisory from the plugin's free-text `error` + recoverable
-                    // flag (every failure IS an advisory, design §9).
+                    // flag (every failure is an advisory).
                     use crate::advisory::Severity;
                     let clamped: Vec<_> = advisories
                         .into_iter()

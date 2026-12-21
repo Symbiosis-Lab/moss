@@ -1,0 +1,101 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>moss nested-site threshold screen — live harness</title>
+
+<!-- The REAL app stylesheet (it @imports shared/tokens.css, primitives.css and
+     modal.css itself), so the assertions run against the cascade that ships. -->
+<link rel="stylesheet" href="/app/style.css">
+
+<style>
+  html, body { margin: 0; height: 100%; background: var(--moss-color-bg); }
+  /* Stands in for .moss-preview-container: a positioned parent of a known
+     size, which is what the real shell provides. The overlay's own production
+     rules come from style.css. */
+  #host { position: relative; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+
+<!--
+  The overlay element is the production one, by id and class. Its contents are
+  rendered by the REAL ThresholdScreenSurface below — never hand-copied markup,
+  because what the gate pins (focus lands on the first card, nothing overflows
+  520px in any locale) is a contract between the templates, the stylesheet and
+  the i18n tables, and would rot the moment a fixture drifted from any of them.
+-->
+<div id="host">
+  <div id="moss-preview-overlay" class="visible"></div>
+</div>
+
+<script type="module">
+  import { ThresholdScreenSurface } from '@symbiosis-lab/moss-ui/ui/preview/threshold/threshold-screen';
+  import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+
+  const overlay = document.getElementById('moss-preview-overlay');
+
+  const decisions = [];
+  const surface = new ThresholdScreenSurface({ decide: (d) => decisions.push(d) });
+  window.__thresholdDecisions = decisions;
+
+  const site = (root, rel, published = false) => ({
+    rel_path: rel,
+    abs_path: `${root}/${rel}`,
+    name: rel.split('/').pop(),
+    published,
+    site_id: null,
+  });
+
+  const DRIVE = '/Users/alice/Google Drive';
+  // An unbroken Latin token: CJK breaks anywhere by default, so only an
+  // unbreakable name can catch a missing overflow-wrap.
+  const UNBROKEN = 'NewsletterDraftsFinalFINAL2ReallyFinalUseThisOneDefinitely2026Edition';
+  const CJK = site(DRIVE, '花园/春季目录/潮汐·週報');
+  const MANY = [
+    CJK,
+    site(DRIVE, 'writing/2026/field-notes-and-letters', true),
+    site(DRIVE, 'design/portfolio'),
+    site(DRIVE, `Backup/${UNBROKEN}`),
+  ];
+  const TWO = [site(DRIVE, 'design/portfolio'), site(DRIVE, 'writing/2026/field-notes-and-letters', true)];
+
+  const unowned = (root, nested, truncated = false) => ({
+    kind: 'unowned',
+    report: { root, root_class: { kind: 'normal' }, nested, truncated, dirs_visited: 128 },
+    suggestion: null,
+  });
+
+  // One entry per scenario the screen is judged on. `still` is the walk still
+  // running; `late` finds more sites after the first card is drawn; `longroot` puts the unbroken name in the folder heading.
+  const SCENARIOS = {
+    one: [unowned('/Users/alice/site', [site('/Users/alice/site', 'input')])],
+    deep: [unowned(DRIVE, [CJK])],
+    published: [unowned('/Users/alice/site', [site('/Users/alice/site', 'input', true)])],
+    many: [unowned(DRIVE, MANY)],
+    still: [unowned(DRIVE, TWO), true],
+    truncated: [unowned(DRIVE, TWO, true)],
+    late: [unowned(DRIVE, MANY), true, unowned(DRIVE, MANY.slice(0, 1))],
+    longroot: [unowned(`/Users/alice/${UNBROKEN}`, [CJK])],
+    which: [{
+      kind: 'owned',
+      report: { root: DRIVE, root_class: { kind: 'normal' }, nested: MANY.slice(0, 2), truncated: false, dirs_visited: 128 },
+      suggestion: { kind: 'nested', abs_path: CJK.abs_path },
+    }],
+  };
+  window.__thresholdScenarios = Object.keys(SCENARIOS);
+
+  window.renderThreshold = ({ state = 'one', locale = 'en' } = {}) => {
+    setLocale(locale);
+    surface.drop();
+    const [prompt, still = false, before] = SCENARIOS[state];
+    if (before) surface.showPrompt(overlay, before, still);
+    surface.showPrompt(overlay, prompt, still);
+  };
+
+  window.renderThreshold({});
+  window.__harnessReady = true;
+</script>
+
+</body>
+</html>

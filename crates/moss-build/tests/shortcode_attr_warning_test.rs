@@ -21,7 +21,7 @@ fn build_sync(folder_path: &str) -> Result<String, String> {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(folder_path),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(folder_path))),
         trigger: BuildTrigger::Full, reason: None,
         exits_after_build: true,
         site_url_override: None,
@@ -99,14 +99,21 @@ fn deprecated_spellings_that_still_render_are_not_problems() {
     let cases: &[(&str, &str, &str)] = &[
         ("shortcode-attr:cols", "---\ntitle: Home\n---\n\n:::grid {cols=2}\nA\n+++\nB\n:::\n", URL),
         ("shortcode-attr:cols", "---\ntitle: Home\n---\n\n:::gallery {cols=2}\nphotos/harbor.png\n:::\n", URL),
+        ("shortcode-attr:.summary", "---\ntitle: Home\n---\n\n:::grid 2 {.summary}\nA\n+++\nB\n:::\n", URL),
+        ("shortcode-attr:summary", "---\ntitle: Home\n---\n\n:::grid 2 {summary}\nA\n+++\nB\n:::\n", URL),
         ("syntax:---", "---\ntitle: Home\n---\n\n:::grid 2\nA\n---\nB\n:::\n", URL),
         ("front-matter:sidebar", "---\ntitle: Home\nsidebar: \"[[Home]]\"\n---\n\nText.\n", URL),
         ("config-key:site.domain", "---\ntitle: Home\n---\n\nText.\n", "[site]\ndomain = \"example.com\"\n"),
+        ("config-key:site.archival", "---\ntitle: Home\n---\n\nText.\n", "[site]\narchival = true\n"),
+        ("front-matter:weight", "---\ntitle: Home\nweight: 2\n---\n\nText.\n", URL),
+        ("config-key:terms.<key>.weight", "---\ntitle: Home\ntags: [a]\n---\n\nText.\n", "[site]\nurl = \"https://example.com/\"\n\n[terms.tags]\nweight = 2\n"),
+        ("value:sort: weight", "---\ntitle: Home\nsort: weight\n---\n\nText.\n", URL),
+        ("value:order: [list]", "---\ntitle: Home\norder: [a, b]\n---\n\nText.\n", URL),
     ];
-    let theme = [RetiredKind::Class, RetiredKind::Data, RetiredKind::Property];
+    let elsewhere = [RetiredKind::Class, RetiredKind::Data, RetiredKind::Property, RetiredKind::Command];
     let uncovered: Vec<String> = RETIRED
         .iter()
-        .filter(|r| r.aliased && !theme.contains(&r.kind))
+        .filter(|r| r.aliased && !elsewhere.contains(&r.kind))
         .map(|r| r.id())
         .filter(|id| !cases.iter().any(|(case, _, _)| case == id))
         .collect();

@@ -114,6 +114,21 @@ async function gapPx(pg: import('@playwright/test').Page, aboveId: string, below
 
 const LANGS: Lang[] = ['en', 'zh-Hant'];
 
+test('article headings and captions balance while prose follows its own language', async ({ page: pg }) => {
+  await pg.setContent(page('en', ''));
+  await pg.locator('#p2').evaluate(el => el.setAttribute('lang', 'zh-Hant'));
+  for (const selector of ['#h1-solo', '#h2-solo', 'figcaption']) {
+    await expect(pg.locator(selector)).toHaveCSS('text-wrap-style', 'balance');
+  }
+  await expect(pg.locator('#p1')).toHaveCSS('text-wrap-style', 'pretty');
+  await expect(pg.locator('#p2')).toHaveCSS('text-wrap-style', 'auto');
+  const leading = await pg.locator('figcaption').evaluate(el => {
+    const style = getComputedStyle(el);
+    return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+  });
+  expect(leading).toBeCloseTo(1.5, 2);
+});
+
 for (const lang of LANGS) {
   for (const [step, scaleClass] of Object.entries(SCALES)) {
     test(`${lang} · Aa ${step}: the spacing ladder holds in lines of body text`, async ({ page: pg }) => {

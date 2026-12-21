@@ -11,7 +11,7 @@
 //! instead. Each `find_*` helper is the typed equivalent of one such regex.
 
 use super::document::Document;
-use super::node::{Block, Inline};
+use super::node::{Block, Embedded, Inline};
 use super::url::{Url, UrlKind};
 use super::shortcode::Shortcode;
 use super::visit::visit_blocks;
@@ -67,7 +67,8 @@ pub struct MarkedMedia {
 /// file for photography, a video file for video. The typed equivalent of the
 /// markdown half of the photography and video regexes that used to scan the
 /// rendered page, which depended on the exact markup around the `<img>`.
-pub fn marked_media_at(blocks: &[Block], i: usize) -> Option<MarkedMedia> {
+/// `blocks` is a sequence [`super::node::without_marks`].
+pub fn marked_media_at(blocks: &[&Block], i: usize) -> Option<MarkedMedia> {
     let Block::Other(html) = blocks.get(i)? else { return None };
     let marker = MediaMarker::parse(html)?;
     let (image, caption) = match blocks.get(i.checked_sub(1)?)? {
@@ -97,15 +98,21 @@ pub fn marked_media_at(blocks: &[Block], i: usize) -> Option<MarkedMedia> {
 /// word, as [`crate::media::display_word_warning`] words it (the text stays the
 /// caption), and each width word (`![alt|wide|](x.png)`) dropped because the
 /// image shares its paragraph with other content: only an image alone in its
-/// paragraph becomes a figure that carries the word.
+/// paragraph becomes a figure that carries the word. A pixel size of 1000 or
+/// more is named too, since it is more likely a caption that is a number.
 pub fn image_word_warnings(doc: &Document) -> Vec<String> {
     fn check(inlines: &[Inline], out: &mut Vec<String>) {
         for inline in inlines {
             match inline {
                 // A standard image's words count only after its first pipe.
-                Inline::Image { alt, is_wikilink, .. } => out.extend(
-                    alt.split('|').skip(usize::from(!is_wikilink)).filter_map(crate::media::display_word_warning),
-                ),
+                Inline::Image { src, alt, is_wikilink, size, .. } => {
+                    out.extend(alt.split('|').skip(usize::from(!is_wikilink)).filter_map(crate::media::display_word_warning));
+                    if let Some(crate::media::PictureSize::Pixels(px)) = size {
+                        if px.width >= 1000 {
+                            out.push(format!("'{}': read {} as a width in pixels; a caption goes on the next line in italics", src.href(), px.width));
+                        }
+                    }
+                }
                 Inline::Link { children, .. } => check(children, out),
                 _ => {}
             }
@@ -116,8 +123,7 @@ pub fn image_word_warnings(doc: &Document) -> Vec<String> {
         match block {
             Block::Paragraph(inlines) => {
                 check(inlines, &mut out);
-                let shown = |i: &&Inline| !matches!(i, Inline::LineBreak) && !matches!(i, Inline::Text(t) if t.trim().is_empty());
-                if inlines.iter().filter(shown).count() > 1 {
+                if inlines.iter().filter(|i| super::picture_row::shown(i)).count() > 1 {
                     for inline in inlines {
                         let Inline::Image { src, alt, is_wikilink, wikilink_pothole, .. } = inline else { continue };
                         // A wikilink's words are its whole pothole; a standard image's follow its alt.
@@ -334,7 +340,7 @@ fn collect_images_in_block<'a>(
             _ => collect_images_in_blocks(children, notes, hoisted, out),
         },
 
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) => {}
     }
 }
 
@@ -373,7 +379,7 @@ fn collect_images_in_shortcode<'a>(
     out: &mut Vec<BlockImage<'a>>,
 ) {
     match sc {
-        Shortcode::Subscribe(_) | Shortcode::Buttons(_) | Shortcode::Recent(_) | Shortcode::Form(_) => {}
+        Shortcode::Buttons(_) | Shortcode::Recent(_) | Shortcode::Form(_) => {}
         Shortcode::Gallery(args) => out.extend(args.items.first().map(|item| BlockImage { src: &item.src, alt: &item.alt })),
         // The hero image itself is a `Url` on the shortcode, not an
         // `Inline::Image`: the cover chain reads `hero_image_url` for it.
@@ -401,10 +407,10 @@ pub fn has_viewable_picture_recursive(doc: &Document) -> bool {
             Block::Figure { .. } | Block::Shortcode(Shortcode::Gallery(_)) => true,
             Block::Paragraph(inlines) => inlines.iter().any(|i| match i {
                 Inline::Image { .. } => true,
-                Inline::Other(html) => has_img_tag(html),
+                Inline::Other(html) | Inline::Embed(Embedded { html, .. }) => has_img_tag(html),
                 _ => false,
             }),
-            Block::Other(html) => has_img_tag(html),
+            Block::Other(html) | Block::Embed(Embedded { html, .. }) => has_img_tag(html),
             _ => false,
         };
         !found
@@ -430,6 +436,7 @@ mod tests {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         }
     }
 
@@ -440,7 +447,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         }
@@ -764,7 +771,7 @@ mod tests {
 
     fn marked(src: &str, marker: &str) -> Option<MarkedMedia> {
         let blocks = vec![Block::Paragraph(vec![img(src)]), Block::Other(marker.to_string())];
-        marked_media_at(&blocks, 1)
+        marked_media_at(&super::super::node::without_marks(&blocks), 1)
     }
 
     #[test]

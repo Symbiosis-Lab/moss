@@ -1,0 +1,7 @@
+{
+  "kind": "PreviewServerFailed",
+  "payload": {
+    "message": "this folder is already served by another moss process",
+    "open_in_another_app": false
+  }
+}

@@ -24,9 +24,7 @@
  *   document; the browser controls subresource request headers.
  * - Cookies are scoped per-origin, not per-frame, so a cookie set by the
  *   shell would leak into nested cover/embed iframes loaded from the
- *   same preview server (the very chrome-leak bug we're protecting
- *   against — see the 刘果 `交互` p5 sketches at
- *   test-sites/刘果/交互/活的空间.md and 林中星空.md).
+ *   same preview server.
  * - A query param is the only signal we control per-request.
  *
  * # Marker propagation
@@ -93,17 +91,20 @@ export const CACHE_BUST_PARAM = "_t";
 
 /**
  * `url` without the two query parameters the preview adds to what it loads:
- * the address the page has anywhere else. Other parameters and the hash stay.
- * A string that is not a URL comes back unchanged.
+ * the address the page has anywhere else. Other parameters and the hash stay
+ * byte for byte: `searchParams` would re-encode them (`%20` to `+`, `,` to
+ * `%2C`). A string that is not a URL comes back unchanged.
  */
 export function withoutPreviewParams(url: string): string {
   try {
     const base = typeof window !== "undefined" ? window.location.href : "http://localhost/";
     const parsed = new URL(url, base);
     if (!parsed.searchParams.has(SHELL_MARKER_PARAM) && !parsed.searchParams.has(CACHE_BUST_PARAM)) return url;
-    parsed.searchParams.delete(SHELL_MARKER_PARAM);
-    parsed.searchParams.delete(CACHE_BUST_PARAM);
-    // `.toString()` for test-env compatibility (see withShellMarker note).
+    const kept = parsed.search.slice(1).split("&").filter((pair) => {
+      const key = pair.split("=")[0];
+      return key !== SHELL_MARKER_PARAM && key !== CACHE_BUST_PARAM;
+    });
+    parsed.search = kept.length > 0 ? `?${kept.join("&")}` : "";
     return parsed.toString();
   } catch {
     return url;

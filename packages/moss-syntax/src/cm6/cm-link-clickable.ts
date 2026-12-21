@@ -42,13 +42,11 @@ export interface EditorReferenceResolution {
   message: string | null;
   /** For Ambiguous: all candidate paths. */
   candidates: string[];
-  /** For FolderListing embeds: what the last build listed. */
-  folder: unknown;
 }
 
-/** The (text, is_embed)-keyed lookup a host's reference cache exposes. */
+/** The syntax-aware lookup a host's reference cache exposes. */
 export interface ReferenceCacheRead {
-  get(text: string, isEmbed: boolean): EditorReferenceResolution | undefined;
+  get(text: string, isEmbed: boolean, wiki?: boolean): EditorReferenceResolution | undefined;
 }
 
 const clickableLinkDecoration = Decoration.mark({ class: 'cm-link-clickable' });

@@ -170,6 +170,30 @@ fn standard_alt_text_plays_the_role_of_the_wiki_text_after_the_pipe() {
 }
 
 #[test]
+fn an_image_src_with_attributes_written_into_it_is_missing() {
+    // Only `![[photo.png|...]]` reads what follows the `|`; in `![](...)` the
+    // whole address is the file name, and no file has that name.
+    let s = site(&["photo.png"]);
+    for md in ["![a view](photo.png|focus:69%,78%)\n", "![a view](photo.png/focus:69%,78%)\n"] {
+        assert!(
+            diagnostics(&s, md).contains(&DiagnosticKind::MissingAsset),
+            "{md:?} must raise a blocking MissingAsset, got {:?}",
+            diagnostics(&s, md)
+        );
+    }
+}
+
+#[test]
+fn a_sized_embed_in_a_table_cell_resolves() {
+    // The cell escapes the `|` so the table keeps its columns.
+    let s = site(&["photo.png"]);
+    let md = "| a |\n| - |\n| ![[photo.png\\|300]] |\n";
+    assert!(!diagnostics(&s, md).contains(&DiagnosticKind::MissingAsset), "{:?}", diagnostics(&s, md));
+    let html = render(&s, md);
+    assert!(html.contains("photo.png") && !html.contains("%7C") && !html.contains("photo.png|"), "{html}");
+}
+
+#[test]
 fn an_image_whose_name_matches_only_another_format_is_missing() {
     // `chart.md` and `logo.svg` share a name with the images but are not them.
     let s = site(&["notes/chart.md", "img/logo.svg"]);
@@ -217,8 +241,11 @@ fn standard_embeds_outside_the_typed_site_file_rule_are_unchanged() {
     assert!(!alone.contains("moss-embed"), "{alone}");
     let mid = render(&s, "Before ![](photos/photo.jpg) after.\n");
     assert!(mid.contains("<img") && !mid.contains("moss-embed"), "{mid}");
-    let captioned = render(&s, "![cap|400](photos/photo.jpg)\n");
+    let captioned = render(&s, "![cap](photos/photo.jpg)\n");
     assert!(captioned.contains("<figure"), "{captioned}");
+    // A size makes the bracket text the alt, and the picture stays in its paragraph.
+    let sized = render(&s, "![cap|400](photos/photo.jpg)\n");
+    assert!(sized.starts_with("<p data-pictures=\"sized\"><img") && sized.contains("width=\"400\" alt=\"cap\""), "{sized}");
     assert!(render(&s, "![](photos/photo.jpg?v=2)\n").contains("<img"));
     // External URLs of any extension, data URIs and unknown extensions are
     // not site files of a typed kind.

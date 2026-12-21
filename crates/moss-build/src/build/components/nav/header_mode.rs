@@ -7,9 +7,8 @@
 
 /// `[site].header_scroll` — whether the header stays at the top while the
 /// reader scrolls. `Static` (the default) scrolls away with the page;
-/// `Sticky` stays; `Hide` stays, but slides out of view while the reader
-/// scrolls down and returns on any scroll up (the script is `header-scroll.ts`;
-/// without JavaScript `Hide` is `Sticky`).
+/// `Sticky` stays; `Hide` is the header that returns as a row on any scroll
+/// up (`header-row.ts`; without JavaScript it scrolls away).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HeaderScroll {
     #[default]
@@ -51,8 +50,8 @@ impl HeaderScroll {
 /// with a Home item instead (see `NavigationBuilder::generate_navigation`).
 /// Breadcrumbs are suppressed too under `Nav` — the Home link already gives
 /// every page a way back, which is the same job breadcrumb auto-enable
-/// exists to do. `None` drops the header band altogether: the controls it
-/// held move into the nav island, which is then on every page.
+/// exists to do. `None` drops the header band altogether: its controls stand
+/// on the title's first line, and the header exists only as the row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HeaderMode {
     #[default]
@@ -79,4 +78,21 @@ impl HeaderMode {
             }
         }
     }
+}
+
+/// The row, decided once for the site: whether the page writes the row's
+/// parts (the contents panel, the progress line) and how the header scrolls.
+/// `floating_nav = true`, `header_scroll = "hide"` and `header = "none"` each
+/// ask for the row; it returns on scroll up unless the site keeps the whole
+/// header with `"sticky"`. A page's `contents: pictures` asks for it too, per
+/// page, in the page's chrome.
+pub fn resolve_row(floating_nav: bool, scroll: HeaderScroll, header: HeaderMode) -> (bool, HeaderScroll) {
+    let headerless = header == HeaderMode::None;
+    let row = floating_nav || scroll == HeaderScroll::Hide || headerless;
+    let scroll = match scroll {
+        _ if headerless => HeaderScroll::Hide,
+        HeaderScroll::Static if row => HeaderScroll::Hide,
+        scroll => scroll,
+    };
+    (row, scroll)
 }

@@ -32,7 +32,6 @@ fn an_event_card_wraps_its_place_after_the_time() {
     );
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         place: Some("Example Hall".to_string()),
         when_html: Some(when),
         ..article_props("Opening", "/events/opening/")
@@ -60,7 +59,7 @@ fn test_render_article_card_basic() {
             &(),
             crate::sort::SortAxis::Date,
         );
-    assert!(html.contains(r#"class="moss-card""#));
+    assert!(html.contains(r#"class="moss-card" data-shape="list""#));
     assert!(html.contains(r#"href="/blog/my-article/""#));
     assert!(html.contains(r#"class="moss-card-meta">"#));
     assert!(html.contains("2025 · 03 · 01"));
@@ -101,7 +100,8 @@ fn test_render_card_with_cover() {
             crate::sort::SortAxis::Date,
         );
     assert!(html.contains(r#"class="moss-card-cover">"#));
-    assert!(html.contains(r#"<img src="/images/cover.jpg" alt="Photo Post" />"#));
+    // The card's link already reads out the title, so the cover is decorative.
+    assert!(html.contains(r#"<img src="/images/cover.jpg" alt="" />"#), "{html}");
     // Cover should be inside moss-card-row alongside body
     assert!(html.contains(r#"moss-card-row"><div class="moss-card-body">"#));
     assert!(html.contains(r#"</div><div class="moss-card-cover">"#));
@@ -354,7 +354,7 @@ fn test_render_card_without_pipe_no_style() {
 
 #[test]
 fn renders_permalink_star_inside_kicker_when_external_url_overrides_href() {
-    // Linkblog card: outer is `<div class="moss-card">` (not <a>),
+    // Linkblog card: outer is `<div class="moss-card" data-shape="list">` (not <a>),
     // title + cover wrap individual anchors, kicker contains the
     // `★` inline at its end. Visual layout matches ordinary cards
     // (kicker stays inside the card body next to the title) and
@@ -364,7 +364,7 @@ fn renders_permalink_star_inside_kicker_when_external_url_overrides_href() {
         url: Some("https://outlet.example/article".to_string()),
         date_display: Some("2024 · 12".to_string()),
         date_raw: Some("2024-12-23".to_string()),
-        kicker: Some("The Wire China".to_string()),
+        kicker: Some("The Tide Daily".to_string()),
         permalink: Some("/works/article/".to_string()),
         ..Default::default()
     };
@@ -376,13 +376,13 @@ fn renders_permalink_star_inside_kicker_when_external_url_overrides_href() {
             crate::sort::SortAxis::Date,
         );
     assert!(
-        html.starts_with(r#"<div class="moss-card" data-linkblog>"#),
+        html.starts_with(r#"<div class="moss-card" data-shape="list" data-linkblog>"#),
         "linkblog card outer is a <div>, not <a>; got: {}",
         html
     );
     // Kicker contains the combined publisher · year AND the ★ anchor.
     assert!(
-            html.contains(r#"<div class="moss-card-kicker">The Wire China · 2024 <a class="moss-card-permalink" href="/works/article/""#),
+            html.contains(r#"<div class="moss-card-kicker">The Tide Daily · 2024 <a class="moss-card-permalink" href="/works/article/""#),
             "kicker contains text + ★ anchor inline; got: {}", html
         );
     // The kicker is the only place the ★ appears (no overhead row,
@@ -474,7 +474,7 @@ fn cjk_date_keeps_separate_meta_inside_card() {
         html
     );
     assert!(
-        html.starts_with(r#"<div class="moss-card" data-linkblog>"#),
+        html.starts_with(r#"<div class="moss-card" data-shape="list" data-linkblog>"#),
         "linkblog outer div; got: {}",
         html
     );
@@ -592,7 +592,7 @@ fn vertical_head_order_matches_horizontal() {
     // title — so the brow leads the card in both directions; the
     // page's writing mode does the rotation, not the markup.
     let props = ChildItemProps {
-        title: "在公開場合寫作".to_string(),
+        title: "在漲潮時分散步".to_string(),
         url: Some("/posts/notes/".to_string()),
         date_display: Some("二〇二五·四".to_string()),
         kicker: Some("FOLDER".to_string()),
@@ -630,7 +630,7 @@ fn vertical_head_order_matches_horizontal() {
 #[test]
 fn vertical_typesetting_still_sets_the_meta_line_with_a_place_appended() {
     let props = ChildItemProps {
-        title: "在公開場合寫作".to_string(),
+        title: "在漲潮時分散步".to_string(),
         url: Some("/posts/notes/".to_string()),
         date_display: Some("二〇二五·四".to_string()),
         place: Some("Cambridge".to_string()),
@@ -705,7 +705,6 @@ fn meta_shows_the_resolved_place_next_to_the_date() {
 fn meta_never_shows_a_place_beside_a_folders_count() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         place: Some("Kyoto".into()),
         when_html: None,
         ..folder_props("Kyoto Walk", "/works/kyoto-walk/", 2)
@@ -757,7 +756,7 @@ fn meta_collapses_when_axis_is_weight() {
             crate::i18n::Language::En,
             None,
             &(),
-            crate::sort::SortAxis::Weight,
+            crate::sort::SortAxis::Order,
         );
     assert!(!html.contains(r#"class="moss-card-meta""#));
 }
@@ -847,7 +846,7 @@ fn non_event_summary_card_is_unchanged_by_the_event_time() {
 fn event_summary_props(tickets: Option<&str>) -> ChildItemProps {
     ChildItemProps {
         credits: None,
-        tickets: tickets.map(str::to_string),
+        actions: tickets.map(|href| CardAction { href: href.into(), kind: CardActionKind::Tickets }).into_iter().collect(),
         date_display: None,
         date_raw: None,
         ..article_props("Spring Gala", "spring-gala.html")
@@ -860,7 +859,7 @@ fn event_summary_card_without_tickets_keeps_its_whole_card_anchor() {
     let html = render_with_sort(&props, crate::i18n::Language::En, None, &(), crate::sort::SortAxis::Date);
     assert_eq!(
         html,
-        r#"<a href="spring-gala.html" class="moss-card"><div class="moss-card-row"><div class="moss-card-body"><h3 class="moss-card-title">Spring Gala</h3></div></div></a>"#
+        r#"<a href="spring-gala.html" class="moss-card" data-shape="list"><div class="moss-card-row"><div class="moss-card-body"><h3 class="moss-card-title">Spring Gala</h3></div></div></a>"#
     );
 }
 
@@ -886,18 +885,18 @@ fn event_summary_card_with_tickets_links_title_and_carries_its_own_tickets_link(
         ..event_summary_props(Some("https://example.test/tickets"))
     };
     let html = render_with_sort(&props, crate::i18n::Language::En, None, &(), crate::sort::SortAxis::Date);
-    assert!(html.starts_with(r#"<div class="moss-card">"#), "got: {html}");
+    assert!(html.starts_with(r#"<div class="moss-card" data-shape="list">"#), "got: {html}");
     assert_eq!(html.matches(r#"<a class="moss-card-link""#).count(), 1, "got: {html}");
     assert!(
         html.contains(r#"<a class="moss-card-link" href="spring-gala.html">Spring Gala</a>"#),
         "got: {html}"
     );
     assert!(
-        html.contains(r#"<a class="moss-event-link moss-event-tickets" href="https://example.test/tickets">Tickets<span class="visually-hidden"> for Spring Gala</span></a>"#),
+        html.contains(r#"<a class="moss-card-action moss-event-link moss-event-tickets" href="https://example.test/tickets">Tickets<span class="visually-hidden"> for Spring Gala</span></a>"#),
         "got: {html}"
     );
     let title_at = html.find(r#"<a class="moss-card-link""#).unwrap();
-    let tickets_at = html.find(r#"<a class="moss-event-link moss-event-tickets""#).unwrap();
+    let tickets_at = html.find(r#"<a class="moss-card-action moss-event-link moss-event-tickets""#).unwrap();
     let description_at = html.find(r#"<p class="moss-card-description">"#).unwrap();
     assert!(title_at < tickets_at && description_at < tickets_at, "got: {html}");
     assert_eq!(crate::render::cards::max_anchor_depth(&html), 1, "got: {html}");
@@ -906,13 +905,13 @@ fn event_summary_card_with_tickets_links_title_and_carries_its_own_tickets_link(
 #[test]
 fn event_summary_card_with_only_online_links_title_and_carries_its_online_link() {
     let props = ChildItemProps {
-        online: Some("https://example.test/live".to_string()),
+        actions: vec![CardAction { href: "https://example.test/live".into(), kind: CardActionKind::Online }],
         ..event_summary_props(None)
     };
     let html = render_with_sort(&props, crate::i18n::Language::En, None, &(), crate::sort::SortAxis::Date);
-    assert!(html.starts_with(r#"<div class="moss-card">"#), "got: {html}");
+    assert!(html.starts_with(r#"<div class="moss-card" data-shape="list">"#), "got: {html}");
     assert!(
-        html.contains(r#"<a class="moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
+        html.contains(r#"<a class="moss-card-action moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
         "got: {html}"
     );
     assert_eq!(crate::render::cards::max_anchor_depth(&html), 1, "got: {html}");
@@ -935,4 +934,35 @@ fn grid_and_summary_folder_cards_carry_the_same_count() {
         );
     assert!(summary.contains("4 articles"), "{summary}");
     assert!(grid.contains("4 articles"), "{grid}");
+}
+
+fn render_summary(props: &ChildItemProps) -> String {
+    render_with_sort(props, crate::i18n::Language::En, None, &(), crate::sort::SortAxis::Date)
+}
+
+/// A strip of pictures reads none of them out: the first, like the rest, has
+/// an empty alt, since the card's link carries the title.
+#[test]
+fn a_summary_cards_picture_strip_leaves_the_title_to_its_link() {
+    let props = ChildItemProps {
+        pictures: vec!["/images/a.jpg".to_string(), "/images/b.jpg".to_string()],
+        ..article_props("Photo Post", "/blog/photo/")
+    };
+    let html = render_summary(&props);
+    assert!(html.contains(r#"<img src="/images/a.jpg" alt="" />"#), "{html}");
+    assert!(!html.contains(r#"alt="Photo Post""#), "{html}");
+}
+
+/// A linkblog's cover is a link of its own, so its alt is that link's name.
+#[test]
+fn a_linkblog_cover_names_its_own_link() {
+    let props = ChildItemProps {
+        cover: Some("/images/cover.jpg".to_string()),
+        kicker: Some("The Tide Daily".to_string()),
+        permalink: Some("/works/article/".to_string()),
+        ..article_props("Photo Post", "https://example.com/article")
+    };
+    let html = render_summary(&props);
+    assert!(html.contains(r#"<a class="moss-card-cover-link""#), "{html}");
+    assert!(html.contains(r#"<img src="/images/cover.jpg" alt="Photo Post" />"#), "{html}");
 }

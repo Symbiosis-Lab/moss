@@ -19,6 +19,7 @@
 // pipeline's own business.
 pub mod converter;
 pub mod design;
+pub mod failures;
 pub mod run;
 pub mod service;
 
@@ -30,6 +31,7 @@ pub(crate) mod import_local;
 mod finalize;
 pub(crate) mod metadata;
 pub(crate) mod mhtml;
+pub(crate) mod own_markdown;
 pub(crate) mod scope;
 pub(crate) mod sitemap;
 pub(crate) mod writer;

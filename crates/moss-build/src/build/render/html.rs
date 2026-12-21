@@ -230,18 +230,6 @@ fn namespace_root_map_notice(source_path: &str) -> String {
     format!("{source_path}: supplies this page's intro; the place map composes below it")
 }
 
-/// Whether `doc` is a places-explorer root, for an `Option<&ParsedDocument>`
-/// (the nav breadcrumb's own shape, built before the match arm below ever
-/// unwraps `doc`) rather than [`PlaceMapRenderContext::is_explorer_root_for_doc`]'s
-/// bare `&ParsedDocument` — a thin `Option` adapter so the breadcrumb and
-/// that match arm's own heading/map placement still read the identical
-/// answer, not two separately inlined copies of it.
-fn is_explorer_root_doc(doc: Option<&ParsedDocument>, layout_config: &LayoutConfig) -> bool {
-    doc.is_some_and(|d| {
-        layout_config.place_maps.as_ref().is_some_and(|maps| maps.is_explorer_root_for_doc(d))
-    })
-}
-
 #[cfg(test)]
 fn generate_html_inner<'d>(
     doc: Option<&ParsedDocument>,
@@ -299,7 +287,7 @@ fn generate_html_inner<'d>(
             documents: all_docs, project, layout: layout_config, site_lang,
             assets: ChromeAssets { paths: path_resolver, scripts: &shared.scripts, has_user_css, has_user_js, page_owned: &Default::default(), head_alternates, theme_modules: &shared.theme_modules },
             show_rss_in_footer, emit_source_lines, has_sidebar_layout,
-            home_breadcrumb: moss_core::page::nav::home_breadcrumb_setting(all_docs),
+            trail: moss_core::page::nav::TrailRule::of(all_docs, project.has_content_folders),
             media_lookup: shared.media_lookup,
         },
         content_graph, dir_overrides, site_url, output_dir, source_root, shared,
@@ -329,6 +317,8 @@ struct PageFacts<'a> {
     shell_type: ShellType,
     is_article_page: bool,
     is_explorer_root: bool,
+    /// The column, block width and sections the page draws, resolved once.
+    widths: crate::build::page::default_width::Widths<'a>,
     /// Where the place-map locator goes, for every kind of page. Vertical
     /// pages put it after the opening text; a page with a facts column has it
     /// head that column; horizontal articles float it before the text; the
@@ -439,7 +429,8 @@ impl<'a> PageFacts<'a> {
             vertical_typesetting,
             shell_type,
             is_article_page,
-            is_explorer_root: is_explorer_root_doc(doc, layout_config),
+            is_explorer_root: doc.is_some_and(|d| layout_config.is_explorer_root(d)),
+            widths: crate::build::page::default_width::of_page(doc, layout_config),
             locator_placement,
             fields,
             eyebrow,
@@ -462,11 +453,15 @@ impl<'a> PageFacts<'a> {
             &context.chrome.project.root_path,
             context.shared.media_lookup,
             self.typesetting,
+            context.chrome.layout.date_style,
             context.shared.now,
         );
         splice_body_locator(&mut plan, doc, context.chrome.layout, self.locator_placement);
         if !eyebrow.is_empty() {
             plan.prepend_html(eyebrow.to_string());
+        }
+        if self.widths.sections {
+            plan.append_html(crate::build::page::default_width::BODY_END.to_string());
         }
         plan.append_html(credits::external_home_link(doc, &plan).unwrap_or_default());
         plan
@@ -488,7 +483,7 @@ impl<'a> PageFacts<'a> {
             from_md_path,
             names_scoped_home,
         );
-        let listed = crate::build::folder_embed::ListingHost::of(doc);
+        let listed = crate::build::folder_embed::ListingHost::of(doc, &context.shared.listing_counts);
         let resolved_html = crate::build::folder_embed::resolve_markers_with_place_maps(
             &marker,
             from_md_path,
@@ -500,9 +495,11 @@ impl<'a> PageFacts<'a> {
             Some(context.shared.media_lookup),
             None,
             &listed,
+            context.chrome.layout.date_style,
             context.shared.now,
         );
         crate::build::folder_embed::note_repeated_child_listing(doc, &listed);
+        context.shared.listing_counts.note(&listed.url_path, &listed.count_read);
         crate::build::emit::listing_style::wrap(
             doc,
             annotate_children_listing(resolved_html, context.chrome.emit_source_lines),
@@ -526,13 +523,7 @@ impl<'a> PageFacts<'a> {
             return content;
         };
         let term_listing = doc.term_listing.as_deref();
-        // A `children_source` host needs its real source path, so the
-        // listing's self-exclusion can match it.
-        let from_md_path = if term_listing.is_some() || is_folder_index {
-            if folder_path.is_empty() { "index.md".to_string() } else { format!("{}/index.md", folder_path) }
-        } else {
-            doc.source_path.clone().unwrap_or_else(|| format!("{}/index.md", folder_path))
-        };
+        let from_md_path = crate::build::folder_embed::own_listing_from(doc, &folder_path, is_folder_index);
 
         // An explorer root hosts no listing: the map is the page.
         let mut content = content;
@@ -578,8 +569,8 @@ impl<'a> PageFacts<'a> {
 
 /// The shell variables every page shares; a page's calendar alternates sit in
 /// the head beside the feed's.
-fn authored_chrome(context: &RenderCtx<'_, '_>, doc: Option<&ParsedDocument>, is_homepage: bool, is_explorer_root: bool) -> ShellVars {
-    let mut shell = context.chrome.shell_vars(doc, PageFamily::Authored, is_homepage, is_explorer_root, context.site_url);
+fn authored_chrome(context: &RenderCtx<'_, '_>, doc: Option<&ParsedDocument>, is_homepage: bool, facts: &PageFacts<'_>) -> ShellVars {
+    let mut shell = context.chrome.shell_vars(doc, PageFamily::Authored, is_homepage, facts.is_explorer_root, facts.widths.column, context.site_url);
     if let Some(d) = doc {
         let head = context.shared.calendar.head_link(d, d.lang);
         if !head.is_empty() {
@@ -641,12 +632,12 @@ pub(super) fn render_page<'d>(
     let page_lang_tag = &facts.page_lang_tag;
     let site_title = &facts.site_title;
     let resolved_typesetting = facts.typesetting;
-    let cards = components::child_list::BuildCards::new(dir_overrides, resolved_typesetting, now);
+    let cards = components::child_list::BuildCards::new(dir_overrides, resolved_typesetting, layout_config.date_style, now);
     let shell_type = facts.shell_type;
     let is_article_page = facts.is_article_page;
     let locator_placement = facts.locator_placement;
     let is_card_eligible = facts.is_card_eligible;
-    let chrome = authored_chrome(context, doc, is_homepage, facts.is_explorer_root);
+    let chrome = authored_chrome(context, doc, is_homepage, &facts);
     let processor = ShellProcessor::new();
 
     let (page_title, homepage_content) = match (doc, is_homepage) {
@@ -868,7 +859,7 @@ pub(super) fn render_page<'d>(
             let content = if article_list.is_empty() {
                 String::new()
             } else {
-                crate::build::components::cards_container("minimal", false, false, &Default::default(), moss_core::sort::SortAxis::Date, crate::build::components::ListHolds::Entries, &article_list)
+                crate::build::components::cards_container("minimal", crate::build::components::ListVariant::Plain, false, &Default::default(), crate::build::components::ListFacts { axis: moss_core::sort::SortAxis::Date, holds: crate::build::components::ListHolds::Entries, folder: None, has_covers: false }, &article_list)
             };
             (site_title.clone(), content)
         }
@@ -1087,7 +1078,7 @@ pub(super) fn render_page<'d>(
         } else {
             String::new()
         };
-        Some(format!(r#"<div class="date-line">{when_html}{size_control_html}</div>"#))
+        Some(format!(r#"<div class="moss-date-line date-line">{when_html}{size_control_html}</div>"#))
     } else {
         None
     };
@@ -1131,7 +1122,7 @@ pub(super) fn render_page<'d>(
         // The `breadcrumb: label` link is chrome around the finished title
         // block, so it goes on last: the splices above see the title at the
         // head of the content and need not step past anything.
-        let label = doc.and_then(|d| moss_core::page::nav::parent_label_segment(d, all_docs, context.chrome.home_breadcrumb));
+        let label = doc.and_then(|d| moss_core::page::nav::parent_label_segment(d, all_docs, context.chrome.trail.home_setting()));
         let label = label.and_then(|parent| crate::build::markdown::html_post::prepend_parent_label(&mut finished, &parent));
         if let Some(d) = doc {
             crate::build::components::field_places::warn_title_block_unplaced(d, &finished);
@@ -1141,17 +1132,17 @@ pub(super) fn render_page<'d>(
         } else if doc.is_some_and(crate::build::components::field_places::title_block_beside_picture) {
             finished = crate::build::components::field_places::beside_leading_picture(&finished);
         }
-        let thread = doc.map(|d| crate::build::folder_embed::stream::page_thread(d, all_docs, dir_overrides, resolved_typesetting, now)).unwrap_or_default();
+        let thread = doc.map(|d| crate::build::folder_embed::stream::page_thread(d, all_docs, dir_overrides, resolved_typesetting, layout_config.date_style, now)).unwrap_or_default();
         // Under the parent label while it still heads the page, else first.
         finished.insert_str(label.filter(|l| finished.starts_with(l.as_str())).map_or(0, |l| l.len()), &thread.before);
-        finished = crate::build::page::default_width::apply(finished, doc.and_then(|d| d.content_width.as_deref()).or(layout_config.content_width.as_deref()));
+        finished = crate::build::page::default_width::apply(finished, facts.widths);
         finished.push_str(&thread.after);
         // Calendar links that close the body: a folder's download and subscribe
         // links, and an event's "Add to calendar" when no meta line carries it.
         // A page with its listing off shows no events here; its embedded
         // listings carry their own folders' links (`folder_embed`).
         if let Some(d) = doc {
-            finished.push_str(&crate::build::components::field_places::end_for_page(d, all_docs, &crate::build::components::field_places::EndCards { graph: context.content_graph, dir_overrides, typesetting: resolved_typesetting, now, media_lookup }));
+            finished.push_str(&crate::build::components::field_places::end_for_page(d, all_docs, &crate::build::components::field_places::EndCards { graph: context.content_graph, dir_overrides, typesetting: resolved_typesetting, date_style: layout_config.date_style, now, media_lookup }));
             if let Some(href) = calendar_at_body_end.as_deref() {
                 finished.push_str(&context.shared.calendar.event_link_html(href, d.lang));
             }
@@ -1198,7 +1189,7 @@ pub(super) fn render_page<'d>(
         page_wrapper_class,
         // Placed outside <main> so a hero spans the full width, on any page.
         hero_section: doc.and_then(|d| d.hero_html.clone()),
-        header_attrs: doc.and_then(|d| d.header_over).map(|h| h.header_attrs()).unwrap_or_default(),
+        header_attrs: doc.and_then(|d| d.header_over).map(|h| h.header_attrs()).unwrap_or_else(|| super::page_chrome::header_none_attr(layout_config.header == crate::build::components::nav::HeaderMode::None).to_string()),
         // The cover and the QR the page itself has, published to the reader
         // runtime on `<article class="container">` so share-card.ts finds
         // neither by guessing at markup. Absent attribute = the card draws

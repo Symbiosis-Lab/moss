@@ -19,7 +19,9 @@ use url::Url;
 use super::extractor::extract_main_content;
 use crate::vault::import::media::{is_image_url, is_linked_content_file_url};
 use super::metadata::{derive, ArticleMetadata};
+use super::extractor::post_groups::{self, PostGroup};
 use super::scope::{is_same_origin, UrlScope};
+use super::design::{read_sized_headings, SizedHeading};
 use crate::vault::import::widgets::{carry_widgets, html_to_markdown, WidgetCount};
 
 /// Output of the extraction pipeline.
@@ -36,6 +38,12 @@ pub struct Article {
     /// Widgets (iframes, forms) the markup carried: links kept, and those
     /// with no static form dropped.
     pub widgets: WidgetCount,
+    /// Blocks the page draws as headings by font size alone, and whether each
+    /// was written as one.
+    pub sized_headings: Vec<SizedHeading>,
+    /// The groups of post cards left out of the markdown, which holds a mark
+    /// where each stood (see [`extract_article_without_feed`]).
+    pub(super) groups: Vec<PostGroup>,
 }
 
 /// What a per-site adapter can supply. Body may be pre-converted markdown
@@ -85,59 +93,137 @@ fn apply_overrides(metadata: &mut ArticleMetadata, overrides: MetadataOverrides)
     }
 }
 
+/// A Ghost page whose post is locked for this reader: Ghost's own upgrade
+/// card, or a theme's replacement for it, which offers members a Portal
+/// sign-in inside the post content.
+const LOCKED_POST: &str = ".gh-post-upgrade-cta, .gh-content [data-portal=signin]";
+
+/// `html` up to the box that locks its post: the part the site shows everyone.
+/// `None` when nothing locks it, and empty when nothing stands before the box.
+fn before_the_lock(html: &str) -> Option<String> {
+    let mut doc = scraper::Html::parse_document(html);
+    let locked = doc.select(&scraper::Selector::parse(LOCKED_POST).unwrap()).next()?;
+    let content = |node: &scraper::ElementRef| node.value().classes().any(|class| class == "gh-content");
+    let lock = std::iter::once(locked).chain(locked.ancestors().filter_map(scraper::ElementRef::wrap))
+        .find(|node| node.parent().and_then(scraper::ElementRef::wrap).is_some_and(|parent| content(&parent)))
+        .unwrap_or(locked);
+    let shown = lock.prev_siblings().filter_map(scraper::ElementRef::wrap).any(|node| {
+        node.text().any(|text| !text.trim().is_empty())
+            || std::iter::once(node).chain(node.descendants().filter_map(scraper::ElementRef::wrap))
+                .any(|el| matches!(el.value().name(), "img" | "iframe" | "video" | "audio"))
+    });
+    if !shown { return Some(String::new()); }
+    let hidden: Vec<_> = std::iter::once(lock.id()).chain(lock.next_siblings().map(|node| node.id())).collect();
+    for id in hidden {
+        if let Some(mut node) = doc.tree.get_mut(id) { node.detach(); }
+    }
+    Some(doc.html())
+}
+
 /// Extract article markdown + metadata from raw HTML.
 ///
 /// `base_url` is used to resolve relative image URLs into absolute ones.
 pub fn extract_article(html: &str, base_url: &str) -> Article {
-    extract_article_with_snapshot(html, None, base_url)
+    extract_article_with_snapshot(html, None, None, base_url)
 }
 
 /// Evidence-aware extraction: `snapshot` is the page's pre-rendered mirror
 /// when the crawl loop fetched one (client-rendered builders keep their
-/// content there, not in the served DOM).
+/// content there, not in the served DOM). `own` is the author's own
+/// markdown for the page; when given, it is the body in place of the HTML's.
 pub fn extract_article_with_snapshot(
     html: &str,
     snapshot: Option<&str>,
+    own: Option<&str>,
     base_url: &str,
 ) -> Article {
+    extract(html, snapshot, own, base_url, true)
+}
+
+/// The same page with its post cards left out, for a home page whose posts
+/// moss can show itself; `None` when it has none.
+pub(crate) fn extract_article_without_feed(html: &str, base_url: &str) -> Option<Article> {
+    Some(extract(html, None, None, base_url, false)).filter(|article| !article.groups.is_empty())
+}
+
+fn extract(html: &str, snapshot: Option<&str>, own: Option<&str>, base_url: &str, keep_feed: bool) -> Article {
     let base = Url::parse(base_url).ok();
 
     // Metadata is parsed from the raw HTML so JSON-LD / OG /
     // <html lang> survive the clutter strip.
     let mut metadata = derive(html);
+    // A locked post keeps what stands before its box, whatever else is offered for it.
+    let preview = before_the_lock(html);
+    let members_only = preview.is_some();
+    let html = preview.as_deref().unwrap_or(html);
+    let (snapshot, own) = if members_only { (None, None) } else { (snapshot, own) };
     let mut widgets = WidgetCount::default();
+    let mut sized_headings = Vec::new();
+    let mut groups = Vec::new();
 
     // Main content as markdown. Known sites whose DOM defeats the generic
     // scorer get an explicit adapter first (which may hand back ready
     // markdown or HTML for htmd conversion, plus metadata overrides); every
     // other site falls back to the defuddle-distilled scorer.
-    let markdown = match crate::vault::import::engine::extract_with_evidence(
-        html, snapshot, base_url,
-    ) {
-        Some(SiteContent {
-            body: AdapterBody::Markdown(md),
-            overrides,
-        }) => {
-            apply_overrides(&mut metadata, overrides);
-            md
-        }
-        Some(SiteContent {
-            body: AdapterBody::Html(h),
-            overrides,
-        }) => {
-            apply_overrides(&mut metadata, overrides);
-            html_to_markdown(&h).unwrap_or(h)
-        }
-        None => {
-            // Widgets are classified before the strip removes them.
-            // A page with no URL (a local file) still resolves absolute links.
+    let markdown = match own {
+        Some(own) => {
             let page_url = base.clone().unwrap_or_else(|| Url::parse("about:blank").expect("static url"));
-            let html = crate::vault::import::engine::strip_dialect_chrome(html, &metadata.event);
-            let (carried, found) = carry_widgets(&html, &page_url);
+            let (body, found) = super::own_markdown::prepare(own, &page_url);
             widgets = found;
-            let h = extract_main_content(&carried);
-            html_to_markdown(&h).unwrap_or_else(|_| h.clone())
+            body
         }
+        None => match crate::vault::import::engine::extract_with_evidence(
+            html, snapshot, base_url,
+        ) {
+            Some(SiteContent {
+                body: AdapterBody::Markdown(md),
+                overrides,
+            }) => {
+                apply_overrides(&mut metadata, overrides);
+                md
+            }
+            Some(SiteContent {
+                body: AdapterBody::Html(h),
+                overrides,
+            }) => {
+                apply_overrides(&mut metadata, overrides);
+                html_to_markdown(&h).unwrap_or(h)
+            }
+            None => {
+                // Widgets are classified before the strip removes them.
+                // A page with no URL (a local file) still resolves absolute links.
+                let page_url = base.clone().unwrap_or_else(|| Url::parse("about:blank").expect("static url"));
+                let html = crate::vault::import::engine::strip_dialect_chrome(html, &metadata.event);
+                let (carried, found) = carry_widgets(&html, &page_url);
+                widgets = found;
+                let (promoted, read) = read_sized_headings(&carried);
+                sized_headings = read;
+                let carried = promoted.unwrap_or(carried);
+                let mut h = extract_main_content(&carried, &page_url);
+                if let Some((rest, found)) = (!keep_feed).then(|| post_groups::without_feed(&h, &page_url)).flatten() {
+                    (h, groups) = (rest, found);
+                }
+                html_to_markdown(&h).unwrap_or_else(|_| h.clone())
+            }
+        },
+    };
+
+    // og:image in the resolved form the download maps are keyed by
+    // (`Url::to_string` re-encodes paths and trailing slashes), so the cover
+    // `metadata::cover_source` picks is found in `remote_to_local`.
+    if let Some(ref og_url) = metadata.og_image {
+        let abs = resolve_url(og_url, &base).unwrap_or_else(|| og_url.clone());
+        metadata.og_image = Some(crate::vault::import::media::original_media_url(&abs).unwrap_or(abs));
+    }
+    // Without its feed, a page's own picture is not one of the cards'.
+    let cardless = (!groups.is_empty()).then(|| post_groups::without_cards(html));
+    let html = cardless.as_deref().unwrap_or(html);
+    let markdown = match (&metadata.og_image, own) {
+        (Some(cover), None) if !metadata.listing => match super::metadata::feature_picture::above_the_text(html, cover, &markdown, base_url) {
+            Some(picture) => format!("{picture}\n\n{markdown}"),
+            None => markdown,
+        },
+        _ => markdown,
     };
 
     drop_contradicted_html_lang(&mut metadata, &markdown);
@@ -173,28 +259,20 @@ pub fn extract_article_with_snapshot(
     for url in extract_localizable_embed_urls(&markdown) {
         media_urls.insert(url);
     }
-    // Ensure the og:image URL is queued for download so the cover selection
-    // in `scrape::run` can find it in `remote_to_local` after the asset
-    // loop. og:image is always an absolute URL — resolve against base anyway
-    // to normalise trailing slashes, but fall back to inserting it verbatim.
-    if let Some(ref og_url) = metadata.og_image {
-        let abs = resolve_url(og_url, &base).unwrap_or_else(|| og_url.clone());
-        let abs = crate::vault::import::media::original_media_url(&abs).unwrap_or(abs);
-        media_urls.insert(abs.clone());
-        // Keep og_image in the resolved form: the cover selection in
-        // `scrape::run` uses it as a lookup key into maps keyed by the
-        // resolved URL, and the two forms differ whenever Url::to_string
-        // normalizes (percent-encoding of non-ASCII paths, trailing slashes).
-        metadata.og_image = Some(abs);
-    }
+    media_urls.extend(metadata.og_image.clone());
 
-    let members_only = scraper::Html::parse_document(html).select(&scraper::Selector::parse(".gh-post-upgrade-cta").unwrap()).next().is_some();
+    let markdown = match members_only && !markdown.trim().is_empty() {
+        true => format!("{}\n\n{}\n", markdown.trim_end(), moss_core::frontmatter::members::MARKER),
+        false => markdown,
+    };
     Article {
         members_only,
-        markdown: if members_only { String::new() } else { markdown },
+        markdown,
         media_urls,
         metadata,
         widgets,
+        sized_headings,
+        groups,
     }
 }
 
@@ -230,11 +308,13 @@ fn site_specific_content(html: &str, url: &str) -> Option<SiteContent> {
 /// FILES the import should localize — Drive direct-downloads and bare
 /// file-extension URLs. Provider embeds are excluded.
 fn extract_localizable_embed_urls(md: &str) -> Vec<String> {
-    WIKILINK_EMBED_PATTERN
-        .captures_iter(md)
-        .map(|c| c[1].to_string())
+    embed_urls(md)
         .filter(|u| crate::vault::import::media::is_localizable_file_url(u))
         .collect()
+}
+
+pub(crate) fn embed_urls(md: &str) -> impl Iterator<Item = String> + '_ {
+    WIKILINK_EMBED_PATTERN.captures_iter(md).map(|c| c[1].to_string())
 }
 
 /// Rewrite `![[URL]]` embeds through the same `remote → local` map the
@@ -261,7 +341,8 @@ pub fn rewrite_embed_links(
 }
 
 /// Rewrite every `![alt](URL)` in the markdown using a `remote → local`
-/// lookup map. References whose URL isn't in the map are left untouched.
+/// lookup map. References whose URL isn't in the map are left untouched. A
+/// local path is escaped as a destination; an address is written as given.
 pub fn rewrite_image_links(
     markdown: &str,
     remote_to_local: &std::collections::HashMap<String, String>,
@@ -271,7 +352,8 @@ pub fn rewrite_image_links(
             let alt = &caps[1];
             let url = &caps[2];
             match remote_to_local.get(url) {
-                Some(local) => format!("![{}]({})", alt, local),
+                Some(remote) if remote.contains("://") => format!("![{alt}]({remote})"),
+                Some(local) => format!("![{}]({})", alt, moss_core::resolve::fuzzy_path::escape_md_destination(local, false)),
                 None => caps[0].to_string(),
             }
         })
@@ -282,15 +364,11 @@ fn link_dest<'a>(caps: &regex::Captures<'a>) -> &'a str {
     caps.get(1).or_else(|| caps.get(2)).map_or("", |m| m.as_str())
 }
 
-/// A markdown link destination that names a content file on the page's own
-/// site: its absolute URL without the fragment (the download and dedupe key)
-/// and the fragment to put back (`#page=2`). `None` for anything else — a
-/// page, another host, a stylesheet.
-fn linked_file_target(dest: &str, base: &Option<Url>, scope: &UrlScope) -> Option<(String, String)> {
+/// A same-site link, split into its download key and the fragment to put back.
+fn site_target(dest: &str, base: &Option<Url>, scope: &UrlScope) -> Option<(String, String)> {
     let mut url = Url::parse(&resolve_url(dest, base)?).ok()?;
     if !matches!(url.scheme(), "http" | "https")
         || !is_same_origin(scope, url.as_str())
-        || !is_linked_content_file_url(url.as_str())
     {
         return None;
     }
@@ -310,14 +388,31 @@ fn linked_file_target(dest: &str, base: &Option<Url>, scope: &UrlScope) -> Optio
 /// (`https://host/s/x.pdf`) or root-relative (`/s/x.pdf`) in the source, they
 /// resolve to the same URL.
 pub(crate) fn linked_file_urls(markdown: &str, page_url: &str, scope: &UrlScope) -> Vec<String> {
+    site_link_urls(markdown, page_url, scope).filter(|url| is_linked_content_file_url(url)).collect()
+}
+
+pub(crate) fn site_link_urls<'a>(markdown: &'a str, page_url: &str, scope: &'a UrlScope) -> impl Iterator<Item = String> + 'a {
     let base = Url::parse(page_url).ok();
     let mut seen = HashSet::new();
     LINK_DEST_PATTERN
         .captures_iter(markdown)
-        .filter_map(|c| linked_file_target(link_dest(&c), &base, scope))
-        .filter(|(url, _)| seen.insert(url.clone()))
+        .filter_map(move |c| site_target(link_dest(&c), &base, scope))
+        .filter(move |(url, _)| seen.insert(url.clone()))
         .map(|(url, _)| url)
-        .collect()
+}
+
+/// The pages of the site the content of `html` links to and its `markdown` does not.
+pub(crate) fn links_left_out(html: &str, markdown: &str, page_url: &str) -> Vec<String> {
+    let Ok(base) = Url::parse(page_url) else { return Vec::new() };
+    let kept: HashSet<String> = LINK_DEST_PATTERN
+        .captures_iter(markdown)
+        .filter_map(|c| {
+            let mut url = base.join(link_dest(&c)).ok()?;
+            url.set_fragment(None);
+            Some(url.to_string())
+        })
+        .collect();
+    super::extractor::content_links(html, &base).into_iter().filter(|url| !kept.contains(url)).collect()
 }
 
 /// Point every link to a downloaded file (`remote_to_local`, values already
@@ -332,7 +427,8 @@ pub(crate) fn rewrite_file_links(
     let base = Url::parse(page_url).ok();
     LINK_DEST_PATTERN
         .replace_all(markdown, |caps: &regex::Captures| {
-            let local = linked_file_target(link_dest(caps), &base, scope)
+            let local = site_target(link_dest(caps), &base, scope)
+                .filter(|(url, _)| is_linked_content_file_url(url))
                 .and_then(|(url, fragment)| Some((remote_to_local.get(&url)?, fragment)));
             match local {
                 Some((path, fragment)) => format!(
@@ -347,10 +443,15 @@ pub(crate) fn rewrite_file_links(
 }
 
 pub(crate) fn extract_image_urls_in_markdown(md: &str) -> Vec<String> {
+    extract_images_in_markdown(md).into_iter().map(|(url, _)| url).collect()
+}
+
+/// Each `![alt](url)` in document order, as `(url, alt)`.
+pub(crate) fn extract_images_in_markdown(md: &str) -> Vec<(String, String)> {
     IMG_PATTERN
         .captures_iter(md)
-        .map(|c| c[2].to_string())
-        .filter(|u| !u.is_empty() && !u.starts_with("data:"))
+        .map(|c| (c[2].to_string(), c[1].to_string()))
+        .filter(|(u, _)| !u.is_empty() && !u.starts_with("data:"))
         .collect()
 }
 
@@ -812,18 +913,18 @@ mod tests {
           <li><a href="https://music.douban.com">音乐</a></li>
         </ul></div>
         <div id="content"><div class="article">
-          <div id="link-report-8218385"><div class="review-content clearfix">
+          <div id="link-report-1234567"><div class="review-content clearfix">
             <p>维克多·弗兰克认为驱动人前进的根源动力是意义意志。</p>
             <p>书中这句最令我印象深刻。</p>
           </div></div>
         </div></div>
         </body></html>"##;
 
-    const DOUBAN_NOTE: &str = r##"<html><head><title>长青的乌羽玉</title></head><body>
+    const DOUBAN_NOTE: &str = r##"<html><head><title>长歌的石莲花</title></head><body>
         <div id="db-global-nav"><ul class="nav"><li><a href="/">豆瓣</a></li>
           <li><a href="https://movie.douban.com">电影</a></li></ul></div>
         <div id="link-report"><div class="note">
-          <h2>通灵的仙人掌</h2><p>乌羽玉是一种原产美洲的仙人球。</p>
+          <h2>会笑的仙人球</h2><p>石莲花是一种原产美洲的仙人球。</p>
         </div></div>
         </body></html>"##;
 
@@ -838,7 +939,7 @@ mod tests {
     #[test]
     fn douban_review_adapter_selects_review_body_not_nav() {
         let content =
-            site_specific_content(DOUBAN_REVIEW, "https://book.douban.com/review/8218385/")
+            site_specific_content(DOUBAN_REVIEW, "https://book.douban.com/review/1234567/")
                 .expect("douban host should match the site adapter");
         let out = expect_html_body(content);
         assert!(out.contains("驱动人前进的根源动力"), "got: {out}");
@@ -847,15 +948,24 @@ mod tests {
 
     #[test]
     fn douban_note_adapter_selects_note_body() {
-        let content = site_specific_content(DOUBAN_NOTE, "https://www.douban.com/note/614422027/")
+        let content = site_specific_content(DOUBAN_NOTE, "https://www.douban.com/note/123456789/")
             .expect("douban host should match the site adapter");
         let out = expect_html_body(content);
-        assert!(out.contains("通灵的仙人掌"), "got: {out}");
+        assert!(out.contains("会笑的仙人球"), "got: {out}");
         assert!(out.contains("原产美洲的仙人球"), "got: {out}");
         assert!(!out.contains("电影"), "nav chrome leaked in: {out}");
     }
 
     // ---- wechat article selector row ------------------------------------
+
+    #[test]
+    fn a_crawl_skips_empty_images_without_losing_lazy_images() {
+        let html = r#"<main><article><h1>Morning</h1><p>Listen to the bells.</p>
+            <img src="  " alt="absent"><img src="" data-src="lazy.jpg" alt="lazy">
+            <img src="" srcset="wide.jpg 2x" alt="wide"></article></main>"#;
+        let md = extract_article(html, "https://publication.example/reading/").markdown;
+        assert!(!md.contains("absent") && md.contains("lazy.jpg") && md.contains("wide.jpg"), "{md}");
+    }
 
     const WECHAT_ARTICLE: &str = r##"<html><head><title>Invented Post</title></head><body>
         <div id="page-content"><div id="js_content" style="visibility: hidden; opacity: 0;">
@@ -938,8 +1048,33 @@ mod tests {
     fn extract_article_routes_douban_review_through_adapter() {
         // End to end: the generic scorer would let `#content` swallow the nav,
         // so this asserts the adapter path produces a clean review body.
-        let art = extract_article(DOUBAN_REVIEW, "https://book.douban.com/review/8218385/");
+        let art = extract_article(DOUBAN_REVIEW, "https://book.douban.com/review/1234567/");
         assert!(art.markdown.contains("书中这句最令我印象深刻"), "got: {}", art.markdown);
         assert!(!art.markdown.contains("电影"), "nav leaked into markdown: {}", art.markdown);
+    }
+
+    #[test]
+    fn a_themes_own_lock_box_marks_the_post_members_only() {
+        let page = |content: &str| format!(r#"<html><head><title>Field Notes</title><meta name="generator" content="Ghost 6"></head><body>
+            <header><button data-portal="signin">Sign in</button></header>
+            <article><h1>Field Notes</h1><div class="gh-content">{content}</div></article></body></html>"#);
+        let locked = extract_article(&page(r#"<section class="paywall"><h2>For members</h2><button data-portal="signup">Join</button><button data-portal="signin">Sign in</button></section>"#), "https://journal.example/notes/");
+        assert!(locked.members_only);
+        assert!(locked.markdown.is_empty(), "{}", locked.markdown);
+        let preview = "<p>The harbour clock ran four minutes slow, and the town had arranged itself around the difference.</p>";
+        for lock in [
+            r#"<section class="paywall"><h2>For members</h2><div><button data-portal="signin">Sign in</button></div></section>"#,
+            r#"<aside class="gh-post-upgrade-cta"><div class="gh-post-upgrade-cta-content"><h2>For members</h2><a data-portal="signup">Join</a></div></aside>"#,
+        ] {
+            let opened = extract_article_with_snapshot(&page(&format!("{preview}{lock}<p>Read next</p>")), None, Some("Read next, the whole text."), "https://journal.example/notes/");
+            assert!(opened.members_only);
+            assert!(opened.markdown.contains("The harbour clock ran"), "the public opening is lost: {}", opened.markdown);
+            assert!(opened.markdown.trim_end().ends_with(moss_core::frontmatter::members::MARKER), "{}", opened.markdown);
+            for after in ["For members", "Join", "Sign in", "Read next"] {
+                assert!(!opened.markdown.contains(after), "{after} is in the text: {}", opened.markdown);
+            }
+        }
+        let open = extract_article(&page(r#"<p>Open text long enough to keep as the body of this public post.</p><form data-members-form><input data-members-email><button>Subscribe</button></form>"#), "https://journal.example/notes/");
+        assert!(!open.members_only, "a signup form and a header sign-in do not lock a post");
     }
 }

@@ -25,7 +25,7 @@ const PUNCTUATION_ONLY_ID: &str = "section";
 /// ```
 /// use moss_core::heading::anchor::obsidian_heading_anchor;
 /// assert_eq!(obsidian_heading_anchor("Getting Started"), "getting-started");
-/// assert_eq!(obsidian_heading_anchor("Klein, hell, unter Backsteingewölbe."), "klein-hell-unter-backsteingewölbe");
+/// assert_eq!(obsidian_heading_anchor("Breit, warm, hinter Möwenfelsen."), "breit-warm-hinter-möwenfelsen");
 /// assert_eq!(obsidian_heading_anchor("中文标题"), "中文标题");
 /// ```
 pub fn obsidian_heading_anchor(heading: &str) -> String {
@@ -46,6 +46,18 @@ pub fn obsidian_heading_anchor(heading: &str) -> String {
         return PUNCTUATION_ONLY_ID.to_string();
     }
     result
+}
+
+/// The id a heading's words give, and the earlier id that still answers when
+/// it differs: the one that ran a two-line heading's lines together, else the
+/// one that kept punctuation. `children` are the heading's inlines without
+/// any trailing attribute block.
+pub(crate) fn derived_heading_ids(children: &[crate::ast::Inline]) -> (String, Option<String>) {
+    let text = crate::ast::plain_text::heading_text(children);
+    let fused = crate::ast::plain_text::heading_text_fused(children);
+    let id = obsidian_heading_anchor(&text);
+    let alias = if fused == text { legacy_heading_anchor(&text) } else { obsidian_heading_anchor(&fused) };
+    (id.clone(), Some(alias).filter(|a| *a != id))
 }
 
 /// Characters the earlier rule stripped from heading anchors.
@@ -102,7 +114,7 @@ mod tests {
 
     #[test]
     fn punctuation_is_dropped_not_kept() {
-        assert_eq!(obsidian_heading_anchor("Klein, hell, unter Backsteingewölbe."), "klein-hell-unter-backsteingewölbe");
+        assert_eq!(obsidian_heading_anchor("Breit, warm, hinter Möwenfelsen."), "breit-warm-hinter-möwenfelsen");
         assert_eq!(obsidian_heading_anchor("fn(x, y)"), "fnx-y");
         assert_eq!(obsidian_heading_anchor("Step 1: Install"), "step-1-install");
         assert_eq!(obsidian_heading_anchor("It's a \"test\"?!"), "its-a-test");
@@ -156,7 +168,7 @@ mod tests {
 
     #[test]
     fn the_rule_is_idempotent() {
-        for t in ["Klein, hell.", "a - b", "中文，标题", "cafe\u{0301}", "🚀", "x_y-z"] {
+        for t in ["Breit, warm.", "a - b", "中文，标题", "cafe\u{0301}", "🚀", "x_y-z"] {
             let once = obsidian_heading_anchor(t);
             assert_eq!(obsidian_heading_anchor(&once), once, "{t:?}");
         }
@@ -164,7 +176,7 @@ mod tests {
 
     #[test]
     fn legacy_rule_keeps_punctuation() {
-        assert_eq!(legacy_heading_anchor("Klein, hell, unter Backsteingewölbe."), "klein,-hell,-unter-backsteingewölbe.");
+        assert_eq!(legacy_heading_anchor("Breit, warm, hinter Möwenfelsen."), "breit,-warm,-hinter-möwenfelsen.");
         assert_eq!(legacy_heading_anchor("Step 1: Install"), "step-1:-install");
         assert_eq!(legacy_heading_anchor("Array[0]"), "array0");
     }

@@ -27,13 +27,7 @@ import {
   toastIconHtml,
 } from './toast-dom';
 import { severityToVariant, type ToastVariant } from './toast-types';
-import type {
-  Severity,
-  ToastAction,
-  ToastAdvisory,
-  ToastOptions,
-  ToastPayload,
-} from './toast-types';
+import type { ToastAction, ToastAdvisory, ToastOptions } from './toast-types';
 
 // The public surface is re-exported, not redefined: `toast-manager` remains the
 // single module callers import from.

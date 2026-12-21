@@ -1,0 +1,14 @@
+[
+  { "name": "plain rows", "text": "a,b\n1,2\n", "delimiter": ",", "rows": [["a","b"],["1","2"]], "unclosed": null },
+  { "name": "no final newline", "text": "a,b\n1,2", "delimiter": ",", "rows": [["a","b"],["1","2"]], "unclosed": null },
+  { "name": "empty text", "text": "", "delimiter": ",", "rows": [], "unclosed": null },
+  { "name": "blank line is one empty cell", "text": "a\n\nb\n", "delimiter": ",", "rows": [["a"],[""],["b"]], "unclosed": null },
+  { "name": "bom, crlf, quoted comma, doubled quote and newline", "text": "﻿name,note\r\n\"Park, Nord\",\"says \"\"hi\"\"\nand more\"\r\nSüd,\r\n", "delimiter": ",", "rows": [["name","note"],["Park, Nord","says \"hi\"\nand more"],["Süd",""]], "unclosed": null },
+  { "name": "spreadsheet export: semicolons, bom, extra column, quoted delimiter, embedded newline, short row", "text": "﻿email;name\r\nada@example.org;\"Lovelace; Ada\";extra\r\nben@example.org;\"two\r\nlines\"\r\ncarla@example.org\r\n", "delimiter": ";", "rows": [["email","name"],["ada@example.org","Lovelace; Ada","extra"],["ben@example.org","two\r\nlines"],["carla@example.org"]], "unclosed": null },
+  { "name": "a quote inside a cell is kept", "text": "size\n5\" screen\n", "delimiter": ",", "rows": [["size"],["5\" screen"]], "unclosed": null },
+  { "name": "text after a closing quote joins the cell", "text": "\"a\"b,c\n", "delimiter": ",", "rows": [["ab","c"]], "unclosed": null },
+  { "name": "a lone carriage return is content", "text": "a\rb,c\n", "delimiter": ",", "rows": [["a\rb","c"]], "unclosed": null },
+  { "name": "empty cells and a trailing delimiter", "text": "a,,\n,b,\n", "delimiter": ",", "rows": [["a","",""],["","b",""]], "unclosed": null },
+  { "name": "tab separated", "text": "a\tb\nc\td", "delimiter": "\t", "rows": [["a","b"],["c","d"]], "unclosed": null },
+  { "name": "a quote that never closes is named by its line", "text": "a,b\n\"open,c\nd,e\n", "delimiter": ",", "rows": [["a","b"],["open,c\nd,e\n"]], "unclosed": 2 }
+]

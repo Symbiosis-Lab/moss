@@ -5,7 +5,7 @@ fn input(files: &[&str], from: &str, targets: &[(&str, bool)]) -> ResolveInput {
     ResolveInput {
         files: files.iter().map(|s| s.to_string()).collect(), directories: vec![],
         scope: EditorScope::Site, from_source: from.into(),
-        targets: targets.iter().map(|(text, is_embed)| RefTarget { text: text.to_string(), is_embed: *is_embed }).collect(),
+        targets: targets.iter().map(|(text, is_embed)| RefTarget { is_wiki: false, text: text.to_string(), is_embed: *is_embed }).collect(),
         url_index: None, root_name: "Site".into(), passthrough: vec![],
     }
 }
@@ -27,6 +27,15 @@ fn file_paths_and_provenance_are_host_independent() {
         assert_eq!(asset.provenance, provenance, "{target}");
         assert_eq!((asset.width, asset.height, asset.size_bytes), (None, None, 0));
     }
+}
+
+#[test]
+fn a_stale_folder_path_is_found_by_name_with_the_label_the_editor_ignores_and_a_missing_one_is_not_found() {
+    let out = resolve_references(&input(&["圖片/頭像.png", "關於/index.md"], "關於/index.md", &[("舊資料夾/頭像.png", true), ("舊資料夾/不存在.png", true)]));
+    let found = out[0].resolved.as_ref().unwrap();
+    assert_eq!((found.absolute_path.as_str(), found.provenance), ("圖片/頭像.png", AssetProvenance::SeparatorFallback));
+    assert_eq!(out[1].kind, ReferenceKind::NotFound);
+    assert!(out[1].resolved.is_none());
 }
 
 #[test]
@@ -70,9 +79,9 @@ fn a_whole_folder_listing_resolves_only_over_what_the_build_reads() {
 fn a_map_cannot_open_a_file_that_is_not_in_the_site() {
     let mut i = input(&["notes/Page.md"], "index.md", &[("Page", false), ("Outside", false), ("Renamed", false)]);
     i.url_index = Some(UrlMap { articles: [
-        ("page/".into(), Article { source_path: "notes/Page.md".into(), ..Default::default() }),
-        ("outside/".into(), Article { source_path: "../Outside.md".into(), ..Default::default() }),
-        ("renamed/".into(), Article { source_path: "notes/Renamed.md".into(), ..Default::default() }),
+        ("page/".into(), Article { source_path: "notes/Page.md".into() }),
+        ("outside/".into(), Article { source_path: "../Outside.md".into() }),
+        ("renamed/".into(), Article { source_path: "notes/Renamed.md".into() }),
     ].into(), ..Default::default() });
     let out = resolve_references(&i);
     assert_eq!(out[0].resolved_path.as_deref(), Some("notes/Page.md"));
@@ -95,7 +104,7 @@ fn links_without_builds_open_sources_and_keep_anchors() {
 #[test]
 fn links_with_builds_answer_the_deployed_url() {
     let mut i = input(&["notes/Page.md"], "index.md", &[("Page#heading", false)]);
-    i.url_index = Some(UrlMap { articles: [("custom/".into(), Article { source_path: "notes/Page.md".into(), ..Default::default() })].into(), ..Default::default() });
+    i.url_index = Some(UrlMap { articles: [("custom/".into(), Article { source_path: "notes/Page.md".into() })].into(), ..Default::default() });
     let out = resolve_references(&i);
     assert_eq!(out[0].url.as_deref(), Some("/custom/#heading"));
     assert_eq!(out[0].resolved_path.as_deref(), Some("notes/Page.md"));
@@ -122,15 +131,51 @@ fn folder_home_priority_staleness_and_empty_directories() {
 
 #[test]
 fn folder_overrides_static_indexes_and_passthrough() {
-    let mut i = input(&["評選/評選.md", "app/Index.HTM", "app/sub/page.html"], "index.md", &[("/awards/", true), ("/app/", true), ("/app/sub/", true)]);
-    i.url_index = Some(UrlMap { pages: [("awards/".into(), "評選/評選.md".into())].into(), ..Default::default() });
+    let mut i = input(&["年鑑/年鑑.md", "app/Index.HTM", "app/sub/page.html"], "index.md", &[("/annals/", true), ("/app/", true), ("/app/sub/", true)]);
+    i.url_index = Some(UrlMap { pages: [("annals/".into(), "年鑑/年鑑.md".into())].into(), ..Default::default() });
     let out = resolve_references(&i);
-    assert_eq!(out[0].resolved_path.as_deref(), Some("評選/評選.md"));
+    assert_eq!(out[0].resolved_path.as_deref(), Some("年鑑/年鑑.md"));
     assert_eq!(out[1].kind, ReferenceKind::FolderIndexIframe);
     assert_eq!(out[1].resolved_path.as_deref(), Some("app/Index.HTM"));
     assert_eq!(out[2].kind, ReferenceKind::NotFound);
     i.passthrough.push("!app".into());
     assert_eq!(resolve_references(&i)[1].kind, ReferenceKind::FolderListing);
+}
+
+/// A folder whose home sets `url:` is served at that address (a nested
+/// folder keeps its parent path), and the build reads a folder reference of
+/// either spelling, the source path or the published one, with or without
+/// options, as an embed. A link reads the URL space, so it takes the
+/// published address only.
+#[test]
+fn a_folder_with_a_url_override_resolves_by_source_path_or_address() {
+    let files = ["index.md", "awards-src/film-src/film-src.md", "awards-src/film-src/a.md", "年鑑/年鑑.md", "年鑑/b.md"];
+    let targets = [
+        "/awards-src/film-src/", "/awards-src/film-src/|style:grid,covers:only,sort:date,limit:1,more:none",
+        "/awards-src/film/", "/awards-src/film/|style:grid,limit:1", "/年鑑/", "/年鑑/|style:grid", "/annals/", "/missing-src/", "/missing-src/|style:grid",
+    ];
+    let film = Some("awards-src/film-src/film-src.md");
+    let annals = Some("年鑑/年鑑.md");
+    let homes = [film, film, film, film, annals, annals, annals];
+    for is_embed in [true, false] {
+        let targets: Vec<(&str, bool)> = targets.iter().map(|t| (*t, is_embed)).collect();
+        let mut i = input(&files, "index.md", &targets);
+        i.url_index = Some(UrlMap {
+            pages: [("awards-src/film/".into(), "awards-src/film-src/film-src.md".into()), ("annals/".into(), "年鑑/年鑑.md".into())].into(),
+            dir_overrides: [("awards-src/film-src".into(), "film".into()), ("年鑑".into(), "annals".into())].into(),
+            ..Default::default()
+        });
+        let out = resolve_references(&i);
+        let seen: Vec<_> = out.iter().map(|o| (o.target.as_str(), o.kind.clone(), o.resolved_path.as_deref())).collect();
+        for (n, home) in homes.iter().enumerate() {
+            let want = if is_embed { ReferenceKind::FolderListing } else { ReferenceKind::Link { anchor: None } };
+            if is_embed || [2, 3, 6].contains(&n) {
+                assert_eq!((&out[n].kind, out[n].resolved_path.as_deref()), (&want, *home), "embed={is_embed} {seen:?}");
+            }
+        }
+        assert_eq!(out[7].kind, ReferenceKind::NotFound, "a folder that is not there keeps its mark (embed={is_embed})");
+        assert_eq!(out[8].kind, ReferenceKind::NotFound);
+    }
 }
 
 #[test]
@@ -181,4 +226,80 @@ fn the_single_asset_lookup_opens_the_file_the_build_links_for_an_ambiguous_name(
     let asset = resolve_asset(&i, "photo.jpg").expect("the single lookup opens a file");
     assert_eq!(asset.absolute_path, built);
     assert_eq!(asset.provenance, AssetProvenance::SeparatorFallback);
+}
+
+#[test]
+fn wiki_notes_require_the_entire_suffix_or_a_literal_address() {
+    let files = ["a/group/Status.md", "b/group/Status.md", "c/group/Status.md", "d/group/Status.md",
+        "a/pages/post.md", "a/group/Owner.md", "a/group/screen.png"];
+    let from = "a/pages/post.md";
+    let i = input(&files, from, &[]);
+    for embed in [true, false] {
+        let run = |text: &str| {
+            let mut batch = i.clone();
+            batch.targets = vec![RefTarget { text: text.into(), is_embed: embed, is_wiki: true }];
+            resolve_references(&batch).remove(0)
+        };
+        for text in ["Status", "group/Status.md", "group/Status#News|label"] {
+            let r = run(text);
+            assert_eq!(r.kind, ReferenceKind::AmbiguousNote);
+            assert_eq!(r.candidates, files[..4]);
+            assert!(r.resolved_path.is_none() && r.url.is_none());
+        }
+        for text in ["other/Status", "./Status.md", "../wrong/Status", "/group/Status", "../../../a/group/Status.md"] {
+            assert_eq!(run(text).kind, ReferenceKind::NotFound, "{text}");
+        }
+        for text in ["../group/Status", "/a/group/Status.md", "a/group/Status"] {
+            let r = run(&format!("{text}#News|label"));
+            assert_eq!(r.resolved_path.as_deref(), Some(files[0]));
+            assert_eq!(r.anchor.as_deref(), Some("news"));
+        }
+        assert_eq!(run("Owner").resolved_path.as_deref(), Some(files[5]));
+    }
+    let g = files::graph(&i.files);
+    let render = |body: &str| crate::resolve::resolve_content(from, body, &g, &|file| Some(format!("READ {file}"))).content_markdown;
+    for text in ["group/Status", "../wrong/Status.md", "Status"] {
+        assert!(!render(&format!("![[{text}]]")).contains("READ"));
+    }
+    assert!(render("![[../group/Status.md]]").contains("READ a/group/Status.md"));
+    assert!(render("![[/d/group/Status]]").contains("READ d/group/Status.md"));
+}
+
+#[test]
+fn a_wiki_source_pins_its_own_url_and_heading_in_a_built_site() {
+    let mut i = input(&["a/Page.md", "b/Page.md"], "index.md", &[("/a/Page.md#New Things", false)]);
+    i.targets[0].is_wiki = true;
+    i.url_index = Some(UrlMap { pages: [("first/".into(), "a/Page.md".into()), ("second/".into(), "b/Page.md".into())].into(), ..Default::default() });
+    let hit = resolve_references(&i).remove(0);
+    assert_eq!(hit.url.as_deref(), Some("/first/#new-things"));
+    assert_eq!(hit.resolved_path.as_deref(), Some("a/Page.md"));
+    assert_eq!(hit.anchor.as_deref(), Some("new-things"));
+}
+
+#[test]
+fn wiki_notes_preserve_case_twins_and_invalidate_a_formerly_unique_name() {
+    use crate::content_graph::{recorded, ContentGraph};
+    use crate::resolve::fuzzy_path::{resolve_wikilink, ResolvedRef};
+    let first = ContentGraph::from_paths(&["docs/Note.md"]);
+    let twins = ContentGraph::from_paths(&["docs/Note.md", "docs/note.md"]);
+    let (_, reads) = recorded(|| resolve_wikilink("Note", &first, "index.md"));
+    assert!(reads.iter().any(|r| r.resolved_path() == Some("docs/Note.md")));
+    assert!(reads.iter().any(|r| !r.holds(&twins)));
+    assert_eq!(resolve_wikilink("Note", &twins, "index.md"), ResolvedRef::Unresolved);
+    assert_eq!(resolve_wikilink("/docs/note.md", &twins, "index.md"), ResolvedRef::Found("docs/note.md".into()));
+}
+
+#[test]
+fn wiki_notes_keep_outer_space_matching_without_losing_the_folder() {
+    let files = ["a/Deep Time .md", "b/Deep Time.md", "a/Deep Time.markdown"];
+    let mut i = input(&files, "index.md", &[("a/Deep Time.md", false), ("a/Deep Time", true), ("c/Deep Time", false)]);
+    for target in &mut i.targets { target.is_wiki = true; }
+    let out = resolve_references(&i);
+    assert_eq!(out[0].resolved_path.as_deref(), Some(files[0]));
+    assert_eq!(out[1].kind, ReferenceKind::AmbiguousNote);
+    assert_eq!(out[1].candidates, [files[0], files[2]]);
+    assert_eq!(out[2].kind, ReferenceKind::NotFound);
+    i.files.pop();
+    let out = resolve_references(&i);
+    assert_eq!(out[1].resolved_path.as_deref(), Some(files[0]));
 }

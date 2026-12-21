@@ -23,13 +23,13 @@ async fn a_watching_second_process_stands_by_and_takes_over_when_the_owner_dies(
     std::env::set_var("MOSS_HOME", moss_home.path());
 
     // --- A: starts clean, becomes the recorded owner. ---
-    let mut a = spawn_served_build(&site_dir, moss_home.path(), &["--watch", "--no-plugins"]);
+    let mut a = spawn_served_build(&site_dir, moss_home.path(), &["--no-plugins"]);
     let a_access_line = a.wait_for_access_line(Duration::from_secs(30));
     let a_port = port_from_url_line(&a_access_line);
     let a_url = format!("http://127.0.0.1:{a_port}");
 
     // --- B: same folder, also --watch — must stand by, not refuse and exit. ---
-    let mut b = spawn_served_build(&site_dir, moss_home.path(), &["--watch", "--no-plugins"]);
+    let mut b = spawn_served_build(&site_dir, moss_home.path(), &["--no-plugins"]);
     let b_first_line = b.wait_for_access_line(Duration::from_secs(30));
     assert!(b_first_line.contains(&a_url), "B's standby line must report A's own URL, got: {b_first_line}");
 
@@ -39,6 +39,7 @@ async fn a_watching_second_process_stands_by_and_takes_over_when_the_owner_dies(
         standing_by_line.contains("Cli"),
         "the standing-by line must name the owner's kind, got: {standing_by_line}"
     );
+    assert!(standing_by_line.contains("taking over when it stops"), "{standing_by_line}");
 
     // B must still be alive and waiting — A2's refusal would have exited by now.
     std::thread::sleep(Duration::from_millis(500));

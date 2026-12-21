@@ -1,0 +1,9 @@
+{
+  "surface": "window",
+  "steps": [
+    {
+      "click": "create.newPageButton",
+      "reveals": 3
+    }
+  ]
+}

@@ -9,6 +9,7 @@ use url::Url;
 
 use super::super::crawler::host_of;
 use super::super::extractor::LAZY_SRC_ATTRS;
+use crate::vault::import::media;
 use super::super::metadata::{entry_string, has_type, parse_schema_org, read_meta_map, SEPARATOR};
 
 /// Default-icon URLs a site builder serves when its owner never uploaded one.
@@ -55,6 +56,8 @@ pub(super) struct Icon {
 #[derive(Debug, Default)]
 pub(super) struct Facts {
     pub site_name: Option<String>,
+    pub hero: Option<(String, String)>,
+    pub fluid_columns: bool,
     pub nav: Vec<NavEntry>,
     pub logo: Option<String>,
     /// The footer as markdown, links absolute.
@@ -80,11 +83,29 @@ pub(super) fn read(html: &str, page_url: &str) -> Facts {
     let nav_urls: HashSet<String> = nav.iter().filter_map(|e| norm_url(&e.url)).collect();
     Facts {
         site_name: read_site_name(&doc),
+        hero: read_hero(&doc, &base),
+        fluid_columns: fluid_columns(&doc),
         logo: read_logo(&doc, &base),
         footer: super::footer::read(&doc, &base, &nav_urls),
         favicon: read_favicon(&doc, &base),
         nav,
     }
+}
+
+// A page width applies to every row. A fixed multi-column section vetoes it.
+fn fluid_columns(doc: &Html) -> bool {
+    let mut found = false;
+    for cell in doc.select(&sel("main smp-row > smp-column + smp-column")) {
+        let ancestors = || cell.ancestors().filter_map(ElementRef::wrap);
+        if ancestors().any(|a| matches!(a.value().name(), "header" | "footer")) { continue; }
+        let section = ancestors().find(|a| a.value().name() == "smp-section");
+        match section.and_then(|a| a.value().attr("data-layout")) {
+            Some("fluid") => found = true,
+            Some(_) => return false,
+            None => continue,
+        }
+    }
+    found
 }
 
 pub(super) fn sel(css: &str) -> Selector {
@@ -102,6 +123,19 @@ fn is_platform_default(url: &str) -> bool {
 }
 
 // ── site name ─────────────────────────────────────────────────────────────
+
+/// A share image alone says nothing about what appears above the posts.
+fn read_hero(doc: &Html, base: &Url) -> Option<(String, String)> {
+    let images = sel("img.cover-image, img.site-header-cover");
+    let words = sel(".cover-description, .site-description");
+    doc.select(&sel(".cover, .site-cover, .site-header-content")).find_map(|block| {
+        if block.ancestors().filter_map(ElementRef::wrap).any(|el| el.value().name() == "article") { return None; }
+        let image = block.select(&images).next()?;
+        let url = base.join(image.value().attr("src")?).ok()?;
+        let line = collapse(&block.select(&words).next()?.text().collect::<String>());
+        (!line.is_empty()).then(|| (url.to_string(), line))
+    })
+}
 
 fn read_site_name(doc: &Html) -> Option<String> {
     if let Some(name) = read_meta_map(doc).get("og:site_name") {
@@ -224,35 +258,42 @@ fn read_logo(doc: &Html, base: &Url) -> Option<String> {
                     .any(|w| w.eq_ignore_ascii_case("logo"))
             })
     };
-    let mut candidates: Vec<String> = Vec::new();
-    for img in doc.select(&sel("header img")) {
-        let chain: Vec<ElementRef> = std::iter::once(img)
-            .chain(img.ancestors().filter_map(ElementRef::wrap))
-            .collect();
-        let matches = chain.iter().any(|e| {
-            is_logo_marker(*e) || (e.value().name() == "a" && links_home(*e))
-        });
-        let src = std::iter::once(&"src")
-            .chain(LAZY_SRC_ATTRS)
-            .filter_map(|k| img.value().attr(k))
-            .map(str::trim)
-            .find(|s| !s.is_empty() && !s.starts_with("data:"));
-        if let (true, Some(src)) = (matches, src) {
-            if let Ok(url) = base.join(src) {
-                candidates.push(url.to_string());
-            }
-        }
+    // Header candidates rank before nav-only ones: a nav outside the header
+    // can hold a language switcher whose flag links home.
+    let mut tiers: [Vec<String>; 2] = Default::default();
+    for e in doc.select(&sel("header *, nav *")) {
+        let url = if e.value().name() == "img" {
+            let chain_matches = std::iter::once(e)
+                .chain(e.ancestors().filter_map(ElementRef::wrap))
+                .any(|a| is_logo_marker(a) || (a.value().name() == "a" && links_home(a)));
+            // `data:` on an img src is a lazy loader's placeholder, never the logo.
+            let src = std::iter::once(&"src")
+                .chain(LAZY_SRC_ATTRS)
+                .filter_map(|k| e.value().attr(k))
+                .map(str::trim)
+                .find(|s| !s.is_empty() && !s.starts_with("data:"));
+            src.filter(|_| chain_matches).and_then(|s| base.join(s).ok()).map(String::from)
+        } else if is_logo_marker(e) || (e.value().name() == "a" && links_home(e)) {
+            media::background_image_url(e).and_then(|u| {
+                if u.starts_with("data:") { Some(u) } else { base.join(&u).ok().map(String::from) }
+            })
+        } else {
+            None
+        };
+        let in_header = e.ancestors().filter_map(ElementRef::wrap).any(|a| a.value().name() == "header");
+        tiers[usize::from(!in_header)].extend(url.filter(|u| !is_platform_default(u)));
     }
-    if candidates.is_empty() {
-        candidates.extend(schema_logo(doc, base));
-    }
-    candidates.retain(|u| !is_platform_default(u));
-    let is_svg = |u: &String| Url::parse(u).is_ok_and(|u| u.path().to_lowercase().ends_with(".svg"));
-    candidates
-        .iter()
-        .find(|u| is_svg(u))
-        .or_else(|| candidates.first())
-        .cloned()
+    let candidates = match tiers.into_iter().find(|t| !t.is_empty()) {
+        Some(tier) => tier,
+        None => schema_logo(doc, base).into_iter().filter(|u| !is_platform_default(u)).collect(),
+    };
+    candidates.iter().find(|u| is_svg(u)).or_else(|| candidates.first()).cloned()
+}
+
+/// An SVG by its path or by a `data:image/svg+xml` header.
+fn is_svg(u: &str) -> bool {
+    u.get(..18).is_some_and(|h| h.eq_ignore_ascii_case("data:image/svg+xml"))
+        || Url::parse(u).is_ok_and(|u| u.path().to_lowercase().ends_with(".svg"))
 }
 
 fn schema_logo(doc: &Html, base: &Url) -> Option<String> {
@@ -284,10 +325,14 @@ fn read_favicon(doc: &Html, base: &Url) -> Option<Icon> {
         let Some(url) = v.attr("href").and_then(|h| base.join(h.trim()).ok()) else {
             continue;
         };
-        if !matches!(url.scheme(), "http" | "https") || is_platform_default(url.as_str()) {
+        if !matches!(url.scheme(), "http" | "https" | "data") || is_platform_default(url.as_str()) {
             continue;
         }
-        let ty = v.attr("type").unwrap_or("").to_lowercase();
+        // A `data:` URL names its own type before the comma.
+        let ty = match url.scheme() {
+            "data" => url.path().split([';', ',']).next().unwrap_or("").to_lowercase(),
+            _ => v.attr("type").unwrap_or("").to_lowercase(),
+        };
         let path = url.path().to_lowercase();
         let kind = if ty.contains("svg") || path.ends_with(".svg") {
             IconKind::Svg

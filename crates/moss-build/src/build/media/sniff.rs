@@ -122,11 +122,14 @@ pub(crate) fn has_cmyk_profile(path: &Path) -> bool {
 /// `mif1`/`msf1` among its compatible brands, so an `avif`/`avis` brand
 /// anywhere decides first: AVIF stays with the image crate.
 pub(crate) fn is_heif(path: &Path) -> bool {
-    let Some(head) = read_head(path, 64) else { return false };
-    heif_brands(&head)
+    read_head(path, HEAD).is_some_and(|head| is_heif_head(&head))
 }
 
-fn heif_brands(head: &[u8]) -> bool {
+const HEAD: usize = 64;
+
+/// [`is_heif`] from a file's first bytes; more than it reads are ignored.
+pub(crate) fn is_heif_head(head: &[u8]) -> bool {
+    let head = head.get(..HEAD).unwrap_or(head);
     if head.len() < 16 || &head[4..8] != b"ftyp" {
         return false;
     }

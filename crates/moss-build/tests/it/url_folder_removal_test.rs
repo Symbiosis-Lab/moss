@@ -11,7 +11,6 @@ use moss_build::build::manifest::change_set::{PublishedSnapshot, RemovalReason};
 use moss_build::build::manifest::published_record;
 use moss_build::moss_paths::MossPaths;
 use moss_build::system::build_records::records;
-use moss_build::vault_root::VaultRoot;
 use site::Site;
 
 const NOTEBOOK: &str = r#"{"cells":[{"cell_type":"markdown","metadata":{},"source":["Notebook prose."]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
@@ -20,10 +19,7 @@ const NOTEBOOK: &str = r#"{"cells":[{"cell_type":"markdown","metadata":{},"sourc
 /// rebuild: every file is reused from the last build, and its address kept.
 fn last_publish(site: &Site) -> PublishedSnapshot {
     site.rebuild();
-    let sealed = tokio::runtime::Runtime::new()
-        .unwrap()
-        .block_on(moss_build::deploy::one_shot::build_sealed_now(&VaultRoot::resolve(&site.root)))
-        .unwrap();
+    let sealed = site::build_sealed(&site.root);
     PublishedSnapshot::from_sealed(&sealed, "moss:example-hall", "2026-11-01T00:00:00+00:00".into())
 }
 

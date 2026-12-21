@@ -361,6 +361,53 @@ test.describe('footer built from a real footer.md', () => {
   });
 });
 
+const FOOTER_LISTING_BASE = `http://localhost:${gatePort('touch-targets:footer-listing')}/`;
+
+/** What a tap can land on: the link's own box, grown by its `::after` if it has one. */
+async function hitRect(locator: Locator) {
+  const real = (await locator.boundingBox())!;
+  const ext = await extendedRect(locator);
+  const grown = ext.position === 'absolute';
+  return {
+    top: Math.min(real.y, grown ? ext.top : real.y),
+    bottom: Math.max(real.y + real.height, grown ? ext.bottom : real.y + real.height),
+    real,
+  };
+}
+
+// A listing's rows in a footer (`![[folder/|style:list]]`) are `.moss-card`
+// boxes holding one link each, outside the markdown list's widened spacing.
+// A theme may set the card to `display: contents`, so the case runs twice.
+for (const cardDisplay of ['as built', 'display: contents'] as const) {
+  test.describe(`footer listing rows at 390px, card ${cardDisplay}`, () => {
+    test.beforeEach(async ({ page }) => {
+      // Tall enough that every row is on screen for elementFromPoint.
+      await page.setViewportSize({ width: 390, height: 2000 });
+      await page.goto(FOOTER_LISTING_BASE);
+      if (cardDisplay === 'display: contents') {
+        await page.addStyleTag({ content: 'footer.container .moss-card { display: contents; }' });
+      }
+    });
+
+    test('every row clears 44px tall, rows never overlap, and a tap on a row opens that row', async ({ page }) => {
+      const links = page.locator('footer.container .moss-card > a');
+      const count = await links.count();
+      expect(count).toBeGreaterThanOrEqual(3);
+      const rects = [];
+      for (let i = 0; i < count; i++) rects.push(await hitRect(links.nth(i)));
+      for (let i = 0; i < count; i++) {
+        expect(rects[i].bottom - rects[i].top).toBeGreaterThanOrEqual(MIN);
+        if (i > 0) expect(rects[i].top).toBeGreaterThanOrEqual(rects[i - 1].bottom - 0.5);
+        const { real } = rects[i];
+        for (const y of [real.y + 1, real.y + real.height / 2, real.y + real.height - 1]) {
+          const href = await page.evaluate(([hx, hy]) => document.elementFromPoint(hx, hy)?.closest('a')?.getAttribute('href'), [real.x + 4, y]);
+          expect(href).toBe(await links.nth(i).getAttribute('href'));
+        }
+      }
+    });
+  });
+}
+
 test.describe('the generated fallback footer (no footer.md)', () => {
   test('a .footer-link clears 44px tall, via the same general rule', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -379,3 +426,34 @@ test.describe('the generated fallback footer (no footer.md)', () => {
     expect(ext.right - ext.left).toBeCloseTo(real!.width, 0);
   });
 });
+
+// ── A theme that changes a nav link's `position` ──
+
+const NAV_THEME_BASE = `http://localhost:${gatePort('touch-targets:nav-theme')}/`;
+
+for (const { width, hasTouch, menu } of [
+  { width: 320, hasTouch: true, menu: true },
+  { width: 390, hasTouch: true, menu: false },
+  { width: 1280, hasTouch: true, menu: false },
+]) {
+  test.describe(`a theme's static and fixed nav links at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch });
+
+    test('a tap at the centre of each link lands on that link', async ({ page }) => {
+      await page.goto(NAV_THEME_BASE);
+      if (menu) {
+        await page.locator('.mobile-menu-button').click();
+        await expect.poll(() => page.locator('.nav-links.mobile-open').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+      }
+      const links = await page.locator('.nav-links a').evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('a');
+          return { label: el.textContent!.trim(), position: getComputedStyle(el).position, hit: hit?.textContent!.trim() ?? null };
+        }),
+      );
+      expect(links.map((l) => l.position)).toEqual(['relative', 'relative', 'relative', 'relative', 'fixed', 'static']);
+      expect(links.map((l) => l.hit)).toEqual(links.map((l) => l.label));
+    });
+  });
+}

@@ -80,7 +80,11 @@ pub(super) async fn page_for_source_route(
 /// bundle yet there is nothing to answer with, and the settle is awaited.
 ///
 /// The delta's mount is answered from what that settle left, without another.
-async fn search_bundle_file(served: &crate::moss_paths::Served, normalized: &str) -> Option<std::path::PathBuf> {
+async fn search_bundle_file(
+    served: &crate::moss_paths::Served,
+    session: Option<&Arc<crate::system::folder_session::FolderSession>>,
+    normalized: &str,
+) -> Option<std::path::PathBuf> {
     use crate::build::feeds::search_lane;
     use crate::build::served_path::ServedPath;
     let vault = &served.folder;
@@ -90,7 +94,7 @@ async fn search_bundle_file(served: &crate::moss_paths::Served, normalized: &str
     }
     let rel = normalized.strip_prefix(ServedPath::search_mount_url().trim_start_matches('/'))?;
     if matches!(rel, "pagefind.js" | "pagefind-entry.json") && search_lane::enabled_for(&mp) {
-        let session = crate::system::folder_session::registry().get(&vault.path().to_string_lossy());
+        let session = session.cloned().or_else(|| crate::system::folder_session::registry().current().filter(|s| s.folder == vault.path()));
         let settling = mp.clone();
         let settle = async move { search_lane::settle_preview(&settling).await };
         let converting = || session.as_ref().is_some_and(|s| s.is_converting());
@@ -115,10 +119,11 @@ const SEARCH_WAITS_FOR_A_BUILD: std::time::Duration = std::time::Duration::from_
 /// from the served tree.
 async fn serve_file(
     served: &crate::moss_paths::Served,
+    session: Option<&Arc<crate::system::folder_session::FolderSession>>,
     normalized: &str,
     request: Request<Body>,
 ) -> Result<Response<tower_http::services::fs::ServeFileSystemResponseBody>, std::convert::Infallible> {
-    match search_bundle_file(served, normalized).await {
+    match search_bundle_file(served, session, normalized).await {
         Some(held) => ServeFile::new(held).oneshot(request).await,
         None => ServeDir::new(&served.dir).oneshot(request).await,
     }
@@ -220,6 +225,9 @@ pub struct ServeConfig {
     /// When present, the server serves SVG placeholders (and source
     /// passthrough) for assets still being processed.
     pub asset_registry: Option<Arc<crate::types::assets::AssetRegistry>>,
+    /// The folder's open session, which a search waits on while a build
+    /// runs. Absent, the open session is used when it is this folder's.
+    pub session: Option<Arc<crate::system::folder_session::FolderSession>>,
     /// When present, mounts the `/__moss/{invoke,read,mutate,events}` HTTP
     /// command carrier; absent ⇒ the routes do not exist (404, never a gate).
     pub invoke: Option<super::invoke::InvokeCtx>,
@@ -259,6 +267,7 @@ impl ServeConfig {
         Self {
             site_dir_cell,
             asset_registry: None,
+            session: None,
             invoke: None,
             start_port,
             is_evicted: crate::build::icloud::is_evicted,
@@ -308,6 +317,7 @@ pub async fn start_server(
     let ServeConfig {
         site_dir_cell: site_dir_state,
         asset_registry,
+        session,
         invoke: invoke_ctx,
         is_evicted,
         kind,
@@ -338,7 +348,8 @@ pub async fn start_server(
     // `.fallback(ServeDir)` so a user file at the same path cannot shadow
     // them. Add future moss-internal HTTP endpoints under this prefix,
     // following the same ordering rule.
-    let build_router = |state: crate::moss_paths::ServedCell,
+    let build_router = |session: Option<Arc<crate::system::folder_session::FolderSession>>,
+                        state: crate::moss_paths::ServedCell,
                         registry: Option<Arc<crate::types::assets::AssetRegistry>>,
                         invoke: Option<super::invoke::InvokeCtx>,
                         is_evicted: EvictedProbe,
@@ -514,17 +525,25 @@ pub async fn start_server(
         let site = router
             .fallback(move |request: Request<Body>| {
                 let state = state.clone();
+                let session = session.clone();
                 let registry = registry.clone();
                 async move {
                     // Read current directory from shared state
                     // This is the key to zero-flicker: we resolve the path on each request
                     let served = state.read().unwrap().clone();
+                    if let Some(expected) = request.extensions().get::<super::iframe_bridge::RetryFolder>() {
+                        if expected.0 != served.folder { return axum::response::IntoResponse::into_response(http::StatusCode::CONFLICT); }
+                    }
                     let current_dir = served.dir.clone();
                     let path = request.uri().path().to_string();
                     let encoded = path.trim_start_matches('/');
                     let normalized = urlencoding::decode(encoded)
                         .map(|s| s.into_owned())
                         .unwrap_or_else(|_| encoded.to_string());
+                    // Service directories hold what only the host reads, such as a list's addresses.
+                    if crate::build::emit::members::is_service_path(&normalized) {
+                        return axum::response::IntoResponse::into_response(axum::http::StatusCode::NOT_FOUND);
+                    }
                     // While `current` serves an older page, a missing image is
                     // answered from that generation first. What it cannot
                     // answer falls through to the registry: the page on screen
@@ -671,9 +690,10 @@ pub async fn start_server(
                     let (mut parts, body) = request.into_parts();
                     parts.headers.remove(http::header::IF_MODIFIED_SINCE);
                     parts.headers.remove(http::header::IF_NONE_MATCH);
+                    let frame = parts.method == http::Method::GET && super::iframe_bridge::has_shell_marker(parts.uri.query());
                     let request = Request::from_parts(parts, body);
 
-                    match serve_file(&served, &normalized, request).await {
+                    match serve_file(&served, session.as_ref(), &normalized, request).await {
                         Ok(response) => {
                             if response.status() == http::StatusCode::NOT_FOUND {
                                 super::log_preview_404(&served, &path);
@@ -714,7 +734,13 @@ pub async fn start_server(
                                 // bridge script injected, so navigation dies with it.
                                 match cloud_offline_response(&current_dir, &path, response.status()) {
                                     Some(offline) => offline,
-                                    None => response.map(|body| Body::new(body)),
+                                    None => {
+                                        let mut response = response.map(Body::new);
+                                        if frame && response.status() == http::StatusCode::OK {
+                                            super::iframe_bridge::track_frame(&mut response, state, served, normalized);
+                                        }
+                                        response
+                                    }
                                 }
                             }
                         },
@@ -786,11 +812,14 @@ pub async fn start_server(
     // headless CLI cases) simply binds nothing: the read-only carrier is
     // unaffected, and any gated request is 401. NEVER logs the token value.
     if let Some(ctx) = &invoke_ctx {
+        ctx.listening(Some(port));
         ctx.bind(&site_dir_state);
     }
+    let stopping = invoke_ctx.clone();
     // Spawn the server task. We use a helper closure to avoid duplicating the
     // serve logic — both code paths run the same axum::serve with graceful shutdown.
     let app = build_router(
+        session,
         site_dir_state.clone(),
         asset_registry,
         invoke_ctx,
@@ -806,6 +835,7 @@ pub async fn start_server(
         let (ui_tx, ui_rx) = tokio::sync::oneshot::channel();
         let shutdown = async move {
             let _ = shutdown_rx.await;
+            let _ = stopping.inspect(|ctx| ctx.listening(None));
             // Released at the stop signal, before the drain: a response still
             // being sent must not keep the next owner out.
             drop(owner_guard);

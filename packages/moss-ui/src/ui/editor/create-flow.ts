@@ -22,6 +22,7 @@ import { t } from "../i18n/index";
 import { showToast } from "../shared/ui/toast/toast-manager";
 import { joinCtxGroups, openCtxMenu, type CtxMenuEntry, type CtxMenuHandle, type CtxMenuNote } from "../shared/ui/ctx-menu";
 import type { EntryId } from './entry-registry';
+import type { RenameResult } from './session/rename-via-tree';
 import { PROJECT_ROOT_REL, parentDirOf, resolveCreateTarget, siblingPath, toAbsolute, toRelative } from './path-domain';
 import {
   ONE_LANGUAGE,
@@ -139,26 +140,16 @@ interface CreateSession {
 export interface CreateFlowTree {
   createAnchor: { path: string; isDir: boolean } | null;
   refreshAndRender(): Promise<void>;
-  revealNewFile(filePath: string): void;
   startCreate(folderPath: string, type: 'file' | 'folder', opts?: { templateId?: string }): Promise<void>;
 }
 
-/**
- * The one owner of the reveal-then-open sequence every "a new entry now exists
- * at `rel`" flow needs: rebuild tree rows from disk, re-anchor the breadcrumb +
- * select the new row (revealNewFile, NOT highlight — see its doc comment), then
- * await the same open action the file-tree inline create enters. Completion
- * means the editor has opened the file, rather than an event merely dispatched. Shared by `newPage`, the create-home
- * flow in editor-main, and template instantiation — previously independent
- * copies of this exact three-call sequence.
- */
+/** Refresh and anchor without expanding folders. Only a successful open selects the new file. */
 export async function revealAndOpenNewEntry(
-  tree: Pick<CreateFlowTree, 'refreshAndRender' | 'revealNewFile'> | null | undefined,
+  tree: Pick<CreateFlowTree, 'refreshAndRender'> | null | undefined,
   rel: string,
   open: (relativePath: string) => Promise<void>,
 ): Promise<void> {
   await tree?.refreshAndRender();
-  tree?.revealNewFile(rel);
   await open(rel);
 }
 
@@ -167,6 +158,8 @@ export async function revealAndOpenNewEntry(
 type CommandResult<T> = { status: 'ok'; data: T } | { status: 'error'; error: string };
 
 export interface CreateFlowDeps {
+  /** Resolves once any file load in flight has finished moving the tree's create anchor. */
+  loadSettled(): Promise<void>;
   projectRoot(): string;
   fileTree(): CreateFlowTree | null;
   /** Registry-domain (relative) path of the open file, or null. */
@@ -180,13 +173,12 @@ export interface CreateFlowDeps {
   /** Same watcher-echo suppression the tree rename uses. */
   /** Announce a rename moss is about to issue (both sides, relative), so the
    *  watcher echo is swallowed rather than reloading a path mid-move. */
-  registerPendingRename(from: string, to: string): void;
   /** Point the preview at a page no build may have seen, by the address it
    *  will have. A rename's own build event cannot move the preview off an
    *  address that was never built. Relative path. */
   showInPreview(relativePath: string): void;
   /** Rename through the tree (renameEntryWithRefs + lifecycle). Absolute paths. */
-  renameEntry(oldAbs: string, newAbs: string): Promise<{ status: 'ok' } | { status: 'error'; error: string }>;
+  renameEntry(oldAbs: string, newAbs: string): Promise<RenameResult>;
   /** Write `title:` frontmatter via the chip-bar store (Title-mode precedent). */
   setTitleField(value: string): void;
   /** Push text into the heading controller's saved state (clears to placeholder). */
@@ -255,7 +247,7 @@ export class CreateFlow {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       if (e.shiftKey && (e.key === 'N' || e.key === 'n')) {
         e.preventDefault();
-        this.newFolder();
+        void this.newFolder();
       } else if (!e.shiftKey && e.key === 'n') {
         e.preventDefault();
         void this.newPage();
@@ -285,8 +277,7 @@ export class CreateFlow {
 
   // ── Destination ──────────────────────────────────────────────────────────
 
-  /** The create destination derived from the tree's breadcrumb anchor.
-   *  `activePath` is frozen display state — read via the anchor, never written. */
+  /** The folder a new page goes in, from the tree's `createAnchor`. */
   private currentTarget(): { dir: string; dirName: string } {
     const anchor = this.deps.fileTree()?.createAnchor ?? null;
     const dir = anchor ? resolveCreateTarget(anchor.path, anchor.isDir) : PROJECT_ROOT_REL;
@@ -320,6 +311,7 @@ export class CreateFlow {
     if (!root) return;
     this.creating = true;
     try {
+      await this.deps.loadSettled();
       const { dir, dirName } = opts?.dir !== undefined
         ? { dir: opts.dir, dirName: this.dirNameOf(opts.dir) }
         : this.currentTarget();
@@ -436,7 +428,8 @@ export class CreateFlow {
   }
 
   /** ⇧⌘N: folders keep the inline-name input — the name IS the content. */
-  newFolder(): void {
+  async newFolder(): Promise<void> {
+    await this.deps.loadSettled();
     const { dir } = this.currentTarget();
     void this.deps.fileTree()?.startCreate(dir, 'folder');
   }
@@ -493,7 +486,7 @@ export class CreateFlow {
    *  first row (⌘N) and the plain page is "Blank page"; with two or more, they
    *  are listed first and the plain page stays "New Page". */
   private createRows(dir: string, langs: SiteLanguagesInfo, matching: TemplateMeta[], sole: TemplateMeta | null): CtxMenuEntry[] {
-    const newFolder: CtxMenuEntry = { label: t('tree.new_folder'), id: 'new-folder', kbd: '⇧⌘N', action: () => { this.newFolder(); } };
+    const newFolder: CtxMenuEntry = { label: t('tree.new_folder'), id: 'new-folder', kbd: '⇧⌘N', action: () => { void this.newFolder(); } };
     const others = matching.filter((m) => m !== sole);
     if (sole) {
       return [
@@ -672,7 +665,6 @@ export class CreateFlow {
     if (gen !== s.currentName) {
       const root = this.deps.projectRoot();
       const newPath = siblingPath(currentPath, gen);
-      this.deps.registerPendingRename(currentPath, newPath);
       const result = await this.deps.renameEntry(
         toAbsolute(currentPath, root),
         toAbsolute(newPath, root),

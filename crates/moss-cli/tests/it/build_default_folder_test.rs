@@ -1,5 +1,5 @@
 //! `moss build` with no folder builds the site containing the working
-//! directory, as `moss history` resolves it; with a folder it builds that one.
+//! directory, as `moss versions` resolves it; with a folder it builds that one.
 //! All names and text are invented.
 
 use moss_build::moss_paths::MossPaths;

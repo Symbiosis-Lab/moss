@@ -44,8 +44,8 @@ async function pixel(p: Page, x: number, y: number): Promise<number[]> {
 
 for (const os of ['light', 'dark'] as const) {
   for (const theme of ['light', 'dark'] as const) {
-    test(`an OS set to ${os} and a page set to ${theme}`, async ({ browser, browserName }) => {
-      const ctx = await browser.newContext({ viewport: { width: 200, height: 200 }, colorScheme: os });
+    test(`an OS set to ${os} and a page set to ${theme}`, async ({ holder, browserName }) => {
+      const ctx = await holder.newContext({ viewport: { width: 200, height: 200 }, colorScheme: os });
       const p = await newPage(ctx);
       await p.setContent(page(theme));
       expect(await p.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);

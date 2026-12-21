@@ -108,3 +108,27 @@ async fn a_font_is_fetched_from_the_own_site_and_not_from_another_private_addres
     other.assert_async().await;
     assert_eq!(p.client.refused_report(), [format!("Not fetched: {}/b.woff2", p.other.url())]);
 }
+
+#[tokio::test]
+async fn reimport_keeps_an_edited_title_without_token_overrides() {
+    let root = tempfile::tempdir().unwrap();
+    let home = super::super::HomePage { url: "https://example.org/".into(), html: String::new(), is_start: true };
+    let facts = style::StyleFacts {
+        title: [style::Title { align: Some("center"), ..Default::default() }; 2],
+        ..Default::default()
+    };
+    let capture = Capture {
+        out_dir: root.path(), client: &Client::no_own_site(), home: &home, keep_title: false,
+        assets: None, listed: None, post: None, written: &HashMap::new(), menu: &[],
+    };
+    let mut summary = ChromeSummary::default();
+    apply(&capture, &mut HostPacer::default(), &mut summary, &facts).await.unwrap();
+    let path = root.path().join(".moss/theme/style.css");
+    let css = fs::read_to_string(&path).unwrap();
+    assert!(css.contains("text-align: center") && !css.contains("--moss-"), "{css}");
+    let edited = css.replace("text-align: center", "text-align: right");
+    fs::write(&path, &edited).unwrap();
+    apply(&capture, &mut HostPacer::default(), &mut summary, &facts).await.unwrap();
+    assert_eq!(fs::read_to_string(path).unwrap(), edited);
+    assert_eq!(summary.theme, ChromePart::LeftUnchanged);
+}

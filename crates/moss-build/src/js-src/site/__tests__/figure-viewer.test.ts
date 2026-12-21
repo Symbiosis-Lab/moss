@@ -23,7 +23,7 @@ const PAGE = `
   <div id="lightbox" role="dialog" aria-modal="true" hidden tabindex="-1">
     <button class="lightbox-close">x</button>
     <div class="lightbox-content"><img class="lightbox-image" hidden></div>
-    <div class="lightbox-caption"><p class="lightbox-title"></p><a class="lightbox-article-link" href="" hidden>article</a></div>
+    <div class="lightbox-caption"><p class="lightbox-title"></p><a class="lightbox-article-link" hidden>article</a></div>
     <button class="lightbox-nav lightbox-prev">&lsaquo;</button>
     <button class="lightbox-nav lightbox-next">&rsaquo;</button>
   </div>`;

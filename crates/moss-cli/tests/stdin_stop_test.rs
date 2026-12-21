@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 fn serve_with_piped_stdin(site: &std::path::Path, moss_home: &std::path::Path, opt_in: bool) -> Child {
     let mut command = Command::new(env!("CARGO_BIN_EXE_moss-cli"));
-    command.args(["build"]).arg(site).args(["--serve", "--watch", "--no-plugins"]);
+    command.args(["build"]).arg(site).args(["--serve", "--no-plugins"]);
     if opt_in {
         command.env(moss_build::ops::stop::STOP_ON_STDIN_CLOSE, "1");
     }

@@ -11,7 +11,7 @@
 //! drift from the build (the `+++` divider / nested `::::buttons` rendering bugs)
 //! without turning one of these red.
 
-use moss_core::ast::{parse, Block, Shortcode};
+use moss_core::ast::{parse, Block, FormAction, Shortcode};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -57,9 +57,11 @@ fn summarize(blocks: &[Block]) -> Vec<ExpectedBlock> {
             Shortcode::Buttons(_) => simple("buttons"),
             Shortcode::Hero(_) => simple("hero"),
             Shortcode::Gallery(_) => simple("gallery"),
-            Shortcode::Subscribe(_) => simple("subscribe"),
             Shortcode::Recent(_) => simple("recent"),
-            Shortcode::Form(_) => simple("form"),
+            Shortcode::Form(f) => match f.action {
+                FormAction::Subscribe { .. } => simple("subscribe"),
+                FormAction::Entry { .. } => simple("form"),
+            },
             Shortcode::Block(_) => simple("block"),
         };
         out.push(node);
@@ -81,5 +83,30 @@ fn build_parse_matches_shortcode_structure_corpus() {
             "BUILD parse structure diverged from corpus for case '{}'\ninput:\n{}",
             case.name, case.input
         );
+    }
+}
+
+/// One fence line and the column count the parser reads from it (`null`: none).
+#[derive(Deserialize)]
+struct FenceCount {
+    line: String,
+    count: Option<u32>,
+}
+
+/// The column count the parser reads from each fence line in the vectors file.
+#[test]
+fn fence_counts_are_the_counts_the_parser_reads() {
+    use moss_core::ast::shortcode_extract::extract_shortcodes;
+    let cases: Vec<FenceCount> =
+        serde_json::from_str(include_str!("../fixtures/fence-counts.vectors.json")).expect("fence-counts vectors");
+    for case in &cases {
+        let source = format!("{}\na.jpg\n+++\nb.jpg\n:::\n", case.line);
+        let result = extract_shortcodes(&source);
+        let read = match &result.extracted.first().map(|e| &e.shortcode) {
+            Some(Shortcode::Grid(g)) => Some(g.columns),
+            Some(Shortcode::Gallery(g)) => g.columns,
+            _ => panic!("{}: not a grid or gallery", case.line),
+        };
+        assert_eq!(read, case.count, "{}", case.line);
     }
 }

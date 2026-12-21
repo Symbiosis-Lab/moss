@@ -1,10 +1,9 @@
-//! The desktop-shaped `MossEvent` payload vocabulary that crossed from the app
-//! crate at S1 of the relocation (2026-08-28, plan decision 4): these
+//! The desktop-shaped `MossEvent` payload vocabulary: these
 //! types ride `MossEvent` variants, and the event contract lives crate-side so
 //! the SSE carrier can publish it. The machinery that PRODUCES each payload —
 //! the login probe, the updater, the publish-verification supervisor, the
-//! nested-site guard's rendezvous — stays app-side; each old home re-exports
-//! its type from here (MIGRATION-STATE shim rows).
+//! nested-site guard's rendezvous — stays app-side; each re-exports
+//! its type from here.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -21,10 +20,8 @@ pub enum LoginFailureReason {
     LikelyRestricted,
     /// Controls reachable; target TCP timed out (≥ 5 s).
     Unreachable,
-    /// Controls reachable; TCP connected but TLS handshake failed.
-    TlsError,
-    /// Network appears fine, but the webview page loaded with an empty body.
-    LoadedBlank,
+    /// Network appears fine, but no page arrived in time.
+    NotLoaded,
 }
 
 /// Payload for `MossEvent::ActionPanelOpened`. The constructors that derive
@@ -52,6 +49,9 @@ pub struct ActionPanelOpened {
     /// chrome (identity and actions) instead of the generic plugin-title strip.
     /// Never set for non-browser occupants (editor, composer).
     pub login: Option<LoginKind>,
+    /// Set when a new panel webview waits for the loading view: the shell
+    /// answers `action_panel_loading_painted` with it once that view is on screen.
+    pub cover: Option<u32>,
 }
 
 /// A login the browser-panel can show; the shell draws each in its own words.
@@ -70,9 +70,8 @@ pub enum LoginKind {
 pub struct PublishVerdict {
     /// Which publish this verdict is about — `handlePublishVerdict`
     /// (`deploy-handler.ts`) dispatches on this instead of reading `state`
-    /// values as an implicit target signal (task 3e; `PublishVerdict` had no
-    /// target at all until this field, so a moss-hosted `live`/`checking`
-    /// fell into OnionPress's branches by default).
+    /// values as an implicit target signal: without it, a moss-hosted
+    /// `live`/`checking` would fall into OnionPress's branches by default.
     pub target: PublishTarget,
     /// The folder (site root) this verdict is about. A verification burst is
     /// fire-and-forget and can land after the author has switched to a
@@ -98,8 +97,8 @@ pub struct PublishVerdict {
     /// Tor's bootstrap percentage, when the receiver reported one — feeds the
     /// "Tor is still connecting ({pct}%)" escalation line.
     pub bootstrap_pct: Option<u8>,
-    /// Per-URL verdicts for the page rows the receipt shows (task 4-6,
-    /// design §4a extended to page rows), verified in the same burst once
+    /// Per-URL verdicts for the page rows the receipt shows, verified in the
+    /// same burst once
     /// the control probe confirms this generation. Always empty for
     /// OnionPress — the per-URL burst is moss-hosting only — and for a
     /// moss-hosted verdict whose control probe never confirmed (`Offline`,
@@ -108,9 +107,9 @@ pub struct PublishVerdict {
     pub pages: Vec<PageVerdict>,
 }
 
-/// One page row's own post-landing reachability verdict — task 4-6's
-/// per-URL burst judges each row by what its own kind promises (design
-/// §4a): Added wants the new URL live with matching bytes, Moved wants the
+/// One page row's own post-landing reachability verdict — the per-URL burst
+/// judges each row by what its own kind promises: Added wants the new URL
+/// live with matching bytes, Moved wants the
 /// old URL still serving the redirect stub, Removed wants the old URL gone.
 /// `path` always echoes the row's own `PublishReceiptPage.path` (the URL
 /// the receipt already shows for it), never the URL that was actually
@@ -124,17 +123,16 @@ pub struct PageVerdict {
 }
 
 /// The verification state machine's announcable states. `Checking`/`Live`/
-/// `Unreachable` are OnionPress's; the other three are moss-hosting's,
+/// `Unreachable` are OnionPress's; the others are moss-hosting's,
 /// produced by `classify_moss_verification` — `Live` is shared rather than
 /// duplicated between the two.
 /// `rename_all` is `snake_case`, not the old `lowercase`, so `UnreachableHere`
 /// serializes as `"unreachable_here"`; every pre-existing variant is a single
 /// word, so its wire value is unchanged by the switch.
 ///
-/// There is deliberately no "the public address is serving an older version"
-/// state. A CDN that rewrites HTML on the way out makes the served bytes
-/// differ from the published bytes on every request, so that state was
-/// unfalsifiable from the client and fired on healthy sites.
+/// A CDN that rewrites HTML makes the served bytes differ from the published
+/// ones on every request, so `Outdated` is decided on the body with the CDN's
+/// own edits undone (`deploy::public_pages`), never on the raw bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum PublishVerdictState {
@@ -145,6 +143,11 @@ pub enum PublishVerdictState {
     /// failed (timeout, DNS, TLS, a non-2xx answer) — a connection problem on
     /// this computer, not the site.
     UnreachableHere,
+    /// Control probe confirms the new generation, but moss cannot see the new
+    /// version of a page this publish changed: its address answers with
+    /// something else. Usually a cached copy, but a proxy that edits the HTML
+    /// reads the same.
+    Outdated,
     /// The control probe itself is unreachable: this computer looks offline,
     /// and nothing about the site can be concluded.
     Offline,
@@ -254,7 +257,7 @@ impl From<&crate::nested_roots::NestedRootsReport> for NestedRootsReport {
     }
 }
 
-/// Amendment 2's guess, wire form: which side the decision layer believes is
+/// The guess on the wire: which side the decision layer believes is
 /// the real site. `Nested` names the candidate by absolute path (the wire has
 /// no index vocabulary — the screen keys cards by path).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -265,7 +268,7 @@ pub enum SuggestedSite {
 }
 
 /// Which question the screen asks — see `seam.ts` for the two cases'
-/// semantics ('unowned' = rows 4/5, 'owned' = the case-(d) double vault).
+/// semantics ('unowned' = no `.moss` here, 'owned' = a double vault).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ThresholdPromptKind {
@@ -289,7 +292,7 @@ pub struct ThresholdPrompt {
 }
 
 impl ThresholdPrompt {
-    /// Rows 4/5: an unowned folder with site(s) inside. No suggestion — the
+    /// An unowned folder with site(s) inside. No suggestion — the
     /// nested site is already the fast lane in the screen's layout.
     pub fn unowned(report: &crate::nested_roots::NestedRootsReport, token: u32) -> Self {
         ThresholdPrompt {
@@ -350,8 +353,8 @@ pub struct CredentialRequest {
 /// Where a publish landed. `Other` covers a plugin target moss has no
 /// dedicated case for yet — rendered as label + value, never dropped.
 ///
-/// `Deserialize` joined the derive at task 5.4: `get_publish_verdict` grew a
-/// `target` parameter so the email composer (a separate webview) can ask for
+/// `Deserialize` is derived because `get_publish_verdict` takes a `target`
+/// parameter, so the email composer (a separate webview) can ask for
 /// the moss-hosting verdict specifically, instead of always reading the
 /// OnionPress supervisor slot — every other use of this type is still
 /// outbound-only (it rides `PublishVerdict`/`PublishReceipt` to the
@@ -365,8 +368,8 @@ pub enum PublishTarget {
     Other,
 }
 
-/// File-count summary of what a push moved. `pages_*` stay `0` until step 4
-/// of the publish-receipt plan backfills them from the change summary.
+/// File-count summary of what a push moved. `pages_*` stay `0` until
+/// they are backfilled from the change summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PublishReceiptUploaded {
     pub files_uploaded: u32,
@@ -405,7 +408,7 @@ impl From<crate::deploy::change_record::PageChangeKind> for PublishReceiptPageKi
     }
 }
 
-/// One row of the receipt's page list. Empty until step 4 backfills it —
+/// One row of the receipt's page list. Empty until backfilled —
 /// see `PublishReceipt::from_moss_push`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PublishReceiptPage {
@@ -419,10 +422,9 @@ pub struct PublishReceiptPage {
 /// from `PublishVerdictState` (the live-updating toast/panel state machine):
 /// this is a snapshot taken once, at receipt-build time — a moss-hosted
 /// publish starts at `Checking` (`PublishReceipt::from_moss_push`) and the
-/// frontend patches it in place from the `PublishVerdict` event task 3b's
-/// burst emits once the check settles (task 3c). `Unverifiable`
-/// is the only value a non-moss target (or a target step 3 never wires) ever
-/// carries.
+/// frontend patches it in place from the `PublishVerdict` event the
+/// verification burst emits once the check settles. `Unverifiable` is the
+/// only value a target with no verification burst ever carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum PublishReceiptLive {
@@ -435,7 +437,7 @@ pub enum PublishReceiptLive {
 }
 
 /// The armed-article newsletter send this publish carries, when the
-/// frontend patched one on (step 5). `None` when no article is armed.
+/// frontend patched one on. `None` when no article is armed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PublishReceiptNewsletter {
     pub armed: bool,
@@ -443,7 +445,7 @@ pub struct PublishReceiptNewsletter {
 }
 
 /// The custom domain this publish is reachable under, when one is
-/// configured and folded in (step 6). `None` otherwise.
+/// configured and folded in. `None` otherwise.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PublishReceiptDomain {
     pub host: String,
@@ -451,8 +453,7 @@ pub struct PublishReceiptDomain {
 }
 
 /// The single record a finished publish hands to the frontend, replacing
-/// the `deploy_success_toast`/`announce_deploy_success` pair (step 2 of the
-/// publish-receipt plan).
+/// the `deploy_success_toast`/`announce_deploy_success` pair.
 /// `generation_id` joins the receipt to the publish-history record
 /// so the two never grow a second, competing "what did I just publish"
 /// answer.
@@ -502,11 +503,11 @@ impl PublishReceipt {
     /// Assemble the receipt for a completed moss-hosted push. `host` is
     /// derived from `url` via `host_from_url` (see its doc comment) so the two
     /// readings of the same URL never drift while both exist. `live` starts
-    /// at `Checking` (task 3b's verification burst always runs after this
+    /// at `Checking` (the verification burst always runs after this
     /// commit succeeds, so the receipt never opens on a value the burst is
     /// about to overwrite). `pages`, `newsletter`, `domain` and `addresses`
-    /// start at their not-yet-wired defaults — steps 4-6 of the
-    /// publish-receipt plan backfill them at this same call site.
+    /// start at their not-yet-wired defaults, to be
+    /// backfilled at this same call site.
     pub fn from_moss_push(
         url: &str,
         files_uploaded: u32,
@@ -549,7 +550,7 @@ pub struct StarterStateRow {
     pub id: String,
     pub rev: u32,
     pub state: StarterState,
-    /// "Use this starter" is copying this starter into a folder: its source
+    /// "Use this starter folder" is copying it into a folder: its source
     /// download's progress, `done == total` while it unpacks. Kept apart from
     /// `state`, which goes on saying what the preview is doing.
     pub applying: Option<StarterProgress>,
@@ -618,9 +619,9 @@ mod publish_receipt_tests {
         assert_eq!(receipt.uploaded.files_removed, 1);
         assert!(receipt.first_publish);
         assert_eq!(receipt.generation_id, "gen-42");
-        // Task 3c: the moss target's receipt now opens in Checking, not
-        // Unverifiable — task 3b's verification burst always runs after a
-        // successful commit, so nothing is left permanently unverifiable.
+        // The moss target's receipt opens in Checking, not Unverifiable: the
+        // verification burst always runs after a successful commit, so
+        // nothing is left permanently unverifiable.
         assert_eq!(receipt.live, PublishReceiptLive::Checking);
         assert!(receipt.pages.is_empty());
         assert!(receipt.removed_public_addresses.is_empty());

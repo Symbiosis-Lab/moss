@@ -31,6 +31,7 @@ use crate::content_graph::ContentGraph;
 use crate::resolve::asset_class::{resolve_file_target, AssetResolution};
 use crate::resolve::embeds::missing_file_box;
 use crate::resolve::fuzzy_path::{resolve_reference, split_url_path, ResolvedRef};
+use crate::resolve::link_class::{is_external, is_off_site_source, is_resolver_sentinel};
 use crate::resolve::{Diagnostic, DiagnosticKind, LinkType, OutgoingLink};
 
 /// Classify a URL, delegating site paths to the host's URL mapping.
@@ -44,11 +45,7 @@ pub fn classify_url<R: Fn(&str) -> String>(raw: &str, resolve_link: &R) -> Url {
     if raw.starts_with('#') {
         return Url::Resolved(ResolvedUrl::new(raw.to_string(), UrlKind::Anchor));
     }
-    if raw.starts_with("http://")
-        || raw.starts_with("https://")
-        || raw.starts_with("//")
-        || raw.starts_with("data:")
-    {
+    if is_external(raw) {
         return Url::Resolved(ResolvedUrl::new(raw.to_string(), UrlKind::External));
     }
 
@@ -78,8 +75,7 @@ pub fn classify_url<R: Fn(&str) -> String>(raw: &str, resolve_link: &R) -> Url {
 /// - `transform_markdown_link("file.md#anchor")` → `"file/#anchor"`
 /// - `transform_markdown_link("https://example.com/file.md")` → unchanged
 pub fn transform_markdown_link(url: &str) -> String {
-    // Don't transform external URLs
-    if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("//") {
+    if is_external(url) {
         return url.to_string();
     }
 
@@ -223,7 +219,6 @@ pub fn resolve_urls(
 /// - On `Found`: rewrite to relative asset path; push OutgoingLink.
 /// - On `Unresolved`: leave URL as author-input (mark resolved-as-asset so
 ///   the renderer accepts it).
-/// - Pipe-bearing URLs pass through unchanged.
 /// - External / data / mailto / anchor / explicit-relative pass through.
 fn resolve_image_urls(
     doc: &mut Document,
@@ -260,7 +255,6 @@ fn resolve_image_urls(
 /// same logic can apply to structural image URLs that live on shortcode
 /// args (Hero, Gallery). Behavior:
 /// - Already `Url::Resolved` → no-op.
-/// - Pipe-bearing → pass through verbatim.
 /// - External, anchor, data URLs → pass through (the resolver finds no file for
 ///   these, so they fall through to the verbatim passthrough arm).
 /// - Separator-bearing, bare filename, or `/`-absolute → routed through
@@ -287,23 +281,10 @@ fn resolve_asset_url(
         Url::Resolved(_) => return false,
     };
 
-    // Pipe-bearing URLs pass through unchanged: authors use `![[file.jpg|attrs]]` for typed params; pipe in standard
-    // markdown URL is literal and intentionally 404s.
-    if raw.contains('|') {
-        *url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::Asset));
-        return false;
-    }
-
     // External, anchor, and data URLs are not asset filesystem references.
     // Pass them through before resolving (which only understands
     // filesystem paths) so we don't misinterpret `https://...` as a path.
-    if raw.starts_with('#')
-        || raw.starts_with("http://")
-        || raw.starts_with("https://")
-        || raw.starts_with("//")
-        || raw.starts_with("data:")
-        || raw.starts_with("mailto:")
-    {
+    if raw.starts_with('#') || is_off_site_source(&raw) {
         *url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::Asset));
         return false;
     }
@@ -438,7 +419,7 @@ fn resolve_shortcode_image_urls(
                     resolve_shortcode_image_urls(nested, graph, source_path, found);
                 }
             }
-            Shortcode::Subscribe(_) | Shortcode::Buttons(_) | Shortcode::Recent(_) | Shortcode::Form(_) => {}
+            Shortcode::Buttons(_) | Shortcode::Recent(_) | Shortcode::Form(_) => {}
         },
         // Container blocks: recurse so nested shortcodes (Hero inside a
         // Callout, Grid inside a list, etc.) are reached.
@@ -471,6 +452,7 @@ fn resolve_shortcode_image_urls(
         | Block::Figure { .. }
         | Block::CodeBlock { .. }
         | Block::ThematicBreak
+        | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_)
         | Block::Other(_) => {}
     }
 }
@@ -526,11 +508,7 @@ fn resolve_link_urls(
             *link_url = Url::Resolved(ResolvedUrl::new(href, UrlKind::Anchor));
             return;
         }
-        if raw.starts_with("http://")
-            || raw.starts_with("https://")
-            || raw.starts_with("//")
-            || raw.starts_with("data:")
-        {
+        if is_external(&raw) {
             *link_url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::External));
             return;
         }
@@ -546,10 +524,7 @@ fn resolve_link_urls(
         // contract (no OutgoingLink emitted for already-resolved targets,
         // which were counted upstream) while letting the host close the
         // prefix-decoding loop.
-        if raw.starts_with("moss-resolved:")
-            || raw.starts_with("moss-newtab:")
-            || raw.starts_with("wikilink:")
-        {
+        if is_resolver_sentinel(&raw) {
             // Leave Unresolved; host pass classifies.
             return;
         }
@@ -560,7 +535,7 @@ fn resolve_link_urls(
         // source name, so the link resolves to the page like any other path.
         let (path_part, suffix) = split_url_path(&raw);
         let rooted_page = path_part.strip_prefix('/').filter(|rel| names_page_source(rel, graph));
-        if raw.starts_with('/') && rooted_page.is_none() {
+        if !is_wikilink && raw.starts_with('/') && rooted_page.is_none() {
             *link_url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::Internal));
             return;
         }
@@ -577,6 +552,7 @@ fn resolve_link_urls(
         // visitor must NOT collapse it to a final `Url::Resolved` or
         // page_map decoding silently breaks.
         let target = match rooted_page {
+            _ if is_wikilink => crate::resolve::fuzzy_path::resolve_wikilink(path_part, graph, source_path),
             // The root address names this one file; no search, no language-tree
             // scoping from the referencing page.
             Some(rel) => ResolvedRef::Found(rel.to_string()),
@@ -597,16 +573,16 @@ fn resolve_link_urls(
                 *link_url = Url::Unresolved(format!("moss-resolved:{resolved}{suffix}"));
             }
             ResolvedRef::Unresolved => {
-                // Leave the URL as authored — no
-                // `moss-resolved:` prefix, no synthesized target. Internal so
-                // the renderer's `Url::Resolved` invariant holds.
+                // A wiki name is not a browser address. Leaving it clickable
+                // could navigate to a different page with the same slug.
                 found.diagnostics.push(Diagnostic {
                     message: format!("Unresolved link target: {raw}"),
                     source_path: source_path.to_string(),
                     reference: raw.clone(),
                     kind: DiagnosticKind::Other,
                 });
-                *link_url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::Internal));
+                let href = if is_wikilink { String::new() } else { raw };
+                *link_url = Url::Resolved(ResolvedUrl::new(href, UrlKind::Internal));
             }
         }
     });
@@ -697,11 +673,7 @@ fn classify_unresolved_kind(raw: &str) -> UrlKind {
         UrlKind::Tel
     } else if raw.starts_with('#') {
         UrlKind::Anchor
-    } else if raw.starts_with("http://")
-        || raw.starts_with("https://")
-        || raw.starts_with("//")
-        || raw.starts_with("data:")
-    {
+    } else if is_external(raw) {
         UrlKind::External
     } else {
         UrlKind::Internal
@@ -797,7 +769,7 @@ where
                 walk_images_in_block(nested, f);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) => {}
     }
 }
 
@@ -806,7 +778,7 @@ where
     F: FnMut(&mut Inline) -> Option<String>,
 {
     match sc {
-        Shortcode::Subscribe(_) | Shortcode::Buttons(_) | Shortcode::Recent(_) | Shortcode::Form(_) => {}
+        Shortcode::Buttons(_) | Shortcode::Recent(_) | Shortcode::Form(_) => {}
         Shortcode::Gallery(args) => {
             // An item's src is a structural `Url`, resolved by
             // `resolve_shortcode_image_urls`; only its caption holds inlines.
@@ -873,6 +845,7 @@ where
         | Inline::LineBreak
         | Inline::FootnoteRef(_)
         | Inline::TaskMarker(_)
+        | Inline::Embed(_)
         | Inline::Other(_) => {}
     }
 }
@@ -951,7 +924,7 @@ where
                 walk_links_in_block(nested, f);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) => {}
     }
 }
 
@@ -960,7 +933,7 @@ where
     F: FnMut(&mut Url, &str, bool),
 {
     match sc {
-        Shortcode::Subscribe(_) | Shortcode::Recent(_) | Shortcode::Form(_) => {}
+        Shortcode::Recent(_) | Shortcode::Form(_) => {}
         Shortcode::Buttons(args) => {
             for item in &mut args.items {
                 // A wikilink line's fragment is slugged when it is parsed,
@@ -1040,6 +1013,7 @@ where
         | Inline::LineBreak
         | Inline::FootnoteRef(_)
         | Inline::TaskMarker(_)
+        | Inline::Embed(_)
         | Inline::Other(_) => {}
     }
 }
@@ -1075,7 +1049,7 @@ fn gather_text_inline(inline: &Inline, out: &mut String) {
         // A marker is a pointer, not prose: it must not leak into a
         // description, a slug, or a numeric-column probe. A task checkbox is
         // the same — `- [x] Ship it` should summarize as "Ship it".
-        Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Other(_) => {}
+        Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Embed(_) | Inline::Other(_) => {}
     }
 }
 

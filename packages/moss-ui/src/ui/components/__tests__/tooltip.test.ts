@@ -10,13 +10,20 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import {
   initTooltips,
   destroyTooltips,
-  computeTooltipPosition,
   suppressTooltips,
 } from "../tooltip";
+import { overlayPosition } from "../../shared/overlay-layer";
 
 describe("Tooltip", () => {
   afterEach(() => {
     destroyTooltips();
+  });
+
+  describe("Clicks", () => {
+    it("never takes a click, with or without the stylesheet", () => {
+      initTooltips();
+      expect(document.getElementById("moss-tooltip-singleton")?.style.pointerEvents).toBe("none");
+    });
   });
 
   describe("Lifecycle", () => {
@@ -320,7 +327,7 @@ describe("Tooltip", () => {
     });
   });
 
-  describe("computeTooltipPosition", () => {
+  describe("overlayPosition", () => {
     // Helper to create a mock DOMRect
     function mockRect(
       x: number,
@@ -349,7 +356,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(500, 300, 40, 40);
       const tooltipSize = { width: 100, height: 30 };
 
-      const pos = computeTooltipPosition(
+      const pos = overlayPosition(
         triggerRect,
         tooltipSize,
         "left",
@@ -367,7 +374,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(500, 300, 40, 40);
       const tooltipSize = { width: 100, height: 30 };
 
-      const pos = computeTooltipPosition(
+      const pos = overlayPosition(
         triggerRect,
         tooltipSize,
         "right",
@@ -385,7 +392,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(500, 300, 40, 40);
       const tooltipSize = { width: 100, height: 30 };
 
-      const pos = computeTooltipPosition(triggerRect, tooltipSize, "top", viewport);
+      const pos = overlayPosition(triggerRect, tooltipSize, "top", viewport);
 
       // Horizontally centered: trigger center (520) - tooltip.width/2
       expect(pos.left).toBe(520 - 50); // 470
@@ -398,7 +405,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(500, 10, 40, 40);
       const tooltipSize = { width: 100, height: 30 };
 
-      const pos = computeTooltipPosition(triggerRect, tooltipSize, "top", viewport);
+      const pos = overlayPosition(triggerRect, tooltipSize, "top", viewport);
 
       expect(pos.top).toBe(10 + 40 + 8); // below the trigger
       expect(pos.arrowSide).toBe("bottom");
@@ -408,7 +415,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(500, 300, 40, 40);
       const tooltipSize = { width: 100, height: 30 };
 
-      const pos = computeTooltipPosition(triggerRect, tooltipSize, "bottom", viewport);
+      const pos = overlayPosition(triggerRect, tooltipSize, "bottom", viewport);
 
       expect(pos.left).toBe(520 - 50); // 470, horizontally centered
       expect(pos.top).toBe(300 + 40 + 8); // 348, below the trigger
@@ -419,7 +426,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(500, viewport.height - 45, 40, 40);
       const tooltipSize = { width: 100, height: 30 };
 
-      const pos = computeTooltipPosition(triggerRect, tooltipSize, "bottom", viewport);
+      const pos = overlayPosition(triggerRect, tooltipSize, "bottom", viewport);
 
       expect(pos.top).toBe(viewport.height - 45 - 8 - 30); // above the trigger
       expect(pos.arrowSide).toBe("top");
@@ -429,7 +436,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(500, 5, 40, 40);
       const tooltipSize = { width: 100, height: 60 };
 
-      const pos = computeTooltipPosition(
+      const pos = overlayPosition(
         triggerRect,
         tooltipSize,
         "left",
@@ -446,7 +453,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(500, 750, 40, 40);
       const tooltipSize = { width: 100, height: 60 };
 
-      const pos = computeTooltipPosition(
+      const pos = overlayPosition(
         triggerRect,
         tooltipSize,
         "left",
@@ -462,7 +469,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(50, 300, 40, 40);
       const tooltipSize = { width: 100, height: 30 };
 
-      const pos = computeTooltipPosition(
+      const pos = overlayPosition(
         triggerRect,
         tooltipSize,
         "left",
@@ -479,7 +486,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(950, 300, 40, 40);
       const tooltipSize = { width: 100, height: 30 };
 
-      const pos = computeTooltipPosition(
+      const pos = overlayPosition(
         triggerRect,
         tooltipSize,
         "right",
@@ -500,7 +507,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(134, 59, 167, 32); // cover chip
       const tooltipSize = { width: 289, height: 24 };
 
-      const pos = computeTooltipPosition(triggerRect, tooltipSize, "left", narrow);
+      const pos = overlayPosition(triggerRect, tooltipSize, "left", narrow);
 
       // Stays fully within the viewport horizontally, minus EDGE_MARGIN on
       // each side (the bug: right was 598 > 500).
@@ -513,7 +520,7 @@ describe("Tooltip", () => {
       const triggerRect = mockRect(200, 59, 40, 32);
       const tooltipSize = { width: 460, height: 24 };
 
-      const pos = computeTooltipPosition(triggerRect, tooltipSize, "right", narrow);
+      const pos = overlayPosition(triggerRect, tooltipSize, "right", narrow);
 
       expect(pos.left).toBeGreaterThanOrEqual(8);
       expect(pos.left + tooltipSize.width).toBeLessThanOrEqual(narrow.width - 8);
@@ -530,7 +537,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(0, 300, 20, 20);
         const tooltipSize = { width: 100, height: 30 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "left", viewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "left", viewport);
 
         expect(pos.arrowSide).toBe("right");
         expect(pos.left).toBeGreaterThanOrEqual(8);
@@ -540,7 +547,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(viewport.width - 20, 300, 20, 20);
         const tooltipSize = { width: 100, height: 30 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "right", viewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "right", viewport);
 
         expect(pos.arrowSide).toBe("left");
         expect(pos.left + tooltipSize.width).toBeLessThanOrEqual(viewport.width - 8);
@@ -550,7 +557,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(500, 0, 20, 20);
         const tooltipSize = { width: 100, height: 60 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "left", viewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "left", viewport);
 
         expect(pos.top).toBeGreaterThanOrEqual(8);
       });
@@ -559,7 +566,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(500, viewport.height - 20, 20, 20);
         const tooltipSize = { width: 100, height: 60 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "left", viewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "left", viewport);
 
         expect(pos.top + tooltipSize.height).toBeLessThanOrEqual(viewport.height - 8);
       });
@@ -573,7 +580,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(500, 300, 20, 20);
         const tooltipSize = { width: 100, height: viewport.height + 40 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "left", viewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "left", viewport);
 
         expect(pos.top).toBe(8);
       });
@@ -582,7 +589,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(500, 300, 20, 20);
         const tooltipSize = { width: viewport.width + 40, height: 30 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "left", viewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "left", viewport);
 
         expect(pos.left).toBe(8);
       });
@@ -606,7 +613,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(232, 40, 24, 24); // centre x = 244
         const tooltipSize = { width: 220, height: 20 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "bottom", panel);
+        const pos = overlayPosition(triggerRect, tooltipSize, "bottom", panel);
 
         // Centring would want left = 244 - 110 = 134, ending at 354 — past the
         // 280px panel — so the clamp pulls it back to 280 - 8 - 220 = 52.
@@ -624,7 +631,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(500, 10, 20, 20); // centre y = 20
         const tooltipSize = { width: 100, height: 40 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "left", viewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "left", viewport);
 
         // Vertical centring wants top = 20 - 20 = 0; the clamp lifts it to 8.
         expect(pos.top).toBe(8);
@@ -635,7 +642,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(500, 300, 20, 20);
         const tooltipSize = { width: 100, height: 30 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "bottom", viewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "bottom", viewport);
 
         expect(pos.arrowOffset).toBe(50);
       });
@@ -648,7 +655,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(1000, 40, 20, 20); // centre x = 1010
         const tooltipSize = { width: 400, height: 20 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "bottom", viewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "bottom", viewport);
 
         expect(pos.left + pos.arrowOffset).toBeLessThan(1010);
         expect(pos.arrowOffset).toBe(400 - 8);
@@ -663,7 +670,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(134, 59, 167, 32);
         const tooltipSize = { width: 289, height: 24 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "left", narrow);
+        const pos = overlayPosition(triggerRect, tooltipSize, "left", narrow);
 
         expect(pos.left).toBe(500 - 8 - 289);
         expect(pos.arrowSide).toBeNull();
@@ -676,7 +683,7 @@ describe("Tooltip", () => {
         const triggerRect = mockRect(500, 40, 20, 20);
         const tooltipSize = { width: 100, height: 90 };
 
-        const pos = computeTooltipPosition(triggerRect, tooltipSize, "bottom", shortViewport);
+        const pos = overlayPosition(triggerRect, tooltipSize, "bottom", shortViewport);
 
         expect(pos.arrowSide).toBeNull();
       });
@@ -689,7 +696,7 @@ describe("Tooltip", () => {
         const shortViewport = { width: 1024, height: 100 };
         const triggerRect = mockRect(500, 30, 20, 40); // bottom = 70
 
-        const pos = computeTooltipPosition(
+        const pos = overlayPosition(
           triggerRect,
           { width: 100, height: 20 },
           "top",

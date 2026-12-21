@@ -1,0 +1,18 @@
+[
+  { "when": null, "position": "page", "values": {}, "holds": true },
+  { "when": [], "position": "home", "values": {}, "holds": false },
+  { "when": [{ "position": "folder" }, { "position": "home" }], "position": "home", "values": {}, "holds": true },
+  { "when": [{ "position": "folder" }, { "position": "home" }], "position": "page", "values": {}, "holds": false },
+  { "when": [{ "set": "start" }], "position": "page", "values": { "start": "2026-05-01" }, "holds": true },
+  { "when": [{ "set": "start" }], "position": "page", "values": {}, "holds": false },
+  { "when": [{ "set": "start" }], "position": "page", "values": { "start": "" }, "holds": false },
+  { "when": [{ "set": "start" }], "position": "page", "values": { "start": null }, "holds": false },
+  { "when": [{ "set": "children" }], "position": "page", "values": { "children": "[[Archive]]" }, "holds": true },
+  { "when": [{ "set": "children" }], "position": "page", "values": { "children": true }, "holds": true },
+  { "when": [{ "set": "children" }], "position": "page", "values": { "children": false }, "holds": false },
+  { "when": [{ "position": "folder" }, { "set": "children" }], "position": "folder", "values": { "children": false }, "holds": true },
+  { "when": [{ "in": "Articles" }], "position": "page", "folders": ["Articles", "Articles/one.md"], "values": {}, "holds": true },
+  { "when": [{ "in": "Articles" }], "position": "page", "folders": ["Notes", "Notes/one.md"], "values": {}, "holds": false },
+  { "when": [{ "in": "Articles" }], "position": "page", "folders": [], "values": {}, "holds": true },
+  { "when": [{ "in": "Articles" }, { "position": "home" }], "position": "home", "folders": ["index.md"], "values": {}, "holds": true }
+]

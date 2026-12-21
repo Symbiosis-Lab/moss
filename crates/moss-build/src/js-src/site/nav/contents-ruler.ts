@@ -3,12 +3,11 @@
  *
  * One short dash per section, pinned to the window and centred on its height.
  * Hovering (or focusing) the dashes opens their titles to the right; clicking
- * a dash jumps to that section. It is the wide-screen counterpart of the nav
- * island's sections panel and is owned by the island: `initNavIsland` mounts
- * it with the same headings, tears it down on the same morph, and tells it
- * which section is current. Nothing here scans the page for the current
- * section — there is exactly one scrollspy (`currentSection` in
- * nav-island.ts) and this module only listens to it.
+ * a dash jumps to that section. It is the wide-screen counterpart of the
+ * header's contents panel: `mountContents` (contents.ts) mounts it with the
+ * same headings, tears it down on the same morph, and tells it which section
+ * is current. Nothing here scans the page for the current section — the one
+ * scrollspy is in contents.ts and this module only listens to it.
  *
  * Where the geometry matters, it is measured, not breakpointed:
  *
@@ -16,18 +15,20 @@
  *   text column, or of a wider block beside the ruler, so its maximum width is
  *   `reach - GUTTER - labelLeft`, read from the layout. Titles longer than
  *   that, on either ruler, are one line ended with an ellipsis by CSS.
- * - Under `MIN_LABEL` of room a label names nothing, so the ruler stays away
- *   and the island is all there is.
+ * - Under `MIN_LABEL` of room a label names nothing beside the text, so the
+ *   titles open over it instead (`data-over`, on either ruler) wherever the
+ *   dashes stand `OVER_CLEARANCE` clear of the text; with less, the ruler
+ *   stays away and the contents button is all there is.
  * - A `contents: pictures` ruler is up wherever the page reserves its lane:
  *   site.css narrows the column there and sets `--moss-contents-lane` on
  *   `body`, and this module reads only whether that is set, so the media
  *   condition has one owner and nothing here measures the margin.
  * - A site can switch it off with CSS (`display: none`, `visibility: hidden`);
- *   whether it is actually rendered is read on every pass, so the island
- *   comes back however it was hidden.
+ *   whether it is actually rendered is read on every pass, so the contents
+ *   button comes back however it was hidden.
  * - It stays away on a right-to-left page, whose margin is on the other side,
- *   until the ruler mirrors; the island is the contents list there.
- * - It also stays away when the dashes would not fit between the island's bar
+ *   until the ruler mirrors; the contents button is the list there.
+ * - It also stays away when the dashes would not fit between the header's row
  *   and the bottom of the window — the list must not scroll, because scrolling
  *   would clip the labels that hang out of it.
  *
@@ -37,7 +38,7 @@
  * section's picture after its name (contents-lens.ts).
  *
  * Where the page and the window give the ruler room, it is the page's one
- * contents list from top to bottom, wherever the reader is: the island never
+ * contents list from top to bottom, wherever the reader is: the row never
  * takes the sections back on a scroll. It only fades where it would stand over
  * something: the opening above the first section, a wide block, the page's
  * closing picture, and whatever follows the author's `contents=end` marker.
@@ -59,6 +60,11 @@ const GUTTER = 24;
  *  is a few letters of a title, which names nothing. */
 const MIN_LABEL = 96;
 
+/** How far the dashes must stand from the text for titles to open over it:
+ *  two gutters, so a margin that only just holds the dashes (a centred column
+ *  on a tablet) keeps the contents button. */
+const OVER_CLEARANCE = 2 * GUTTER;
+
 /** Fade out once the `contents=end` marker is above the middle of the window. */
 const HIDE_ABOVE = 0.5;
 
@@ -66,13 +72,16 @@ export interface RulerOptions {
   headings: HTMLElement[];
   /** Each heading's title, without its permalink anchor. */
   titles: string[];
-  /** The nav's accessible name — the island's localized "sections" string. */
+  /** Which headings are sub-sections: shorter dashes, and the first rows to
+   *  go when the list does not fit the window. */
+  subs: boolean[];
+  /** The nav's accessible name — the localized "sections" string. */
   label: string;
-  /** The island: receives `data-ruler` (`on` while the list is on screen,
-   *  `away` while it is the contents list but faded, `off` where the island
-   *  is), and emits `SECTION_SYNC_EVENT`. */
-  island: HTMLElement;
-  /** Space the island's bar occupies at the top of the window. */
+  /** The header: receives `data-ruler` (`on` while the list is on screen,
+   *  `away` while it is the contents list but faded, `off` where the
+   *  contents button is), and emits `SECTION_SYNC_EVENT`. */
+  host: HTMLElement;
+  /** Space the header's row occupies at the top of the window. */
   clearance: () => number;
   /** Set on a page with `contents: pictures`: each entry is a section's
    *  picture, or null for a section with no image. */
@@ -91,7 +100,7 @@ const hasOwnText = (el: Element): boolean =>
 
 /** Mount the ruler. Returns its disposer: removes the node and every listener. */
 export function mountContentsRuler(opts: RulerOptions): () => void {
-  const { headings, titles, island } = opts;
+  const { headings, titles, host } = opts;
   const first = headings[0];
   const article = first.closest("article") ?? first.closest("main") ?? document.body;
   const stack = teardownStack();
@@ -121,11 +130,13 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
       link.append(frame);
       link.setAttribute("data-pic", "");
     }
+    link.toggleAttribute("data-sub", opts.subs[i]);
     const item = document.createElement("li");
     item.append(link);
     list.append(item);
     return link;
   });
+  const subItems = links.filter((_, i) => opts.subs[i]).map((link) => link.parentElement!);
   const labels = links.map(
     (link) => link.querySelector<HTMLElement>(".moss-contents-ruler-label")!,
   );
@@ -155,19 +166,21 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
   /** Measured by `layout` while the ruler can show, null while it cannot.
    *  `edge` is where the margin a band reaches into ends: the text's left for
    *  the plain ruler, whose titles stop short of it, and the dashes' right for
-   *  a pictures ruler, whose text sits beyond its own lane. `bands` is null
-   *  until the next pass that needs them. */
-  let geo: { edge: number; labelLeft: number; bands: Element[] | null } | null = null;
-  /** The labels' last written width; 0 before the first. */
-  let labelWidth = 0;
+   *  a pictures ruler, whose text sits beyond its own lane. `over` is set
+   *  where the titles open over the text. `bands` is null until the next pass
+   *  that needs them. */
+  let geo: { edge: number; labelLeft: number; over: boolean; bands: Element[] | null } | null = null;
+  /** The labels' last written width: null while they open over the text at
+   *  the CSS measure; 0 before the first. */
+  let labelWidth: number | null = 0;
   let disposed = false;
 
   /**
-   * One frame's reading and writing, run when the island's scrollspy reports.
+   * One frame's reading and writing, run when the scrollspy reports.
    *
    * The ruler is the contents list whenever it is rendered (not `hidden`, and
-   * not hidden by the site's own CSS), faded or not; the island drops its own
-   * sections for exactly that, so the list has one place on a page. Reads
+   * not hidden by the site's own CSS), faded or not; the header drops its contents
+   * button for exactly that, so the list has one place on a page. Reads
    * come first, then the writes.
    */
   function fade(): void {
@@ -194,8 +207,8 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
           if (box.top < zone.bottom && box.bottom > zone.top) reach = Math.min(reach, box.left);
         }
       }
-      width = Math.max(0, Math.floor(reach - GUTTER - geo.labelLeft));
-      covered = reach < zone.right || (!opts.pictures && width < MIN_LABEL);
+      width = geo.over ? null : Math.max(0, Math.floor(reach - GUTTER - geo.labelLeft));
+      covered = reach < zone.right || (!opts.pictures && width !== null && width < MIN_LABEL);
     }
     const rendered =
       !nav.hidden &&
@@ -206,9 +219,9 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
     nav.toggleAttribute("data-away", away);
     if (!opts.pictures && width !== labelWidth) {
       labelWidth = width;
-      labels.forEach((label) => (label.style.maxWidth = `${width}px`));
+      labels.forEach((label) => (label.style.maxWidth = width === null ? "" : `${width}px`));
     }
-    island.dataset.ruler = !rendered ? "off" : away ? "away" : "on";
+    host.dataset.ruler = !rendered ? "off" : away ? "away" : "on";
   }
 
   function layout(): void {
@@ -220,16 +233,36 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
     nav.hidden = false;
     const textLeft = first.getBoundingClientRect().left;
     const labelLeft = labels[0].getBoundingClientRect().left;
-    const listBox = list.getBoundingClientRect();
+    // Shows the whole list, or else its sections alone, and returns its box
+    // if it fits between the row and the foot of the window.
+    const showSubsIfFit = (subsShown: boolean): DOMRect | null => {
+      subItems.forEach((item) => (item.hidden = !subsShown));
+      const box = list.getBoundingClientRect();
+      return (window.innerHeight - box.height) / 2 >= opts.clearance() ? box : null;
+    };
+    const fitted = showSubsIfFit(true) ?? (subItems.length > 0 ? showSubsIfFit(false) : null);
+    const fits = fitted !== null;
+    const listBox = fitted ?? list.getBoundingClientRect();
     // Up to the gutter before the text is the margin the plain ruler's titles
     // may use.
     const room = Math.floor(textLeft - GUTTER - labelLeft);
-    const fits = (window.innerHeight - listBox.height) / 2 >= opts.clearance();
+    // The open names (with a pictures ruler, their pictures and the veil
+    // behind them too) stop a gutter short of the text where the margin
+    // holds a `MIN_LABEL` name, and open over the text at full length where
+    // it does not.
+    const span = opts.pictures ? parseFloat(getComputedStyle(nav).getPropertyValue("--moss-contents-span")) : 0;
+    const over = room - span < MIN_LABEL;
     const eligible = opts.pictures
       ? getComputedStyle(document.body).getPropertyValue("--moss-contents-lane").trim() !== "" && fits
-      : !vertical && !rtl && room >= MIN_LABEL && fits;
+      : !vertical && !rtl && fits && (!over || textLeft - listBox.right >= OVER_CLEARANCE);
     nav.hidden = !eligible;
-    geo = eligible ? { edge: opts.pictures ? listBox.right : textLeft, labelLeft, bands: null } : null;
+    nav.toggleAttribute("data-over", eligible && over);
+    if (opts.pictures) {
+      nav.style.setProperty("--moss-contents-room", eligible && !over ? `${room}px` : null);
+      nav.style.setProperty("--moss-contents-reach", eligible && !over ? `${Math.ceil(labelLeft - nav.getBoundingClientRect().left) + room}px` : null);
+    }
+    geo = eligible ? { edge: opts.pictures ? listBox.right : textLeft, labelLeft, over, bands: null } : null;
+    mark();
     fade();
   }
 
@@ -269,14 +302,21 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
   on(nav, "focusin", fade);
   on(nav, "focusout", () => requestAnimationFrame(fade));
 
-  // The one scrollspy lives in nav-island.ts; this is its output, once a frame.
+  // The one scrollspy lives in contents.ts; this is its output, once a frame.
+  // With the sub-sections gone, the current row is the section they are in.
+  let current = -1;
   let marked = Number.NaN;
-  on(island, SECTION_SYNC_EVENT, (event) => {
+  function mark(): void {
+    let row = current;
+    while (row >= 0 && links[row].parentElement!.hidden) row--;
+    if (row === marked) return;
+    marked = row;
+    markRows(links, row);
+  }
+  on(host, SECTION_SYNC_EVENT, (event) => {
     fade();
-    const { index } = (event as CustomEvent<SectionSyncDetail>).detail;
-    if (index === marked) return;
-    marked = index;
-    markRows(links, index);
+    current = (event as CustomEvent<SectionSyncDetail>).detail.index;
+    mark();
   });
 
   // Without hover (a tablet in landscape) the labels need a gesture of their
@@ -296,6 +336,6 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
   return () => {
     disposed = true;
     stack.release();
-    delete island.dataset.ruler;
+    delete host.dataset.ruler;
   };
 }

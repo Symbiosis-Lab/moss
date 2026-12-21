@@ -19,25 +19,19 @@ use crate::types::services::BuildServices;
 use std::sync::{Arc, RwLock};
 
 struct Vault {
-    // `register_session` drains every session in the process-global registry,
-    // so a test that registers one (a deploy, a one-shot build, any other
-    // `Vault`) shuts down the session of a seal test running beside it, and
-    // that test's seal never promotes. Tests that register sessions serialize
-    // on this lock; it is held for the vault's whole life.
+    // Held for the vault's whole life. Tests holding this lock change process
+    // environment the seal and search paths read; without it a search settle
+    // here misses its edit when the whole suite runs in parallel.
     _serial: std::sync::MutexGuard<'static, ()>,
     _tmp: tempfile::TempDir,
     folder: std::path::PathBuf,
-    folder_key: String,
     mp: crate::moss_paths::MossPaths,
     session: Arc<FolderSession>,
     served: crate::moss_paths::ServedCell,
+    // Its own: a folder with a window may use a quarter of the cores, and sibling
+    // tests' encodes hold more of the process's pool than that for minutes.
+    cores: &'static crate::system::folder_session::CorePool,
     _record: Arc<crate::build::lifecycle::LifecycleCell>,
-}
-
-impl Drop for Vault {
-    fn drop(&mut self) {
-        crate::system::folder_session::registry().remove(&self.folder_key);
-    }
 }
 
 impl Vault {
@@ -47,13 +41,11 @@ impl Vault {
         std::fs::create_dir_all(&base).unwrap();
         let tmp = tempfile::Builder::new().prefix("moss-seal-phase").tempdir_in(&base).unwrap();
         let folder = tmp.path().canonicalize().unwrap();
-        let folder_key = folder.to_string_lossy().to_string();
         let session = FolderSession::new(folder.clone());
-        crate::system::folder_session::registry().insert(folder_key.clone(), session.clone());
         let mp = crate::moss_paths::MossPaths::new(&folder);
         let record = crate::build::lifecycle::lock_for(&mp);
         std::fs::write(folder.join("index.md"), "---\ntitle: Home\n---\n\nv0\n").unwrap();
-        Self { _serial: serial, _tmp: tmp, folder, folder_key, mp, session, served: crate::moss_paths::Served::test_cell(std::path::PathBuf::new()), _record: record }
+        Self { _serial: serial, _tmp: tmp, folder, mp, session, served: crate::moss_paths::Served::test_cell(std::path::PathBuf::new()), cores: crate::system::folder_session::CorePool::own(), _record: record }
     }
 
     /// One long-lived-arm build (`exits_after_build: false`, a real
@@ -65,6 +57,7 @@ impl Vault {
     fn host(&self) -> HostPorts {
         let mut services = BuildServices::headless();
         services.session = Some(self.session.clone());
+        services.encode_pool = Some(self.cores);
         HostPorts { site_dir: Some(self.served.clone()), spawner: Arc::new(TokioSpawner), services, ..test_host_ports() }
     }
 
@@ -95,14 +88,17 @@ impl Vault {
     /// the (now debounced) materialize phase, which no longer gates
     /// `has_ui_bound()` the moment it is handed to the lane. See
     /// `build.rs`'s call site comment on why that decoupling is deliberate.
+    /// The half includes image encodes and the preview card, CPU work that
+    /// can take ten seconds in a debug build and grows with machine load,
+    /// so the bound is wall-clock with wide headroom, not a count of polls.
     async fn drained(&self) {
-        for _ in 0..2000 {
-            if !self.session.has_ui_bound() {
-                return;
+        tokio::time::timeout(std::time::Duration::from_secs(60), async {
+            while self.session.has_ui_bound() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        panic!("the seal's per-build half never finished");
+        })
+        .await
+        .expect("the seal's per-build half never finished");
     }
 
     fn edit(&self, body: &str) {
@@ -349,7 +345,7 @@ async fn the_search_mount_settles_and_serves_the_held_bundle() {
     vault.build().await;
     vault.drained().await;
 
-    let (port, _, shutdown) = crate::ops::serve::start_server(crate::ops::serve::ServeConfig::new(vault.served.clone(), 59600))
+    let (port, _, shutdown) = crate::ops::serve::start_server(crate::ops::serve::ServeConfig { session: Some(vault.session.clone()), ..crate::ops::serve::ServeConfig::new(vault.served.clone(), 59600) })
         .await
         .expect("server starts");
     let url = format!("http://localhost:{port}/_moss/pagefind/pagefind-entry.json");
@@ -389,6 +385,25 @@ async fn an_open_that_stops_at_its_entry_still_gives_the_preview_address() {
     assert!(message.contains("http://localhost:47312"), "no preview address: {message}");
 }
 
+/// The docs site's demo scene: a JSON file the build copies through and a page
+/// script fetches. Editing it is an edit, though no template reads it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edited_copied_json_file_is_not_unchanged() {
+    let vault = Vault::new();
+    let scene = std::path::Path::new("home/ui/demo/scenes/write-and-preview.json");
+    std::fs::create_dir_all(vault.folder.join(scene.parent().unwrap())).unwrap();
+    std::fs::write(vault.folder.join(scene), r#"{"steps": ["write"]}"#).unwrap();
+    for _ in 0..2 {
+        vault.open().await;
+        settle(&vault.mp).await;
+    }
+    assert!(vault.open().await.starts_with("Unchanged since the last build."), "the fixture stops before the edit");
+    std::fs::write(vault.folder.join(scene), r#"{"steps": ["write", "preview"]}"#).unwrap();
+    let message = vault.open().await;
+    assert!(!message.starts_with("Unchanged since the last build."), "the edit was missed: {message}");
+    assert_eq!(std::fs::read_to_string(vault.mp.staging_dir().join(scene)).unwrap(), r#"{"steps": ["write", "preview"]}"#);
+}
+
 /// A search read after a session's last edit publishes a bundle no build has
 /// adopted, so staging still holds the bundle before it, and an open that
 /// stops builds nothing that would adopt it. The search mount answers from
@@ -405,7 +420,7 @@ async fn a_stopped_open_searches_the_bundle_the_last_search_read_published() {
     assert!(settle(&vault.mp, true).await, "the search read indexed the edit");
 
     assert!(vault.open().await.starts_with("Unchanged since the last build."), "the open stopped");
-    let (port, _, shutdown) = crate::ops::serve::start_server(crate::ops::serve::ServeConfig::new(vault.served.clone(), 59630))
+    let (port, _, shutdown) = crate::ops::serve::start_server(crate::ops::serve::ServeConfig { session: Some(vault.session.clone()), ..crate::ops::serve::ServeConfig::new(vault.served.clone(), 59630) })
         .await
         .expect("server starts");
     let body = search_entry(port).await;
@@ -428,7 +443,7 @@ async fn a_search_while_a_build_runs_waits_for_it_and_finds_the_edit() {
     vault.drained().await;
     crate::build::feeds::search_lane::settle(&vault.mp, true).await;
 
-    let (port, _, shutdown) = crate::ops::serve::start_server(crate::ops::serve::ServeConfig::new(vault.served.clone(), 59610))
+    let (port, _, shutdown) = crate::ops::serve::start_server(crate::ops::serve::ServeConfig { session: Some(vault.session.clone()), ..crate::ops::serve::ServeConfig::new(vault.served.clone(), 59610) })
         .await
         .expect("server starts");
     let building = vault.session.hold_ui_bound();
@@ -454,7 +469,7 @@ async fn the_first_search_during_a_picture_batch_still_gets_an_index() {
     vault.build().await;
     vault.drained().await;
 
-    let (port, _, shutdown) = crate::ops::serve::start_server(crate::ops::serve::ServeConfig::new(vault.served.clone(), 59620))
+    let (port, _, shutdown) = crate::ops::serve::start_server(crate::ops::serve::ServeConfig { session: Some(vault.session.clone()), ..crate::ops::serve::ServeConfig::new(vault.served.clone(), 59620) })
         .await
         .expect("server starts");
     let _converting = vault.session.hold_converting();
@@ -565,33 +580,26 @@ async fn a_materialize_waiting_for_the_folder_build_lock_leaves_the_stage_write_
     assert!(vault.mp.current_generation_id().is_ok(), "the materialize must promote once it gets the lock");
 }
 
-/// (e) A folder switch (or close) removes the folder's session from the
-/// registry as its first teardown step — a real app's workspace-close
-/// handler does this before anything else runs — so `settle` must complete
-/// a pending seal using ITS OWN `Arc<FolderSession>`
-/// clone (carried in `PendingSeal` since the per-build half handed off),
-/// never a fresh registry lookup. Otherwise "complete the pending seal rather
-/// than abandon it" would silently regress into abandoning it the moment a
-/// real switch handler called it.
+/// (e) Once the folder is closed or another is open, a pending seal is no
+/// longer the open folder's: `settle` must leave the stage and the current
+/// pointer as the folder's new owner has them rather than promote over it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn settle_completes_a_pending_seal_even_after_the_folder_session_is_deregistered() {
-    let vault = Vault::new();
+async fn settle_does_not_promote_a_pending_seal_once_the_folder_is_closed() {
+    let mut vault = Vault::new();
+    let registry = crate::system::folder_session::FolderSessionRegistry::new();
+    vault.session = registry.open(&vault.folder).await;
     vault.build().await;
     vault.drained().await;
 
     // The switch/close handler's own first step, simulated here directly.
-    crate::system::folder_session::registry().remove(&vault.folder_key);
-    assert!(
-        crate::system::folder_session::registry().get(&vault.folder_key).is_none(),
-        "sanity: the session must actually be gone from the registry"
-    );
+    registry.close();
+    assert!(registry.current().is_none() && !vault.session.is_current(), "sanity: the session must no longer be the open folder");
 
     crate::build::seal_phase::settle(&vault.mp).await;
 
     assert!(
-        vault.mp.current_ptr().exists(),
-        "settle must still materialize and promote the pending generation — completing \
-         it, not abandoning it, is the whole point of calling settle from a switch/close path"
+        !vault.mp.current_ptr().exists(),
+        "a seal whose folder was closed must not promote its generation"
     );
 }
 

@@ -88,6 +88,16 @@ fn project_config_read_with(project_path: &str, read: TomlReader) -> Result<Conf
     }
 }
 
+/// The settings a build goes by, refused when the scan read the folder under
+/// other plain folders: what strangers wrote may be in its result whole.
+pub(crate) fn parse_as_scanned(text: &str, scanned: &moss_core::frontmatter::plain_folders::PlainFolders) -> Result<ConfigFile, String> {
+    let config = ConfigFile::parse(text)?;
+    if config.plain_folders()? != *scanned {
+        return Err("`[build] plain` or `guest` changed while the site was being read. Build it again.".into());
+    }
+    Ok(config)
+}
+
 /// Why this moss is too old for a site. An older engine meeting newer syntax
 /// renders it wrong without an error, so the folder has to say so: preview
 /// still renders (with a notice), while every door that reaches an audience
@@ -99,6 +109,9 @@ pub enum Unmet {
     SchemaAhead { found: u32 },
     /// A `min_moss_version` above this moss, from the site or a plugin.
     Needs { version: String, by: NeededBy },
+    /// A plugin `min_moss_version` that is not a version: the loader refuses
+    /// the plugin, so the doors refuse the site.
+    UnreadableFloor { floor: String, plugin: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,41 +148,50 @@ impl std::fmt::Display for Unmet {
                 "The {name} plugin in this site needs moss {version} or later; this is moss \
                  {running}. Update moss first.",
             ),
+            Unmet::UnreadableFloor { floor, plugin } => write!(
+                f,
+                "The {plugin} plugin in this site names a moss version moss can't read: \
+                 {floor}. Update or remove the plugin.",
+            ),
         }
     }
 }
 
 /// Whether this moss is new enough for the site: the folder's settings
 /// schema, its `min_moss_version`, and each plugin manifest's, whichever asks
-/// for most. A floor that does not parse asks for nothing, as a plugin's
-/// unparseable floor already does.
+/// for most. The site's own floor asks for nothing when it does not parse; a
+/// plugin's refuses, as the loader refuses that plugin.
 pub fn moss_requirement(cfg: &ConfigFile, plugins_dir: &Path) -> Option<Unmet> {
     if let Some(found) = cfg.schema_version_ahead() {
         return Some(Unmet::SchemaAhead { found });
     }
-    let site = cfg.min_moss_version().map(|v| (v.to_string(), NeededBy::Site));
+    let site = cfg.min_moss_version().and_then(|v| Unmet::needs(v, NeededBy::Site));
     // Site last, so it names the requirement when a plugin asks for the same.
-    plugin_floors(plugins_dir)
+    plugin_requirements(plugins_dir)
         .into_iter()
         .chain(site)
-        .filter_map(|(floor, by)| Unmet::needs(&floor, by))
         .max_by_key(|unmet| match unmet {
             Unmet::Needs { version, .. } => crate::system::version_core(version),
-            Unmet::SchemaAhead { .. } => None,
+            Unmet::SchemaAhead { .. } | Unmet::UnreadableFloor { .. } => None,
         })
 }
 
-/// Each plugin manifest's `min_moss_version`, read without loading the
+/// Each plugin floor this moss does not meet, read without loading the
 /// plugin: a refused plugin's floor still counts, since the site may not work
 /// without it. A manifest that cannot be read or is not JSON contributes nothing.
-fn plugin_floors(plugins_dir: &Path) -> Vec<(String, NeededBy)> {
+fn plugin_requirements(plugins_dir: &Path) -> Vec<Unmet> {
+    use crate::plugins::install::registry_client::enforce::Refusal;
     let Ok(entries) = std::fs::read_dir(plugins_dir) else { return Vec::new() };
     entries
         .flatten()
         .filter_map(|entry| {
             let manifest = crate::plugins::bundled::read_installed_floor(&entry.path())?;
-            let name = moss_core::untrusted_text::bounded(&manifest.name, moss_core::untrusted_text::MAX_NAME);
-            Some((manifest.min_moss_version?, NeededBy::Plugin(name)))
+            let plugin = moss_core::untrusted_text::bounded(&manifest.name, moss_core::untrusted_text::MAX_NAME);
+            match manifest.refusal()? {
+                Refusal::Incompatible { needs, .. } => Some(Unmet::Needs { version: needs, by: NeededBy::Plugin(plugin) }),
+                Refusal::UnreadableFloor { floor } => Some(Unmet::UnreadableFloor { floor, plugin }),
+                _ => None,
+            }
         })
         .collect()
 }
@@ -193,17 +215,22 @@ pub fn ensure_config_current(project_path: &str) -> Result<(), String> {
 }
 
 /// The config checks every publish route runs first: this moss is new enough
-/// for the site ([`ensure_config_current`]), and when the generation being
-/// published restricted a page, the site names the first moss with members as
-/// its floor, so a moss without them refuses to publish it rather than publish
-/// those pages whole. A floor that cannot be written refuses the publish.
+/// for the site ([`ensure_config_current`]), and a site that names plain or
+/// guest folders, or whose generation being published restricted a page,
+/// carries the first moss that reads them as its floor. Settings that cannot be
+/// read and a floor that cannot be written refuse the publish.
 pub fn publish_door(project_path: &Path, restricts_pages: bool) -> Result<(), String> {
-    ensure_config_current(&project_path.to_string_lossy())?;
-    if restricts_pages {
-        crate::vault::config::require_members_moss(project_path)
-            .map_err(|e| format!("moss could not write .moss/config.toml. {e}"))?;
-    }
-    Ok(())
+    use crate::vault::config::{require_moss, MEMBERS_MOSS, PLAIN_MOSS};
+    let site = project_path.to_string_lossy();
+    ensure_config_current(&site)?;
+    let floor = if !read_project_config(&site)?.plain_folders()?.is_empty() {
+        PLAIN_MOSS
+    } else if restricts_pages {
+        MEMBERS_MOSS
+    } else {
+        return Ok(());
+    };
+    require_moss(project_path, floor).map_err(|e| format!("moss could not write .moss/config.toml. {e}"))
 }
 
 /// The most origins `[site] embeddable_on` may name; the host refuses more.
@@ -317,8 +344,8 @@ pub fn get_site_search(project_path: &str) -> Result<Option<bool>, String> {
 /// [deployment]` holds moss's own records (project identity + one
 /// [`crate::config::deployment::DeploymentRecord`] per target ever
 /// published), while the selector — which target is in effect NOW — derives
-/// from the user's `[hooks] deploy` in config.toml plus `site_id`
-/// ([`crate::config::deployment::derive_deploy_method`]). The returned
+/// from the user's `[hooks] deploy` in config.toml and the records
+/// ([`crate::config::deployment::DeploymentState::deploy_method`]). The returned
 /// view carries the ACTIVE target's record; the other targets' records stay
 /// on disk untouched, which is what lets a user switch hosts freely.
 pub fn get_domain_config(project_path: &str) -> Result<DomainDeploymentConfig, String> {
@@ -328,14 +355,14 @@ pub fn get_domain_config(project_path: &str) -> Result<DomainDeploymentConfig, S
 /// [`get_domain_config`] with every file read through `read`, so a caller that
 /// must answer at once passes [`read_managed_toml_no_wait`].
 pub fn domain_config_read_with(project_path: &str, read: TomlReader) -> Result<DomainDeploymentConfig, String> {
-    let state = deployment_state_read_with(project_path, read)?;
-    // ONE parse of config.toml for both authored inputs: the target selector
-    // (`[hooks] deploy`) and the site's address (`[site].url`). The raw
-    // key, deliberately NOT `plugins::discovery::get_hook_config`, which
+    // ONE parse of config.toml for every authored input: the site id, the
+    // target selector (`[hooks] deploy`) and the site's address (`[site].url`).
+    // The raw key, deliberately NOT `plugins::discovery::get_hook_config`, which
     // injects the build-time `DEFAULT_DEPLOYER` fallback: an unconfigured
     // folder must read as "no selection" so the first publish opens the
     // choice, not a silent default.
     let config = project_config_read_with(project_path, read)?;
+    let state = deployment_state_for(project_path, read, &config)?;
     let hooks_deploy = config
         .section(&["hooks", "deploy"])
         .and_then(|v| v.as_str())
@@ -346,10 +373,7 @@ pub fn domain_config_read_with(project_path: &str, read: TomlReader) -> Result<D
         .site_address()?
         .and_then(|url| crate::build::site_url::SiteUrl::parse(&url).ok())
         .map(|url| url.host_name().to_string());
-    let method = crate::config::deployment::derive_deploy_method(
-        hooks_deploy.as_deref(),
-        state.site_id.as_deref(),
-    );
+    let method = state.deploy_method(hooks_deploy.as_deref());
     Ok(state.flat_view(method, domain))
 }
 
@@ -427,31 +451,53 @@ fn deployment_state_read_with(
     project_path: &str,
     read: TomlReader,
 ) -> Result<crate::config::deployment::DeploymentState, String> {
-    let state_path = Path::new(project_path).join(".moss").join("state.toml");
-    let Some(content) = read(&state_path)? else {
-        return Ok(Default::default());
-    };
-    deployment_state_from_document(&state_path, &content)
+    let config = project_config_read_with(project_path, read)?;
+    deployment_state_for(project_path, read, &config)
 }
 
-/// Read `site_id` from `.moss/state.toml [deployment]`.
+/// The folder's deployment state, its site id taken from `config.toml`, which
+/// travels with the folder: a copy synced or cloned without the `state.toml`
+/// of the computer that published it still names its site.
+fn deployment_state_for(
+    project_path: &str,
+    read: TomlReader,
+    config: &ConfigFile,
+) -> Result<crate::config::deployment::DeploymentState, String> {
+    let state_path = Path::new(project_path).join(".moss").join("state.toml");
+    let mut state = match read(&state_path)? {
+        Some(content) => deployment_state_from_document(&state_path, &content)?,
+        None => Default::default(),
+    };
+    if let Some(site) = moss_site(config) {
+        state.site_id = Some(site);
+    }
+    Ok(state)
+}
+
+/// `[deploy.moss] site`: the folder's site on moss's hosting.
+pub(crate) fn moss_site(config: &ConfigFile) -> Option<String> {
+    let site = config.section(&["deploy", "moss", "site"])?.as_str()?.trim();
+    (!site.is_empty()).then(|| site.to_string())
+}
+
+/// The folder's site id on moss's hosting.
 ///
 /// The "have I deployed this folder yet?" question, which the domain verb, the
 /// email commands and the newsletter sender each ask before they can name a
 /// site. It sits beside the reader it wraps rather than in any one caller.
 pub fn site_id_for_folder(folder: &Path) -> Result<String, String> {
     let config = get_domain_config(&folder.to_string_lossy())
-        .map_err(|e| format!("failed to read .moss/state.toml: {}", e))?;
+        .map_err(|e| format!("failed to read the folder's site: {}", e))?;
     config
         .site_id
-        .ok_or_else(|| "no site_id — deploy this folder first (moss deploy <folder>)".to_string())
+        .ok_or_else(|| "no site_id — publish this folder first (moss publish <folder>)".to_string())
 }
 
-/// The seta a build's forms post to, and the site's id there when it is on the moss host.
+/// The seta a build's forms post to, and the site's id there when it has one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetaSite {
     pub url: &'static str,
-    /// `None` unpublished, or published elsewhere: forms that post to seta render pending.
+    /// `None` with no site on moss's service: forms that post to seta render pending.
     pub site_id: Option<String>,
 }
 
@@ -467,7 +513,7 @@ impl SetaSite {
         let deploy = get_domain_config(project_path).unwrap_or_default();
         SetaSite {
             url: resolve_environment(project_path).seta_url(),
-            site_id: crate::build::features::email::subscribe_site_id(&deploy).map(str::to_string),
+            site_id: deploy.seta_site_id().map(str::to_string),
         }
     }
 
@@ -487,9 +533,20 @@ impl SetaSite {
 /// 3. `.moss/config.toml` top-level `environment` field.
 /// 4. Default: Production.
 pub fn resolve_environment(project_path: &str) -> HostingEnvironment {
+    resolve_environment_with(project_path, read_managed_toml).unwrap_or(HostingEnvironment::Production)
+}
+
+/// [`resolve_environment`] for a caller that must not wait on a download:
+/// `None` when the answer lives in a config that is still in the cloud.
+pub fn resolve_environment_no_wait(project_path: &str) -> Option<HostingEnvironment> {
+    resolve_environment_with(project_path, read_managed_toml_no_wait)
+}
+
+/// `None` when the config could not be read and nothing above it decided.
+fn resolve_environment_with(project_path: &str, read: TomlReader) -> Option<HostingEnvironment> {
     if let Some(name) = crate::build::inputs::env("MOSS_ENV") {
         if let Some(env) = parse_env_name(name.trim()) {
-            return env;
+            return Some(env);
         }
         log::info!("MOSS_ENV='{}' is not one of staging|local|production; ignoring", name);
     }
@@ -499,20 +556,18 @@ pub fn resolve_environment(project_path: &str) -> HostingEnvironment {
         // Production (the client uses the raw URL directly via get_seta_url()/
         // for_environment()). String-contains matches the localhost style above.
         let is_localhost = url.contains("localhost") || url.contains("127.0.0.1");
-        return if is_localhost {
+        return Some(if is_localhost {
             HostingEnvironment::Local
         } else if url.contains("staging.mosspub.com") {
             HostingEnvironment::Staging
         } else {
             HostingEnvironment::Production
-        };
+        });
     }
-    if let Ok(Some(name)) = get_environment_field(project_path) {
-        if let Some(env) = parse_env_name(name.trim()) {
-            return env;
-        }
+    match project_config_read_with(project_path, read) {
+        Ok(config) => Some(config.environment().and_then(|name| parse_env_name(name.trim())).unwrap_or(HostingEnvironment::Production)),
+        Err(_) => None,
     }
-    HostingEnvironment::Production
 }
 
 /// Get the persisted site language from .moss/config.toml [site] section
@@ -671,14 +726,10 @@ mod attachment_folder_tests {
     /// A folder nobody has deployed has no `site_id`, and the error says what
     /// to run — the domain verb and the newsletter sender both stop here.
     #[test]
-    fn site_id_for_folder_errors_without_state_toml() {
+    fn site_id_for_folder_errors_without_a_site() {
         let tmp = tempfile::tempdir().unwrap();
         let err = site_id_for_folder(tmp.path()).unwrap_err();
-        assert!(
-            err.contains("no site_id") || err.contains("state.toml"),
-            "got: {}",
-            err
-        );
+        assert!(err.contains("no site_id"), "got: {}", err);
     }
 }
 
@@ -758,14 +809,31 @@ mod version_ahead_guard_tests {
 
     /// The publish door names the members floor only for a generation that
     /// restricted a page, and refuses when it cannot write it.
+    #[cfg(unix)]
     #[test]
     fn publish_door_refuses_a_members_generation_whose_floor_cannot_be_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let moss = dir.path().join(".moss");
+        std::fs::create_dir_all(&moss).unwrap();
+        std::fs::write(moss.join("config.toml"), "[site]\n").unwrap();
+        let allow = |mode| std::fs::set_permissions(&moss, std::fs::Permissions::from_mode(mode)).unwrap();
+        allow(0o555);
+        let (open, members) = (publish_door(dir.path(), false), publish_door(dir.path(), true));
+        allow(0o755);
+        assert_eq!(open, Ok(()));
+        let err = members.unwrap_err();
+        assert!(err.starts_with("moss could not write .moss/config.toml."), "got: {err}");
+    }
+
+    /// They may name a guest folder.
+    #[test]
+    fn publish_door_refuses_settings_it_cannot_read() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
-        std::fs::write(dir.path().join(".moss/config.toml"), "[site\n").unwrap();
-        assert!(publish_door(dir.path(), false).is_ok());
-        let err = publish_door(dir.path(), true).unwrap_err();
-        assert!(err.starts_with("moss could not write .moss/config.toml."), "got: {err}");
+        assert_eq!(publish_door(dir.path(), false), Ok(()), "a site without settings has none to read");
+        std::fs::write(dir.path().join(".moss/config.toml"), "[build]\nguest = [\"gifts\"\n").unwrap();
+        assert!(publish_door(dir.path(), false).is_err());
     }
 
     #[test]
@@ -776,6 +844,19 @@ mod version_ahead_guard_tests {
         std::fs::write(moss.join("config.toml"), "min_moss_version = \"99.0.0\"\n").unwrap();
         let err = ensure_config_current(dir.path().to_str().unwrap()).unwrap_err();
         assert!(err.contains("needs moss 99.0.0"), "got: {err}");
+    }
+
+    /// The loader refuses a plugin whose floor it can't read, so the outward
+    /// doors refuse the site that carries it, naming the plugin.
+    #[test]
+    fn ensure_config_current_refuses_a_plugin_floor_moss_cannot_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = dir.path().join(".moss/plugins/research");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(dir.path().join(".moss/config.toml"), "[site]\n").unwrap();
+        std::fs::write(plugin.join("manifest.json"), r#"{"name":"research","version":"1.0.0","entry":"main.js","min_moss_version":"0.15"}"#).unwrap();
+        let err = ensure_config_current(dir.path().to_str().unwrap()).unwrap_err();
+        assert!(err.contains("research plugin") && err.contains("names a moss version moss can't read: 0.15"), "got: {err}");
     }
 }
 
@@ -916,5 +997,28 @@ mod embeddable_on_tests {
         assert!(read(r#"embeddable_on = "https://a.de""#).is_err());
         let many: Vec<String> = (0..11).map(|i| format!("\"https://a{i}.de\"")).collect();
         assert!(read(&format!("embeddable_on = [{}]", many.join(", "))).unwrap_err().contains("at most 10"));
+    }
+}
+
+#[cfg(test)]
+mod environment_no_wait_tests {
+    use super::*;
+
+    #[test]
+    fn a_config_still_in_the_cloud_is_not_waited_for_and_not_guessed() {
+        if crate::build::inputs::env("MOSS_ENV").is_some() || crate::build::inputs::env("MOSS_SETA_URL").is_some() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        let config = dir.path().join(".moss/config.toml");
+        std::fs::write(&config, "environment = \"staging\"\n").unwrap();
+        let path = dir.path().to_str().unwrap();
+        assert_eq!(resolve_environment_no_wait(path), Some(HostingEnvironment::Staging));
+
+        let _cloud = crate::build::icloud::pretend::evicted(&config);
+        let started = std::time::Instant::now();
+        assert_eq!(resolve_environment_no_wait(path), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 }

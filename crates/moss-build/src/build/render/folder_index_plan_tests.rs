@@ -130,7 +130,7 @@ fn generated_and_authored_nested_pages_link_the_same_favicon_artifacts() {
         assert!(html.contains("Garden"));
     }
     assert!(!generated.contains(r#"<link rel="canonical""#), "generated folder metadata policy remains unchanged");
-    assert!(generated.contains("\n    <link rel=\"stylesheet\" href=\"/_moss/theme/style."), "preserve generated theme-link whitespace");
+    assert!(generated.contains("\n    <style>@import url(\"/_moss/theme/style."), "preserve generated theme-import whitespace");
 }
 
 #[test]

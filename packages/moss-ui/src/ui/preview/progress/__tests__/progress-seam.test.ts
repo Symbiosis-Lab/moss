@@ -199,7 +199,7 @@ describe('ProgressSeam', () => {
     expect(hit.textContent?.includes('⌄')).toBe(false);
   });
 
-  test('setCallbacks: mouseenter/leave/click emit the corresponding INPUTS (seam never mutates visibility)', () => {
+  test('setCallbacks: pointerenter/leave/click emit the corresponding INPUTS (seam never mutates visibility)', () => {
     seam.mount();
     const onHoverEnter = vi.fn();
     const onHoverLeave = vi.fn();
@@ -207,10 +207,10 @@ describe('ProgressSeam', () => {
     seam.setCallbacks({ onHoverEnter, onHoverLeave, onClick });
 
     const hit = hitEl()!;
-    hit.dispatchEvent(new MouseEvent('mouseenter'));
+    hit.dispatchEvent(new MouseEvent('pointerenter'));
     expect(onHoverEnter).toHaveBeenCalledTimes(1);
 
-    hit.dispatchEvent(new MouseEvent('mouseleave'));
+    hit.dispatchEvent(new MouseEvent('pointerleave'));
     expect(onHoverLeave).toHaveBeenCalledTimes(1);
 
     hit.dispatchEvent(new MouseEvent('click'));
@@ -234,7 +234,7 @@ describe('ProgressSeam', () => {
     seam.mount();
     seam.setCallbacks({ onHoverEnter: () => {}, onClick: () => {} });
     const hit = hitEl()!;
-    hit.dispatchEvent(new MouseEvent('mouseenter'));
+    hit.dispatchEvent(new MouseEvent('pointerenter'));
     hit.dispatchEvent(new MouseEvent('click'));
     expect(document.querySelector('.moss-progress-panel')).toBeNull();
   });

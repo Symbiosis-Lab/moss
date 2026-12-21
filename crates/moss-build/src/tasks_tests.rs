@@ -8,7 +8,7 @@ fn win() -> WindowId {
     WindowId::from("main")
 }
 
-// ── Verb + Amount value objects (Step 3 R2) ───────────────────────
+// ── Verb + Amount value objects ───────────────────────
 
 #[test]
 fn verb_normalizes_plugin_supplied_words() {
@@ -51,7 +51,7 @@ fn tone_is_computed_from_job_nature() {
     let reg = registry();
 
     // A Build media child (parent set) → Ambient. Child Jobs live and die
-    // at the hairline; success makes no sound (design §"Ambient").
+    // at the hairline; success makes no sound.
     let parent = reg.spawn(
         win(),
         TaskScope::Preview,
@@ -270,7 +270,7 @@ fn syndicate_awaiting_stays_inline_deploy_awaiting_stays_awaiting() {
     );
 }
 
-// ── PanelTask Job fields: verb/amount/elapsed/parent (Step 3 R-a/R-b) ──
+// ── PanelTask Job fields: verb/amount/elapsed/parent ──
 
 #[test]
 fn panel_task_job_fields_default_none() {

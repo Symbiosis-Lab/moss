@@ -107,8 +107,8 @@ fn a_content_edit_reports_a_url_collision() {
 
 #[test]
 fn an_explicit_url_reports_a_collision_with_a_siblings_inferred_url() {
-    collision(&[("awards/other.md", "---\nurl: comics\n---\nOne."), ("awards/comics.md", "Two.")],
-        "awards/other.md", "awards/comics.md", "/awards/comics/");
+    collision(&[("annals/other.md", "---\nurl: crafts\n---\nOne."), ("annals/crafts.md", "Two.")],
+        "annals/other.md", "annals/crafts.md", "/annals/crafts/");
 }
 
 #[test]

@@ -32,8 +32,18 @@ pub(crate) struct ImportedPage {
 }
 
 impl ImportedPage {
+    /// A cover its body does not place, which the page will not show.
+    pub fn cover_only(&self) -> bool {
+        self.frontmatter.cover.as_deref().is_some_and(|cover| !self.body.contains(cover))
+    }
+
     pub fn render(&self, style: PageStyle) -> String {
-        let mut out = render_frontmatter(&self.frontmatter, style);
+        self.render_with(&[], style)
+    }
+
+    /// [`Self::render`] with `record` fields that are no typed page field.
+    pub fn render_with(&self, record: &[(&str, &str)], style: PageStyle) -> String {
+        let mut out = render_frontmatter_with(&self.frontmatter, record, style);
         match style {
             PageStyle::Html => out.push_str(&self.body),
             PageStyle::Backup => {
@@ -44,13 +54,16 @@ impl ImportedPage {
         out
     }
 
-    pub fn images(&self) -> Vec<(String, String)> {
-        super::scrape::converter::extract_image_urls_in_markdown(&self.body)
+    pub fn images(&self) -> Vec<media::Picture> {
+        super::scrape::converter::extract_images_in_markdown(&self.body)
             .into_iter()
-            .filter_map(|raw| match raw.strip_prefix("//") {
-                Some(rest) => Some((raw.clone(), format!("https://{rest}"))),
-                None if raw.starts_with("http") => Some((raw.clone(), raw)),
-                None => None,
+            .filter_map(|(raw, alt)| {
+                let url = match raw.strip_prefix("//") {
+                    Some(rest) => format!("https://{rest}"),
+                    None if raw.starts_with("http") => raw.clone(),
+                    None => return None,
+                };
+                Some(media::Picture { raw, url, alt })
             })
             .collect()
     }
@@ -58,8 +71,8 @@ impl ImportedPage {
     pub fn localize(&mut self, local: &HashMap<String, String>) {
         self.body = super::scrape::converter::rewrite_image_links(&self.body, local);
         self.body = super::scrape::converter::rewrite_embed_links(&self.body, local);
-        if let Some(path) = self.frontmatter.cover.as_ref().and_then(|u| local.get(u)) {
-            self.frontmatter.cover = Some(path.clone());
+        for image in self.frontmatter.cover.iter_mut().chain(&mut self.frontmatter.logo) {
+            if let Some(path) = local.get(image) { image.clone_from(path); }
         }
     }
 
@@ -70,6 +83,12 @@ impl ImportedPage {
 
 /// Keep the original field order for each reader; append new typed fields in
 /// declaration order. Never iterate a HashMap to serialize an imported page.
+/// The report line for an export's `pictures` (the source's own word) kept
+/// in `cover:` only: the export cannot say whether the theme showed them.
+pub(crate) fn cover_only_line(pictures: &str, count: usize) -> Option<String> {
+    (count > 0).then(|| format!("{pictures} in cover: only, not shown on their page: {count}."))
+}
+
 pub(crate) fn render_frontmatter(fields: &FrontMatter, style: PageStyle) -> String {
     render_frontmatter_with(fields, &[], style)
 }
@@ -137,8 +156,8 @@ pub(crate) fn with_fields_absent(content: &str, fields: &FrontMatter) -> Option<
     if span.kind != moss_core::frontmatter::FrontmatterKind::Yaml { return None; }
     let present = moss_core::frontmatter::frontmatter_map(content);
     let mut values = field_values(fields);
-    // Chrome adds nav before weight and description before logo.
-    let order = ["nav", "weight", "description", "logo"];
+    // Chrome adds nav before order and description before logo.
+    let order = ["nav", "order", "description", "logo"];
     values.sort_by_key(|(k, _)| order.iter().position(|name| name == k).unwrap_or(order.len()));
     let lines = values.into_iter()
         .filter(|(key, _)| !present.contains_key(key))
@@ -150,6 +169,15 @@ pub(crate) fn with_fields_absent(content: &str, fields: &FrontMatter) -> Option<
 /// Replace the entire title value, including a multiline YAML scalar. Other
 /// fields and the body retain their original bytes and ordering.
 pub(crate) fn with_title(content: &str, title: &str) -> Option<String> {
+    replace_title(content, Some(title))
+}
+
+/// [`with_title`] removing the field, so the file name names the page.
+pub(crate) fn without_title(content: &str) -> Option<String> {
+    replace_title(content, None)
+}
+
+fn replace_title(content: &str, title: Option<&str>) -> Option<String> {
     let span = moss_core::frontmatter::frontmatter_span(content)?;
     if span.kind != moss_core::frontmatter::FrontmatterKind::Yaml { return None; }
     let fields = content.get(span.fields.clone())?;
@@ -165,7 +193,7 @@ pub(crate) fn with_title(content: &str, title: &str) -> Option<String> {
         if line.starts_with("title:") { start = Some(offset); }
         offset += line.len();
     }
-    let fields = FrontMatter { title: Some(title.to_string()), ..Default::default() };
+    let fields = FrontMatter { title: title.map(str::to_string), ..Default::default() };
     let line = field_values(&fields).into_iter().map(|(k, v)| field_line(&k, &v)).collect::<String>();
     Some(format!("{}{line}{}", content.get(..start?)?, content.get(end..)?))
 }

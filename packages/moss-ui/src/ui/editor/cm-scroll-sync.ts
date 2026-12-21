@@ -143,6 +143,18 @@ export function getFocusLine(view: { scrollDOM: HTMLElement; contentDOM?: HTMLEl
   return line.number;
 }
 
+/** Room kept at the editor's bottom for the insert pill (36px, and its 16px inset). */
+export const BOTTOM_BAND = 64;
+
+/**
+ * The scroll margin for the title and chips above the text, so line 1 scrolls
+ * to below them. At most half the room: CM6 hides a menu whose caret is in a
+ * margin, so in a short pane a whole title's margin would hide every menu.
+ */
+export function titleMargin(view: Pick<EditorView, 'scrollDOM' | 'contentDOM'>): number {
+  return Math.max(0, Math.min(view.contentDOM.offsetTop, (view.scrollDOM.clientHeight - BOTTOM_BAND) / 2));
+}
+
 /**
  * Scroll the editor so that the given 1-based line number sits at the focus
  * line — `fraction` of the viewport down from the top (default
@@ -157,8 +169,7 @@ export function getFocusLine(view: { scrollDOM: HTMLElement; contentDOM?: HTMLEl
  * CM6 does the positioning, because only CM6 can place a line it has not
  * rendered: it renders the target first, then scrolls by its real coordinates
  * (`coordsAtPos` is null for any line outside the rendered viewport). `start` plus a margin puts the line's top `fraction` of the
- * viewport down; the margin is counted from below the scroll margin cm-editor
- * reserves for the title and chips (`contentDOM.offsetTop`), which CM6 adds
+ * viewport down; the margin is counted from below `titleMargin`, which CM6 adds
  * first. (`center` would ignore the margin and land below the middle.)
  *
  * @param view - The CM6 EditorView instance
@@ -168,7 +179,7 @@ export function getFocusLine(view: { scrollDOM: HTMLElement; contentDOM?: HTMLEl
 export function scrollEditorToLine(view: Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispatch'>, lineNumber: number, fraction: number = FOCUS_FRACTION): void {
   const clampedLine = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
   const pos = view.state.doc.line(clampedLine).from;
-  const yMargin = Math.max(0, view.scrollDOM.clientHeight * fraction - view.contentDOM.offsetTop);
+  const yMargin = Math.max(0, view.scrollDOM.clientHeight * fraction - titleMargin(view));
   view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin }) });
 }
 
@@ -237,21 +248,36 @@ export function revealLine(view: Pick<EditorView, 'scrollDOM' | 'contentDOM' | '
  * Room below the last line, so a jump can lift a file's last lines to
  * REVEAL_FRACTION, but only while the file already overflows the editor. A
  * file that fits gets none: the room would make it scroll, and WebKit's
- * scrollbar would narrow the measure. The room is `.moss-room-below`'s margin
+ * scrollbar would narrow the measure. The room is the part of the pane below
+ * the reveal line less the padding the content already has there, so it never
+ * outgrows a pane that shares the window with the file tree. It is written as
+ * `--moss-room-below` on the editor and read by the content's margin
  * (editor.css), so it changes neither the content's height (the test for
  * overflow) nor its width.
  */
 export const roomBelowLastLine = ViewPlugin.fromClass(class {
+  /** CodeMirror drops a resize that comes within 75 ms of its last update, so a pane resized on its own (the file tree opening) may never reach `update`. */
+  private readonly resize = new ResizeObserver(() => this.measure());
   constructor(readonly view: EditorView) {
+    this.resize.observe(view.scrollDOM);
     this.measure();
   }
   update(u: ViewUpdate): void {
     if (u.geometryChanged || u.heightChanged) this.measure();
   }
+  destroy(): void {
+    this.resize.disconnect();
+  }
   measure(): void {
     this.view.requestMeasure({
-      read: (v) => v.contentDOM.offsetHeight > v.scrollDOM.clientHeight,
-      write: (overflows, v) => { v.dom.classList.toggle('moss-room-below', overflows); },
+      read: (v) => {
+        const pane = v.scrollDOM.clientHeight;
+        return v.contentDOM.offsetHeight > pane ? Math.max(0, Math.round(pane * (1 - REVEAL_FRACTION) - v.documentPadding.bottom)) : 0;
+      },
+      write: (room, v) => {
+        const size = `${room}px`;
+        if (v.dom.style.getPropertyValue('--moss-room-below') !== size) v.dom.style.setProperty('--moss-room-below', size);
+      },
     });
   }
 });
@@ -384,6 +410,13 @@ export function findRuleLine(
     i++;
   }
   return null;
+}
+
+/** The 1-based line of the first declaration of the custom property `token` (`--moss-color-text`), or null. */
+export function findTokenLine(source: string, token: string): number | null {
+  const declaration = new RegExp(`^\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`);
+  const index = source.split('\n').findIndex((line) => declaration.test(line));
+  return index < 0 ? null : index + 1;
 }
 
 /** Markdown formatting markers to strip when searching for preview text in source. */

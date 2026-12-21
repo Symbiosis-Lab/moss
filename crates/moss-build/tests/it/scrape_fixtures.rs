@@ -51,7 +51,7 @@ fn paywalled_news_article_extracts_metadata_and_body() {
 
     // Body — invariants only. The related-article teasers sit in
     // `.post-content`, which outranks `.entry-content` in the selector list;
-    // only the full body's weight keeps the scorer on the article.
+    // only the full body's order keeps the scorer on the article.
     let md = &art.markdown;
     assert!(md.len() > 2_000, "body too short: {} bytes", md.len());
     assert!(md.contains("Harbor Lights Books"), "lede content missing");
@@ -158,5 +158,5 @@ fn studio_contact_page_keeps_what_a_static_page_can_carry() {
     assert!(md.contains("[Support the print run](https://pay.example/donate/123)"), "{md}");
     assert!(md.contains("[hello@studio.example](mailto:hello@studio.example)"), "{md}");
     assert!(!md.contains("<form") && !md.contains("intercom") && !md.contains("list-manage"), "{md}");
-    assert_eq!((art.widgets.carried, art.widgets.dropped()), (2, 0));
+    assert_eq!((art.widgets.carried(), art.widgets.dropped()), (2, 0));
 }

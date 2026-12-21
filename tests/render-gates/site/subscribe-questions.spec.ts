@@ -5,7 +5,7 @@
 // email" with the address, or the error line, or the host's bot check; a
 // signed-in reader sees "Subscribed" alone. What each edition's form posts is
 // what the build's _moss/commerce.json tells the service to expect.
-import { test, expect, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page, type Route } from '../../support/browser-test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildScratchSite } from '../../e2e/helpers/scratch-site';
@@ -101,6 +101,15 @@ for (const scheme of ['light', 'dark'] as const) {
         expect(m.scroll).toBeLessThanOrEqual(0);
         expect(m.tops).toEqual([...m.tops].sort((a, b) => a - b));
         expect(m.outside).toBe(0);
+      });
+
+      test('a mailed link shows its line and the button, and none of the questions', async ({ page, context }) => {
+        await serve(context, json(200, {}));
+        await page.goto(`${ORIGIN}/en/#moss-subscribe=tok`, { waitUntil: 'load' });
+        const form = page.locator('.moss-subscribe-form');
+        await expect(form.getByText('Confirm your subscription.')).toBeInViewport();
+        await expect(form.getByRole('button')).toBeVisible();
+        for (const control of await form.locator('input, textarea').all()) await expect(control).toBeHidden();
       });
 
       test('missing required answers are marked and listed, and nothing is sent', async ({ page, context }) => {
@@ -218,7 +227,7 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.goto(`${ORIGIN}/`, { waitUntil: 'load' });
         await fill(page);
         await page.locator('.moss-subscribe-form button[type=submit]').click();
-        await expect(page.locator('[role="dialog"]')).toBeVisible();
+        await expect(page.locator('dialog')).toBeVisible();
         await page.screenshot({ path: `target/test-tmp/subscribe-questions-captcha-${scheme}-${width}.png`, fullPage: true });
       });
     });

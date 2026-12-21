@@ -18,7 +18,7 @@ async function open(page: Page, url: string, width: number): Promise<void> {
 for (const width of [1280, 390]) {
   test(`the controls stand beside the title's first line at ${width}`, async ({ page }) => {
     await open(page, '/landing/', width);
-    for (const gone of ['header', '.moss-nav-island', '.moss-skip-link']) {
+    for (const gone of ['header', '.moss-skip-link']) {
       expect(await page.locator(gone).count(), gone).toBe(0);
     }
     await expect(page.locator('body')).not.toContainText('Write to us.');

@@ -437,7 +437,7 @@ pub(crate) async fn run(
                         if walk::should_log_no_baseline_transition(passes_without_baseline) {
                             log::debug!(
                                 target: "moss::build::watch",
-                                "Sweep: no baseline this pass (nothing sealed yet, or a seal is landing) — drift skipped"
+                                "Sweep: no baseline this pass (nothing sealed yet, or a seal is landing) — only edited pages judged"
                             );
                         }
                     }
@@ -635,7 +635,7 @@ pub(super) fn answer_unavailable_query(
     let files: Vec<String> = paths
         .iter()
         .filter_map(|path| path.strip_prefix(folder).ok())
-        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .map(moss_core::slug::slashed)
         .collect();
     let result = if files.len() == paths.len() {
         Ok(files)

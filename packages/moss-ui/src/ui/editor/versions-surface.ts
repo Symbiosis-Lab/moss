@@ -370,8 +370,17 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
     toggleBtn.type = 'button';
     toggleBtn.className = 'moss-versions__save-toggle';
     toggleBtn.setAttribute('aria-expanded', 'false');
-    toggleBtn.setAttribute('data-tooltip-position', 'bottom');
     toggleBtn.innerHTML = PLUS_CROSS_SVG;
+    // Both words share one grid cell, so the button keeps the wider one's
+    // width and the row beside it never shifts when it opens.
+    const label = document.createElement('span');
+    label.className = 'moss-versions__save-label';
+    const closedWord = document.createElement('span');
+    closedWord.textContent = t('versions.save');
+    const openWord = document.createElement('span');
+    openWord.textContent = t('versions.save_cancel');
+    label.append(closedWord, openWord);
+    toggleBtn.appendChild(label);
     saveSlot.appendChild(toggleBtn);
 
     const fieldSlot = document.createElement('div');
@@ -379,9 +388,8 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
     saveSlot.appendChild(fieldSlot);
 
     function updateToggleLabel(): void {
-      const label = savingOpen ? t('versions.save_cancel') : t('versions.save');
-      toggleBtn.setAttribute('aria-label', label);
-      toggleBtn.setAttribute('data-tooltip', label);
+      closedWord.toggleAttribute('data-shown', !savingOpen);
+      openWord.toggleAttribute('data-shown', savingOpen);
     }
 
     // Also the field's Escape handler and a successful confirm's own close —
@@ -410,8 +418,7 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
       const confirmBtn = document.createElement('button');
       confirmBtn.type = 'button';
       confirmBtn.className = 'moss-versions__save-confirm moss-btn moss-btn-primary';
-      confirmBtn.setAttribute('aria-label', t('versions.save_confirm'));
-      confirmBtn.textContent = '✓';
+      confirmBtn.textContent = t('versions.save_confirm');
 
       field.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') confirmBtn.click();
@@ -419,6 +426,7 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
       });
 
       bindAction(confirmBtn, {
+        name: 'versions.save',
         run: () => engine.saveVersion(field.value.trim() === '' ? null : field.value.trim()),
         onOk: (newRow) => {
           list = { ...list, rows: [newRow, ...list.rows] };
@@ -518,6 +526,7 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
     }
 
     bindAction(restoreBtn, {
+      name: 'versions.restore',
       run: () => engine.restoreVersion(row.id, { kind: 'page', path }, 'in_place'),
       onOk: (report) => {
         if (report.failed.length > 0) {
@@ -544,7 +553,7 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
         restoreBtn.disabled = true;
         const notKept = document.createElement('p');
         notKept.className = 'moss-versions__not-kept';
-        notKept.textContent = t('versions.not_kept');
+        notKept.textContent = t(result.data.unreadable ? 'versions.unreadable' : 'versions.not_kept');
         pageBody.appendChild(notKept);
         return;
       }
@@ -660,6 +669,7 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
         folderName: isSite ? null : ctx.title,
         onConfirm: () => {
           void runAction({
+            name: 'versions.restore-tree',
             key: 'versions-restore-tree',
             run: () => engine.restoreVersion(row.id, versionScope, 'in_place'),
             onOk: (report) => {

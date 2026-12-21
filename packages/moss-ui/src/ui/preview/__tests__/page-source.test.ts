@@ -43,6 +43,20 @@ describe('PageSource', () => {
     expect(pageSource.sourceFile('/new/')).toBe('/site/new.md');
   });
 
+  test('a rebuild reload landing before the navigation is announced does not turn its arrival into a reload', async () => {
+    const lookups = [deferred(), deferred()];
+    resolve.mockReturnValueOnce(lookups[0].promise as never).mockReturnValueOnce(lookups[1].promise as never);
+    pageSource.invalidate('/old/');
+    const arrival = pageSource.navigate('/new/', false);
+    const rebuild = pageSource.navigate('/new/', true);
+    lookups[0].resolve(answer({ source_path: '/site/new.md' }));
+    lookups[1].resolve(answer({ source_path: '/site/new.md' }));
+    await Promise.all([arrival, rebuild]);
+
+    expect(heard).toHaveBeenCalledOnce();
+    expect(heard).toHaveBeenCalledWith(expect.objectContaining({ urlPath: '/new/', isReload: false }));
+  });
+
   test('a lookup for a page the preview left publishes nothing', async () => {
     const lookup = deferred();
     resolve.mockReturnValueOnce(lookup.promise as never);

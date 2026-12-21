@@ -110,7 +110,7 @@ fn scan(dir: &Path) -> Result<Scan, String> {
 fn build_template(id: &str, path: &Path, lang_files: &[(String, PathBuf)]) -> Result<Template, String> {
     let file = file_name(path);
     validate_template_id(id)
-        .map_err(|_| format!("'{file}' is not listed: its file name must be lowercase letters, digits and hyphens"))?;
+        .map_err(|_| format!("'{file}' is not listed: its file name must be letters of any script, digits and hyphens, with no capitals"))?;
     let (fm, body, text) = read_doc_text(path)?;
     let name = fm
         .get(NAME_KEY)

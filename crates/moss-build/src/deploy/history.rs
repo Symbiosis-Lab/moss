@@ -10,7 +10,7 @@
 //! Slice 1 covers
 //! item 1: the store ([`store`]), the record and its three writers
 //! ([`record`]), page and site restore ([`restore`]), and the page/site
-//! timeline folds ([`timeline`]). Slice 2 adds the `moss history` CLI verb
+//! timeline folds ([`timeline`]). Slice 2 adds the `moss versions` CLI verb
 //! ([`cli`]) over the same facade, and slice 3 the Versions surface's five
 //! command bodies ([`panel`]) — which the desktop app and the HTTP command
 //! carrier both wrap, one line each.
@@ -120,6 +120,13 @@ impl HistoryStore {
     /// See [`store::read_version`].
     pub fn read_version(&self, id: &str, path: &str) -> Result<Vec<u8>, String> {
         store::read_version(&self.root, id, path)
+    }
+
+    /// Whether a copy of `path` at version `id` is kept and cannot be read.
+    pub(crate) fn is_unreadable(&self, id: &str, path: &str) -> bool {
+        let record = self.load_record(id);
+        let entry = record.as_ref().and_then(|record| record.entries.get(path));
+        entry.is_some_and(|entry| store::object_store(&self.root).is_unreadable(&entry.hash))
     }
 
     /// See [`record::snapshot`].

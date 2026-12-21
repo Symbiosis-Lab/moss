@@ -8,6 +8,9 @@
 
 pub mod channel;
 pub mod choose;
+pub mod copy_run;
+pub mod found;
+pub mod hint;
 pub mod job;
 pub mod landing;
 pub mod plan;
@@ -17,6 +20,7 @@ pub mod record;
 pub mod send;
 pub mod shape;
 pub mod sign_ins;
+pub mod signals;
 
 /// What a page's `syndicate:` asks for: the channel ids, in the author's order.
 /// An empty list is the author's `syndicate: false`, which also stops a
@@ -138,13 +142,13 @@ impl Asked {
 
 /// A channel plugin running `js` as its hooks, set up for the site at `root`,
 /// for tests that call real hooks.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-fixtures"))]
 pub(crate) fn test_channel(root: &std::path::Path, name: &str, js: &str) {
     test_channel_named(root, name, name, js);
 }
 
 /// [`test_channel`] for a network that goes by `display`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-fixtures"))]
 pub(crate) fn test_channel_named(root: &std::path::Path, name: &str, display: &str, js: &str) {
     use std::io::Write;
     let dir = root.join(".moss/plugins").join(name);
@@ -155,9 +159,9 @@ pub(crate) fn test_channel_named(root: &std::path::Path, name: &str, display: &s
         "entry": "main.bundle.js", "global_name": global,
         "contributes": {"channel": {"syndication": {"forms": ["short", "teaser"], "max_chars": 300}}}
     });
-    std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
-    std::fs::write(dir.join("main.bundle.js"), format!("window.{global} = {js};")).unwrap();
-    let mut config = std::fs::OpenOptions::new().create(true).append(true).open(root.join(".moss/config.toml")).unwrap();
+    std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap(); // allow:raw_write test fixture plugin
+    std::fs::write(dir.join("main.bundle.js"), format!("window.{global} = {js};")).unwrap(); // allow:raw_write test fixture plugin
+    let mut config = std::fs::OpenOptions::new().create(true).append(true).open(root.join(".moss/config.toml")).unwrap(); // allow:raw_write test fixture plugin
     writeln!(config, "[channels.{name}]").unwrap();
 }
 

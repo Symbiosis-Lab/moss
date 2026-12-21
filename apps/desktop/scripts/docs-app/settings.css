@@ -1,0 +1,43 @@
+/* The App Settings window: in the app the launcher's own window, here a small one over the main
+   window, at the launcher's size. */
+.docs-app-settings-window.launcher {
+  position: fixed;
+  z-index: var(--z-overlay);
+  inset-block-start: 56px;
+  inset-inline-end: 24px;
+  inline-size: min(480px, 100% - 16px);
+  block-size: min(460px, 100% - 64px);
+  border-radius: var(--moss-window-radius, 10px);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.25), 0 18px 48px rgb(0 0 0 / 0.28);
+  overflow: hidden;
+}
+.docs-app-settings-window[hidden] {
+  display: none;
+}
+
+/* Its red light closes it, as the window's close button does. */
+.docs-app-settings-close {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 14px;
+  inset-inline-start: 12px;
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow: 20px 0 0 #febc2e, 40px 0 0 #28c840;
+  cursor: pointer;
+}
+
+@media (max-width: 700px) {
+  .docs-app-settings-window.launcher {
+    inset: 8px;
+    inline-size: auto;
+    block-size: auto;
+  }
+}
+
+/* A refusal can be pressed inside the modal or this window, so its note stands above both. */
+.docs-window-refusal {
+  z-index: var(--z-toast);
+}

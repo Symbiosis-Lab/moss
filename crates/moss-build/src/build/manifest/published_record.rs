@@ -33,6 +33,7 @@
 //! honest surface, not an error. Propagating would push a decision the caller
 //! can only re-make the same way.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -82,7 +83,7 @@ fn select<E>(
         Some(snap) => Some(snap),
         None => match same_method_record(paths, target, read)? {
             Some(snap) => Some(snap),
-            None => read(&legacy_path(paths))?,
+            None => read_legacy(paths, read)?,
         },
     };
     Ok(found.filter(|snap| snap.describes_target(target)))
@@ -105,15 +106,12 @@ fn select<E>(
 /// offsets order correctly.
 pub fn load_address_baseline(paths: &MossPaths, target: Option<&str>) -> Option<PublishedSnapshot> {
     load_for(paths, target).or_else(|| {
-        std::fs::read_dir(paths.deploy_records_dir())
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
-            .filter_map(|p| read(&p))
+        keyed_records(paths)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|p| read(p))
             .max_by_key(|snap| instant(&snap.published_at))
-            .or_else(|| read(&legacy_path(paths)))
+            .or_else(|| read(&legacy_path(paths)?))
     })
 }
 
@@ -138,16 +136,10 @@ fn same_method_record<E>(
         return Ok(None); // moss slots kept their key shape; only plugin slots moved
     }
     let prefix = format!("{}-", method_slug(target));
-    std::fs::read_dir(paths.deploy_records_dir())
+    keyed_records(paths)
+        .unwrap_or_default()
         .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".json"))
-        })
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&prefix)))
         .map(|p| read(&p))
         .collect::<Result<Vec<_>, E>>()
         .map(|snaps| {
@@ -168,8 +160,27 @@ fn same_method_record<E>(
 /// would hand each an unclassified change set on upgrade. It lives here rather
 /// than in `MossPaths` because it is not part of the layout any more: when the
 /// migration retires, this function goes with it.
-fn legacy_path(paths: &MossPaths) -> PathBuf {
-    paths.deploy_dir().join("last-published.json")
+///
+/// `None` once any keyed record exists: the file stays in the folder, and read
+/// then it would answer for a target it no longer describes.
+pub(super) fn legacy_path(paths: &MossPaths) -> Option<PathBuf> {
+    keyed_records(paths).is_ok_and(|records| records.is_empty()).then(|| paths.deploy_dir().join("last-published.json"))
+}
+
+/// The path of every keyed record. One in the cloud is listed under its real
+/// name, which older macOS keeps only in a placeholder's, so a reader finds it
+/// unreadable and not absent. An error is a folder that cannot be listed.
+pub(super) fn keyed_records(paths: &MossPaths) -> std::io::Result<BTreeSet<PathBuf>> {
+    let entries = match std::fs::read_dir(paths.deploy_records_dir()) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(e) => return Err(e),
+    };
+    Ok(entries
+        .flatten()
+        .map(|e| crate::build::icloud::icloud_stub_target(&e.path()).unwrap_or_else(|| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect())
 }
 
 /// Record what went live. Call only after the target confirmed the commit — a
@@ -185,13 +196,7 @@ pub fn save(paths: &MossPaths, snap: &PublishedSnapshot) -> Result<(), String> {
     let dest = path_for(paths, &snap.target);
     let json = serde_json::to_string(snap)
         .map_err(|e| format!("failed to serialize {}: {e}", dest.display()))?;
-    crate::infra::atomic_write::write_atomic(&dest, &json)?;
-    // The single slot has been migrated off — see `legacy_path`.
-    // Leaving it would let a baseline from before the keyed layout outlive the
-    // record that replaced it, and answer for a target it no longer describes.
-    // allow:unlink the legacy publish-record path under .moss, not staging
-    let _ = std::fs::remove_file(legacy_path(paths));
-    Ok(())
+    crate::infra::atomic_write::write_atomic(&dest, &json)
 }
 
 /// `<method>-<64-bit digest of the whole target>`.
@@ -222,24 +227,24 @@ fn method_slug(method: &str) -> String {
     if slug.is_empty() { "target".to_string() } else { slug }
 }
 
+fn read_legacy<E>(
+    paths: &MossPaths,
+    read: &dyn Fn(&Path) -> Result<Option<PublishedSnapshot>, E>,
+) -> Result<Option<PublishedSnapshot>, E> {
+    legacy_path(paths).map_or(Ok(None), |path| read(&path))
+}
+
 /// The one record on disk, when the caller has no target to select by.
 ///
 /// Falls back to the pre-keyed single slot only when there are no keyed records
-/// at all: once one exists the legacy file is stale by definition, and `save`
-/// has already deleted it.
+/// at all.
 fn sole_record<E>(
     paths: &MossPaths,
     read: &dyn Fn(&Path) -> Result<Option<PublishedSnapshot>, E>,
 ) -> Result<Option<PublishedSnapshot>, E> {
-    let mut records: Vec<PathBuf> = std::fs::read_dir(paths.deploy_records_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .collect();
-    match records.pop() {
-        None => read(&legacy_path(paths)),
+    let mut records = keyed_records(paths).unwrap_or_default();
+    match records.pop_first() {
+        None => read_legacy(paths, read),
         Some(only) if records.is_empty() => read(&only),
         Some(_) => Ok(None),
     }

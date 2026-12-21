@@ -21,7 +21,7 @@ ${tokenBlock('light')}
 const IMG = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="1600"><rect width="100%" height="100%" fill="#357"/></svg>');
 
-const card = `<a href="#" class="moss-card"><div class="moss-card-row"><div class="moss-card-body">`
+const card = `<a href="#" class="moss-card" data-shape="list"><div class="moss-card-row"><div class="moss-card-body">`
   + `<h3 class="moss-card-title">t</h3></div><div class="moss-card-cover"><picture>`
   + `<img src="${IMG}" width="400" height="1600" alt=""></picture></div></div></a>`;
 
@@ -40,7 +40,7 @@ ${card}</div></div></article></body></html>`);
   test(`a ${layout} listing's video thumbnail covers its whole box`, async ({ page }) => {
     await page.setContent(`<!doctype html><html><head><style>${RHYTHM}</style><style>${CSS}</style></head><body>
 <article class="container"><div class="moss-cards-container"><div class="moss-cards" data-layout="${layout}">
-<a href="#" class="moss-card"><div class="moss-card-row"><div class="moss-card-body"><h3 class="moss-card-title">t</h3></div>
+<a href="#" class="moss-card" data-shape="list"><div class="moss-card-row"><div class="moss-card-body"><h3 class="moss-card-title">t</h3></div>
 <div class="moss-card-cover"><video src="clip.mp4" muted loop playsinline preload="metadata"></video>
 <img src="${IMG}" alt="" class="cover-thumb"></div></div></a></div></div></article></body></html>`);
     const box = (await page.locator('.moss-card-cover').boundingBox())!;

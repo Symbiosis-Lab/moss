@@ -50,13 +50,13 @@ fn an_open_period_reads_in_the_pages_language_and_keeps_an_open_datetime() {
 fn a_count_is_a_data_element_then_its_noun_and_a_bare_count_has_no_span() {
     let count = |n: i64, noun: Option<&str>| TypedValue::Count { number: Some(n.into()), noun: noun.map(String::from), text: String::new() };
     let placed = [
-        (decl("figure", FieldKind::Count, Place::KeyFigure), count(1382, Some("flats"))),
+        (decl("figure", FieldKind::Count, Place::KeyFigure), count(1250, Some("flats"))),
         (decl("units", FieldKind::Count, Place::KeyFigure), count(40, None)),
     ];
     let out = draw(&values(placed.clone()), Language::En, None, &no_pages);
     assert_eq!(
         out.key_figures,
-        "<p class=\"moss-key-figure\" data-field=\"figure\"><data value=\"1382\">1,382</data> <span>flats</span></p>\n\
+        "<p class=\"moss-key-figure\" data-field=\"figure\"><data value=\"1250\">1,250</data> <span>flats</span></p>\n\
          <p class=\"moss-key-figure\" data-field=\"units\"><data value=\"40\">40</data></p>\n"
     );
 }

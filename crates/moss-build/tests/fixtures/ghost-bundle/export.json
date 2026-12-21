@@ -77,6 +77,7 @@
           {
             "id": "t1",
             "slug": "field-notes",
+            "feature_image": "__GHOST_URL__/content/images/cover.svg",
             "name": "Field notes",
             "description": "Notes from outside.",
             "visibility": "public"
@@ -152,6 +153,8 @@
           }
         ],
         "settings": [
+          {"key": "logo", "value": "__GHOST_URL__/content/images/cover.svg"},
+          {"key": "cover_image", "value": "__GHOST_URL__/content/images/cover.svg"},
           {
             "key": "title",
             "value": "Copper Journal"
