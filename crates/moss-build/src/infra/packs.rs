@@ -7,9 +7,8 @@
 //! cache. Every read is checked against the sha256 compiled in here; a file
 //! that fails the check is an error, never used.
 //!
-//! Until releases attach the pack files, the lookup ends in a copy compiled
-//! into the binary, so a binary installed without them still works. That copy
-//! and its `include_bytes!` go in the same change that ships the files.
+//! The Mac bundle ships one copy in Resources for both architectures.
+//! Standalone binaries retain an embedded fallback.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -93,7 +92,8 @@ impl Pack {
         }
     }
 
-    fn embedded(self) -> &'static [u8] {
+    /// The desktop bundler stages these exact bytes before signing.
+    pub fn embedded(self) -> &'static [u8] {
         match self {
             Pack::PlaceMap => PLACE_MAP,
             Pack::Pele => PELE,
@@ -143,7 +143,8 @@ pub fn get(pack: Pack) -> Result<&'static [u8], PackError> {
     if let Some(bytes) = cell.get() {
         return Ok(bytes);
     }
-    let bytes = load(pack, &candidates(pack), true)?;
+    let embedded = !cfg!(target_os = "macos") || option_env!("MOSS_MAC_PACK_DIR").is_none();
+    let bytes = load(pack, &candidates(pack), embedded)?;
     Ok(cell.get_or_init(|| bytes))
 }
 

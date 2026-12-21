@@ -383,6 +383,21 @@ pub const DEFAULT_DEPLOYER: &str = "{default_deployer}";
     // crate's generics are exported: about 10 MB of export table.
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-arg-bins=-Wl,-no_exported_symbols");
+        println!("cargo:rerun-if-env-changed=MOSS_MAC_PACK_DIR");
+        if let Some(dir) = env::var_os("MOSS_MAC_PACK_DIR") {
+            let dir = Path::new(&dir);
+            let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+            let map = dir.with_file_name(format!("{arch}.map"));
+            println!("cargo:rustc-link-arg-bin=moss=-Wl,-map,{}", map.display());
+            // Both slices read the same signed files. Only one build stages them.
+            if arch == "aarch64" {
+                for pack in moss_build::infra::packs::Pack::ALL {
+                    let bytes = pack.embedded();
+                    assert_eq!(format!("{:x}", Sha256::digest(bytes)), pack.sha256());
+                    fs::write(dir.join(pack.file_name()), bytes).expect("stage Mac data pack");
+                }
+            }
+        }
     }
 
     tauri_build::build()

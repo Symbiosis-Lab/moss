@@ -9,6 +9,21 @@
     ? document.addEventListener('DOMContentLoaded', fn, { once: true })
     : fn();
 
+  // Keep the direct universal link for unsupported browsers, copying and new tabs.
+  // Only contact GitHub when someone requests a download. Older releases have no thin DMGs.
+  async function macDownload(link, hints) {
+    const chip = hints.architecture === 'arm' ? 'apple-silicon' : hints.architecture === 'x86' ? 'intel' : null;
+    if (!chip || hints.bitness !== '64') return link.href;
+    const response = await fetch('https://api.github.com/repos/Symbiosis-Lab/moss/releases/latest', {
+      credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return link.href;
+    const release = await response.json();
+    const name = `moss-${chip}.dmg`;
+    if (!/^v\d+\.\d+\.\d+$/.test(release.tag_name) || !release.assets.some(asset => asset.name === name)) return link.href;
+    return `https://github.com/Symbiosis-Lab/moss/releases/download/${release.tag_name}/${name}`;
+  }
+
   ready(() => {
     // Not `closingWired`: older cached pages show their form on that flag, and nothing here would submit it.
     if (document.documentElement.dataset.landingWired === 'true') return;
@@ -24,6 +39,18 @@
         img.alt = '';
         img.setAttribute('aria-hidden', 'true');
         link.prepend(img);
+        if (platform === 'macos' && navigator.userAgentData?.platform === 'macOS') {
+          link.addEventListener('click', async event => {
+            if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            let url = link.href;
+            try {
+              const hints = await navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness']);
+              url = await macDownload(link, hints);
+            } catch { /* Denied hints or unavailable release metadata leave the universal URL. */ }
+            location.assign(url);
+          });
+        }
       }
     }
 

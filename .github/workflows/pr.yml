@@ -371,6 +371,9 @@ jobs:
         with:
           name: moss-linux-x86_64
 
+      - name: Check for duplicate search engines
+        run: python3 scripts/mac_size.py --check-search moss-linux-x86_64
+
       - name: The binary stays within its size row
         run: node scripts/ratchet.mjs size moss-linux-x86_64 moss-linux-x86_64
 
@@ -467,8 +470,11 @@ jobs:
           sudo apt-get install -y minisign
           node --test scripts/__tests__/verify-update-manifest.test.mjs
 
-      - name: Mac timestamp retries reuse the compiled binary
-        run: bash scripts/__tests__/sign-macos-release.test.sh
+      - name: Mac packaging, size and download checks
+        run: |
+          bash scripts/__tests__/sign-macos-release.test.sh
+          python3 scripts/__tests__/mac_size_test.py
+          node --test scripts/__tests__/mac-download.test.mjs
 
       - name: Ratchet tool tests (accept/tighten --path)
         run: node --test scripts/__tests__/ratchet.test.mjs

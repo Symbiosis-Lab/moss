@@ -330,7 +330,11 @@ jobs:
           MOSS_RELEASE_BUILD: "1"
           MOSS_SETA_URL: https://api.mosspub.com
           STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY_PROD }}
-        run: bash scripts/sign-macos-release.sh bundle
+        run: |
+          MOSS_MAC_PACK_DIR=$(mktemp -d "$RUNNER_TEMP/packs.XXXXXX")
+          export MOSS_MAC_PACK_DIR
+          echo "STAGED_PACKS=$MOSS_MAC_PACK_DIR" >> "$GITHUB_ENV"
+          bash scripts/sign-macos-release.sh bundle
 
       - name: Verify the app bundle
         run: |
@@ -436,6 +440,13 @@ jobs:
             rm -f "$RUNNER_TEMP/moss-$ARCH.zip"
           done
 
+      - name: Build Mac installers from the thinned apps
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash scripts/mac-installers.sh
+
       - name: Make and sign the update bundles
         env:
           TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
@@ -447,6 +458,15 @@ jobs:
           tar -czf "$APP_DIR/moss-aarch64.app.tar.gz" -C "$RUNNER_TEMP/thin-arm64" moss.app
           tar -czf "$APP_DIR/moss-x86_64.app.tar.gz" -C "$RUNNER_TEMP/thin-x86_64" moss.app
           bash scripts/sign-update.sh "$APP_DIR"/moss.app.tar.gz "$APP_DIR"/moss-aarch64.app.tar.gz "$APP_DIR"/moss-x86_64.app.tar.gz
+
+      - name: Measure each architecture and check bundled resources
+        run: python3 scripts/mac_size.py --base scripts/mac-size-base.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mac-size
+          path: mac-size.json
+          if-no-files-found: error
 
       # The command-line binary, built from the same commit as the app.
       - name: Build the CLI (universal)
@@ -483,6 +503,8 @@ jobs:
           name: moss-macos-release
           path: |
             ${{ env.DMG_DIR }}/*.dmg
+            moss-arm64.dmg
+            moss-x86_64.dmg
             ${{ env.APP_DIR }}/*.app.tar.gz
             ${{ env.APP_DIR }}/*.app.tar.gz.sig
             moss-darwin-universal
@@ -792,6 +814,8 @@ jobs:
           }
           mkdir release
           stage "$DMG" moss.dmg
+          stage moss-arm64.dmg moss-apple-silicon.dmg
+          stage moss-x86_64.dmg moss-intel.dmg
           stage "$SETUP_EXE" moss-windows-setup.exe
           stage "$APPIMAGE" moss-linux.AppImage
           stage "$DEB" moss-linux.deb
@@ -864,7 +888,7 @@ jobs:
         run: |
           set -euo pipefail
           jq -er '.assets[]' ../scripts/cli-release-assets.json \
-            | xargs shasum -a 256 moss.dmg moss-windows-setup.exe moss-linux.AppImage moss-linux.deb > SHA256SUMS
+            | xargs shasum -a 256 moss.dmg moss-apple-silicon.dmg moss-intel.dmg moss-windows-setup.exe moss-linux.AppImage moss-linux.deb > SHA256SUMS
           cat SHA256SUMS
 
       - name: Create the draft release

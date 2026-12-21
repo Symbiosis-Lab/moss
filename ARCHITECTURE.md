@@ -272,6 +272,8 @@ Do at least two real callers need it today? What would it cost to remove? What t
 
 ## Size rules
 
+[Measure what a feature adds](docs/reference/operating/feature-cost.md) on one architecture at a time. Both Mac architectures read the same signed data packs from the application resources. Standalone binaries carry their own packs.
+
 The [ratchet script header](scripts/ratchet.mjs) defines the exact rules. Set a ceiling above 800 production lines per file or 200 per function. Explain every increase. Record a disposition in `oversized{}` for files over 1,000 lines, functions over 500 lines and directories with 30 or more direct children. Any `waits_on` must name a repository-relative path.
 
 <details>

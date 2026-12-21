@@ -28,6 +28,9 @@ case "$(basename "$0")" in
     else
       [[ " $* " != *" --no-sign "* ]] || exit 9
     fi
+    if [[ -n ${MOSS_MAC_PACK_DIR:-} ]]; then
+      [[ $4 == --config && $(jq -r --arg dir "$MOSS_MAC_PACK_DIR" '.bundle.resources[$dir]' <<< "$5") == packs/ ]] || exit 9
+    fi
     binary="$CARGO_TARGET_DIR/universal-apple-darwin/release/moss"
     mkdir -p "$(dirname "$binary")/bundle/macos/moss.app"
     ;;
@@ -76,3 +79,4 @@ check identity bundle 7 'compile sign'
 check invalid bundle 1 'compile sign verify'
 check local bundle 1 'compile sign verify arm64 x86_64'
 CODE_SIGNING_ENABLED=false check none bundle 0 'compile sign'
+MOSS_MAC_PACK_DIR="$PWD/pack files" check none bundle 0 'compile sign verify arm64 x86_64'

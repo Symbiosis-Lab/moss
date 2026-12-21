@@ -31,6 +31,10 @@ for delay in 0 30 120; do
     cp "$source" "$dir/moss"
     export CARGO_TARGET_DIR=$stage
     command=(tauri bundle --target "$target")
+    if [[ -n ${MOSS_MAC_PACK_DIR:-} ]]; then
+      resources=$(jq -nc --arg dir "$MOSS_MAC_PACK_DIR" '{bundle:{resources:{($dir):"packs/"}}}')
+      command+=(--config "$resources")
+    fi
     if [[ $CODE_SIGNING_ENABLED == false ]]; then command+=(--no-sign); fi
     product=$dir/bundle
     signed=$product/macos/moss.app
