@@ -72,6 +72,7 @@ use crate::{build::types::ParsedDocument, types::content::ProjectStructure};
 struct ParsedMarker<'a> {
     path: &'a str,
     from: &'a str,
+    source_host: Option<u32>,
     limit: Option<usize>,
     sort: Option<SortAxis>,
     style: Option<String>,
@@ -160,6 +161,7 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
             match k.trim() {
                 "path" => out.path = v.trim(),
                 "from" => out.from = v.trim(),
+                "host" => out.source_host = v.parse().ok(),
                 "limit" => out.limit = v.trim().parse().ok(),
                 "sort" => out.sort = SortAxis::named(v.trim()),
                 "style" => out.style = Some(v.trim().to_string()),
@@ -192,10 +194,7 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
         }
         // unknown bare flags (e.g. legacy "more") silently ignored
     }
-    if out.path.is_empty() {
-        return None;
-    }
-    Some(out)
+    (!out.path.is_empty()).then_some(out)
 }
 
 /// Resolve a user-written folder path (possibly with leading `/` or trailing
@@ -447,7 +446,7 @@ fn is_own_listing_spot(
     all_docs: &[ParsedDocument],
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
 ) -> bool {
-    let bare = ParsedMarker { path: parsed.path, from: parsed.from, lazy_cards: parsed.lazy_cards, ..Default::default() } == *parsed;
+    let bare = ParsedMarker { path: parsed.path, from: parsed.from, source_host: parsed.source_host, lazy_cards: parsed.lazy_cards, ..Default::default() } == *parsed;
     bare && target_doc.is_some_and(|target| {
         all_docs.iter().find(|d| d.source_path.as_deref() == Some(from)).is_some_and(|host| {
             host.url_path == target.url_path
@@ -1168,7 +1167,7 @@ fn render_one(
 
     // Dispatch rendering based on style.
     let render_group = |docs: &[&ParsedDocument]| {
-        generate_children(
+        let mut html = generate_children(
             docs,
             &all_docs_refs,
             project,
@@ -1182,7 +1181,12 @@ fn render_one(
             Some(&resolved),
             &rows,
             now,
-        )
+        );
+        let root = moss_core::render::html_tags::tags(&html).next().filter(|(_, tag)| tag.attr("data-embed").is_some());
+        if let (Some(line), Some((span, _))) = (parsed.source_host, root) {
+            html.insert_str(span.end - 1, &format!(r#" data-source-host="{line}""#));
+        }
+        html
     };
     // A page that won a term claim splits its listing by the field each
     // member was named through — one group under "Author", another under
@@ -1197,9 +1201,8 @@ fn render_one(
     let claiming_doc =
         all_docs.iter().find(|d| d.term_listing.as_deref() == Some(folder_id_slug.as_str()));
     let term_sections = claiming_doc.and_then(|d| d.term_sections.as_deref());
-    let listing =
-        crate::build::terms::render_term_sections(term_sections, &limited, site_lang, render_group)
-            .unwrap_or_else(|| render_group(&limited));
+    let listing = crate::build::terms::render_term_sections(term_sections, &limited, site_lang, render_group)
+        .unwrap_or_else(|| render_group(&limited));
     // The claimed half of the same children chrome the generated
     // page gets in `render/blocking.rs`, read off the claiming document
     // beside `term_sections` above — `None` (rendered empty) for every

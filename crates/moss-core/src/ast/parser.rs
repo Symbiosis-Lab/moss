@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use super::document::{BlockMeta, Document};
-use crate::resolve::embeds::line_map::{LineLookup, Origin, SourceLines};
+use crate::resolve::embeds::line_map::{LineLookup, LineMap, Origin, SourceLines};
 use super::footnotes::FootnoteIndex;
 use super::math_text::{math_inline, math_source};
 use super::nesting::{cap_nesting, MAX_BLOCK_NESTING};
@@ -1091,6 +1091,13 @@ fn parse_block_with_tag(
                     _ => {}
                 }
                 i += 1;
+            }
+            // The listing has no element to annotate until the build expands its marker.
+            use crate::resolve::embed_renderer::folder_list::{marker_body, MARKER_END};
+            if marker_body(html.trim_end()).is_some() {
+                if let Some(host) = line_ctx.origin_at_event(start).map(LineMap::host_of).filter(|&n| n > 0) {
+                    html.insert_str(html.trim_end().len() - MARKER_END.len(), &format!("|host={host}"));
+                }
             }
             (Some(Block::Other(html)), i - start + 1)
         }
