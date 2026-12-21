@@ -11,12 +11,18 @@ case "$1" in
     source=$output/moss
     destination=$output/bundle
     ;;
-  sign)
+  sign|dmg)
     source=$2
     destination=$2
     ;;
   *) exit 2 ;;
 esac
+
+check_timestamp() {
+  local info
+  info=$(codesign --display --verbose=4 "$@" "$signed" 2>&1) || return 1
+  grep -q '^Timestamp=.' <<<"$info" || { echo "::error::No secure timestamp on $signed $*"; exit 1; }
+}
 
 for delay in 0 30 120; do
   if (( delay )); then
@@ -37,8 +43,13 @@ for delay in 0 30 120; do
   else
     product=$stage/$(basename "$source")
     ditto "$source" "$product"
-    command=(codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime
-      --entitlements "$APP/entitlements.plist" --timestamp "$product")
+    command=(codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp)
+    if [[ $1 == dmg ]]; then
+      command+=(--identifier host.moss.publisher.dmg)
+    else
+      command+=(--options runtime --entitlements "$APP/entitlements.plist")
+    fi
+    command+=("$product")
     signed=$product
   fi
 
@@ -46,14 +57,15 @@ for delay in 0 30 120; do
     cat "$stage/log"
     if [[ $CODE_SIGNING_ENABLED == true ]]; then
       codesign --verify --deep --strict "$signed"
-      binary=$signed
-      if [[ -d $signed ]]; then binary=$signed/Contents/MacOS/moss; fi
-      arches=$(lipo -archs "$binary")
-      [[ -n $arches ]] || exit 1
-      for arch in $arches; do
-        info=$(codesign --display --verbose=4 --arch "$arch" "$signed" 2>&1)
-        grep -q '^Timestamp=.' <<<"$info" || { echo "::error::No secure timestamp on $arch"; exit 1; }
-      done
+      if [[ $1 == dmg ]]; then
+        check_timestamp
+      else
+        binary=$signed
+        if [[ -d $signed ]]; then binary=$signed/Contents/MacOS/moss; fi
+        arches=$(lipo -archs "$binary")
+        [[ -n $arches ]] || exit 1
+        for arch in $arches; do check_timestamp --arch "$arch"; done
+      fi
     fi
     if [[ -e $destination ]]; then mv "$destination" "$stage/previous"; fi
     mv "$product" "$destination"

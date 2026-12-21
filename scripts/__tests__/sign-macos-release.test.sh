@@ -13,7 +13,7 @@ set -eu
 case "$(basename "$0")" in
   sleep) echo "wait-$1" >> events; exit ;;
   ditto) cp -R "$1" "$2"; exit ;;
-  lipo) echo arm64 x86_64; exit ;;
+  lipo) [[ $2 != *.dmg ]] || exit 9; echo arm64 x86_64; exit ;;
   tauri)
     if [[ $1 == build ]]; then
       [[ " $* " == *" --no-bundle "* && " $* " == *" --profile release-optimized "* ]] || exit 9
@@ -35,12 +35,20 @@ case "$(basename "$0")" in
     case "$1" in
       --verify) echo verify >> events; [[ $FAIL != invalid ]]; exit ;;
       --display)
+        if [[ $3 == *.dmg ]]; then
+          echo image >> events
+          if [[ $FAIL == local ]]; then echo 'Signed Time=now'; else echo 'Timestamp=now'; fi
+          exit
+        fi
         echo "$4" >> events
         if [[ $FAIL == local && $4 == x86_64 ]]; then echo 'Signed Time=now'; else echo 'Timestamp=now'; fi
         exit ;;
     esac
     [[ " $* " == *" --timestamp "* ]] || exit 9
     binary="${!#}"
+    if [[ $binary == *.dmg ]]; then
+      [[ " $* " == *" --identifier host.moss.publisher.dmg "* && " $* " != *" --entitlements "* ]] || exit 9
+    fi
     ;;
 esac
 grep -qx pristine "$binary"
@@ -61,8 +69,13 @@ for name in sleep ditto lipo tauri codesign; do ln -s tool "$name"; done
 check() {
   local status=0
   : > events
-  echo pristine > cli
-  FAIL=$1 bash "$script" "$2" cli > log 2>&1 || status=$?
+  local input=cli
+  if [[ $2 == dmg ]]; then input=moss.dmg; fi
+  echo pristine > "$input"
+  FAIL=$1 bash "$script" "$2" "$input" > log 2>&1 || status=$?
+  if [[ $2 == dmg ]]; then
+    if [[ $3 == 0 ]]; then grep -qx changed "$input"; else grep -qx pristine "$input"; fi
+  fi
   if [[ $status != "$3" || $(paste -sd ' ' events) != "$4" ]]; then
     echo "$1 $2 failed with $status"
     cat log events
@@ -76,3 +89,6 @@ check identity bundle 7 'compile sign'
 check invalid bundle 1 'compile sign verify'
 check local bundle 1 'compile sign verify arm64 x86_64'
 CODE_SIGNING_ENABLED=false check none bundle 0 'compile sign'
+check once dmg 0 'sign wait-30 sign verify image'
+check local dmg 1 'sign verify image'
+check invalid dmg 1 'sign verify'

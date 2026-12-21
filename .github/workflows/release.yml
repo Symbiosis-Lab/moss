@@ -366,7 +366,7 @@ jobs:
           rm -f "$RUNNER_TEMP/moss-notarize.zip"
 
           DMG_PATH=$(find "$DMG_DIR" -maxdepth 1 -name "*.dmg" | head -1)
-          [ -n "$DMG_PATH" ] || exit 0
+          [ -n "$DMG_PATH" ] || { echo "::error::Missing disk image"; exit 1; }
           # tauri made the disk image before the app was stapled, so the app
           # inside it has no ticket, and Gatekeeper would need an online lookup
           # for an app copied out of it. Rebuild the image from the stapled app.
@@ -386,8 +386,12 @@ jobs:
           rm -f "$DMG_PATH"
           hdiutil convert "$DMG_RW" -format UDZO -imagekey zlib-level=9 -o "$DMG_PATH"
           rm -f "$DMG_RW"
+          # Conversion discards the original image signature.
+          bash scripts/sign-macos-release.sh dmg "$DMG_PATH"
           notarize "$DMG_PATH"
           xcrun stapler staple "$DMG_PATH"
+          xcrun stapler validate "$DMG_PATH"
+          spctl -a -vv -t open --context context:primary-signature "$DMG_PATH"
 
           # Gatekeeper's verdict from a machine that has never seen these
           # cdhashes. Reported, not enforced.
