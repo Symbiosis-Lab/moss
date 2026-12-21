@@ -596,6 +596,10 @@ article h6 { font-size: var(--moss-read-h6); }
  * mirrors. */
 article p { margin-block: 0 calc(var(--moss-read-line) * 0.75); }
 article p + p { margin-block-start: calc(var(--moss-read-line) * 0.75); }
+article > p:lang(en) { text-wrap-style: pretty; }
+article > :is(h1, h2, h3, h4, h5, h6):where(:not(.moss-card-title, .moss-folder-title)) {
+  text-wrap-style: balance;
+}
 
 article h4, article h5, article h6 {
   margin-block: calc(var(--moss-read-line) * 1.5) calc(var(--moss-read-line) * 0.75);
@@ -11010,16 +11014,14 @@ article figure.moss-image[style*="width"] img {
   width: 100%;
 }
 
-/* The one rule for a figure's caption. 8px gap matches editorial reference
-   (NYT, Atlantic, Substack: 8-10px); with `display: block` on the image
-   (above), the visible gap equals this margin exactly. Reading-scale, like
-   the prose around it. A collage tile and a quote set their own captions
-   (roman, start-aligned). */
+/* With a block image the caption margin is the visible gap.
+   Collage tiles and quotes set their own captions. */
 article figure:not(.video-figure):where(:not(.moss-grid[data-collage] *, .moss-quote)) > figcaption {
   margin-top: var(--moss-space-xs);
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-read-caption);
-  line-height: 1.4;
+  line-height: 1.5;
+  text-wrap-style: balance;
   font-style: italic;
   text-align: center;
 }

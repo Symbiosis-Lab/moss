@@ -103,6 +103,7 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
+- Horizontal article headings and image captions break across lines more evenly. Multiline captions have more space between lines, and supporting browsers try to keep a single word from ending up alone on the last line of an English paragraph.
 - Importing a home page keeps hand-picked groups of posts under their headings and lists the latest posts where the feed appeared. Short posts keep their own text even when the related posts below them are longer.
 - After you sign in to Ghost, moss reads the public homepage and a public post for the navigation, colours and typography. Importing an export from disk skips this step.
 - Imported themes use the reading column and article title sizes for phones and larger screens. A homepage can keep its recent posts in a grid independently of featured posts.
