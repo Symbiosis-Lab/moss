@@ -27,7 +27,7 @@ vi.mock('../bindings', () => ({
     getDeployConfig: vi.fn().mockResolvedValue({ status: 'error', error: 'unused' }),
     getDeploymentStatus: vi.fn().mockResolvedValue({ status: 'error' }),
     getDomainStatus: vi.fn().mockResolvedValue({ status: 'error' }),
-    browserPanelOpen: vi.fn().mockResolvedValue(false),
+    browserPanelOpen: vi.fn().mockResolvedValue(null),
   },
 }));
 
@@ -273,7 +273,7 @@ describe('openEditorForOnboarding watch-mode burst', () => {
     // before that shell listens: the divider never opened for it. Mounting here
     // would close the sign-in and cancel the import.
     const { switchTo, fire } = makeBurstApp('/site-a');
-    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce(true);
+    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce({ width: 440, title: "Ghost", login: "ghost", hides_edit: true, shows_plugin_titlebar: true, is_below_titlebar: true, cover: null });
     await fire();
     expect(switchTo).not.toHaveBeenCalled();
     await fire();

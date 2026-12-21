@@ -25,7 +25,7 @@ import type { SettingsSection } from "./settings/sections/base-section";
 import { ServicesSection } from "./settings/sections/services";
 import { SearchAiSection } from "./settings/sections/search-ai";
 import { commands } from "./bindings";
-import type { PluginConfigInfo } from "./bindings";
+import type { ActionPanelOpened, PluginConfigInfo } from "./bindings";
 import { bindCadenceListener } from "./cadence-listener";
 import { runHooksOnce, resetHooksCache, currentHooksGeneration, applyHooksReport, registerAnalyticsOnFirstPublish } from "./app-hooks";
 import { reconcileStore } from "./identity/reconcile-store";
@@ -341,16 +341,11 @@ export class MossApp {
         applyPreviewTiling(msg.payload.tiled, msg.payload.inset);
       });
 
-      // Listen for action panel (webview) open/close events
-      await onMossEvent('ActionPanelOpened', (msg) => {
-        const container = document.querySelector('.moss-preview-container');
-        if (container) {
-          container.classList.add('action-panel-open');
-        }
-        // Show the draggable divider when action panel opens.
-        // Use the window width from backend to ensure sync.
-        const browserWidth = msg.payload.width;
-        const pluginTitle = msg.payload.title;
+      let panelChanged = false;
+      const presentPanel = (panel: ActionPanelOpened) => {
+        document.querySelector('.moss-preview-container')?.classList.add('action-panel-open');
+        const { width: browserWidth, title: pluginTitle } = panel;
+        const editor = !panel.is_below_titlebar && pluginTitle === 'Editor';
 
         // Re-sync the current-view mirror to the live webview. When the
         // editor is opened OUTSIDE `switchTo` — e.g. the matters plugin (or any
@@ -361,7 +356,7 @@ export class MossApp {
         // always stamps the panel title "Editor", so that title reliably marks
         // an editor open independent of the (possibly stale) `currentView`.
         // Restoring it here keeps the invariant `currentView ⟺ open panel`.
-        if (pluginTitle === 'Editor' && this.editorPanelView
+        if (editor && this.editorPanelView
             && this.actionPanelManager?.getCurrentView() !== this.editorPanelView) {
           this.actionPanelManager?.setCurrentView(this.editorPanelView);
         }
@@ -372,7 +367,7 @@ export class MossApp {
         // CLEAR the mirror. Otherwise the geometry branch below takes the EDITOR
         // path (re-asserts the editor split + hides the plugin's titlebar) for
         // plugin content. Plugins don't use PanelView, so nothing else corrects it.
-        else if (pluginTitle !== 'Editor' && this.editorPanelView
+        else if (!editor && this.editorPanelView
             && this.actionPanelManager?.getCurrentView() === this.editorPanelView) {
           this.actionPanelManager?.clearCurrentView();
         }
@@ -408,84 +403,45 @@ export class MossApp {
           } else {
             animateEditorOpen(browserWidth);
           }
-          // FADE hardening: a rapid editor-close → editor-reopen (the next
-          // ActionPanelOpened is an editor, not a browser-panel) leaves
-          // pendingBrowserPanelFadeResolve armed from the preceding
-          // ActionPanelClosed. Resolve it immediately so the overlay doesn't
-          // linger until the 500ms safety timeout.
-          if (this.pendingBrowserPanelFadeResolve) {
-            const resolve = this.pendingBrowserPanelFadeResolve;
-            this.pendingBrowserPanelFadeResolve = null;
-            resolve();
-          }
-        } else if (msg.payload.is_below_titlebar) {
-          // Below-titlebar occupant (browser-panel): the preview stays FULL-
-          // WINDOW (origin 0); the content is inset from the left by
-          // --action-panel-width=browserWidth. showDivider() above set
-          // tiledMode=true — correct that immediately to the InsetLeft model:
-          // tiledMode=false + --action-panel-width=browserWidth. The Rust
-          // PreviewTiling{tiled:false, inset:browserWidth} event that follows
-          // (from apply_preview_placement's InsetLeft arm) is a belt-and-
-          // braces re-assertion of the same state.
-          if (browserWidth > 0) {
-            applyPreviewTiling(false, browserWidth);
-            updateDividerPosition(browserWidth);
-          }
-          // FADE: resolve the pending cross-fade overlay (started in the
-          // preceding ActionPanelClosed handler when the editor was the
-          // outgoing occupant). The overlay fades out, revealing the browser
-          // panel that just appeared behind it.
-          if (this.pendingBrowserPanelFadeResolve) {
-            const resolve = this.pendingBrowserPanelFadeResolve;
-            this.pendingBrowserPanelFadeResolve = null;
-            resolve();
-          }
-        } else {
-          // Composer or other full-height occupant: open at split width instantly
-          // (no morph). The shell titlebar (if any) is provided by
-          // shows_plugin_titlebar on the event, asserted in the chrome block below.
-          if (browserWidth > 0) {
-            updateDividerPosition(browserWidth);
-          }
+        } else if (browserWidth > 0) {
+          // Below-titlebar pages inset the preview inside a full-window shell.
+          if (panel.is_below_titlebar) applyPreviewTiling(false, browserWidth);
+          updateDividerPosition(browserWidth);
         }
 
-        // Chrome is a TOTAL function of the occupant intrinsics carried on the
-        // event (PanelOccupant is the single source) — no per-branch
-        // editor/plugin check, so a future occupant cannot desync the
-        // pencil/titlebar/loading view. The else-branch is load-bearing: a warm-open
-        // that swaps occupants WITHOUT an intervening ActionPanelClosed (e.g.
-        // Composer→Editor via the pencil — both are editor.html, so it is the
-        // warm path) must actively HIDE the prior occupant's titlebar/loading view,
-        // or the stale "Email" strip lingers for the whole editor session.
-        this.otherOccupantHidesEdit = msg.payload.hides_edit
+        this.otherOccupantHidesEdit = panel.hides_edit
           && this.actionPanelManager?.getCurrentView() !== this.editorPanelView;
         this.syncPencilVisibility();
-        if (msg.payload.shows_plugin_titlebar) {
-          showActionPanelTitlebar(pluginTitle, msg.payload.login);
-          if (msg.payload.login != null) {
-            // Arm the no-load watchdog: catches the GFW transport-RST case where
-            // no document ever arrives.
-            // Cancelled by the host's `LoginDocumentArrived` when the document starts
-            // arriving, or by `ActionPanelLoaded` when that came first.
-            armLoginNavWatchdog();
-          }
+        if (panel.shows_plugin_titlebar) {
+          showActionPanelTitlebar(pluginTitle, panel.login);
         } else {
           hideActionPanelTitlebar();
         }
+      };
+
+      await onMossEvent('ActionPanelOpened', ({ payload }) => {
+        panelChanged = true;
+        presentPanel(payload);
+        if ((payload.is_below_titlebar || this.actionPanelManager?.getCurrentView() === this.editorPanelView) && this.pendingBrowserPanelFadeResolve) {
+          const resolve = this.pendingBrowserPanelFadeResolve;
+          this.pendingBrowserPanelFadeResolve = null;
+          resolve();
+        }
+        if (payload.shows_plugin_titlebar && payload.login != null) armLoginNavWatchdog();
         // The browser panel opens hidden behind the loading view until Loaded,
         // Closed or LoginBrowserFailed clears it. Any other occupant clears a
         // stale one left by a warm swap.
-        if (msg.payload.is_below_titlebar) raisePanelLoading();
+        if (payload.is_below_titlebar) raisePanelLoading();
         else clearPanelLoading();
         // A new panel webview is added only once this frame is on screen: the
         // second callback runs after the first frame has been painted.
-        const cover = msg.payload.cover;
+        const cover = payload.cover;
         if (cover != null) {
           requestAnimationFrame(() => requestAnimationFrame(() => void commands.actionPanelLoadingPainted(cover)));
         }
       });
-
       await onMossEvent('ActionPanelClosed', () => {
+        panelChanged = true;
         const container = document.querySelector('.moss-preview-container');
         if (container) {
           container.classList.remove('action-panel-open');
@@ -596,9 +552,10 @@ export class MossApp {
         });
       });
 
-      // Listen for divider position updates from backend (e.g., window resize)
+      let newerWidth: number | undefined;
       await onMossEvent('DividerPositionChanged', (msg) => {
-        updateDividerPosition(msg.payload.position);
+        newerWidth = msg.payload.position;
+        updateDividerPosition(newerWidth);
       });
 
       // Toggle `body.fullscreen-mode` on native fullscreen transitions so the
@@ -635,6 +592,15 @@ export class MossApp {
       this.initializeSettingsModal();
 
       this.initializeEditButton();
+      if (this.otherOccupantHidesEdit) this.syncPencilVisibility();
+
+      // A new folder can open Ghost before the shell listens. A later event
+      // wins over this snapshot, which must never start another navigation.
+      if (!panelChanged) {
+        newerWidth = undefined;
+        const panel = await commands.browserPanelOpen();
+        if (panel && !panelChanged) presentPanel({ ...panel, width: newerWidth ?? panel.width });
+      }
 
       // Construct the publication manager before the preview build so plugin
       // buttons and settings handlers are wired at once, but do not wait for

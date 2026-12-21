@@ -1341,11 +1341,9 @@ async actionPanelLoadingPainted(token: number) : Promise<void> {
     await TAURI_INVOKE("action_panel_loading_painted", { token });
 },
 /**
- * Whether the browser panel holds the slot. A shell that started after the
- * panel opened never saw its `ActionPanelOpened`, so it asks before opening
- * the editor by itself.
+ * The browser panel occupying the slot, even before its webview is added.
  */
-async browserPanelOpen() : Promise<boolean> {
+async browserPanelOpen() : Promise<ActionPanelOpened | null> {
     return await TAURI_INVOKE("browser_panel_open");
 },
 async browserPanelChrome() : Promise<Result<PanelChrome, string>> {

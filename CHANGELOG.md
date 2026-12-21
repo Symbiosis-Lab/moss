@@ -30,7 +30,7 @@ All notable changes to moss will be documented here.
 - In the editor, a colour in theme CSS has a swatch: click it to pick another, and the value keeps the way you wrote it (hex, `rgb()`, `hsl()`, `oklch()`). A text colour under 4.5:1 against its own background gets a small contrast mark.
 - Under a theme token's line (`--accent: ...`) the editor shows a control for the value: a colour picker, a button for each font stack the file declares, a slider over a scale of `--space-1`, `--space-2` or `--text-sm`, `--text-lg` steps, or a value field. The preview restyles while you drag, and releasing writes one change that one undo takes back.
 - With the caret on a theme token's line, the preview outlines every element on the page that token styles and labels it with the token, its line and how many elements it reaches.
-- While the editor is open, hovering over the preview names the element's source line and a click puts the cursor there. Alt-click picks a link or a control, which a plain click leaves alone, and Alt with the arrow keys steps through the elements around the pick.
+- With the editor open, hold Option (Alt on Windows and Linux) over a preview element to see its source. Click the element to move the cursor there. Alt-click picks a link or a control, which a plain click leaves alone, and Alt with the arrow keys steps through the elements around the pick.
 - `[site] series_position = false` leaves out the "2 of 4" line under a series page's previous and next links, for a site read in any order, such as documentation.
 - A series folder with `children_depth: all` now runs through its subfolders: the last page of one group leads to the first of the next, and a subfolder with its own `series:` keeps its pages.
 - A link written `[Search every document](#search)` opens the site's search, unless the page has an element with the id `search`, which the link still scrolls to.
@@ -200,6 +200,7 @@ All notable changes to moss will be documented here.
 
 - Hovering over a site no longer covers other sites with the full folder path.
 - Opening the editor and moving the pointer over the preview leave the page clear. Hold Option (Alt on Windows and Linux) while hovering to see the source file.
+- Ghost sign-in keeps the site address, public-only option and draggable divider when the page opens before the new site window finishes loading.
 - The preview now shows the imported homepage even when another build briefly serves the empty starter page.
 - If an embedded heading or paragraph can’t be found, moss shows “Embed unavailable” instead of including the entire page.
 

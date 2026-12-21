@@ -76,6 +76,11 @@ impl PanelRecord {
     fn chrome(&self) -> (String, Option<LoginKind>) {
         (derive_panel_title(self.url.as_deref().unwrap_or_default(), self.title.clone()), self.login)
     }
+    fn snapshot(&self, width: f64) -> Option<super::window::ActionPanelOpened> {
+        if self.load == PanelLoad::Absent { return None; }
+        let (title, login) = self.chrome();
+        Some(super::window::opened_for_browser(width, title, login, None))
+    }
     fn close(&mut self) {
         self.load.closed();
         self.open(None, None, None);
@@ -128,6 +133,11 @@ fn opener() -> Option<String> {
 
 fn next_navigation() -> u64 {
     NAVIGATION_SEQ.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+pub(super) fn open_snapshot(app: &tauri::AppHandle) -> Option<super::window::ActionPanelOpened> {
+    let width = divider_width(app);
+    PANEL.lock().unwrap_or_else(|e| e.into_inner()).snapshot(width)
 }
 
 fn panel_chrome() -> (String, Option<LoginKind>) {

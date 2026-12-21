@@ -428,14 +428,12 @@ pub async fn browser_chrome_action(app: tauri::AppHandle, action: String) -> Res
     }
 }
 
-/// Whether the browser panel holds the slot. A shell that started after the
-/// panel opened never saw its `ActionPanelOpened`, so it asks before opening
-/// the editor by itself.
+/// The browser panel occupying the slot, even before its webview is added.
 #[tauri::command]
 #[specta::specta]
-pub fn browser_panel_open(app: tauri::AppHandle) -> bool {
-    use tauri::Manager;
-    app.get_webview(crate::plugins::commands::BROWSER_PANEL_LABEL).is_some()
+pub fn browser_panel_open(app: tauri::AppHandle, webview: tauri::Webview) -> Option<window::ActionPanelOpened> {
+    crate::system::window_controller::require_app_shell(webview.label(), "reading browser panel state").ok()?;
+    browser::open_snapshot(&app)
 }
 
 /// Retry a failed login page load: the host reloads the browser-panel webview
