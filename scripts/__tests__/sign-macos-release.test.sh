@@ -2,6 +2,7 @@
 # Fake only external tools. Each failed signer corrupts the staged binary.
 set -euo pipefail
 script="$PWD/scripts/sign-macos-release.sh"
+one="$PWD/scripts/one-release-file.sh"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir"
@@ -92,3 +93,20 @@ CODE_SIGNING_ENABLED=false check none bundle 0 'compile sign'
 check once dmg 0 'sign wait-30 sign verify image'
 check local dmg 1 'sign verify image'
 check invalid dmg 1 'sign verify'
+
+mkdir images
+reject_image() {
+  if bash "$one" images/*.dmg >out 2>err || [[ -s out || ! -s err ]]; then
+    echo "Expected image selection to fail on stderr" >&2
+    exit 1
+  fi
+}
+reject_image
+touch "images/only image.dmg"
+[[ $(bash "$one" images/*.dmg) == "images/only image.dmg" ]]
+touch images/another.dmg
+reject_image
+mv images other
+mkdir images
+ln -s ../other/another.dmg images/link.dmg
+reject_image

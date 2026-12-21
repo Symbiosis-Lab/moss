@@ -365,8 +365,7 @@ jobs:
           xcrun stapler staple "$APP_PATH"
           rm -f "$RUNNER_TEMP/moss-notarize.zip"
 
-          DMG_PATH=$(find "$DMG_DIR" -maxdepth 1 -name "*.dmg" | head -1)
-          [ -n "$DMG_PATH" ] || { echo "::error::Missing disk image"; exit 1; }
+          DMG_PATH=$(bash scripts/one-release-file.sh "$DMG_DIR"/*.dmg)
           # tauri made the disk image before the app was stapled, so the app
           # inside it has no ticket, and Gatekeeper would need an online lookup
           # for an app copied out of it. Rebuild the image from the stapled app.
@@ -775,12 +774,15 @@ jobs:
       - name: Every leg's files arrived
         run: |
           set -euo pipefail
-          one() { [ -f "$1" ] || { echo "::error::no $1 among the legs' files"; exit 1; }; echo "$1"; }
+          DMG=$(bash scripts/one-release-file.sh target/universal-apple-darwin/release-optimized/bundle/dmg/*.dmg)
+          SETUP_EXE=$(bash scripts/one-release-file.sh target/release-optimized/bundle/nsis/moss_*_x64-setup.exe)
+          DEB=$(bash scripts/one-release-file.sh deb/moss_*_amd64.deb)
+          APPIMAGE=$(bash scripts/one-release-file.sh appimage/moss_*_amd64.AppImage)
           {
-            echo "DMG=$(one target/universal-apple-darwin/release-optimized/bundle/dmg/*.dmg)"
-            echo "SETUP_EXE=$(one target/release-optimized/bundle/nsis/moss_*_x64-setup.exe)"
-            echo "DEB=$(one deb/moss_*_amd64.deb)"
-            echo "APPIMAGE=$(one appimage/moss_*_amd64.AppImage)"
+            echo "DMG=$DMG"
+            echo "SETUP_EXE=$SETUP_EXE"
+            echo "DEB=$DEB"
+            echo "APPIMAGE=$APPIMAGE"
           } | tee -a "$GITHUB_ENV"
 
       # Every published file is staged under the name a person sees on the
