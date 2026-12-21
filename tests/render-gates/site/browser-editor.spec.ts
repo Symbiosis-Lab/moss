@@ -13,7 +13,7 @@
  * has followed to the PDF's own address.
  *
  * Then the editor follows the preview back: a page opened from the file tree
- * is shown without entering the preview's back/forward history, and a click
+ * enters the preview's back/forward history, and a click
  * from it to the home page must still bring the editor to the home page's file.
  * And a click in the page while the editor shows a file that is no page (the
  * footer) opens the page's own file at the place clicked. In a `:::grid` of the
@@ -379,6 +379,28 @@ function holds(dir: string, name: RegExp): boolean {
 
 /** Sign in, wait for the home page in the preview, and open the editor beside it. */
 const openEditor = (page: Page) => openEditorFrames(page, serve, 'Hello garden');
+
+test('Back and Forward keep both panes together across a page link and an editor-opened image', async ({ page }) => {
+  const { shell, editor, preview } = await openEditor(page);
+  const about = async () => {
+    await expect(preview.locator('body')).toContainText('About the garden.');
+    await expect(editor.locator('.cm-content')).toContainText('About the garden.');
+  };
+  const image = async () => {
+    await expect(preview.locator('img[src*="s-1."]')).toBeVisible();
+    await expect(editor.locator('.moss-file-viewer img[alt="s-1.png"]')).toBeVisible();
+  };
+  await preview.click('a:has-text("About")');
+  await about();
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="s-1.png"]');
+  await image();
+  await expect(shell.locator('#btn-nav-back')).toBeEnabled();
+  await shell.click('#btn-nav-back');
+  await about();
+  await shell.click('#btn-nav-forward');
+  await image();
+});
 
 test('the browser editor boots, saves, opens a sandboxed PDF in the file viewer, and follows the preview home', async ({ page, browserName }) => {
   const { shell, editor, preview } = await openEditor(page);
