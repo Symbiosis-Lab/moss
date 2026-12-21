@@ -29,7 +29,7 @@ use std::path::Path;
 
 use scraper::{Html, Selector};
 
-use crate::build::folder_embed::listing_markup::is_listing_name;
+use crate::build::folder_embed::listing_markup::is_public_listing_name;
 use moss_core::css::{compound_classes, compounds, ident_end, Compound, split_top_level, strip_comments, style_rules, syntax_chars};
 use crate::cli::describe::css_query::mentions;
 
@@ -207,7 +207,7 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
             let mut missing: Vec<String> = rule.names.into_iter().filter(|n| !seen.contains(n)).collect();
             missing.sort();
             missing.dedup();
-            let is_listing = |n: &String| is_listing_name(n.as_bytes()[0] as char, &n[1..]);
+            let is_listing = |n: &String| is_public_listing_name(n.as_bytes()[0] as char, &n[1..]);
             // `:not(:has(...))` is how a rule styles an empty listing, so a listing name there means it applies on a day the listing is empty.
             let negated = rule.negated.iter().filter(|n| is_listing(n));
             let mut listing: Vec<String> = if missing.iter().all(is_listing) { missing.iter().chain(negated).map(|n| n[1..].to_string()).collect() } else { Vec::new() };

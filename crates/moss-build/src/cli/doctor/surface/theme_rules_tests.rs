@@ -160,6 +160,13 @@ fn a_broad_listing_prefix_does_not_hide_a_dead_rule() {
 }
 
 #[test]
+fn a_preview_host_selector_is_dead_even_on_a_listing() {
+    let found = unmatched(".moss-cards-container[data-source-host] { x: 1 }", &[("index.html", PAGE)], None);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].is_dead());
+}
+
+#[test]
 fn a_listing_class_some_page_carries_is_not_missing() {
     let page = "<html><body><h1 class=\"moss-folder-title\">x</h1></body></html>";
     let found = unmatched(".moss-folder-title .moss-card-title { x: 1 }\n", &[("index.html", page)], None);
