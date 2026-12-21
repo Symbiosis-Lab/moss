@@ -4,6 +4,10 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Back and Forward in the preview keep the editor on the same page after you open an image or page from the file tree.
+
 ## [0.15.34] - 2026-12-16
 
 ### New

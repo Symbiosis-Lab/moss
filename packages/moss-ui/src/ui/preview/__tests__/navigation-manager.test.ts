@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { createNavigationHistory } from "../navigation-history";
+import { pageSource } from "../page-source";
 import { engine } from "../../engine";
 
 // Mocks for NavigationManager class (used in reload() tests)
@@ -1147,15 +1148,7 @@ describe("NavigationManager navigation-result listener", () => {
   });
 });
 
-/**
- * getCurrentUrl() must reflect the page actually displayed (`activePage`), not
- * the back/forward history. An editor-driven follow (PreviewFollower) lands as
- * an ECHO that updates activePage but deliberately does NOT push history. If
- * getCurrentUrl() read history, SmartDiff would compare a rebuilt page against
- * the pre-follow URL and never refresh the preview — the user-visible symptom
- * of "editing a folder index opened from the file tree doesn't refresh".
- */
-describe("getCurrentUrl reflects editor-driven follow (activePage, not history)", () => {
+describe("getCurrentUrl reflects editor-driven follow", () => {
   let navManager: NavigationManager;
 
   beforeEach(() => {
@@ -1195,15 +1188,9 @@ describe("getCurrentUrl reflects editor-driven follow (activePage, not history)"
     // Editor opens a self-named folder index from the file tree → PreviewFollower
     // issues an editor-driven nav to /research/ and pre-registers the echo token.
     navManager.markEditorNavigation(research);
-    // The iframe bridge bounces back moss-navigation(/research/) → recognized as
-    // an echo: activePage becomes /research/, history is intentionally NOT pushed.
-    navMessage(research, /* canGoBack */ true);
-
-    // getCurrentUrl() must report the displayed page so SmartDiff refreshes it.
+    navMessage(research, true);
     expect(navManager.getCurrentUrl()).toBe(research);
-    // History stays on home (editor follows don't pollute back/forward).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect((navManager as any).history.getCurrentUrl()).toBe(home);
+    expect(navManager["history"]._stack).toEqual([home, research]);
   });
 
   test("getCurrentUrl falls back to history when no page is active yet", () => {
@@ -1454,12 +1441,11 @@ describe("PREVIEW_URL_CHANGED isReload flag", () => {
     expect(lastUrlChangedEvent()?.isReload).toBe(true);
   });
 
-  test("leaving a page the editor opened for the page history still points at is a navigation", () => {
+  test("a link back to home from an editor-opened page is a navigation", () => {
     const home = "http://localhost:8080/";
     const event = "http://localhost:8080/events/reading-circle/";
     // @ts-ignore — calling private for testing
     navManager.handleNavigationUpdate({ url: home, title: "Home" });
-    // The editor opens the event: an echo, which history does not record.
     navManager.markEditorNavigation(event);
     // @ts-ignore — calling private for testing
     navManager.handleNavigationUpdate({ url: event, title: "Reading circle", navType: "navigate" });
@@ -2618,6 +2604,26 @@ describe("NavigationManager history reconciliation", () => {
     navManager.pendingNavType = "back";
     echo("http://localhost:8080/", "back_forward");
   }
+
+  test.each(["/photo.jpg", "/article/"])("Back and Forward publish the page shown after an editor follow to %s", async (path) => {
+    const origin = "http://localhost:8080";
+    const previous = origin + "/start/";
+    const target = origin + path;
+    echo(origin + "/", "navigate");
+    echo(previous, "navigate");
+    navManager.markEditorNavigation(target);
+    echo(target, "navigate");
+    echo(target, "reload");
+
+    await navManager.goBack();
+    echo(previous, "back_forward");
+    expect(pageSource.current).toMatchObject({ urlPath: "/start/", isReload: false });
+    await navManager.goForward();
+    echo(target, "back_forward");
+    expect(pageSource.current).toMatchObject({ urlPath: path, isReload: false });
+    expect(navManager["history"]._stack).toEqual([origin + "/", previous, target]);
+    expect(navManager["history"].canGoForward()).toBe(false);
+  });
 
   test("a back_forward echo without pendingNavType moves the index (no truncation)", () => {
     echo("http://localhost:8080/", "navigate");
