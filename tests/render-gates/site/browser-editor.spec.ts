@@ -2665,7 +2665,7 @@ test.describe(POINT, () => {
     await page.keyboard.up('Alt');
   });
 
-  test('a plain click on text puts the caret on its line and outlines it; the page stays', async ({ page }) => {
+  test('a plain click moves the caret without a preview label or outline', async ({ page }) => {
     const { shell, editor, preview } = await onPoint(page, 1280);
     const text = await preview.locator('p:has(> a[href*="about"])').first().boundingBox();
     await page.mouse.move(text!.x + 6, text!.y + text!.height / 2);
@@ -2673,7 +2673,9 @@ test.describe(POINT, () => {
     await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
     expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
     expect(await pageMarks(preview)).toBe('');
-    await expect(caretOutline(shell)).toHaveCount(1);
+    await expect(outline(shell)).toHaveCount(0);
+    await expect(label(shell)).toHaveCount(0);
+    await expect(origin(shell)).toHaveCount(0);
   });
 
   test('a plain click on the text of an open folded callout picks it, though the callout is a details element', async ({ page }) => {
@@ -2714,14 +2716,18 @@ test.describe(POINT, () => {
     await page.mouse.move(h.x + h.width - 2, h.y + h.height / 2, { steps: 6 });
     await page.mouse.up();
     expect(await preview.evaluate(() => String(getSelection()))).not.toBe('');
-    // A pick pins its label where the pointer no longer is; hovering alone does not.
+    // Only an explicit inspection pins a label.
     await moveTo(page, preview, 'p:has(> a[href*="about"])');
     await page.mouse.move(5, 5);
     await expect(label(shell)).toHaveCount(0);
     const text = (await preview.locator('p:has(> a[href*="about"])').first().boundingBox())!;
     await page.mouse.click(text.x + 6, text.y + text.height / 2);
     await page.mouse.move(5, 5);
-    await expect(label(shell), 'a click on the same page pins its label').toHaveCount(1);
+    await expect(label(shell)).toHaveCount(0);
+    await page.keyboard.down('Alt');
+    await page.mouse.click(text.x + 6, text.y + text.height / 2);
+    await page.keyboard.up('Alt');
+    await expect(label(shell)).toHaveCount(1);
   });
 
   test('the element the caret is on is outlined in the preview, and follows the caret', async ({ page }) => {
