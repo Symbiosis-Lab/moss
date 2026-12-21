@@ -2625,6 +2625,27 @@ describe("NavigationManager history reconciliation", () => {
     expect(navManager["history"].canGoForward()).toBe(false);
   });
 
+  test("an editor image superseding Back owns its untyped echo and subsequent traversals", async () => {
+    const home = "http://localhost:8080/";
+    const page = home + "article/";
+    const image = home + "photo.webp";
+    echo(home, "navigate");
+    echo(page, "navigate");
+    await navManager.goBack();
+    navManager.markEditorNavigation(image);
+    navManager.beginNavigation(image);
+    echo(image);
+    expect(navManager["history"]._stack).toEqual([home, page, image]);
+
+    await navManager.goBack();
+    echo(page);
+    expect(pageSource.current?.urlPath).toBe("/article/");
+    await navManager.goForward();
+    echo(image);
+    expect(pageSource.current?.urlPath).toBe("/photo.webp");
+    expect(navManager["history"]._stack).toEqual([home, page, image]);
+  });
+
   test("a back_forward echo without pendingNavType moves the index (no truncation)", () => {
     echo("http://localhost:8080/", "navigate");
     echo("http://localhost:8080/b/", "navigate");

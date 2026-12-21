@@ -4,10 +4,6 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
-### Fixed
-
-- Back and Forward in the preview keep the editor on the same page after you open an image or page from the file tree.
-
 ## [0.15.34] - 2026-12-16
 
 ### New
@@ -202,6 +198,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- Back and Forward in the preview keep the editor on the same page after you open an image or page from the file tree.
 - Clicking preview text moves the editor caret without covering the page with a label or border. Option-click (Alt-click on Windows and Linux) still shows the source and style.
 - Hovering over a site no longer covers other sites with the full folder path.
 - Opening the editor and moving the pointer over the preview leave the page clear. Hold Option (Alt on Windows and Linux) while hovering to see the source file.

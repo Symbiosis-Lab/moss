@@ -266,6 +266,7 @@ export class NavigationManager {
 
   /** Record intent before assigning iframe.src, so late refresh work loses authority. */
   beginNavigation(url: string): void {
+    this.pendingNavType = null;
     this.pageRequest.bump();
     this.requestedUrl = withoutPreviewParams(url);
     pageSource.invalidate(extractDisplayPath(url));
