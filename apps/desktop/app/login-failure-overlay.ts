@@ -171,10 +171,6 @@ async function handleRetry(): Promise<void> {
   await invoke('retry_browser_panel').catch((e: unknown) => {
     console.warn('[login-failure] retry_browser_panel error:', e);
   });
-
-  // 3. Re-arm the no-load watchdog: the reload re-navigates; if it RSTs again
-  //    (still behind the firewall), no document loads and we must re-detect.
-  armLoginNavWatchdog();
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

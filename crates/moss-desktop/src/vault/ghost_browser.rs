@@ -81,7 +81,7 @@ impl LoginPanel for NativePanel {
     }
     fn signal(&self) -> Signal {
         if self.session.cancel.is_cancelled() || (self.opened.load(Ordering::Acquire)
-            && self.app.get_webview(crate::plugins::commands::BROWSER_PANEL_LABEL).is_none()) {
+            && !crate::plugins::runtime::browser::has_panel_origin(&self.active.origin)) {
             return Signal::Cancel;
         }
         self.active.signal()

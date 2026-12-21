@@ -65,6 +65,27 @@ struct PanelRecord {
     /// The document the article is in, with no fill to follow: its `documentId` in `fill_editor.js`.
     filled: Option<f64>,
 }
+#[derive(serde::Serialize, specta::Type)]
+pub struct BrowserSnapshot {
+    panel: super::window::ActionPanelOpened,
+    state: BrowserDisplay,
+}
+
+#[derive(serde::Serialize, specta::Type, PartialEq, Debug)]
+#[serde(rename_all = "snake_case")]
+enum BrowserDisplay {
+    Loading,
+    Failed,
+    Ready,
+}
+
+#[derive(Debug, PartialEq)]
+enum Deadline {
+    Ignore,
+    Retry { requested: bool },
+    Show,
+}
+
 impl PanelRecord {
     fn open(&mut self, url: Option<String>, title: Option<String>, login: Option<LoginKind>) {
         self.identity.reset(url.is_some());
@@ -76,10 +97,58 @@ impl PanelRecord {
     fn chrome(&self) -> (String, Option<LoginKind>) {
         (derive_panel_title(self.url.as_deref().unwrap_or_default(), self.title.clone()), self.login)
     }
-    fn snapshot(&self, width: f64) -> Option<super::window::ActionPanelOpened> {
-        if self.load == PanelLoad::Absent { return None; }
+    fn snapshot(&self, width: f64) -> Option<BrowserSnapshot> {
+        let state = match self.load {
+            PanelLoad::Absent => return None,
+            PanelLoad::Loading { .. } => BrowserDisplay::Loading,
+            PanelLoad::Failed => BrowserDisplay::Failed,
+            _ => BrowserDisplay::Ready,
+        };
         let (title, login) = self.chrome();
-        Some(super::window::opened_for_browser(width, title, login, None))
+        Some(BrowserSnapshot { panel: super::window::opened_for_browser(width, title, login, None), state })
+    }
+    fn pending_login(&self) -> Option<(u64, u64)> {
+        self.login?;
+        let id = match self.load {
+            PanelLoad::Shown { finished: false } => self.identity.revealed?,
+            _ => self.load.navigation()?,
+        };
+        self.identity.awaits_commit().then_some((self.identity.instance, id))
+    }
+
+    fn fail_pending(&mut self, attempt: (u64, u64)) -> bool {
+        self.pending_login() == Some(attempt) && self.load.fail()
+    }
+
+    fn on_deadline(&mut self, instance: u64, id: u64) -> Deadline {
+        if self.identity.instance != instance || self.load.navigation() != Some(id) {
+            return Deadline::Ignore;
+        }
+        if self.login == Some(LoginKind::Ghost) && !self.identity.has_commit() {
+            self.load.fail();
+            return Deadline::Retry { requested: self.identity.requested };
+        }
+        if !self.load.reveal(id, false) { return Deadline::Ignore; }
+        // A reachability probe for Matters can outlast the reveal.
+        self.identity.revealed = Some(id);
+        Deadline::Show
+    }
+
+    fn restart_ghost(&mut self, page: (u64, u64)) -> Option<(url::Url, u64)> {
+        if self.identity.page() != page || self.login != Some(LoginKind::Ghost)
+            || !self.identity.awaits_commit() { return None; }
+        let url = url::Url::parse(self.url.as_deref()?).ok()?;
+        self.identity.reset(true);
+        self.identity.instance = next_navigation();
+        self.load.open_without_url();
+        Some((url, self.identity.instance))
+    }
+
+    fn abandon_retry(&mut self, instance: u64) -> bool {
+        if self.identity.instance != instance { return false; }
+        // The add failed. Close as a slot waiting without a child.
+        self.load.open_without_url();
+        true
     }
     fn close(&mut self) {
         self.load.closed();
@@ -104,7 +173,7 @@ static PANEL: Mutex<PanelRecord> = Mutex::new(PanelRecord {
 });
 /// Source of navigation ids. A deadline or Finished for an older id is ignored.
 static NAVIGATION_SEQ: AtomicU64 = AtomicU64::new(0);
-/// Longest wait for a page to report Finished before the webview is shown anyway.
+/// A slow document may be shown here. A missing Ghost document needs Retry.
 const LOAD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
 
 fn with_panel_load<T>(f: impl FnOnce(&mut PanelLoad) -> T) -> T {
@@ -135,7 +204,7 @@ fn next_navigation() -> u64 {
     NAVIGATION_SEQ.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-pub(super) fn open_snapshot(app: &tauri::AppHandle) -> Option<super::window::ActionPanelOpened> {
+pub(super) fn open_snapshot(app: &tauri::AppHandle) -> Option<BrowserSnapshot> {
     let width = divider_width(app);
     PANEL.lock().unwrap_or_else(|e| e.into_inner()).snapshot(width)
 }
@@ -148,21 +217,39 @@ fn panel_chrome() -> (String, Option<LoginKind>) {
 /// page reports Finished, or the deadline shows it.
 fn begin_loading_navigation(app: &tauri::AppHandle) {
     let id = next_navigation();
-    with_panel_load(|s| s.begin_navigation(id));
+    let instance = {
+        let mut record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
+        record.load.begin_navigation(id);
+        record.identity.instance
+    };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(LOAD_DEADLINE).await;
-        if !with_panel_load(|s| s.reveal(id, false)) {
-            return;
-        }
-        log::info!(
-            target: "plugin",
-            "[browser-panel] load deadline: showing page that never reported Finished",
-        );
-        if let Some(webview) = app.get_webview(BROWSER_PANEL_LABEL) {
-            let _ = webview.show();
-        }
-        crate::events::emit_moss_event(&app, crate::events::MossEvent::ActionPanelLoaded);
+        let on_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let app = on_main;
+            let outcome = PANEL.lock().unwrap_or_else(|e| e.into_inner()).on_deadline(instance, id);
+            match outcome {
+                Deadline::Ignore => return,
+                Deadline::Retry { requested } => {
+                    crate::events::emit_moss_event_to(&app, "main", crate::events::MossEvent::LoginBrowserFailed {
+                        reason: crate::plugins::login_probe::LoginFailureReason::NotLoaded,
+                        host: String::new(),
+                    });
+                    log::warn!(target: "plugin", "[browser-panel] no Ghost document at deadline (navigation accepted: {requested})");
+                    return;
+                }
+                Deadline::Show => {}
+            }
+            log::info!(
+                target: "plugin",
+                "[browser-panel] load deadline: showing page that never reported Finished",
+            );
+            if let Some(webview) = app.get_webview(BROWSER_PANEL_LABEL) {
+                let _ = webview.show();
+            }
+            crate::events::emit_moss_event(&app, crate::events::MossEvent::ActionPanelLoaded);
+        });
     });
 }
 
@@ -288,7 +375,7 @@ pub(crate) async fn open_browser_panel(
 }
 
 pub(crate) async fn open_ghost_login(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    open_browser_panel_as(app, url, None, Some(LoginKind::Ghost), None, LoadStart::Navigation).await
+    open_browser_panel_as(app, url, Some("Ghost".into()), Some(LoginKind::Ghost), None, LoadStart::Navigation).await
 }
 
 /// One page opens in the panel at a time: a second one waits, and then finds the
@@ -460,6 +547,7 @@ async fn create_browser_panel_multiwebview(
 
     // The shell's showDivider() must run before apply_preview_placement fires
     // PreviewTiling{tiled:false, inset:browser_width}; the helper emits first.
+    PANEL.lock().unwrap_or_else(|e| e.into_inner()).identity.instance = next_navigation();
     let (token, paint) = cover::expect();
     enter_loading(app, start, browser_width, Some(token), |_| Ok(()))?;
     let slot = (slot_x, slot_y, slot_w, slot_h);
@@ -509,8 +597,8 @@ fn add_panel_webview(
     let locale = crate::infra::app_config::ensure_language_detected(app);
     let is_login = panel_chrome().1.is_some();
     let locale_script = format!("window.__MOSS_LOCALE__ = {:?};", locale.as_locale_str());
-    let instance = next_navigation();
-    PANEL.lock().unwrap_or_else(|e| e.into_inner()).identity.instance = instance;
+    let instance = PANEL.lock().unwrap_or_else(|e| e.into_inner()).identity.instance;
+    if instance == 0 { return Err("Panel closed before opening".into()); }
     let mut builder = crate::system::window_controller::webview_builder(
         BROWSER_PANEL_LABEL,
         tauri::WebviewUrl::External(parsed_url),
@@ -521,7 +609,10 @@ fn add_panel_webview(
     .on_navigation(move |url| {
         // A picture dropped where the page has no use for one would open over the draft.
         if url.scheme() == "file" || !crate::vault::ghost_browser::allow_navigation(url) { return false; }
-        PANEL.lock().unwrap_or_else(|e| e.into_inner()).identity.accepts_navigation(instance)
+        let mut record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
+        if record.load == PanelLoad::Failed || !record.identity.accepts_navigation(instance) { return false; }
+        record.identity.requested = true;
+        true
     });
     builder = popup::attach(builder, app);
     for script in panel_scripts() {
@@ -541,7 +632,7 @@ fn add_panel_webview(
                 );
                 {
                     let mut record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
-                    if !record.identity.commit(instance, payload.url().as_str()) { return; }
+                    if record.load == PanelLoad::Failed || !record.identity.commit(instance, payload.url().as_str()) { return; }
                     record.url = Some(payload.url().to_string());
                 }
                 transition::redraw_on_commit(&webview, instance);
@@ -569,23 +660,19 @@ fn add_panel_webview(
                 park::committed(webview.app_handle());
             }
             PageLoadEvent::Finished => {
-                {
-                    let record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
-                    if !record.identity.is_current(instance, payload.url().as_str()) { return; }
-                }
+                let (reveal, parked) = {
+                    let mut record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
+                    if record.load == PanelLoad::Failed || !record.identity.is_current(instance, payload.url().as_str()) { return; }
+                    let load = &mut record.load;
+                    let reveal = load.navigation().is_some_and(|id| load.reveal(id, true));
+                    (reveal, load.is_parked() || load.is_guarded())
+                };
                 crate::events::emit_panel_chrome_changed(webview.app_handle());
                 log::info!(
                     target: "plugin",
                     "[browser-panel] page-load Finished: {}",
                     payload.url().origin().ascii_serialization(),
                 );
-                let (reveal, parked) = with_panel_load(|s| {
-                    let reveal = match s.navigation() {
-                        Some(id) => s.reveal(id, true),
-                        None => false,
-                    };
-                    (reveal, s.is_parked() || s.is_guarded())
-                });
                 // The loading view stays up over a parked page until its reveal.
                 if parked {
                     park::finished(webview.app_handle());
@@ -643,23 +730,17 @@ pub(crate) async fn open_loading_browser_panel(
     Ok(())
 }
 
-/// The browser panel failed to load. Returns whether to report it as
-/// `LoginBrowserFailed`. A failed load hides the webview so the shell's failure
-/// view shows. A loaded page and a held page are left alone.
-pub(crate) fn fail_browser_panel(app: &tauri::AppHandle) -> bool {
-    let (hide, kept) = with_panel_load(|s| {
-        let kept = s.is_shown() || *s == PanelLoad::Held;
-        (s.fail(), kept)
-    });
-    if kept && !hide {
-        log::info!(target: "plugin", "[browser-panel] failure report ignored: page already shown or held");
-        return false;
-    }
-    if hide {
-        if let Some(webview) = app.get_webview(BROWSER_PANEL_LABEL) {
-            park::park(&webview, false);
-            let _ = webview.hide();
-        }
+pub(super) fn login_probe_target() -> Option<((u64, u64), url::Url)> {
+    let record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
+    Some((record.pending_login()?, url::Url::parse(record.url.as_deref()?).ok()?))
+}
+
+pub(super) fn fail_browser_panel(app: &tauri::AppHandle, attempt: (u64, u64)) -> bool {
+    let webview = app.get_webview(BROWSER_PANEL_LABEL);
+    if !PANEL.lock().unwrap_or_else(|e| e.into_inner()).fail_pending(attempt) { return false; }
+    if let Some(webview) = webview {
+        park::park(&webview, false);
+        let _ = webview.hide();
     }
     true
 }
@@ -693,6 +774,14 @@ pub(crate) fn reload_browser_panel(app: &tauri::AppHandle) -> Result<(), String>
 
 fn reload_as_navigation(app: &tauri::AppHandle) -> Result<(), String> {
     let width = divider_width(app);
+    let ghost = {
+        let record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
+        (record.login == Some(LoginKind::Ghost) && record.identity.awaits_commit())
+            .then_some(record.identity.page())
+    };
+    if let Some(page) = ghost {
+        return retry_ghost(app, page);
+    }
     // A page that never committed has nothing to reload, and its first load may
     // still be pending: go to the address it was opened at instead.
     let uncommitted = {
@@ -706,6 +795,31 @@ fn reload_as_navigation(app: &tauri::AppHandle) -> Result<(), String> {
         }
         .map_err(|e| format!("Failed to reload browser-panel: {}", e))
     })
+}
+
+/// Wry does not expose the WKNavigation of a callback. A fresh child
+/// distinguishes two attempts at the same address without closing the slot.
+fn retry_ghost(app: &tauri::AppHandle, page: (u64, u64)) -> Result<(), String> {
+    let on_main = app.clone();
+    app.run_on_main_thread(move || {
+        let app = &on_main;
+        let Some(window) = app.get_window("main") else { return; };
+        let Some(old) = app.get_webview(BROWSER_PANEL_LABEL) else { return; };
+        let Ok((_, height)) = crate::platform::content_logical_size(&window) else { return; };
+        let width = divider_width(app);
+        let slot = panel_slot_geometry(true, width, height);
+        let retry = PANEL.lock().unwrap_or_else(|e| e.into_inner()).restart_ghost(page);
+        let Some((url, instance)) = retry else { return; };
+        let result = crate::platform::close_webview(&old).map_err(|e| e.to_string())
+            .and_then(|_| enter_loading(app, LoadStart::Navigation, width, None, |_| Ok(())))
+            .and_then(|_| add_panel_webview(app, &window, url, LoadStart::Navigation, slot));
+        if let Err(error) = result {
+            log::warn!(target: "plugin", "[browser-panel] Ghost retry failed: {error}");
+            if PANEL.lock().unwrap_or_else(|e| e.into_inner()).abandon_retry(instance) {
+                close_browser_panel(app, None);
+            }
+        }
+    }).map_err(|e| e.to_string())
 }
 
 /// Whether a browser panel is open, shown or not.

@@ -57,16 +57,22 @@ fn login_owner_survives_retry_and_resets_on_replacement_and_teardown() {
     // The loading cover owns the slot before the webview exists.
     record.load.begin_navigation(1);
     let open = record.snapshot(400.0).unwrap();
+    assert_eq!(open.state, BrowserDisplay::Loading);
+    let open = open.panel;
     assert_eq!(open.login, Some(LoginKind::Ghost));
     assert_eq!(open.cover, None);
     assert!(open.shows_plugin_titlebar && open.hides_edit && open.is_below_titlebar);
     assert!(record.load.reveal(1, true));
-    assert_eq!(record.snapshot(475.0).unwrap().width, 475.0);
+    let shown = record.snapshot(475.0).unwrap();
+    assert_eq!(shown.state, BrowserDisplay::Ready);
+    assert_eq!(shown.panel.width, 475.0);
     // Retry uses the same owned chrome after Ghost navigates to its dashboard.
     record.url = Some("https://writer.example/ghost/#/dashboard".into());
     record.load.begin_navigation(2);
     let retry = record.snapshot(400.0).unwrap();
-    assert_eq!(retry.login, Some(LoginKind::Ghost));
+    assert_eq!(retry.panel.login, Some(LoginKind::Ghost));
+    assert!(record.load.fail());
+    assert_eq!(record.snapshot(400.0).unwrap().state, BrowserDisplay::Failed);
     record.open(Some("https://matters.town/login".into()), None, Some(LoginKind::Matters));
     assert_eq!(record.chrome().1, Some(LoginKind::Matters));
     record.open(Some("https://example.org/".into()), Some("Example".into()), None);
@@ -149,6 +155,79 @@ fn moss_api_s_fill_reads_as_typed_and_goes_to_the_script_as_it_came() {
     let fill: EditorFill = serde_json::from_value(sent.clone()).unwrap();
     assert_eq!(serde_json::to_value(&fill).unwrap(), sent);
     assert!(serde_json::from_value::<EditorFill>(serde_json::json!({ "editor": {}, "parts": [] })).is_err(), "an editor needs its body");
+}
+
+#[test]
+fn ghost_deadline_never_reveals_a_missing_document() {
+    let mut record = shown_for("test", 7);
+    for requested in [false, true] {
+        record.open(Some("https://writer.example/ghost/".into()), None, Some(LoginKind::Ghost));
+        record.load.begin_navigation(10);
+        record.identity.requested = requested;
+        assert_eq!(record.on_deadline(7, 10), Deadline::Retry { requested });
+        assert_eq!(record.load, PanelLoad::Failed);
+        assert_eq!(record.on_deadline(7, 10), Deadline::Ignore);
+    }
+}
+
+#[test]
+fn a_slow_ghost_document_survives_the_probe_and_deadline() {
+    let mut record = shown_for("test", 7);
+    let url = "https://writer.example/ghost/";
+    record.open(Some(url.into()), None, Some(LoginKind::Ghost));
+    record.load.begin_navigation(1);
+    let probe = record.pending_login().unwrap();
+    assert!(record.identity.commit(7, url));
+    assert!(!record.fail_pending(probe));
+    assert_eq!(record.on_deadline(7, 1), Deadline::Show);
+    assert!(record.load.is_shown());
+    assert!(!record.fail_pending(probe));
+}
+
+#[test]
+fn same_address_retry_and_close_supersede_old_login_results() {
+    let mut record = shown_for("test", u64::MAX);
+    let url = "https://writer.example/ghost/";
+    record.open(Some(url.into()), None, Some(LoginKind::Ghost));
+    record.load.begin_navigation(1);
+    let probe = record.pending_login().unwrap();
+    assert!(record.fail_pending(probe));
+    let page = record.identity.page();
+    let (retried, instance) = record.restart_ghost(page).unwrap();
+    assert_eq!(retried.as_str(), url);
+    assert!(record.restart_ghost(page).is_none());
+    record.load.begin_navigation(2);
+    assert!(!record.fail_pending(probe));
+    assert!(!record.identity.commit(u64::MAX, url));
+    assert_eq!(record.on_deadline(u64::MAX, 2), Deadline::Ignore);
+    assert_eq!(record.on_deadline(instance, 1), Deadline::Ignore);
+    let next = record.pending_login().unwrap();
+    record.close();
+    assert!(!record.fail_pending(next));
+    assert_eq!(record.on_deadline(instance, 2), Deadline::Ignore);
+}
+
+#[test]
+fn a_matters_probe_can_finish_after_the_deadline_reveals_its_page() {
+    let mut record = shown_for("test", 7);
+    record.open(Some("https://matters.town/login".into()), None, Some(LoginKind::Matters));
+    record.load.begin_navigation(1);
+    let probe = record.pending_login().unwrap();
+    assert_eq!(record.on_deadline(7, 1), Deadline::Show);
+    assert!(record.fail_pending(probe));
+    assert_eq!(record.load, PanelLoad::Failed);
+}
+
+#[test]
+fn failed_ghost_recreation_closes_like_a_slot_without_a_child() {
+    let mut record = shown_for("test", 7);
+    record.open(Some("https://example.org/ghost/".into()), None, Some(LoginKind::Ghost));
+    let (_, instance) = record.restart_ghost(record.identity.page()).unwrap();
+    record.load.begin_navigation(3);
+    assert!(!record.abandon_retry(instance + 1));
+    assert!(record.abandon_retry(instance));
+    assert_eq!(record.load, PanelLoad::Loading { navigation: None });
+    assert_eq!(record.on_deadline(instance, 3), Deadline::Ignore);
 }
 
 fn shown_for(plugin: &str, instance: u64) -> PanelRecord {

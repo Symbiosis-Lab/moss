@@ -1343,7 +1343,7 @@ async actionPanelLoadingPainted(token: number) : Promise<void> {
 /**
  * The browser panel occupying the slot, even before its webview is added.
  */
-async browserPanelOpen() : Promise<ActionPanelOpened | null> {
+async browserPanelOpen() : Promise<BrowserSnapshot | null> {
     return await TAURI_INVOKE("browser_panel_open");
 },
 async browserPanelChrome() : Promise<Result<PanelChrome, string>> {
@@ -4221,6 +4221,8 @@ success: boolean }
  * each page's title, and on any other page it means `On`.
  */
 export type BreadcrumbSetting = "On" | "Off" | "Label"
+export type BrowserDisplay = "loading" | "failed" | "ready"
+export type BrowserSnapshot = { panel: ActionPanelOpened; state: BrowserDisplay }
 /**
  * Build completion event - emitted when ALL tasks complete
  * 

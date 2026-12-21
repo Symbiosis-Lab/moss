@@ -309,7 +309,7 @@ describe("MossApp lifecycle", () => {
     const { isBrowserChromeActive } = await import("../action-panel-titlebar");
     vi.mocked(isBrowserChromeActive).mockImplementationOnce(bar.isBrowserChromeActive);
     mockShowActionPanelTitlebar.mockImplementationOnce(bar.showActionPanelTitlebar);
-    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce(ghost);
+    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce({ panel: ghost, state: "ready" });
     const read = vi.spyOn(await import("../platform/action-panel"), "readPanelChrome").mockResolvedValue({
       revision: 1, address: { host: "writer.example", display: "https://writer.example/ghost/", secure: true },
       name: "Ghost", plugin_icon: null, favicon: null,
@@ -332,10 +332,62 @@ describe("MossApp lifecycle", () => {
     }
   });
 
+  test("late shell shows the loading grid until Ghost appears without replaying a cover", async () => {
+    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce({ panel: ghost, state: "loading" });
+    await makeApp().initialize();
+    expect(panelLoadingVisible()).toBe(true);
+    expect(commands.actionPanelLoadingPainted).not.toHaveBeenCalled();
+    fireMossEvent({ kind: "ActionPanelLoaded" });
+    expect(panelLoadingVisible()).toBe(false);
+  });
+
+  test("late shell offers retry for a stalled Ghost sign-in", async () => {
+    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce({ panel: ghost, state: "failed" });
+    await makeApp().initialize();
+    expect(document.querySelector(".moss-login-failure-overlay__retry")).not.toBeNull();
+    expect(panelLoadingVisible()).toBe(false);
+    fireMossEvent({ kind: "ActionPanelOpened", payload: ghost });
+    expect(document.querySelector(".moss-login-failure-overlay__retry")).toBeNull();
+    expect(panelLoadingVisible()).toBe(true);
+    fireMossEvent({ kind: "ActionPanelClosed" });
+  });
+
+  test.each(["ActionPanelLoaded", "LoginBrowserFailed"])("startup still restores chrome when %s beats the loading snapshot", async kind => {
+    (commands.browserPanelOpen as Mock).mockImplementationOnce(async () => {
+      fireMossEvent({ kind, payload: { reason: "not_loaded", host: "writer.example" } });
+      return { panel: ghost, state: "loading" };
+    });
+    await makeApp().initialize();
+    expect(mockShowActionPanelTitlebar).toHaveBeenCalledWith("Ghost", "ghost");
+    expect(panelLoadingVisible()).toBe(false);
+    expect(!!document.querySelector(".moss-login-failure-overlay__retry")).toBe(kind === "LoginBrowserFailed");
+  });
+
+  test("a failure immediately after Open reaches the shell during setup", async () => {
+    const events = await import("@symbiosis-lab/moss-ui/ui/utils/moss-events");
+    const subscribe = events.onMossEvent;
+    const hook = vi.spyOn(events, "onMossEvent").mockImplementation(async (kind, callback) => {
+      const off = await subscribe(kind, callback);
+      if (kind === "ActionPanelOpened") {
+        fireMossEvent({ kind, payload: ghost });
+        fireMossEvent({ kind: "LoginBrowserFailed", payload: { reason: "not_loaded", host: "writer.example" } });
+      }
+      return off;
+    });
+    try {
+      await makeApp().initialize();
+      expect(panelLoadingVisible()).toBe(false);
+      expect(document.querySelector(".moss-login-failure-overlay__retry")).not.toBeNull();
+    } finally {
+      fireMossEvent({ kind: "ActionPanelClosed" });
+      hook.mockRestore();
+    }
+  });
+
   test("startup panel uses a newer divider width while reading Ghost", async () => {
     (commands.browserPanelOpen as Mock).mockImplementationOnce(async () => {
       fireMossEvent({ kind: "DividerPositionChanged", payload: { position: 512 } });
-      return ghost;
+      return { panel: ghost, state: "loading" };
     });
     await makeApp().initialize();
     expect(mockApplyPreviewTiling).toHaveBeenCalledWith(false, 512);
@@ -345,7 +397,7 @@ describe("MossApp lifecycle", () => {
   test.each(["ActionPanelClosed", "ActionPanelOpened"])("startup panel yields to %s during the read", async kind => {
     (commands.browserPanelOpen as Mock).mockImplementationOnce(async () => {
       fireMossEvent({ kind, payload: { ...ghost, login: "matters", title: "Matters" } });
-      return ghost;
+      return { panel: ghost, state: "loading" };
     });
     await makeApp().initialize();
     expect(mockShowActionPanelTitlebar).not.toHaveBeenCalledWith("Ghost", "ghost");

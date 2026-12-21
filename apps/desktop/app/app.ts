@@ -342,6 +342,7 @@ export class MossApp {
       });
 
       let panelChanged = false;
+      let loadSettled = false;
       const presentPanel = (panel: ActionPanelOpened) => {
         document.querySelector('.moss-preview-container')?.classList.add('action-panel-open');
         const { width: browserWidth, title: pluginTitle } = panel;
@@ -419,8 +420,40 @@ export class MossApp {
         }
       };
 
+      // The browser page has finished loading: the loading view gives way to it.
+      await onMossEvent('ActionPanelLoaded', () => {
+        loadSettled = true;
+        clearPanelLoading();
+        // Panel's init script has registered window.__moss_edge by now;
+        // re-fire the current hover/drag state so the edge line isn't stuck off.
+        resyncActionPanelEdge();
+        // Covers a document that arrived before the watchdog was armed. Its raw TCP
+        // probe ignores the system proxy, so it must never judge a loaded page.
+        if (isLoginChromeActive()) cancelLoginNavWatchdog();
+      });
+
+      // Events carry no identity: the shell reads the authoritative native record.
+      await listen('panel-chrome-changed', () => refreshActionPanelChrome());
+
+      // ── Login failure detection ─────────────────────────────────────────────
+      //
+      // The host emits `LoginDocumentArrived` when a login document starts
+      // arriving: the connection works, so the no-load watchdog stands down.
+      await onMossEvent('LoginDocumentArrived', () => {
+        cancelLoginNavWatchdog();
+      });
+
+      // `LoginBrowserFailed` carries the probe-based classification.
+      // Show the failure overlay and hide the login webview.
+      await onMossEvent('LoginBrowserFailed', (msg) => {
+        loadSettled = true;
+        clearPanelLoading();
+        void showLoginFailureOverlay(msg.payload.reason, msg.payload.host);
+      });
+
       await onMossEvent('ActionPanelOpened', ({ payload }) => {
         panelChanged = true;
+        hideLoginFailureOverlay();
         presentPanel(payload);
         if ((payload.is_below_titlebar || this.actionPanelManager?.getCurrentView() === this.editorPanelView) && this.pendingBrowserPanelFadeResolve) {
           const resolve = this.pendingBrowserPanelFadeResolve;
@@ -507,35 +540,6 @@ export class MossApp {
         this.syncPencilVisibility();
       });
 
-      // The browser page has finished loading: the loading view gives way to it.
-      await onMossEvent('ActionPanelLoaded', () => {
-        clearPanelLoading();
-        // Panel's init script has registered window.__moss_edge by now;
-        // re-fire the current hover/drag state so the edge line isn't stuck off.
-        resyncActionPanelEdge();
-        // Covers a document that arrived before the watchdog was armed. Its raw TCP
-        // probe ignores the system proxy, so it must never judge a loaded page.
-        if (isLoginChromeActive()) cancelLoginNavWatchdog();
-      });
-
-      // Events carry no identity: the shell reads the authoritative native record.
-      await listen('panel-chrome-changed', () => refreshActionPanelChrome());
-
-      // ── Login failure detection ─────────────────────────────────────────────
-      //
-      // The host emits `LoginDocumentArrived` when a login document starts
-      // arriving: the connection works, so the no-load watchdog stands down.
-      await onMossEvent('LoginDocumentArrived', () => {
-        cancelLoginNavWatchdog();
-      });
-
-      // `LoginBrowserFailed` carries the probe-based classification.
-      // Show the failure overlay and hide the login webview.
-      await onMossEvent('LoginBrowserFailed', (msg) => {
-        clearPanelLoading();
-        void showLoginFailureOverlay(msg.payload.reason, msg.payload.host);
-      });
-
       await onMossEvent('SignInClosing', (msg) => {
         clearPanelLoading();
         const { panel } = msg.payload;
@@ -598,8 +602,13 @@ export class MossApp {
       // wins over this snapshot, which must never start another navigation.
       if (!panelChanged) {
         newerWidth = undefined;
-        const panel = await commands.browserPanelOpen();
-        if (panel && !panelChanged) presentPanel({ ...panel, width: newerWidth ?? panel.width });
+        const snapshot = await commands.browserPanelOpen();
+        if (snapshot && !panelChanged) {
+          const { panel, state } = snapshot;
+          presentPanel({ ...panel, width: newerWidth ?? panel.width });
+          if (!loadSettled && state === "loading") raisePanelLoading();
+          if (!loadSettled && state === "failed") void showLoginFailureOverlay("not_loaded", panel.title);
+        }
       }
 
       // Construct the publication manager before the preview build so plugin

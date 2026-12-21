@@ -199,6 +199,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- If the Ghost sign-in page never arrives, the import panel shows Retry and keeps Public site only available.
 - When you paste a recognized website address, Continue opens the folder picker directly unless the site or sign-in address changes.
 - Nav settings opens the linked page and shows its navigation checkbox. Revealing a file in the tree keeps pending edits with the document they came from.
 
