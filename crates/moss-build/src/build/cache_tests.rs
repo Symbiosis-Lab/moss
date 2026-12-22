@@ -899,6 +899,43 @@ fn the_whole_second_pair_keeps_its_old_rule_and_its_old_serialized_form() {
 }
 
 #[test]
+fn hash_index_keeps_both_workers_entries_when_their_saves_overlap() {
+    use crate::infra::{folder_lock, home::thread_moss_home};
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let _home = thread_moss_home(home);
+    let path = &home.join("hash-index.json");
+    let mut seed = HashIndex::new();
+    seed.update("old".into(), &stat(1, 1), "old".into());
+    seed.save(path).unwrap();
+
+    let mut images = HashIndex::new();
+    images.update("photo.jpg".into(), &stat(10, 2), "image".into());
+    std::thread::scope(|scope| {
+        images.save_pruned(path, |_| {
+            // The first worker has read the index. Let the other write first if it can.
+            let (tx, rx) = std::sync::mpsc::channel();
+            scope.spawn(move || {
+                let _home = thread_moss_home(home);
+                let mut videos = HashIndex::new();
+                videos.update_whole_second("clip.mp4".into(), 18, 3, "video".into());
+                let blocked = folder_lock::try_acquire_named(path, "hash-index").unwrap().is_none();
+                if blocked { tx.send(()).unwrap(); }
+                videos.save_merging(path).unwrap();
+                if !blocked { tx.send(()).unwrap(); }
+            });
+            rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+            false
+        }).unwrap();
+    });
+
+    let saved = HashIndex::load(path);
+    assert!(!saved.entries.contains_key("old"));
+    assert_eq!(saved.lookup("photo.jpg", &stat(10, 2)), Some("image"));
+    assert_eq!(saved.lookup_whole_second("clip.mp4", 18, 3), Some("video"));
+}
+
+#[test]
 fn test_hash_index_save_load_roundtrip() {
     let dir = make_test_dir("hash_idx_rt");
     let path = dir.join("hash-index.json");
