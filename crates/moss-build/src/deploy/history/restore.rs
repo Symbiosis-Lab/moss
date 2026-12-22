@@ -3,7 +3,7 @@
 //! atomic temp-then-rename `link_to` already uses for the output tree, now
 //! writing into the vault instead.
 //!
-//! [`Request::apply`] saves the current version before either restore path.
+//! [`Request::apply`] checks that every overwrite or removal can be undone.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use super::timeline::held;
 use super::{store, VersionScope};
 use crate::build::cache::ObjectStore;
 use super::tree::SourceTree;
-use crate::types::content::MODE_SYMLINK;
+use crate::types::content::{MODE_FILE, MODE_SYMLINK};
 
 /// Where a restored page's bytes go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, specta::Type)]
@@ -53,18 +53,72 @@ impl Request<'_> {
         trash: &dyn Fn(&Path, &str) -> Result<(), String>,
     ) -> Result<(RestoreReport, Option<String>), String> {
         let Self { store, vault, current, target, id } = self;
+        let mut report = RestoreReport::default();
+        if let (RestoreMode::AsCopy, VersionScope::Page(path)) = (mode, &scope) {
+            match store.restore_page(vault, &id, path, mode) {
+                Ok(()) => report.restored.push(path.clone()),
+                Err(error) => report.failed.push((path.clone(), error)),
+            }
+            return Ok((report, None));
+        }
+        let record = if let VersionScope::Page(path) = &scope {
+            let record = store.load_record(&id).ok_or_else(|| format!("no such version: {id}"))?;
+            if !record.entries.contains_key(path) {
+                report.failed.push((path.clone(), format!("{path} is not part of this version")));
+                return Ok((report, None));
+            }
+            record
+        } else {
+            store.site_version(&id)?
+        };
         let undo = store.save_before_restore(vault, &current, &target, &id)
             .map_err(|e| format!("Could not save a version before restoring: {e}"))?;
-        let VersionScope::Page(path) = scope else {
-            return Ok((store.restore_site(vault, &id, &current, &scope, trash), undo));
+        let backup = match &undo {
+            Some(id) => store.load_record(id),
+            None => store.list_records().into_iter().rev().find(|(_, r)| r.target == target).map(|(_, r)| r),
         };
-        let mut report = RestoreReport::default();
-        match store.restore_page(vault, &id, &path, mode) {
-            Ok(()) => report.restored.push(path),
-            Err(error) => report.failed.push((path, error)),
+        let objects = store::object_store(store.store_dir());
+        let changes = Changes::new(&record, &current, &scope);
+        let verify = |path: &str| {
+            let entry = backup.as_ref().and_then(|r| r.entries.get(path));
+            verify_undo(&objects, &destination(vault, path)?, entry).map_err(|e| format!("Cannot safely restore {path}: {e}"))
+        };
+        for path in changes.writes.iter().map(|(path, _)| *path).chain(changes.removals.iter()) {
+            verify(path)?;
         }
-        Ok((report, undo))
+        Ok((changes.apply(&objects, vault, trash, &verify), undo))
     }
+}
+
+fn destination(vault: &Path, path: &str) -> Result<PathBuf, String> {
+    let target = vault.join(path);
+    if Path::new(path).components().any(|part| !matches!(part, std::path::Component::Normal(_))) {
+        return Err("Expected a path inside the site".into());
+    }
+    crate::vault::fs::recheck_canonical_allowing_missing(vault, &target)?;
+    Ok(target)
+}
+
+/// A snapshot can name bytes it could not keep. Check the actual destination
+/// against its undo entry, including when deduplication reused a prior record.
+fn verify_undo(objects: &ObjectStore, path: &Path, entry: Option<&Entry>) -> Result<(), String> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if crate::build::icloud::is_definitely_absent(path, &e) => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let entry = entry.ok_or("the current file has no backup")?;
+    if objects.ready_blob(&entry.hash).is_none() {
+        return Err("the backup is unavailable".into());
+    }
+    let matches = if meta.is_symlink() {
+        let target = std::fs::read_link(path).map_err(|e| e.to_string())?;
+        entry.mode == MODE_SYMLINK && target.to_str().is_some_and(|s| ObjectStore::oid_of(s.as_bytes()) == entry.hash)
+    } else {
+        meta.is_file() && entry.mode == MODE_FILE && !crate::build::icloud::is_still_in_the_cloud(path)
+            && ObjectStore::hash_file(path)? == entry.hash
+    };
+    if matches { Ok(()) } else { Err("the current file differs from its backup".into()) }
 }
 
 /// Restore one page from one version, in place or as a sibling copy.
@@ -77,11 +131,12 @@ pub(crate) fn restore_page(root: &Path, vault_root: &Path, id: &str, path: &str,
     let record = store::load_record(root, id).ok_or_else(|| format!("no such version: {id}"))?;
     let entry = record.entries.get(path).ok_or_else(|| format!("{path} is not part of this version"))?;
     let object_store = store::object_store(root);
-    let target = match mode {
-        RestoreMode::InPlace => vault_root.join(path),
-        RestoreMode::AsCopy => copy_sibling_path(vault_root, path, &record.published_at),
-    };
-    restore_entry(&object_store, entry, &target).map_err(|e| format!("{path}: {e}"))
+    let mut target = destination(vault_root, path)?;
+    if mode == RestoreMode::AsCopy {
+        target = copy_sibling_path(vault_root, path, &record.published_at);
+        crate::vault::fs::recheck_canonical_allowing_missing(vault_root, &target)?;
+    }
+    restore_entry(&object_store, entry, &target, mode).map_err(|e| format!("{path}: {e}"))
 }
 
 /// Restore what `scope` holds (the whole site, or one folder) to one version:
@@ -118,30 +173,52 @@ pub(crate) fn restore_site(
             return report;
         }
     };
-    let object_store = store::object_store(root);
-    let current_hashes = held(current.hashes(), scope);
+    Changes::new(&record, current, scope).apply(&store::object_store(root), vault_root, trash, &|path| {
+        destination(vault_root, path).map(drop)
+    })
+}
 
-    for (path, entry) in record.entries.iter().filter(|(path, _)| scope.holds(path)) {
-        if current_hashes.get(path) == Some(&entry.hash) {
-            continue; // already matches; nothing to restore
+/// The same write set drives both the all-or-nothing backup check and the restore.
+struct Changes<'a> {
+    writes: Vec<(&'a String, &'a Entry)>,
+    removals: Vec<String>,
+}
+
+impl<'a> Changes<'a> {
+    fn new(record: &'a super::PublishRecord, current: &SourceTree, scope: &VersionScope) -> Self {
+        if let VersionScope::Page(path) = scope {
+            return Self { writes: record.entries.get_key_value(path).into_iter().collect(), removals: vec![] };
         }
-        let target = vault_root.join(path);
-        match restore_entry(&object_store, entry, &target) {
-            Ok(()) => report.restored.push(path.clone()),
-            Err(e) => report.failed.push((path.clone(), e)),
-        }
+        let hashes = held(current.hashes(), scope);
+        let writes = record.entries.iter().filter(|(path, e)| scope.holds(path) && hashes.get(*path) != Some(&e.hash)).collect();
+        let removals = files_to_trash(&held(record::flat_hashes(record), scope), &hashes, record.holds_theme());
+        Self { writes, removals }
     }
 
-    for path in files_to_trash(&held(record::flat_hashes(&record), scope), &current_hashes, record.holds_theme()) {
-        match trash(vault_root, &path) {
-            Ok(()) => report.trashed.push(path),
-            Err(e) => report.failed.push((path, e)),
+    // Earlier changes or another writer can invalidate a later destination.
+    fn apply(
+        self,
+        objects: &ObjectStore,
+        vault: &Path,
+        trash: &dyn Fn(&Path, &str) -> Result<(), String>,
+        verify: &dyn Fn(&str) -> Result<(), String>,
+    ) -> RestoreReport {
+        let mut report = RestoreReport::default();
+        for (path, entry) in self.writes {
+            match verify(path).and_then(|()| restore_entry(objects, entry, &vault.join(path), RestoreMode::InPlace)) {
+                Ok(()) => report.restored.push(path.clone()),
+                Err(e) => report.failed.push((path.clone(), e)),
+            }
         }
+        for path in self.removals {
+            match verify(&path).and_then(|()| trash(vault, &path)) {
+                Ok(()) => report.trashed.push(path),
+                Err(e) => report.failed.push((path, e)),
+            }
+        }
+        report.failed.sort_by(|a, b| a.0.cmp(&b.0));
+        report
     }
-
-    report.restored.sort();
-    report.failed.sort_by(|a, b| a.0.cmp(&b.0));
-    report
 }
 
 /// The page and theme sources `current` has that the version does not,
@@ -185,7 +262,7 @@ pub(crate) fn real_trash(vault_root: &Path, path: &str) -> Result<(), String> {
     crate::vault::fs::delete_entry_inner(vault_root, &full.to_string_lossy())
 }
 
-fn restore_entry(store: &ObjectStore, entry: &Entry, target: &Path) -> Result<(), String> {
+fn restore_entry(store: &ObjectStore, entry: &Entry, target: &Path, mode: RestoreMode) -> Result<(), String> {
     if entry.mode == MODE_SYMLINK {
         let blob = store.ready_blob(&entry.hash).ok_or_else(|| store::unreadable_reason(store, entry))?;
         // allow:raw_read .moss/history/ — cloud-synced now, but content-addressed and write-once: a missing/evicted blob already reads as "not kept," never silently as fresh
@@ -197,11 +274,18 @@ fn restore_entry(store: &ObjectStore, entry: &Entry, target: &Path) -> Result<()
         // `link_to` handles its own atomic replace for a regular file; a
         // symlink has no such helper, so remove-then-create is the whole
         // operation. Best-effort remove: "already gone" is not a failure.
-        let _ = std::fs::remove_file(target);
+        if mode == RestoreMode::InPlace { let _ = std::fs::remove_file(target); }
         symlink_to(&target_str, target)
     } else {
-        store.ready_blob(&entry.hash).ok_or_else(|| store::unreadable_reason(store, entry))?;
-        store.link_to(&entry.hash, target)
+        let blob = store.ready_blob(&entry.hash).ok_or_else(|| store::unreadable_reason(store, entry))?;
+        if mode == RestoreMode::InPlace { return store.link_to(&entry.hash, target); }
+        let parent = target.parent().ok_or("Missing destination folder")?;
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        // allow:raw_read ready_blob verified the local history object
+        let mut source = std::fs::File::open(blob).map_err(|e| e.to_string())?;
+        std::io::copy(&mut source, &mut tmp).map_err(|e| e.to_string())?;
+        tmp.persist_noclobber(target).map(drop).map_err(|e| e.error.to_string())
     }
 }
 
