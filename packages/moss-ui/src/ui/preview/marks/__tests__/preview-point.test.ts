@@ -3,7 +3,7 @@
  */
 import { describe, expect, test, vi } from 'vitest';
 import { host } from '../../../host';
-import { bindPreviewPoint, isPointAvailable, isPointPick, originLabel, originTarget, pointAvailable, pointLabel, setPointAvailable } from '../preview-point';
+import { bindPreviewPoint, isPointAvailable, isPointPick, originLabel, originTarget, pointLabel, setPointAvailable } from '../preview-point';
 import { CARET_LINE, POINT_RELEASE } from '../../../editor/session/instrument-events';
 
 describe('pointLabel', () => {
@@ -53,45 +53,149 @@ test('isPointPick takes only a pick with a target', () => {
   expect(isPointPick({ type: 'moss-source-target', target: { kind: 'body-line' } })).toBe(false);
 });
 
-test('pointing is available while the editor is open and preview features are on, and not otherwise', () => {
-  expect(pointAvailable(true, true)).toBe(true);
-  expect(pointAvailable(true, false)).toBe(false);
-  expect(pointAvailable(false, true)).toBe(false);
-  expect(pointAvailable(false, false)).toBe(false);
-});
-
 describe('the frame is told whether pointing is available', () => {
   function bound() {
+    const heard = new Map<string, (payload: unknown) => void>();
+    const was = host.bus;
+    host.bus = { ...was, on: ((name: string, cb: (payload: unknown) => void) => { heard.set(name, cb); return () => heard.delete(name); }) as typeof was.on };
     const iframe = document.createElement('iframe');
     document.body.append(iframe);
     const sent = vi.spyOn(iframe.contentWindow!, 'postMessage');
     const point = bindPreviewPoint(iframe, () => 'index.md', async () => 0);
+    host.bus = was;
     const fromFrame = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, data }));
-    return { iframe, sent, point, fromFrame, end: () => { point.destroy(); iframe.remove(); setPointAvailable(false); } };
+    return { iframe, sent, point, fromFrame, heard, end: () => { point.destroy(); iframe.remove(); setPointAvailable(false); } };
   }
+
+  test('the editor alone enables a flash and closing it cancels a pending check', () => {
+    const { sent, fromFrame, heard, end } = bound();
+    setPointAvailable(true, false);
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: false, editorOpen: true }, '*');
+    const send = (line: number | null, pending?: string) => heard.get(CARET_LINE)!({ path: 'index.md', line, pending, text: 'Title' });
+    send(4);
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line: 4 }, '*');
+    send(null, 'editing');
+    send(6);
+    send(null, 'saved');
+    fromFrame({ type: 'moss-morph-applied' });
+    const { id } = sent.mock.lastCall![0] as { id: number };
+    setPointAvailable(false, false);
+    sent.mockClear();
+    fromFrame({ type: 'moss-point-checked', id, text: 'Title' });
+    send(7);
+    expect(sent).not.toHaveBeenCalled();
+    end();
+  });
 
   test('reports availability once per change without requesting a flash', () => {
     const { sent, fromFrame, end } = bound();
     setPointAvailable(false);
     fromFrame({ type: 'moss-point-request' });
-    expect(sent).toHaveBeenCalledWith({ type: 'moss-point-available', on: false }, '*');
-    setPointAvailable(true);
+    expect(sent).toHaveBeenCalledWith({ type: 'moss-point-available', on: false, editorOpen: false }, '*');
+    setPointAvailable(true, true);
     expect(isPointAvailable()).toBe(true);
-    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true }, '*');
-    setPointAvailable(true);
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true, editorOpen: true }, '*');
+    setPointAvailable(true, true);
     expect(sent.mock.calls.filter(([m]) => (m as { on?: boolean }).on)).toHaveLength(1);
     fromFrame({ type: 'moss-point-request' });
-    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'moss-point-line' }), '*');
+    expect(sent).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'moss-point-line' }), '*');
+    end();
+  });
+
+  test.each([
+    ['refresh before save acknowledgement', true],
+    ['a move after saving an undo without a refresh', false],
+  ] as const)('checks the latest target after %s', (_, earlyRefresh) => {
+    const { sent, fromFrame, heard, end } = bound();
+    setPointAvailable(true);
+    const send = (line: number | null, pending?: string) => heard.get(CARET_LINE)!({ path: 'index.md', line, pending, text: 'Paragraph' });
+    send(null, 'editing');
+    send(6);
+    if (earlyRefresh) fromFrame({ type: 'moss-morph-applied' });
+    expect(sent).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'moss-point-check' }), '*');
+    send(null, 'saved');
+    if (!earlyRefresh) send(8);
+    const line = earlyRefresh ? 6 : 8;
+    const request = sent.mock.lastCall![0] as { id: number };
+    expect(request).toEqual({ type: 'moss-point-check', id: expect.any(Number), line });
+    fromFrame({ type: 'moss-point-checked', id: request.id, text: 'Paragraph' });
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line }, '*');
+    sent.mockClear();
+    fromFrame({ type: 'moss-morph-applied' });
+    expect(sent).not.toHaveBeenCalled();
+    end();
+  });
+
+  test.each(['Alpha beta', 'Alpha\nbeta'])('a shifted Alpha cannot flash a stale owner reading %j', stale => {
+    const { sent, fromFrame, heard, end } = bound();
+    setPointAvailable(true);
+    const caret = heard.get(CARET_LINE)!;
+    // Two leading blank lines move Alpha onto the old second paragraph.
+    caret({ path: 'index.md', line: null, pending: 'editing' });
+    caret({ path: 'index.md', line: null, pending: 'saved' });
+    caret({ path: 'index.md', line: 3, text: 'Alpha' });
+    const check = () => sent.mock.lastCall![0] as { id: number };
+    expect(check()).toEqual({ type: 'moss-point-check', line: 3, id: expect.any(Number) });
+    const before = check();
+    fromFrame({ type: 'moss-point-checked', id: before.id, text: stale });
+    expect(check()).toBe(before);
+    fromFrame({ type: 'moss-morph-applied' });
+    fromFrame({ type: 'moss-point-checked', id: check().id, text: ' Alpha ' });
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line: 3 }, '*');
+    end();
+  });
+
+  test('waits for a saved structural edit to reach the frame, then flashes only the latest line once', () => {
+    const { sent, fromFrame, heard, end } = bound();
+    setPointAvailable(true, true);
+    const send = (line: number | null, pending?: string) => heard.get(CARET_LINE)!({ path: 'index.md', line, pending, text: '## 新段落' });
+    const lines = () => sent.mock.calls.map(([m]) => (m as { type: string }).type === 'moss-point-line' ? (m as { line?: number }).line : null).filter(Boolean);
+    send(null, 'editing');
+    send(6);
+    fromFrame({ type: 'moss-morph-applied' });
+    expect(lines()).toEqual([]);
+    send(null, 'saved');
+    send(7);
+    expect(lines()).toEqual([]);
+    fromFrame({ type: 'moss-morph-applied' });
+    expect(lines()).toEqual([]);
+    const check = () => sent.mock.lastCall![0] as { id: number };
+    fromFrame({ type: 'moss-point-checked', id: check().id, text: '舊段落' });
+    expect(lines()).toEqual([]);
+    fromFrame({ type: 'moss-morph-applied' });
+    fromFrame({ type: 'moss-point-checked', id: check().id, text: '新段落' });
+    fromFrame({ type: 'moss-morph-applied' });
+    expect(lines()).toEqual([7]);
+    end();
+  });
+
+  test.each([
+    ['after a Markdown link mismatch', true],
+    ['during a rendered text check', false],
+  ] as const)('rechecks the next caret %s without another build', (_, mismatch) => {
+    const { sent, fromFrame, heard, end } = bound();
+    setPointAvailable(true, true);
+    const send = (line: number | null, text?: string, pending?: string) => heard.get(CARET_LINE)!({ path: 'index.md', line, text, pending });
+    send(null, undefined, 'editing');
+    send(6, '[About](about.md)');
+    send(null, undefined, 'saved');
+    fromFrame({ type: 'moss-morph-applied' });
+    const first = sent.mock.lastCall![0] as { id: number };
+    expect(first).toEqual({ type: 'moss-point-check', line: 6, id: expect.any(Number) });
+    if (mismatch) fromFrame({ type: 'moss-point-checked', id: first.id, text: 'About' });
+    send(8, 'Next paragraph');
+    const next = sent.mock.lastCall![0] as { id: number };
+    expect(next).toEqual({ type: 'moss-point-check', line: 8, id: expect.any(Number) });
+    fromFrame({ type: 'moss-point-checked', id: first.id, text: 'Next paragraph' });
+    expect(sent.mock.lastCall![0]).toBe(next);
+    fromFrame({ type: 'moss-point-checked', id: next.id, text: 'Next paragraph' });
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line: 8 }, '*');
     end();
   });
 
   test('the caret line goes to the frame as the editor reports it, with the file when it is not the shown page', () => {
-    const heard = new Map<string, (payload: unknown) => void>();
-    const was = host.bus;
-    host.bus = { ...was, on: ((name: string, cb: (payload: unknown) => void) => { heard.set(name, cb); return () => heard.delete(name); }) as typeof was.on };
-    const { sent, end } = bound();
-    host.bus = was;
-    setPointAvailable(true);
+    const { sent, heard, end } = bound();
+    setPointAvailable(true, true);
     heard.get(POINT_RELEASE)!({});
     expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-release' }, '*');
     sent.mockClear();
@@ -103,20 +207,6 @@ describe('the frame is told whether pointing is available', () => {
     expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line: 2, file: 'footer.md' }, '*');
     heard.get(CARET_LINE)!({ path: '', line: null });
     expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line: null }, '*');
-    end();
-  });
-
-  test('the element the caret line produced is outlined where the frame says, and drawn once for one box', () => {
-    const { fromFrame, end } = bound();
-    const box = { left: 4, top: 8, width: 40, height: 12 };
-    fromFrame({ type: 'moss-point-caret', at: box });
-    fromFrame({ type: 'moss-point-caret', at: box });
-    expect(document.querySelectorAll('.moss-point-caret')).toHaveLength(1);
-    fromFrame({ type: 'moss-point-caret', at: null });
-    expect(document.querySelectorAll('.moss-point-caret')).toHaveLength(0);
-    fromFrame({ type: 'moss-point-caret', at: box });
-    fromFrame({ type: 'moss-point', on: false });
-    expect(document.querySelectorAll('.moss-point-caret')).toHaveLength(0);
     end();
   });
 });

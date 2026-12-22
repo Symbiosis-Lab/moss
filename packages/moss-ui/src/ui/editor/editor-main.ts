@@ -8,7 +8,7 @@
 import { installLogBridge } from "../lib/install-log-bridge";
 import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
 import { engine } from '../engine';
-import { POINT_RELEASE } from './session/instrument-events';
+import { CARET_LINE, POINT_RELEASE, type CaretLine } from './session/instrument-events';
 import { createRenameViaTree } from './session/rename-via-tree';
 import { mountPageComments, type PageCommentsFoot } from './page-comments';
 installLogBridge('action-panel');
@@ -89,7 +89,7 @@ import { insertEntryEmbedsAtCoords, embedFor, type RefFor } from './cm-drop';
 import { mountNoContentPane, SOURCE_PENDING_EVENT, type SourcePendingPayload } from './session/no-content-pane';
 import { showToast } from "../shared/ui/toast/toast-manager";
 import { createOutsideFile } from './session/outside-file';
-import { EDITOR_GOTO_LINE, EDITOR_GOTO_RULE, EDITOR_OPEN_FIELD, EDITOR_OPEN_PUBLISH_PREFLIGHT, EDITOR_REVEAL_FIELD, EDITOR_REVEAL_IN_TREE } from './session/editor-position';
+import { type ParagraphSpan, EDITOR_GOTO_LINE, EDITOR_GOTO_RULE, EDITOR_OPEN_FIELD, EDITOR_OPEN_PUBLISH_PREFLIGHT, EDITOR_REVEAL_FIELD, EDITOR_REVEAL_IN_TREE } from './session/editor-position';
 import { runAction } from "../shared/ui/run-action";
 import { mountFolderMode, unmountFolderMode } from './folder-mode/folder-mode';
 import { makeCardClickHandler, dispatchCard } from './folder-mode/folder-mode-handlers';
@@ -106,6 +106,7 @@ import {
   lastLineInView,
   computeContentOffset,
   gotoLine,
+  paragraphProjection,
   findRuleLine,
   findTokenLine,
   selectTextNearLine,
@@ -1338,12 +1339,14 @@ async function init(): Promise<void> {
     }),
   );
   pendingListeners.push(
-    uiHost.bus.on<{ line: number; focus?: false }>(EDITOR_GOTO_LINE, (payload) => {
+    uiHost.bus.on<{ line: number; focus?: false; span?: ParagraphSpan }>(EDITOR_GOTO_LINE, (payload) => {
       if (!cmEditor) return;
       holdJump();
       const focus = payload.focus !== false;
       if (focus) uiHost.focusView?.();
-      gotoLine(cmEditor.getView(), payload.line, focus);
+      const view = cmEditor.getView();
+      gotoLine(view, payload.line, focus, payload.span);
+      if (!focus) revealLines(view, payload.line, payload.line, { preserveScroll: true });
     }),
   );
   pendingListeners.push(
@@ -2833,7 +2836,7 @@ async function loadFileBody(
     },
     onDerivedFacts: (facts) => chipBar?.setSuggestions(Object.fromEntries(Object.entries(facts).filter(([, v]) => !!v)) as Record<string, string>),
     // The second editor→preview sync trigger. See onEditorCaretMove.
-    onCaretMove: (edited) => onEditorCaretMove(edited),
+    onCaretMove: onEditorCaretMove,
     onHistoryUpdate: (update) => {
       documentHistory.observeCm6(update);
       if (update.docChanged) noteDocumentEdited();
@@ -3133,6 +3136,7 @@ async function saveActiveDocument(reason: 'autosave' | 'forced' = 'autosave'): P
             // The engine writes fields that have no place yet sorted by name.
             const order = [...new Set([...base.order, ...Object.keys(frontmatter).sort()])];
             documentBase = { hash: result.data.hash, body, frontmatter, order };
+            if (saveState === 'saving') uiHost.bus.emit(CARET_LINE, { path, line: null, pending: 'saved' } satisfies CaretLine);
             otherWriters.withdrawNotKept();
             if (result.data.displaced) otherWriters.announceKept(path);
           }
@@ -3303,10 +3307,6 @@ function endEdit(): void {
   caretFromEdit = false;
   lastCaretSyncLine = 0;
 }
-// Stable references, so re-attaching the listeners for another document adds none.
-function leadByKey(): void { leadFromEditor('key'); }
-function leadByPointer(): void { leadFromEditor('pointer'); }
-
 let followPositionTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
@@ -3390,7 +3390,7 @@ function onEditorScroll(): void {
     // doc too short to scroll (both true) resolves to top, which is correct.
     const atBottom = lastLineInView(view, BOTTOM_THRESHOLD);
 
-    sendSync(view, topLine, atTop, atBottom, false);
+    sendSync(view, topLine, atTop, atBottom, 'scroll');
   }, 100);
 }
 
@@ -3402,7 +3402,7 @@ function onEditorScroll(): void {
  * `edited` says the request follows a change to the text, which the shell
  * does not let move a place the person scrolled the preview to.
  */
-function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, line: number, atTop: boolean, atBottom: boolean, onlyIfOffscreen: boolean, edited = false): void {
+function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, line: number, atTop: boolean, atBottom: boolean, reason: 'scroll' | 'click' | 'edit' | 'caret'): void {
   const heading = findNearestHeading(view.state.doc.toString(), line);
   uiHost.bus.emit('scroll-sync:editor-to-preview', {
     type: 'source-line',
@@ -3411,8 +3411,9 @@ function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, lin
     sourceFile: currentFilePath() ? toAbsolute(currentFilePath()!, projectRoot ?? '') : null,
     atTop,
     atBottom,
-    ...(onlyIfOffscreen ? { onlyIfOffscreen } : {}),
-    ...(edited ? { edited } : {}),
+    ...(reason !== 'scroll' && { onlyIfOffscreen: true }),
+    ...(reason === 'edit' && { edited: true }),
+    ...(reason === 'click' && { clicked: true }),
   });
 }
 
@@ -3421,10 +3422,15 @@ function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, lin
  * caret's too: on the first or last line it parks the page there; the editor's
  * view showing the file's last screen says nothing about the caret.
  */
-function sendCaretLine(view: ReturnType<NonNullable<typeof cmEditor>['getView']>): void {
-  const line = view.state.doc.lineAt(view.state.selection.main.head).number;
+function sendCaretLine(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, clicked = false): void {
+  const { number: line, text } = view.state.doc.lineAt(view.state.selection.main.head);
   lastCaretSyncLine = line;
-  sendSync(view, line, line === 1, line === view.state.doc.lines, true, caretFromEdit);
+  const path = currentFilePath();
+  const target = text.trim() ? line : null;
+  const visible = target && /[\[*_~\x60]/.test(text) ? paragraphProjection(view.state, line, line)?.text : undefined;
+  if (path) uiHost.bus.emit(CARET_LINE, { path, line: target, text: visible ?? text } satisfies CaretLine);
+  if (target === null) return;
+  sendSync(view, line, line === 1, line === view.state.doc.lines, clicked ? 'click' : caretFromEdit ? 'edit' : 'caret');
 }
 
 /**
@@ -3443,7 +3449,12 @@ function sendCaretLine(view: ReturnType<NonNullable<typeof cmEditor>['getView']>
  * Debounced at 120ms and skipped when the line has not changed, so holding a
  * key down or arrowing through a paragraph costs one message, not fifty.
  */
-function onEditorCaretMove(edited: boolean): void {
+function onEditorCaretMove(edited: boolean, shifted = false): void {
+  if (shifted) {
+    const path = currentFilePath();
+    if (path) uiHost.bus.emit(CARET_LINE, { path, line: null, pending: 'editing' } satisfies CaretLine);
+  }
+  if (edited && (!caretFromEdit || shifted)) lastCaretSyncLine = 0;
   if (edited) caretFromEdit = true;
   else endEdit();
   if (lead !== 'editor' || !cmEditor) return;
@@ -3456,16 +3467,16 @@ function onEditorCaretMove(edited: boolean): void {
   }, 120);
 }
 
-/**
- * A press in the editor is over: show the caret's line. A click that lands where the caret already is
- * changes no selection, so no caret move says so; the release does, after a drag has chosen its text.
- * A drag released outside the text sends nothing here: its caret moves already did.
- */
-function onEditorRelease(event: PointerEvent): void {
-  // Only the main button, in the text: a scrollbar drag or a right click moves no caret.
-  if (event.button !== 0 || !cmEditor?.getView().contentDOM.contains(event.target as Node)) return;
-  lastCaretSyncLine = 0;
-  onEditorCaretMove(false);
+let pressedHere = false;
+function onEditorInput(event: Event): void {
+  // CM finalizes a click inside selected text at document mouseup, before click.
+  if (event.type === 'pointerdown') pressedHere = true;
+  if (event.type !== 'click') return leadFromEditor(event.type === 'keydown' ? 'key' : 'pointer');
+  if (!pressedHere || (event as MouseEvent).button !== 0 || !cmEditor?.getView().contentDOM.contains(event.target as Node)) return;
+  pressedHere = false;
+  leadFromEditor();
+  if (caretSyncTimer) clearTimeout(caretSyncTimer);
+  sendCaretLine(cmEditor.getView(), true);
 }
 
 /**
@@ -3527,10 +3538,10 @@ function attachEditorScrollListener(): void {
   caretFromEdit = false;
   // The pane outlives every document; re-adding the same listener is a no-op.
   const pane = document.getElementById('moss-editor-cm') ?? view.scrollDOM;
-  for (const type of ['wheel', 'pointerdown', 'keydown']) {
-    pane.addEventListener(type, type === 'keydown' ? leadByKey : leadByPointer, { capture: true, passive: true });
+  pressedHere = false;
+  for (const type of ['wheel', 'pointerdown', 'keydown', 'click']) {
+    pane.addEventListener(type, onEditorInput, { capture: true, passive: true });
   }
-  pane.addEventListener('pointerup', onEditorRelease, { capture: true, passive: true });
   view.scrollDOM.addEventListener('scroll', onEditorScroll, { passive: true });
   followPreviewPosition();
 }

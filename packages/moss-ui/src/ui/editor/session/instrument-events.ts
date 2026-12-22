@@ -55,6 +55,6 @@ export type TokenAt = { path: string; line: null } | ({ path: string; line: numb
 export const TOKEN_SCRUB = 'instrument:token-scrub';
 export type TokenScrubAt = { path: string; line: number; value: string | null; written?: true } & TokenLine;
 
-/** editor → shell: the caret is on this line of this file (`line: null`: it is nowhere, or the editor is gone); the preview outlines the element that line produced. */
+/** editor → shell: the caret is on this line of this file (`line: null`: it is nowhere, or the editor is gone); the preview flashes the element that line produced. */
 export const CARET_LINE = 'instrument:caret-line';
-export interface CaretLine { path: string; line: number | null }
+export interface CaretLine { path: string; line: number | null; text?: string; pending?: 'editing' | 'saved' }

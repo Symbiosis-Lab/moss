@@ -7,6 +7,8 @@
 // based sync. The anchor ID algorithm must match Rust's
 // obsidian_heading_anchor() in crates/moss-core/src/heading/anchor.rs.
 
+import { ensureSyntaxTree } from '@codemirror/language';
+import type { ParagraphSpan } from './session/editor-position';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
 // ── Pure functions (tested directly) ────────────────────────────────────
@@ -284,14 +286,55 @@ export const roomBelowLastLine = ViewPlugin.fromClass(class {
 
 type RevealView = Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispatch' | 'lineBlockAt' | 'documentTop' | 'focus'>;
 
+// Use the live Markdown tree so a link destination cannot win a text match.
+// A changed paragraph or a different block at the old line gets only a caret.
+function paragraphSelection({ state }: RevealView, line: number, span: ParagraphSpan) {
+  const { block, offset, text, endLine } = span;
+  if (typeof block !== 'string' || typeof text !== 'string' || !text ||
+      !Number.isInteger(offset) || offset < 0 || !block.startsWith(text, offset)) return;
+  const mapped = paragraphProjection(state, line, endLine);
+  if (!mapped || mapped.text !== block) return;
+  // Replacing a range across a hidden link destination would break the link.
+  const anchor = mapped.positions[offset];
+  const head = mapped.positions[offset + text.length - 1] + 1;
+  if (head - anchor === text.length) return { anchor, head };
+}
+
+/** Visible paragraph text and the absolute source position of each UTF-16 unit. */
+export function paragraphProjection(state: EditorView['state'], line: number, endLine: number) {
+  const { doc } = state;
+  if (!Number.isInteger(line) || line < 1 || !Number.isInteger(endLine) || endLine < line || endLine > doc.lines) return;
+  const from = doc.line(line).from;
+  const to = doc.line(endLine).to;
+  const tree = ensureSyntaxTree(state, to, 50);
+  if (!tree) return;
+  let node: typeof tree.topNode | null = tree.resolve(from, 1);
+  while (node && node.name !== 'Paragraph') node = node.parent;
+  if (!node || node.from !== from || node.to !== to) return;
+  const positions: number[] = [];
+  let start = from;
+  function append(until: number) {
+    for (; start < until; start++) positions.push(start);
+  }
+  tree.iterate({ from, to, enter(part) {
+    if (!['EmphasisMark', 'StrikethroughMark', 'CodeMark', 'LinkMark', 'URL', 'LinkTitle'].includes(part.name)) return;
+    append(part.from);
+    start = part.to;
+  } });
+  append(to);
+  const source = doc.sliceString(from, to);
+  return { text: positions.map(pos => source[pos - from]).join(''), positions };
+}
+
 /**
  * Put the caret at the start of a 1-based line and reveal it: the jump from
  * the preview (double click, the right-click rows, Style rule).
  */
-export function gotoLine(view: RevealView, lineNumber: number, focus = true): void {
+export function gotoLine(view: RevealView, lineNumber: number, focus = true, span?: ParagraphSpan): void {
   const clampedLine = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
-  view.dispatch({ selection: { anchor: view.state.doc.line(clampedLine).from } });
-  revealLine(view, clampedLine);
+  const selection = span && clampedLine === lineNumber ? paragraphSelection(view, lineNumber, span) : undefined;
+  view.dispatch({ selection: selection ?? { anchor: view.state.doc.line(clampedLine).from } });
+  revealLine(view, selection ? view.state.doc.lineAt(selection.anchor).number : clampedLine);
   if (focus) view.focus();
 }
 
@@ -424,7 +467,7 @@ const MD_MARKERS = /\*{1,2}|~~|`/g;
 
 /**
  * Search for `text` near the given source line range and select it in the editor.
- * Falls back to gotoLine(startLine) if text is not found.
+ * Keep focus in the preview. A delayed selection must not close its context menu.
  *
  * @param view - The CM6 EditorView instance
  * @param startLine - 1-based start line (from data-source-line)
@@ -476,7 +519,6 @@ export function selectTextNearLine(
     view.dispatch({ selection: { anchor: line.from, head: line.from } });
     revealLine(view, fromLine);
   }
-  view.focus();
 }
 
 /**

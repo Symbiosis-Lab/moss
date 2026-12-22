@@ -101,6 +101,11 @@ describe("the walk", () => {
 });
 
 describe("the element a source line produced", () => {
+  it("does not cross out of an embedded file when its line has no owner", () => {
+    document.body.innerHTML = '<div data-source-range="1-9"><aside data-source-file="aside.md"><p data-source-line="2">x</p></aside></div>';
+    expect(ownerOfLine(document, 4, "aside.md")).toBeNull();
+  });
+
   it("is the owner of the nearest element that starts at or above the line and still covers it", () => {
     document.body.innerHTML =
       '<p id="p" data-source-line="4">a</p><div id="grid" data-source-range="8-12"><p id="in" data-source-line="9">b</p><p id="in2" data-source-line="11">c</p></div>' +
@@ -121,7 +126,7 @@ describe("installPoint", () => {
   const added: [string, EventListenerOrEventListenerObject, unknown][] = [];
   beforeEach(() => {
     const add = window.addEventListener.bind(window);
-    vi.spyOn(window, "addEventListener").mockImplementation((type: string, fn: never, opts?: never) => { added.push([type, fn, opts]); add(type, fn, opts); });
+    vi.spyOn(window, "addEventListener").mockImplementation((type, fn, opts) => { added.push([type, fn, opts]); add(type, fn, opts); });
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -240,6 +245,24 @@ describe("installPoint", () => {
     expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: true });
   });
 
+  it("flashes without inspecting or intercepting the normal click, then clears on close", () => {
+    open();
+    shell({ type: "moss-point-available", on: false, editorOpen: true });
+    const click = vi.fn();
+    $("p").addEventListener("click", click);
+    fire($("p"), "pointermove", { altKey: true });
+    fire($("p"), "click");
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(picks()).toHaveLength(0);
+    expect(hovers()).toHaveLength(0);
+    expect(fire($("a"), "click", { altKey: true }).defaultPrevented).toBe(false);
+    shell({ type: "moss-point-line", line: 6 });
+    expect(document.querySelector(".moss-fm-flash")).toBe($("p"));
+    shell({ type: "moss-point-available", on: false, editorOpen: false });
+    shell({ type: "moss-point-line", line: 4 });
+    expect(document.querySelector(".moss-fm-flash")).toBeNull();
+  });
+
   it("ends everything when the editor closes, whatever is held", () => {
     open();
     fire($("p"), "pointermove", { altKey: true });
@@ -253,34 +276,44 @@ describe("installPoint", () => {
     expect(posted.length).toBe(before);
   });
 
-  it("answers a caret line with the box of the element it produced, and nothing when the editor is closed", () => {
-    vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
-    installPoint(window);
-    $("p").getBoundingClientRect = () => ({ left: 1, top: 2, width: 30, height: 4, right: 31, bottom: 6, x: 1, y: 2, toJSON() {} });
-    const caret = () => posted.filter((m) => m.type === "moss-point-caret").at(-1);
-    shell({ type: "moss-point-line", line: 6 });
-    expect(caret()).toMatchObject({ at: null });
-    shell({ type: "moss-point-available", on: true });
-    expect(caret()).toMatchObject({ at: { left: 1, top: 2, width: 30, height: 4 } });
-    shell({ type: "moss-point-line", line: 5 });
-    expect(caret()).toMatchObject({ at: null });
-    shell({ type: "moss-point-line", line: 6 });
-    shell({ type: "moss-point-available", on: false });
-    expect(caret()).toMatchObject({ at: null });
+  it("does not confirm ambiguous rendered text at a possibly stale line", () => {
+    open();
+    document.body.insertAdjacentHTML("beforeend", '<p data-source-line="9">words   link</p>');
+    shell({ type: "moss-point-check", line: 6, id: 7 });
+    expect(posted.at(-1)?.type).toBe("moss-point-checked");
+    expect(posted.at(-1)?.text).toBeUndefined();
   });
 
-  it("keeps a clicked paragraph clear when the editor echoes its line, then follows editor movement", () => {
+  it("reports the rendered owner text without flashing a stale line", () => {
     open();
-    const caret = () => posted.filter((m) => m.type === "moss-point-caret").at(-1);
-    shell({ type: "moss-point-line", line: 6 });
-    fire($("p"), "click");
-    expect(caret()).toMatchObject({ at: null });
-    shell({ type: "moss-point-line", line: 6 });
-    expect(caret()).toMatchObject({ at: null });
-    shell({ type: "moss-point-line", line: 4 });
-    expect(caret()?.at).toBeTruthy();
-    shell({ type: "moss-point-line", line: 6 });
-    expect(caret()?.at).toBeTruthy();
+    shell({ type: "moss-point-check", line: 6, id: 3 });
+    expect(posted.at(-1)).toMatchObject({ type: "moss-point-checked", id: 3, text: "words link" });
+    expect(document.querySelector(".moss-fm-flash")).toBeNull();
+  });
+
+  it("washes only the requested owner once, never a gap or a scroll echo", () => {
+    vi.useFakeTimers();
+    try {
+      open();
+      const flash = () => document.querySelector(".moss-fm-flash");
+      shell({ type: "moss-point-line", line: 6 });
+      expect(flash()).toBe($("p"));
+      expect(hovers()).toHaveLength(0);
+      vi.advanceTimersByTime(1000);
+      window.dispatchEvent(new Event("scroll"));
+      vi.advanceTimersByTime(500);
+      expect(flash()).toBeNull();
+      shell({ type: "moss-point-line", line: 5 });
+      expect(flash()).toBeNull();
+      shell({ type: "moss-point-line", line: 4 });
+      expect(flash()).toBe($("h"));
+      fire($("p"), "click");
+      expect(flash()).toBeNull();
+      expect(picks()).toHaveLength(1);
+      shell({ type: "moss-point-available", on: false });
+      shell({ type: "moss-point-line", line: 6 });
+      expect(flash()).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   describe("an Alt pick pins the label", () => {

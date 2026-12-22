@@ -222,6 +222,18 @@ describe('buildPreviewCtxEntries', () => {
     expect(d.openTarget).toHaveBeenCalledWith(null);
   });
 
+  it('passes the selected span only to Edit paragraph', () => {
+    const openTarget = vi.fn();
+    const paragraph = { block: 'red red', offset: 4 };
+    const target = { kind: 'body-line', element: 'p', line: 6, endLine: 7 };
+    const heading = { kind: 'body-line', element: 'h2', line: 4 };
+    const entries = buildPreviewCtxEntries(ctx({ targets: [target, heading], paragraph, selection: 'red' }), deps({ openTarget }));
+    item(entries, 'Edit paragraph').action(click);
+    expect(openTarget).toHaveBeenCalledWith({ ...target, span: { ...paragraph, text: 'red', endLine: 7 } });
+    item(entries, 'Edit heading').action(click);
+    expect(openTarget).toHaveBeenLastCalledWith(heading);
+  });
+
   it('groups the edit rows by what they change: words, style, order and nav, the page\'s settings; nearest first inside each', () => {
     const entries = buildPreviewCtxEntries(
       ctx({

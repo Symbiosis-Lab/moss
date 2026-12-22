@@ -134,6 +134,9 @@ All notable changes to moss will be documented here.
 - Ghost imports show the current step, elapsed time and a Stop button while downloading and saving pages. The preview refreshes when local pages are ready and again after the design is applied.
 - When you paste a website address, Continue opens the folder picker directly unless the site or sign-in address changes.
 - If the Ghost sign-in page never arrives, the import panel shows Retry and keeps Public site only available.
+- Adding or removing blank lines keeps the preview aligned with the source, including embedded paragraphs.
+- Clicking or editing a line briefly highlights its block in the preview. Clicking the block highlights the source. Hold Option or Alt to inspect labels.
+- Choosing Edit paragraph selects the same words in the editor when they match a continuous stretch of source text.
 
 ## [0.15.34] - 2026-12-13
 

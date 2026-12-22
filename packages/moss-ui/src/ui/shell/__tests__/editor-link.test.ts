@@ -249,6 +249,18 @@ describe('EditorLink', () => {
     expect(preview.scrollToSourceLine).toHaveBeenCalledWith(9, null, false, false, false);
   });
 
+  test('an explicit editor click wins during preview scroll settling without admitting an echo', () => {
+    const { preview } = link();
+    post({ type: 'moss-scroll-position', line: 40, atBottom: true });
+    const sync = { type: 'source-line', line: 9, onlyIfOffscreen: true };
+    host.bus.emit('scroll-sync:editor-to-preview', sync);
+    expect(preview.scrollToSourceLine).not.toHaveBeenCalled();
+    host.bus.emit('scroll-sync:editor-to-preview', { ...sync, clicked: true });
+    expect(preview.scrollToSourceLine).toHaveBeenCalledWith(9, null, false, false, true);
+    host.bus.emit('scroll-sync:editor-to-preview', sync);
+    expect(preview.scrollToSourceLine).toHaveBeenCalledOnce();
+  });
+
   test('the edited flag goes to the claim, and a request that loses it moves nothing', () => {
     const { preview } = link();
     preview.claimScrollForEditor.mockReturnValueOnce(false);

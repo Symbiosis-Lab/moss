@@ -1,6 +1,7 @@
 // CM6 integration — thin wrapper around CodeMirror 6.
 // Supports markdown (with custom extensions) and other web languages.
 
+import { shiftsLines } from './cm/caret-line';
 import { EditorView, minimalSetup } from 'codemirror';
 import { dropCursor, keymap, placeholder, type ViewUpdate } from '@codemirror/view';
 import { search } from '@codemirror/search';
@@ -64,7 +65,6 @@ import { osDropCaret, blockDropCursor } from './cm-os-drop-caret';
 import { clearOutsideWashLater, outsideWashOf, revealFlashExtension } from './cm-reveal-flash';
 import { BOTTOM_BAND, roomBelowLastLine, titleMargin } from './cm-scroll-sync';
 import { dropExtension, type RefFor } from './cm-drop';
-import { caretLineExtension } from './cm/caret-line';
 import { heroWordsExtension } from './cm/hero-words';
 import { pictureActExtension } from './cm/picture-act';
 import { pictureAtCaretField } from './cm/picture-context';
@@ -196,7 +196,7 @@ export interface CmEditorOptions {
    * appended through `view.dispatch` needs a real `EditorView`, and the boot
    * tests hand `editor-main` a stand-in with no `dispatch`.
    */
-  onCaretMove?: (edited: boolean) => void;
+  onCaretMove?: (edited: boolean, shifted: boolean) => void;
   /**
    * ⌘Z / ⌘⇧Z pressed with the caret in the body. Return true if handled.
    *
@@ -381,7 +381,7 @@ export class CmEditor {
         // caret maps through it, and that must not send the preview anywhere.
         const external = update.transactions.some(tr => tr.annotation(externalUpdate));
         if (external) return;
-        if (update.selectionSet || update.docChanged) options.onCaretMove?.(update.docChanged);
+        if (update.selectionSet || update.docChanged) options.onCaretMove?.(update.docChanged, update.docChanged && shiftsLines(update));
         if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some(endsGesture));
       }),
       // The title sits in `.cm-scroller` above the text; the band below keeps
@@ -572,7 +572,6 @@ export class CmEditor {
       const host = uiHost.bus;
       extensions.push(pictureAtCaretField);
       extensions.push(heroWordsExtension(currentFile, host));
-      extensions.push(caretLineExtension(currentFile, host));
       extensions.push(expandDerivedExtension({ label: () => t('editor.expand_derived'), getFrontmatter: options.getFrontmatter, applyFrontmatter: options.applyFrontmatter, onFacts: options.onDerivedFacts, expand: expandViaBackend(engine.expandDerived, () => options.getFromFile?.()) }));
       extensions.push(actAtCaretExtension());
       extensions.push(shortcodeBlockExtension({

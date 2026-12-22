@@ -2069,7 +2069,7 @@ describe('scroll sync always-on', () => {
       onCaretMove = opts.onCaretMove ?? null;
       onHistoryKey = opts.onHistoryKey ?? null;
       return {
-        destroy: vi.fn(),
+        destroy: vi.fn(), toJSON: vi.fn(() => ({})),
         cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello\n\nSome content.'),
         getView: vi.fn().mockReturnValue({
           scrollDOM: scroller,
@@ -2084,10 +2084,10 @@ describe('scroll sync always-on', () => {
           lineBlockAt: vi.fn().mockReturnValue({ top: 0, bottom: lastLineShows ? 0 : 10_000 }),
           documentTop: 0,
           coordsAtPos: vi.fn().mockReturnValue({ top: 0 }),
-          state: {
+          state: { field: vi.fn(),
             selection: { main: { head: 0 } },
             doc: {
-              lineAt: vi.fn(() => ({ number: 7 })),
+              lineAt: vi.fn(() => ({ number: 7, text: 'Hello' })),
               toString: vi.fn().mockReturnValue('# Hello\n\nSome content.'),
               lines: 3,
               line: vi.fn().mockReturnValue({ from: 0 }),
@@ -2198,6 +2198,19 @@ describe('scroll sync always-on', () => {
   // something, jumping with a keystroke, or typing on a line already on screen
   // moved nothing — the preview could sit on a different part of the page than
   // the one being edited until a scroll happened to shake it loose.
+  test('editor input flashes once per line and a preview jump never echoes', async () => {
+    const { scroller, caretMoved } = await loadWithRealScroller();
+    const flashes = () => mockEmit.mock.calls.filter(([name, payload]) => name === 'instrument:caret-line' && payload.line);
+    mockEmit.mockClear();
+    syncsDuring(() => { scroller.dispatchEvent(new Event('keydown')); caretMoved(true); });
+    expect(flashes()).toHaveLength(1);
+    syncsDuring(() => caretMoved(true));
+    expect(flashes()).toHaveLength(0);
+    listenCallbacks.get('editor:goto-line')!({ line: 2, focus: false });
+    syncsDuring(() => caretMoved(false));
+    expect(flashes()).toHaveLength(0);
+  });
+
   test('the caret moving syncs the preview, and asks it not to move if it need not', async () => {
     const { scroller, caretMoved } = await loadWithRealScroller();
 
@@ -2307,10 +2320,53 @@ describe('scroll sync always-on', () => {
       expect(syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); })).toHaveLength(1);
     });
 
+    function release(target: Element, button = 0) {
+      for (const type of ['pointerup', 'mouseup', 'click']) {
+        target.dispatchEvent(new MouseEvent(type, { bubbles: true, button }));
+      }
+    }
+
+    test('CM finalizes a click inside its selection on mouseup before the only reveal', async () => {
+      const { scroller, content, caretMoved } = await loadWithRealScroller();
+      const view = MockCmEditor.mock.results.at(-1)!.value.getView();
+      document.addEventListener('mouseup', () => {
+        view.state.doc.lineAt.mockReturnValue({ number: 2, text: 'Final' });
+        caretMoved();
+      }, { once: true });
+      const syncs = syncsDuring(() => {
+        scroller.dispatchEvent(new Event('pointerdown'));
+        listenCallbacks.get('scroll-sync:preview-to-editor')!({ line: 40, atBottom: true });
+        release(content);
+      });
+      expect(syncs).toEqual([expect.objectContaining({ line: 2, clicked: true })]);
+      expect(mockEmit.mock.calls.filter(([name]) => name === 'instrument:caret-line').map(([, at]) => at.line)).toEqual([2]);
+    });
+
+    test('a press across documents cannot reveal a line of the newly mounted file', async () => {
+      const { scroller, content } = await loadWithRealScroller();
+      scroller.dispatchEvent(new Event('pointerdown'));
+      await listenCallbacks.get('editor:load-source')!({ sourcePath: '/Users/test/blog/content/posts/other.md', isDir: false });
+      document.getElementById('moss-editor-cm')!.appendChild(scroller);
+      expect(syncsDuring(() => release(content))).toEqual([]);
+    });
+
+    test('a delayed preview report cannot swallow a click or echo it back', async () => {
+      const { scroller, content, caretMoved } = await loadWithRealScroller();
+      const syncs = syncsDuring(() => {
+        scroller.dispatchEvent(new Event('pointerdown'));
+        caretMoved();
+        release(content);
+        vi.advanceTimersByTime(60);
+        listenCallbacks.get('scroll-sync:preview-to-editor')!({ line: 40, atBottom: true });
+        scroller.dispatchEvent(new Event('scroll'));
+      });
+      expect(mockEmit.mock.calls.filter(([name]) => name === 'instrument:caret-line')).toHaveLength(1);
+      expect(syncs).toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true, clicked: true })]);
+    });
+
     test('a press released where the caret already was is sent: it moves no selection, so no caret move says so', async () => {
       const { scroller, content, caretMoved } = await loadWithRealScroller();
       syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); caretMoved(false); });
-      const release = (target: Element, button: number) => target.dispatchEvent(Object.assign(new Event('pointerup', { bubbles: true }), { button }));
       const syncs = syncsDuring(() => { scroller.dispatchEvent(new Event('pointerdown')); release(content, 0); });
       expect(syncs).toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true })]);
       // A drag of the scroll bar and a right click move no caret.

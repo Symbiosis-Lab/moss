@@ -20,7 +20,7 @@
 import { joinCtxGroups, openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { t } from "../i18n/index";
 import { withoutPreviewParams } from "./shell-marker";
-import type { PictureAct, PictureActRequest } from "../editor/session/editor-position";
+import type { ParagraphSpan, PictureAct, PictureActRequest } from "../editor/session/editor-position";
 import { isRootUrlPath } from "../utils/url-path";
 import { extractDisplayPath } from "./path-utils";
 
@@ -48,6 +48,7 @@ export interface PreviewSourceTarget {
   reveal?: string;
   /** A menu row's act on a picture reference at the target's line; absent, the row only opens there. */
   act?: PictureActRequest;
+  span?: ParagraphSpan;
   /** False: put the caret on the line and leave the keyboard where it is, as a pick from the preview does. */
   focus?: false;
   /** `point`: opened by a pick, which must leave the preview on the page being pointed at. */
@@ -78,6 +79,7 @@ export interface PreviewCtxPayload {
   image: string | null;
   /** Which of the pictures sharing the clicked picture's source line it is; null with no picture. */
   imageIndex?: number | null;
+  paragraph?: Pick<ParagraphSpan, 'block' | 'offset'>;
   selection: string | null;
 }
 
@@ -241,11 +243,13 @@ function editEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): EditGroups {
     const file = target.path ?? deps.pageFile;
     const name = fileName(file);
     const kind = sourceKind(target);
+    const span = i === 0 && kind === 'paragraph' && target.line && ctx.paragraph && ctx.selection
+      ? { ...ctx.paragraph, text: ctx.selection, endLine: target.endLine ?? target.line } : null;
     const group = kind === 'nav' ? groups.order : kind === 'field' || kind === 'page' ? groups.page : groups.words;
     group.push({
       label: rowLabel(target),
       ...(name ? { detail: name } : {}),
-      action: () => deps.openTarget(target),
+      action: () => deps.openTarget(span ? { ...target, span } : target),
     });
     const path = target.path;
     if (!path) return;

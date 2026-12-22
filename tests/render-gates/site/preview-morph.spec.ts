@@ -79,6 +79,7 @@ const serve = useEditServe('preview-morph', (site, testInfo) => {
     Array.from({ length: 40 }, (_, i) => `Row ${i} of the long home page, long enough to scroll.\n\n` + (cards && i === 8 ? WIDGETS : '')).join('') +
     ':::grid\nA block that stays.\n:::\n\nThe last paragraph.\n\n[Other](other.md)\n' + (tag && !cards ? WIDGETS : '') +
     (tag === 'reveal' ? '\n<p id="observed" class="before">A marked paragraph.</p>\n' : '') +
+    (testInfo.title.includes('blank lines refresh') ? '\n![[notes/frost]]\n' : '') +
     (testInfo.title.includes('tall last part') ? '\n![Tail](pic-tall.png)\n\nThe end.\n' : ''));
 }, { MOSS_LOG_LEVEL: 'info' });
 
@@ -226,6 +227,23 @@ test('typing a block, an embed, a frontmatter change and a rebuild from elsewher
   await preview.waitForFunction(() => { const h = document.querySelector('h1'); return !!h && getComputedStyle(h).color === 'rgb(0, 0, 204)'; }, null, { timeout: 40_000 });
   await settle(preview, null);
   await verdict(preview, 'a stylesheet whose fingerprint changed');
+});
+
+test('blank lines refresh the source positions of the page and its embedded paragraph in place', async ({ page }) => {
+  const index = join(serve.site, 'index.md');
+  const note = join(serve.site, 'notes', 'frost.md');
+  const { preview } = await openEditor(page, serve, 'Hello garden');
+  for (const [file, text] of [[index, 'Hello garden.'], [note, 'The beds are covered.']]) {
+    const passage = preview.locator('p[data-source-line]', { hasText: text }).first();
+    await expect(passage).toBeAttached();
+    const line = Number(await passage.getAttribute('data-source-line'));
+    expect(line).toBeGreaterThan(0);
+    const original = readFileSync(file, 'utf8');
+    writeFileSync(file, original.replace(text, '\n\n\n\n\n' + text));
+    await expect(passage).toHaveAttribute('data-source-line', String(line + 5), { timeout: 30_000 });
+    writeFileSync(file, original);
+    await expect(passage).toHaveAttribute('data-source-line', String(line), { timeout: 30_000 });
+  }
 });
 
 test('a frontmatter change to this page never reloads, shifts or restyles the preview', async ({ page }) => {

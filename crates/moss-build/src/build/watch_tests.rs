@@ -637,6 +637,55 @@ fn a_rescan_flag_survives_the_filter_that_drops_its_event_kind() {
 // compute_rebuild_event tests
 // ---------------------------------------------------------------
 
+#[test]
+fn source_lines_move_without_changing_the_published_page() {
+    use crate::build::{manifest::PendingManifest, served_path::ServedPath};
+    let render = |previous, line| {
+        let mut pending = PendingManifest::new(previous);
+        let page = ServedPath::from_output("index.html").unwrap();
+        let html = format!(r#"<p data-source-line="{line}">Same paragraph</p>"#);
+        let hash = crate::build::ship::shipped_hash(page.as_str(), &pending.mount(), html.as_bytes());
+        pending.register_unwritten_page(&page, html);
+        pending.attach_final_bytes(&page, &hash, None);
+        pending.hashes_clone()
+    };
+    let before = render(SiteHashes::new(), 4);
+    let after = render(before.clone(), 9);
+    assert!(after.get_changed_files(&before).is_empty());
+    let event = compute_rebuild_event(&after, &before).unwrap();
+    assert_eq!(event.changed_output_files.unwrap(), ["index.html"]);
+    assert!(compute_rebuild_event(&render(after.clone(), 9), &after).is_none());
+}
+
+#[test]
+fn a_raw_copy_replaces_page_coordinates_even_with_identical_public_bytes() {
+    use crate::build::{manifest::{HashBucket, PendingManifest, StageBytes}, served_path::ServedPath};
+    let key = "index.html";
+    let page = ServedPath::from_output(key).unwrap();
+    let bytes = b"<p>Same paragraph</p>";
+    let hash = crate::build::assets::paths::compute_binary_hash(bytes);
+    let mut pending = PendingManifest::new(SiteHashes::new());
+    pending.register_unwritten_page(&page, r#"<p data-source-line="4">Same paragraph</p>"#.into());
+    pending.attach_final_bytes(&page, &hash, None);
+    let before = pending.hashes_clone();
+    assert!(before.preview_pages.contains_key(key));
+
+    let mut carry = PendingManifest::new(before.clone());
+    carry.register_carried_page(&page, &before.files[key], StageBytes::Sealed);
+    assert!(compute_rebuild_event(&carry.hashes_clone(), &before).is_none());
+
+    let mut raw = PendingManifest::new(before.clone());
+    raw.register(&page, bytes, HashBucket::Files);
+    let after = raw.hashes_clone();
+    assert_eq!(after.files, before.files);
+    assert_eq!(compute_rebuild_event(&after, &before).unwrap().changed_output_files.unwrap(), [key]);
+
+    carry.note_shown();
+    carry.apply_message(key.into(), &hash, HashBucket::Files, None);
+    let sealed = carry.seal();
+    assert_eq!(changed_after_show(sealed.site_hashes_view(), &before, |k| sealed.landed_after_show(k), vec![]), [key]);
+}
+
 /// When a folder is renamed, the old output paths disappear (deleted)
 /// and new output paths appear (new). The rebuild event must NOT be
 /// suppressed and must include deleted_paths so the frontend can

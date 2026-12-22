@@ -2601,13 +2601,6 @@ test.describe(POINT, () => {
     return frames;
   }
 
-  /** Where `selector` is in the editor's document: the CodeMirror selection moves there, as a click in the editor would. */
-  const caretTo = (editor: Frame, text: string) => editor.evaluate((needle) => {
-    const view = (document.querySelector('.cm-content') as unknown as { cmTile?: { root?: { view?: { state: { doc: { toString(): string } }; dispatch(t: unknown): void } } } } | null)?.cmTile?.root?.view;
-    if (view) view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf(needle) } });
-  }, text);
-  const caretOutline = (shell: Frame) => shell.locator('.moss-point-caret');
-  /** Tell the frame what the shell would: pointing is, or is not, available. */
   const tell = (preview: Frame, on: boolean) => preview.evaluate((available) => {
     window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { type: 'moss-point-available', on: available } }));
   }, on);
@@ -2692,6 +2685,8 @@ test.describe(POINT, () => {
     const text = await preview.locator('p:has(> a[href*="about"])').first().boundingBox();
     await page.mouse.move(text!.x + 6, text!.y + text!.height / 2);
     await page.mouse.click(text!.x + 6, text!.y + text!.height / 2);
+    await expect(editor.locator('.cm-reveal-flash')).toContainText('Intro words');
+    await expect(preview.locator('.moss-fm-flash')).toHaveCount(0);
     await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
     expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
     expect(await pageMarks(preview)).toBe('');
@@ -2752,17 +2747,48 @@ test.describe(POINT, () => {
     await expect(label(shell)).toHaveCount(1);
   });
 
-  test('the element the caret is on is outlined in the preview, and follows the caret', async ({ page }) => {
+  test('blank lines move both ends of a paragraph jump and Edit paragraph selects the link text', async ({ page }) => {
     const { shell, editor, preview } = await onPoint(page, 1280);
-    await caretTo(editor, '## Point here');
-    await expect(caretOutline(shell)).toHaveCount(1);
-    const heading = (await preview.locator('h2').first().boundingBox())!;
-    const at = async () => (await caretOutline(shell).boundingBox())!;
-    await expect.poll(async () => Math.abs((await at()).y - heading.y + OUTSET)).toBeLessThan(1);
-    await caretTo(editor, 'Intro words');
-    const para = (await preview.locator('p:has(> a[href*="about"])').first().boundingBox())!;
-    await expect.poll(async () => Math.abs((await at()).y - para.y + OUTSET)).toBeLessThan(1);
-    await expect(caretOutline(shell)).toHaveCount(1);
+    const source = editor.locator('.cm-line', { hasText: 'Intro words' });
+    const paragraph = preview.locator('p:has(> a[href*="about"])').first();
+    const before = Number(await paragraph.getAttribute('data-source-line'));
+    expect(before).toBeGreaterThan(0);
+    await editor.locator('.cm-line', { hasText: 'Point here' }).click();
+    await page.keyboard.press('End');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Enter');
+    await expect(paragraph).toHaveAttribute('data-source-line', String(before + 5), { timeout: 30_000 });
+
+    await source.click({ position: { x: 8, y: 8 } });
+    await expect(paragraph).toHaveClass(/moss-fm-flash/);
+    await expect(outline(shell)).toHaveCount(0);
+    await expect(label(shell)).toHaveCount(0);
+
+    await editor.locator('.cm-line', { hasText: 'Point here' }).click();
+    await paragraph.click({ position: { x: 6, y: 8 } });
+    await expect(editor.locator('.cm-reveal-flash')).toContainText('Intro words');
+    await expect.poll(() => caretLine(editor)).toBe('Intro words and [About](about.md).');
+
+    const link = preview.locator(BODY_LINK).first();
+    await link.selectText();
+    await expect.poll(() => preview.evaluate(() => getSelection()?.toString())).toBe('About');
+    await link.click({ button: 'right' });
+    const edit = shell.locator('.ctx-menu .ctx-item', { hasText: 'Edit paragraph' });
+    await expect(edit).toBeVisible();
+    await edit.click({ timeout: 5000 });
+    await expect.poll(() => editor.evaluate(() => getSelection()?.toString())).toBe('About');
+  });
+
+  test('an editor click washes the matching preview block briefly without inspection marks', async ({ page }) => {
+    const { shell, editor, preview } = await onPoint(page, 1280);
+    const clickLine = (text: string) => editor.locator('.cm-line', { hasText: text }).first().click({ position: { x: 8, y: 8 } });
+    await clickLine('Point here');
+    await expect(preview.locator('h2.moss-fm-flash')).toBeVisible();
+    await clickLine('Intro words');
+    await expect(preview.locator('p.moss-fm-flash')).toContainText('Intro words');
+    await expect(preview.locator('h2.moss-fm-flash')).toHaveCount(0);
+    await expect(label(shell)).toHaveCount(0);
+    await expect(outline(shell)).toHaveCount(0);
+    await expect(preview.locator('.moss-fm-flash')).toHaveCount(0);
   });
 
   test('a held Alt does nothing while the shell says pointing is unavailable, and points once it says it is', async ({ page }) => {
@@ -2917,7 +2943,7 @@ test.describe(POINT, () => {
   test('narrowing the frame moves the hover outline and the pin to their elements', async ({ page }) => {
     const { shell, preview } = await onPoint(page, 1280);
     // The pick also puts the caret on the pinned element, drawn again over its pin.
-    const marks = shell.locator('.moss-point-outline:not(.moss-point-caret)');
+    const marks = shell.locator('.moss-point-outline');
     const PARA = 'p:has(> a[href*="about"])';
     await page.keyboard.down('Alt');
     await moveTo(page, preview, 'h2');

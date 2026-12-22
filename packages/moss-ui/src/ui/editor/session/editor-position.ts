@@ -12,18 +12,20 @@ export type PictureAct = 'replace' | 'focus' | 'description' | 'reveal';
 /** An act on the `picture`th picture reference on a line, counted from 0. */
 export interface PictureActRequest { act: PictureAct; picture: number }
 
+export interface ParagraphSpan { block: string; text: string; offset: number; endLine: number }
+
 export type EditorPosition =
-  | { kind: 'line'; line: number; act?: PictureActRequest; focus?: false }
+  | { kind: 'line'; line: number; span?: ParagraphSpan; act?: PictureActRequest; focus?: false }
   | { kind: 'field'; field: string; focus?: false }
   | { kind: 'rule'; selector: string; token?: string }
   | { kind: 'tree'; path: string }
   | { kind: 'preflight'; open: OpenFileInEditorEvent };
 
 /** The position a preview source target maps to, or null for a bare page. */
-export function sourceTargetPosition(target: { kind: string; line?: number; startLine?: number; field?: string; selector?: string; token?: string; reveal?: string; act?: PictureActRequest; focus?: false }): EditorPosition | null {
+export function sourceTargetPosition(target: { kind: string; span?: ParagraphSpan; line?: number; startLine?: number; field?: string; selector?: string; token?: string; reveal?: string; act?: PictureActRequest; focus?: false }): EditorPosition | null {
   const line = target.kind === 'body-line' ? target.line : target.kind === 'body-range' ? target.startLine : undefined;
   const keep = target.focus === false ? { focus: false as const } : {};
-  if (typeof line === 'number') return { kind: 'line', line, ...(target.act ? { act: target.act } : {}), ...keep };
+  if (typeof line === 'number') return { kind: 'line', line, ...(target.span && { span: target.span }), ...(target.act ? { act: target.act } : {}), ...keep };
   if (target.kind === 'frontmatter' && typeof target.field === 'string') return { kind: 'field', field: target.field, ...keep };
   if (target.kind === 'style' && target.selector) return { kind: 'rule', selector: target.selector, ...(target.token ? { token: target.token } : {}) };
   if (target.kind === 'tree' && target.reveal) return { kind: 'tree', path: target.reveal };
@@ -41,7 +43,7 @@ export const EDITOR_OPEN_PUBLISH_PREFLIGHT = 'editor:open-publish-preflight';
 
 export function deliverEditorPosition(at: EditorPosition): void {
   if (at.kind === 'line') {
-    host.bus.emit(EDITOR_GOTO_LINE, at.focus === false ? { line: at.line, focus: false } : { line: at.line });
+    host.bus.emit(EDITOR_GOTO_LINE, { line: at.line, ...(at.focus === false && { focus: false }), ...(at.span && { span: at.span }) });
     if (at.act) host.bus.emit(EDITOR_PICTURE_ACT, { line: at.line, ...at.act });
   }
   // Opening a field's editor takes the keyboard, so a position that keeps it only points at the field.

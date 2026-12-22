@@ -11,7 +11,7 @@ import { EditorPanelView } from '../ui/editor/editor-panel-view';
 import { openFileInEditor } from '../ui/editor/session/open-file-request';
 import { deliverEditorPosition, EditorHandshake, sourceTargetPosition, type EditorPosition } from '../ui/editor/session/editor-position';
 import { openPreviewCtxMenu } from '../ui/preview/preview-context-menu';
-import { pointAvailable, setPointAvailable } from '../ui/preview/marks/preview-point';
+import { setPointAvailable } from '../ui/preview/marks/preview-point';
 import { toRelative } from '../ui/editor/path-domain';
 import type { PreviewManager } from '../ui/preview/preview-manager';
 import { framesApi } from './frames';
@@ -88,7 +88,7 @@ export async function startShell(
   edit?.addEventListener('click', () => void (editorIsOpen() ? close() : openPreviewedPage()));
   mountDevicePanel(document.getElementById('moss-device-button'), config);
   // The browser has no preview-features setting: pointing is available whenever the editor is open.
-  syncPoint = () => setPointAvailable(pointAvailable(editorIsOpen(), true));
+  syncPoint = () => setPointAvailable(editorIsOpen(), true);
   new MutationObserver(syncPoint).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['data-editor'] });
 
   preview = createPreview({ onEmptyFolder: () => void (editorIsOpen() || openPreviewedPage()) });

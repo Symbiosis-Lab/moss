@@ -25,7 +25,7 @@ vi.mock('@symbiosis-lab/moss-ui/ui/preview/marks/preview-point', async (importOr
   const real = await importOriginal<typeof import('@symbiosis-lab/moss-ui/ui/preview/marks/preview-point')>();
   return { ...real, setPointAvailable: vi.fn(real.setPointAvailable) };
 });
-const pointing = () => vi.mocked(setPointAvailable).mock.lastCall?.[0];
+const pointing = () => vi.mocked(setPointAvailable).mock.lastCall;
 
 // vi.hoisted() — variables referenced inside vi.mock() factories must be
 // declared here so they exist when the hoisted factories execute.
@@ -1506,16 +1506,16 @@ describe('the pencil, by every way into the editor', () => {
   test('pointing is available exactly while the editor is open and Preview features are on', async () => {
     setPointAvailable(false);
     await previewFeatures(true);
-    expect(pointing()).toBe(false);
+    expect(pointing()).toEqual([false, true]);
     await ways['the pencil']();
     panelOpened('Editor');
-    expect(pointing()).toBe(true);
+    expect(pointing()).toEqual([true, true]);
     await previewFeatures(false);
-    expect(pointing()).toBe(false);
+    expect(pointing()).toEqual([true, false]);
     await previewFeatures(true);
-    expect(pointing()).toBe(true);
+    expect(pointing()).toEqual([true, true]);
     fireMossEvent({ kind: 'ActionPanelClosed' });
-    expect(pointing()).toBe(false);
+    expect(pointing()).toEqual([false, true]);
   });
 
   test('the prior occupant closing as the editor replaces it leaves the pencil hidden', async () => {

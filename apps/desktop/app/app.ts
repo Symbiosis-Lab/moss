@@ -35,7 +35,7 @@ import { toRelative } from "@symbiosis-lab/moss-ui/ui/editor/path-domain";
 import { deliverEditorPosition, EditorHandshake, sourceTargetPosition, type EditorPosition } from "@symbiosis-lab/moss-ui/ui/editor/session/editor-position";
 import { openPreviewCtxMenu, type PreviewCtxPayload } from "@symbiosis-lab/moss-ui/ui/preview/preview-context-menu";
 import { PreviewFindController } from "@symbiosis-lab/moss-ui/ui/preview/preview-find";
-import { pointAvailable, setPointAvailable } from "@symbiosis-lab/moss-ui/ui/preview/marks/preview-point";
+import { setPointAvailable } from "@symbiosis-lab/moss-ui/ui/preview/marks/preview-point";
 import { IframeRPC } from "@symbiosis-lab/moss-ui/ui/preview/iframe-rpc";
 import { initializeDivider, showDivider, hideDivider, updateDividerPosition, animateEditorOpen, isDividerOpen, setOnSnapClose, setOnSnapFull, isPageFullWidth, setOnEdgeRestore, resyncActionPanelEdge, applyPreviewTiling, runPanelSwap, TWO_PANE_MIN_WIDTH } from "./divider";
 import { savedSplit, setPageFullWidth } from "./platform/action-panel";
@@ -1692,9 +1692,9 @@ export class MossApp {
     this.syncPoint();
   }
 
-  /** Pointing is on while the editor is open and Preview features are on. */
+  /** Only inspection needs Preview features. Ordinary flashes follow the editor. */
   private syncPoint(): void {
-    setPointAvailable(pointAvailable(this.editorIsOpen(), this.previewFeaturesOn));
+    setPointAvailable(this.editorIsOpen(), this.previewFeaturesOn);
   }
 
   private editorIsOpen(): boolean {

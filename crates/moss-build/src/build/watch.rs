@@ -161,6 +161,15 @@ pub fn extract_rename_pairs(
 
 
 
+// A source map can change without changing a single published byte.
+fn changed_preview_files<'a>(current: &'a SiteHashes, previous: &'a SiteHashes) -> impl Iterator<Item = &'a String> {
+    current.files.iter().filter_map(move |(path, hash)| {
+        let changed = previous.files.get(path) != Some(hash)
+            || previous.preview_pages.get(path) != current.preview_pages.get(path);
+        (changed && !crate::build::served_path::ServedPath::is_search_asset(path)).then_some(path)
+    })
+}
+
 /// Compare old and new site hashes to produce a `FileChangeEvent` for the frontend.
 ///
 /// Returns `None` if there are no meaningful changes (suppresses refresh).
@@ -190,11 +199,7 @@ fn compute_rebuild_event(
     // which is required (see `feeds/search_lane.rs`: an exemption there
     // would have the deploy read the bundle as removed and delete it live).
     let is_search = crate::build::served_path::ServedPath::is_search_asset;
-    let changed_output_files: Vec<String> = new_hashes
-        .get_changed_files(previous_hashes)
-        .into_iter()
-        .filter(|p| !is_search(p))
-        .collect();
+    let changed_output_files: Vec<String> = changed_preview_files(new_hashes, previous_hashes).cloned().collect();
     let deleted_files: Vec<String> = new_hashes
         .get_deleted_files(previous_hashes)
         .into_iter()
@@ -679,10 +684,9 @@ pub(crate) fn changed_after_show(
     late: impl Fn(&str) -> bool,
     mut rewritten: Vec<String>,
 ) -> Vec<String> {
-    let is_search = crate::build::served_path::ServedPath::is_search_asset;
     let first = previous.files.is_empty();
     let swapped = |key: &String| first && (sealed.image_outputs.contains(key) || sealed.video_outputs.contains(key));
-    rewritten.extend(sealed.files.iter().filter(|(key, entry)| previous.files.get(*key) != Some(entry) && !is_search(key) && !swapped(key) && late(key)).map(|(key, _)| key.clone()));
+    rewritten.extend(changed_preview_files(sealed, previous).filter(|key| !swapped(key) && late(key)).cloned());
     rewritten.sort();
     rewritten.dedup();
     rewritten

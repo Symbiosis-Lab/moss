@@ -582,20 +582,29 @@ impl PendingManifest {
         } else {
             crate::build::ship::shipped_hash(rel_path.as_str(), &mount, bytes)
         };
-        self.register_with_hash(rel_path.as_str().to_string(), &hash, bucket, None);
+        self.register_hashed(rel_path, &hash, bucket);
     }
 
     /// [`register`][Self::register] a rendered page and leave its stage write to
     /// the slot pass, which takes it with [`take_unwritten_pages`][Self::take_unwritten_pages].
     pub(crate) fn register_unwritten_page(&mut self, rel_path: &crate::build::served_path::ServedPath, html: String) {
         self.register(rel_path, html.as_bytes(), HashBucket::Files);
+        // At the root register already hashed the annotated bytes. A mount
+        // computes the shipped hash instead, which omits source coordinates.
+        let key = rel_path.as_str();
+        let preview = if self.mount().is_root() {
+            self.inner.files[key].clone()
+        } else {
+            file_entry(&compute_binary_hash(html.as_bytes()))
+        };
+        self.inner.preview_pages.insert(key.to_owned(), preview);
         self.unwritten_pages.insert(rel_path.as_str().to_string(), html);
     }
 
-    /// [`register_hashed`][Self::register_hashed] a page the render left in place,
+    /// Keep the source coordinates of a page the render left in place,
     /// remembering what its stage bytes are.
     pub(crate) fn register_carried_page(&mut self, rel_path: &crate::build::served_path::ServedPath, hash: &str, stage: StageBytes) {
-        self.register_hashed(rel_path, hash, HashBucket::Files);
+        self.register_with_hash(rel_path.as_str().to_string(), hash, HashBucket::Files, None);
         self.carried_pages.insert(rel_path.as_str().to_string(), stage);
     }
 
@@ -627,18 +636,17 @@ impl PendingManifest {
         self.late = Some(HashSet::new());
     }
 
-    /// Apply a manifest registration from a pre-computed xxHash3 hex digest.
-    ///
-    /// Coordinator-only escape hatch: the `ManifestCoordinator` owns the
-    /// `PendingManifest` exclusively and receives `EmitMessage`s that already
-    /// carry a pre-computed hash (the background worker computed it before
-    /// sending). This method is NOT part of the public API — use
-    /// [`register`][PendingManifest::register] everywhere else.
+    /// A replacement owns the path even when its published bytes match.
+    /// Page carries and final slot receipts keep the original source map
+    /// by calling `register_with_hash` directly.
     ///
     /// `oid` is `Some` only when the sender already knows the CAS object
     /// backing these exact staged bytes (the deferred-asset walk and the image
     /// and video encodes); see `ship_sources`.
     pub(crate) fn apply_message(&mut self, rel_path: String, hash: &str, bucket: HashBucket, oid: Option<String>) {
+        if let (Some(_), Some(late)) = (self.inner.preview_pages.remove(&rel_path), self.late.as_mut()) {
+            late.insert(rel_path.clone());
+        }
         self.register_with_hash(rel_path, hash, bucket, oid);
     }
 
@@ -897,6 +905,7 @@ impl PendingManifest {
         for key in &previous.notebook_outputs {
             let Some(entry) = previous.files.get(key) else { continue };
             self.touched.insert(key.clone());
+            self.inner.preview_pages.remove(key);
             self.inner.files.insert(key.clone(), entry.clone());
             self.inner.notebook_outputs.insert(key.clone());
         }
@@ -911,18 +920,8 @@ impl PendingManifest {
 
     /// Register a path whose hash the caller already holds.
     ///
-    /// Two callers, one shape. A **receipt**: the writer hashed the bytes as it
-    /// wrote them (the notebook bundle's ~440 files, an injected page, a
-    /// rasterized OG card), so re-reading them to recompute a digest moss
-    /// already knows would be waste — and a read that can fail.
-    /// A **carry-forward**: the previous build's manifest entry, verbatim, for
-    /// an artifact this build did not re-emit (an
-    /// incrementally skipped page keeps `index.html` exactly as the previous
-    /// build wrote it, and without re-registration `remove_stale_html` deletes
-    /// it). Same family as
-    /// [`carry_forward_deferred_page`][PendingManifest::carry_forward_deferred_page]:
-    /// an output that is on disk and is this build's responsibility, without
-    /// its bytes being in hand.
+    /// For output receipts and carried assets. A carried page uses
+    /// `register_carried_page` so its source coordinates survive.
     ///
     /// `hash` must be the digest [`register`][PendingManifest::register] would
     /// have produced (or a previous entry, mode prefix and all); a wrong one
@@ -935,7 +934,7 @@ impl PendingManifest {
         hash: &str,
         bucket: HashBucket,
     ) {
-        self.register_with_hash(rel_path.as_str().to_string(), hash, bucket, None);
+        self.apply_message(rel_path.as_str().to_string(), hash, bucket, None);
     }
 
     /// Give a page this build already registered its final bytes: the manifest
@@ -1126,6 +1125,7 @@ impl PendingManifest {
             }
         }
         inner.files.retain(|k, _| touched.contains(k));
+        inner.preview_pages.retain(|k, _| touched.contains(k));
         inner.image_outputs.retain(|k| touched.contains(k));
         inner.video_outputs.retain(|k| touched.contains(k));
         inner.notebook_outputs.retain(|k| touched.contains(k));
@@ -1481,6 +1481,7 @@ impl SealedManifest {
         }
         for key in keys {
             self.inner.files.remove(key);
+            self.inner.preview_pages.remove(key);
             self.inner.image_outputs.remove(key);
             self.inner.video_outputs.remove(key);
             self.inner.notebook_outputs.remove(key);

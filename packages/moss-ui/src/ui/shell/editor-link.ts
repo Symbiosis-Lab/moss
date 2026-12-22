@@ -34,6 +34,7 @@ import { isPointPick, POINT_OPEN } from '../preview/marks/preview-point';
  */
 const SETTLE_MS = { pageSwitch: 300, fieldReveal: 600, scrollSync: 400 } as const;
 type Hold = keyof typeof SETTLE_MS;
+type EditorScroll = { line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean; edited?: boolean; clicked?: boolean };
 
 /** A field name lands in a CSS selector; moss annotates only plain identifiers. */
 const FIELD_NAME = /^[A-Za-z0-9_-]+$/;
@@ -152,7 +153,7 @@ export class EditorLink {
       void preview?.flashSource(this.flashedFieldSelector);
     });
 
-    uiHost.bus.on<{ type: string; line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean; edited?: boolean }>(
+    uiHost.bus.on<EditorScroll>(
       'scroll-sync:editor-to-preview',
       (payload) => this.scrollPreviewToEditor(payload),
     );
@@ -292,8 +293,9 @@ export class EditorLink {
   }
 
   /** `edited`: the request follows a change to the text, which leaves a place the person scrolled to. */
-  private scrollPreviewToEditor(msg: { line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean; edited?: boolean }): void {
-    if (this.held('scrollSync') || this.host.editorIsFullWidth()) return;
+  private scrollPreviewToEditor(msg: EditorScroll): void {
+    // A click is a new gesture even while the preceding scroll settles.
+    if (this.host.editorIsFullWidth() || (!msg.clicked && this.held('scrollSync'))) return;
     const preview = this.host.preview();
     const { line, anchorId, sourceFile, atTop, atBottom, onlyIfOffscreen, edited } = msg;
     // The active page's source resolves after navigation and is null meanwhile;

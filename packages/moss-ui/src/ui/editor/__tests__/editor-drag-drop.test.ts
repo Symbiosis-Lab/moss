@@ -757,7 +757,7 @@ describe('handleEditorFileDrop', () => {
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         state: {
           selection: { main: { head: 0 } },
-          doc: { length: DOC_LEN, lineAt: () => ({ number: 5 }), toString: () => '# Hello' },
+          doc: { length: DOC_LEN, lineAt: () => ({ number: 5, text: '# Hello' }), toString: () => '# Hello' },
           field: () => undefined,
         },
         dispatch: mockDispatch,

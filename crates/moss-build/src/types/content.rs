@@ -441,6 +441,10 @@ pub struct SiteHashes {
     /// equality of the value string — a mode change OR hash change both
     /// trigger re-upload, which is correct.
     pub files: HashMap<String, String>,
+    /// Rendered pages before slot injection and removal of source coordinates.
+    /// Local preview only. Publication compares the final entries in files.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub(crate) preview_pages: HashMap<String, String>,
     /// Map of source path to metadata (hash + size + mtime for fast-path caching)
     #[serde(default)]
     pub sources: HashMap<String, SourceMetadata>,
