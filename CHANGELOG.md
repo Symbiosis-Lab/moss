@@ -137,6 +137,7 @@ All notable changes to moss will be documented here.
 - Adding or removing blank lines keeps the preview aligned with the source, including embedded paragraphs.
 - Clicking or editing a line briefly highlights its block in the preview. Clicking the block highlights the source. Hold Option or Alt to inspect labels.
 - Choosing Edit paragraph selects the same words in the editor when they match a continuous stretch of source text.
+- `moss versions --restore` stops before changing files if it cannot save the backup record.
 
 ## [0.15.34] - 2026-12-13
 

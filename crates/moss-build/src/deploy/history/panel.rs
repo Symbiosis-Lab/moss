@@ -318,18 +318,9 @@ pub(crate) fn restore_version_with(
     let current = site_on_disk(vault_root)?;
     let target = current_target(vault_root);
 
-    // The backup dedups against the newest record for this target (design
-    // rule 3), so it answers whether it wrote one.
-    let undo_id = store.save_before_restore(vault_root, &current, &target, id)?;
-
-    let VersionScope::Page(page_path) = scope else {
-        return Ok(to_restore_report(store.restore_site(vault_root, id, &current, &scope, trash), undo_id));
-    };
-    let (restored, failed) = match store.restore_page(vault_root, id, &page_path, mode) {
-        Ok(()) => (vec![page_path], Vec::new()),
-        Err(error) => (Vec::new(), vec![RestoreFailure { path: page_path, error }]),
-    };
-    Ok(RestoreReport { restored, failed, trashed: Vec::new(), undo_id })
+    let request = restore::Request { vault: vault_root, store, id: id.to_owned(), current, target };
+    let (report, undo) = request.apply(scope, mode, trash)?;
+    Ok(to_restore_report(report, undo))
 }
 
 /// [`super::RestoreReport`] → the boundary's [`RestoreReport`]: the same three

@@ -414,21 +414,7 @@ fn saved_json(id: &str, record: &PublishRecord) -> serde_json::Result<String> {
 // Restore
 // ---------------------------------------------------------------------------
 
-/// What both restores need before they diverge: the guard `--save` already
-/// applies, the store, the resolved id, and the pre-restore version.
-struct RestorePrep {
-    store: HistoryStore,
-    id: String,
-    current: SourceTree,
-}
-
-/// Guard, open the store, resolve `at` to a real id, read the tree as it
-/// stands now, and save that as a version before anything is overwritten or
-/// trashed. Both `run_restore_page` and `run_restore_site` are this plus
-/// their own final call — the guard used to be missing from both (finding 1
-/// of the 2026-09-11 handoff), which is why it opens this shared prefix
-/// rather than living at either call site.
-fn prepare_restore(root: &VaultRoot, at: &str, whole_site: bool) -> Result<RestorePrep, String> {
+fn prepare_restore<'a>(root: &'a VaultRoot, at: &str, whole_site: bool) -> Result<restore::Request<'a>, String> {
     crate::cli::site_guard::guard_cli_open(root.as_str(), "versions")?;
     let store = open_store(root);
     let records = store.list_records();
@@ -440,10 +426,7 @@ fn prepare_restore(root: &VaultRoot, at: &str, whole_site: bool) -> Result<Resto
     let restored = records.iter().find(|(rid, _)| rid == &id).and_then(|(_, r)| r.published_target());
     let target = restored.map_or_else(|| current_target(root), str::to_string);
     let current = SourceTree::on_disk(root.path(), "run the restore again", &mut |line| eprintln!("{line}"))?;
-    if let Err(e) = store.save_before_restore(root.path(), &current, &target, &id) {
-        eprintln!("warning: could not save a version before restoring: {e}");
-    }
-    Ok(RestorePrep { store, id, current })
+    Ok(restore::Request { vault: root.path(), store, id, current, target })
 }
 
 fn run_restore_page(root: &VaultRoot, path_arg: &str, at: &str, copy: bool) -> i32 {
@@ -464,8 +447,12 @@ fn run_restore_page(root: &VaultRoot, path_arg: &str, at: &str, copy: bool) -> i
     };
 
     let mode = if copy { RestoreMode::AsCopy } else { RestoreMode::InPlace };
-    match prep.store.restore_page(root.path(), &prep.id, &rel, mode) {
-        Ok(()) => {
+    match prep.apply(VersionScope::Page(rel.clone()), mode, &restore::real_trash) {
+        Ok((report, _)) => {
+            if let Some((_, error)) = report.failed.first() {
+                eprintln!("error: {error}");
+                return 1;
+            }
             match mode {
                 RestoreMode::InPlace => println!("Restored {rel}."),
                 RestoreMode::AsCopy => println!("Saved a copy of {rel} from this version beside it."),
@@ -484,7 +471,9 @@ fn run_restore_site(root: &VaultRoot, at: &str, yes: bool) -> i32 {
         eprintln!("error: restoring the whole site needs --yes to confirm\n{}", usage());
         return 1;
     }
-    let prep = match prepare_restore(root, at, true) {
+    let result = prepare_restore(root, at, true)
+        .and_then(|prep| prep.apply(VersionScope::Site, RestoreMode::InPlace, &restore::real_trash));
+    let (report, _) = match result {
         Ok(p) => p,
         Err(e) => {
             eprintln!("error: {e}");
@@ -492,7 +481,6 @@ fn run_restore_site(root: &VaultRoot, at: &str, yes: bool) -> i32 {
         }
     };
 
-    let report = prep.store.restore_site(root.path(), &prep.id, &prep.current, &VersionScope::Site, &restore::real_trash);
     print_restore_report(&report);
     if report.failed.is_empty() {
         0
@@ -1128,4 +1116,51 @@ mod tests {
         let err = resolve_id(&records, "nope").unwrap_err();
         assert!(err.contains("no such version"), "{err}");
     }
+
+    #[cfg(unix)]
+    fn failed_backup(whole: bool) {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+        use super::super::panel;
+
+        let (_dir, site) = tmp_site("restore-backup");
+        let root = VaultRoot::resolve(&site);
+        let page = site.join("index.md");
+        let original = fs::read(&page).unwrap();
+        let id = panel::save_version(&site, None).unwrap().id;
+        fs::write(&page, "unsaved").unwrap();
+        let records = open_store(&root).store_dir().join("publishes");
+        let perms = fs::metadata(&records).unwrap().permissions();
+        fs::set_permissions(&records, fs::Permissions::from_mode(0o555)).unwrap();
+        // A privileged test process can still write to a read-only directory.
+        if fs::write(records.join("probe"), []).is_ok() {
+            fs::set_permissions(&records, perms).unwrap();
+            return;
+        }
+        let run = || if whole { run_restore_site(&root, &id, true) } else { run_restore_page(&root, "index.md", &id, false) };
+        let status = run();
+        let after = fs::read(&page).unwrap();
+        let extra = site.join("new.md");
+        fs::write(&extra, "keep").unwrap();
+        let scope = if whole { VersionScope::Site } else { VersionScope::Page("index.md".into()) };
+        let answer = panel::restore_version_with(&site, &id, scope, RestoreMode::InPlace, &|_, _| panic!("unexpected trash"));
+        fs::set_permissions(&records, perms).unwrap();
+        assert_eq!(status, 1);
+        assert_eq!(after, b"unsaved");
+        assert!(answer.is_err());
+        assert_eq!(fs::read(&page).unwrap(), b"unsaved");
+        assert_eq!(fs::read(&extra).unwrap(), b"keep");
+        fs::remove_file(extra).unwrap();
+        assert_eq!(run(), 0);
+        assert_eq!(fs::read(page).unwrap(), original);
+        assert_eq!(open_store(&root).list_records().len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_backup_stops_page_restore() { failed_backup(false); }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_backup_stops_site_restore() { failed_backup(true); }
 }

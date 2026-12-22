@@ -3,11 +3,7 @@
 //! atomic temp-then-rename `link_to` already uses for the output tree, now
 //! writing into the vault instead.
 //!
-//! Neither function saves the present as a version first — that is
-//! [`super::record::save_before_restore`], a separate call the caller makes
-//! (with the tree as it stands) before either of these, exactly as a manual
-//! save is. Composing them into one user-facing "Restore" action is
-//! for the slice that has a CLI verb and a panel to drive it from.
+//! [`Request::apply`] saves the current version before either restore path.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -38,6 +34,37 @@ pub struct RestoreReport {
     pub restored: Vec<String>,
     pub failed: Vec<(String, String)>,
     pub trashed: Vec<String>,
+}
+
+/// Both hosts resolve their target and read the current tree before applying a restore.
+pub(super) struct Request<'a> {
+    pub vault: &'a Path,
+    pub store: super::HistoryStore,
+    pub id: String,
+    pub current: SourceTree,
+    pub target: String,
+}
+
+impl Request<'_> {
+    pub fn apply(
+        self,
+        scope: VersionScope,
+        mode: RestoreMode,
+        trash: &dyn Fn(&Path, &str) -> Result<(), String>,
+    ) -> Result<(RestoreReport, Option<String>), String> {
+        let Self { store, vault, current, target, id } = self;
+        let undo = store.save_before_restore(vault, &current, &target, &id)
+            .map_err(|e| format!("Could not save a version before restoring: {e}"))?;
+        let VersionScope::Page(path) = scope else {
+            return Ok((store.restore_site(vault, &id, &current, &scope, trash), undo));
+        };
+        let mut report = RestoreReport::default();
+        match store.restore_page(vault, &id, &path, mode) {
+            Ok(()) => report.restored.push(path),
+            Err(error) => report.failed.push((path, error)),
+        }
+        Ok((report, undo))
+    }
 }
 
 /// Restore one page from one version, in place or as a sibling copy.
