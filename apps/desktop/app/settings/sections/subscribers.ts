@@ -36,6 +36,7 @@ export function computeStampLabel(opts: { lastKnownMs: number | null; failed: bo
 export interface SubscribersSectionOptions {
   projectPath: string;
   newsletter?: NewsletterServiceHooks;
+  localOnly?: boolean;
 }
 
 type StatusIcon = { local?: boolean; glyph: string; tooltipKey: keyof UiStringMap };
@@ -116,6 +117,7 @@ export class SubscribersSection implements SettingsSection {
 
   async mount(container: HTMLElement): Promise<void> {
     this.container = container;
+    if (this.options.localOnly) return this.refresh();
     this.removing.clear();
     this.removed.clear();
     this.stopPointerWatch = onPointerOutside(() => this.container?.querySelector('table'), () => {
@@ -261,9 +263,26 @@ export class SubscribersSection implements SettingsSection {
     }
   }
 
+  private async showLocal(epoch: number): Promise<void> {
+    const result = await commands.localGhostSubscribers(this.projectPath, true).catch(() => null);
+    if (!this.container || epoch !== this.readEpoch) return;
+    this.subscribers = result?.status === 'ok' ? result.data.rows : [];
+    const failed = result?.status !== 'ok';
+    const label = failed ? t('subscribers.load_failed', { error: result?.error ?? '' }) : this.summary();
+    this.container.innerHTML = `
+      <div class="moss-section">
+        <div class="moss-section__header">
+          <h2 class="moss-section__title">${escapeHtml(t('subscribers.title'))}</h2>
+          <div class="moss-subscribers__summary" role="${failed ? 'alert' : 'status'}">${escapeHtml(label)}</div>
+        </div>
+        ${failed ? '' : this.renderTable(this.subscribers)}
+      </div>`;
+  }
+
   async refresh(): Promise<void> {
     if (!this.container) return;
     const epoch = ++this.readEpoch;
+    if (this.options.localOnly) return this.showLocal(epoch);
     const result = await commands.emailListSubscribers(this.projectPath);
     if (!this.container || epoch !== this.readEpoch) return;
     this.subscribers = result.status === 'ok' ? result.data.filter((s) => !this.removed.has(s.email)) : this.subscribers;
@@ -496,7 +515,7 @@ export class SubscribersSection implements SettingsSection {
           ${this.isMultiLang ? `<th class="moss-subscribers__th-lang">${escapeHtml(t('subscribers.col_lang'))}</th>` : ''}
           <th class="moss-subscribers__th-status">${escapeHtml(t('subscribers.col_status'))}</th>
           <th class="moss-subscribers__th-date">${escapeHtml(t('subscribers.col_added'))}</th>
-          <th class="moss-subscribers__th-actions"></th>
+          ${this.options.localOnly ? '' : '<th class="moss-subscribers__th-actions"></th>'}
         </tr>
       </thead>`;
   }
@@ -539,9 +558,9 @@ export class SubscribersSection implements SettingsSection {
           : `<td class="moss-subscribers__lang-cell" data-action="edit-scope" data-scope="${escapeHtml(s.scope)}" data-tooltip-position="top" data-tooltip="${escapeHtml(t('subscribers.click_to_change'))}">${escapeHtml(this.scopeLabel(s.scope))}</td>`}
         <td class="moss-subscribers__td-status" data-tooltip-position="top" data-tooltip="${escapeHtml(tooltip)}" aria-label="${escapeHtml(tooltip)}">${glyph}</td>
         <td class="moss-subscribers__td-date">${escapeHtml(date)}</td>
-        <td class="moss-subscribers__td-actions">
+        ${this.options.localOnly ? '' : `<td class="moss-subscribers__td-actions">
           <button class="moss-link--subtle moss-subscribers__remove" data-action="remove" data-local="${statusDef?.local === true}" aria-label="${escapeHtml(t('subscribers.remove_aria', { email: s.email }))}">×</button>
-        </td>
+        </td>`}
       </tr>`;
   }
 

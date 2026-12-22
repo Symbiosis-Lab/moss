@@ -277,6 +277,7 @@ macro_rules! command_list {
             editor::attachments::get_attachment_folder_setting,
             editor::attachments::save_attachment_folder_setting,
             editor::attachments::attachment_folder_dialog_start,
+            email::commands::local_ghost_subscribers,
             email::commands::email_list_subscribers,
             email::commands::email_subscribers_cache_age,
             email::commands::email_list_forms,

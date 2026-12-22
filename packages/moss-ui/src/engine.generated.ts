@@ -1771,7 +1771,7 @@ folder_path: string } } |
  * The app's preview-features setting as just saved, to every webview:
  * the editing instruments and pointing follow it.
  */
-{ kind: "PreviewFeatures"; payload: { on: boolean } }
+{ kind: "PreviewFeatures"; payload: { on: boolean } } | { kind: "EditorPanelLoaded" }
 
 export type MoveEntriesArgs = { paths: VaultPath[]; targetDir: VaultPath }
 

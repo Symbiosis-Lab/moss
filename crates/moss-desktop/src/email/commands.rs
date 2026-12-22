@@ -131,6 +131,31 @@ fn subscriber_folder(open: &Path, requested: &str) -> Result<std::path::PathBuf,
     Ok(current)
 }
 
+#[derive(Serialize, Type)]
+pub struct LocalSubscribers {
+    count: usize,
+    rows: Vec<Subscriber>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn local_ghost_subscribers(
+    app: tauri::AppHandle, webview: tauri::Webview,
+    state: tauri::State<'_, crate::state::AppState>,
+    project_path: String, include_rows: bool,
+) -> Result<LocalSubscribers, String> {
+    crate::system::window_controller::require_app_shell(webview.label(), "Ghost subscribers")?;
+    let session = state.project_path().as_deref().and_then(crate::infra::folder_state::session_for)
+        .ok_or("This site is no longer open.")?;
+    if !session.is_current() || session.cancel.is_cancelled() { return Err("This site is no longer open.".into()); }
+    let folder = subscriber_folder(&session.folder, &project_path)?;
+    let data = app.path().app_data_dir().map_err(|_| "Private storage is unavailable.")?;
+    let _guard = storage::subscriber_mutation();
+    let rows = crate::vault::ghost_import::bundle::subscribers::local_rows(&data, &folder, None)?;
+    if !session.is_current() || session.cancel.is_cancelled() { return Err("This site is no longer open.".into()); }
+    Ok(LocalSubscribers { count: rows.len(), rows: if include_rows { rows } else { Vec::new() } })
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn email_list_subscribers(

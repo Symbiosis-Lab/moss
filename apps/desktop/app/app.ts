@@ -120,11 +120,9 @@ export class MossApp {
   private stopAnalyticsOnFirstPublish: (() => void) | null = null;
   private newsletterLamp: { folder: string; stop(): void } | null = null;
 
-  /**
-   * Folder path the once-per-open background subscriber refresh has already
-   * run for (or attempted). Compared by value, so a folder switch naturally
-   * re-arms it without a separate reset call.
-   */
+  private pluginRevision = 0;
+  private emailRevision = 0;
+  private emailMode: 'absent' | 'local' | 'installed' = 'absent';
   private emailBackgroundSyncedFor: string | null = null;
 
   /** Whether the editor is in full-width mode (no preview visible). */
@@ -325,7 +323,10 @@ export class MossApp {
       });
 
       const panelLoading = new PanelLoading();
-      await onMossEvent('LocalSubscribersChanged', () => eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {}));
+      await onMossEvent('LocalSubscribersChanged', () => {
+        eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {});
+        if (this.emailMode !== 'installed') void this.discoverLocalSubscribers();
+      });
       await onMossEvent('PanelTaskUpdate', ({ payload }) => panelLoading.update(payload));
       let panelChanged = false;
       let loadSettled = false;
@@ -405,6 +406,9 @@ export class MossApp {
           hideActionPanelTitlebar();
         }
       };
+
+      // A hidden editor can finish while a different webview is still signing in.
+      await onMossEvent('EditorPanelLoaded', () => resyncActionPanelEdge());
 
       // The browser page has finished loading: the loading view gives way to it.
       await onMossEvent('ActionPanelLoaded', () => {
@@ -954,10 +958,8 @@ export class MossApp {
    */
   private async loadPluginSections(): Promise<void> {
     if (!this.settingsModal) return;
-    // Captured BEFORE the awaits below: if a folder switch lands while this
-    // resolves, syncEmailSectionAvailability compares this snapshot against
-    // the live current folder and bails rather than tagging a stale folder's
-    // install-state onto the (by then wrong) current section.
+    const revision = ++this.pluginRevision;
+    ++this.emailRevision;
     const targetFolderPath = this.currentFolderPath() ?? '';
 
     const [configsResult, syndicatorResult] = await Promise.all([
@@ -965,7 +967,8 @@ export class MossApp {
       commands.getSyndicatorPlugins(),
     ]);
     // A folder switch does not wait for this listing, so an older one can answer last.
-    if ((this.currentFolderPath() ?? '') !== targetFolderPath) return;
+    const current = () => revision === this.pluginRevision && (this.currentFolderPath() ?? '') === targetFolderPath;
+    if (!current()) return;
 
     const configs: PluginConfigInfo[] =
       configsResult.status === "ok" ? configsResult.data : [];
@@ -978,6 +981,7 @@ export class MossApp {
     const homes = new Map(configs.map((c) => [c.plugin_id, homeOf(c)]));
     const drawnBy = (home: string) => configs.filter((c) => homes.get(c.plugin_id) === home);
     await modal.reregister(() => {
+      if (!current()) return;
       for (const id of this.pluginSectionIds) modal.unregisterSection(id);
       this.pluginSectionIds.clear();
 
@@ -997,36 +1001,46 @@ export class MossApp {
       this.deploymentSection?.setHostPlugins(this.hostPlugins);
       this.pluginCatalog?.lines.setPluginConfigs(configs);
 
-      this.syncEmailSectionAvailability(email, targetFolderPath);
+      if (email || this.emailMode === 'installed') {
+        this.setEmailMode(email ? 'installed' : 'absent', targetFolderPath);
+      }
+    });
+    if (current() && this.emailMode !== 'installed') await this.discoverLocalSubscribers();
+  }
+
+  private async discoverLocalSubscribers(): Promise<void> {
+    const modal = this.settingsModal;
+    const path = this.currentFolderPath();
+    if (!modal || !path) return;
+    const revision = ++this.emailRevision;
+    const result = await commands.localGhostSubscribers(path, false).catch(() => null);
+    if (result?.status === 'ok' && !result.data.count && this.emailMode === 'absent') return;
+    await modal.reregister(() => {
+      if (revision !== this.emailRevision || path !== this.currentFolderPath() || this.emailMode === 'installed') return;
+      // A failed verification gets a read-only error page, never a service lookup.
+      this.setEmailMode(result?.status === 'ok' && !result.data.count ? 'absent' : 'local', path);
     });
   }
 
-  /**
-   * Show or hide the Subscribers tab (id 'email') with the email channel's
-   * install state.
-   *
-   * `targetFolderPath` is the folder this call's data was fetched FOR,
-   * captured by the caller before its awaits. build-config-changed sets
-   * `activeFolderPath` synchronously before any async work runs, so a call
-   * that started for an older folder sees a mismatch here at resolve time —
-   * exactly the case that must bail rather than register/unregister a
-   * section for the wrong (now-superseded) folder.
-   */
-  private syncEmailSectionAvailability(installed: boolean, targetFolderPath: string): void {
-    if (!this.settingsModal) return;
-    if (this.currentFolderPath() !== targetFolderPath) return;
-    const registered = this.settingsModal.hasSection("email");
-    if (installed && !registered) {
-      const tabs = this.settingsModal.getTabs();
-      this.settingsModal.registerSection(new SubscribersSection({ projectPath: targetFolderPath, newsletter: {
-        onAttention: (lit) => tabs.updateDot('email', lit ? 'attention' : 'none'),
-        moreServices: () => { this.pluginCatalog?.show('services'); void this.settingsModal?.activateSection('channels'); },
-      } }));
-      this.registerFormsSection(targetFolderPath);
-    } else if (!installed && registered) {
+  private setEmailMode(mode: 'absent' | 'local' | 'installed', targetFolderPath: string): void {
+    if (!this.settingsModal || this.currentFolderPath() !== targetFolderPath) return;
+    if (mode !== this.emailMode || mode === 'local') {
       this.settingsModal.unregisterSection("email");
       this.settingsModal.unregisterSection("forms");
+      this.emailMode = mode;
+      if (mode !== 'installed') this.emailBackgroundSyncedFor = null;
+      if (mode === 'local') {
+        this.settingsModal.registerSection(new SubscribersSection({ projectPath: targetFolderPath, localOnly: true }));
+      } else if (mode === 'installed') {
+        const tabs = this.settingsModal.getTabs();
+        this.settingsModal.registerSection(new SubscribersSection({ projectPath: targetFolderPath, newsletter: {
+          onAttention: (lit) => tabs.updateDot('email', lit ? 'attention' : 'none'),
+          moreServices: () => { this.pluginCatalog?.show('services'); void this.settingsModal?.activateSection('channels'); },
+        } }));
+        this.registerFormsSection(targetFolderPath);
+      }
     }
+    const installed = mode === 'installed';
     this.syncNewsletterLamp(installed ? targetFolderPath : null);
     if (installed) {
       void this.refreshSubscribersOnceForOpen(targetFolderPath);
@@ -1094,7 +1108,9 @@ export class MossApp {
   private async refreshSubscribersOnceForOpen(folderPath: string): Promise<void> {
     if (this.emailBackgroundSyncedFor === folderPath) return;
     this.emailBackgroundSyncedFor = folderPath;
+    const lamp = this.newsletterLamp;
     const status = await commands.getDeploymentStatus(folderPath).catch(() => null);
+    if (this.emailMode !== 'installed' || lamp !== this.newsletterLamp || this.currentFolderPath() !== folderPath) return;
     if (status?.status !== "ok" || !status.data.has_deployment) {
       if (this.emailBackgroundSyncedFor === folderPath) this.emailBackgroundSyncedFor = null;
       return;
@@ -1208,6 +1224,11 @@ export class MossApp {
   private async reinitializeSettingsForFolder(folderPath: string): Promise<void> {
     if (!this.settingsModal) return;
 
+    ++this.pluginRevision;
+    ++this.emailRevision;
+    this.emailMode = 'absent';
+    this.emailBackgroundSyncedFor = null;
+    this.syncNewsletterLamp(null);
     // Close modal if open (unmounts active section cleanly)
     this.settingsModal.close();
 
@@ -1229,9 +1250,6 @@ export class MossApp {
     // doesn't see stale data from the previous folder.
     _resetAssignableDomainsCache();
     this.registerFolderSections(folderPath);
-    // Subscribers tab (id 'email') is re-registered below, by
-    // refreshPluginSections(), only if the new folder has the email channel
-    // installed — it was unregistered above along with 'deployment'/'services'.
 
     // Run project-open hooks coordinator ONCE for this folder.
     // Seeds reconcileStore, surfaces toasts on network_error/revoked, and

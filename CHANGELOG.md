@@ -6,6 +6,7 @@ All notable changes to moss will be documented here.
 
 ### New
 
+- View subscribers imported from Ghost in Settings before setting up Email Newsletter. The list stays private on this computer.
 - Download a smaller Mac installer for Apple Silicon or Intel. The universal installer still works on both.
 - Declare page properties under `[properties]` and share a named type across roles with `[types]`. Existing folders still build. Preview an optional configuration update with `moss migrate . --properties`.
 - Group a card listing by a property with `![[Projects/|group:stage]]` or `children_group: stage`. A choice uses its display label. Grouping creates no additional pages.
@@ -57,6 +58,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- Keep the loading screen visible while Ghost sign-in opens, even when the editor finishes loading in the background.
 - The editor preview for an embedded folder now shows the pages that listing includes, in the same order as on the page.
 - Back and Forward in the preview keep the editor on the same page after you open an image or page from the file tree.
 - Clicking preview text moves the editor caret without covering the page with a label or border. Option-click (Alt-click on Windows and Linux) still shows the source and style.

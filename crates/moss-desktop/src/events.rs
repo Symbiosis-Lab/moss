@@ -17,6 +17,7 @@
 //! | FileChanged | wired | `MOSS_EVENT_CHANNEL` |
 //! | PreviewServerFailed | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelLoaded | wired | `MOSS_EVENT_CHANNEL` |
+//! | EditorPanelLoaded | wired | `MOSS_EVENT_CHANNEL` |
 //! | LoginDocumentArrived | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelOpened | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelClosed | wired | `MOSS_EVENT_CHANNEL` |

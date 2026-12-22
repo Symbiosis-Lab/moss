@@ -515,6 +515,9 @@ pub enum MossEvent {
     /// The app's preview-features setting as just saved, to every webview:
     /// the editing instruments and pointing follow it.
     PreviewFeatures { on: bool },
+
+    // A hidden editor can install its divider handlers while the browser is still loading.
+    EditorPanelLoaded,
 }
 
 /// The `PipelineEvent` -> `MossEvent` translation, with nowhere to send it yet.

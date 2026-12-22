@@ -68,6 +68,7 @@ vi.mock("../workflows/publication/publication-manager", () => ({
 // Custom: bindings with real command mocks for plugin settings
 vi.mock("../bindings", () => mocks.bindings({
   getInstalledPluginConfigs: mockGetInstalledPluginConfigs,
+  runProjectOpenHooks: vi.fn().mockResolvedValue({ status: 'error', error: 'offline' }),
   // The section asks the catalog what version is installed and whether a
   // newer one is published; an empty list is the honest answer for a plugin
   // this suite never put in the catalog.
@@ -224,6 +225,7 @@ describe("Plugin settings wiring", () => {
     eventBusHandlers.clear();
     vi.clearAllMocks();
 
+    vi.mocked(commands.localGhostSubscribers).mockReset().mockResolvedValue({ status: "ok", data: { count: 0, rows: [] } });
     // Default: no plugins installed
     mockGetInstalledPluginConfigs.mockResolvedValue({ status: "ok", data: [] });
     mockGetSyndicatorPlugins.mockResolvedValue({ status: "ok", data: [] });
@@ -233,6 +235,104 @@ describe("Plugin settings wiring", () => {
 
   afterEach(() => {
     teardownMossAppDOM();
+  });
+
+  const localReader = { email: "local@example.test", scope: "", status: "queued", subscribedAt: "" } as const;
+
+  test("a cold local list opens without a newsletter service and switches modes on install", async () => {
+    const lookup = vi.mocked(commands.localGhostSubscribers);
+    lookup.mockImplementation(async (_, include) => ({ status: "ok", data: { count: 1, rows: include ? [localReader] : [] } }));
+    await new MossApp().initialize();
+    const modal = window.mossSettingsModal;
+    await vi.waitFor(() => expect(modal.hasSection("email")).toBe(true));
+    expect(modal.hasSection("forms")).toBe(false);
+    expect(lookup).toHaveBeenCalledWith("/test/project", false);
+    await modal.open("email");
+    const content = document.querySelector(".moss-settings-content")!;
+    expect(content.textContent).toContain(localReader.email);
+    expect(content.querySelector("button, [data-action], .moss-newsletter-service")).toBeNull();
+    window.dispatchEvent(new Event("online"));
+    window.dispatchEvent(new Event("focus"));
+    expect(mockNewsletterStatus).not.toHaveBeenCalled();
+    expect(commands.emailSyncSubscribers).not.toHaveBeenCalled();
+    modal.close();
+    mockGetSyndicatorPlugins.mockResolvedValue({ status: "ok", data: [{ name: "email" }] });
+    await eventBusHandlers.get("plugin:installed")![0]!({ pluginId: "email" });
+    expect(modal.hasSection("forms")).toBe(true);
+    expect(mockNewsletterStatus).toHaveBeenCalled();
+    mockGetSyndicatorPlugins.mockResolvedValue({ status: "ok", data: [] });
+    await eventBusHandlers.get("plugin:uninstalled")![0]!({ pluginId: "email" });
+    expect(modal.hasSection("forms")).toBe(false);
+    await modal.open("email");
+    expect(content.textContent).toContain(localReader.email);
+  });
+
+  test("a recovered list appears in the open window and verification failures clear the rows", async () => {
+    const events = await import("@symbiosis-lab/moss-ui/ui/utils/moss-events");
+    const subscribe = events.onMossEvent;
+    let recover!: () => void;
+    const hook = vi.spyOn(events, "onMossEvent").mockImplementation(async (kind, callback) => {
+      if (kind === "LocalSubscribersChanged") recover = () => (callback as () => void)();
+      return subscribe(kind, callback);
+    });
+    try {
+      const lookup = vi.mocked(commands.localGhostSubscribers);
+      await new MossApp().initialize();
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalled());
+      const modal = window.mossSettingsModal;
+      expect(modal.hasSection("email")).toBe(false);
+      lookup.mockResolvedValue({ status: "ok", data: { count: 1, rows: [localReader] } });
+      recover();
+      await vi.waitFor(() => expect(modal.hasSection("email")).toBe(true));
+      await modal.open("email");
+      const content = document.querySelector(".moss-settings-content")!;
+      expect(content.textContent).toContain(localReader.email);
+      lookup.mockResolvedValue({ status: "error", error: "Invalid reference" });
+      recover();
+      await vi.waitFor(() => expect(content.querySelector('[role="alert"]')?.textContent).toContain("Invalid reference"));
+      expect(content.textContent).not.toContain(localReader.email);
+      expect(commands.emailSyncSubscribers).not.toHaveBeenCalled();
+    } finally {
+      hook.mockRestore();
+    }
+  });
+
+  test("a mounted private read cannot paint into another folder after a switch", async () => {
+    let finish!: () => void;
+    const lookup = vi.mocked(commands.localGhostSubscribers);
+    lookup.mockResolvedValueOnce({ status: "ok", data: { count: 1, rows: [] } })
+      .mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ status: "ok", data: { count: 1, rows: [localReader] } });
+      }));
+    const app = new MossApp();
+    await app.initialize();
+    const modal = window.mossSettingsModal;
+    await vi.waitFor(() => expect(modal.hasSection("email")).toBe(true));
+    const opening = modal.open("email");
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledWith("/test/project", true));
+    const folder = vi.spyOn(app as unknown as { currentFolderPath(): string }, "currentFolderPath").mockReturnValue("/new");
+    const switched = app["reinitializeSettingsForFolder"]("/new");
+    finish();
+    await Promise.all([switched, opening]);
+    expect(document.body.textContent).not.toContain(localReader.email);
+    expect(modal.hasSection("email")).toBe(false);
+    folder.mockRestore();
+  });
+
+  test("same-path reopen supersedes private discovery before it answers", async () => {
+    let finish!: () => void;
+    const lookup = vi.mocked(commands.localGhostSubscribers);
+    lookup.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ status: "ok", data: { count: 1, rows: [] } });
+    }));
+    const app = new MossApp();
+    await app.initialize();
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalled());
+    await app["reinitializeSettingsForFolder"]("/test/project");
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(2));
+    finish();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(window.mossSettingsModal.hasSection("email")).toBe(false);
   });
 
   test("initializeSettingsModal loads plugin configs and the email channel's install state", async () => {

@@ -296,6 +296,62 @@ fn staged_source(data: &Path, site: &Path, source: &str, json: &[u8]) {
 
 #[cfg(unix)]
 #[test]
+fn ghost_local_view_uses_the_private_list_and_only_excludes_from_csv() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let site = root.path().join("site");
+    let dir = site.join(".moss/data/email");
+    fs::create_dir_all(&dir).unwrap();
+    let csv = dir.join("subscribers.csv");
+    fs::write(&csv, "email,scope,status,subscribedAt\nbroken\n").unwrap();
+    let local = || subscribers::local_rows(&data, &site, None);
+    assert!(local().unwrap().is_empty());
+    assert!(!data.exists());
+    fs::write(&csv, "email,scope,status,subscribedAt\nfake@example.test,,queued,2026-01-01\noff@example.test,,unsubscribed,2026-01-01\n").unwrap();
+    assert!(local().unwrap().is_empty());
+    staged(&data, &site, br#"{"moss_single_newsletter_id":"one","members":[
+        {"email":"reader@example.test","newsletters":[{"id":"one"}]},
+        {"email":"off@example.test","newsletters":[{"id":"one"}]}
+    ]}"#);
+    queue_subscribers(&data, &site).unwrap();
+    let rows = local().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].email, "reader@example.test");
+    use std::os::unix::fs::PermissionsExt;
+    use crate::email::{storage, OutboxOp};
+    let original_site = root.path().join("saved-site");
+    fs::rename(&site, &original_site).unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    let link = dir.join("ghost-readers");
+    private_write(&link, &fs::read(original_site.join(".moss/data/email/ghost-readers")).unwrap()).unwrap();
+    assert!(local().is_err());
+    fs::rename(&site, root.path().join("replacement")).unwrap();
+    fs::rename(original_site, &site).unwrap();
+    let private = data.join("ghost-subscribers");
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(local().is_err());
+    assert_eq!(fs::metadata(&private).unwrap().permissions().mode() & 0o777, 0o755);
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o700)).unwrap();
+    let moved = data.join("saved");
+    fs::rename(&private, &moved).unwrap();
+    assert!(local().is_err());
+    assert!(!private.exists());
+    fs::rename(moved, private).unwrap();
+    let outbox = dir.join("outbox.jsonl");
+    storage::outbox_append(&outbox, &OutboxOp::Add {
+        id: "attempt".into(), ts: 0, email: "reader@example.test".into(), scope: String::new(),
+    }).unwrap();
+    let original = fs::read(&outbox).unwrap();
+    assert!(local().unwrap().is_empty());
+    assert_eq!(fs::read(&outbox).unwrap(), original);
+    fs::remove_file(outbox).unwrap();
+    fs::write(dir.join("ghost-readers"), "replaced").unwrap();
+    assert!(local().is_err());
+    assert!(!dir.join("outbox.jsonl").exists());
+}
+
+#[cfg(unix)]
+#[test]
 fn ghost_subscribers_stay_private_across_restart_and_local_removal() {
     use crate::email::{storage, SubscriberStatus};
     use std::os::unix::fs::PermissionsExt;

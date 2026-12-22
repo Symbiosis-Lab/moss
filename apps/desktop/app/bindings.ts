@@ -2857,6 +2857,14 @@ async attachmentFolderDialogStart() : Promise<Result<string, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async localGhostSubscribers(projectPath: string, includeRows: boolean) : Promise<Result<LocalSubscribers, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("local_ghost_subscribers", { projectPath, includeRows }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async emailListSubscribers(projectPath: string) : Promise<Result<Subscriber[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("email_list_subscribers", { projectPath }) };
@@ -6047,6 +6055,7 @@ export type LinkedDomain = {
  */
 acceleration_failed: boolean }
 export type ListPick = { new: string } | string
+export type LocalSubscribers = { count: number; rows: Subscriber[] }
 /**
  * How Locate… ended, for the launcher to say in its own words.
  */
@@ -6478,7 +6487,7 @@ folder_path: string } } |
  * The app's preview-features setting as just saved, to every webview:
  * the editing instruments and pointing follow it.
  */
-{ kind: "PreviewFeatures"; payload: { on: boolean } }
+{ kind: "PreviewFeatures"; payload: { on: boolean } } | { kind: "EditorPanelLoaded" }
 /**
  * What registering a site came to.
  */

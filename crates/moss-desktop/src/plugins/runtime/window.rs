@@ -102,7 +102,7 @@ pub(super) async fn create_action_panel_multiwebview(
     .on_page_load(|webview, payload| {
         use tauri::webview::PageLoadEvent;
         if payload.event() == PageLoadEvent::Finished {
-            crate::events::emit_moss_event(&webview, crate::events::MossEvent::ActionPanelLoaded);
+            crate::events::emit_moss_event(&webview, crate::events::MossEvent::EditorPanelLoaded);
         }
     });
 

@@ -408,6 +408,48 @@ describe("MossApp lifecycle", () => {
     }
   });
 
+  test("editor prewarm before the browser snapshot leaves Ghost loading", async () => {
+    const { resyncActionPanelEdge } = await import("../divider");
+    vi.mocked(commands.browserPanelOpen).mockImplementationOnce(async () => {
+      fireMossEvent({ kind: "EditorPanelLoaded" });
+      return { panel: ghost, state: "loading" };
+    });
+    await makeApp().initialize();
+    expect(resyncActionPanelEdge).toHaveBeenCalledWith();
+    expect(panelLoadingVisible()).toBe(true);
+    fireMossEvent({ kind: "ActionPanelLoaded" });
+    expect(panelLoadingVisible()).toBe(false);
+  });
+
+  test("editor completion leaves both the first login and Retry covered until the browser responds", async () => {
+    const overlay = await import("../login-failure-overlay");
+    const bar = await import("../action-panel-titlebar");
+    const cancel = vi.spyOn(overlay, "cancelLoginNavWatchdog");
+    vi.mocked(bar.isLoginChromeActive).mockReturnValue(true);
+    try {
+      await makeApp().initialize();
+      for (const retry of [false, true]) {
+        fireMossEvent({ kind: "ActionPanelOpened", payload: ghost });
+        cancel.mockClear();
+        fireMossEvent({ kind: "EditorPanelLoaded" });
+        expect(panelLoadingVisible()).toBe(true);
+        expect(cancel).not.toHaveBeenCalled();
+        if (!retry) {
+          fireMossEvent({ kind: "LoginBrowserFailed", payload: { reason: "not_loaded", host: "writer.example" } });
+          expect(document.querySelector(".moss-login-failure-overlay__retry")).not.toBeNull();
+        } else {
+          fireMossEvent({ kind: "ActionPanelLoaded" });
+          expect(cancel).toHaveBeenCalled();
+        }
+        expect(panelLoadingVisible()).toBe(false);
+      }
+    } finally {
+      fireMossEvent({ kind: "ActionPanelClosed" });
+      vi.mocked(bar.isLoginChromeActive).mockReturnValue(false);
+      cancel.mockRestore();
+    }
+  });
+
   test("late shell shows the loading grid until Ghost appears without replaying a cover", async () => {
     vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce({ panel: ghost, state: "loading" });
     await makeApp().initialize();

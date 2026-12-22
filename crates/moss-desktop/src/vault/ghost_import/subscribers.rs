@@ -25,18 +25,25 @@ fn reference(folder: &Path) -> Result<PathBuf, String> {
 }
 
 fn record(app_data: &Path, folder: &Path) -> Result<PathBuf, String> {
-    let key = member_directory(app_data, folder)?;
     let dir = app_data.join("ghost-subscribers");
-    private_dir(&dir)?;
-    Ok(dir.join(key.file_name().ok_or("Invalid subscriber folder.")?))
+    for path in [app_data, &dir] {
+        let meta = fs::symlink_metadata(path).map_err(|_| "Private subscriber storage unavailable.")?;
+        if !PRIVATE_STORAGE || !meta.is_dir() { return Err("Invalid private subscriber storage.".into()); }
+        #[cfg(unix)] {
+            use std::os::unix::fs::PermissionsExt;
+            if meta.permissions().mode() & 0o077 != 0 { return Err("Subscriber storage must remain private.".into()); }
+        }
+    }
+    let root = fs::canonicalize(app_data).map_err(|_| "Private storage is unavailable.")?;
+    if root.starts_with(fs::canonicalize(folder).map_err(|_| "Site unavailable.")?) {
+        return Err("Import storage must be outside the site folder.".into());
+    }
+    Ok(dir.join(folder_key(folder)?))
 }
 
 fn read(file: &Path, folder: &Path) -> Result<List, String> {
     let list: List = serde_json::from_slice(&private_read(file)?).map_err(|_| "Invalid subscriber record.")?;
-    let id = private_read(&reference(folder)?)?;
-    if id != list.id.as_bytes() || folder_identity(folder)? != list.identity || fs::canonicalize(folder).map_err(|_| "Site unavailable.")? != list.folder {
-        return Err("These subscribers belong to a different site.".into());
-    }
+    list.verify(folder)?;
     Ok(list)
 }
 
@@ -65,6 +72,15 @@ fn blocked(dir: &Path, cached: &[Subscriber], display: bool) -> Result<HashSet<S
 }
 
 impl List {
+    fn verify(&self, folder: &Path) -> Result<(), String> {
+        if private_read(&reference(folder)?)? != self.id.as_bytes()
+            || folder_identity(folder)? != self.identity
+            || fs::canonicalize(folder).map_err(|_| "Site unavailable.")? != self.folder {
+            return Err("These subscribers belong to a different site.".into());
+        }
+        Ok(())
+    }
+
     fn visible(&self, mut excluded: HashSet<String>) -> Vec<Subscriber> {
         let mut rows = BTreeMap::new();
         for (email, entry) in self.sources.values().flatten() {
@@ -183,6 +199,7 @@ fn enqueue(app_data: &Path, folder: &Path, directory: &Path) -> Result<usize, St
     let csv = dir.join("subscribers.csv");
     if csv.is_symlink() || dir.join("outbox.jsonl").is_symlink() { return Err("Linked subscriber files.".into()); }
     let cache = storage::subscribers_read(&csv).map_err(|_| "Cannot read existing subscribers.")?;
+    private_dir(&app_data.join("ghost-subscribers"))?;
     let file = record(app_data, folder)?;
     let mut list = if file.try_exists().map_err(|_| "Cannot inspect private subscribers.")? {
         let prior: List = serde_json::from_slice(&private_read(&file)?).map_err(|_| "Invalid subscriber record.")?;
@@ -224,13 +241,30 @@ fn enqueue(app_data: &Path, folder: &Path, directory: &Path) -> Result<usize, St
 }
 
 pub(crate) fn append_local(app_data: &Path, folder: &Path, rows: &mut Vec<Subscriber>) -> Result<(), String> {
+    rows.extend(local_rows(app_data, folder, Some(rows))?);
+    Ok(())
+}
+
+// The service cache may exclude an address but cannot provide a private row.
+pub(crate) fn local_rows(app_data: &Path, folder: &Path, cached: Option<&[Subscriber]>) -> Result<Vec<Subscriber>, String> {
     let _guard = MEMBERS.lock().map_err(|_| "Private reader storage is busy.")?;
     let link = reference(folder)?;
-    if !link.exists() { return Ok(()); }
+    if !link.try_exists().map_err(|_| "Cannot inspect private subscribers.")? { return Ok(Vec::new()); }
     let list = read(&record(app_data, folder)?, folder)?;
-    let seen = blocked(link.parent().ok_or("Invalid subscriber folder.")?, rows, true)?;
-    rows.extend(list.visible(seen));
-    Ok(())
+    let dir = link.parent().ok_or("Invalid subscriber folder.")?;
+    let cache;
+    let rows = match cached {
+        Some(rows) => rows,
+        None => {
+            let csv = dir.join("subscribers.csv");
+            if csv.is_symlink() { return Err("Linked subscriber files.".into()); }
+            cache = storage::subscribers_read(&csv).map_err(|_| "Cannot read existing subscribers.")?;
+            &cache
+        }
+    };
+    let visible = list.visible(blocked(dir, rows, true)?);
+    list.verify(folder)?;
+    Ok(visible)
 }
 
 pub(crate) fn remove_local(app_data: &Path, folder: &Path, email: &str, local: bool) -> Result<bool, String> {

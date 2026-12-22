@@ -318,9 +318,12 @@ fn member_directory(app_data: &Path, folder: &Path) -> Result<PathBuf, String> {
     let app_data = storage_outside_site(app_data, folder)?;
     let imports = app_data.join("imports");
     private_dir(&imports)?;
+    Ok(imports.join(folder_key(folder)?))
+}
+
+fn folder_key(folder: &Path) -> Result<String, String> {
     let folder = fs::canonicalize(folder).map_err(|_| "The import folder is unavailable.")?;
-    let id = format!("{:x}", Sha256::digest(folder.to_string_lossy().as_bytes()));
-    Ok(imports.join(id))
+    Ok(format!("{:x}", Sha256::digest(folder.to_string_lossy().as_bytes())))
 }
 
 fn private_read(path: &Path) -> Result<Vec<u8>, String> {
