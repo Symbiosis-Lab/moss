@@ -206,7 +206,7 @@ impl DeployPorts for AppPorts<'_> {
 /// The origin is asked by the id it gave the publish, which the publish record
 /// holds; the state names the build in this folder, and the two differ beside a
 /// draft. The state's stands in only where there is no record.
-fn moss_resume_inputs(
+pub(crate) fn moss_resume_inputs(
     folder: &Path,
     config: &crate::domain::types::DomainDeploymentConfig,
 ) -> Option<(String, String)> {
@@ -331,6 +331,9 @@ async fn run_moss_verification_burst(
     // folder.
     session.extension::<crate::infra::folder_state::DesktopFolderState>()
         .set_latest_moss_verdict(Some(verdict.clone()));
+    if state == PublishVerdictState::Live {
+        crate::vault::ghost_import::bundle::subscribers::transfer::resume(app, session);
+    }
     crate::events::emit_moss_event_all(app, MossEvent::PublishVerdict(verdict));
 }
 

@@ -1585,7 +1585,7 @@ pub fn generate_blocking_content_for_build(
             colophon_credit: site_config.colophon_credit.is_some(),
             selection_tools: site_config.selection_tools,
             selection_comments: site_config.selection_comments,
-            subscribe: site_config.email_installed,
+            subscribe: site_config.email_footer,
             theme_takes: moss_core::css::ThemeTakes::of(user_css_content.as_deref()),
             // `search`, `link_preview`, `heading_anchors` and `math` already
             // live here, written by the config phase above. Re-reading them
@@ -2509,7 +2509,7 @@ pub fn generate_blocking_content_for_build(
     pending.record_service_files(service);
     site_config.blocks.emit_assets(&documents, output_dir, pending)?;
     crate::plugins::contributions::public_data::emit(&site_config.public_data, output_dir, pending)?;
-    crate::build::emit::commerce::emit(&documents, site_config.forms.as_deref().map_err(|off| *off), site_config.booking.as_ref(), site_config.newsletter.as_ref(), deploy.seta_site_id(), output_dir, pending)?;
+    crate::build::emit::commerce::emit(&documents, site_config.forms.as_deref().map_err(|off| *off), site_config.booking.as_ref(), site_config.newsletter.as_ref(), site_config.email_installed, deploy.seta_site_id(), output_dir, pending)?;
     crate::build::emit::members::emit(&site_config.members, output_dir, pending)?;
     crate::build::features::comment::link_block::emit(site_config.comment_moderation.as_ref(), output_dir, pending)?;
     let own_icon = (!favicon.used_default).then_some(crate::build::site_meta::site_identity::OwnIcon { file: &favicon_filename, raster_sizes: &favicon_raster_sizes });

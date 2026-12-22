@@ -728,6 +728,78 @@ async fn a_one_page_edit_against_an_older_seta_reads_every_stream_back() {
     ]);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_signed_open_binds_only_an_audience_to_the_uploaded_commerce_bytes() {
+    use crate::build::emit::commerce::COMMERCE_PATH;
+    use sha2::{Digest, Sha256};
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    for (audience, already_live) in [(true, false), (true, true), (false, false)] {
+        let seta = DeployStandIn::serve(Seta { already_live, ..Seta::default() }, Box::new(|r, n| {
+            if r.path_and_query == "/api/sites" {
+                return Some(Reply::Json(201, serde_json::json!({ "id": SITE })));
+            }
+            (is_open(r) && n == 0).then(|| Reply::Json(404, serde_json::json!({ "error": "Site not found" })))
+        })).await;
+        let dir = tempfile::tempdir().unwrap();
+        let mut commerce = serde_json::json!({"site_id": SITE, "subscribe": {"turnstile": true}});
+        if audience {
+            commerce["subscribe"]["audience"] = serde_json::json!({"scope": "", "channel": "email"});
+        }
+        let bytes = serde_json::to_vec_pretty(&commerce).unwrap();
+        let sealed = generation(dir.path(), &[("index.html", b"home"), (COMMERCE_PATH, &bytes)], &[]);
+        let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+        let seen = seta.requests();
+        assert_published(&result, &seen);
+        let opens: Vec<_> = seen.iter().filter(|r| is_open(r)).collect();
+        assert_eq!(opens.len(), 2);
+        let signer = opens[0].signer();
+        let entry = last_opened(&seen)[COMMERCE_PATH].as_str().unwrap().to_string();
+        let sent = seen.iter().filter(|r| is_deploy_send(r)).flat_map(parts).find(|(name, _)| name == &entry);
+        assert_eq!(sent.map(|(_, data)| data), (!already_live).then(|| bytes.clone()));
+        let digest = audience.then(|| serde_json::Value::String(hex::encode(Sha256::digest(&bytes))));
+        for open in opens {
+            assert_eq!(open.signer(), signer);
+            assert_eq!(manifest_part(open).get("commerce_sha256"), digest.as_ref());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changed_commerce_bytes_are_rejected_before_open() {
+    use crate::build::emit::commerce::COMMERCE_PATH;
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let sealed = generation(dir.path(), &[("index.html", b"home"), (COMMERCE_PATH, b"{}")], &[]);
+    let at = MossPaths::new(dir.path()).generation_dir(sealed.generation_id()).join(COMMERCE_PATH);
+    std::fs::write(at, br#"{"subscribe":{"audience":{"scope":"","channel":"email"}}}"#).unwrap();
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+    assert!(matches!(result, Err(ref e) if e.contains(COMMERCE_PATH)), "{result:?}");
+    assert!(!seta.requests().iter().any(is_open));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_drift_reopen_cannot_add_an_audience_to_a_sealed_publish() {
+    use crate::build::emit::commerce::COMMERCE_PATH;
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let sealed = generation(dir.path(), &[("index.html", b"home"), (COMMERCE_PATH, b"{}")], &[]);
+    let at = MossPaths::new(dir.path()).generation_dir(sealed.generation_id()).join(COMMERCE_PATH);
+    let seta = DeployStandIn::start(4 << 20, Box::new(move |r, n| {
+        if n == 0 && is_open(r) {
+            std::fs::write(&at, br#"{"subscribe":{"audience":{"scope":"","channel":"email"}}}"#).unwrap();
+        }
+        None
+    })).await;
+
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+    assert!(matches!(result, Err(ref e) if e.contains(COMMERCE_PATH)), "{result:?}");
+    let seen = seta.requests();
+    assert_eq!(seen.iter().filter(|r| is_open(r)).count(), 1);
+    assert!(seta.opened().get("commerce_sha256").is_none());
+    assert!(!seen.iter().any(is_deploy_send));
+}
+
 /// A folder whose `state.toml` names a site the server never registered: the
 /// open is answered "Site not found", so the publish registers that id and
 /// opens again, and the site goes live rather than the publish ending in a 404.

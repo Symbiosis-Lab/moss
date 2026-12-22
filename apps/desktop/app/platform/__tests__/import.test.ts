@@ -111,7 +111,7 @@ it('opens Ghost sign-in only after the new folder is ready, at the admin the doo
 
 describe('readers an earlier import left waiting', () => {
   beforeEach(() => {
-    vi.mocked(commands.pendingImportMembers).mockResolvedValue({ status: 'ok', data: { id: 'list-1', readers: 12 } });
+    vi.mocked(commands.pendingImportMembers).mockResolvedValue({ status: 'ok', data: { id: 'list-1', readers: 12, needs_sign_in: false, withdrawals: 0 } });
     vi.mocked(commands.discardImportMembers).mockResolvedValue({ status: 'ok', data: null });
   });
 

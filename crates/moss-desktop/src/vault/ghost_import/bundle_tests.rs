@@ -113,6 +113,7 @@ fn the_waiting_list_adds_only_readers_ghost_still_emails() {
     ]}"#)]);
     drop(readers);
     let record = pending_members(&data, &site).unwrap().unwrap();
+    assert!(record.report().needs_sign_in);
     assert_eq!(record.readers, 2);
     assert!(pending_emails(&data, &site, "stale-report").is_err());
     assert!(pending_emails(&data, &site, &record.id).is_err(), "an unsigned bundle cannot assert site-wide consent");
@@ -590,4 +591,62 @@ fn ghost_losing_a_displayed_private_row_never_redirects_the_edit_to_the_network(
     assert!(subscribers::remove_local(&data, &site, email, true).is_err());
     assert!(!subscribers::remove_local(&data, &site, email, false).unwrap());
     assert!(!subscribers::local_only(&data, &site, email).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_default_imports_append_but_only_complete_snapshots_retire_missing_readers() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let site = root.path().join("site");
+    fs::create_dir(&site).unwrap();
+    let paste = |email: &str, scope: &str| subscribers::append_paste(&data, &site,
+        &[crate::email::ImportRow { email: email.into(), scope: scope.into() }], false);
+    assert!(paste("other@example.test", "de").is_err());
+    paste("first@example.test", "").unwrap();
+    paste("second@example.test", "").unwrap();
+    let readers = preserve_members(&data, &site).unwrap();
+    engine_keeps(&readers, &[("members.csv", b"email,subscribed_to_emails\nthird@example.test,true\nFIRST@example.test,false\nmissing@example.test,\n")]);
+    drop(readers);
+    let record = pending_members(&data, &site).unwrap().unwrap();
+    assert_eq!(subscribers::append_csv(&data, &site, &record.id).unwrap(), 1);
+    assert!(pending_members(&data, &site).unwrap().is_none());
+    staged(&data, &site, br#"{"moss_single_newsletter_id":"one","members":[{"email":"fourth@example.test","newsletters":[{"id":"one"}]}]}"#);
+    queue_subscribers(&data, &site).unwrap();
+    let visible = || subscribers::local_rows(&data, &site, None).unwrap().into_iter().map(|r| r.email).collect::<Vec<_>>();
+    assert_eq!(visible(), ["fourth@example.test","second@example.test","third@example.test"]);
+    staged(&data, &site, br#"{"moss_single_newsletter_id":"one","members":[]}"#);
+    queue_subscribers(&data, &site).unwrap();
+    assert_eq!(visible(), ["second@example.test","third@example.test"]);
+    assert!(!site.join(".moss/data/email/outbox.jsonl").exists());
+    assert!(!site.join(".moss/data/email/subscribers.csv").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_recovery_never_invents_migration_intent_for_an_older_or_disabled_import() {
+    for enabled in [None, Some(false), Some(true)] {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("private");
+        let site = root.path().join("site");
+        fs::create_dir(&site).unwrap();
+        staged(&data, &site, br#"{"moss_single_newsletter_id":"one","members":[{"email":"read@example.test","newsletters":[{"id":"one"}]}]}"#);
+        let path = member_directory(&data, &site).unwrap().join("pending.json");
+        let mut header: serde_json::Value = serde_json::from_slice(&private_read(&path).unwrap()).unwrap();
+        assert_eq!(header["migrate"], subscribers::transfer::TRANSFER_ENABLED);
+        if let Some(value) = enabled { header["migrate"] = value.into(); } else { header.as_object_mut().unwrap().remove("migrate"); }
+        fs::write(path, serde_json::to_vec(&header).unwrap()).unwrap();
+        assert_eq!(recover_subscribers(&data, &site).unwrap(), Some(1));
+        let path = data.join("ghost-subscribers").join(folder_key(&site).unwrap());
+        let list: serde_json::Value = serde_json::from_slice(&private_read(&path).unwrap()).unwrap();
+        assert_eq!(list["migration"].is_object(), enabled == Some(true));
+    }
+}
+
+#[test]
+fn ghost_waiting_csv_counts_only_explicit_withdrawals() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("members.csv");
+    private_write(&path, b"email,subscribed_to_emails\nleft@example.test,false\nunclear@example.test,\n").unwrap();
+    assert_eq!(waiting_emails(&[path]).unwrap(), (vec![], 1));
 }

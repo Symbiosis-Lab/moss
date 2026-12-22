@@ -74,7 +74,34 @@ pub struct ConfigFile {
     written: ConfigValue,
 }
 
+fn newsletter_destination(value: &Value) -> Option<Result<String, String>> {
+    match value.as_str().map(str::trim) {
+        Some("") => None,
+        Some(service) => Some(provider_name(service).map(str::to_string)),
+        None => Some(Err(provider_name_refusal(&value.to_string()))),
+    }
+}
+
+/// Bulk import requires an actual channel table and no other newsletter destination.
+pub fn hosted_email_channel(root: &toml::Table) -> Result<bool, String> {
+    let channel = root.get("channels").and_then(|c| c.get("email"));
+    let legacy = root.get("services").and_then(|s| s.get("email"));
+    if channel.and_then(|c| c.get("provider")).and_then(newsletter_destination).is_some()
+        || legacy.and_then(|s| s.get("provider")).is_some() {
+        return Err("This site already uses another newsletter service.".into());
+    }
+    match channel {
+        Some(Value::Table(_)) => Ok(true),
+        Some(_) => Err("Check [channels.email] in config.toml.".into()),
+        None => Ok(false),
+    }
+}
+
 impl ConfigFile {
+    pub fn hosted_email_channel(&self) -> Result<bool, String> {
+        hosted_email_channel(&self.root)
+    }
+
     /// Parse config text. Returns the parse error verbatim; a malformed config
     /// is never silently treated as an empty one, because "empty" is what the
     /// caller would then act on.
@@ -235,12 +262,7 @@ impl ConfigFile {
     /// also go to. `None` when unset or empty, which keeps them with moss alone.
     /// A name is ASCII letters, digits, `-` and `_`, since it is also a plugin's folder.
     pub fn newsletter_service(&self) -> Option<Result<String, String>> {
-        let value = self.section(&["channels", "email", "provider"])?;
-        match value.as_str().map(str::trim) {
-            Some("") => None,
-            Some(service) => Some(provider_name(service).map(str::to_string)),
-            None => Some(Err(provider_name_refusal(&value.to_string()))),
-        }
+        self.section(&["channels", "email", "provider"]).and_then(newsletter_destination)
     }
 
     /// The top-level `environment` key. Top-level rather than under `[site]`

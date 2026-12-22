@@ -39,11 +39,12 @@ export interface SubscribersSectionOptions {
   localOnly?: boolean;
 }
 
-type StatusIcon = { local?: boolean; glyph: string; tooltipKey: keyof UiStringMap };
+type StatusIcon = { locked?: 'local' | 'held'; glyph: string; tooltipKey: keyof UiStringMap };
 
 const STATUS_ICONS: Record<string, StatusIcon> = {
-  queued:       { local: true, glyph: '◷', tooltipKey: 'subscribers.status_queued' },
-  uncertain:    { local: true, glyph: '◇', tooltipKey: 'subscribers.status_uncertain' },
+  held:         { locked: 'held', glyph: '◷', tooltipKey: 'subscribers.import_held' },
+  queued:       { locked: 'local', glyph: '◷', tooltipKey: 'subscribers.status_queued' },
+  uncertain:    { locked: 'local', glyph: '◇', tooltipKey: 'subscribers.status_uncertain' },
   confirmed:    { glyph: '✓', tooltipKey: 'subscribers.status_confirmed' },
   unverified:   { glyph: '⚠', tooltipKey: 'subscribers.status_unverified' },
   pending:      { glyph: '⊝', tooltipKey: 'subscribers.status_pending' },
@@ -553,13 +554,13 @@ export class SubscribersSection implements SettingsSection {
     return `
       <tr data-email="${escapeHtml(s.email)}">
         <td class="moss-subscribers__td-email">${escapeHtml(s.email)}</td>
-        ${!this.isMultiLang ? '' : statusDef?.local
+        ${!this.isMultiLang ? '' : statusDef?.locked
           ? `<td>${escapeHtml(this.scopeLabel(s.scope))}</td>`
           : `<td class="moss-subscribers__lang-cell" data-action="edit-scope" data-scope="${escapeHtml(s.scope)}" data-tooltip-position="top" data-tooltip="${escapeHtml(t('subscribers.click_to_change'))}">${escapeHtml(this.scopeLabel(s.scope))}</td>`}
         <td class="moss-subscribers__td-status" data-tooltip-position="top" data-tooltip="${escapeHtml(tooltip)}" aria-label="${escapeHtml(tooltip)}">${glyph}</td>
         <td class="moss-subscribers__td-date">${escapeHtml(date)}</td>
         ${this.options.localOnly ? '' : `<td class="moss-subscribers__td-actions">
-          <button class="moss-link--subtle moss-subscribers__remove" data-action="remove" data-local="${statusDef?.local === true}" aria-label="${escapeHtml(t('subscribers.remove_aria', { email: s.email }))}">×</button>
+          <button class="moss-link--subtle moss-subscribers__remove" data-action="remove" data-local="${statusDef?.locked === 'local'}" aria-label="${escapeHtml(t('subscribers.remove_aria', { email: s.email }))}">×</button>
         </td>`}
       </tr>`;
   }
@@ -576,7 +577,7 @@ export class SubscribersSection implements SettingsSection {
     const parts = this.isMultiLang ? this.siteLangs.map(scope =>
       `${this.scopeLabel(scope)} ${countDeliverable(this.subscribers, scope).total.toLocaleString()}`) : [];
     for (const [status, icon] of Object.entries(STATUS_ICONS)) {
-      if (!icon.local) continue;
+      if (!icon.locked) continue;
       const n = this.subscribers.filter(s => s.status === status).length;
       if (n) parts.push(`${t(icon.tooltipKey)} ${n.toLocaleString()}`);
     }
@@ -728,7 +729,8 @@ export class SubscribersSection implements SettingsSection {
       setSectionError: (msg) => this.setSectionError(msg),
       refresh: () => this.refresh(),
       emitSubscribersChanged: () => eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {}),
-      submitImport: (rows) => commands.emailImportSubscribers(this.projectPath, rows),
+      statementAvailable: () => commands.subscriberStatementAvailable(),
+      submitImport: (rows, stated) => commands.emailImportSubscribers(this.projectPath, rows, stated),
     });
   }
 

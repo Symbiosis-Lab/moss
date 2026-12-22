@@ -183,7 +183,7 @@ pub(super) fn folder_identity(folder: &Path) -> Result<(u64, u64), String> {
 #[cfg(not(unix))]
 pub(super) fn folder_identity(_: &Path) -> Result<(u64, u64), String> { Err("Private storage is unavailable.".into()) }
 fn claim(app_data: &Path, folder: &Path, site: Option<String>) -> Result<Readers, String> {
-    let identity = site.as_ref().map(|_| folder_identity(folder)).transpose()?;
+    let identity = if PRIVATE_STORAGE { Some(folder_identity(folder)?) } else { None };
     let destination = member_directory(app_data, folder)?;
     let mut claimed = CLAIMED.lock().map_err(|_| "Private reader storage is busy.")?;
     let waiting = "Readers are already waiting. Import or discard that list first.";
@@ -201,9 +201,10 @@ fn claim(app_data: &Path, folder: &Path, site: Option<String>) -> Result<Readers
     let record = MemberHandoff {
         version: 2,
         identity,
+        migrate: site.is_some() && subscribers::transfer::TRANSFER_ENABLED,
         site,
         id: uuid::Uuid::new_v4().to_string(),
-        readers: 0,
+        readers: 0, needs_sign_in: false, withdrawals: 0,
         directory: destination.clone(),
         folder: fs::canonicalize(folder).map_err(|_| "The import folder is unavailable.")?,
         created: unix_seconds(std::time::SystemTime::now()),
@@ -243,37 +244,19 @@ fn reader_files(directory: &Path) -> Vec<PathBuf> {
 /// The addresses of the readers who still get emails, from the kept files:
 /// Ghost's member list as JSON, else as CSV. A member Ghost sends nothing to
 /// never becomes a subscriber.
-fn waiting_emails(files: &[PathBuf]) -> Result<Vec<String>, String> {
+fn waiting_emails(files: &[PathBuf]) -> Result<(Vec<String>, usize), String> {
     let invalid = || "The waiting reader list is invalid.".to_string();
     let named = |name: &str| files.iter().find(|path| path.file_name().is_some_and(|n| n == name));
-    let mut emails: Vec<String> = Vec::new();
-    let mut excluded = std::collections::HashSet::new();
-    if let Some(path) = named("members.json") {
-        let list: serde_json::Value = serde_json::from_slice(&private_read(path)?).map_err(|_| invalid())?;
-        for (email, entry) in subscribers::classify(list, "")? {
-            if entry.status.is_some() { emails.push(email); }
-        }
+    let entries = if let Some(path) = named("members.json") {
+        let list = serde_json::from_slice(&private_read(path)?).map_err(|_| invalid())?;
+        subscribers::classify(list, "")?
     } else if let Some(path) = named("members.csv") {
-        let bytes = private_read(path)?;
-        let mut reader = csv::Reader::from_reader(bytes.as_slice());
-        let headers = reader.headers().map_err(|_| invalid())?.clone();
-        let column = |name: &str| headers.iter().position(|h| h.trim() == name);
-        let email = column("email").ok_or_else(invalid)?;
-        let subscribed = column("subscribed_to_emails");
-        for record in reader.records() {
-            let record = record.map_err(|_| invalid())?;
-            let status = subscribed.and_then(|i| record.get(i)).unwrap_or_default().trim();
-            if !status.eq_ignore_ascii_case("true") {
-                if let Some(address) = record.get(email) { excluded.insert(address.trim().to_lowercase()); }
-                continue;
-            }
-            emails.extend(record.get(email).map(|e| e.trim().to_string()));
-        }
-    }
-    emails.retain(|email| email.contains('@') && !excluded.contains(&email.to_lowercase()));
-    let mut seen = std::collections::HashSet::new();
-    emails.retain(|email| seen.insert(email.to_lowercase()));
-    Ok(emails)
+        subscribers::csv_entries(&private_read(path)?, "")?
+    } else {
+        return Ok((Vec::new(), 0));
+    };
+    let withdrawals = entries.values().filter(|e| e.withdrawal().is_some()).count();
+    Ok((entries.into_iter().filter_map(|(email, entry)| entry.status.map(|_| email)).collect(), withdrawals))
 }
 
 #[path = "subscribers.rs"]
@@ -285,6 +268,8 @@ pub use subscribers::{queue_subscribers, recover_subscribers};
 pub struct MemberReport {
     pub id: String,
     pub readers: usize,
+    pub needs_sign_in: bool,
+    pub withdrawals: usize,
 }
 
 /// Native-only handoff for a list importer. Never log or
@@ -301,6 +286,12 @@ pub struct MemberHandoff {
     /// Counted from the kept files on every read, never stored.
     #[serde(skip)]
     pub readers: usize,
+    #[serde(skip)]
+    needs_sign_in: bool,
+    #[serde(skip)]
+    withdrawals: usize,
+    #[serde(default)]
+    migrate: bool,
     pub directory: PathBuf,
     /// The folder's canonical path when the list was kept; the sweep deletes
     /// the list once that folder is gone.
@@ -310,7 +301,7 @@ pub struct MemberHandoff {
 }
 impl MemberHandoff {
     pub fn report(&self) -> MemberReport {
-        MemberReport { id: self.id.clone(), readers: self.readers }
+        MemberReport { id: self.id.clone(), readers: self.readers, needs_sign_in: self.needs_sign_in, withdrawals: self.withdrawals }
     }
 }
 
@@ -363,7 +354,10 @@ fn read_handoff(directory: &Path) -> Result<Option<MemberHandoff>, String> {
     if record.site.is_some() { return Ok(None); }
     let files = reader_files(directory);
     for file in &files { private_read(file)?; }
-    record.readers = waiting_emails(&files)?.len();
+    record.needs_sign_in = files.iter().any(|p| p.file_name().is_some_and(|name| name == "members.json"));
+    let (emails, withdrawals) = waiting_emails(&files)?;
+    record.readers = emails.len();
+    if subscribers::transfer::TRANSFER_ENABLED { record.withdrawals = withdrawals; }
     Ok(Some(record))
 }
 
@@ -386,10 +380,10 @@ pub fn pending_emails(app_data: &Path, folder: &Path, expected_id: &str) -> Resu
     let record = read_handoff(&directory)?.ok_or("No readers are waiting.")?;
     if record.id != expected_id { return Err("The waiting reader list changed. Open its report again.".into()); }
     let files = reader_files(&directory);
-    if files.iter().any(|p| p.file_name().is_some_and(|name| name == "members.json")) {
+    if record.needs_sign_in || files.iter().any(|p| p.file_name().is_some_and(|name| name == "members.json")) {
         return Err("Sign in to Ghost to verify newsletter membership.".into());
     }
-    waiting_emails(&files)
+    waiting_emails(&files).map(|(emails, _)| emails)
 }
 
 /// Acknowledge committed consumption, or an explicit discard. The expected id

@@ -35,6 +35,8 @@ pub enum SubscriberStatus {
     Pending, Confirmed, Unverified, Bounced, Complained, Unsubscribed,
     /// Local Ghost readers. Neither state belongs to the sendable audience.
     Queued, Uncertain,
+    /// The newsletter service has withheld delivery.
+    Held,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

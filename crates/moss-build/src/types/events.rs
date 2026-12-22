@@ -335,6 +335,7 @@ pub enum MossEvent {
     /// module docstring in `tasks.rs` for the full rationale.
     PanelTaskUpdate(PanelTaskWire),
     LocalSubscribersChanged,
+    EmailChannelInstalled { folder: String },
     /// A source image file was created, modified (in-place), deleted, or
     /// renamed on the filesystem. Emitted by the file watcher BEFORE the
     /// rebuild-eligibility gate — fires even if the change does not trigger a

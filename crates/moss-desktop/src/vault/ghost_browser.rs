@@ -206,6 +206,7 @@ pub async fn start_ghost_import(
             app: app.clone(), active, opened: false.into(), transfer: Default::default(), task: &task,
         };
         let exported = ghost_import::export(&panel, &source, &cache, admin_url).await?;
+        let signed_in = matches!(&exported, ghost_import::Export::Bundle(_));
         let own_site = crate::scrape::own_site(&source, typed);
         let job = &task;
         let live = || destination() && !job.cancel.is_cancelled();
@@ -225,14 +226,66 @@ pub async fn start_ghost_import(
         if let Some(page) = panel.transfer.take() {
             browser::close_ghost_slot(&app, page).await;
         }
-        if kept && result.is_ok() && live() {
-            let readers = ghost_import::bundle::queue_subscribers(&data, &project).map(Some);
+        if signed_in && result.is_ok() && live() {
+            let readers = if kept { ghost_import::bundle::queue_subscribers(&data, &project).map(Some) } else { Ok(None) };
+            let ready = readers.is_ok();
             if live() { readers_changed(&app, readers); }
+            if ghost_import::bundle::subscribers::transfer::TRANSFER_ENABLED && live() {
+                Box::pin(install_newsletter(&app, &project, &live)).await?;
+                if ready && kept && live() { ghost_import::bundle::subscribers::transfer::resume(&app, &session); }
+            }
         }
         result
     };
     let result = task.track(Box::pin(run)).await;
     task.finish(result)
+}
+
+// A restart may resume a transfer, never an installation the publisher undid.
+async fn install_newsletter(app: &tauri::AppHandle, folder: &std::path::Path, live: impl Fn() -> bool) -> Result<(), String> {
+    use crate::preview::takeover::{require_runtime, RuntimeAction};
+    let path = folder.to_str().ok_or("Site unavailable.")?;
+    let _owner = require_runtime(app, folder, RuntimeAction::Plugins).await?;
+    finish_install(path, live, crate::plugins::plugin_install::rebuild_after_config_write(app, path), || {
+        crate::events::emit_moss_event(app, crate::events::MossEvent::EmailChannelInstalled { folder: path.into() });
+    }).await
+}
+
+pub(super) async fn finish_install(path: &str, live: impl Fn() -> bool,
+    rebuild: impl std::future::Future<Output = Result<(), String>>, announce: impl FnOnce()) -> Result<(), String> {
+    if !live() { return Err("Import cancelled.".into()); }
+    // The write is committed before the rebuild, even if rebuilding fails.
+    crate::plugins::plugin_config::install_imported_email_channel_impl(path, async {
+        if !live() { return Err("Import cancelled.".into()); }
+        let result = rebuild.await;
+        if !live() { return Err("Import cancelled.".into()); }
+        announce();
+        result
+    }).await?;
+    if !live() { return Err("Import cancelled.".into()); }
+    Ok(())
+}
+
+#[tokio::test]
+async fn ghost_committed_channel_refreshes_even_when_rebuilding_fails() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().to_str().unwrap();
+    let mut notices = 0;
+    let fail = async { Err("build failed".to_string()) };
+    assert_eq!(finish_install(path, || true, fail, || notices += 1).await.unwrap_err(), "build failed");
+    finish_install(path, || true, async { panic!("already installed") }, || notices += 1).await.unwrap();
+    assert_eq!(notices, 1);
+}
+
+#[tokio::test]
+async fn ghost_retired_import_cannot_install_or_announce_to_the_next_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().to_str().unwrap();
+    let live = std::cell::Cell::new(false);
+    assert!(finish_install(path, || live.get(), async { panic!("retired") }, || panic!("stale")).await.is_err());
+    assert!(!root.path().join(".moss/config.toml").exists());
+    live.set(true);
+    assert!(finish_install(path, || live.get(), async { live.set(false); Ok(()) }, || panic!("stale")).await.is_err());
 }
 
 fn readers_changed(app: &tauri::AppHandle, result: Result<Option<usize>, String>) {
@@ -255,7 +308,9 @@ pub(crate) fn resume_readers(app: &tauri::AppHandle, session: &Arc<FolderSession
     tauri::async_runtime::spawn_blocking(move || {
         if !current(&session) { return; }
         let result = ghost_import::bundle::recover_subscribers(&data, &session.folder);
+        let ready = result.is_ok();
         if current(&session) { readers_changed(&app, result); }
+        if ready && current(&session) { ghost_import::bundle::subscribers::transfer::resume(&app, &session); }
     });
 }
 
@@ -313,14 +368,23 @@ pub fn pending_import_members(app: tauri::AppHandle, folder: String)
 /// native; the renderer gets only how many were added.
 #[tauri::command]
 #[specta::specta]
-pub async fn add_import_members(app: tauri::AppHandle, folder: String, id: String) -> Result<usize, String> {
+pub async fn add_import_members(app: tauri::AppHandle, webview: tauri::Webview, folder: String, id: String) -> Result<usize, String> {
     let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
     let path = std::path::Path::new(&folder);
+    if ghost_import::bundle::subscribers::transfer::TRANSFER_ENABLED {
+        crate::system::window_controller::require_app_shell(webview.label(), "Import subscribers")?;
+        let session = crate::infra::folder_state::session_for(path)
+            .filter(|s| s.is_current() && !s.cancel.is_cancelled()).ok_or("This site is no longer open.")?;
+        let count = ghost_import::bundle::subscribers::append_csv(&data, path, &id)?;
+        ghost_import::bundle::subscribers::transfer::resume(&app, &session);
+        if session.is_current() && !session.cancel.is_cancelled() { readers_changed(&app, Ok(Some(count))); }
+        return Ok(count);
+    }
     let rows: Vec<_> = ghost_import::bundle::pending_emails(&data, path, &id)?.into_iter()
         .map(|email| crate::email::types::ImportRow { email, scope: String::new() })
         .collect();
     let added = rows.len();
-    crate::email::commands::email_import_subscribers(app, folder.clone(), rows).await?;
+    crate::email::commands::legacy_import(app, folder.clone(), rows).await?;
     ghost_import::bundle::remove_pending_members(&data, path, &id)?;
     Ok(added)
 }

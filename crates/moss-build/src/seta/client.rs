@@ -48,7 +48,10 @@ fn build_seta_http_client() -> Client {
             .connect_timeout(SETA_CONNECT_TIMEOUT)
             .timeout(SETA_REQUEST_TIMEOUT)
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if is_safe_transport(attempt.url()) {
+                // Even a same-origin 307 would replay subscriber data at another path.
+                if attempt.previous().iter().any(private_subscribers) || private_subscribers(attempt.url()) {
+                    attempt.stop()
+                } else if is_safe_transport(attempt.url()) {
                     reqwest::redirect::Policy::default().redirect(attempt)
                 } else {
                     attempt.error("seta redirects require HTTPS or loopback HTTP without credentials")
@@ -362,6 +365,14 @@ fn is_safe_base_url(address: &str) -> bool {
     url::Url::parse(address).is_ok_and(|url| is_safe_transport(&url))
 }
 
+/// These routes carry private reader data. Neither a redirect nor an error
+/// response may relay it to another endpoint or to a support log.
+fn private_subscribers(url: &url::Url) -> bool {
+    url.path().rsplit_once("/subscribers/").is_some_and(|(_, tail)| {
+        matches!(tail.trim_end_matches('/'), "imports" | "imports-state") || tail.starts_with("imports/")
+    })
+}
+
 /// Enforce the same transport boundary for configured endpoints and redirects.
 fn is_safe_transport(url: &url::Url) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
@@ -647,6 +658,9 @@ impl SetaError {
     /// `Response` itself to this function.
     pub(super) async fn from_failed_response(response: reqwest::Response) -> SetaError {
         let status = response.status().as_u16();
+        if private_subscribers(response.url()) {
+            return SetaError::Api { status, message: "Subscriber sync failed.".into() };
+        }
         // Logged below, and the log is what "Send logs" uploads: an auth session
         // id in the path is a bearer for its status route, so it is not written.
         let url = super::redact::url_for_log(response.url().as_str());
@@ -886,7 +900,9 @@ impl MossSetaClient {
             None => url.path().to_string(),
         };
         let body = body.into();
-        log::debug!(target: "seta", "{method} {path_and_query} ({} bytes, signed)", body.len());
+        if !private_subscribers(&url) {
+            log::debug!(target: "seta", "{method} {path_and_query} ({} bytes, signed)", body.len());
+        }
         let auth = sign_request_v2(identity, method.as_str(), &path_and_query, &body)
             .map_err(|e| SetaError::Identity(e.to_string()))?;
         let request = self.client.request(method, url).header(header::AUTHORIZATION, auth);
@@ -907,7 +923,8 @@ impl MossSetaClient {
         let upload = matches!(*request.method(), Method::PUT | Method::PATCH)
             || (*request.method() == Method::POST && request.url().path().ends_with("/files"));
         let body = request.body().and_then(|b| b.as_bytes()).map_or(0, |b| b.len() as u64);
-        let sent = self.client.execute(request).await;
+        let private = private_subscribers(request.url());
+        let sent = self.client.execute(request).await.map_err(|e| if private { e.without_url() } else { e });
         let ray = sent.as_ref().ok().and_then(|r| r.headers().get("cf-ray")).and_then(|v| v.to_str().ok());
         self.wire.note(if upload { body } else { 0 }, sent.as_ref().ok().map(|r| r.status().as_u16()), ray);
         sent
@@ -919,7 +936,8 @@ impl MossSetaClient {
         if !resp.status().is_success() {
             return Err(SetaError::from_failed_response(resp).await);
         }
-        resp.json().await.map_err(|e| SetaError::Parse(e.to_string()))
+        let private = private_subscribers(resp.url());
+        resp.json().await.map_err(|e| SetaError::Parse(if private { "Invalid subscriber response.".into() } else { e.to_string() }))
     }
 
     /// Signed GET → deserialize JSON response.

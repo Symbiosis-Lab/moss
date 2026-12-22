@@ -537,7 +537,7 @@ fn collect_native_slots_for_documents(
     }
     let channels_config = crate::plugins::discovery::get_channels_config(folder_path)
         .unwrap_or_default();
-    let email_channel_installed = channels_config.is_installed("email");
+    let email_footer = channels_config.email_footer();
     let matters_domain = crate::build::features::comment::resolve_matters_domain(
         &crate::build::site_config::resolve_environment(folder_path),
         None,
@@ -554,9 +554,9 @@ fn collect_native_slots_for_documents(
     // no-services early-return below, so the services-free case is covered
     // too; names and counts only. Logged when it changes, not on every build.
     let fingerprint = format!(
-        "site fingerprint: pages={}, email_installed={}, comments={}, seta_site={}, footer_md={}, inline_subscribe={}, analytics={}",
+        "site fingerprint: pages={}, email_footer={}, comments={}, seta_site={}, footer_md={}, inline_subscribe={}, analytics={}",
         pages.len(),
-        email_channel_installed,
+        email_footer,
         comments_enabled,
         cached_domain_config.seta_site_id().is_some(),
         has_footer_file,
@@ -601,7 +601,7 @@ fn collect_native_slots_for_documents(
         || services_config.email.is_some()
         || cached_domain_config.seta_site_id().is_some()
         || comments_enabled
-        || crate::build::features::should_inject_subscribe_assets(&pages, email_channel_installed)
+        || crate::build::features::should_inject_subscribe_assets(&pages, email_footer)
         || has_footer_file
         || crate::build::footer::has_cached_folder_slots(folder_path)
         || pages.iter().any(|p| !p.features.block_assets.is_empty()))
@@ -630,7 +630,7 @@ fn collect_native_slots_for_documents(
     crate::build::features::generate_native_slots(
         &services_config,
         folder_path,
-        email_channel_installed,
+        email_footer,
         &matters_domain,
         &native_article_map,
         &pages,

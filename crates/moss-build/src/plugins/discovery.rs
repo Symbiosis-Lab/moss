@@ -27,6 +27,13 @@ impl ChannelsConfig {
         self.channels.contains_key(id)
     }
 
+    /// A migrated audience enables sending without inviting new readers.
+    pub fn email_footer(&self) -> bool {
+        self.channels.get("email").is_some_and(|settings| {
+            settings.get("default_footer").is_none_or(|value| value.as_bool() == Some(true))
+        })
+    }
+
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         self.channels.keys().map(|s| s.as_str())
     }

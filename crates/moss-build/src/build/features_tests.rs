@@ -8,7 +8,7 @@ use super::*;
 fn email_installed(project_path: &str) -> bool {
     crate::plugins::discovery::get_channels_config(project_path)
         .unwrap_or_default()
-        .is_installed("email")
+        .email_footer()
 }
 
 #[test]
@@ -694,6 +694,21 @@ fn comments_explicit_disabled_does_not_render() {
         "no comments CSS should render when enabled=false; got: {:?}",
         head_end_html
     );
+}
+
+#[test]
+fn imported_channel_keeps_the_default_subscribe_form_off_the_page() {
+    let site = tempfile::tempdir().unwrap();
+    let path = site.path().to_str().unwrap();
+    std::fs::create_dir(site.path().join(".moss")).unwrap();
+    for public in [true, false] {
+        std::fs::write(site.path().join(".moss/config.toml"),
+            format!("[channels.email]\ndefault_footer = {public}\n")).unwrap();
+        let slots = crate::build::collect_native_slots_for_documents(
+            path, Default::default(), &Default::default(), Vec::new(), false, "en", None, None,
+        );
+        assert_eq!(slots.get_html("footer-end", "index.html").is_some(), public);
+    }
 }
 
 /// Moss-hosted + [channels.email] + no footer.md → auto-form lands in

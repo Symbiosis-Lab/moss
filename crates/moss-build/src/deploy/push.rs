@@ -238,6 +238,8 @@ async fn push_site_inner_impl(
 
     let manifest_phase = crate::build::phase::PhaseTrace::start("manifest");
     let mut manifest = sealed.files().into_owned();
+    let site_dir = MossPaths::new(folder_path).generation_dir(sealed.generation_id());
+    let commerce = super::transfer::seal_commerce(&site_dir, &manifest).await.map_err(super::profile::profiled_refusal)?;
     let mut kept = keep_published_renditions(&mut manifest, sealed.derivations(), base);
     // Only moss's service reads these, so they are kept beside the generation, not in it.
     let generations = MossPaths::new(folder_path).generations_dir();
@@ -253,12 +255,12 @@ async fn push_site_inner_impl(
     let site_id = site_id.to_string();
     sink.stage(progress::DeployStage::Syncing, 0, 0, "Comparing with server...");
     let client = crate::seta::client::MossSetaClient::for_environment(identity, &environment);
-    let site_dir = MossPaths::new(folder_path).generation_dir(sealed.generation_id());
     let transfer = super::transfer::Transfer {
         client: &client,
         site_id: &site_id,
         dir: &site_dir,
         held: &held,
+        commerce,
         gates: &gates,
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),

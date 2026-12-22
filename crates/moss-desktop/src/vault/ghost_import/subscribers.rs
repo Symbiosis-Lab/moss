@@ -4,6 +4,9 @@ use crate::email::{storage, OutboxOp, Subscriber, SubscriberStatus};
 use std::collections::{BTreeMap, HashSet};
 use serde_json::Value;
 
+#[path = "transfer.rs"]
+pub(crate) mod transfer;
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct List {
     folder: PathBuf,
@@ -11,6 +14,12 @@ struct List {
     id: String,
     last_handoff: String,
     sources: BTreeMap<String, BTreeMap<String, Entry>>,
+    #[serde(default)]
+    transfer: Option<transfer::Plan>,
+    #[serde(default)]
+    migration: Option<transfer::Migration>,
+    #[serde(default)]
+    pending: BTreeMap<String, transfer::Action>,
     removed: HashSet<String>,
 }
 
@@ -105,6 +114,8 @@ impl List {
 struct Evidence {
     subscribed: Option<bool>,
     suppressed: bool,
+    #[serde(default)]
+    reason: Option<String>,
     newsletters: Option<Vec<String>>,
 }
 
@@ -116,6 +127,19 @@ pub(super) struct Entry {
     present: bool,
     pub(super) status: Option<SubscriberStatus>,
     date: String,
+}
+
+fn reason_rank(reason: &str) -> u8 {
+    match reason { "complained" => 2, "bounced" => 1, _ => 0 }
+}
+
+impl Entry {
+    pub(super) fn withdrawal(&self) -> Option<&str> {
+        self.evidence.iter().filter_map(|e| {
+            if e.suppressed { return Some(e.reason.as_deref().unwrap_or("unsubscribed")); }
+            (e.subscribed == Some(false) || e.newsletters.as_ref().is_some_and(Vec::is_empty)).then_some("unsubscribed")
+        }).max_by_key(|reason| reason_rank(reason))
+    }
 }
 
 pub(super) fn classify(mut list: Value, handoff: &str) -> Result<BTreeMap<String, Entry>, String> {
@@ -145,9 +169,13 @@ pub(super) fn classify(mut list: Value, handoff: &str) -> Result<BTreeMap<String
             && letters[0]["status"].as_str().is_none_or(|status| status == "active")) {
             entry.status = Some(SubscriberStatus::Uncertain);
         }
-        let newsletters = letters.map(|items| items.iter()
-            .filter_map(|letter| letter["id"].as_str().map(str::to_owned)).collect());
-        entry.evidence.push(Evidence { subscribed, suppressed, newsletters });
+        let newsletters = letters.and_then(|items| items.iter()
+            .map(|letter| letter["id"].as_str().map(str::to_owned)).collect::<Option<Vec<_>>>());
+        let reason = member["email_suppression"]["reason"].as_str().and_then(|reason| match reason {
+            "bounced" | "complained" | "unsubscribed" => Some(reason.to_owned()),
+            _ => None,
+        });
+        entry.evidence.push(Evidence { subscribed, suppressed, reason, newsletters });
     }
     Ok(entries)
 }
@@ -194,6 +222,19 @@ fn enqueue(app_data: &Path, folder: &Path, directory: &Path) -> Result<usize, St
         return Err("The waiting reader list changed.".into());
     }
     let source = handoff.site.as_deref().filter(|s| !s.is_empty()).ok_or("Unverified Ghost source.")?;
+    let incoming = read_members(&reader_files(directory), &handoff.id)?;
+    let count = save_source(app_data, folder, identity, &handoff.id, handoff.created, Update::Snapshot(source, handoff.migrate), incoming)?;
+    fs::remove_dir_all(directory).map_err(|_| "Could not remove the private reader export.")?;
+    Ok(count)
+}
+
+enum Update<'a> { Snapshot(&'a str, bool), Csv, Paste(bool) }
+
+fn save_source(app_data: &Path, folder: &Path, identity: (u64, u64), id: &str, created: u64,
+    update: Update<'_>, incoming: BTreeMap<String, Entry>) -> Result<usize, String> {
+    let canonical = fs::canonicalize(folder).map_err(|_| "Site unavailable.")?;
+    if folder_identity(folder)? != identity { return Err("The import folder changed.".into()); }
+    let source = match update { Update::Snapshot(url, _) => url, Update::Csv => "import:csv", Update::Paste(_) => "paste" };
     let link = reference(folder)?;
     let dir = link.parent().ok_or("Invalid subscriber folder.")?;
     let csv = dir.join("subscribers.csv");
@@ -206,36 +247,123 @@ fn enqueue(app_data: &Path, folder: &Path, directory: &Path) -> Result<usize, St
         let matches = if link.try_exists().map_err(|_| "Cannot inspect subscriber reference.")? {
             private_read(&link)? == prior.id.as_bytes()
         } else {
-            prior.last_handoff == handoff.id
+            prior.last_handoff == id
         };
-        if !matches || prior.folder != handoff.folder || prior.identity != identity {
+        if !matches || prior.folder != canonical || prior.identity != identity {
             return Err("These subscribers belong to another site.".into());
         }
         prior
     } else {
         if link.exists() { return Err("The original private subscriber record is unavailable.".into()); }
         List {
-            id: uuid::Uuid::new_v4().to_string(), folder: handoff.folder, identity,
-            last_handoff: String::new(), sources: BTreeMap::new(), removed: HashSet::new(),
+            id: uuid::Uuid::new_v4().to_string(), folder: canonical, identity,
+            transfer: None, migration: None, pending: BTreeMap::new(), last_handoff: String::new(), sources: BTreeMap::new(), removed: HashSet::new(),
         }
     };
     let excluded = blocked(dir, &cache, true)?;
-    let date = chrono::DateTime::from_timestamp(handoff.created as i64, 0).unwrap_or_default().to_rfc3339();
-    let incoming = read_members(&reader_files(directory), &handoff.id)?;
+    let date = chrono::DateTime::from_timestamp(created as i64, 0).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+
+    if matches!(update, Update::Snapshot(..)) && list.last_handoff != id {
+        if let Some(plan) = list.transfer.as_mut() { plan.supersede_ghost(); }
+    }
+    if !matches!(update, Update::Snapshot(..)) {
+        let action = transfer::Action::new(&list, source, id, &date, &incoming, matches!(update, Update::Paste(true)))?;
+        list.pending.insert(id.to_owned(), action);
+    }
     let entries = list.sources.entry(source.to_owned()).or_default();
-    for (email, old) in &mut *entries { old.present = incoming.contains_key(email); }
+    if let Update::Snapshot(..) = update {
+        for (email, old) in &mut *entries { old.present = old.withdrawal().is_some() || incoming.contains_key(email); }
+    }
     for (email, mut entry) in incoming {
         entry.date = date.clone();
-        if entries.get(&email).is_some_and(|old| old.status.is_none()) { continue; }
+        if let Some(old) = entries.get(&email) {
+            if let Some(reason) = old.withdrawal() {
+                if entry.withdrawal().is_none_or(|new| reason_rank(new) <= reason_rank(reason)) { continue; }
+            } else if old.status.is_none() && entry.withdrawal().is_none() { continue; }
+        }
         entries.insert(email, entry);
     }
+    if let Update::Snapshot(url, authorized) = update {
+        list.migration = authorized.then(|| transfer::Migration::signed(&list, url, id, date)).transpose()?;
+    }
     let count = list.visible(excluded).len();
-    list.last_handoff = handoff.id;
+    list.last_handoff = id.into();
     if folder_identity(folder)? != identity { return Err("The import folder changed.".into()); }
     write(&file, &list)?;
     if folder_identity(folder)? != identity { return Err("The import folder changed.".into()); }
     moss_build::infra::atomic_write::write_private_atomic(&link, list.id.as_bytes())
         .map_err(|_| "Cannot save the subscriber reference.")?;
+    Ok(count)
+}
+
+fn add_entry(entries: &mut BTreeMap<String, Entry>, raw: &str, opted: Option<bool>, id: &str) -> Result<(), String> {
+    let email = normalized(raw);
+    moss_build::identity::verify_email::validate_email(&email).map_err(|_| "Invalid subscriber address.")?;
+    let status = opted.filter(|yes| *yes).map(|_| SubscriberStatus::Queued);
+    let entry = entries.entry(email).or_insert_with(|| Entry {
+        handoff: id.into(), newsletter: None, evidence: Vec::new(), present: true, status, date: String::new(),
+    });
+    if status.is_none() { entry.status = None; }
+    entry.evidence.push(Evidence { subscribed: opted, suppressed: false, reason: None, newsletters: None });
+    Ok(())
+}
+
+pub(super) fn csv_entries(bytes: &[u8], id: &str) -> Result<BTreeMap<String, Entry>, String> {
+    let invalid = || "The waiting reader list is invalid.".to_string();
+    let mut reader = csv::Reader::from_reader(bytes);
+    let headers = reader.headers().map_err(|_| invalid())?.clone();
+    let column = |name: &str| {
+        let mut matches = headers.iter().enumerate().filter(|(_, h)| h.trim().eq_ignore_ascii_case(name));
+        let first = matches.next().map(|(i, _)| i);
+        if matches.next().is_some() { return Err(invalid()); }
+        Ok(first)
+    };
+    let email = column("email")?.ok_or_else(invalid)?;
+    let subscribed = column("subscribed_to_emails")?;
+    let mut entries = BTreeMap::new();
+    for row in reader.records() {
+        let row = row.map_err(|_| invalid())?;
+        let value = subscribed.and_then(|i| row.get(i)).unwrap_or_default().trim();
+        let opted = if value.eq_ignore_ascii_case("true") { Some(true) }
+            else if value.eq_ignore_ascii_case("false") { Some(false) } else { None };
+        add_entry(&mut entries, row.get(email).ok_or_else(invalid)?, opted, id)?;
+    }
+    Ok(entries)
+}
+
+pub(crate) fn append_paste(data: &Path, folder: &Path, rows: &[crate::email::ImportRow], stated: bool) -> Result<(), String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let identity = folder_identity(folder)?;
+    let mut entries = BTreeMap::new();
+    for row in rows {
+        if !row.scope.is_empty() { return Err("Choose a single default newsletter.".into()); }
+        add_entry(&mut entries, &row.email, Some(true), &id)?;
+    }
+    if entries.is_empty() { return Err("No subscriber addresses.".into()); }
+    let _mutation = storage::subscriber_mutation();
+    let _guard = MEMBERS.lock().map_err(|_| "Private reader storage is busy.")?;
+    let data = storage_outside_site(data, folder)?;
+    save_source(&data, folder, identity, &id, unix_seconds(std::time::SystemTime::now()), Update::Paste(stated), entries)?;
+    Ok(())
+}
+
+pub(crate) fn append_csv(data: &Path, folder: &Path, id: &str) -> Result<usize, String> {
+    let _mutation = storage::subscriber_mutation();
+    let _guard = MEMBERS.lock().map_err(|_| "Private reader storage is busy.")?;
+    let identity = folder_identity(folder)?;
+    let directory = member_directory(data, folder)?;
+    let record = read_handoff(&directory)?.ok_or("No readers are waiting.")?;
+    if record.id != id || record.needs_sign_in || record.identity != Some(identity)
+        || record.folder != fs::canonicalize(folder).map_err(|_| "Site unavailable.")? {
+        return Err("The waiting reader list changed.".into());
+    }
+    let files = reader_files(&directory);
+    let mut csvs = files.iter().filter(|f| f.file_name().is_some_and(|n| n == "members.csv"));
+    let file = csvs.next().ok_or("Missing subscriber list.")?;
+    if csvs.next().is_some() { return Err("Multiple subscriber lists.".into()); }
+    let entries = csv_entries(&private_read(file)?, id)?;
+    let count = entries.values().filter(|e| e.status.is_some()).count();
+    save_source(data, folder, identity, id, unix_seconds(std::time::SystemTime::now()), Update::Csv, entries)?;
     fs::remove_dir_all(directory).map_err(|_| "Could not remove the private reader export.")?;
     Ok(count)
 }
@@ -299,6 +427,10 @@ fn local_change(app_data: &Path, folder: &Path, email: &str, remove: Option<bool
         return if canonical { Ok(false) } else { Err(changed.into()) };
     }
     if remove.is_some() {
+        if list.transfer.as_ref().is_some_and(|plan| plan.in_flight(&email)) {
+            return Err("Checking this subscriber. Try again after the check finishes.".into());
+        }
+        if let Some(plan) = list.transfer.as_mut() { plan.exclude(&email); }
         list.removed.insert(email);
         write(&file, &list)?;
     }

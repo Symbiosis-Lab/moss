@@ -274,6 +274,28 @@ describe('SubscribersSection readers an import left waiting', () => {
     return { container, banner: container.querySelector<HTMLElement>('.moss-subscribers__waiting')! };
   }
 
+  it.each([0, 2])('can settle a file with no subscribers and %i withdrawals', async withdrawals => {
+    pendingImportMembers.mockResolvedValueOnce({ status: 'ok', data: { id: 'csv', readers: 0, withdrawals } });
+    const { banner } = await mounted();
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain('subscribers.waiting_discard');
+    expect(banner.textContent).toContain(withdrawals ? 'subscribers.withdrawals' : 'subscribers.none_eligible');
+    expect(banner.querySelectorAll('button')).toHaveLength(withdrawals ? 2 : 1);
+    if (withdrawals) {
+      banner.querySelector('button')!.click();
+      await flushPromises();
+      expect(addImportMembers).toHaveBeenCalledExactlyOnceWith('/vault', 'csv');
+    }
+  });
+
+  it('offers no Add for a legacy Ghost file without verified consent', async () => {
+    pendingImportMembers.mockResolvedValueOnce({ status: 'ok', data: { id: 'old', readers: 2, needs_sign_in: true } });
+    const { banner } = await mounted();
+    expect(banner.textContent).toContain('subscribers.waiting_sign_in');
+    expect(banner.querySelectorAll('button')).toHaveLength(1);
+    expect(banner.textContent).toContain('subscribers.waiting_discard');
+  });
+
   // A Ghost import kept its readers, and Subscribers never said so.
   it('shows the readers a Ghost import left waiting, and Add makes them subscribers', async () => {
     const { banner } = await mounted();

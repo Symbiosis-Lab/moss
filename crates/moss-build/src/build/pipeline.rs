@@ -1472,6 +1472,7 @@ fn build_inner(
     // `archival` is the former name of `publish_source`.
     let publish_source = site_bool("publish_source").or_else(|| site_bool("archival")).unwrap_or(false)
         .then(|| crate::build::emit::source_copy::site_fields(&listing_field_decls, &cfg.as_ref().map(|c| c.terms_kinds()).unwrap_or_default()));
+    let channels = cfg.as_ref().map(|c| c.channels()).unwrap_or_default();
     let site_config = crate::build::render::SiteConfig {
         lang: site_lang.clone(),
         lang_declared: site_lang_declared,
@@ -1555,7 +1556,8 @@ fn build_inner(
         field_decls,
         forms,
         seta,
-        email_installed: cfg.as_ref().is_some_and(|c| c.channels().is_installed("email")),
+        email_installed: cfg.as_ref().is_some_and(|c| c.hosted_email_channel() == Ok(true)),
+        email_footer: channels.email_footer(),
         blocks: std::sync::Arc::new(crate::plugins::contributions::blocks::BlockPlan::from_plugins(&enabled_plugins)),
         public_data: public_files,
         booking: core_booking(cfg.as_ref(), &enabled_plugins),

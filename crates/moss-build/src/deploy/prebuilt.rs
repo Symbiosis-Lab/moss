@@ -265,6 +265,7 @@ async fn push_prebuilt_inner(
         site_id,
         dir: prebuilt_dir,
         held: &HashMap::new(),
+        commerce: None,
         gates: &Default::default(),
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),

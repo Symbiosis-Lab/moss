@@ -223,7 +223,7 @@ vi.mock("../bindings", () => mocks.bindings({
 
 vi.mock("@symbiosis-lab/moss-ui/ui/context/event-bus", () => ({
   eventBus: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
-  Events: { EMAIL_SUBSCRIBERS_CHANGED: 'email-subscribers:changed', OPEN_FILE_IN_EDITOR: 'editor:openFile' },
+  Events: { CHANNEL_INSTALL_CHANGED: 'channel:install-changed', EMAIL_SUBSCRIBERS_CHANGED: 'email-subscribers:changed', OPEN_FILE_IN_EDITOR: 'editor:openFile' },
 }));
 
 // ---------------------------------------------------------------------------
@@ -303,6 +303,14 @@ describe("MossApp lifecycle", () => {
   });
 
   const ghost = { width: 440, title: "Ghost", login: "ghost", hides_edit: true, shows_plugin_titlebar: true, is_below_titlebar: true, cover: null } as const;
+
+  test("only a completed email install in the open site refreshes channels", async () => {
+    await makeApp().initialize();
+    fireMossEvent({ kind: "EmailChannelInstalled", payload: { folder: "/other" } });
+    expect(eventBus.emit).not.toHaveBeenCalledWith(Events.CHANNEL_INSTALL_CHANGED, expect.anything());
+    fireMossEvent({ kind: "EmailChannelInstalled", payload: { folder: "/test/folder" } });
+    expect(eventBus.emit).toHaveBeenCalledWith(Events.CHANNEL_INSTALL_CHANGED, { channelId: "email", installed: true });
+  });
 
   test("subscriber recovery repaints an open list without transferring addresses", async () => {
     await makeApp().initialize();

@@ -34,7 +34,7 @@ vi.mock("../../bindings", () => ({
     getInstalledPluginConfigs: vi.fn().mockResolvedValue({ status: "ok", data: [] }),
     getIdentity: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     emailRemoveSubscriber: vi.fn(),
-    emailImportSubscribers: vi.fn(),
+    subscriberStatementAvailable: async () => false, emailImportSubscribers: vi.fn(),
     emailSetSubscriberScope: vi.fn(),
     getDeploymentStatus: vi.fn().mockResolvedValue({ status: "ok", data: { has_deployment: true, url: "https://example.mosspub.com" } }),
   },
@@ -171,7 +171,7 @@ describe("SubscribersSection inline errors", () => {
 
   // ── 3. emailRemoveSubscriber error ────────────────────────────────────────
 
-  it.each(["confirmed", "queued", "uncertain"])("keeps %s removal on its original list and reports errors inline", async (status) => {
+  it.each(["confirmed", "queued", "uncertain", "held"])("keeps %s removal on its original list and reports errors inline", async (status) => {
     // Render with a subscriber so the Remove button exists.
     (commands.emailListSubscribers as ReturnType<typeof vi.fn>).mockResolvedValue({
       status: "ok",
@@ -201,7 +201,7 @@ describe("SubscribersSection inline errors", () => {
     await new Promise((r) => setTimeout(r, 30));
 
     expect(invoke).toHaveBeenCalledWith("email_remove_subscriber", {
-      projectPath: "/test/project", email: "bob@example.com", local: status !== "confirmed",
+      projectPath: "/test/project", email: "bob@example.com", local: status === "queued" || status === "uncertain",
     });
     expect(UIUtils.showToast).not.toHaveBeenCalled();
     const slot = getErrorSlot(container);

@@ -22,7 +22,7 @@ const outbound = vi.hoisted(() => vi.fn());
 vi.mock('../../../bindings', () => ({
   commands: {
     emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge,
-    addImportMembers: outbound, emailImportSubscribers: outbound, emailAddSubscriber: outbound,
+    addImportMembers: outbound, subscriberStatementAvailable: async () => true, emailImportSubscribers: outbound, emailAddSubscriber: outbound,
     emailRemoveSubscriber: outbound, emailSetSubscriberScope: outbound, emailSendDraft: outbound,
     emailGetReplyTo: async () => ({ status: 'ok', data: null }),
     pendingImportMembers: async () => ({ status: 'ok', data: null }),
@@ -99,6 +99,24 @@ describe('SubscribersSection — freshness, quiet failure, and EMAIL_SUBSCRIBERS
     emailSyncSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: true });
     getDeploymentStatus.mockReset().mockResolvedValue({ status: 'ok', data: { has_deployment: true, url: 'https://example.mosspub.com' } });
     emailSubscribersCacheAge.mockReset().mockResolvedValue({ status: 'ok', data: null });
+  });
+  it.each([false, true])('imports a paste once with the optional statement set to %s', async stated => {
+    outbound.mockReset().mockResolvedValue({ status: 'ok' });
+    const container = document.body.appendChild(document.createElement('div'));
+    const section = new SubscribersSection({ projectPath: '/vault' });
+    try {
+      await section.mount(container);
+      container.querySelector<HTMLButtonElement>('[data-action=add]')!.click();
+      await vi.waitFor(() => expect(container.querySelector('.moss-subscribers__add-form input[type=checkbox]')).toBeTruthy());
+      const input = container.querySelector<HTMLInputElement>('.moss-subscribers__add-form input[type=checkbox]')!;
+      expect(input.checked).toBe(false);
+      if (stated) input.click();
+      container.querySelector<HTMLTextAreaElement>('[data-field=emails]')!.value = 'pasted@example.test';
+      const submit = container.querySelector<HTMLButtonElement>('[data-action=submit]')!;
+      submit.click();
+      submit.click();
+      await vi.waitFor(() => expect(outbound).toHaveBeenCalledExactlyOnceWith('/vault', [{ email: 'pasted@example.test', scope: '' }], stated));
+    } finally { section.unmount(); container.remove(); outbound.mockReset(); }
   });
 
   it.each(['local only', 'mixed'] as const)('shows signed-in Ghost readers after recovery without an Add step (%s)', async mode => {

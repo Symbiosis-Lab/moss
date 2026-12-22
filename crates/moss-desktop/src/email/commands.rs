@@ -387,6 +387,30 @@ pub async fn email_set_subscriber_scope(
 #[specta::specta]
 pub async fn email_import_subscribers(
     app: tauri::AppHandle,
+    webview: tauri::Webview,
+    project_path: String,
+    rows: Vec<ImportRow>,
+    stated: bool,
+) -> Result<(), String> {
+    use crate::vault::ghost_import::bundle::subscribers;
+    if !subscribers::transfer::TRANSFER_ENABLED || rows.iter().any(|r| !r.scope.is_empty()) {
+        if stated { return Err("This newsletter cannot accept a statement.".into()); }
+        return legacy_import(app, project_path, rows).await;
+    }
+    crate::system::window_controller::require_app_shell(webview.label(), "Import subscribers")?;
+    let session = crate::infra::folder_state::session_for(Path::new(&project_path))
+        .filter(|s| s.is_current() && !s.cancel.is_cancelled()).ok_or("This site is no longer open.")?;
+    let data = app.path().app_data_dir().map_err(|_| "Private storage unavailable.")?;
+    subscribers::append_paste(&data, &session.folder, &rows, stated)?;
+    subscribers::transfer::resume(&app, &session);
+    if session.is_current() && !session.cancel.is_cancelled() {
+        crate::events::emit_moss_event(&app, crate::events::MossEvent::LocalSubscribersChanged);
+    }
+    Ok(())
+}
+
+pub(crate) async fn legacy_import(
+    app: tauri::AppHandle,
     project_path: String,
     rows: Vec<ImportRow>,
 ) -> Result<(), String> {

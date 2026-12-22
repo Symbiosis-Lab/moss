@@ -85,14 +85,17 @@ fn multipart(parts: &[(&str, &str, &[u8])]) -> (String, Vec<u8>) {
     (format!("multipart/form-data; boundary={boundary}"), body)
 }
 
-/// Open's manifest part: gzip JSON `{ files, sizes, gated?, allow_removal?, embeddable_on, base? }`,
+/// Open's manifest part: gzip JSON `{ files, sizes, commerce_sha256?, gated?, allow_removal?, embeddable_on, base? }`,
 /// `sizes` keyed by entry. `base` is the publish this folder last recorded: the
 /// server refuses the deploy when another copy published after it.
 /// `embeddable_on` is always sent: the server leaves its setting alone only
 /// for a client that does not know the key.
-fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, allow_removal: bool, base: Option<&PublishedSnapshot>, embeddable_on: &[String], gates: &crate::build::emit::members::Gates) -> Result<Vec<u8>, SetaError> {
+fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, allow_removal: bool, base: Option<&PublishedSnapshot>, embeddable_on: &[String], gates: &crate::build::emit::members::Gates, commerce_sha256: Option<&str>) -> Result<Vec<u8>, SetaError> {
     let by_entry: HashMap<&str, u64> = files.iter().filter_map(|(path, entry)| Some((entry.as_str(), *sizes.get(path)?))).collect();
     let mut json = serde_json::json!({ "files": files, "sizes": by_entry, "embeddable_on": embeddable_on });
+    if let Some(digest) = commerce_sha256 {
+        json["commerce_sha256"] = digest.into();
+    }
     let gated = crate::build::emit::members::gated_entries(files, gates).map_err(SetaError::Io)?;
     if !gated.is_empty() {
         json["gated"] = serde_json::json!(gated);
@@ -119,8 +122,9 @@ impl MossSetaClient {
         base: Option<&PublishedSnapshot>,
         embeddable_on: &[String],
         gates: &crate::build::emit::members::Gates,
+        commerce_sha256: Option<&str>,
     ) -> Result<DeployAnswer, SetaError> {
-        let manifest = manifest_gz(files, sizes, allow_removal, base, embeddable_on, gates)?;
+        let manifest = manifest_gz(files, sizes, allow_removal, base, embeddable_on, gates, commerce_sha256)?;
         let (content_type, body) = multipart(&[("manifest", "application/gzip", &manifest)]);
         let path = format!("/api/sites/{}/deploys", urlencoding::encode(site_id));
         log::debug!(target: "seta", "POST {}{} ({} files, {} bytes)", self.base_url, path, files.len(), body.len());

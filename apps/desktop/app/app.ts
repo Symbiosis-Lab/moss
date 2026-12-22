@@ -323,6 +323,11 @@ export class MossApp {
       });
 
       const panelLoading = new PanelLoading();
+      await onMossEvent('EmailChannelInstalled', ({ payload }) => {
+        if (this.currentFolderPath() === payload.folder) {
+          eventBus.emit(Events.CHANNEL_INSTALL_CHANGED, { channelId: 'email', installed: true });
+        }
+      });
       await onMossEvent('LocalSubscribersChanged', () => {
         eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {});
         if (this.emailMode !== 'installed') void this.discoverLocalSubscribers();

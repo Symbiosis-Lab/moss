@@ -2865,6 +2865,9 @@ async localGhostSubscribers(projectPath: string, includeRows: boolean) : Promise
     else return { status: "error", error: e  as any };
 }
 },
+async subscriberStatementAvailable() : Promise<boolean> {
+    return await TAURI_INVOKE("subscriber_statement_available");
+},
 async emailListSubscribers(projectPath: string) : Promise<Result<Subscriber[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("email_list_subscribers", { projectPath }) };
@@ -2984,9 +2987,9 @@ async emailSetSubscriberScope(projectPath: string, email: string, scope: string)
     else return { status: "error", error: e  as any };
 }
 },
-async emailImportSubscribers(projectPath: string, rows: ImportRow[]) : Promise<Result<null, string>> {
+async emailImportSubscribers(projectPath: string, rows: ImportRow[], stated: boolean) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("email_import_subscribers", { projectPath, rows }) };
+    return { status: "ok", data: await TAURI_INVOKE("email_import_subscribers", { projectPath, rows, stated }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -6153,7 +6156,7 @@ is_animated?: boolean }
 /**
  * Safe to expose to the folder report: no member data or private paths.
  */
-export type MemberReport = { id: string; readers: number }
+export type MemberReport = { id: string; readers: number; needs_sign_in: boolean; withdrawals: number }
 /**
  * User configuration for site generation and publishing.
  * 
@@ -6274,7 +6277,7 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * `PanelTaskWire`, which strips it. See the
  * module docstring in `tasks.rs` for the full rationale.
  */
-{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | 
+{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | { kind: "EmailChannelInstalled"; payload: { folder: string } } | 
 /**
  * A source image file was created, modified (in-place), deleted, or
  * renamed on the filesystem. Emitted by the file watcher BEFORE the
@@ -9523,7 +9526,11 @@ export type SubscriberStatus = "pending" | "confirmed" | "unverified" | "bounced
 /**
  * Local Ghost readers. Neither state belongs to the sendable audience.
  */
-"queued" | "uncertain"
+"queued" | "uncertain" | 
+/**
+ * The newsletter service has withheld delivery.
+ */
+"held"
 /**
  * Subscription status returned by the seta backend.
  * 
