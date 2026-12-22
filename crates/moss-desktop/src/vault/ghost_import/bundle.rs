@@ -175,13 +175,13 @@ pub fn preserve_signed_in(app_data: &Path, folder: &Path, source: &str) -> Resul
 }
 
 #[cfg(unix)]
-fn folder_identity(folder: &Path) -> Result<(u64, u64), String> {
+pub(super) fn folder_identity(folder: &Path) -> Result<(u64, u64), String> {
     use std::os::unix::fs::MetadataExt;
     fs::metadata(folder).map(|m| (m.dev(), m.ino())).map_err(|_| "Site unavailable.".into())
 }
 
 #[cfg(not(unix))]
-fn folder_identity(_: &Path) -> Result<(u64, u64), String> { Err("Private storage is unavailable.".into()) }
+pub(super) fn folder_identity(_: &Path) -> Result<(u64, u64), String> { Err("Private storage is unavailable.".into()) }
 fn claim(app_data: &Path, folder: &Path, site: Option<String>) -> Result<Readers, String> {
     let identity = site.as_ref().map(|_| folder_identity(folder)).transpose()?;
     let destination = member_directory(app_data, folder)?;

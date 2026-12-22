@@ -3,6 +3,7 @@
 use std::sync::{Arc, atomic::{AtomicU8, Ordering}};
 use tauri::Manager;
 use crate::plugins::runtime::browser;
+use crate::system::FolderSession;
 use crate::scrape::{ImportError, ImportTask};
 use super::ghost_import::{self, LoginPanel, Signal};
 
@@ -139,6 +140,21 @@ fn ghost_cancellation_holds_the_cookie_jar_until_cleanup_even_for_the_same_site(
     assert!(Lease::acquire(owner()).is_ok());
 }
 
+#[tokio::test]
+async fn ghost_reopening_the_folder_retires_the_old_import_before_cancellation() {
+    let registry = crate::system::FolderSessionRegistry::new();
+    let folder = tempfile::tempdir().unwrap();
+    let first = registry.open(folder.path()).await;
+    let reopened = registry.open(folder.path()).await;
+    assert!(!first.cancel.is_cancelled());
+    assert!(!current(&first));
+    assert!(current(&reopened));
+}
+
+fn current(session: &FolderSession) -> bool {
+    session.is_current() && !session.cancel.is_cancelled()
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn start_ghost_import(
@@ -150,9 +166,11 @@ pub async fn start_ghost_import(
     typed: bool,
     recursive: bool,
 ) -> Result<crate::scrape::ScrapeResult, crate::scrape::ImportError> {
-    let project = state.require_project_path()?;
+    let session = state.project_path().as_deref().and_then(crate::infra::folder_state::session_for)
+        .ok_or("The import folder is no longer open.")?;
+    let project = session.folder.clone();
     let folder = crate::vault::fs::validate_entry_path(&project, &folder)?;
-    if folder.canonicalize().map_err(|_| "Import folder unavailable.")? != project.canonicalize().map_err(|_| "Site unavailable.")? {
+    if !current(&session) || folder.canonicalize().map_err(|_| "Import folder unavailable.")? != project.canonicalize().map_err(|_| "Site unavailable.")? {
         return Err("The import folder is no longer open.".into());
     }
     let folder_str = folder.to_string_lossy().into_owned();
@@ -162,7 +180,7 @@ pub async fn start_ghost_import(
         let options = moss_build::vault::import::ImportOptions { recursive, own_site: crate::scrape::own_site(&source, typed), ..Default::default() };
         return crate::scrape::run_import_with_registry(source, folder_str, options, &name, registry, "main".into()).await;
     }
-    let session = crate::infra::folder_state::session_for(&project).ok_or("The import folder is no longer open.")?;
+    let destination = ghost_import::destination(&project, || current(&session))?;
     let cache = app.path().app_cache_dir().map_err(|_| "Private import cache is unavailable.")?;
     let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
     let cache = ghost_import::bundle::storage_outside_site(&cache, &project)?;
@@ -170,6 +188,7 @@ pub async fn start_ghost_import(
     if ghost_import::bundle::pending_members(&data, &project)?.is_some() {
         return Err("Readers from your last import are still waiting. Discard them first.".into());
     }
+    if !destination() { return Err("The import folder is no longer open.".into()); }
     let task = ImportTask::start(registry, "main".into(), session.cancel.child_token(), Some("Ghost"));
     task.handle.progress(None, Some(crate::infra::app_advisory::t("ghost_opening")));
     let run = async {
@@ -182,37 +201,37 @@ pub async fn start_ghost_import(
         }
         let active = Arc::new(Active { origin: admin_url.origin(), cancel: task.cancel.clone(), signal: AtomicU8::new(Signal::Continue as u8) });
         let _lease = Lease::acquire(active.clone())?;
-        if task.cancel.is_cancelled() { return Err("Import cancelled.".into()); }
+        if !destination() || task.cancel.is_cancelled() { return Err("Import cancelled.".into()); }
         let mut panel = NativePanel {
             app: app.clone(), active, opened: false.into(), transfer: Default::default(), task: &task,
         };
         let exported = ghost_import::export(&panel, &source, &cache, admin_url).await?;
         let own_site = crate::scrape::own_site(&source, typed);
         let job = &task;
-        let (result, kept) = ghost_import::import_export(exported, own_site, &data, &project, |staged, options, missing| {
+        let live = || destination() && !job.cancel.is_cancelled();
+        let (result, kept) = ghost_import::import_export(exported, own_site, &data, &project, &live, |staged, options, missing| {
             let app = app.clone();
             let session = session.clone();
             async move {
                 let options = moss_build::vault::import::ImportOptions { recursive, ..options };
                 if missing { toast(&app, "This Ghost account could export content only.".into()); }
                 let input = staged.map_or(source, |export| export.to_string_lossy().into_owned());
-                let signed_in = options.capture_ghost_design;
-                let result = job.run(input, folder_str, options, &name, || {
+                if !live() { return Err(ImportError::from("Import cancelled.")); }
+                job.run(input, folder_str, options, &name, || {
                     crate::build_shell::watch::import_ready(Some(&app), &session);
-                }).await?;
-                if job.cancel.is_cancelled() && signed_in { return Err(ImportError::from("Import cancelled.")); }
-                Ok(result)
+                }).await
             }
         }).await;
         if let Some(page) = panel.transfer.take() {
             browser::close_ghost_slot(&app, page).await;
         }
-        if kept && result.is_ok() && !task.cancel.is_cancelled() {
-            readers_changed(&app, ghost_import::bundle::queue_subscribers(&data, &project).map(Some));
+        if kept && result.is_ok() && live() {
+            let readers = ghost_import::bundle::queue_subscribers(&data, &project).map(Some);
+            if live() { readers_changed(&app, readers); }
         }
         result
     };
-    let result = task.track(run).await;
+    let result = task.track(Box::pin(run)).await;
     task.finish(result)
 }
 
@@ -227,18 +246,16 @@ fn readers_changed(app: &tauri::AppHandle, result: Result<Option<usize>, String>
 }
 
 /// Only a completed, signed-in import may resume its local handoff.
-pub(crate) fn resume_readers(app: &tauri::AppHandle, session: &Arc<crate::system::folder_session::FolderSession>) {
+pub(crate) fn resume_readers(app: &tauri::AppHandle, session: &Arc<FolderSession>) {
     if !ghost_import::bundle::PRIVATE_STORAGE { return; }
     let Ok(data) = app.path().app_data_dir() else { return; };
     if !data.join("imports").is_dir() { return; }
     let app = app.clone();
     let session = session.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let current = || !session.cancel.is_cancelled()
-            && crate::infra::folder_state::session_for(&session.folder).is_some_and(|open| Arc::ptr_eq(&open, &session));
-        if !current() { return; }
+        if !current(&session) { return; }
         let result = ghost_import::bundle::recover_subscribers(&data, &session.folder);
-        if current() { readers_changed(&app, result); }
+        if current(&session) { readers_changed(&app, result); }
     });
 }
 

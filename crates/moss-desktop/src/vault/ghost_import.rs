@@ -36,6 +36,13 @@ pub trait LoginPanel: Send + Sync {
 
 pub enum Export { Bundle(Bundle), PublicOnly }
 
+/// A folder can be replaced without changing the window's session.
+pub(super) fn destination<'a>(folder: &'a Path, active: impl Fn() -> bool + 'a) -> Result<impl Fn() -> bool + 'a, String>
+{
+    let identity = bundle::folder_identity(folder)?;
+    Ok(move || active() && bundle::folder_identity(folder) == Ok(identity))
+}
+
 /// The content-import boundary. A bundle the engine does not read as a Ghost
 /// export keeps no readers and never reaches `import`. Otherwise the folder's
 /// reader handoff is claimed in app data before `import` runs, and `import`
@@ -44,23 +51,31 @@ pub enum Export { Bundle(Bundle), PublicOnly }
 /// the import succeeded, and the second value says so; otherwise they are
 /// gone. Staging is always removed.
 /// `own_site` is the address the person typed; the export's own address grants nothing.
-pub async fn import_export<T, E, F, Fut>(exported: Export, own_site: Option<String>, data: &Path, folder: &Path, import: F) -> (Result<T, E>, bool)
+pub async fn import_export<T, E, F, Fut>(exported: Export, own_site: Option<String>, data: &Path, folder: &Path, current: impl Fn() -> bool, import: F) -> (Result<T, E>, bool)
 where F: FnOnce(Option<std::path::PathBuf>, ImportOptions, bool) -> Fut,
       Fut: std::future::Future<Output = Result<T, E>>,
       E: From<String> {
+    let cancelled = || E::from("Import cancelled.".to_string());
+    if !current() { return (Err(cancelled()), false); }
+    let finish = |result| if current() { result } else { Err(cancelled()) };
     match exported {
-        Export::PublicOnly => (import(None, ImportOptions { own_site, ..Default::default() }, false).await, false),
+        Export::PublicOnly => {
+            let result = import(None, ImportOptions { own_site, ..Default::default() }, false).await;
+            (finish(result), false)
+        }
         Export::Bundle(bundle) => {
             let found = moss_build::vault::import::recognise_source(&bundle.path().to_string_lossy(), None).await;
             if !matches!(found, Ok(RecognisedSource { kind: SourceKind::Ghost, .. })) {
                 return (Err(String::from("Ghost sent an export this version cannot import.").into()), false);
             }
+            if !current() { return (Err(cancelled()), false); }
             let readers = match bundle::preserve_signed_in(data, folder, &bundle.source) {
                 Ok(readers) => readers,
                 Err(error) => return (Err(error.into()), false),
             };
             let options = ImportOptions { private_members_dir: Some(readers.directory().to_owned()), capture_ghost_design: true, own_site, ..Default::default() };
-            let result = import(Some(bundle.path().to_owned()), options, !bundle.missing.is_empty()).await;
+            if !current() { return (Err(cancelled()), false); }
+            let result = finish(import(Some(bundle.path().to_owned()), options, !bundle.missing.is_empty()).await);
             let kept = match readers.settle_signed_in(&result) {
                 Ok(kept) => kept,
                 Err(error) => return (Err(error.into()), false),

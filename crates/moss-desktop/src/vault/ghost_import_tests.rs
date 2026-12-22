@@ -139,13 +139,55 @@ async fn a_bundle_the_engine_refuses_keeps_no_readers_and_starts_nothing() {
     let bundle = bundle::Bundle::create(&root.path().join("cache")).unwrap();
     bundle.write("members.json", br#"{"members":[]}"#).unwrap();
     let started = std::sync::atomic::AtomicBool::new(false);
-    let (result, _) = import_export(Export::Bundle(bundle), None, &data, &site, |_, _, _| {
+    let (result, _) = import_export(Export::Bundle(bundle), None, &data, &site, || true, |_, _, _| {
         started.store(true, Ordering::Relaxed);
         async { Ok::<_, String>(()) }
     }).await;
     assert!(result.is_err());
     assert!(!started.load(Ordering::Relaxed));
     assert!(!data.join("imports").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn ghost_replaced_destination_cannot_start_or_finish_a_reader_handoff() {
+    for phase in ["export", "writing", "reopen", "public"] {
+        let root = tempfile::tempdir().unwrap();
+        let site = root.path().join("site");
+        std::fs::create_dir(&site).unwrap();
+        let data = root.path().join("data");
+        let registry = crate::system::FolderSessionRegistry::new();
+        let session = registry.open(&site).await;
+        let live = destination(&site, || session.is_current()).unwrap();
+        let replace = || {
+            std::fs::rename(&site, root.path().join("previous")).unwrap();
+            std::fs::create_dir(&site).unwrap();
+        };
+        let mut bundle = bundle::Bundle::create(&root.path().join("cache")).unwrap();
+        bundle.source = "https://writer.example/".into();
+        bundle.write("export.json", br#"{"db":[{"data":{"posts":[]}}]}"#).unwrap();
+        if phase == "public" {
+            let (result, _) = import_export(Export::PublicOnly, None, &data, &site, live, |_, _, _| async {
+                replace();
+                Ok::<_, String>(())
+            }).await;
+            assert!(result.is_err());
+            continue;
+        }
+        if phase == "export" { replace(); }
+        let (result, kept) = import_export(Export::Bundle(bundle), None, &data, &site, live, |_, options, _| async {
+            assert_ne!(phase, "export");
+            let engine = options.private_members_dir.unwrap().join("engine");
+            std::fs::create_dir(&engine).unwrap();
+            bundle::private_write(&engine.join("members.json"), br#"{"members":[{}]}"#).unwrap();
+            if phase == "writing" { replace(); } else { registry.open(&site).await; }
+            Ok::<_, String>(())
+        }).await;
+        assert!(result.is_err() && !kept, "{phase}");
+        assert!(reader_files(&data).is_empty());
+        assert!(!walkdir::WalkDir::new(&data).into_iter().flatten().any(|e| e.file_name() == ".ready-ghost"));
+        assert_eq!(std::fs::read_dir(&site).unwrap().count(), 0);
+    }
 }
 
 /// Every `members.json` under `dir`, at any depth.
@@ -161,14 +203,14 @@ async fn a_signed_in_import_carries_the_typed_address_as_the_own_site() {
     let site = root.path().join("site");
     std::fs::create_dir(&site).unwrap();
     let typed = Some("http://10.0.0.7/".to_string());
-    let public = import_export(Export::PublicOnly, typed.clone(), &root.path().join("data"), &site,
+    let public = import_export(Export::PublicOnly, typed.clone(), &root.path().join("data"), &site, || true,
         |_, options, _| async move { Ok::<_, String>((options.own_site, options.capture_ghost_design)) }).await.0.unwrap();
     assert_eq!(public, (typed.clone(), false));
     let mut bundle = bundle::Bundle::create(&root.path().join("cache")).unwrap();
     bundle.source = "https://writer.example/".into();
     bundle.write("export.json", br#"{"db":[{"data":{"posts":[]}}]}"#).unwrap();
     bundle.write("site.json", br#"{"url":"http://10.9.9.9/"}"#).unwrap();
-    let signed_in = import_export(Export::Bundle(bundle), typed.clone(), &root.path().join("data"), &site,
+    let signed_in = import_export(Export::Bundle(bundle), typed.clone(), &root.path().join("data"), &site, || true,
         |_, options, _| async move { Ok::<_, String>((options.own_site, options.capture_ghost_design)) }).await.0.unwrap();
     assert_eq!(signed_in, (typed, true), "the export's own address grants nothing");
 }
@@ -187,7 +229,7 @@ async fn a_signed_in_export_recovers_its_private_subscribers_on_reopen() {
     bundle.write("site.json", br#"{"url":"https://writer.example/"}"#).unwrap();
     bundle.write("members.json", br#"{"moss_complete":true,"moss_single_newsletter_id":"n1","members":[{"email":"reader@example.test","subscribed":true,"newsletters":[{"id":"n1"}]}]}"#).unwrap();
     let into = site.clone();
-    let (imported, kept) = import_export(Export::Bundle(bundle), None, &data, &site, |staged, options, _| async move {
+    let (imported, kept) = import_export(Export::Bundle(bundle), None, &data, &site, || true, |staged, options, _| async move {
         let export = staged.expect("a bundle");
         moss_build::vault::import::import_source(&export.to_string_lossy(), &into, options, |_| {}).await
     }).await;
@@ -335,7 +377,7 @@ async fn ghost_live_journey() {
     let registry = std::sync::Arc::new(crate::tasks::TaskRegistry::new());
     let name = site_host.clone();
     let into = folder.to_string_lossy().into_owned();
-    let (result, kept) = import_export(exported, None, &data, &folder, |staged, options, missing| async move {
+    let (result, kept) = import_export(exported, None, &data, &folder, || true, |staged, options, missing| async move {
         println!("parts missing: {missing}");
         let input = staged.expect("a bundle");
         crate::scrape::run_import_with_registry(input.to_string_lossy().into_owned(), into, options, &name, registry, "main".into()).await

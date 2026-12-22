@@ -188,7 +188,7 @@ async fn a_failed_import_keeps_no_readers_even_those_the_engine_wrote() {
         bundle.write("export.json", br#"{"db":[{"data":{"posts":[]}}]}"#).unwrap();
         let staging = bundle.path().to_owned();
         let (result, kept): (Result<(), String>, bool) = crate::vault::ghost_import::import_export(
-            crate::vault::ghost_import::Export::Bundle(bundle), None, &data, &site,
+            crate::vault::ghost_import::Export::Bundle(bundle), None, &data, &site, || true,
             |source, options, _| {
                 let export = source.unwrap();
                 assert_eq!(export, staging);
