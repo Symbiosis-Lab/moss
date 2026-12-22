@@ -1829,6 +1829,8 @@ A reader who answers the site's mail (the subscribe link, the welcome letter, a 
 
 Give the form its own page. Set `access` to the list name without `.csv`. Leave newsletter settings alone. For the editor steps, see [Members-only pages](https://mosspub.com/docs/your-readers/members/).
 
+Check each language’s folder homes up to the site root. A page with `access: invitees` under `cascade: {members: subscribers}` denies everyone because the two audiences can differ. If subscribers should still have access to the other pages, use `cascade: {access: subscribers}` on the folder home and set `access: invitees` on each translation of the form page. Before switching, check sibling pages, nested overrides and protected data files for wider access. Build and publish only with versions that understand lists. Older versions can ignore `access` and expose private content.
+
 Use only addresses the person supplied. Remove duplicates, report invalid rows and ask for corrections. Never guess an address. Keep the list out of Git and check who can read the synced folder.
 
 `.moss/lists/invitees.csv`
@@ -1857,7 +1859,7 @@ Sign in with the address that received your invitation.
 :::
 ```
 
-The marker keeps the form below the public introduction. The visibility settings keep the page out of listings and search. The list controls who can open and submit the form.
+The marker keeps the form below the public introduction. The visibility settings keep the page out of listings and search. The list controls who can open and submit a native `:::form`. For an external form, moss can hide the link only. Restrict submissions at the external service too.
 
 Run `moss build <folder> --strict`. Report the distinct address count and skipped rows. Check that the public page omits the form. A successful static upload does not prove the form works. Never remove the restriction to make a publish succeed. After an authorized test publish, confirm that an unlisted address cannot open or submit the form. Sign in with a listed test address, submit once and verify receipt before inviting readers.
 
