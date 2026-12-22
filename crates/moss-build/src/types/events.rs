@@ -334,6 +334,7 @@ pub enum MossEvent {
     /// `PanelTaskWire`, which strips it. See the
     /// module docstring in `tasks.rs` for the full rationale.
     PanelTaskUpdate(PanelTaskWire),
+    LocalSubscribersChanged,
     /// A source image file was created, modified (in-place), deleted, or
     /// renamed on the filesystem. Emitted by the file watcher BEFORE the
     /// rebuild-eligibility gate — fires even if the change does not trigger a

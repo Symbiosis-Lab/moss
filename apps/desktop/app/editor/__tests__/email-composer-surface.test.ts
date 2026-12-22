@@ -475,6 +475,19 @@ describe("email composer surface", () => {
     expect(showToastMock).toHaveBeenCalledTimes(1);
   });
 
+  test("a send without an audience size uses the eligible count locked at recap", async () => {
+    emailSendDraftMock.mockResolvedValueOnce({
+      status: "ok", data: { recipient_count: 1, send_id: "s", deduped: false, state: "sending" },
+    });
+    const subscribers = (["pending", "bounced", "unverified"] as const).map(status => ({
+      email: status + "@example.test", scope: "en", status, subscribedAt: "",
+    }));
+    mount(baseCtx({ subscribers, audienceCount: 1 }));
+    clickSendThroughRecap();
+    await drain();
+    expect(vi.mocked(followSend).mock.calls[0][0]).toMatchObject({ sendId: "s", total: 1 });
+  });
+
   test("a send the server is still finishing is followed in the background, and the composer closes", async () => {
     emailSendDraftMock.mockResolvedValueOnce({
       status: "ok",

@@ -380,3 +380,49 @@ body.moss-action-panel-open:has(> .moss-modal-backdrop.visible) {
 .moss-forms__qa { padding: 10px 0; border-bottom: 1px solid var(--moss-border-light); }
 .moss-forms__qa dt { margin-bottom: 4px; font-size: 12px; color: var(--moss-color-text-secondary); }
 .moss-forms__qa dd { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+
+.moss-import-progress {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: center;
+  align-items: center;
+  width: min(320px, 85%);
+  margin-inline: auto;
+  font-size: var(--moss-size-sm);
+}
+
+.moss-import-progress p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.moss-import-progress time {
+  grid-column: 2;
+  grid-row: 1;
+  padding-inline-start: 12px;
+  color: var(--moss-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.moss-import-progress [role="progressbar"],
+.moss-import-progress button {
+  grid-column: 1 / -1;
+}
+
+.moss-import-progress button {
+  justify-self: center;
+  margin-top: 16px;
+}
+
+/* The transfer occupies the slot without a browser document to reload. */
+body:has(.moss-import-progress) .moss-panel-chrome[data-login=""] [data-action="reload"] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moss-import-progress .moss-progress-bar-fill.indeterminate {
+    animation: none;
+  }
+}

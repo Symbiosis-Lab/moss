@@ -223,7 +223,7 @@ vi.mock("../bindings", () => mocks.bindings({
 
 vi.mock("@symbiosis-lab/moss-ui/ui/context/event-bus", () => ({
   eventBus: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
-  Events: { OPEN_FILE_IN_EDITOR: 'editor:openFile' },
+  Events: { EMAIL_SUBSCRIBERS_CHANGED: 'email-subscribers:changed', OPEN_FILE_IN_EDITOR: 'editor:openFile' },
 }));
 
 // ---------------------------------------------------------------------------
@@ -304,12 +304,88 @@ describe("MossApp lifecycle", () => {
 
   const ghost = { width: 440, title: "Ghost", login: "ghost", hides_edit: true, shows_plugin_titlebar: true, is_below_titlebar: true, cover: null } as const;
 
+  test("subscriber recovery repaints an open list without transferring addresses", async () => {
+    await makeApp().initialize();
+    fireMossEvent({ kind: "LocalSubscribersChanged" });
+    expect(eventBus.emit).toHaveBeenCalledWith(Events.EMAIL_SUBSCRIBERS_CHANGED, {});
+  });
+
+  const importTick = (message: string, fraction: number | null, elapsed = 0) => ({
+    kind: "PanelTaskUpdate", payload: {
+      id: "site", scope: "preview", kind: "import", title: "Ghost", window_id: "main",
+      started_at_ms: elapsed, state: { state: "running", message, fraction },
+    },
+  });
+
+  test("Ghost's loading grid tracks the import until its native form opens", async () => {
+    const waiting = importTick("Opening Ghost…", null);
+    await makeApp().initialize();
+    fireMossEvent(waiting);
+    fireMossEvent({ kind: "ActionPanelOpened", payload: ghost });
+    const slot = document.getElementById("moss-panel-loading")!;
+    expect(slot.textContent).toContain("Opening Ghost…");
+    expect(slot.getAttribute("aria-hidden")).toBe("false");
+    expect(slot.querySelector(".moss-progress-bar-fill.indeterminate")).not.toBeNull();
+    expect(slot.querySelector("[role=progressbar]")?.hasAttribute("aria-valuenow")).toBe(false);
+    fireMossEvent({ kind: "ActionPanelLoaded" });
+    fireMossEvent(waiting);
+    expect(panelLoadingVisible()).toBe(false);
+    expect(slot.textContent).toBe("");
+    expect(slot.getAttribute("aria-hidden")).toBe("true");
+    fireMossEvent({ kind: "ActionPanelClosed" });
+  });
+
+  test("Ghost's transfer keeps the same Stop button and bar across real counts and hides on replacement", async () => {
+    const { host } = await import("@symbiosis-lab/moss-ui/ui/host");
+    const previous = host.cancelTask;
+    host.cancelTask = vi.fn().mockResolvedValue({ status: "ok", data: null });
+    try {
+      await makeApp().initialize();
+      fireMossEvent({ kind: "ActionPanelOpened", payload: { ...ghost, login: null } });
+      fireMossEvent(importTick("Importing posts", null));
+      const slot = document.getElementById("moss-panel-loading")!;
+      const stop = slot.querySelector("button")!;
+      const bar = slot.querySelector<HTMLElement>(".moss-progress-bar-fill")!;
+      fireMossEvent(importTick("2 of 8", 0.25, 65100));
+      expect(slot.textContent).toContain("2 of 8");
+      expect(slot.textContent).toContain("1:05");
+      expect(slot.querySelector("button")).toBe(stop);
+      expect(slot.querySelector(".moss-progress-bar-fill")).toBe(bar);
+      expect(bar.style.width).toBe("25%");
+      expect(slot.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")).toBe("25");
+      stop.click();
+      expect(host.cancelTask).toHaveBeenCalledExactlyOnceWith("site");
+      fireMossEvent({ kind: "ActionPanelOpened", payload: { ...ghost, title: "Matters", login: "matters" } });
+      fireMossEvent(importTick("Must stay hidden", null));
+      expect(slot.textContent).toBe("");
+      expect(slot.querySelector("button")).toBeNull();
+      fireMossEvent({ kind: "ActionPanelClosed" });
+    } finally {
+      host.cancelTask = previous;
+    }
+  });
+
+  test("terminal and unrelated imports cannot leave a Stop action on a new panel", async () => {
+    await makeApp().initialize();
+    fireMossEvent({ kind: "ActionPanelOpened", payload: { ...ghost, login: null } });
+    const tick = importTick("Importing posts", 0);
+    const slot = document.getElementById("moss-panel-loading")!;
+    fireMossEvent({ ...tick, payload: { ...tick.payload, title: null, id: "other" } });
+    expect(slot.textContent).toBe("");
+    fireMossEvent(tick);
+    expect(slot.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")).toBe("0");
+    fireMossEvent({ ...tick, payload: { ...tick.payload, state: { state: "cancelled" } } });
+    expect(slot.textContent).toBe("");
+    expect(slot.getAttribute("aria-hidden")).toBe("true");
+    fireMossEvent({ kind: "ActionPanelClosed" });
+  });
+
   test("startup panel restores the Ghost toolbar and divider without replaying loading", async () => {
     const bar = await vi.importActual<typeof import("../action-panel-titlebar")>("../action-panel-titlebar");
     const { isBrowserChromeActive } = await import("../action-panel-titlebar");
     vi.mocked(isBrowserChromeActive).mockImplementationOnce(bar.isBrowserChromeActive);
     mockShowActionPanelTitlebar.mockImplementationOnce(bar.showActionPanelTitlebar);
-    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce(ghost);
+    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce({ panel: ghost, state: "ready" });
     const read = vi.spyOn(await import("../platform/action-panel"), "readPanelChrome").mockResolvedValue({
       revision: 1, address: { host: "writer.example", display: "https://writer.example/ghost/", secure: true },
       name: "Ghost", plugin_icon: null, favicon: null,
@@ -332,10 +408,68 @@ describe("MossApp lifecycle", () => {
     }
   });
 
+  test("late shell shows the loading grid until Ghost appears without replaying a cover", async () => {
+    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce({ panel: ghost, state: "loading" });
+    await makeApp().initialize();
+    expect(panelLoadingVisible()).toBe(true);
+    const slot = document.getElementById("moss-panel-loading")!;
+    expect(slot.querySelector("[role=status]")?.textContent).toContain("Ghost");
+    expect(slot.querySelector("time")).toBeNull();
+    fireMossEvent(importTick("Opening Ghost…", null, 2000));
+    expect(slot.querySelectorAll("[role=status]")).toHaveLength(1);
+    expect(slot.querySelector("time")?.textContent).toBe("0:02");
+    expect(commands.actionPanelLoadingPainted).not.toHaveBeenCalled();
+    fireMossEvent({ kind: "ActionPanelLoaded" });
+    expect(panelLoadingVisible()).toBe(false);
+  });
+
+  test("late shell offers retry for a stalled Ghost sign-in", async () => {
+    vi.mocked(commands.browserPanelOpen).mockResolvedValueOnce({ panel: ghost, state: "failed" });
+    await makeApp().initialize();
+    expect(document.querySelector(".moss-login-failure-overlay__retry")).not.toBeNull();
+    expect(panelLoadingVisible()).toBe(false);
+    fireMossEvent({ kind: "ActionPanelOpened", payload: ghost });
+    expect(document.querySelector(".moss-login-failure-overlay__retry")).toBeNull();
+    expect(panelLoadingVisible()).toBe(true);
+    fireMossEvent({ kind: "ActionPanelClosed" });
+  });
+
+  test.each(["ActionPanelLoaded", "LoginBrowserFailed"])("startup still restores chrome when %s beats the loading snapshot", async kind => {
+    (commands.browserPanelOpen as Mock).mockImplementationOnce(async () => {
+      fireMossEvent({ kind, payload: { reason: "not_loaded", host: "writer.example" } });
+      return { panel: ghost, state: "loading" };
+    });
+    await makeApp().initialize();
+    expect(mockShowActionPanelTitlebar).toHaveBeenCalledWith("Ghost", "ghost");
+    expect(panelLoadingVisible()).toBe(false);
+    expect(!!document.querySelector(".moss-login-failure-overlay__retry")).toBe(kind === "LoginBrowserFailed");
+  });
+
+  test("a failure immediately after Open reaches the shell during setup", async () => {
+    const events = await import("@symbiosis-lab/moss-ui/ui/utils/moss-events");
+    const subscribe = events.onMossEvent;
+    const hook = vi.spyOn(events, "onMossEvent").mockImplementation(async (kind, callback) => {
+      const off = await subscribe(kind, callback);
+      if (kind === "ActionPanelOpened") {
+        fireMossEvent({ kind, payload: ghost });
+        fireMossEvent({ kind: "LoginBrowserFailed", payload: { reason: "not_loaded", host: "writer.example" } });
+      }
+      return off;
+    });
+    try {
+      await makeApp().initialize();
+      expect(panelLoadingVisible()).toBe(false);
+      expect(document.querySelector(".moss-login-failure-overlay__retry")).not.toBeNull();
+    } finally {
+      fireMossEvent({ kind: "ActionPanelClosed" });
+      hook.mockRestore();
+    }
+  });
+
   test("startup panel uses a newer divider width while reading Ghost", async () => {
     (commands.browserPanelOpen as Mock).mockImplementationOnce(async () => {
       fireMossEvent({ kind: "DividerPositionChanged", payload: { position: 512 } });
-      return ghost;
+      return { panel: ghost, state: "loading" };
     });
     await makeApp().initialize();
     expect(mockApplyPreviewTiling).toHaveBeenCalledWith(false, 512);
@@ -345,7 +479,7 @@ describe("MossApp lifecycle", () => {
   test.each(["ActionPanelClosed", "ActionPanelOpened"])("startup panel yields to %s during the read", async kind => {
     (commands.browserPanelOpen as Mock).mockImplementationOnce(async () => {
       fireMossEvent({ kind, payload: { ...ghost, login: "matters", title: "Matters" } });
-      return ghost;
+      return { panel: ghost, state: "loading" };
     });
     await makeApp().initialize();
     expect(mockShowActionPanelTitlebar).not.toHaveBeenCalledWith("Ghost", "ghost");

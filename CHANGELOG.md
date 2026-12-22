@@ -128,6 +128,10 @@ All notable changes to moss will be documented here.
 - Hovering over a site no longer covers other sites with the full folder path.
 - Opening the editor and moving the pointer over the preview leave the page clear. Hold Option (Alt on Windows and Linux) while hovering to see the source file.
 - The preview now shows the imported homepage even when another build briefly serves the empty starter page.
+- Signed-in Ghost imports show locally saved readers in Subscribers. Readers awaiting sync and readers whose newsletter is unclear stay out of newsletter recipient counts.
+- Ghost imports show the current step, elapsed time and a Stop button while downloading and saving pages. The preview refreshes when local pages are ready and again after the design is applied.
+- When you paste a website address, Continue opens the folder picker directly unless the site or sign-in address changes.
+- If the Ghost sign-in page never arrives, the import panel shows Retry and keeps Public site only available.
 
 ## [0.15.34] - 2026-12-13
 

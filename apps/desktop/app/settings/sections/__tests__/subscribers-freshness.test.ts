@@ -18,9 +18,12 @@ const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymen
   emailSubscribersCacheAge: vi.fn(),
 }));
 
+const outbound = vi.hoisted(() => vi.fn());
 vi.mock('../../../bindings', () => ({
   commands: {
     emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge,
+    addImportMembers: outbound, emailImportSubscribers: outbound, emailAddSubscriber: outbound,
+    emailRemoveSubscriber: outbound, emailSetSubscriberScope: outbound, emailSendDraft: outbound,
     emailGetReplyTo: async () => ({ status: 'ok', data: null }),
     pendingImportMembers: async () => ({ status: 'ok', data: null }),
     getIdentity: async () => ({ status: 'ok', data: null }),
@@ -57,6 +60,10 @@ vi.mock('@symbiosis-lab/moss-ui/ui/components/tooltip', () => ({ initTooltips: v
 vi.mock('@symbiosis-lab/moss-ui/ui/i18n/lang-names', () => ({ langName: (s: string) => s }));
 vi.mock('../../../platform/listen', () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
 
+vi.mock('../../../shared/csv', () => ({ downloadCsv: vi.fn() }));
+import { downloadCsv } from '../../../shared/csv';
+import { postAudience } from '../../../workflows/email/composer-context';
+import { eligibleIn } from '../../../workflows/email/audience-display';
 import { SubscribersSection } from '../subscribers';
 import { computeStampLabel } from '../subscribers';
 
@@ -92,6 +99,107 @@ describe('SubscribersSection — freshness, quiet failure, and EMAIL_SUBSCRIBERS
     emailSyncSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: true });
     getDeploymentStatus.mockReset().mockResolvedValue({ status: 'ok', data: { has_deployment: true, url: 'https://example.mosspub.com' } });
     emailSubscribersCacheAge.mockReset().mockResolvedValue({ status: 'ok', data: null });
+  });
+
+  it.each(['local only', 'mixed'] as const)('shows signed-in Ghost readers after recovery without an Add step (%s)', async mode => {
+    const { eventBus, Events } = await import('@symbiosis-lab/moss-ui/ui/context/event-bus');
+    const canonical = mode === 'local only' ? [] : [
+      sub('confirmed@example.test'),
+      { ...sub('added@example.test'), status: 'unverified' },
+      { ...sub('removed@example.test'), status: 'unsubscribed' },
+    ];
+    const local = ['queued', 'uncertain'].map(status => ({ ...sub(status + '@example.test'), status }));
+    const recipients = mode === 'local only' ? [] : ['added@example.test', 'confirmed@example.test'];
+    getDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: canonical });
+    outbound.mockClear();
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/vault' });
+    await section.mount(container);
+    try {
+      const rows = [...canonical, ...local];
+      emailListSubscribers.mockResolvedValue({ status: 'ok', data: rows });
+      // LocalSubscribersChanged carries no addresses. The settings panel re-reads the folder.
+      eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {});
+      await flushPromises();
+      expect(container.querySelectorAll('tr[data-email]')).toHaveLength(rows.length);
+      for (const row of rows) {
+        expect(container.querySelector(`[data-email="${row.email}"] .moss-subscribers__td-status`)
+          ?.getAttribute('data-tooltip')).toBe('subscribers.status_' + row.status);
+      }
+      expect(container.querySelector('.moss-subscribers__waiting button')).toBeNull();
+      expect(container.querySelector('.moss-subscribers__count')?.textContent)
+        .toBe(`subscribers.eligible_count:{"count":${recipients.length}}`);
+      expect(await postAudience('/vault', null)).toEqual({ count: recipients.length, scope: '' });
+      expect(eligibleIn(rows, '').map(row => row.email)).toEqual(recipients);
+      expect(emailSyncSubscribers).not.toHaveBeenCalled();
+      expect(outbound).not.toHaveBeenCalled();
+    } finally {
+      section.unmount();
+    }
+  });
+
+  it('preserves a newer recovery read if the initial cache read finishes later', async () => {
+    const { eventBus, Events } = await import('@symbiosis-lab/moss-ui/ui/context/event-bus');
+    getDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    let finish!: () => void;
+    emailListSubscribers.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ status: 'ok', data: [] });
+    })).mockResolvedValue({ status: 'ok', data: [{ ...sub('local@example.test'), status: 'queued' }] });
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/vault' });
+    const opening = section.mount(container);
+    eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {});
+    await flushPromises();
+    finish();
+    await opening;
+    await flushPromises();
+    expect(container.querySelector('[data-email="local@example.test"]')?.hasAttribute('data-removed')).toBe(false);
+    expect(container.textContent).toContain('subscribers.status_queued');
+    section.unmount();
+  });
+
+  it('counts only newsletter recipients while keeping excluded rows visible', async () => {
+    const data = ['confirmed', 'unverified', 'pending', 'unsubscribed', 'bounced', 'complained']
+      .map((status) => ({ ...sub(status + '@example.test'), status }));
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data });
+    getDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/vault' });
+    await section.mount(container);
+    expect(container.querySelector('.moss-subscribers__count')?.textContent).toBe('subscribers.eligible_count:{"count":2}');
+    expect(container.querySelectorAll('[data-email]')).toHaveLength(data.length);
+    section.unmount();
+  });
+
+  it('keeps local and uncertain imports visible and exportable until a canonical refresh', async () => {
+    emailSiteLangs.mockResolvedValue({ status: 'ok', data: [{ scope: 'en', lang: 'en' }, { scope: 'de', lang: 'de' }] });
+    getDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false } });
+    const data = ['queued', 'uncertain'].map(status => ({ ...sub(status + '@example.test'), scope: 'en', status }));
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data });
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/vault' });
+    await section.mount(container);
+    const summary = () => container.querySelector('.moss-subscribers__summary')!.textContent;
+    expect(container.querySelector('.moss-subscribers__count')?.textContent).toBe('subscribers.eligible_count:{"count":0}');
+    expect(summary()).toContain('en 0');
+    for (const row of data) {
+      expect(summary()).toContain('subscribers.status_' + row.status);
+      expect(container.querySelector(`[data-email="${row.email}"] .moss-subscribers__td-status`)?.getAttribute('data-tooltip')).toBe('subscribers.status_' + row.status);
+    }
+    expect(container.querySelector('[data-email="uncertain@example.test"] .moss-subscribers__td-status')?.textContent).not.toBe('?');
+    expect(container.querySelector('[data-action="edit-scope"]')).toBeNull();
+    expect(container.querySelectorAll('[data-action="remove"]')).toHaveLength(2);
+    container.querySelector<HTMLButtonElement>('[data-action="export"]')!.click();
+    expect(downloadCsv).toHaveBeenCalledWith('subscribers.csv', expect.arrayContaining(
+      data.map(row => [row.email, row.scope, row.status, row.subscribedAt, 'false'])));
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: data.map(row => ({ ...row, status: 'unverified' })) });
+    await section.refresh();
+    expect(summary()).not.toContain('subscribers.status_');
+    expect(summary()).toContain('en 2');
+    expect(container.querySelectorAll('[data-action="edit-scope"]')).toHaveLength(2);
+    expect(container.querySelector('.moss-subscribers__count')?.textContent).toBe('2');
+    section.unmount();
   });
 
   it('a background sync failure shows no error and leaves the cached list on screen', async () => {

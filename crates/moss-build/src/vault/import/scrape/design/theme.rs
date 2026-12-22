@@ -24,6 +24,7 @@ use super::style::{self, FontFace, Sheet};
 use super::{Capture, ChromePart, ChromeSummary};
 
 pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary: &mut ChromeSummary, facts: &style::StyleFacts) -> Result<(), String> {
+    capture.client.check_cancelled()?;
     let overrides = mapping::map(facts, &moss_core::contract::tokens::load_tokens()?);
     summary.residuals.extend(overrides.residuals.iter().cloned());
     if overrides.is_empty() {
@@ -32,7 +33,11 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
     let theme_dir = capture.out_dir.join(".moss").join("theme");
     let style_path = theme_dir.join("style.css");
     // allow:raw_read the folder the import writes into, read once to keep the author's own stylesheet
-    let existing = fs::read_to_string(&style_path).ok();
+    let existing = match fs::read_to_string(&style_path) {
+        Ok(css) => Some(css),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("Failed to read {}: {e}", style_path.display())),
+    };
     if existing.as_deref().is_some_and(has_theme_overrides) {
         summary.theme = ChromePart::LeftUnchanged;
         return Ok(());
@@ -42,9 +47,12 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
         Some(own) => format!("{own}\n\n{faces}{}", overrides.css()),
         None => format!("{faces}{}", overrides.css()),
     };
+    capture.client.check_cancelled()?;
     fs::create_dir_all(&theme_dir).map_err(|e| format!("Failed to create {}: {e}", theme_dir.display()))?;
-    // allow:raw_write the author's own source folder, not build output: the theme stylesheet
-    fs::write(&style_path, css).map_err(|e| format!("Failed to write {}: {e}", style_path.display()))?;
+    if !super::write::save_if_unchanged(&style_path, existing.as_deref(), &css)? {
+        summary.theme = ChromePart::LeftUnchanged;
+        return Ok(());
+    }
     if facts.dark.is_none() {
         fixed_scheme_unless_set(capture.out_dir, scheme_of(&facts.light))?;
     }
@@ -171,9 +179,9 @@ async fn copy_fonts(
         }
         spent += size;
         for (face, file, bytes) in found {
+            if client.cancel.is_cancelled() { return (css, copied); }
             if let Some(bytes) = bytes {
-                // allow:raw_write the author's own source folder, not build output: a font the theme names
-                if let Err(e) = fs::create_dir_all(&dir).and_then(|()| fs::write(dir.join(&file), bytes)) {
+                if let Err(e) = fs::create_dir_all(&dir).and_then(|()| super::write::create_file(&dir.join(&file), &bytes)) {
                     log::warn!("import: font {} not written: {e}", face.source);
                     continue;
                 }

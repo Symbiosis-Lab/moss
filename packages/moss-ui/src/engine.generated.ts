@@ -1558,7 +1558,7 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * `PanelTaskWire`, which strips it. See the
  * module docstring in `tasks.rs` for the full rationale.
  */
-{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | 
+{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | 
 /**
  * A source image file was created, modified (in-place), deleted, or
  * renamed on the filesystem. Emitted by the file watcher BEFORE the

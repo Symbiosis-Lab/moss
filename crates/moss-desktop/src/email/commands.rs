@@ -17,7 +17,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::Path;
-use tauri::Emitter; // Tauri 2 — required for app.emit(...)
+use tauri::{Emitter, Manager}; // Tauri 2 — required for app.emit(...)
 use uuid::Uuid;
 
 use crate::build::features::email::EmailAudience;
@@ -123,13 +123,30 @@ fn partial_emitter(app: tauri::AppHandle) -> impl Fn(&PartialResult) + Send + Cl
     }
 }
 
+fn subscriber_folder(open: &Path, requested: &str) -> Result<std::path::PathBuf, String> {
+    let current = open.canonicalize().map_err(|_| "Site unavailable.")?;
+    if current != Path::new(requested).canonicalize().map_err(|_| "Site unavailable.")? {
+        return Err("This site is no longer open.".into());
+    }
+    Ok(current)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn email_list_subscribers(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
     project_path: String,
 ) -> Result<Vec<Subscriber>, String> {
-    let path = email_data_dir(&project_path).join("subscribers.csv");
-    storage::subscribers_read(&path).map_err(|e| e.to_string())
+    let folder = subscriber_folder(&state.require_project_path()?, &project_path)?;
+    let mut rows = storage::subscribers_read(&MossPaths::new(&folder).data_dir().join("email/subscribers.csv")).map_err(|e| e.to_string())?;
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    if crate::vault::ghost_import::bundle::subscribers::append_local(&data, &folder, &mut rows).is_err() {
+        let label = crate::infra::app_strings::app_t(crate::infra::app_config::app_language(), "ghost_readers_unavailable");
+        let toast = crate::system::utils::ToastPayload::ack(label.to_string());
+        crate::system::feedback_router::present_toast_feedback(&app, crate::events::MossEvent::ShowToast(toast), true);
+    }
+    Ok(rows)
 }
 
 /// The Forms tab: each subscribe form the server has responses for.
@@ -217,7 +234,8 @@ pub async fn email_add_subscriber(
     scope: String,
 ) -> Result<(), String> {
     log::info!(target: "email", "add_subscriber: scope={scope}");
-    let outcome = async {
+    {
+        let _guard = storage::subscriber_mutation();
         let outbox = email_data_dir(&project_path).join("outbox.jsonl");
         let op = OutboxOp::Add {
             id: Uuid::new_v4().to_string(),
@@ -226,6 +244,8 @@ pub async fn email_add_subscriber(
             scope,
         };
         storage::outbox_append(&outbox, &op).map_err(|e| e.to_string())?;
+    }
+    let outcome = async {
         let client = make_client(&project_path)?;
         let data_dir = email_data_dir(&project_path);
         let _ = sync::full_sync(
@@ -249,11 +269,19 @@ pub async fn email_add_subscriber(
 #[specta::specta]
 pub async fn email_remove_subscriber(
     app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
     project_path: String,
     email: String,
+    local: bool,
 ) -> Result<(), String> {
+    let folder = subscriber_folder(&state.require_project_path()?, &project_path)?;
+    let project_path = folder.to_str().ok_or("Site unavailable.")?.to_owned();
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let email = email.trim().to_lowercase();
     log::info!(target: "email", "remove_subscriber");
-    let outcome = async {
+    {
+        let _guard = storage::subscriber_mutation();
+        if crate::vault::ghost_import::bundle::subscribers::remove_local(&data, &folder, &email, local)? { return Ok(()); }
         let outbox = email_data_dir(&project_path).join("outbox.jsonl");
         let op = OutboxOp::Remove {
             id: Uuid::new_v4().to_string(),
@@ -261,6 +289,8 @@ pub async fn email_remove_subscriber(
             email,
         };
         storage::outbox_append(&outbox, &op).map_err(|e| e.to_string())?;
+    }
+    let outcome = async {
         let client = make_client(&project_path)?;
         let data_dir = email_data_dir(&project_path);
         let _ = sync::full_sync(
@@ -284,12 +314,21 @@ pub async fn email_remove_subscriber(
 #[specta::specta]
 pub async fn email_set_subscriber_scope(
     app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
     project_path: String,
     email: String,
     scope: String,
 ) -> Result<(), String> {
+    let folder = subscriber_folder(&state.require_project_path()?, &project_path)?;
+    let project_path = folder.to_str().ok_or("Site unavailable.")?.to_owned();
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let email = email.trim().to_lowercase();
     log::info!(target: "email", "set_subscriber_scope: scope={scope}");
-    let outcome = async {
+    {
+        let _guard = storage::subscriber_mutation();
+        if crate::vault::ghost_import::bundle::subscribers::local_only(&data, &folder, &email)? {
+            return Err("This Ghost subscriber is stored locally.".into());
+        }
         let outbox = email_data_dir(&project_path).join("outbox.jsonl");
         let op = OutboxOp::SetScope {
             id: Uuid::new_v4().to_string(),
@@ -298,6 +337,8 @@ pub async fn email_set_subscriber_scope(
             scope,
         };
         storage::outbox_append(&outbox, &op).map_err(|e| e.to_string())?;
+    }
+    let outcome = async {
         let client = make_client(&project_path)?;
         let data_dir = email_data_dir(&project_path);
         let _ = sync::full_sync(
@@ -326,7 +367,8 @@ pub async fn email_import_subscribers(
 ) -> Result<(), String> {
     let row_count = rows.len();
     log::info!(target: "email", "import_subscribers: count={row_count}");
-    let outcome = async {
+    {
+        let _guard = storage::subscriber_mutation();
         let outbox = email_data_dir(&project_path).join("outbox.jsonl");
         let op = OutboxOp::Import {
             id: Uuid::new_v4().to_string(),
@@ -335,6 +377,8 @@ pub async fn email_import_subscribers(
             mode: ImportMode::Trusted,
         };
         storage::outbox_append(&outbox, &op).map_err(|e| e.to_string())?;
+    }
+    let outcome = async {
         let client = make_client(&project_path)?;
         let data_dir = email_data_dir(&project_path);
         sync::full_sync(

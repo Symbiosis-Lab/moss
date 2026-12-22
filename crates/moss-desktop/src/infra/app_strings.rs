@@ -690,6 +690,18 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::De => "Anderen Ordner wählen",
         },
         // After an import that brought readers from another platform.
+        "ghost_readers_unavailable" => match lang {
+            AppLanguage::En => "Some imported readers are unavailable. Open Subscribers on the computer that imported the site.",
+            AppLanguage::ZhHans => "部分导入的读者不可用。请在导入网站的电脑上打开“订阅者”。",
+            AppLanguage::ZhHant => "部分匯入的讀者無法使用。請在匯入網站的電腦上打開「訂閱者」。",
+            AppLanguage::De => "Einige importierte Leser sind nicht verfügbar. Öffne die Abonnenten auf dem Computer, auf dem du die Website importiert hast.",
+        },
+        "ghost_readers_retry" => match lang {
+            AppLanguage::En => "Your pages are saved. Reopen the folder to finish importing subscribers.",
+            AppLanguage::ZhHans => "页面已保存。请重新打开文件夹以完成订阅者导入。",
+            AppLanguage::ZhHant => "頁面已儲存。請重新打開資料夾以完成訂閱者匯入。",
+            AppLanguage::De => "Die Seiten sind gespeichert. Öffne den Ordner erneut, um den Import der Abonnenten abzuschließen.",
+        },
         "readers_waiting_one" => match lang {
             AppLanguage::En => "1 reader from your import is waiting to be added to Subscribers.",
             AppLanguage::ZhHans => "导入的 1 位读者正在等待加入订阅者。",

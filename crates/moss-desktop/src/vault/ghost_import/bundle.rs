@@ -1,4 +1,4 @@
-//! Private import staging. Nothing here is placed under the site's root.
+//! Raw Ghost exports and private subscriber records stay outside the site.
 use std::{fs, io::Write, path::{Path, PathBuf}};
 use sha2::{Digest, Sha256};
 
@@ -12,6 +12,7 @@ static CLAIMED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new(
 pub struct Bundle {
     root: PathBuf,
     path: PathBuf,
+    pub(super) source: String,
     pub missing: Vec<&'static str>,
 }
 
@@ -86,7 +87,7 @@ impl Bundle {
         private_dir(&imports)?;
         let root = imports.join(uuid::Uuid::new_v4().to_string());
         private_dir(&root)?;
-        let bundle = Self { path: root.join("export"), root, missing: vec![] };
+        let bundle = Self { path: root.join("export"), root, source: String::new(), missing: vec![] };
         private_dir(&bundle.path)?;
         Ok(bundle)
     }
@@ -117,6 +118,7 @@ impl Bundle {
 pub struct Readers {
     directory: PathBuf,
     kept: bool,
+    id: String,
 }
 
 impl Readers {
@@ -127,6 +129,17 @@ impl Readers {
     pub fn settle<T, E>(mut self, result: &Result<T, E>) -> bool {
         self.kept &= result.is_ok();
         self.kept && !reader_files(&self.directory).is_empty()
+    }
+
+    pub fn settle_signed_in<T, E>(mut self, result: &Result<T, E>) -> Result<bool, String> {
+        self.kept &= result.is_ok();
+        if !self.kept || reader_files(&self.directory).is_empty() { return Ok(false); }
+        let marker = self.directory.join(".ready-ghost");
+        if moss_build::infra::atomic_write::write_private_atomic(&marker, self.id.as_bytes()).is_err() {
+            self.kept = false;
+            return Err("Could not save the reader list. Import again to retry.".into());
+        }
+        Ok(true)
     }
 }
 
@@ -147,17 +160,48 @@ impl Drop for Readers {
 /// left by an import that ended before writing any, is replaced.
 pub fn preserve_members(app_data: &Path, folder: &Path) -> Result<Readers, String> {
     let _guard = MEMBERS.lock().map_err(|_| "Private reader storage is busy.")?;
+    claim(app_data, folder, None)
+}
+
+pub fn preserve_signed_in(app_data: &Path, folder: &Path, source: &str) -> Result<Readers, String> {
+    let _guard = MEMBERS.lock().map_err(|_| "Private reader storage is busy.")?;
+    let mut site = url::Url::parse(source).map_err(|_| "Invalid Ghost site.")?;
+    site.set_query(None);
+    site.set_fragment(None);
+    if !matches!(site.scheme(), "http" | "https") || !site.username().is_empty() || site.password().is_some() {
+        return Err("Invalid Ghost site.".into());
+    }
+    claim(app_data, folder, Some(site.to_string()))
+}
+
+#[cfg(unix)]
+fn folder_identity(folder: &Path) -> Result<(u64, u64), String> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(folder).map(|m| (m.dev(), m.ino())).map_err(|_| "Site unavailable.".into())
+}
+
+#[cfg(not(unix))]
+fn folder_identity(_: &Path) -> Result<(u64, u64), String> { Err("Private storage is unavailable.".into()) }
+fn claim(app_data: &Path, folder: &Path, site: Option<String>) -> Result<Readers, String> {
+    let identity = site.as_ref().map(|_| folder_identity(folder)).transpose()?;
     let destination = member_directory(app_data, folder)?;
     let mut claimed = CLAIMED.lock().map_err(|_| "Private reader storage is busy.")?;
     let waiting = "Readers are already waiting. Import or discard that list first.";
     if claimed.contains(&destination) { return Err(waiting.into()); }
     if destination.exists() {
-        if !reader_files(&destination).is_empty() { return Err(waiting.into()); }
+        if let Some(old) = handoff_header(&destination)? {
+            let marker = destination.join(".ready-ghost");
+            if site.is_none() || old.site != site || old.identity != identity || marker.try_exists().map_err(|_| waiting)? {
+                return Err(waiting.into());
+            }
+        }
         fs::remove_dir_all(&destination).map_err(|_| "Could not replace an empty reader record.")?;
     }
     create_private_dir(&destination).map_err(|_| waiting.to_string())?;
     let record = MemberHandoff {
         version: 2,
+        identity,
+        site,
         id: uuid::Uuid::new_v4().to_string(),
         readers: 0,
         directory: destination.clone(),
@@ -171,7 +215,7 @@ pub fn preserve_members(app_data: &Path, folder: &Path) -> Result<Readers, Strin
         return Err(error);
     }
     claimed.push(destination.clone());
-    Ok(Readers { directory: destination, kept: true })
+    Ok(Readers { directory: destination, kept: true, id: record.id })
 }
 
 /// A private directory for readers nobody keeps: an import into a folder whose
@@ -183,7 +227,7 @@ pub fn discarded_readers(cache: &Path) -> Result<Readers, String> {
     if PRIVATE_STORAGE { private_dir(&directory)?; } else {
         fs::create_dir(&directory).map_err(|_| "Private import cache is unavailable.")?;
     }
-    Ok(Readers { directory, kept: false })
+    Ok(Readers { directory, kept: false, id: String::new() })
 }
 
 /// The reader files the engine kept in a handoff: one directory per import
@@ -203,17 +247,11 @@ fn waiting_emails(files: &[PathBuf]) -> Result<Vec<String>, String> {
     let invalid = || "The waiting reader list is invalid.".to_string();
     let named = |name: &str| files.iter().find(|path| path.file_name().is_some_and(|n| n == name));
     let mut emails: Vec<String> = Vec::new();
+    let mut excluded = std::collections::HashSet::new();
     if let Some(path) = named("members.json") {
         let list: serde_json::Value = serde_json::from_slice(&private_read(path)?).map_err(|_| invalid())?;
-        for member in list.get("members").and_then(serde_json::Value::as_array).ok_or_else(invalid)? {
-            // The Admin API lists a member's newsletters; older exports say `subscribed`.
-            let emailed = match member.get("newsletters").and_then(serde_json::Value::as_array) {
-                Some(newsletters) => !newsletters.is_empty(),
-                None => member.get("subscribed").and_then(serde_json::Value::as_bool) != Some(false),
-            };
-            if let Some(email) = member.get("email").and_then(serde_json::Value::as_str).filter(|_| emailed) {
-                emails.push(email.trim().to_string());
-            }
+        for (email, entry) in subscribers::classify(list, "")? {
+            if entry.status.is_some() { emails.push(email); }
         }
     } else if let Some(path) = named("members.csv") {
         let bytes = private_read(path)?;
@@ -224,17 +262,23 @@ fn waiting_emails(files: &[PathBuf]) -> Result<Vec<String>, String> {
         let subscribed = column("subscribed_to_emails");
         for record in reader.records() {
             let record = record.map_err(|_| invalid())?;
-            if subscribed.and_then(|i| record.get(i)).is_some_and(|v| v.trim().eq_ignore_ascii_case("false")) {
+            let status = subscribed.and_then(|i| record.get(i)).unwrap_or_default().trim();
+            if !status.eq_ignore_ascii_case("true") {
+                if let Some(address) = record.get(email) { excluded.insert(address.trim().to_lowercase()); }
                 continue;
             }
             emails.extend(record.get(email).map(|e| e.trim().to_string()));
         }
     }
-    emails.retain(|email| email.contains('@'));
+    emails.retain(|email| email.contains('@') && !excluded.contains(&email.to_lowercase()));
     let mut seen = std::collections::HashSet::new();
     emails.retain(|email| seen.insert(email.to_lowercase()));
     Ok(emails)
 }
+
+#[path = "subscribers.rs"]
+pub(crate) mod subscribers;
+pub use subscribers::{queue_subscribers, recover_subscribers};
 
 /// Safe to expose to the folder report: no member data or private paths.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
@@ -249,6 +293,10 @@ pub struct MemberReport {
 #[serde(deny_unknown_fields)]
 pub struct MemberHandoff {
     version: u8,
+    #[serde(default)]
+    identity: Option<(u64, u64)>,
+    #[serde(default)]
+    site: Option<String>,
     pub id: String,
     /// Counted from the kept files on every read, never stored.
     #[serde(skip)]
@@ -291,16 +339,26 @@ fn private_read(path: &Path) -> Result<Vec<u8>, String> {
 
 /// A record with no reader files beside it is no list: its import is still
 /// running, or ended before the engine wrote any.
-fn read_handoff(directory: &Path) -> Result<Option<MemberHandoff>, String> {
+fn handoff_header(directory: &Path) -> Result<Option<MemberHandoff>, String> {
     if !directory.try_exists().map_err(|_| "Could not inspect private reader storage.")? { return Ok(None); }
     private_dir(directory)?;
     let files = reader_files(directory);
     if files.is_empty() { return Ok(None); }
-    let mut record: MemberHandoff = serde_json::from_slice(&private_read(&directory.join("pending.json"))?)
+    let record: MemberHandoff = serde_json::from_slice(&private_read(&directory.join("pending.json"))?)
         .map_err(|_| "The waiting reader record is incomplete or invalid.")?;
     if record.version != 2 || record.directory != directory || uuid::Uuid::parse_str(&record.id).is_err() {
         return Err("The waiting reader record is invalid.".into());
     }
+    Ok(Some(record))
+}
+
+fn read_handoff(directory: &Path) -> Result<Option<MemberHandoff>, String> {
+    if CLAIMED.lock().map_err(|_| "Private reader storage is busy.")?.iter().any(|d| d == directory) {
+        return Ok(None);
+    }
+    let Some(mut record) = handoff_header(directory)? else { return Ok(None); };
+    if record.site.is_some() { return Ok(None); }
+    let files = reader_files(directory);
     for file in &files { private_read(file)?; }
     record.readers = waiting_emails(&files)?.len();
     Ok(Some(record))
@@ -324,7 +382,11 @@ pub fn pending_emails(app_data: &Path, folder: &Path, expected_id: &str) -> Resu
     let directory = member_directory(app_data, folder)?;
     let record = read_handoff(&directory)?.ok_or("No readers are waiting.")?;
     if record.id != expected_id { return Err("The waiting reader list changed. Open its report again.".into()); }
-    waiting_emails(&reader_files(&directory))
+    let files = reader_files(&directory);
+    if files.iter().any(|p| p.file_name().is_some_and(|name| name == "members.json")) {
+        return Err("Sign in to Ghost to verify newsletter membership.".into());
+    }
+    waiting_emails(&files)
 }
 
 /// Acknowledge committed consumption, or an explicit discard. The expected id
@@ -377,7 +439,8 @@ fn expired(directory: &Path, now: u64) -> bool {
     };
     let parent_present = record.folder.parent().is_some_and(Path::exists);
     let folder_gone = matches!(fs::symlink_metadata(&record.folder), Err(error) if error.kind() == std::io::ErrorKind::NotFound);
-    (folder_gone && parent_present) || record.created.saturating_add(retention) <= now
+    let completed = private_read(&directory.join(".ready-ghost")).is_ok_and(|id| id == record.id.as_bytes());
+    (folder_gone && parent_present) || (!completed && record.created.saturating_add(retention) <= now)
 }
 
 impl Drop for Bundle {

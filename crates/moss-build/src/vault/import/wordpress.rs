@@ -126,7 +126,8 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
     let comments: usize = export.items.iter().map(|i| i.comments).sum();
     if comments > 0 { report.push(format!("Comments counted, not imported: {comments}.")); }
     report.extend(super::page::cover_only_line("Featured images", cover_only));
-    let (result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, scrape, progress)?;
+    let (result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, scrape)?;
+    super::items::pages_ready(&result.scrape, progress);
     if !crawled && !menu.is_empty() {
         let written = paths.fresh(&pages);
         design::place_menu(folder, &written, &menu)?;

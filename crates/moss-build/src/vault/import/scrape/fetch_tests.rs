@@ -1130,3 +1130,25 @@ async fn a_picture_served_with_no_picture_type_is_named_by_its_bytes() {
     let name = download_asset(&url, tmp.path(), &Client::no_own_site(), None).await.unwrap();
     assert!(name.ends_with(".gif"), "{name}");
 }
+
+#[tokio::test]
+async fn ghost_stop_during_media_read_cannot_write_late_or_fetch_the_next_image() {
+    let mut site = test_server().await;
+    let client = Client::no_own_site();
+    let cancel = client.cancel.clone();
+    let image = site.mock("GET", "/image.png").with_header("content-type", "image/png")
+        .with_body_from_request(move |_| {
+            cancel.cancel();
+            b"image".to_vec()
+        }).expect(1).create_async().await;
+    let later = site.mock("GET", "/later.png").expect(0).create_async().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("assets");
+    for name in ["image.png", "later.png"] {
+        let result = download_asset(&format!("{}/{name}", site.url()), &dir, &client, None).await;
+        assert!(result.is_err());
+        assert!(!dir.exists());
+    }
+    image.assert_async().await;
+    later.assert_async().await;
+}

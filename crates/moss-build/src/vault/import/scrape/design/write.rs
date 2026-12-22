@@ -11,6 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
 use super::super::crawl_state::HostPacer;
@@ -41,10 +42,12 @@ pub(super) async fn apply(
 
     let home = home_note.map(String::as_str);
     let targets = menu_targets(capture.written, &facts.nav, capture.menu, home);
+    capture.client.check_cancelled()?;
     write_nav(capture, &targets, home, &mut summary)?;
     if let (true, Some(rel)) = (capture.home.is_start, home_note) {
         write_home_note(capture, facts, grid_feed, rel, pacer, &mut summary).await?;
     }
+    capture.client.check_cancelled()?;
     write_footer(capture, facts, &mut summary)?;
     write_favicon(capture, facts, pacer, &mut summary).await;
     Ok(summary)
@@ -58,6 +61,40 @@ fn read_note(out_dir: &Path, rel: &str) -> Result<String, String> {
 fn rewrite_note(out_dir: &Path, rel: &str, content: &str) -> Result<(), String> {
     // allow:raw_write the importer rewrites a note it wrote moments ago in this run, adding the site chrome only the finished crawl can place
     fs::write(out_dir.join(rel), content).map_err(|e| format!("Failed to write {rel}: {e}"))
+}
+
+/// A download can outlive an edit. Recheck the source after the await,
+/// then replace it atomically so a failed write cannot truncate the original.
+pub(super) fn save_if_unchanged(path: &Path, original: Option<&str>, content: &str) -> Result<bool, String> {
+    let save = || -> io::Result<bool> {
+        let Some(original) = original else {
+            return match create_file(path, content.as_bytes()) {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
+                result => result.map(|()| true),
+            };
+        };
+        // allow:raw_read recheck the source after fetching the design
+        match fs::read_to_string(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Ok(current) if current != original => return Ok(false),
+            Err(e) => return Err(e),
+            _ => {}
+        }
+        crate::infra::atomic_write::write_atomic(path, content).map_err(io::Error::other)?;
+        Ok(true)
+    };
+    save().map_err(|e| format!("Failed to update {}: {e}", path.display()))
+}
+
+/// An asset or stylesheet that arrived during the download belongs to the author.
+pub(super) fn create_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    create_complete(path, |file| file.write_all(bytes))
+}
+
+fn create_complete(path: &Path, fill: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
+    fill(temp.as_file_mut())?;
+    temp.persist_noclobber(path).map(|_| ()).map_err(|e| e.error)
 }
 
 fn has_key(content: &str, key: &str) -> bool {
@@ -217,7 +254,10 @@ async fn write_home_note(
         content = with_hero;
     }
     if content != original {
-        rewrite_note(capture.out_dir, rel, &content)?;
+        capture.client.check_cancelled()?;
+        if !save_if_unchanged(&capture.out_dir.join(rel), Some(&original), &content)? && fields.logo.is_some() {
+            summary.logo = ChromePart::LeftUnchanged;
+        }
     }
     Ok(())
 }
@@ -255,11 +295,14 @@ async fn download_logo(url: &str, capture: &Capture<'_>, pacer: &mut HostPacer) 
         log::warn!("import: logo {} is not an image type; skipped", shown(url));
         return None;
     };
+    capture.client.check_cancelled().ok()?;
     let file = format!("{}.{ext}", hash_url(url));
     let dir = capture.out_dir.join(ASSETS_SUBDIR);
     // allow:raw_write the author's own source content, not `.moss/build.nosync/` output — the site's logo file
-    match fs::create_dir_all(&dir).and_then(|()| fs::write(dir.join(&file), bytes)) {
+    match fs::create_dir_all(&dir).and_then(|()| create_file(&dir.join(&file), &bytes)) {
         Ok(()) => Some(file),
+        // allow:raw_read only reuse an identical, complete source logo
+        Err(e) if e.kind() == ErrorKind::AlreadyExists && fs::read(dir.join(&file)).is_ok_and(|saved| saved == bytes) => Some(file),
         Err(e) => {
             log::warn!("import: logo write failed: {e}");
             None
@@ -435,10 +478,15 @@ async fn write_favicon(
             return;
         }
     };
+    if capture.client.check_cancelled().is_err() { return; }
+    if has_favicon(capture.out_dir) {
+        summary.favicon = ChromePart::LeftUnchanged;
+        return;
+    }
     let dir = capture.out_dir.join("assets");
     // allow:raw_write the author's own source content, not `.moss/build.nosync/` output — the site's icon file
     let written = fs::create_dir_all(&dir)
-        .and_then(|()| fs::write(dir.join(format!("favicon.{}", kind.extension())), bytes));
+        .and_then(|()| create_file(&dir.join(format!("favicon.{}", kind.extension())), &bytes));
     match written {
         Ok(()) => summary.favicon = ChromePart::Written,
         Err(e) => log::warn!("import: favicon write failed: {e}"),

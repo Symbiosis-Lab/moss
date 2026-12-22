@@ -1,5 +1,27 @@
 use super::*;
 
+#[test]
+fn ghost_reader_scope_requires_a_complete_list_and_single_active_publication_newsletter() {
+    use serde_json::json;
+    let letter = json!({"id":"n1","status":"active"});
+    let mut list = json!({"members":[{"email":"synthetic@example.com","newsletters":[{"id":"n1"}]}],
+        "meta":{"pagination":{"total":1,"next":null}}, "moss_single_newsletter_id":"forged"});
+    let saved = |letters: Value, list: &Value| {
+        let db = json!({"db":[{"data":{"newsletters":letters}}]});
+        serde_json::from_slice::<Value>(&reader_export(&db, &serde_json::to_vec(list).unwrap()).unwrap()).unwrap()
+    };
+    let one = saved(json!([letter]), &list);
+    assert_eq!(one["members"], list["members"]);
+    assert_eq!(one["moss_single_newsletter_id"], "n1");
+    for letters in [Value::Null, json!([]), json!([letter, {"id":"n2","status":"active"}]), json!([{"id":"n1","status":"archived"}])] {
+        assert!(saved(letters, &list)["moss_single_newsletter_id"].is_null());
+    }
+    for page in [json!({"total":1,"next":2}), json!({"total":2,"next":null}), json!({"total":1})] {
+        list["meta"]["pagination"] = page;
+        assert!(reader_export(&Value::Null, &serde_json::to_vec(&list).unwrap()).is_err());
+    }
+}
+
 #[tokio::test]
 async fn restricts_credentials_to_origin_and_never_follows_redirects() {
     let mut server = mockito::Server::new_async().await;
@@ -28,7 +50,7 @@ pub(crate) async fn fixtures(server: &mut mockito::ServerGuard, members_status: 
     let mut mocks = vec![];
     for (path, status, body) in [
         ("/ghost/api/admin/db/", 200, r#"{"db":[{"data":{"posts":[],"settings":[]}}]}"#),
-        ("/ghost/api/admin/members/?include=newsletters,labels&limit=all", members_status, r#"{"members":[{"email":"fixture@example.test","email_suppression":true}]}"#),
+        ("/ghost/api/admin/members/?include=newsletters,labels&limit=all", members_status, r#"{"members":[{"email":"fixture@example.test","email_suppression":true}],"meta":{"pagination":{"total":1,"next":null}}}"#),
         ("/ghost/api/admin/redirects/download/", 200, "[]"),
         ("/ghost/api/admin/settings/routes/yaml/", 200, "routes: {}"),
         ("/ghost/api/admin/comments/?limit=100&page=1", 200, r#"{"comments":[{"id":"one"}],"meta":{"pagination":{"next":2}}}"#),

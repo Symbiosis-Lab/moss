@@ -187,7 +187,7 @@ async fn a_dropped_export_with_readers_ends_as_the_folders_waiting_list() {
     std::fs::create_dir(&export).unwrap();
     std::fs::write(export.join("export.json"), r#"{"db":[{"data":{"posts":[{"id":"1","uuid":"u1","slug":"hello","title":"Hello","html":"<p>Public words.</p>","status":"published","visibility":"public"}],"settings":[{"key":"title","value":"Writer"}]}}]}"#).unwrap();
     std::fs::write(export.join("site.json"), r#"{"url":"https://writer.example/"}"#).unwrap();
-    std::fs::write(export.join("members.json"), r#"{"members":[{"email":"one@example.test"},{"email":"two@example.test"}]}"#).unwrap();
+    std::fs::write(export.join("members.json"), r#"{"members":[{"email":"one@example.test","subscribed":true},{"email":"two@example.test","subscribed":true},{"email":"unknown@example.test"}]}"#).unwrap();
     let ended = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let registry = std::sync::Arc::new(crate::tasks::TaskRegistry::new());
     registry.set_emitter(Box::new({
@@ -258,6 +258,60 @@ async fn a_failed_import_keeps_no_readers_and_the_retry_starts() {
     let (retried, kept) = import().await;
     assert!(retried.unwrap().total_pages > 0);
     assert!(kept, "the retry's readers are the list");
+}
+
+#[tokio::test]
+async fn ghost_export_replays_its_phase_to_a_late_listener_and_stops_by_the_same_id() {
+    use std::sync::{Arc, Mutex};
+    let registry = Arc::new(crate::tasks::TaskRegistry::new());
+    let task = ImportTask::start(registry.clone(), "main".into(), engine::CancellationToken::new(), Some("Ghost"));
+    task.handle.progress(None, Some("Export".into()));
+    let id = task.handle.id;
+    let seen = Arc::new(tokio::sync::Notify::new());
+    let wires = Arc::new(Mutex::new(Vec::new()));
+    registry.set_emitter(Box::new({
+        let wires = wires.clone();
+        let seen = seen.clone();
+        move |wire| {
+            wires.lock().unwrap().push(wire);
+            seen.notify_one();
+        }
+    }));
+    let result = task.track(async {
+        tokio::time::timeout(std::time::Duration::from_secs(2), seen.notified()).await.unwrap();
+        assert!(running::stop(id));
+        assert!(task.cancel.is_cancelled());
+        Err("Import cancelled.".into())
+    }).await;
+    assert!(task.finish(result).is_err());
+    assert!(!running::stop(id));
+    let wires = wires.lock().unwrap();
+    assert!(wires.iter().all(|w| w.id == id && w.title.as_deref() == Some("Ghost")));
+    assert!(matches!(&wires[0].state, crate::tasks::TaskState::Running { message: Some(m), .. } if m == "Export"));
+    assert!(matches!(wires.last().unwrap().state, crate::tasks::TaskState::Cancelled));
+}
+
+#[tokio::test]
+async fn ghost_stop_after_ledger_reconciles_committed_pages_and_finishes_cancelled() {
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    moss_build::system::seed_app_version(env!("CARGO_PKG_VERSION"));
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    let bundle = root.path().join("export");
+    std::fs::create_dir(&site).unwrap();
+    std::fs::create_dir(&bundle).unwrap();
+    std::fs::write(bundle.join("site.json"), r#"{"url":"http://127.0.0.1:9/"}"#).unwrap();
+    std::fs::write(bundle.join("export.json"), r#"{"db":[{"data":{"posts":[{"id":"one","uuid":"u1","slug":"one","type":"post","status":"published","visibility":"public","html":"<p>Words</p>","title":"One"}]}}]}"#).unwrap();
+    let registry = Arc::new(crate::tasks::TaskRegistry::new());
+    let task = ImportTask::start(registry, "main".into(), engine::CancellationToken::new(), Some("Ghost"));
+    let refreshes = AtomicUsize::new(0);
+    let result = task.run(bundle.to_string_lossy().into_owned(), site.to_string_lossy().into_owned(),
+        ImportOptions { capture_ghost_design: true, ..Default::default() }, "test", || {
+            assert!(site.join("index.md").is_file());
+            if refreshes.fetch_add(1, Ordering::Relaxed) == 0 { assert!(running::stop(task.handle.id)); }
+        }).await;
+    assert_eq!(task.finish(result).unwrap_err().message, "Import cancelled.");
+    assert_eq!(refreshes.load(Ordering::Relaxed), 2);
 }
 
 /// A running import is a top-level preview row with no title, so the panel
@@ -368,8 +422,21 @@ mod stopping {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    /// A quit stops every running import, so these crawls take turns.
-    static TURNS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    // Loopback admission and quitting affect every import in this process.
+    fn isolated_crawl() -> bool {
+        let name = std::thread::current().name().unwrap().to_owned();
+        let args = ["--exact", name.as_str(), "--test-threads=1"];
+        if std::env::args().skip(1).eq(args.map(String::from)) {
+            moss_build::vault::import::scrape::fetch::allow_loopback();
+            return true;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(args).output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && stdout.contains("test result: ok. 1 passed; 0 failed"),
+            "{stdout}\n{}", String::from_utf8_lossy(&output.stderr));
+        false
+    }
 
     struct Run {
         site: tempfile::TempDir,
@@ -400,8 +467,6 @@ mod stopping {
     async fn crawl_then<F, Fut>(server: &mockito::ServerGuard, stop: F) -> Run
     where F: FnOnce(crate::tasks::TaskId) -> Fut, Fut: std::future::Future<Output = ()> {
         moss_build::system::seed_app_version(env!("CARGO_PKG_VERSION"));
-        moss_build::vault::import::scrape::fetch::allow_loopback();
-        let _turn = TURNS.lock().await;
         let site = tempfile::tempdir().unwrap();
         let wires = Arc::new(Mutex::new(Vec::new()));
         let registry = Arc::new(crate::tasks::TaskRegistry::new());
@@ -436,6 +501,7 @@ mod stopping {
     /// The row's Stop button runs `cancel_task`, which stops the import by its task id.
     #[tokio::test]
     async fn stopping_during_the_crawl_delay_ends_at_once_and_keeps_the_pages() {
+        if !isolated_crawl() { return; }
         let server = slow_site().await;
         let run = crawl_then(&server, |id| async move { assert!(running::stop(id)); }).await;
         assert_stopped_with_the_first_page(&run);
@@ -444,6 +510,7 @@ mod stopping {
     /// A quit stops every running import and waits for it to write.
     #[tokio::test]
     async fn quitting_mid_crawl_writes_the_pages_fetched() {
+        if !isolated_crawl() { return; }
         let server = slow_site().await;
         let run = crawl_then(&server, |_| running::stop_all(Duration::from_secs(10))).await;
         assert_stopped_with_the_first_page(&run);
@@ -452,9 +519,8 @@ mod stopping {
     /// A site larger than the page cap: the import brings the cap's worth and says so.
     #[tokio::test]
     async fn a_crawl_cut_by_the_page_cap_says_so() {
+        if !isolated_crawl() { return; }
         moss_build::system::seed_app_version(env!("CARGO_PKG_VERSION"));
-        moss_build::vault::import::scrape::fetch::allow_loopback();
-        let _turn = TURNS.lock().await;
         let mut server = mockito::Server::new_async().await;
         let links: String = (1..=205).map(|n| format!("<a href=\"/p{n}\">Page {n}</a> ")).collect();
         server.mock("GET", "/").with_header("content-type", "text/html")

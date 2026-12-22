@@ -17,6 +17,11 @@ mod metadata;
 mod paid;
 
 pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: ImportOptions, client: &Client, held: &mut ImportedPages, progress: Progress<'_>) -> Result<ImportResult, String> {
+    let mut scoped = client.clone();
+    scoped.cancel = options.cancel.clone();
+    let client = &scoped;
+    let check_cancelled = || client.check_cancelled();
+    check_cancelled()?;
     let root = std::fs::canonicalize(folder).map_err(|e| e.to_string())?;
     if bundle.root().starts_with(&root) || root.starts_with(bundle.root()) {
         return Err("Keep the export bundle outside the destination project".into());
@@ -47,6 +52,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     let mut cover_only = 0;
     let mut publication = design::Publication::default();
     for post in &posts {
+        check_cancelled()?;
         let slug = text(&post, "slug").unwrap_or_else(|| text(&post, "id").unwrap_or("post"));
         let source = base.join(&format!("{slug}/")).map_err(|e| e.to_string())?;
         if source.origin() != base.origin() { return Err("Post slug leaves the site's origin".into()); }
@@ -88,13 +94,19 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             ids.insert(source.to_string(), (uid.to_string(), id.to_string()));
         }
         let current_url = site.as_ref().map(|_| source.to_string());
-        progress(ScrapeProgress { pages_scraped: pages.len(), pages_failed: 0, pages_broken: 0, current_url, complete: false, ..Default::default() });
         let record: Vec<(&str, &str)> = list.iter().map(|name| ("access", name.as_str())).collect();
         held.recognise(source.as_str(), text(&post, "uuid"), None);
         pages.push(PendingPage::new(source.as_str(), &page.render_with(&record, PageStyle::Html))?);
+        progress(ScrapeProgress {
+            pages_scraped: pages.len(),
+            pages_total: options.capture_ghost_design.then_some(posts.len()),
+            current_url,
+            ..Default::default()
+        });
     }
     let in_use = |tag: &Value| post_tags.iter().any(|link| link["tag_id"] == tag["id"] && posts.iter().any(|post| post["id"] == link["post_id"]));
     for tag in tags.iter().filter(|v| text(v, "visibility") != Some("internal") && in_use(v)) {
+        check_cancelled()?;
         let (Some(slug), Some(name)) = (text(tag, "slug"), text(tag, "name")) else { continue };
         let source = base.join(&format!("tag/{slug}/")).map_err(|e| e.to_string())?;
         if options.capture_ghost_design {
@@ -116,6 +128,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         localize(&mut page, &mut bundle, folder, &base, client, site.is_some(), &mut assets, &mut pacer, &mut report).await?;
         pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html))?);
     }
+    check_cancelled()?;
     let picture = |key| bundle.setting(key).filter(|s| !s.trim().is_empty()).map(|s| absolute(&s, &base));
     let mut home = ImportedPage {
         frontmatter: FrontMatter {
@@ -135,6 +148,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         localize(&mut home, &mut bundle, folder, &base, client, site.is_some(), &mut assets, &mut pacer, &mut report).await?;
         pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
     }
+    check_cancelled()?;
     let subscribers = handoff::retain(&mut bundle, folder, options.private_members_dir.as_deref())?;
     let rows = metadata::rows(&mut bundle, &users, &mut report)?;
     if restricted > 0 {
@@ -143,9 +157,12 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             n => format!("{n} restricted posts retain their full source; builds publish only their public previews."),
         });
     }
+    // Commit the gates, pages and ledger together before observing cancellation again.
+    check_cancelled()?;
     gates.write(&root, &mut report)?;
     report.extend(super::page::cover_only_line("Feature images", cover_only));
     report.push(match subscribers {
+        Some(_) if options.capture_ghost_design => "Reader files were saved privately. Check Subscribers for their status.".into(),
         Some(_) => "Reader files are waiting in private app data for Import a list after publishing; consume or discard them there.".into(),
         None => "No reader list was included.".into(),
     });
@@ -157,12 +174,21 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         false => "No Ghost theme was included.".into(),
     });
     report.push("Newsletter settings, tiers and comments are not imported into pages.".into());
-    let (mut result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, ScrapeResult::default(), progress)?;
+    let (mut result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, ScrapeResult::default())?;
     metadata::ledger(folder, &paths, &ids)?;
-    if options.capture_ghost_design && site.is_some() && !options.cancel.is_cancelled() {
+    super::items::pages_ready(&result.scrape, progress);
+    check_cancelled()?;
+    if options.capture_ghost_design && site.is_some() {
         let written = paths.fresh(&pages);
         if paths.get(base.as_str()).is_some_and(|path| !paths.kept(path)) {
-            match design::capture(folder, &base, &publication, &written, client, &mut pacer, &assets).await {
+            let capture = design::capture(folder, &base, &publication, &written, client, &mut pacer, &assets);
+            let captured = tokio::select! {
+                biased;
+                _ = options.cancel.cancelled() => return Err("Import cancelled.".into()),
+                result = capture => result,
+            };
+            check_cancelled()?;
+            match captured {
                 Ok(summary) => result.scrape.chrome = summary,
                 Err(_) => result.report.push("The public site design could not be imported. Your pages were saved.".into()),
             }
@@ -170,6 +196,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             super::items::write_report(folder, &result.report, &result.scrape)?;
         }
     }
+    check_cancelled()?;
     result.subscribers = subscribers;
     Ok(result)
 }
@@ -221,6 +248,7 @@ async fn localize(
     let downloads = MediaWriter { directory: &dir, prefix: ASSETS_PREFIX, client, referer: Some(base.as_str()) };
     let mut remote = Vec::new();
     for picture in images {
+        client.check_cancelled()?;
         let (raw, address) = (picture.raw.clone(), picture.url.clone());
         if assets.is_settled(&raw) { continue; }
         let url = url::Url::parse(&address).ok();
@@ -240,12 +268,17 @@ async fn localize(
         }
     }
     let mut files = FileProgress::new(remote.len());
-    let result = downloads.download(&remote, assets, Some((pacer, &mut files))).await;
+    let result = tokio::select! {
+        biased;
+        _ = client.cancel.cancelled() => return Err("Import cancelled.".into()),
+        result = downloads.download(&remote, assets, Some((pacer, &mut files))) => result,
+    };
     if result.media_failed > 0 {
         report.push(format!("{} images could not be downloaded; their remote links remain.", result.media_failed));
     }
     let scope = UrlScope::new(base.as_str()).map_err(|e| e.to_string())?;
     for address in site_link_urls(&page.body, base.as_str(), &scope).chain(embed_urls(&page.body)) {
+        client.check_cancelled()?;
         if assets.is_settled(&address) { continue; }
         let Ok(url) = url::Url::parse(&address) else { continue };
         let name = url.path().trim_start_matches('/');
@@ -263,7 +296,14 @@ async fn localize(
                     continue;
                 }
             }
-            Ok(None) if fetch && matches!(downloads.linked(&address, assets, pacer, LINKED_FILE_MAX_BYTES).await, Ok(Downloaded::Saved(_))) => continue,
+            Ok(None) if fetch => {
+                let result = tokio::select! {
+                    biased;
+                    _ = client.cancel.cancelled() => return Err("Import cancelled.".into()),
+                    result = downloads.linked(&address, assets, pacer, LINKED_FILE_MAX_BYTES) => result,
+                };
+                if matches!(result, Ok(Downloaded::Saved(_))) { continue; }
+            }
             _ => {}
         }
         assets.keep_remote(address);

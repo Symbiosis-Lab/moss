@@ -305,3 +305,42 @@ async fn a_favicon_written_as_a_data_url_is_decoded_and_never_requested() {
         assert_eq!(read(tmp.path(), "assets/favicon.svg"), svg, "{url}");
     }
 }
+
+#[tokio::test]
+async fn home_changes_during_logo_download_survive() {
+    for replacement in [Some("Edited by hand"), None] {
+        let (tmp, written) = folder();
+        let home = tmp.path().join("index.md");
+        let mut p = private_pair().await;
+        let mut f = facts();
+        f.logo = Some(format!("{}/logo.png", p.own.url()));
+        let logo = p.own.mock("GET", "/logo.png").with_body_from_request(move |_| {
+            match replacement {
+                Some(edit) => fs::write(&home, edit).unwrap(),
+                None => fs::remove_file(&home).unwrap(),
+            }
+            b"\x89PNG\r\n\x1a\nimage".to_vec()
+        }).expect(1).create_async().await;
+
+        let summary = run_as(tmp.path(), &written, &f, &p.client).await;
+
+        logo.assert_async().await;
+        assert_eq!(summary.logo, ChromePart::LeftUnchanged);
+        assert_eq!(fs::read_to_string(tmp.path().join("index.md")).ok().as_deref(), replacement);
+    }
+}
+
+#[test]
+fn ghost_failed_asset_write_is_never_reused_as_a_finished_file() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("logo.png");
+    let failed = create_complete(&path, |file| {
+        file.write_all(b"partial")?;
+        Err(io::Error::other("disk full"))
+    });
+    assert!(failed.is_err());
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    create_file(&path, b"complete").unwrap();
+    assert_eq!(create_file(&path, b"other").unwrap_err().kind(), ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(path).unwrap(), b"complete");
+}

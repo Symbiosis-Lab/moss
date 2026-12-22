@@ -1343,7 +1343,7 @@ async actionPanelLoadingPainted(token: number) : Promise<void> {
 /**
  * The browser panel occupying the slot, even before its webview is added.
  */
-async browserPanelOpen() : Promise<ActionPanelOpened | null> {
+async browserPanelOpen() : Promise<BrowserSnapshot | null> {
     return await TAURI_INVOKE("browser_panel_open");
 },
 async browserPanelChrome() : Promise<Result<PanelChrome, string>> {
@@ -2960,9 +2960,9 @@ async emailAddSubscriber(projectPath: string, email: string, scope: string) : Pr
     else return { status: "error", error: e  as any };
 }
 },
-async emailRemoveSubscriber(projectPath: string, email: string) : Promise<Result<null, string>> {
+async emailRemoveSubscriber(projectPath: string, email: string, local: boolean) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("email_remove_subscriber", { projectPath, email }) };
+    return { status: "ok", data: await TAURI_INVOKE("email_remove_subscriber", { projectPath, email, local }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -4221,6 +4221,8 @@ success: boolean }
  * each page's title, and on any other page it means `On`.
  */
 export type BreadcrumbSetting = "On" | "Off" | "Label"
+export type BrowserDisplay = "loading" | "failed" | "ready"
+export type BrowserSnapshot = { panel: ActionPanelOpened; state: BrowserDisplay }
 /**
  * Build completion event - emitted when ALL tasks complete
  * 
@@ -6263,7 +6265,7 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * `PanelTaskWire`, which strips it. See the
  * module docstring in `tasks.rs` for the full rationale.
  */
-{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | 
+{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | 
 /**
  * A source image file was created, modified (in-place), deleted, or
  * renamed on the filesystem. Emitted by the file watcher BEFORE the
@@ -9508,7 +9510,11 @@ export type Subscriber = { email: string; scope: string; status: SubscriberStatu
  * migration window. Default false for newly-collected subscribers.
  */
 legacyPreScope?: boolean }
-export type SubscriberStatus = "pending" | "confirmed" | "unverified" | "bounced" | "complained" | "unsubscribed"
+export type SubscriberStatus = "pending" | "confirmed" | "unverified" | "bounced" | "complained" | "unsubscribed" | 
+/**
+ * Local Ghost readers. Neither state belongs to the sendable audience.
+ */
+"queued" | "uncertain"
 /**
  * Subscription status returned by the seta backend.
  * 

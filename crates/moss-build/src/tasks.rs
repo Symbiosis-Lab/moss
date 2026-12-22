@@ -1209,6 +1209,11 @@ impl TaskHandle {
         self
     }
 
+    /// Re-emit elapsed time and the current phase for a late subscriber.
+    pub fn refresh(&self) {
+        self.registry.with_task(&self.key, self.id, |_| {});
+    }
+
     /// Update progress. `fraction` should be in `[0.0, 1.0]` when known;
     /// `None` means indeterminate (the Ambient renderer pulses instead
     /// of fills). A `progress()` after `awaiting()` implicitly transitions

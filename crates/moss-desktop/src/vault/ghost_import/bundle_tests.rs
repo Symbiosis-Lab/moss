@@ -40,7 +40,7 @@ fn a_claim_is_the_waiting_list_once_the_engine_writes_readers_into_it() {
     let kept = engine_keeps(&readers, &[("members.json", br#"{"members":[{"email":"a@example.test"},{"email":"b@example.test"},{"email":"c@example.test"}]}"#)]);
     drop(readers);
     let record = pending_members(&data, &site).unwrap().unwrap();
-    assert_eq!((record.readers, record.directory.as_path()), (3, directory.as_path()));
+    assert_eq!((record.readers, record.directory.as_path()), (0, directory.as_path()));
     assert!(preserve_members(&data, &site).is_err(), "an unconsumed list is never overwritten");
     assert_eq!(fs::read_dir(&site).unwrap().count(), 0);
     assert!(remove_pending_members(&data, &site, "stale-report").is_err());
@@ -90,7 +90,7 @@ fn readers_are_counted_from_ghost_csv_when_no_json_was_kept() {
     let readers = preserve_members(&data, &site).unwrap();
     engine_keeps(&readers, &[("members.csv", b"email,name\na@example.test,\"Ann, B\"\nb@example.test,Bo\n"), ("email-disabled.csv", b"email\nb@example.test\n")]);
     drop(readers);
-    assert_eq!(pending_members(&data, &site).unwrap().unwrap().readers, 2);
+    assert_eq!(pending_members(&data, &site).unwrap().unwrap().readers, 0);
 }
 
 /// A Ghost import leaves its readers waiting; adding them reads only the
@@ -102,10 +102,10 @@ fn the_waiting_list_adds_only_readers_ghost_still_emails() {
     let site = root.path().join("site"); fs::create_dir(&site).unwrap();
     let data = root.path().join("data");
     let readers = preserve_members(&data, &site).unwrap();
-    engine_keeps(&readers, &[("members.json", br#"{"members":[
+    engine_keeps(&readers, &[("members.json", br#"{"moss_single_newsletter_id":"n1","members":[
         {"email":"news@example.test","newsletters":[{"id":"n1"}]},
         {"email":"left@example.test","newsletters":[]},
-        {"email":" old@example.test ","subscribed":true},
+        {"email":" old@example.test ","subscribed":true,"newsletters":[{"id":"n1"}]},
         {"email":"off@example.test","subscribed":false},
         {"email":"plain@example.test"},
         {"email":"NEWS@example.test","newsletters":[{"id":"n1"}]},
@@ -113,10 +113,9 @@ fn the_waiting_list_adds_only_readers_ghost_still_emails() {
     ]}"#)]);
     drop(readers);
     let record = pending_members(&data, &site).unwrap().unwrap();
-    assert_eq!(record.readers, 3);
+    assert_eq!(record.readers, 2);
     assert!(pending_emails(&data, &site, "stale-report").is_err());
-    assert_eq!(pending_emails(&data, &site, &record.id).unwrap(),
-        ["news@example.test", "old@example.test", "plain@example.test"]);
+    assert!(pending_emails(&data, &site, &record.id).is_err(), "an unsigned bundle cannot assert site-wide consent");
     assert!(pending_members(&data, &site).unwrap().is_some(), "reading the list does not consume it");
 }
 
@@ -184,7 +183,8 @@ async fn a_failed_import_keeps_no_readers_even_those_the_engine_wrote() {
         let root = tempfile::tempdir().unwrap();
         let site = root.path().join("site"); fs::create_dir(&site).unwrap();
         let data = root.path().join("data");
-        let bundle = Bundle::create(&root.path().join("cache")).unwrap();
+        let mut bundle = Bundle::create(&root.path().join("cache")).unwrap();
+        bundle.source = "https://writer.example/".into();
         bundle.write("export.json", br#"{"db":[{"data":{"posts":[]}}]}"#).unwrap();
         let staging = bundle.path().to_owned();
         let (result, kept): (Result<(), String>, bool) = crate::vault::ghost_import::import_export(
@@ -277,4 +277,261 @@ fn the_start_sweep_deletes_a_record_its_import_never_wrote_readers_beside() {
     CLAIMED.lock().unwrap().retain(|claimed| claimed != &directory);
     sweep_handoffs(&data);
     assert!(!directory.exists());
+}
+
+#[cfg(unix)]
+fn staged(data: &Path, site: &Path, json: &[u8]) {
+    staged_source(data, site, "https://example.com/", json);
+}
+
+#[cfg(unix)]
+fn staged_source(data: &Path, site: &Path, source: &str, json: &[u8]) {
+    let readers = preserve_signed_in(data, site, source).unwrap();
+    let mut members: serde_json::Value = serde_json::from_slice(json).unwrap();
+    members["moss_complete"] = true.into();
+    let bytes = serde_json::to_vec(&members).unwrap();
+    engine_keeps(&readers, &[("members.json", &bytes)]);
+    assert!(readers.settle_signed_in(&Ok::<(), ()>(())).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_subscribers_stay_private_across_restart_and_local_removal() {
+    use crate::email::{storage, SubscriberStatus};
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    let members = br#"{"moss_single_newsletter_id":"n","members":[
+        {"email":"yes@example.test","newsletters":[{"id":"n"}],"email_suppression":{"suppressed":false}},
+        {"email":"YES@example.test","newsletters":[{"id":"n"}]},
+        {"email":"other@example.test","newsletters":[{"id":"different"}]},
+        {"email":"disabled@example.test","newsletters":[{"id":"n"}],"email_suppression":{"suppressed":true}},
+        {"email":"left@example.test","newsletters":[],"subscribed":true},
+        {"email":"off@example.test","newsletters":[{"id":"n"}]},
+        {"email":"OFF@example.test","subscribed":false},
+        {"email":"unknown@example.test"},
+        {"email":"bad","newsletters":[{"id":"n"}]}
+    ]}"#;
+    staged(&data, &site, members);
+    assert_eq!(queue_subscribers(&data, &site).unwrap(), 2);
+    let dir = site.join(".moss/data/email");
+    let link = dir.join("ghost-readers");
+    assert_eq!(fs::metadata(&link).unwrap().permissions().mode() & 0o777, 0o600);
+    let id = fs::read_to_string(&link).unwrap();
+    assert!(uuid::Uuid::parse_str(&id).is_ok());
+    assert!(pending_members(&data, &site).unwrap().is_none());
+    sweep_at(&data, std::time::SystemTime::now() + UNCLAIMED_RETENTION);
+    let mut rows = vec![];
+    subscribers::append_local(&data, &site, &mut rows).unwrap();
+    assert_eq!(rows.len(), 2);
+    rows.sort_by(|a, b| b.email.cmp(&a.email));
+    assert_eq!(rows[0].email, "yes@example.test");
+    assert_eq!(rows[0].status, SubscriberStatus::Queued);
+    assert_eq!(rows[1].status, SubscriberStatus::Uncertain);
+    assert!(subscribers::remove_local(&data, &site, "YES@example.test", true).unwrap());
+    staged(&data, &site, members);
+    assert_eq!(queue_subscribers(&data, &site).unwrap(), 1);
+    assert_eq!(fs::read_to_string(&link).unwrap(), id);
+    assert!(storage::outbox_read(&dir.join("outbox.jsonl")).unwrap().is_empty());
+    assert!(!dir.join("subscribers.csv").exists());
+    fs::write(&link, "forged").unwrap();
+    assert!(subscribers::append_local(&data, &site, &mut vec![]).is_err());
+    let copy = root.path().join("copy");
+    fs::create_dir_all(copy.join(".moss/data/email")).unwrap();
+    private_write(&copy.join(".moss/data/email/ghost-readers"), id.as_bytes()).unwrap();
+    assert!(subscribers::append_local(&data, &copy, &mut vec![]).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_ambiguous_consent_never_reaches_manual_add_or_overwrites_an_existing_address() {
+    use crate::email::{storage, SubscriberStatus};
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    let mut members: Vec<_> = (0..101).map(|n| serde_json::json!({
+        "email":format!("reader{n}@example.test"), "newsletters":[{"id":"one"}]
+    })).collect();
+    members.push(serde_json::json!({"email":"other@example.test","subscribed":false}));
+    let input = serde_json::to_vec(&serde_json::json!({"members":members})).unwrap();
+    staged(&data, &site, &input);
+    let handoff = handoff_header(&member_directory(&data, &site).unwrap()).unwrap().unwrap();
+    assert!(pending_members(&data, &site).unwrap().is_none());
+    assert!(pending_emails(&data, &site, &handoff.id).is_err());
+    assert_eq!(queue_subscribers(&data, &site).unwrap(), 101);
+    let mut rows = vec![];
+    subscribers::append_local(&data, &site, &mut rows).unwrap();
+    assert_eq!(rows.len(), 101);
+    assert!(rows.iter().all(|row| row.status == SubscriberStatus::Uncertain));
+    rows.truncate(2);
+    rows[0].status = SubscriberStatus::Confirmed;
+    rows[1].status = SubscriberStatus::Unsubscribed;
+    storage::subscribers_write(&site.join(".moss/data/email/subscribers.csv"), &rows).unwrap();
+    subscribers::append_local(&data, &site, &mut rows).unwrap();
+    assert_eq!(rows.len(), 101);
+    assert_eq!(rows[0].status, SubscriberStatus::Confirmed);
+    assert_eq!(rows[1].status, SubscriberStatus::Unsubscribed);
+    assert!(!subscribers::remove_local(&data, &site, "reader0@example.test", false).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_only_completed_signed_in_handoffs_recover_and_masked_rows_survive() {
+    use crate::email::{storage, OutboxOp};
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    let members = br#"{"moss_single_newsletter_id":"n","members":[{"email":"one@example.test","newsletters":[{"id":"n"}]}]}"#;
+    let readers = preserve_members(&data, &site).unwrap();
+    engine_keeps(&readers, &[("members.json", members)]);
+    assert_eq!(recover_subscribers(&data, &site).unwrap(), None);
+    assert!(readers.settle(&Ok::<(), ()>(())));
+    assert_eq!(recover_subscribers(&data, &site).unwrap(), None);
+    let legacy = pending_members(&data, &site).unwrap().unwrap();
+    remove_pending_members(&data, &site, &legacy.id).unwrap();
+    staged(&data, &site, members);
+    let outbox = site.join(".moss/data/email/outbox.jsonl");
+    storage::outbox_append(&outbox, &OutboxOp::Add {
+        id:"attempt".into(), ts: 0, email: "one@example.test".into(), scope: String::new(),
+    }).unwrap();
+    assert_eq!(recover_subscribers(&data, &site).unwrap(), Some(0));
+    assert!(pending_members(&data, &site).unwrap().is_none());
+    storage::outbox_remove(&outbox, &["attempt".into()]).unwrap();
+    assert!(subscribers::local_only(&data, &site, "one@example.test").unwrap());
+    staged_source(&data, &site, "https://another.example/", br#"{"members":[{"email":"two@example.test","subscribed":true}]}"#);
+    assert_eq!(recover_subscribers(&data, &site).unwrap(), Some(2));
+    assert_eq!(recover_subscribers(&data, &site).unwrap(), None);
+    let mut rows = vec![];
+    subscribers::append_local(&data, &site, &mut rows).unwrap();
+    assert_eq!(rows.len(), 2);
+    let link = site.join(".moss/data/email/ghost-readers");
+    fs::remove_file(&link).unwrap();
+    staged(&data, &site, members);
+    assert!(queue_subscribers(&data, &site).is_err());
+    assert!(handoff_header(&member_directory(&data, &site).unwrap()).unwrap().is_some());
+    assert!(pending_members(&data, &site).unwrap().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_local_changes_account_for_overlapping_outbox_additions() {
+    use crate::email::{storage, OutboxOp, ImportMode, ImportRow};
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    staged(&data, &site, br#"{"members":[
+        {"email":"one@example.test","subscribed":true},
+        {"email":"two@example.test","subscribed":true},
+        {"email":"three@example.test","subscribed":true}
+    ]}"#);
+    assert_eq!(queue_subscribers(&data, &site).unwrap(), 3);
+    let outbox = site.join(".moss/data/email/outbox.jsonl");
+    storage::outbox_append(&outbox, &OutboxOp::Add {
+        id:"add".into(), ts: 0, email:" ONE@example.test ".into(), scope:String::new(),
+    }).unwrap();
+    storage::outbox_append(&outbox, &OutboxOp::Import {
+        id:"import".into(), ts: 1, mode:ImportMode::Trusted,
+        rows:vec![ImportRow { email:"two@example.test".into(), scope:String::new() }],
+    }).unwrap();
+    for email in ["one@example.test", " TWO@example.test "] {
+        assert!(!subscribers::local_only(&data, &site, email).unwrap());
+        assert!(!subscribers::remove_local(&data, &site, email, false).unwrap());
+    }
+    storage::outbox_append(&outbox, &OutboxOp::SetScope {
+        id:"scope".into(), ts: 2, email:"three@example.test".into(), scope:"en".into(),
+    }).unwrap();
+    assert!(subscribers::local_only(&data, &site, " THREE@example.test ").unwrap());
+    assert!(subscribers::remove_local(&data, &site, " three@example.test ", true).unwrap());
+    storage::outbox_remove(&outbox, &["add".into(), "import".into(), "scope".into()]).unwrap();
+    let mut rows = vec![];
+    subscribers::append_local(&data, &site, &mut rows).unwrap();
+    assert!(rows.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_reimport_reconciles_only_the_same_complete_source() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    staged(&data, &site, br#"{"members":[{"email":"one@example.test","subscribed":true,"name":"UNNEEDED_PROFILE"}]}"#);
+    assert_eq!(queue_subscribers(&data, &site).unwrap(), 1);
+    staged_source(&data, &site, "https://other.example/", br#"{"members":[{"email":"other@example.test","subscribed":true}]}"#);
+    assert_eq!(queue_subscribers(&data, &site).unwrap(), 2);
+    staged(&data, &site, br#"{"members":[]}"#);
+    assert_eq!(queue_subscribers(&data, &site).unwrap(), 1);
+    let mut rows = vec![];
+    subscribers::append_local(&data, &site, &mut rows).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].email, "other@example.test");
+    let archive = fs::read_dir(data.join("ghost-subscribers")).unwrap().next().unwrap().unwrap().path();
+    let private = fs::read_to_string(archive).unwrap();
+    assert!(private.contains("one@example.test"));
+    assert!(!private.contains("UNNEEDED_PROFILE"));
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_recovery_requires_the_original_directory_even_before_the_first_enqueue() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    let retained = root.path().join("original");
+    let data = root.path().join("data");
+    fs::create_dir(&site).unwrap();
+    staged(&data, &site, br#"{"moss_single_newsletter_id":"n","members":[{"email":"one@example.test","newsletters":[{"id":"n"}]}]}"#);
+    fs::rename(&site, &retained).unwrap();
+    fs::create_dir(&site).unwrap();
+    assert!(recover_subscribers(&data, &site).is_err());
+    assert!(!site.join(".moss/data/email/ghost-readers").exists());
+    let mut rows = vec![];
+    subscribers::append_local(&data, &site, &mut rows).unwrap();
+    assert!(rows.is_empty());
+    fs::rename(&site, root.path().join("replacement")).unwrap();
+    fs::rename(&retained, &site).unwrap();
+    assert_eq!(recover_subscribers(&data, &site).unwrap(), Some(1));
+    subscribers::append_local(&data, &site, &mut rows).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].email, "one@example.test");
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_losing_a_displayed_private_row_never_redirects_the_edit_to_the_network() {
+    use crate::email::{storage, SubscriberStatus};
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    staged(&data, &site, br#"{"members":[{"email":"local@example.test","subscribed":true}]}"#);
+    queue_subscribers(&data, &site).unwrap();
+    let mut rows = vec![];
+    subscribers::append_local(&data, &site, &mut rows).unwrap();
+    let email = &rows[0].email;
+    let dir = site.join(".moss/data/email");
+    let link = dir.join("ghost-readers");
+    fs::remove_file(&link).unwrap();
+    for part in ["missing", "replacement", "unreadable"] {
+        if part == "replacement" { private_write(&link, b"other").unwrap(); }
+        if part == "unreadable" {
+            fs::remove_file(&link).unwrap();
+            fs::create_dir(&link).unwrap();
+        }
+        assert!(subscribers::remove_local(&data, &site, email, true).is_err());
+        assert!(subscribers::remove_local(&data, &site, email, false).is_err());
+        assert!(subscribers::local_only(&data, &site, email).is_err());
+        assert!(!dir.join("outbox.jsonl").exists());
+    }
+    fs::remove_dir(&link).unwrap();
+    let mut remote = rows[0].clone();
+    remote.status = SubscriberStatus::Confirmed;
+    storage::subscribers_write(&dir.join("subscribers.csv"), &[remote]).unwrap();
+    assert!(subscribers::remove_local(&data, &site, email, true).is_err());
+    assert!(!subscribers::remove_local(&data, &site, email, false).unwrap());
+    assert!(!subscribers::local_only(&data, &site, email).unwrap());
 }

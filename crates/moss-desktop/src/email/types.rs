@@ -33,6 +33,8 @@ pub struct Subscriber {
 #[serde(rename_all = "lowercase")]
 pub enum SubscriberStatus {
     Pending, Confirmed, Unverified, Bounced, Complained, Unsubscribed,
+    /// Local Ghost readers. Neither state belongs to the sendable audience.
+    Queued, Uncertain,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -164,10 +164,10 @@ impl ImportedPages {
 }
 
 /// Write a source's pages and old addresses into `folder`, add the report's
-/// last line, write the report, and send the one `complete` event.
+/// last line and write the report.
 pub(crate) fn write_items(
     folder: &Path, site: Option<&url::Url>, held: &mut ImportedPages, pages: &[PendingPage],
-    redirects: Vec<(String, String)>, mut report: Vec<String>, mut scrape: ScrapeResult, progress: Progress<'_>,
+    redirects: Vec<(String, String)>, mut report: Vec<String>, mut scrape: ScrapeResult,
 ) -> Result<(ImportResult, OutputPaths), String> {
     let scope = UrlScope::new(base_of(site).as_str()).map_err(|e| e.to_string())?;
     let paths = OutputPaths::reserve_with(folder, &scope, pages, held, &Default::default())?;
@@ -179,8 +179,12 @@ pub(crate) fn write_items(
     report.push(pages_line(&scrape));
     write_report(folder, &report, &scrape)?;
     scrape.success = true;
-    progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages, pages_failed: scrape.failed_pages, pages_broken: scrape.broken_pages, current_url: None, complete: true, ..Default::default() });
     Ok((ImportResult { scrape, report, subscribers: None }, paths))
+}
+
+/// Notify the host only once a preview can read the pages and their source metadata.
+pub(crate) fn pages_ready(scrape: &ScrapeResult, progress: Progress<'_>) {
+    progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages, pages_failed: scrape.failed_pages, pages_broken: scrape.broken_pages, current_url: None, complete: true, ..Default::default() });
 }
 
 /// The report's closing line: what the import wrote and what it left.

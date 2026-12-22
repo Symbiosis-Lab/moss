@@ -22,6 +22,7 @@ import { mountReplyTo } from './subscribers/reply-to';
 import { mountWaitingReaders } from './subscribers/waiting-readers';
 import { mountServiceRow, type NewsletterServiceHooks } from './subscribers/newsletter-service-deps';
 import { onPointerOutside } from '../../shared/pointer-outside';
+import { countDeliverable } from '../../workflows/email/audience-display';
 import { downloadCsv } from '../../shared/csv';
 
 /** Freshness uses a successful sync, else the cache mtime; never invent an age. */
@@ -37,9 +38,11 @@ export interface SubscribersSectionOptions {
   newsletter?: NewsletterServiceHooks;
 }
 
-type StatusIcon = { glyph: string; tooltipKey: keyof UiStringMap };
+type StatusIcon = { local?: boolean; glyph: string; tooltipKey: keyof UiStringMap };
 
 const STATUS_ICONS: Record<string, StatusIcon> = {
+  queued:       { local: true, glyph: '◷', tooltipKey: 'subscribers.status_queued' },
+  uncertain:    { local: true, glyph: '◇', tooltipKey: 'subscribers.status_uncertain' },
   confirmed:    { glyph: '✓', tooltipKey: 'subscribers.status_confirmed' },
   unverified:   { glyph: '⚠', tooltipKey: 'subscribers.status_unverified' },
   pending:      { glyph: '⊝', tooltipKey: 'subscribers.status_pending' },
@@ -144,9 +147,13 @@ export class SubscribersSection implements SettingsSection {
       },
     });
 
-    // Reconcile when another caller refreshes the cache.
+    // Recovery may finish before the first cache read and language metadata.
+    // Re-read after mounting so an older result cannot retire a recovered row.
+    let opening = true;
+    let changedWhileOpening = false;
     this.unsubscribeSubscribersChanged = eventBus.on(Events.EMAIL_SUBSCRIBERS_CHANGED, () => {
-      this.requestRepaint();
+      if (opening) changedWhileOpening = true;
+      else this.requestRepaint();
     });
 
     // Load site langs + subscribers in parallel; both are cheap LOCAL reads.
@@ -188,6 +195,8 @@ export class SubscribersSection implements SettingsSection {
     const hadDeploymentAtMount = this.hasDeployment;
 
     this.render();
+    opening = false;
+    if (changedWhileOpening) this.requestRepaint();
 
     // Once the first deploy lands, retry immediately instead of waiting for
     // the next mount — the site now has a site_id and can actually sync.
@@ -398,11 +407,13 @@ export class SubscribersSection implements SettingsSection {
       ? this.subscribers
       : this.subscribers.filter((s) => s.scope === this.currentFilter);
 
+    const count = countDeliverable(this.subscribers, '').total;
+    const audience = count === this.subscribers.length ? String(count) : t('subscribers.eligible_count', { count });
+    const summary = this.summary();
     if (this.container.querySelector('.moss-section')) {
       this.reconcileRows(filtered);
-      this.container.querySelector('.moss-subscribers__count')!.textContent = String(this.subscribers.length);
-      const summary = this.container.querySelector('.moss-subscribers__summary');
-      if (summary) summary.innerHTML = this.langCounts();
+      this.container.querySelector('.moss-subscribers__count')!.textContent = audience;
+      this.container.querySelector('.moss-subscribers__summary')!.textContent = summary;
       this.container.querySelector<HTMLElement>('.moss-subscribers__list-footer')!.hidden = this.subscribers.length === 0;
       this.updateStamp();
       this._applyErrorSlot();
@@ -416,10 +427,10 @@ export class SubscribersSection implements SettingsSection {
       <div class="moss-section">
         <div class="moss-section__header">
           <div class="moss-subscribers__titlebar">
-            <h2 class="moss-section__title">${escapeHtml(t('subscribers.title'))} <span class="moss-subscribers__count">${this.subscribers.length}</span></h2>
+            <h2 class="moss-section__title">${escapeHtml(t('subscribers.title'))} <span class="moss-subscribers__count">${escapeHtml(audience)}</span></h2>
             <button class="moss-btn moss-btn-primary moss-btn--small" data-action="add">${escapeHtml(t('subscribers.add'))}</button>
           </div>
-          ${this.isMultiLang ? `<div class="moss-subscribers__summary">${this.langCounts()}</div>` : ''}
+          <div class="moss-subscribers__summary" role="status">${escapeHtml(summary)}</div>
           ${stamp ? `<div class="moss-subscribers__stamp-row">${stamp}</div>` : ''}
         </div>
         <div class="moss-subscribers__waiting" role="status" hidden></div>
@@ -523,13 +534,13 @@ export class SubscribersSection implements SettingsSection {
     return `
       <tr data-email="${escapeHtml(s.email)}">
         <td class="moss-subscribers__td-email">${escapeHtml(s.email)}</td>
-        ${this.isMultiLang
-          ? `<td class="moss-subscribers__lang-cell" data-action="edit-scope" data-scope="${escapeHtml(s.scope)}" data-tooltip-position="top" data-tooltip="${escapeHtml(t('subscribers.click_to_change'))}">${escapeHtml(this.scopeLabel(s.scope))}</td>`
-          : ''}
-        <td class="moss-subscribers__td-status" data-tooltip-position="top" data-tooltip="${escapeHtml(tooltip)}">${glyph}</td>
+        ${!this.isMultiLang ? '' : statusDef?.local
+          ? `<td>${escapeHtml(this.scopeLabel(s.scope))}</td>`
+          : `<td class="moss-subscribers__lang-cell" data-action="edit-scope" data-scope="${escapeHtml(s.scope)}" data-tooltip-position="top" data-tooltip="${escapeHtml(t('subscribers.click_to_change'))}">${escapeHtml(this.scopeLabel(s.scope))}</td>`}
+        <td class="moss-subscribers__td-status" data-tooltip-position="top" data-tooltip="${escapeHtml(tooltip)}" aria-label="${escapeHtml(tooltip)}">${glyph}</td>
         <td class="moss-subscribers__td-date">${escapeHtml(date)}</td>
         <td class="moss-subscribers__td-actions">
-          <button class="moss-link--subtle moss-subscribers__remove" data-action="remove" aria-label="${escapeHtml(t('subscribers.remove_aria', { email: s.email }))}">×</button>
+          <button class="moss-link--subtle moss-subscribers__remove" data-action="remove" data-local="${statusDef?.local === true}" aria-label="${escapeHtml(t('subscribers.remove_aria', { email: s.email }))}">×</button>
         </td>
       </tr>`;
   }
@@ -542,13 +553,15 @@ export class SubscribersSection implements SettingsSection {
       </select>`;
   }
 
-  private langCounts(): string {
-    return this.siteLangs
-      .map((l) => {
-        const n = this.subscribers.filter((s) => s.scope === l).length;
-        return `${escapeHtml(this.scopeLabel(l))} ${n.toLocaleString()}`;
-      })
-      .join('  ·  ');
+  private summary(): string {
+    const parts = this.isMultiLang ? this.siteLangs.map(scope =>
+      `${this.scopeLabel(scope)} ${countDeliverable(this.subscribers, scope).total.toLocaleString()}`) : [];
+    for (const [status, icon] of Object.entries(STATUS_ICONS)) {
+      if (!icon.local) continue;
+      const n = this.subscribers.filter(s => s.status === status).length;
+      if (n) parts.push(`${t(icon.tooltipKey)} ${n.toLocaleString()}`);
+    }
+    return parts.join('  ·  ');
   }
 
   // --- Listeners ---------------------------------------------------------
@@ -599,6 +612,10 @@ export class SubscribersSection implements SettingsSection {
         template.innerHTML = this.renderRow(subscriber);
         const next = template.content.firstElementChild as HTMLTableRowElement;
         Array.from(old.cells).forEach((cell, i) => {
+          if (cell.dataset.action !== next.cells[i].dataset.action) {
+            cell.replaceWith(next.cells[i].cloneNode(true));
+            return;
+          }
           if (!cell.isEqualNode(next.cells[i])) cell.replaceChildren(...Array.from(next.cells[i].childNodes));
           for (const attr of Array.from(next.cells[i].attributes)) cell.setAttribute(attr.name, attr.value);
         });
@@ -647,6 +664,7 @@ export class SubscribersSection implements SettingsSection {
   private async removeSubscriber(row: HTMLTableRowElement, email: string): Promise<void> {
     const container = this.container;
     const button = row.querySelector<HTMLButtonElement>('[data-action="remove"]')!;
+    const local = button.dataset.local === 'true';
     this.removing.add(email);
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
@@ -655,7 +673,7 @@ export class SubscribersSection implements SettingsSection {
         confirmLabel: t('subscribers.remove_action'), destructive: true,
       });
       if (!proceed || this.container !== container) return;
-      const result = await commands.emailRemoveSubscriber(this.projectPath, email);
+      const result = await commands.emailRemoveSubscriber(this.projectPath, email, local);
       if (this.container !== container) return;
       if (result.status === 'error') throw result.error;
       ++this.readEpoch; // An older cache read cannot resurrect the removed row.

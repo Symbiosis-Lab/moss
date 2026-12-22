@@ -219,6 +219,9 @@ advisory_strings! {
     site_limit_closed         => { en: "mosspub.com hosting isn't taking new sites right now.", zh_hans: "mosspub.com 托管暂不接受新网站。", zh_hant: "mosspub.com 託管暫不接受新網站。", de: "mosspub.com-Hosting nimmt im Moment keine neuen Websites an." },
     site_limit_closed_contact => { en: "Write to {contact} to hear when it reopens.", zh_hans: "如需了解何时恢复，请联系 {contact}。", zh_hant: "如需了解何時恢復，請聯絡 {contact}。", de: "Schreibe an {contact}, um zu erfahren, wann es wieder öffnet." },
     // ── Web import Job title ─────────────────────────────────────────────────
+    ghost_opening => { en: "Opening Ghost sign-in", zh_hans: "正在打开 Ghost 登录页面", zh_hant: "正在開啟 Ghost 登入頁面", de: "Ghost-Anmeldung wird geöffnet" },
+    ghost_exporting => { en: "Downloading the Ghost export", zh_hans: "正在下载 Ghost 导出文件", zh_hant: "正在下載 Ghost 匯出檔案", de: "Ghost-Export wird heruntergeladen" },
+    ghost_design => { en: "Applying the site design", zh_hans: "正在应用网站设计", zh_hant: "正在套用網站設計", de: "Das Design der Website wird übernommen" },
     import_from_host          => { en: "Importing from {host}",                           zh_hans: "正在从 {host} 导入",                               zh_hant: "正在從 {host} 匯入", de: "Import von {host}" },
     import_from_host_pages_one  => { en: "Importing from {host} · 1 page",        zh_hans: "正在从 {host} 导入 · 1 页",        zh_hant: "正在從 {host} 匯入 · 1 頁",        de: "Import von {host} · 1 Seite" },
     import_from_host_pages_many => { en: "Importing from {host} · {count} pages", zh_hans: "正在从 {host} 导入 · {count} 页", zh_hant: "正在從 {host} 匯入 · {count} 頁", de: "Import von {host} · {count} Seiten" },

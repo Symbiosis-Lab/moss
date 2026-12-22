@@ -39,7 +39,10 @@ pub async fn drain_outbox(
     let outbox_path = data_dir.join("outbox.jsonl");
     let subs_path = data_dir.join("subscribers.csv");
 
-    let ops = storage::outbox_read(&outbox_path)?;
+    let ops = {
+        let _guard = storage::subscriber_mutation();
+        storage::outbox_read(&outbox_path)?
+    };
     if ops.is_empty() {
         return Ok(false);
     }
@@ -49,7 +52,7 @@ pub async fn drain_outbox(
         .await
         .map_err(|e| anyhow::anyhow!("apply_ops failed: {e}"))?;
 
-    // 1. Persist new canonical state from the server.
+    let _guard = storage::subscriber_mutation();
     let changed = storage::subscribers_write(&subs_path, &result.state)?;
 
     // 2. Surface rejections + partials via event + log (no on-disk persistence).
@@ -87,6 +90,7 @@ pub async fn sync_subscribers(client: &EmailClient, data_dir: &Path) -> Result<b
         .list_subscribers()
         .await
         .map_err(|e| anyhow::anyhow!("list_subscribers failed: {e}"))?;
+    let _guard = storage::subscriber_mutation();
     storage::subscribers_write(&data_dir.join("subscribers.csv"), &subs)
 }
 

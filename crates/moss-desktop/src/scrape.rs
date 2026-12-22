@@ -289,14 +289,86 @@ fn import_receipt(scrape: &ScrapeResult) -> Option<String> {
     else { None }
 }
 
-/// Ends the import's row as cancelled when the import is dropped unfinished
-/// (its folder closed under it), so the row does not wait out the panel's
-/// quiet window.
-struct CancelUnlessDone(std::sync::Arc<crate::tasks::TaskHandle>, bool);
+/// Keep the stop button, quit handler and progress row attached to the
+/// same import from sign-in through the last local write.
+pub(crate) struct ImportTask {
+    pub handle: crate::tasks::TaskHandle,
+    pub cancel: engine::CancellationToken,
+    _stoppable: running::Running,
+    done: bool,
+}
 
-impl Drop for CancelUnlessDone {
+impl ImportTask {
+    pub fn start(
+        registry: std::sync::Arc<crate::tasks::TaskRegistry>,
+        window: crate::tasks::WindowId,
+        cancel: engine::CancellationToken,
+        title: Option<&str>,
+    ) -> Self {
+        use crate::tasks::{TaskKind, TaskScope, TaskTone};
+        let mut handle = registry.spawn(window, TaskScope::Preview, TaskKind::Import, TaskTone::Ambient);
+        let _stoppable = running::Running::new(handle.id, cancel.clone());
+        if let Some(title) = title { handle.title(title); }
+        Self { handle, cancel, _stoppable, done: false }
+    }
+
+    pub async fn run(
+        &self, source: String, folder: String, mut options: ImportOptions, name: &str,
+        ready: impl Fn() + Send + Sync,
+    ) -> Result<ScrapeResult, ImportError> {
+        options.cancel = self.cancel.clone();
+        let signed_in = options.capture_ghost_design;
+        let handle = &self.handle;
+        handle.progress(None, Some(import_progress_message(name, 0, None)));
+        let committed = std::sync::atomic::AtomicBool::new(false);
+        let imported = engine::import_source_in(&mut engine::ImportSession::default(), &source, std::path::Path::new(&folder), options, &|tick| {
+            if signed_in && tick.complete {
+                committed.store(true, std::sync::atomic::Ordering::Relaxed);
+                ready();
+                handle.progress(None, Some(crate::infra::app_advisory::t("ghost_design")));
+            } else {
+                let fraction = tick.pages_total.filter(|&n| n > 0 && n >= tick.pages_scraped)
+                    .map(|n| tick.pages_scraped as f32 / n as f32);
+                handle.progress(fraction, Some(import_progress_message(name, tick.pages_scraped, tick.pages_total)));
+            }
+        }).await;
+        // A cancelled design pass can still leave committed pages in the open folder.
+        if committed.load(std::sync::atomic::Ordering::Relaxed) { ready(); }
+        Ok(imported?.scrape)
+    }
+
+    pub async fn track(&self, work: impl std::future::Future<Output = Result<ScrapeResult, ImportError>>) -> Result<ScrapeResult, ImportError> {
+        tokio::pin!(work);
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                result = &mut work => return result,
+                _ = interval.tick() => self.handle.refresh(),
+            }
+        }
+    }
+
+    pub fn finish(mut self, mut result: Result<ScrapeResult, ImportError>) -> Result<ScrapeResult, ImportError> {
+        match &mut result {
+            Ok(scrape) => self.handle.succeeded(import_receipt(scrape)),
+            Err(error) => {
+                if self.cancel.is_cancelled() || error.message == "Import cancelled." {
+                    self.handle.cancelled();
+                } else {
+                    self.handle.failed(error.message.clone(), false);
+                }
+                error.reported = true;
+            }
+        }
+        self.done = true;
+        result
+    }
+}
+
+impl Drop for ImportTask {
     fn drop(&mut self) {
-        if !self.1 { self.0.cancelled(); }
+        if !self.done { self.handle.cancelled(); }
     }
 }
 
@@ -313,32 +385,9 @@ pub(crate) async fn run_import_with_registry(
     registry: std::sync::Arc<crate::tasks::TaskRegistry>,
     window_id: crate::tasks::WindowId,
 ) -> Result<ScrapeResult, ImportError> {
-    use crate::tasks::{TaskKind, TaskScope, TaskTone};
-
-    let handle = std::sync::Arc::new(registry.spawn(window_id, TaskScope::Preview, TaskKind::Import, TaskTone::Ambient));
-    handle.progress(None, Some(import_progress_message(name, 0, None)));
-    let mut unfinished = CancelUnlessDone(handle.clone(), false);
-    let _stoppable = running::Running::new(handle.id, options.cancel.clone());
-    let ticks = (handle.clone(), name.to_owned());
-    let output_dir = std::path::PathBuf::from(output_dir);
-    let result = engine::import_source(&source, &output_dir, options, move |tick| {
-        ticks.0.progress(None, Some(import_progress_message(&ticks.1, tick.pages_scraped, tick.pages_total)));
-    })
-    .await
-    .map(|imported| imported.scrape);
-    unfinished.1 = true;
-
-    match result {
-        // The door words the result from the counts the command returns.
-        Ok(scrape) => {
-            handle.succeeded(import_receipt(&scrape));
-            Ok(scrape)
-        }
-        Err(message) => {
-            handle.failed(message.clone(), /*recoverable=*/ false);
-            Err(ImportError { message, reported: true })
-        }
-    }
+    let task = ImportTask::start(registry, window_id, options.cancel.clone(), None);
+    let result = task.run(source, output_dir, options, name, || {}).await;
+    task.finish(result)
 }
 
 #[cfg(test)]

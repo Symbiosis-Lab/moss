@@ -1052,7 +1052,7 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
   // Explicit aria-label with count.
   sendBtn.setAttribute("aria-label", t("composer.recapConfirmAria", { count: formatCount(lockedCount) }));
   sendBtn.textContent = t("composer.recapSendNow", { count: formatCount(lockedCount) });
-  sendBtn.addEventListener("click", () => void confirmSend(state, deps, state.lockedAudience));
+  sendBtn.addEventListener("click", () => void confirmSend(state, deps, state.lockedAudience, lockedCount));
   btnRow.appendChild(sendBtn);
 
   recap.appendChild(btnRow);
@@ -1097,6 +1097,7 @@ async function confirmSend(
   state: ComposerState,
   deps: ComposerDeps,
   lockedAudience: SendArticleArgs["audience"],
+  lockedCount: number,
 ): Promise<void> {
   state.sending = true;
   state.sendBtn.disabled = true;
@@ -1128,7 +1129,7 @@ async function confirmSend(
     }
     if (result.status === "ok") {
       const { send_id: sendId, recipient_count: sent } = result.data;
-      const total = result.data.audience_size ?? state.ctx.subscribers.length;
+      const total = result.data.audience_size ?? lockedCount;
       const summary = (count: number) =>
         formatSendSummary(count, lockedAudience, state.ctx.subscribers, state.ctx.emailAudiences, new Date());
       // A large list: the server answered before it finished, and finishes in

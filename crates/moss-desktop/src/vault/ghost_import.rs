@@ -30,6 +30,7 @@ pub trait LoginPanel: Send + Sync {
     async fn open(&self, url: &url::Url) -> Result<(), String>;
     async fn cookies(&self, domain: &str) -> Result<Vec<crate::system::window::ExtractedCookie>, String>;
     async fn close(&self) -> Result<(), String>;
+    async fn transferring(&self) -> Result<(), String> { Ok(()) }
     fn signal(&self) -> Signal;
 }
 
@@ -54,13 +55,16 @@ where F: FnOnce(Option<std::path::PathBuf>, ImportOptions, bool) -> Fut,
             if !matches!(found, Ok(RecognisedSource { kind: SourceKind::Ghost, .. })) {
                 return (Err(String::from("Ghost sent an export this version cannot import.").into()), false);
             }
-            let readers = match bundle::preserve_members(data, folder) {
+            let readers = match bundle::preserve_signed_in(data, folder, &bundle.source) {
                 Ok(readers) => readers,
                 Err(error) => return (Err(error.into()), false),
             };
             let options = ImportOptions { private_members_dir: Some(readers.directory().to_owned()), capture_ghost_design: true, own_site, ..Default::default() };
             let result = import(Some(bundle.path().to_owned()), options, !bundle.missing.is_empty()).await;
-            let kept = readers.settle(&result);
+            let kept = match readers.settle_signed_in(&result) {
+                Ok(kept) => kept,
+                Err(error) => return (Err(error.into()), false),
+            };
             match bundle.remove() {
                 Ok(()) => (result, kept),
                 Err(error) => (Err(error.into()), kept),
@@ -104,7 +108,7 @@ pub async fn export(panel: &impl LoginPanel, source: &str, cache: &Path, admin_u
         let mut read_errors = 0;
         let session = loop {
             match panel.signal() {
-                Signal::PublicOnly => return Ok(Export::PublicOnly),
+                Signal::PublicOnly => { panel.transferring().await?; return Ok(Export::PublicOnly); }
                 Signal::Cancel => return Err("Import cancelled.".into()),
                 Signal::Continue => {}
             }
@@ -128,7 +132,9 @@ pub async fn export(panel: &impl LoginPanel, source: &str, cache: &Path, admin_u
             tokio::time::sleep(Duration::from_millis(500)).await;
         };
         admin = Some(Admin::new(admin_url, &session)?);
+        panel.transferring().await?;
         let mut bundle = Bundle::create(cache)?;
+        bundle.source = source.to_owned();
         tokio::select! {
             biased;
             signal = interrupted(panel) => match signal {

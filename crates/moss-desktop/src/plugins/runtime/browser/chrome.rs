@@ -5,6 +5,8 @@ pub(super) struct Identity {
     pub instance: u64,
     revision: u64,
     active: bool,
+    pub(super) requested: bool,
+    pub(super) revealed: Option<u64>,
     committed: Option<String>,
     /// Written only by `PanelRecord::hand_to`, so no change of opener skips ending its copy.
     plugin: Option<String>,
@@ -12,7 +14,7 @@ pub(super) struct Identity {
 
 impl Identity {
     pub const fn new() -> Self {
-        Self { instance: 0, revision: 0, active: false, committed: None, plugin: None }
+        Self { instance: 0, revision: 0, active: false, requested: false, revealed: None, committed: None, plugin: None }
     }
 
     /// The page now in the panel: a new panel changes the instance, a page
@@ -23,6 +25,8 @@ impl Identity {
 
     pub fn reset(&mut self, active: bool) {
         self.active = active;
+        self.requested = false;
+        self.revealed = None;
         self.revision += 1;
         self.committed = None;
         self.plugin = None;

@@ -35,6 +35,10 @@ impl LoginPanel for Panel {
         if self.transient_read && self.polls.fetch_add(1, Ordering::Relaxed) == 0 { return Err("transient read".into()); }
         Ok(vec![ExtractedCookie { name: SESSION_COOKIE.into(), value: "synthetic-cookie".into(), domain: domain.into() }])
     }
+    async fn transferring(&self) -> Result<(), String> {
+        self.trace.lock().unwrap().push("progress");
+        Ok(())
+    }
     async fn close(&self) -> Result<(), String> { self.trace.lock().unwrap().push("close"); Ok(()) }
     fn signal(&self) -> Signal {
         if self.stop_after_capture && self.signals.fetch_add(1, Ordering::Relaxed) > 0 { Signal::Cancel }
@@ -63,7 +67,7 @@ async fn success_logs_out_then_clears_before_handoff_and_retries_cookie_read_err
     let exported = export(&panel, &server.url(), cache.path(), url::Url::parse(&format!("{}/ghost/", server.url())).unwrap()).await.unwrap();
     let Export::Bundle(bundle) = exported else { panic!("expected a bundle") };
     assert!(bundle.path().join("export.json").exists());
-    assert_eq!(*panel.trace.lock().unwrap(), ["clear", "open", "poll", "poll", "close", "clear"]);
+    assert_eq!(*panel.trace.lock().unwrap(), ["clear", "open", "poll", "poll", "progress", "close", "clear"]);
     logout.assert_async().await;
     for mock in mocks { mock.assert_async().await; }
     let path = bundle.path().to_owned(); drop(bundle); assert!(!path.exists());
@@ -81,6 +85,7 @@ async fn fallback_cancel_and_close_or_folder_switch_clear_without_handoff() {
         if signal == Signal::PublicOnly { assert!(matches!(result, Ok(Export::PublicOnly))); }
         else { assert!(result.is_err()); }
         let trace = panel.trace.lock().unwrap();
+        assert_eq!(trace.contains(&"progress"), signal != Signal::Cancel);
         assert!(trace.starts_with(&["clear", "open"]));
         assert!(trace.ends_with(&["close", "clear"]));
         let imports = cache.path().join("imports");
@@ -159,7 +164,8 @@ async fn a_signed_in_import_carries_the_typed_address_as_the_own_site() {
     let public = import_export(Export::PublicOnly, typed.clone(), &root.path().join("data"), &site,
         |_, options, _| async move { Ok::<_, String>((options.own_site, options.capture_ghost_design)) }).await.0.unwrap();
     assert_eq!(public, (typed.clone(), false));
-    let bundle = bundle::Bundle::create(&root.path().join("cache")).unwrap();
+    let mut bundle = bundle::Bundle::create(&root.path().join("cache")).unwrap();
+    bundle.source = "https://writer.example/".into();
     bundle.write("export.json", br#"{"db":[{"data":{"posts":[]}}]}"#).unwrap();
     bundle.write("site.json", br#"{"url":"http://10.9.9.9/"}"#).unwrap();
     let signed_in = import_export(Export::Bundle(bundle), typed.clone(), &root.path().join("data"), &site,
@@ -169,28 +175,37 @@ async fn a_signed_in_import_carries_the_typed_address_as_the_own_site() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_signed_in_export_is_imported_by_the_engine_and_its_readers_wait_as_the_folders_list() {
+async fn a_signed_in_export_recovers_its_private_subscribers_on_reopen() {
     let root = tempfile::tempdir().unwrap();
     let site = root.path().join("site");
     std::fs::create_dir(&site).unwrap();
     let data = root.path().join("data");
     let cache = root.path().join("cache");
-    let bundle = bundle::Bundle::create(&cache).unwrap();
+    let mut bundle = bundle::Bundle::create(&cache).unwrap();
+    bundle.source = "https://writer.example/".into();
     bundle.write("export.json", br#"{"db":[{"data":{"posts":[{"id":"1","uuid":"u1","slug":"hello","title":"Hello","html":"<p>Public words.</p>","status":"published","visibility":"public"}],"settings":[{"key":"title","value":"Writer"}]}}]}"#).unwrap();
     bundle.write("site.json", br#"{"url":"https://writer.example/"}"#).unwrap();
-    bundle.write("members.json", br#"{"members":[{"email":"reader@example.test"}]}"#).unwrap();
+    bundle.write("members.json", br#"{"moss_complete":true,"moss_single_newsletter_id":"n1","members":[{"email":"reader@example.test","subscribed":true,"newsletters":[{"id":"n1"}]}]}"#).unwrap();
     let into = site.clone();
     let (imported, kept) = import_export(Export::Bundle(bundle), None, &data, &site, |staged, options, _| async move {
         let export = staged.expect("a bundle");
         moss_build::vault::import::import_source(&export.to_string_lossy(), &into, options, |_| {}).await
     }).await;
     let imported = imported.unwrap();
-    assert!(kept, "a succeeded import's readers are announced");
+    assert!(kept, "a completed import keeps the reader handoff");
     assert!(imported.scrape.total_pages > 0);
     let kept = imported.subscribers.expect("the engine kept the readers").files;
-    let waiting = bundle::pending_members(&data, &site).unwrap().expect("readers waiting");
-    assert_eq!(waiting.readers, 1);
-    assert!(kept.iter().all(|file| file.starts_with(&waiting.directory)), "{kept:?}");
+    let private = data.canonicalize().unwrap();
+    assert!(kept.iter().all(|file| file.starts_with(&private)), "{kept:?}");
+    bundle::recover_subscribers(&data, &site).unwrap();
+    bundle::recover_subscribers(&data, &site).unwrap();
+    assert!(bundle::pending_members(&data, &site).unwrap().is_none());
+    let mut rows = vec![];
+    bundle::subscribers::append_local(&data, &site, &mut rows).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].email, "reader@example.test");
+    assert_eq!(rows[0].status, crate::email::SubscriberStatus::Queued);
+    assert!(!site.join(".moss/data/email/outbox.jsonl").exists());
     assert!(std::fs::read_dir(&site).unwrap().count() > 0, "pages were written");
     assert!(reader_files(&site).is_empty(), "no reader in the folder");
     assert!(reader_files(&cache).is_empty(), "staging is gone");
@@ -337,14 +352,57 @@ async fn ghost_live_journey() {
     }
     assert!(reader_files(&folder).is_empty());
     assert!(reader_files(&cache).is_empty() && files_under(&cache).is_empty(), "staging is gone: {:?}", files_under(&cache));
-    let handoff = bundle::pending_members(&data, &folder).unwrap().expect("readers waiting");
     let exports = reader_files(&data);
     assert_eq!(exports.len(), 1);
     let archive = std::fs::read_to_string(&exports[0]).unwrap();
     assert!(archive.contains("reader@example.com") && archive.contains("quiet@example.com"));
-    assert_eq!(handoff.readers, 1, "only the subscribed reader can join the mailing list");
-    assert_eq!(bundle::pending_emails(&data, &folder, &handoff.id).unwrap(), ["reader@example.com"]);
-    let kept = files_under(&data);
-    println!("handoff: {} readers in {}: {}", handoff.readers, handoff.directory.display(), kept.join(", "));
-    assert!(!handoff.directory.starts_with(&folder));
+    bundle::queue_subscribers(&data, &folder).unwrap();
+    let mut rows = vec![];
+    bundle::subscribers::append_local(&data, &folder, &mut rows).unwrap();
+    assert_eq!(rows.len(), 1, "only the subscribed reader joins the local list");
+    assert_eq!(rows[0].email, "reader@example.com");
+    assert_eq!(rows[0].status, crate::email::SubscriberStatus::Queued);
+    assert!(!folder.join(".moss/data/email/outbox.jsonl").exists());
+    assert!(bundle::pending_members(&data, &folder).unwrap().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reader_claim_is_private_until_atomic_completion() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    std::fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    let source = "https://example.test/";
+    for signed in [false, true] {
+        let readers = if signed { bundle::preserve_signed_in(&data, &site, source) }
+            else { bundle::preserve_members(&data, &site) }.unwrap();
+        let dir = readers.directory().to_owned();
+        let record: bundle::MemberHandoff = serde_json::from_slice(&std::fs::read(dir.join("pending.json")).unwrap()).unwrap();
+        let files = dir.join("members");
+        std::fs::create_dir(&files).unwrap();
+        bundle::private_write(&files.join("members.csv"), b"email,subscribed_to_emails\na@example.test,true\n").unwrap();
+        assert!(bundle::pending_emails(&data, &site, &record.id).is_err());
+        assert!(bundle::remove_pending_members(&data, &site, &record.id).is_err());
+        if signed {
+            std::fs::create_dir(dir.join(".ready-ghost")).unwrap();
+            assert!(readers.settle_signed_in(&Ok::<(), ()>(())).is_err());
+            assert!(!dir.exists());
+        } else {
+            assert!(!readers.settle(&Err::<(), ()>(())));
+        }
+    }
+    let readers = bundle::preserve_signed_in(&data, &site, source).unwrap();
+    let dir = readers.directory().to_owned();
+    let files = dir.join("members");
+    std::fs::create_dir(&files).unwrap();
+    bundle::private_write(&files.join("members.json"), br#"{"members":[]}"#).unwrap();
+    drop(readers);
+    assert!(bundle::pending_members(&data, &site).unwrap().is_none());
+    assert!(bundle::preserve_signed_in(&data, &site, "https://other.test/").is_err());
+    bundle::private_write(&dir.join(".ready-ghost"), b"partial").unwrap();
+    assert!(bundle::recover_subscribers(&data, &site).is_err());
+    assert!(bundle::pending_members(&data, &site).unwrap().is_none());
+    std::fs::remove_file(dir.join(".ready-ghost")).unwrap();
+    assert!(bundle::preserve_signed_in(&data, &site, source).is_ok());
 }

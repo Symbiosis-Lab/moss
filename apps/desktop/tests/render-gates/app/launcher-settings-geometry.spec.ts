@@ -863,14 +863,17 @@ test.describe('launcher home', () => {
     await submit.click();
     await expect(status).toHaveText('This address came from a link. Type it to import it.');
     await expect(submit).toHaveText('Continue');
+    const imports = () => page.evaluate(() => (window as unknown as { __home: { started: unknown[] } }).__home.started);
+    expect(await imports()).toEqual([]);
     await page.screenshot({ path: test.info().outputPath('door-link-refused.png') });
     await page.locator('#launcher-import input').fill('http://192.168.1.5/');
-    await submit.click();
-    await expect(status).toHaveText('192.168.1.5 · Website · on your network');
-    await expect(submit).toHaveText('Bring it in');
+    await expect(status).toHaveText('192.168.1.5');
+    await expect(submit).toHaveText('Continue');
     await page.screenshot({ path: test.info().outputPath('door-typed-on-your-network.png') });
     await submit.click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __home: { started: unknown[] } }).__home.started))
+    await expect(status).toHaveText('192.168.1.5 · Website · on your network');
+    await expect(submit).toBeHidden();
+    expect(await imports())
       .toEqual([{ source: 'http://192.168.1.5/', typed: true }]);
   });
 });

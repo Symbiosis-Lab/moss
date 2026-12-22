@@ -84,6 +84,26 @@ fn is_loopback(url: &url::Url) -> bool {
     }
 }
 
+/// Member rows show only the letters someone joined. Use the publication's
+/// inventory to distinguish a single newsletter from a subset of several.
+fn reader_export(db: &Value, body: &[u8]) -> Result<Vec<u8>, String> {
+    let invalid = "Ghost returned an invalid reader list.";
+    let mut list: Value = serde_json::from_slice(body).map_err(|_| invalid)?;
+    let rows = list["members"].as_array().ok_or(invalid)?;
+    let pagination = &list["meta"]["pagination"];
+    let complete = pagination.get("next").is_some_and(Value::is_null)
+        && pagination["total"].as_u64() == Some(rows.len() as u64);
+    if !complete { return Err("Ghost returned an incomplete reader list. Try importing again.".into()); }
+    let scope = db.pointer("/db/0/data/newsletters").and_then(Value::as_array)
+        .and_then(|all| match all.as_slice() {
+            [letter] if letter["status"] == "active" => letter["id"].as_str().filter(|id| !id.trim().is_empty()),
+            _ => None,
+        });
+    list["moss_complete"] = true.into();
+    list["moss_single_newsletter_id"] = scope.into();
+    serde_json::to_vec(&list).map_err(|_| invalid.into())
+}
+
 impl Admin {
     pub fn new(base: url::Url, session: &str) -> Result<Self, String> {
         if session.is_empty() || session.contains([';', '\r', '\n']) {
@@ -152,10 +172,10 @@ impl Admin {
         ] {
             if let Some(bytes) = self.get(endpoint).await? {
                 if filename == "members.json" {
-                    let members: Value = serde_json::from_slice(&bytes).map_err(|_| "Ghost returned an invalid reader list.")?;
-                    members.get("members").and_then(Value::as_array).ok_or("Ghost returned an invalid reader list.")?;
+                    bundle.write(filename, &reader_export(&json, &bytes)?)?;
+                } else {
+                    bundle.write(filename, &bytes)?;
                 }
-                bundle.write(filename, &bytes)?;
             } else {
                 bundle.missing.push(filename);
             }

@@ -5,7 +5,7 @@ import { info, warn, error, debug } from '@symbiosis-lab/moss-ui/ui/log';
 import { startDiagSummary } from '@symbiosis-lab/moss-ui/ui/lib/diag';
 import { getBuildConfig, connectEnginePreview } from "./platform/build";
 import { PreviewManager } from "@symbiosis-lab/moss-ui/ui/preview/preview-manager";
-import { OverlaySlot } from "@symbiosis-lab/moss-ui/ui/preview/screen/overlay-slot";
+import { PanelLoading } from "./shared/panel-loading";
 import { wireStarterFrameBridge } from "./preview/starters/starter-frame-bridge";
 import { PublicationManager } from "./workflows/publication/publication-manager";
 import { SettingsModal } from "./settings/settings-modal";
@@ -88,23 +88,6 @@ declare global {
     mossSettingsModal: SettingsModal;
     mossActionPanelManager: ActionPanelManager;
   }
-}
-
-// The browser panel's loading view: the preview's blueprint-grid slot, a second
-// instance over `#moss-panel-loading` (each slot owns its own grid handle).
-const panelLoadingSlot = new OverlaySlot();
-
-function panelLoadingEl(): HTMLElement | null {
-  return document.getElementById('moss-panel-loading');
-}
-
-function raisePanelLoading(): void {
-  const el = panelLoadingEl();
-  if (el) panelLoadingSlot.raise(el);
-}
-
-function clearPanelLoading(): void {
-  panelLoadingSlot.clear(panelLoadingEl());
 }
 
 /** Full-width editor mode hides the preview and its right-edge chrome; split shows them. */
@@ -341,7 +324,11 @@ export class MossApp {
         applyPreviewTiling(msg.payload.tiled, msg.payload.inset);
       });
 
+      const panelLoading = new PanelLoading();
+      await onMossEvent('LocalSubscribersChanged', () => eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {}));
+      await onMossEvent('PanelTaskUpdate', ({ payload }) => panelLoading.update(payload));
       let panelChanged = false;
+      let loadSettled = false;
       const presentPanel = (panel: ActionPanelOpened) => {
         document.querySelector('.moss-preview-container')?.classList.add('action-panel-open');
         const { width: browserWidth, title: pluginTitle } = panel;
@@ -419,8 +406,40 @@ export class MossApp {
         }
       };
 
+      // The browser page has finished loading: the loading view gives way to it.
+      await onMossEvent('ActionPanelLoaded', () => {
+        loadSettled = true;
+        panelLoading.clear();
+        // Panel's init script has registered window.__moss_edge by now;
+        // re-fire the current hover/drag state so the edge line isn't stuck off.
+        resyncActionPanelEdge();
+        // Covers a document that arrived before the watchdog was armed. Its raw TCP
+        // probe ignores the system proxy, so it must never judge a loaded page.
+        if (isLoginChromeActive()) cancelLoginNavWatchdog();
+      });
+
+      // Events carry no identity: the shell reads the authoritative native record.
+      await listen('panel-chrome-changed', () => refreshActionPanelChrome());
+
+      // ── Login failure detection ─────────────────────────────────────────────
+      //
+      // The host emits `LoginDocumentArrived` when a login document starts
+      // arriving: the connection works, so the no-load watchdog stands down.
+      await onMossEvent('LoginDocumentArrived', () => {
+        cancelLoginNavWatchdog();
+      });
+
+      // `LoginBrowserFailed` carries the probe-based classification.
+      // Show the failure overlay and hide the login webview.
+      await onMossEvent('LoginBrowserFailed', (msg) => {
+        loadSettled = true;
+        panelLoading.clear();
+        void showLoginFailureOverlay(msg.payload.reason, msg.payload.host);
+      });
+
       await onMossEvent('ActionPanelOpened', ({ payload }) => {
         panelChanged = true;
+        hideLoginFailureOverlay();
         presentPanel(payload);
         if ((payload.is_below_titlebar || this.actionPanelManager?.getCurrentView() === this.editorPanelView) && this.pendingBrowserPanelFadeResolve) {
           const resolve = this.pendingBrowserPanelFadeResolve;
@@ -431,8 +450,8 @@ export class MossApp {
         // The browser panel opens hidden behind the loading view until Loaded,
         // Closed or LoginBrowserFailed clears it. Any other occupant clears a
         // stale one left by a warm swap.
-        if (payload.is_below_titlebar) raisePanelLoading();
-        else clearPanelLoading();
+        if (payload.is_below_titlebar) panelLoading.raise(payload);
+        else panelLoading.clear();
         // A new panel webview is added only once this frame is on screen: the
         // second callback runs after the first frame has been painted.
         const cover = payload.cover;
@@ -459,7 +478,7 @@ export class MossApp {
         // Cancel the no-load watchdog (the panel is gone; nothing to detect).
         cancelLoginNavWatchdog();
 
-        clearPanelLoading();
+        panelLoading.clear();
 
         // Sync state when panel closes externally
         this.isFullWidthEditor = false;
@@ -507,37 +526,8 @@ export class MossApp {
         this.syncPencilVisibility();
       });
 
-      // The browser page has finished loading: the loading view gives way to it.
-      await onMossEvent('ActionPanelLoaded', () => {
-        clearPanelLoading();
-        // Panel's init script has registered window.__moss_edge by now;
-        // re-fire the current hover/drag state so the edge line isn't stuck off.
-        resyncActionPanelEdge();
-        // Covers a document that arrived before the watchdog was armed. Its raw TCP
-        // probe ignores the system proxy, so it must never judge a loaded page.
-        if (isLoginChromeActive()) cancelLoginNavWatchdog();
-      });
-
-      // Events carry no identity: the shell reads the authoritative native record.
-      await listen('panel-chrome-changed', () => refreshActionPanelChrome());
-
-      // ── Login failure detection ─────────────────────────────────────────────
-      //
-      // The host emits `LoginDocumentArrived` when a login document starts
-      // arriving: the connection works, so the no-load watchdog stands down.
-      await onMossEvent('LoginDocumentArrived', () => {
-        cancelLoginNavWatchdog();
-      });
-
-      // `LoginBrowserFailed` carries the probe-based classification.
-      // Show the failure overlay and hide the login webview.
-      await onMossEvent('LoginBrowserFailed', (msg) => {
-        clearPanelLoading();
-        void showLoginFailureOverlay(msg.payload.reason, msg.payload.host);
-      });
-
       await onMossEvent('SignInClosing', (msg) => {
-        clearPanelLoading();
+        panelLoading.clear();
         const { panel } = msg.payload;
         void countDownSignIn({
           drop: async (look) => {
@@ -598,8 +588,13 @@ export class MossApp {
       // wins over this snapshot, which must never start another navigation.
       if (!panelChanged) {
         newerWidth = undefined;
-        const panel = await commands.browserPanelOpen();
-        if (panel && !panelChanged) presentPanel({ ...panel, width: newerWidth ?? panel.width });
+        const snapshot = await commands.browserPanelOpen();
+        if (snapshot && !panelChanged) {
+          const { panel, state } = snapshot;
+          presentPanel({ ...panel, width: newerWidth ?? panel.width });
+          if (!loadSettled && state === "loading") panelLoading.raise(panel);
+          if (!loadSettled && state === "failed") void showLoginFailureOverlay("not_loaded", panel.title);
+        }
       }
 
       // Construct the publication manager before the preview build so plugin

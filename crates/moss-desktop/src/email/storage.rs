@@ -39,6 +39,13 @@ pub(crate) fn atomic_write(target: &Path, content: &str) -> Result<()> {
 
 // ====== Outbox (jsonl) ======
 
+/// Keep the local-only decision and any resulting append together with respect
+/// to server acknowledgements. Never hold this guard during a request.
+pub(super) fn subscriber_mutation() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn outbox_append(path: &Path, op: &OutboxOp) -> Result<()> {
     ensure_parent(path)?;
     let mut f = OpenOptions::new().create(true).append(true).open(path)?;

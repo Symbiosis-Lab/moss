@@ -130,3 +130,20 @@ async fn a_save_outside_a_site_builds_nothing() {
     rig.quiesce().await;
     assert_eq!(rig.builds(), base, "a loose document's save built {}", rig.folder);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ghost_preview_serves_each_ready_batch_without_a_watcher_and_stops_on_close() {
+    let (rig, page, base) = opened(false).await;
+    let session = super::open_race_tests::a_session(&rig.folder);
+    for (i, content) in ["Imported pages", "Final design"].iter().enumerate() {
+        std::fs::write(&page, format!("---\ntitle: A\n---\n{content}\n")).unwrap();
+        import_ready(None, &session);
+        rig.wait_for_builds(base + i + 1).await;
+        rig.quiesce().await;
+        assert!(served_page(&rig).contains(content));
+    }
+    session.cancel.cancel();
+    import_ready(None, &session);
+    rig.quiesce().await;
+    assert_eq!(rig.builds(), base + 2);
+}
