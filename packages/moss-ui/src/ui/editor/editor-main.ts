@@ -3402,7 +3402,7 @@ function onEditorScroll(): void {
  * `edited` says the request follows a change to the text, which the shell
  * does not let move a place the person scrolled the preview to.
  */
-function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, line: number, atTop: boolean, atBottom: boolean, reason: 'scroll' | 'click' | 'edit' | 'caret'): void {
+function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, line: number, atTop: boolean, atBottom: boolean, reason: 'scroll' | 'move' | 'edit' | 'caret'): void {
   const heading = findNearestHeading(view.state.doc.toString(), line);
   uiHost.bus.emit('scroll-sync:editor-to-preview', {
     type: 'source-line',
@@ -3413,7 +3413,7 @@ function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, lin
     atBottom,
     ...(reason !== 'scroll' && { onlyIfOffscreen: true }),
     ...(reason === 'edit' && { edited: true }),
-    ...(reason === 'click' && { clicked: true }),
+    ...(reason === 'move' && { deliberate: true }),
   });
 }
 
@@ -3429,8 +3429,9 @@ function sendCaretLine(view: ReturnType<NonNullable<typeof cmEditor>['getView']>
   const target = text.trim() ? line : null;
   const visible = target && /[\[*_~\x60]/.test(text) ? paragraphProjection(view.state, line, line)?.text : undefined;
   if (path) uiHost.bus.emit(CARET_LINE, { path, line: target, text: visible ?? text } satisfies CaretLine);
-  if (target === null) return;
-  sendSync(view, line, line === 1, line === view.state.doc.lines, clicked ? 'click' : caretFromEdit ? 'edit' : 'caret');
+  // A blank line has no element to flash but still has a scroll position, including EOF.
+  const reason = caretFromEdit ? 'edit' : clicked || leadBy === 'key' ? 'move' : 'caret';
+  sendSync(view, line, line === 1, line === view.state.doc.lines, reason);
 }
 
 /**

@@ -2245,6 +2245,19 @@ describe('scroll sync always-on', () => {
     expect(syncs).toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true })]);
   });
 
+  test.each([2, 3])('a keyboard jump to blank source line %i scrolls without flashing a neighbour', async line => {
+    const { scroller, caretMoved } = await loadWithRealScroller();
+    const view = MockCmEditor.mock.results.at(-1)!.value.getView();
+    view.state.doc.lineAt.mockReturnValue({ number: line, text: '' });
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new KeyboardEvent('keydown', { key: line === 3 ? 'End' : 'PageDown' }));
+      caretMoved();
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+    expect(syncs).toEqual([expect.objectContaining({ line, atBottom: line === 3, onlyIfOffscreen: true, deliberate: true })]);
+    expect(mockEmit.mock.calls.filter(([name]) => name === 'instrument:caret-line').map(([, at]) => at.line)).toEqual([null]);
+  });
+
   test('a key that moves the caret and scrolls the editor sends one request', async () => {
     const { scroller, caretMoved } = await loadWithRealScroller();
 
@@ -2338,7 +2351,7 @@ describe('scroll sync always-on', () => {
         listenCallbacks.get('scroll-sync:preview-to-editor')!({ line: 40, atBottom: true });
         release(content);
       });
-      expect(syncs).toEqual([expect.objectContaining({ line: 2, clicked: true })]);
+      expect(syncs).toEqual([expect.objectContaining({ line: 2, deliberate: true })]);
       expect(mockEmit.mock.calls.filter(([name]) => name === 'instrument:caret-line').map(([, at]) => at.line)).toEqual([2]);
     });
 
@@ -2361,7 +2374,7 @@ describe('scroll sync always-on', () => {
         scroller.dispatchEvent(new Event('scroll'));
       });
       expect(mockEmit.mock.calls.filter(([name]) => name === 'instrument:caret-line')).toHaveLength(1);
-      expect(syncs).toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true, clicked: true })]);
+      expect(syncs).toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true, deliberate: true })]);
     });
 
     test('a press released where the caret already was is sent: it moves no selection, so no caret move says so', async () => {

@@ -255,10 +255,18 @@ describe('EditorLink', () => {
     const sync = { type: 'source-line', line: 9, onlyIfOffscreen: true };
     host.bus.emit('scroll-sync:editor-to-preview', sync);
     expect(preview.scrollToSourceLine).not.toHaveBeenCalled();
-    host.bus.emit('scroll-sync:editor-to-preview', { ...sync, clicked: true });
+    host.bus.emit('scroll-sync:editor-to-preview', { ...sync, deliberate: true });
     expect(preview.scrollToSourceLine).toHaveBeenCalledWith(9, null, false, false, true);
     host.bus.emit('scroll-sync:editor-to-preview', sync);
     expect(preview.scrollToSourceLine).toHaveBeenCalledOnce();
+  });
+
+  test('a keyboard jump immediately after a click reaches the end even during scroll settling', () => {
+    const { preview } = link();
+    const caret = { type: 'source-line', onlyIfOffscreen: true, deliberate: true };
+    host.bus.emit('scroll-sync:editor-to-preview', { ...caret, line: 4 });
+    host.bus.emit('scroll-sync:editor-to-preview', { ...caret, line: 30, atBottom: true });
+    expect(preview.scrollToSourceLine).toHaveBeenLastCalledWith(30, null, false, true, true);
   });
 
   test('the edited flag goes to the claim, and a request that loses it moves nothing', () => {
