@@ -142,13 +142,18 @@ impl Entry {
     }
 }
 
+fn valid_address(raw: &str) -> Option<String> {
+    let email = normalized(raw);
+    moss_build::identity::verify_email::validate_email(&email).ok()?;
+    Some(email)
+}
+
 pub(super) fn classify(mut list: Value, handoff: &str) -> Result<BTreeMap<String, Entry>, String> {
     let single = list["moss_single_newsletter_id"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
     let mut entries = BTreeMap::new();
     for member in list.get_mut("members").and_then(Value::as_array_mut).ok_or("Invalid Ghost members.")?.drain(..) {
         let Some(address) = member["email"].as_str() else { continue };
-        let email = normalized(address);
-        if moss_build::identity::verify_email::validate_email(&email).is_err() { continue; }
+        let Some(email) = valid_address(address) else { continue };
         let entry = entries.entry(email).or_insert_with(|| Entry {
             handoff: handoff.into(), newsletter: single.clone(), evidence: vec![], present: true,
             status: Some(SubscriberStatus::Queued), date: String::new(),
@@ -296,16 +301,15 @@ fn save_source(app_data: &Path, folder: &Path, identity: (u64, u64), id: &str, c
     Ok(count)
 }
 
-fn add_entry(entries: &mut BTreeMap<String, Entry>, raw: &str, opted: Option<bool>, id: &str) -> Result<(), String> {
-    let email = normalized(raw);
-    moss_build::identity::verify_email::validate_email(&email).map_err(|_| "Invalid subscriber address.")?;
+fn add_entry(entries: &mut BTreeMap<String, Entry>, raw: &str, opted: Option<bool>, id: &str) -> Option<()> {
+    let email = valid_address(raw)?;
     let status = opted.filter(|yes| *yes).map(|_| SubscriberStatus::Queued);
     let entry = entries.entry(email).or_insert_with(|| Entry {
         handoff: id.into(), newsletter: None, evidence: Vec::new(), present: true, status, date: String::new(),
     });
     if status.is_none() { entry.status = None; }
     entry.evidence.push(Evidence { subscribed: opted, suppressed: false, reason: None, newsletters: None });
-    Ok(())
+    Some(())
 }
 
 pub(super) fn csv_entries(bytes: &[u8], id: &str) -> Result<BTreeMap<String, Entry>, String> {
@@ -326,7 +330,7 @@ pub(super) fn csv_entries(bytes: &[u8], id: &str) -> Result<BTreeMap<String, Ent
         let value = subscribed.and_then(|i| row.get(i)).unwrap_or_default().trim();
         let opted = if value.eq_ignore_ascii_case("true") { Some(true) }
             else if value.eq_ignore_ascii_case("false") { Some(false) } else { None };
-        add_entry(&mut entries, row.get(email).ok_or_else(invalid)?, opted, id)?;
+        let _ = add_entry(&mut entries, row.get(email).ok_or_else(invalid)?, opted, id);
     }
     Ok(entries)
 }
@@ -337,7 +341,7 @@ pub(crate) fn append_paste(data: &Path, folder: &Path, rows: &[crate::email::Imp
     let mut entries = BTreeMap::new();
     for row in rows {
         if !row.scope.is_empty() { return Err("Choose a single default newsletter.".into()); }
-        add_entry(&mut entries, &row.email, Some(true), &id)?;
+        add_entry(&mut entries, &row.email, Some(true), &id).ok_or("Invalid subscriber address.")?;
     }
     if entries.is_empty() { return Err("No subscriber addresses.".into()); }
     let _mutation = storage::subscriber_mutation();
@@ -362,6 +366,7 @@ pub(crate) fn append_csv(data: &Path, folder: &Path, id: &str) -> Result<usize, 
     let file = csvs.next().ok_or("Missing subscriber list.")?;
     if csvs.next().is_some() { return Err("Multiple subscriber lists.".into()); }
     let entries = csv_entries(&private_read(file)?, id)?;
+    if entries.is_empty() { return Err("No subscriber addresses.".into()); }
     let count = entries.values().filter(|e| e.status.is_some()).count();
     save_source(data, folder, identity, id, unix_seconds(std::time::SystemTime::now()), Update::Csv, entries)?;
     fs::remove_dir_all(directory).map_err(|_| "Could not remove the private reader export.")?;

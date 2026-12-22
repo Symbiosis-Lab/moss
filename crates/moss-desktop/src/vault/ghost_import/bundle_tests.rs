@@ -122,15 +122,57 @@ fn the_waiting_list_adds_only_readers_ghost_still_emails() {
 
 #[cfg(unix)]
 #[test]
-fn a_csv_reader_ghost_stopped_emailing_is_not_waiting() {
+fn a_retained_csv_skips_unusable_addresses_and_honors_withdrawals() {
     let root = tempfile::tempdir().unwrap();
     let site = root.path().join("site"); fs::create_dir(&site).unwrap();
     let data = root.path().join("data");
-    let readers = preserve_members(&data, &site).unwrap();
-    engine_keeps(&readers, &[("members.csv", b"email,subscribed_to_emails\na@example.test,true\nb@example.test,false\n")]);
-    drop(readers);
-    let record = pending_members(&data, &site).unwrap().unwrap();
-    assert_eq!(pending_emails(&data, &site, &record.id).unwrap(), ["a@example.test"]);
+    let bytes = b"email,subscribed_to_emails\n A@example.test ,true\n,false\n   ,false\nbad,true\nb@example.test,true\nB@example.test,false\nc@example.test,\n";
+    for discard in [true, false] {
+        let readers = preserve_members(&data, &site).unwrap();
+        engine_keeps(&readers, &[("members.csv", bytes)]);
+        drop(readers);
+        let record = pending_members(&data, &site).unwrap().unwrap();
+        assert_eq!(record.readers, 1);
+        assert_eq!(waiting_emails(&reader_files(&record.directory)).unwrap(), (vec!["a@example.test".into()], 1));
+        assert_eq!(pending_emails(&data, &site, &record.id).unwrap(), ["a@example.test"]);
+        if discard {
+            remove_pending_members(&data, &site, &record.id).unwrap();
+        } else {
+            assert!(subscribers::append_csv(&data, &site, "stale").is_err());
+            assert_eq!(subscribers::append_csv(&data, &site, &record.id).unwrap(), 1);
+            let rows = subscribers::local_rows(&data, &site, None).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].email, "a@example.test");
+        }
+        assert!(pending_members(&data, &site).unwrap().is_none());
+    }
+    assert!(subscribers::csv_entries(b"email,subscribed_to_emails\nmissing-column\n", "csv").is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn retained_csv_without_an_address_is_discardable_but_cannot_be_consumed() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site"); fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    let retain = |bytes: &[u8]| {
+        let readers = preserve_members(&data, &site).unwrap();
+        engine_keeps(&readers, &[("members.csv", bytes)]);
+        drop(readers);
+        pending_members(&data, &site).unwrap().unwrap()
+    };
+    let bytes = b"email,subscribed_to_emails\n,false\ninvalid,true\n";
+    let record = retain(bytes);
+    assert_eq!(record.readers, 0);
+    assert!(subscribers::append_csv(&data, &site, &record.id).is_err());
+    assert_eq!(pending_members(&data, &site).unwrap().unwrap().id, record.id);
+    assert_eq!(private_read(&reader_files(&record.directory)[0]).unwrap(), bytes);
+    remove_pending_members(&data, &site, &record.id).unwrap();
+    assert!(pending_members(&data, &site).unwrap().is_none());
+    let record = retain(b"email,subscribed_to_emails\nleft@example.test,false\n");
+    assert_eq!(waiting_emails(&reader_files(&record.directory)).unwrap().1, 1);
+    assert_eq!(subscribers::append_csv(&data, &site, &record.id).unwrap(), 0);
+    assert!(pending_members(&data, &site).unwrap().is_none());
 }
 
 #[cfg(unix)]
@@ -603,6 +645,7 @@ fn ghost_default_imports_append_but_only_complete_snapshots_retire_missing_reade
     let paste = |email: &str, scope: &str| subscribers::append_paste(&data, &site,
         &[crate::email::ImportRow { email: email.into(), scope: scope.into() }], false);
     assert!(paste("other@example.test", "de").is_err());
+    assert!(paste("bad", "").is_err());
     paste("first@example.test", "").unwrap();
     paste("second@example.test", "").unwrap();
     let readers = preserve_members(&data, &site).unwrap();
