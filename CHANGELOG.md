@@ -12,6 +12,7 @@ All notable changes to moss will be documented here.
 - When a page in a form's inbox is already online, moss says so and gives both ways out: publish to take it offline, or move it out of the inbox to keep it public. A refused publish that lists several kinds of change now names `--accept-removals` once, for everything listed.
 - A dialog no longer opens with a blue line under its title.
 - Saving a page on a site with many pictures updates the preview sooner: moss no longer searches all the site's pictures again for every page to find its cover.
+- A linked page that never answers no longer holds up every `moss build` by ten seconds. After one timeout, builds go on without its preview for an hour; publishing still asks for it.
 
 ## [0.15.35] - 2026-12-22
 

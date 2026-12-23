@@ -369,6 +369,14 @@ fn is_slow(moss_dir: &Path, url: &str) -> bool {
     noted.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < SLOW_FOR))
 }
 
+/// For a build made to publish: it asks for every card it lacks, whatever
+/// timed out before, since what it leaves out goes live. Its first fetch notes
+/// an address that times out again, so it waits for one only once.
+pub(crate) fn forget_slow(mp: &MossPaths) {
+    // allow:unlink notes of slow addresses, which the next fetch writes again
+    let _ = std::fs::remove_dir_all(mp.cache_link_meta().join("slow"));
+}
+
 /// Saves what a fetch brought back into the site folder.
 fn save_fetched(moss_dir: &Path, meta: &LinkMeta) {
     let fetched = link_snapshot::Fetched {
@@ -740,8 +748,8 @@ pub(crate) fn fetch_all_link_meta_parallel(urls: &[&str], moss_dir: &Path, on_co
 
 /// [`fetch_all_link_meta_parallel`] for a build that exits when done: it holds
 /// the command up, so an address that timed out within [`SLOW_FOR`] is left
-/// out. Its card stays listed as waiting, so a publish still asks for it, and
-/// so does the first build after that.
+/// out. Its card stays listed as waiting for the first build after that and
+/// for a publish ([`settle`], [`forget_slow`]).
 pub(crate) fn fetch_for_ending_build(urls: &[&str], moss_dir: &Path, on_cold: impl FnOnce(usize)) {
     let worth_waiting: Vec<&str> = urls.iter().copied().filter(|url| !is_slow(moss_dir, url)).collect();
     fetch_all_link_meta_parallel(&worth_waiting, moss_dir, on_cold);
@@ -946,7 +954,7 @@ pub fn read_link_meta_from_cache(urls: &[&str], moss_dir: &Path, evidence: Optio
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
 
@@ -1158,7 +1166,7 @@ mod tests {
     }
 
     /// A page whose first visitor gets no answer and every later one the page.
-    fn spawn_page_silent_once() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    pub(crate) fn spawn_page_silent_once() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/page", listener.local_addr().unwrap());
@@ -1180,7 +1188,7 @@ mod tests {
         (url, visits)
     }
 
-    fn time_out_once(tmp: &Path, url: &str) {
+    pub(crate) fn time_out_once(tmp: &Path, url: &str) {
         fetch_all_link_meta_parallel_bounded(&[url], tmp, std::time::Duration::from_secs(30), std::time::Duration::from_millis(200), |_| {});
     }
 
