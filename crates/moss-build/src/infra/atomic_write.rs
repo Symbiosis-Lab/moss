@@ -109,6 +109,16 @@ fn replace_with<T>(path: &Path, private: bool, fill: impl FnOnce(&mut std::fs::F
     })
 }
 
+/// Whether this disk has no way to move a file into place without replacing
+/// one. macOS's `ENOTSUP` maps to no specific `ErrorKind`.
+fn cannot_place_here(e: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL | libc::ENOSYS)) {
+        return true;
+    }
+    matches!(e.kind(), std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied)
+}
+
 /// Make `path` with everything `fill` writes, or leave nothing there. Never
 /// replaces a file: one already at `path` is an `AlreadyExists` error.
 pub fn create_complete(path: &Path, fill: impl Fn(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
@@ -120,15 +130,13 @@ fn create_with(
     fill: impl Fn(&mut std::fs::File) -> std::io::Result<()>,
     place: impl FnOnce(tempfile::NamedTempFile, &Path) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    use std::io::ErrorKind::{InvalidInput, PermissionDenied, Unsupported};
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
-    let mut temp = builder.tempfile_in(path.parent().ok_or(InvalidInput)?)?;
+    let mut temp = builder.tempfile_in(path.parent().ok_or(std::io::ErrorKind::InvalidInput)?)?;
     fill(temp.as_file_mut())?;
     match place(temp, path) {
-        // Some disks have no way to move a file into place without replacing.
-        Err(e) if matches!(e.kind(), Unsupported | PermissionDenied) => {
+        Err(e) if cannot_place_here(&e) => {
             // allow:raw_write a new file: create_new refuses to touch one that is there
             let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
             fill(&mut file).inspect_err(|_| { let _ = std::fs::remove_file(path); })
@@ -280,7 +288,7 @@ mod tests {
         use std::io::{Error, ErrorKind, Write};
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("page.md");
-        let refuse = |_: tempfile::NamedTempFile, _: &Path| Err(Error::from(ErrorKind::Unsupported));
+        let refuse = |_: tempfile::NamedTempFile, _: &Path| Err(if cfg!(unix) { Error::from_raw_os_error(libc::ENOTSUP) } else { ErrorKind::Unsupported.into() });
         create_with(&path, |f| f.write_all(b"first"), refuse).unwrap();
         assert_eq!(create_with(&path, |f| f.write_all(b"second"), refuse).unwrap_err().kind(), ErrorKind::AlreadyExists);
         assert_eq!(create_complete(&path, |f| f.write_all(b"second")).unwrap_err().kind(), ErrorKind::AlreadyExists);

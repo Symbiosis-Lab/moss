@@ -79,7 +79,7 @@ title: Suggest
         ],
         "answers": {
             "contact":"privatetitle4821", "new_question":"privatequestion8271",
-            "details":"SharedAnswer7432\nSecond line\n![[secret]]\n[click](javascript:alert(1))",
+            "details":"SharedAnswer7432\nSecond line\n![[secret]]\nSee ![pic](https://tracker.example/x.png)\n[click](javascript:alert(1))",
             "topics":["Arts","Science"], "topics_other":"privateother3951"
         }
     });
@@ -117,7 +117,9 @@ title: Suggest
     site.rebuild();
     let paths = moss_build::moss_paths::MossPaths::new(&site.root);
     let public = paths.generation_dir(&paths.current_generation_id().unwrap());
-    assert!(fs::read_to_string(public.join("shared/index.html")).unwrap().contains("SharedAnswer7432"));
+    let html = fs::read_to_string(public.join("shared/index.html")).unwrap();
+    assert!(html.contains("SharedAnswer7432") && html.contains("[[secret]]") && html.contains("[pic]("), "{html}");
+    assert!(!html.contains(r#"src="https://tracker.example"#) && !html.contains(r#"href="javascript:"#), "{html}");
     assert!(public.join("_moss/source").is_dir());
     assert_private(&public);
     assert_private(&site.root);
