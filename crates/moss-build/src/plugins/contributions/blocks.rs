@@ -289,7 +289,8 @@ fn invalid_because(field: &BlockAttribute, value: &str) -> Option<String> {
 /// a plugin update.
 pub fn asset_tags(assets: &BTreeSet<BlockAsset>) -> String {
     assets.iter().map(|asset| match asset {
-        BlockAsset::Stylesheet(href) => format!(r#"<link rel="stylesheet" href="{href}">"#),
+        // Unlayered, it would beat every rule of the site's theme.
+        BlockAsset::Stylesheet(href) => crate::build::render::layer_import(href, "plugins"),
         BlockAsset::Script(src) => format!(r#"<script type="module" src="{src}"></script>"#),
     }).collect()
 }

@@ -85,6 +85,10 @@ fn a_block_wraps_its_body_escapes_attributes_and_loads_assets_once_on_using_page
     assert!(!html.contains(r#"label="Default""#), "a manifest default is never emitted");
     assert_eq!(html.matches("/_moss/plugins/catalog/view.js").count(), 1, "{html}");
     assert_eq!(html.matches("/_moss/plugins/catalog/view.css").count(), 1, "{html}");
+    let import = html.find(r#"<style>@import url("/_moss/plugins/catalog/view.css?v="#).expect("the block's sheet is imported");
+    assert!(html[import..].split("</style>").next().unwrap().ends_with(r#"") layer(plugins);"#), "a theme must be able to restyle it: {html}");
+    // The first sheet naming a layer fixes its place, so moss's own, which orders them all, comes first.
+    assert!(html.find(r#"<link rel="stylesheet""#).unwrap() < import, "{html}");
     assert!(!output(root, "plain/index.html").contains("/_moss/plugins/"));
     assert!(output(root, "_moss/plugins/catalog/view.js").contains("customElements.define"));
 }

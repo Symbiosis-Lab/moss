@@ -291,7 +291,8 @@ moss declares the order once, `@layer reset, tokens, base, layout, shortcodes,
 plugins, themes;`, and imports your stylesheet into the last layer:
 `<style>@import url("/_moss/theme/style.<hash>.css") layer(themes);</style>`.
 `themes` is last, so your rules beat every built-in rule wherever they appear in
-the document. You never need `!important`.
+the document, and the stylesheets of plugin blocks, which moss imports into
+`plugins`. You never need `!important`.
 
 A `@layer` block written inside your own `style.css` becomes a layer nested inside `themes`: it still beats moss, but every plain rule in your stylesheet beats it, whatever the specificity. It only adds a second order to keep in your head. Write plain CSS.
 
