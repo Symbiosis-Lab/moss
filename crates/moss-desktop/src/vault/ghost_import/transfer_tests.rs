@@ -178,7 +178,7 @@ fn ghost_retries_only_dated_deferred_rows_once_in_original_order() {
     assert_eq!(child.request.rows.len(), 1);
     assert_eq!(child.request.rows[0].email, "b@example.test");
     list.transfer.as_mut().unwrap().batches.push(child);
-    assert!(deferred(&list, &HashSet::new(), due + 2).is_err());
+    assert!(deferred(&list, &HashSet::new(), due + 2).unwrap().0.is_none());
 }
 
 #[test]
@@ -534,4 +534,99 @@ fn pasted_and_csv_lists_take_the_older_request() {
     for webview in ["preview", "main"] {
         assert!(manual_session(webview, site.path()).unwrap().is_none(), "{webview}");
     }
+}
+
+#[test]
+fn a_refused_retry_waits_a_day_without_stopping_later_batches() {
+    use crate::email::client::ImportResult;
+    let mut list = list();
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    for batch in &mut list.transfer.as_mut().unwrap().batches {
+        let request = &batch.request;
+        batch.attempted = true;
+        batch.receipt = Some(ImportReceipt {
+            version: 1, site_id: "press".into(), incarnation: "first".into(), audience: request.audience.clone(),
+            batch_id: request.batch_id.clone(), scope: String::new(), replayed: false,
+            results: request.rows.iter().enumerate().map(|(index, row)| {
+                let late = row.suppressed.is_none();
+                ImportResult { index, status: if late { "deferred" } else { "suppressed" }.into(),
+                    reason: late.then(|| "weekly_limit".into()), retry_at: late.then(|| "2026-01-01T00:00:00Z".into()) }
+            }).collect(),
+        });
+    }
+    let now = chrono::Utc::now().timestamp();
+    let retry = deferred(&list, &HashSet::new(), now).unwrap().0.unwrap();
+    list.transfer.as_mut().unwrap().schedule(retry).unwrap();
+    let mut entries = BTreeMap::new();
+    add_entry(&mut entries, "later@example.test", Some(true), "paste").unwrap();
+    list.sources.insert("paste".into(), entries);
+    manual(&mut list, "paste", "paste", true);
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+
+    let plan = list.transfer.as_mut().unwrap();
+    let mut checked = HashSet::new();
+    let mut recheck = Some(i64::MAX);
+    let refused = plan.next(&checked).unwrap().request.clone();
+    assert!(refused.retry_of.is_some());
+    let batch = plan.batches.iter_mut().find(|b| b.request.batch_id == refused.batch_id).unwrap();
+    batch.attempted = true;
+    batch.refused(&mut checked, &mut recheck);
+    assert!((now + 86400..now + 86460).contains(&recheck.unwrap()));
+    let later = plan.next(&checked).unwrap().request.clone();
+    assert_eq!(later.source, "paste");
+    let batch = plan.batches.iter_mut().find(|b| b.request.batch_id == later.batch_id).unwrap();
+    batch.attempted = true;
+    batch.receipt = Some(ImportReceipt {
+        version: 1, site_id: "press".into(), incarnation: "first".into(), audience: later.audience.clone(),
+        batch_id: later.batch_id.clone(), scope: String::new(), replayed: false,
+        results: vec![ImportResult { index: 0, status: "added".into(), reason: None, retry_at: None }],
+    });
+
+    // The pass finishes, and the next one sends the same request again.
+    assert!(plan.next(&checked).is_none());
+    assert!(deferred(&list, &HashSet::new(), now).unwrap().0.is_none());
+    let mut list: List = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+    let again = list.transfer.as_ref().unwrap().next(&HashSet::new()).unwrap();
+    assert_eq!(serde_json::to_value(&again.request).unwrap(), serde_json::to_value(&refused).unwrap());
+
+    // A reader leaves while it waits. An unanswered request may be stored, so it keeps its rows.
+    let gone = refused.rows[0].email.clone();
+    let csv = format!("email,subscribed_to_emails\n{gone},false\n");
+    list.sources.insert("import:csv".into(), csv_entries(csv.as_bytes(), "csv").unwrap());
+    manual(&mut list, "import:csv", "csv", false);
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    let waiting = |list: &List| list.transfer.as_ref().unwrap().batches.iter()
+        .find(|b| b.request.batch_id == refused.batch_id).map(|b| b.request.rows.len());
+    let mut unanswered: List = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+    unanswered.transfer.as_mut().unwrap().batches.iter_mut()
+        .find(|b| b.request.batch_id == refused.batch_id).unwrap().attempted = true;
+    prune_unsent(&mut unanswered, &HashSet::new()).unwrap();
+    assert_eq!(waiting(&unanswered), Some(refused.rows.len()));
+
+    // A refused one was never stored. The reader goes from it and the withdrawal is sent.
+    assert!(prune_unsent(&mut list, &HashSet::new()).unwrap());
+    assert_eq!(waiting(&list), (refused.rows.len() > 1).then(|| refused.rows.len() - 1));
+    let next = &list.transfer.as_ref().unwrap().next(&HashSet::new()).unwrap().request;
+    assert_eq!((&next.rows[0].email, next.rows[0].suppressed.is_some()), (&gone, true));
+}
+
+#[test]
+fn a_batch_refused_after_a_newer_export_replaced_it_is_dropped() {
+    let mut list = list();
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    let plan = list.transfer.as_mut().unwrap();
+    let old = plan.batches.iter().map(|b| b.request.batch_id.clone()).collect::<HashSet<_>>();
+    // The newer export is saved while the old requests are still on their way.
+    for batch in &mut plan.batches { batch.attempted = true; }
+    plan.supersede_ghost();
+    list.migration = Some(Migration::signed(&list, "https://press.example/", "second", "2026-12-22T00:00:00Z".into()).unwrap());
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    for batch in list.transfer.as_mut().unwrap().batches.iter_mut().filter(|b| b.superseded) {
+        batch.refused(&mut HashSet::new(), &mut None);
+    }
+    assert!(prune_unsent(&mut list, &HashSet::new()).unwrap());
+    let next = list.transfer.as_ref().unwrap().next(&HashSet::new()).unwrap().request.clone();
+    assert!(!old.contains(&next.batch_id));
+    assert!(next.rows.iter().any(|r| r.suppressed.is_some()));
+    check_rows(&list, &HashSet::new(), &next).unwrap();
 }

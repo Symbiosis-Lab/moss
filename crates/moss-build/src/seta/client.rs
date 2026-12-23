@@ -365,6 +365,9 @@ fn is_safe_base_url(address: &str) -> bool {
     url::Url::parse(address).is_ok_and(|url| is_safe_transport(&url))
 }
 
+/// The service declined one subscriber batch and stored nothing from it.
+pub const BATCH_CONFLICT: &str = "batch_conflict";
+
 /// These routes carry private reader data. Neither a redirect nor an error
 /// response may relay it to another endpoint or to a support log.
 fn private_subscribers(url: &url::Url) -> bool {
@@ -659,7 +662,11 @@ impl SetaError {
     pub(super) async fn from_failed_response(response: reqwest::Response) -> SetaError {
         let status = response.status().as_u16();
         if private_subscribers(response.url()) {
-            return SetaError::Api { status, message: "Subscriber sync failed.".into() };
+            // The body can name readers, so only this fixed code leaves it.
+            let refused = status == 409 && response.json::<serde_json::Value>().await
+                .is_ok_and(|body| body["error"] == BATCH_CONFLICT);
+            let message = if refused { BATCH_CONFLICT } else { "Subscriber sync failed." };
+            return SetaError::Api { status, message: message.into() };
         }
         // Logged below, and the log is what "Send logs" uploads: an auth session
         // id in the path is a bearer for its status route, so it is not written.

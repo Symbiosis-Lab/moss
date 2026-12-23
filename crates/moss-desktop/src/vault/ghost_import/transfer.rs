@@ -99,6 +99,14 @@ struct Batch {
 }
 
 impl Batch {
+    // Nothing was stored, so the request is unsent again. A held import can be released later.
+    fn refused(&mut self, checked: &mut HashSet<String>, recheck: &mut Option<i64>) {
+        self.attempted = false;
+        checked.insert(self.request.batch_id.clone());
+        let when = chrono::Utc::now().timestamp() + 86400;
+        *recheck = Some(recheck.map_or(when, |old| old.min(when)));
+    }
+
     fn missing(&mut self, recheck: &mut Option<i64>) -> Result<(bool, bool), String> {
         if !self.superseded { return Ok((false, false)); }
         // After three delayed checks, look up only on the next independent resume.
@@ -535,7 +543,16 @@ impl Open {
                         Ok(((), true))
                     })?;
                     self.current()?;
-                    current.client.submit_import(&batch).await?
+                    match current.client.submit_import(&batch).await? {
+                        Some(receipt) => receipt,
+                        None => {
+                            self.change(|list, _| {
+                                pending_batch(list, &service.destination, &batch)?.refused(&mut checked, &mut recheck);
+                                Ok(((), true))
+                            })?;
+                            continue;
+                        }
+                    }
                 }
             };
             if self.client()?.1 != service.key { return Err(CHANGED.into()); }
@@ -576,6 +593,8 @@ fn prune_unsent(list: &mut List, excluded: &HashSet<String>) -> Result<bool, Str
     let mut changed = false;
     list.transfer.as_mut().ok_or(CHANGED)?.batches.retain_mut(|batch| {
         if batch.attempted { return true; }
+        // Refused after a newer export replaced it. That export lists its withdrawals again.
+        if batch.superseded { changed = true; return false; }
         batch.request.rows.retain(|row| {
             let keep = available.get(&row.email).is_some_and(|(source, expected)|
                 *source == &batch.request.source && row.subscribed == expected.subscribed && row.suppressed == expected.suppressed);
@@ -617,6 +636,7 @@ fn deferred(list: &List, excluded: &HashSet<String>, now: i64) -> Result<(Option
     for b in &plan.batches {
         if b.superseded || parents.contains(b.request.batch_id.as_str()) { continue; }
         if !ready && b.request.rows.iter().any(|r| r.suppressed.is_none()) { continue; }
+        if !b.attempted { continue; }
         let receipt = b.receipt.as_ref().ok_or(CHANGED)?;
         let mut due = None;
         let mut rows = Vec::new();

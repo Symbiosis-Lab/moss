@@ -1,6 +1,6 @@
 //! Single-site email requests use the shared signed seta transport.
 
-use crate::domain::seta::client::{MossSetaClient, SetaError};
+use crate::domain::seta::client::{MossSetaClient, SetaError, BATCH_CONFLICT};
 use crate::email::types::*;
 use crate::identity::Identity;
 use serde::{Deserialize, Serialize};
@@ -264,10 +264,14 @@ impl EmailClient {
         Ok(capability)
     }
 
-    pub(crate) async fn submit_import(&self, batch: &ImportBatch) -> Result<ImportReceipt, String> {
+    /// `None` when the service refused this batch alone; others may still go.
+    pub(crate) async fn submit_import(&self, batch: &ImportBatch) -> Result<Option<ImportReceipt>, String> {
         let path = self.import_path(Some(batch))?;
-        let receipt: ImportReceipt = self.inner.post_json(&path, batch).await.map_err(|_| IMPORT_ERROR)?;
-        receipt.checked(batch)
+        match self.inner.post_json::<_, ImportReceipt>(&path, batch).await {
+            Ok(receipt) => receipt.checked(batch).map(Some),
+            Err(SetaError::Api { status: 409, message }) if message == BATCH_CONFLICT => Ok(None),
+            Err(_) => Err(IMPORT_ERROR.into()),
+        }
     }
 
     pub(crate) async fn import_receipt(&self, batch: &ImportBatch) -> Result<Option<ImportReceipt>, String> {
@@ -572,7 +576,7 @@ mod tests {
                 "scope":"","statement":IMPORT_STATEMENT,"statement_at":"2026-12-21T00:00:00Z","source":"import:csv",
                 "rows":[{"email":"reader@example.test","subscribed":true},{"email":"left@example.test","suppressed":"unsubscribed"}]
             }))).with_body(response.to_string()).create_async().await;
-        let got = client.submit_import(&batch).await.unwrap();
+        let got = client.submit_import(&batch).await.unwrap().unwrap();
         assert!(!got.replayed);
         response["replayed"] = true.into();
         let path = format!("{IMPORT_URL}/{}", batch.batch_id);
@@ -598,6 +602,26 @@ mod tests {
                 assert_eq!(result.err().as_deref(), Some(IMPORT_ERROR));
             }
             lookup.assert_async().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_refused_batch_is_told_apart_from_a_failed_submission() {
+        for (status, code, refused) in [
+            (409, "batch_conflict", true), (409, "audience_changed", false), (409, "site_changed", false),
+            (409, "not_ready", false), (409, "reader@example.test", false), (502, "batch_conflict", false),
+        ] {
+            let mut server = mockito::Server::new_async().await;
+            let client = ghost_client(&server);
+            let sent = server.mock("POST", IMPORT_URL).with_status(status)
+                .with_body(serde_json::json!({ "error": code }).to_string()).create_async().await;
+            let result = client.submit_import(&batch()).await;
+            if refused {
+                assert!(matches!(result, Ok(None)), "{status} {code}");
+            } else {
+                assert_eq!(result.err().as_deref(), Some(IMPORT_ERROR), "{status} {code}");
+            }
+            sent.assert_async().await;
         }
     }
 
