@@ -40,6 +40,24 @@ describe("the live settings row", () => {
     expect(r.asked).toHaveLength(2);
   });
 
+  it("stops saying a save is live while the service is slow to answer", async () => {
+    let answer!: (now: LiveStatus) => void;
+    const slow = new Promise<LiveStatus>((ok) => { answer = ok; });
+    const answers = [Promise.resolve<LiveStatus>({ state: "live" }), slow];
+    const { element, refresh } = createLiveSettingsRow({ fields: FIELDS, status: () => answers.shift()!, reason: String, adopted: vi.fn() });
+    const said = () => element.querySelector('[role="status"]')!.textContent;
+    await refresh();
+    const saved = refresh();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(said()).toBe(t("live_settings.live"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(said()).toBe(t("live_settings.pending"));
+    answer({ state: "live" });
+    await saved;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(said()).toBe(t("live_settings.live"));
+  });
+
   it("does not keep asking about a reason only the person can settle", async () => {
     const r = row([{ state: "pending", reason: "not_owner" }]);
     await r.refresh();

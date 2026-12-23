@@ -37,6 +37,8 @@ export interface LiveSettingsOptions {
 }
 
 const RETRY_MS = 30_000;
+/** How long "live" may stand while a save is still on its way. */
+const SLOW_MS = 1_000;
 const PASSING = new Set(["offline", "unavailable"]);
 
 const isTable = (v: unknown): v is Table => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -96,6 +98,7 @@ export function createLiveSettingsRow(options: LiveSettingsOptions): { element: 
 
   let asked = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let slow: ReturnType<typeof setTimeout> | undefined;
 
   const draw = (now: LiveStatus | null) => {
     element.hidden = now === null;
@@ -130,11 +133,19 @@ export function createLiveSettingsRow(options: LiveSettingsOptions): { element: 
   const refresh = async (keep?: Keep): Promise<void> => {
     const mine = ++asked;
     clearTimeout(retry);
+    clearTimeout(slow);
+    if (element.dataset.state === "live") {
+      slow = setTimeout(() => {
+        element.dataset.state = "pending";
+        line.textContent = t("live_settings.pending");
+      }, SLOW_MS);
+    }
     let now: LiveStatus | null;
     try {
       now = await options.status(keep ?? null);
     } catch (error) {
       if (mine !== asked) return;
+      clearTimeout(slow);
       element.hidden = false;
       element.dataset.state = "refused";
       choice.replaceChildren();
@@ -143,6 +154,7 @@ export function createLiveSettingsRow(options: LiveSettingsOptions): { element: 
     }
     if (keep?.keep === "service" && now?.state === "live") options.adopted();
     if (mine !== asked) return;
+    clearTimeout(slow);
     draw(now);
     if (now?.state === "pending" && PASSING.has(now.reason)) {
       retry = setTimeout(() => { if (element.isConnected) void refresh(); }, RETRY_MS);
