@@ -947,7 +947,6 @@ impl MossSetaClient {
         resp.json().await.map_err(|e| SetaError::Parse(if private { "Invalid subscriber response.".into() } else { e.to_string() }))
     }
 
-    /// Signed GET → deserialize JSON response.
     /// A signed call whose refusals the caller reads itself: the status and the
     /// JSON body. An answer that is not JSON is the usual error.
     pub(crate) async fn exchange(&self, method: Method, path: &str, body: Option<&serde_json::Value>) -> Result<(u16, serde_json::Value), SetaError> {
@@ -964,6 +963,7 @@ impl MossSetaClient {
         Ok((status, resp.json().await.map_err(|e| SetaError::Parse(e.to_string()))?))
     }
 
+    /// Signed GET → deserialize JSON response.
     pub async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, SetaError> {
         self.send_json(self.signed(Method::GET, path, Bytes::new())?).await
     }
