@@ -201,12 +201,30 @@ async fn a_change_made_in_the_folder_to_upload_does_not_outlive_the_next_build()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_turned_private_leaves_the_folder_to_upload() {
     let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-    let (site, mp, output) = first_output().await;
-    assert!(output.join("tide/index.html").is_file());
-    write(site.path(), "tide.md", "---\ntitle: Tide\ndraft: true\n---\n\nHigh at noon.\n");
-    let output = public_output(&mp, build(site.path()).await.generation_id()).unwrap();
-    assert!(!output.join("tide").exists());
-    assert_true_copy(&mp, &output);
+    let (site, mp, _) = first_output().await;
+    for (private, held) in [("draft: true", "tide"), ("members: subscribers", "_gated")] {
+        write(site.path(), "tide.md", "---\ntitle: Tide\n---\n\nHigh at noon.\n");
+        let output = public_output(&mp, build(site.path()).await.generation_id()).unwrap();
+        assert!(output.join("tide/index.html").is_file());
+
+        write(site.path(), "tide.md", &format!("---\ntitle: Tide\n{private}\n---\n\nOpen.\n\n<!--members-only-->\n\nHigh at noon.\n"));
+        let sealed = build(site.path()).await;
+        // The first build after the change fails half way: no folder at all.
+        let source = mp.generation_dir(sealed.generation_id()).join("index.html");
+        let mode = |mode| std::fs::set_permissions(&source, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+        std::fs::remove_file(output.join("index.html")).unwrap();
+        mode(0o000);
+        assert!(public_output(&mp, sealed.generation_id()).is_err());
+        assert!(!mp.public_output_dir().exists());
+        mode(0o644);
+
+        let output = public_output(&mp, sealed.generation_id()).unwrap();
+        assert!(!output.join(held).exists(), "{private}");
+        assert_true_copy(&mp, &output);
+        for page in files_in(&output) {
+            assert!(!String::from_utf8_lossy(&std::fs::read(output.join(&page)).unwrap()).contains("High at noon"), "{page}");
+        }
+    }
 }
 
 /// The copy of a generation file someone edited is not taken for what the

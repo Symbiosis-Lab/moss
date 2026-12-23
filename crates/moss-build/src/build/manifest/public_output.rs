@@ -10,7 +10,6 @@ use crate::build::stat::FileStat;
 use crate::build::store_gc::{prune_to_manifest, WholeGeneration};
 use crate::moss_paths::MossPaths;
 use std::collections::HashMap;
-use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -46,12 +45,11 @@ impl Receipt {
     }
 
     /// The line of `rel` when the file `now` describes is still that copy of
-    /// `entry`. Without a ctime and an inode there is no proof.
-    fn proven(&self, rel: &str, entry: &str, now: Option<&Metadata>) -> Option<Copied> {
-        let (copied, now) = (self.files.get(rel)?, FileStat::of(now?));
+    /// `entry`. Without a ctime and an inode on both there is no proof.
+    fn proven(&self, rel: &str, entry: &str, now: Option<FileStat>) -> Option<Copied> {
+        let (copied, now) = (self.files.get(rel)?, now?);
         (copied.entry == entry
-            && now.ctime.is_some()
-            && now.inode.is_some()
+            && [&copied.stat, &now].iter().all(|stat| stat.ctime.is_some() && stat.inode.is_some())
             && copied.stat.vouches_for(&now, Some(self.recorded_at)))
         .then(|| copied.clone())
     }
@@ -95,7 +93,7 @@ fn write(mp: &MossPaths, generation: &str) -> io::Result<PathBuf> {
     for rel in &files {
         let name = moss_core::slug::slashed(rel);
         let entry = &entries[&name];
-        let mut line = last.proven(&name, entry, stats.get(&name));
+        let mut line = last.proven(&name, entry, stats.get(&name).map(FileStat::of));
         if line.is_none() {
             let (source, copied) = (from.join(rel), output.join(rel));
             copy(&source, &copied)?;
@@ -152,4 +150,27 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
         return crate::build::io_utils::replace_with_symlink(&std::fs::read_link(from)?, to);
     }
     copy_output(from, to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `vouches_for` lets a missing ctime or inode pass, for platforms that report none.
+    #[cfg(unix)]
+    #[test]
+    fn a_line_without_a_ctime_or_an_inode_proves_nothing() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), "high at noon").unwrap();
+        let now = std::fs::symlink_metadata(file.path()).unwrap();
+        let whole = FileStat { mtime_nanos: Some(1), ..FileStat::of(&now) };
+        let proven = |line: FileStat, now: FileStat| {
+            let files = HashMap::from([("tide".to_string(), Copied { entry: "100644:a".into(), stat: line })]);
+            Receipt { generation: String::new(), recorded_at: 0, files }.proven("tide", "100644:a", Some(now)).is_some()
+        };
+        assert!(proven(whole, whole));
+        for lacking in [FileStat { ctime: None, ctime_nanos: None, ..whole }, FileStat { inode: None, ..whole }] {
+            assert!(!proven(lacking, whole) && !proven(whole, lacking) && !proven(lacking, lacking), "{lacking:?}");
+        }
+    }
 }
