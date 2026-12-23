@@ -82,7 +82,7 @@ pub(crate) struct ImportCapability {
 
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(untagged, deny_unknown_fields)]
 pub(crate) enum ImportAuthority {
     Migration { intent: String, handoff_id: String, intent_at: String },

@@ -393,7 +393,7 @@ pub async fn email_import_subscribers(
     stated: bool,
 ) -> Result<(), String> {
     use crate::vault::ghost_import::bundle::subscribers;
-    if !subscribers::transfer::TRANSFER_ENABLED || rows.iter().any(|r| !r.scope.is_empty()) {
+    if !subscribers::transfer::MANUAL_TRANSFER_ENABLED || rows.iter().any(|r| !r.scope.is_empty()) {
         if stated { return Err("This newsletter cannot accept a statement.".into()); }
         return legacy_import(app, project_path, rows).await;
     }
