@@ -1,7 +1,8 @@
 /**
  * One line above a plugin's settings saying whether its service has them:
  * live, saved but not live yet and what to do, or not accepted and which
- * field. When the service holds settings this computer never sent, it shows
+ * field. When the question itself failed, such as on a settings file that cannot be
+ * read, it shows that error. When the service holds settings this computer never sent, it shows
  * both and the person picks.
  */
 import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
@@ -9,13 +10,14 @@ import { bindAction } from "@symbiosis-lab/moss-ui/ui/shared/ui/run-action";
 
 type Table = Record<string, unknown>;
 
-export type LiveSettingsState =
+// The app's answer, as the section that makes the call passes it in: only that side may import the bindings.
+export type LiveStatus =
   | { state: "live" }
   | { state: "pending"; reason: string }
   | { state: "refused"; field: string | null; detail: string }
   | { state: "conflict"; folder: unknown; service: unknown; hash: string };
 
-export type KeepSettings = { keep: "folder" | "service"; hash: string };
+export type Keep = { keep: "folder" | "service"; hash: string };
 
 /** What the row needs of a drawn field to name it: the manifest's words, already translated. */
 interface NamedField {
@@ -27,8 +29,8 @@ interface NamedField {
 export interface LiveSettingsOptions {
   fields: NamedField[];
   /** Ask where the settings stand, sending what is unsent; `null` when the plugin has none to send. */
-  status(keep: KeepSettings | null): Promise<LiveSettingsState | null>;
-  /** Words for a reason only the host knows. */
+  status(keep: Keep | null): Promise<LiveStatus | null>;
+  /** Words for a reason only the host knows; an error comes back as it is. */
   reason(key: string): string;
   /** The folder took the service's settings, so what is drawn is stale. */
   adopted(): void;
@@ -82,7 +84,7 @@ function side(title: string, own: Table, other: Table, fields: NamedField[]): HT
 }
 
 /** The row, and `refresh` to call after a save. */
-export function createLiveSettingsRow(options: LiveSettingsOptions): { element: HTMLElement; refresh: (keep?: KeepSettings) => Promise<void> } {
+export function createLiveSettingsRow(options: LiveSettingsOptions): { element: HTMLElement; refresh: (keep?: Keep) => Promise<void> } {
   const element = document.createElement("div");
   element.className = "moss-live-settings";
   element.hidden = true;
@@ -95,7 +97,7 @@ export function createLiveSettingsRow(options: LiveSettingsOptions): { element: 
   let asked = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
 
-  const draw = (now: LiveSettingsState | null) => {
+  const draw = (now: LiveStatus | null) => {
     element.hidden = now === null;
     choice.replaceChildren();
     if (!now) return;
@@ -108,7 +110,7 @@ export function createLiveSettingsRow(options: LiveSettingsOptions): { element: 
     if (now.state === "conflict") {
       line.textContent = t("live_settings.conflict");
       const [folder, service] = [isTable(now.folder) ? now.folder : {}, isTable(now.service) ? now.service : {}];
-      const pick = (keep: KeepSettings["keep"], label: string) => {
+      const pick = (keep: Keep["keep"], label: string) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "moss-btn";
@@ -125,10 +127,20 @@ export function createLiveSettingsRow(options: LiveSettingsOptions): { element: 
     }
   };
 
-  const refresh = async (keep?: KeepSettings): Promise<void> => {
+  const refresh = async (keep?: Keep): Promise<void> => {
     const mine = ++asked;
     clearTimeout(retry);
-    const now = await options.status(keep ?? null).catch((): LiveSettingsState => ({ state: "pending", reason: "unavailable" }));
+    let now: LiveStatus | null;
+    try {
+      now = await options.status(keep ?? null);
+    } catch (error) {
+      if (mine !== asked) return;
+      element.hidden = false;
+      element.dataset.state = "refused";
+      choice.replaceChildren();
+      line.textContent = options.reason(error instanceof Error ? error.message : String(error));
+      return;
+    }
     if (keep?.keep === "service" && now?.state === "live") options.adopted();
     if (mine !== asked) return;
     draw(now);

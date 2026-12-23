@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLiveSettingsRow, type KeepSettings, type LiveSettingsState } from "../live-settings-row";
+import { createLiveSettingsRow, type Keep, type LiveStatus } from "../live-settings-row";
 import { setLocale, t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 
 const FIELDS = [
@@ -7,8 +7,8 @@ const FIELDS = [
   { key: "open", label: "Opening hours", fields: [{ key: "mon", label: "Monday" }, { key: "tue", label: "Tuesday" }] },
 ];
 
-function row(answers: (LiveSettingsState | null)[]) {
-  const asked: (KeepSettings | null)[] = [];
+function row(answers: (LiveStatus | null)[]) {
+  const asked: (Keep | null)[] = [];
   const adopted = vi.fn();
   const made = createLiveSettingsRow({
     fields: FIELDS,
@@ -47,6 +47,17 @@ describe("the live settings row", () => {
     expect(r.asked).toHaveLength(1);
   });
 
+  it("shows the error when asking failed, and does not ask again as if a service were down", async () => {
+    const status = vi.fn(async (): Promise<LiveStatus | null> => { throw new Error("config.toml line 3 cannot be read"); });
+    const { element, refresh } = createLiveSettingsRow({ fields: FIELDS, status, reason: (key) => key, adopted: vi.fn() });
+    document.body.replaceChildren(element);
+    await refresh();
+    expect(element.hidden).toBe(false);
+    expect(element.textContent).toBe("config.toml line 3 cannot be read");
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(status).toHaveBeenCalledOnce();
+  });
+
   it("names the field that was not accepted in the plugin's own words", async () => {
     const r = row([{ state: "refused", field: "open.mon", detail: "booking.open.mon: windows" }]);
     await r.refresh();
@@ -54,7 +65,7 @@ describe("the live settings row", () => {
   });
 
   it("shows both copies where they differ and sends the person's choice", async () => {
-    const conflict: LiveSettingsState = {
+    const conflict: LiveStatus = {
       state: "conflict", hash: "h2",
       folder: { timezone: "America/New_York", open: { tue: ["10:00-12:00"], mon: ["09:00-14:30"] }, start_every: 30 },
       service: { timezone: "Europe/Berlin", open: { mon: ["10:00-16:00"] }, start_every: 30 },
