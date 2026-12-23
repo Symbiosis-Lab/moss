@@ -1,0 +1,336 @@
+//! A plugin's `site_settings.live`: settings its service applies as they are
+//! saved. The folder's config is the source; this sends the declared keys when
+//! they differ from what this computer last sent, and never overwrites a
+//! change another computer made.
+//!
+//! What was last sent is kept per site in this computer's own record of the
+//! folder: a synced copy would tell a second computer it had already seen a
+//! change it has not.
+
+use std::path::{Path, PathBuf};
+
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::site_action::{declared, manifest_of, resolve_call, NOT_PUBLISHED};
+use super::site_settings::{service_path, LiveSettings};
+use crate::build::manifest::SealedManifest;
+use crate::build::served_path::ServedPath;
+use crate::identity::Identity;
+use crate::plugins::contributions::public_data::FillContext;
+use crate::seta::client::{MossSetaClient, SetaError};
+
+/// Reasons a change waits, as keys the app translates. The first two pass on their own.
+const OFFLINE: &str = "offline";
+const UNAVAILABLE: &str = "unavailable";
+const NOT_OWNER: &str = "not_owner";
+const UNSUPPORTED_ADDRESS: &str = "unsupported_address";
+
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum LiveStatus {
+    Live,
+    /// Saved in the folder, not yet at the service.
+    Pending { reason: String },
+    /// The service does not take the value of `field`, a dotted path in the table.
+    Refused { field: Option<String>, detail: String },
+    /// The service holds settings this computer never sent. `hash` names them in a [`Keep`].
+    Conflict { folder: Value, service: Value, hash: String },
+}
+
+/// The person's answer to a conflict, naming the service's copy they were shown.
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(tag = "keep", rename_all = "lowercase")]
+pub enum Keep {
+    Folder { hash: String },
+    Service { hash: String },
+}
+
+/// What this computer last agreed with the service about one site.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Record {
+    /// The service it was agreed with, so another environment starts afresh.
+    service: String,
+    hash: Option<String>,
+    sent: Option<Value>,
+    /// The published file the service has not read yet, and how often it could not find it.
+    #[serde(default)]
+    published: Option<(String, u8)>,
+}
+
+/// A host's cache can serve the previous file for a moment after a publish; a
+/// hash still not found after this many looks was replaced by a later publish.
+const LOOKS: u8 = 6;
+
+/// The service's side, so tests can stand in for it.
+trait Service {
+    async fn call(&self, method: Method, path: &str, body: Option<&Value>) -> Result<(u16, Value), SetaError>;
+}
+
+impl Service for MossSetaClient {
+    async fn call(&self, method: Method, path: &str, body: Option<&Value>) -> Result<(u16, Value), SetaError> {
+        self.exchange(method, path, body).await
+    }
+}
+
+/// One plugin's live settings in one folder.
+struct Site<S> {
+    service: S,
+    path: String,
+    /// The route and body that introduce the site.
+    connect: Option<(String, Value)>,
+    published: Option<String>,
+    record_at: PathBuf,
+    record: Record,
+}
+
+fn pending(reason: &str) -> LiveStatus {
+    LiveStatus::Pending { reason: reason.to_string() }
+}
+
+/// Why an answer that settles nothing leaves the change waiting.
+fn waiting(answer: &Result<(u16, Value), SetaError>) -> LiveStatus {
+    pending(match answer {
+        Err(SetaError::Http(_)) => OFFLINE,
+        Ok((403, _)) | Err(SetaError::Identity(_)) => NOT_OWNER,
+        Ok((422, body)) if body["error"] == UNSUPPORTED_ADDRESS => UNSUPPORTED_ADDRESS,
+        _ => UNAVAILABLE,
+    })
+}
+
+impl<S: Service> Site<S> {
+    /// A call that first introduces a site the service does not know.
+    async fn call(&self, method: Method, path: &str, body: Option<&Value>) -> Result<(u16, Value), SetaError> {
+        let answer = self.service.call(method.clone(), path, body).await;
+        match (&answer, &self.connect) {
+            (Ok((404, said)), Some((at, who))) if said["error"] == "unknown_site" => match self.service.call(Method::PUT, at, Some(who)).await {
+                Ok((200, _)) => self.service.call(method, path, body).await,
+                refused => refused,
+            },
+            _ => answer,
+        }
+    }
+
+    fn remember(&mut self, change: impl FnOnce(&mut Record)) {
+        change(&mut self.record);
+        // Unwritten, the next sync sends the same settings again, which the service takes as no change.
+        if let Err(e) = crate::infra::atomic_write::write_private_atomic(&self.record_at, serde_json::to_vec(&self.record).unwrap_or_default()) {
+            log::warn!("could not keep what was synced: {e}");
+        }
+    }
+
+    fn agreed(&mut self, hash: &Value, sent: &Value) -> LiveStatus {
+        let (hash, sent) = (hash.as_str().map(str::to_string), sent.clone());
+        self.remember(|r| (r.hash, r.sent) = (hash, Some(sent)));
+        LiveStatus::Live
+    }
+
+    async fn send(&mut self, folder: &Value, base: Option<String>) -> LiveStatus {
+        let path = self.path.clone();
+        let answer = self.call(Method::PUT, &path, Some(&json!({ "schedule": folder, "base": base }))).await;
+        match &answer {
+            Ok((200, body)) => self.agreed(&body["hash"], folder),
+            Ok((409, body)) => conflict(folder, body),
+            Ok((422, body)) if body["error"] != UNSUPPORTED_ADDRESS => LiveStatus::Refused {
+                field: body["field"].as_str().map(str::to_string),
+                detail: body["detail"].as_str().unwrap_or_default().to_string(),
+            },
+            _ => waiting(&answer),
+        }
+    }
+
+    /// Bring the service in line with the folder. `look` asks what the service
+    /// holds even when nothing here changed, for a person reading the status.
+    async fn sync(&mut self, folder: &Value, look: bool) -> LiveStatus {
+        let unchanged = self.record.sent.as_ref() == Some(folder);
+        if !unchanged {
+            return self.send(folder, self.record.hash.clone()).await;
+        }
+        if !look {
+            return LiveStatus::Live;
+        }
+        let path = self.path.clone();
+        match self.call(Method::GET, &path, None).await {
+            // A service that lost its copy is sent this one.
+            Ok((200, body)) if body["hash"].is_null() => self.send(folder, None).await,
+            Ok((200, body)) if body["hash"].as_str() == self.record.hash.as_deref() => LiveStatus::Live,
+            Ok((200, body)) if body["schedule"] == *folder => self.agreed(&body["hash"], folder),
+            Ok((200, body)) => conflict(folder, &body),
+            // The service took these settings before, so silence now does not make them less live.
+            Err(SetaError::Http(_)) => LiveStatus::Live,
+            answer => waiting(&answer),
+        }
+    }
+
+    /// Tell the service which published file to read; `false` when it should be asked again.
+    async fn refresh(&mut self) -> bool {
+        let (Some((hash, looks)), Some(path)) = (self.record.published.clone(), self.published.clone()) else { return true };
+        let answer = self.call(Method::POST, &path, Some(&json!({ "hash": hash }))).await;
+        let left = match &answer {
+            Ok((200, _)) => None,
+            Ok((409, _)) if looks + 1 < LOOKS => Some((hash, looks + 1)),
+            Ok((409 | 422, body)) => {
+                log::warn!("the service did not take the published settings: {body}");
+                None
+            }
+            _ => Some((hash, looks)),
+        };
+        let done = left.is_none();
+        self.remember(|r| r.published = left);
+        done || waiting(&answer) == pending(NOT_OWNER)
+    }
+}
+
+fn conflict(folder: &Value, body: &Value) -> LiveStatus {
+    LiveStatus::Conflict { folder: folder.clone(), service: body["schedule"].clone(), hash: body["hash"].as_str().unwrap_or_default().to_string() }
+}
+
+/// The declared keys as the folder has them, or `None` when it has none.
+fn in_folder(project_path: &str, plugin: &str, live: &LiveSettings) -> Result<Option<Value>, String> {
+    let table = crate::vault::config::plugin_settings(project_path, plugin)?;
+    let kept: serde_json::Map<_, _> = live.keys.iter().filter_map(|k| Some((k.clone(), table.get(k)?.clone()))).collect();
+    Ok((!kept.is_empty()).then_some(Value::Object(kept)))
+}
+
+fn record_path(project_path: &str, plugin: &str, site: &str) -> Result<PathBuf, String> {
+    let folder = Path::new(project_path);
+    let store = crate::infra::folder_store::FolderStores::running_for(folder).ok_or("this computer has nowhere to keep moss's records")?;
+    let dir = store.resolve(folder).map_err(|e| e.to_string())?.record_dir;
+    Ok(dir.join(format!("live-settings.{plugin}.{site}.json")))
+}
+
+fn read_record(at: &Path, service: &str) -> Record {
+    let kept = std::fs::read(at).ok().and_then(|b| serde_json::from_slice::<Record>(&b).ok());
+    kept.filter(|r| r.service == service).unwrap_or_else(|| Record { service: service.to_string(), ..Record::default() })
+}
+
+/// The site behind one plugin, or why no call may be made for it, as `resolve_call` words it.
+fn open(project_path: &str, plugin: &str, live: &LiveSettings, identity: impl FnOnce(Option<&str>) -> Result<Identity, String>) -> Result<Site<MossSetaClient>, String> {
+    let (manifest, dir) = manifest_of(project_path, plugin)?;
+    let folder = FillContext::for_folder(project_path);
+    let (base, path) = resolve_call(&manifest, &dir, &live.service, &live.path, &folder)?;
+    let site = folder.site_id.clone().ok_or(NOT_PUBLISHED)?;
+    let filled = |p: &Option<String>| p.as_ref().and_then(|p| service_path(p, Some(&site)));
+    let root = crate::vault_root::VaultRoot::resolve(Path::new(project_path));
+    let homepage = Path::new(project_path).join("index.md").exists().then_some("index.md");
+    let who = json!({
+        "address": crate::deploy::view_site_url(project_path, &site, folder.environment.clone()),
+        "name": crate::build::resolve_site_name(&root, homepage),
+    });
+    let record_at = record_path(project_path, plugin, &site)?;
+    Ok(Site {
+        service: MossSetaClient::with_identity_and_url(&identity(Some(&site))?, &base),
+        path,
+        connect: filled(&live.connect).map(|at| (at, who)),
+        published: filled(&live.published),
+        record: read_record(&record_at, &base),
+        record_at,
+    })
+}
+
+/// One exchange at a time, so a save, a rebuild and a publish never race on the record.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Where a plugin's live settings stand, after sending what is unsent. `None`
+/// for a plugin that declares none, or a folder that has set none.
+pub async fn status(
+    project_path: &str,
+    plugin: &str,
+    keep: Option<Keep>,
+    identity: impl FnOnce(Option<&str>) -> Result<Identity, String>,
+) -> Result<Option<LiveStatus>, String> {
+    let (manifest, _) = manifest_of(project_path, plugin)?;
+    let site_settings = declared(&manifest)?;
+    let Some(live) = &site_settings.live else { return Ok(None) };
+    let _turn = TURN.lock().await;
+    let Some(folder) = in_folder(project_path, plugin, live)? else { return Ok(None) };
+    let mut site = match open(project_path, plugin, live, identity) {
+        Ok(site) => site,
+        Err(why) => return Ok(Some(LiveStatus::Pending { reason: why })),
+    };
+    let answer = match keep {
+        None => site.sync(&folder, true).await,
+        Some(Keep::Folder { hash }) => site.send(&folder, Some(hash)).await,
+        Some(Keep::Service { hash }) => {
+            let theirs = match site.take(&folder, &hash).await {
+                Ok(theirs) => theirs,
+                Err(status) => return Ok(Some(status)),
+            };
+            crate::vault::config::adopt_live_settings(project_path, plugin, site_settings, &live.keys, &theirs)?;
+            let folder = in_folder(project_path, plugin, live)?.unwrap_or_default();
+            site.agreed(&Value::String(hash), &folder)
+        }
+    };
+    Ok(Some(answer))
+}
+
+impl<S: Service> Site<S> {
+    /// The service's copy, if it is still the one the person was shown.
+    async fn take(&self, folder: &Value, hash: &str) -> Result<Value, LiveStatus> {
+        match self.call(Method::GET, &self.path, None).await {
+            Ok((200, body)) if body["hash"].as_str() == Some(hash) => Ok(body["schedule"].clone()),
+            Ok((200, body)) if !body["hash"].is_null() => Err(conflict(folder, &body)),
+            answer => Err(waiting(&answer)),
+        }
+    }
+}
+
+/// Send whatever the folder's plugins have unsent. Answers whether to try
+/// again soon; anything else is shown where the settings are.
+pub async fn sync_folder(project_path: &str, identity: impl Fn(Option<&str>) -> Result<Identity, String>) -> bool {
+    let _turn = TURN.lock().await;
+    let mut again = false;
+    for (plugin, live) in with_live(project_path) {
+        let folder = match in_folder(project_path, &plugin, &live) {
+            Ok(Some(folder)) => folder,
+            Ok(None) => continue,
+            Err(e) => {
+                log::warn!("the settings of plugin `{plugin}` were not read: {e}");
+                continue;
+            }
+        };
+        match open(project_path, &plugin, &live, &identity) {
+            Ok(mut site) => {
+                let status = site.sync(&folder, false).await;
+                if status != LiveStatus::Live {
+                    log::info!("the settings of plugin `{plugin}` are saved but not live: {status:?}");
+                }
+                again |= status == pending(OFFLINE) || status == pending(UNAVAILABLE) || !site.refresh().await;
+            }
+            Err(why) => log::debug!("the settings of plugin `{plugin}` are not sent: {why}"),
+        }
+    }
+    again
+}
+
+fn with_live(project_path: &str) -> Vec<(String, LiveSettings)> {
+    let installed = crate::plugins::discovery::discover_installed_plugins(project_path).unwrap_or_default();
+    installed.into_iter().filter_map(|p| Some((p.manifest.name, p.manifest.contributes?.site_settings?.live?))).collect()
+}
+
+/// After a publish: the services read the file it published, and take any
+/// settings still unsent. Best effort, since the site is already live.
+pub async fn after_publish(folder: &Path, sealed: &SealedManifest, identity: &Identity) {
+    let project_path = folder.to_string_lossy();
+    let generation = crate::moss_paths::MossPaths::new(folder).generation_dir(sealed.generation_id());
+    for (plugin, live) in with_live(&project_path) {
+        let served = ServedPath::for_extension_data(&plugin);
+        // allow:raw_read the generation this publish just built, never the vault
+        let Some(body) = sealed.files().contains_key(served.as_str()).then(|| std::fs::read(generation.join(served.as_str())).ok()).flatten() else { continue };
+        let _turn = TURN.lock().await;
+        if let Ok(mut site) = open(&project_path, &plugin, &live, |_| Ok(identity.clone())) {
+            use sha2::{Digest, Sha256};
+            let hash = format!("{:x}", Sha256::digest(&body));
+            site.remember(|r| r.published = Some((hash, 0)));
+        }
+    }
+    if sync_folder(&project_path, |_| Ok(identity.clone())).await {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        sync_folder(&project_path, |_| Ok(identity.clone())).await;
+    }
+}
+
+#[cfg(test)]
+#[path = "live_settings_tests.rs"]
+mod tests;

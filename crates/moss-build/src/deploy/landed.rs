@@ -172,6 +172,9 @@ async fn settle_services(folder: &Path, sealed: &SealedManifest, address: &str) 
     }
     let environment = crate::build::site_config::resolve_environment(&folder_str);
     crate::vault::read_back::pull_after_publish(&client, &environment, site_id, folder, None).await;
+    if let Ok(identity) = crate::identity::Identity::load_for_signing(folder) {
+        crate::plugins::contributions::live_settings::after_publish(folder, sealed, &identity).await;
+    }
 }
 
 /// The settings moss's service reads, by the path its server reads them at,

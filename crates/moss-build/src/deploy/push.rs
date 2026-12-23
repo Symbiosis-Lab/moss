@@ -286,7 +286,9 @@ async fn push_site_inner_impl(
     if opened.state == crate::seta::deploys::DeployState::Live && opened.files_updated.is_none() {
         log::info!("deploy: generation {} already live on server, skipping deploy", opened.deploy);
         let sent = landed::Sent { generation_id: Some(opened.deploy.clone()), kept: served_entries(kept, &manifest) };
-        return Ok(Pushed::Done(settle_already_live(sealed, &sent, cx, environment, opened.live_generation.as_deref()).await));
+        let done = settle_already_live(sealed, &sent, cx, environment, opened.live_generation.as_deref()).await;
+        crate::plugins::contributions::live_settings::after_publish(folder_path, sealed, identity).await;
+        return Ok(Pushed::Done(done));
     }
     let total = opened.needed.len() as u32;
 
@@ -431,6 +433,9 @@ async fn push_site_inner_impl(
     ) {
         log::warn!("Failed to save deployment info: {}", e);
     }
+
+    // After the record above, which is where a first publish's site id is read from.
+    crate::plugins::contributions::live_settings::after_publish(folder_path, sealed, identity).await;
 
     // 12. Trigger domain orchestrator (same as deploy_site).
     // Bounded by the orchestrator's own 60s safety net, well inside

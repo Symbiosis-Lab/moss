@@ -42,6 +42,13 @@ fn offer(edit: &str) -> BookingService {
 }
 
 #[test]
+fn the_desk_address_is_accepted_and_never_published() {
+    let config = toml::from_str::<BookingService>(&format!("desk_email = \"desk@her-site.example\"\n{OFFER}")).expect("offer parses");
+    assert_eq!(config.desk_email.as_deref(), Some("desk@her-site.example"));
+    assert!(!serde_json::to_string(&config).unwrap().contains("desk@"));
+}
+
+#[test]
 fn the_offer_is_published_as_written() {
     let json = serde_json::to_value(offer("")).unwrap();
     assert_eq!(json["services"]["tour"]["per_hour"], 4000);
