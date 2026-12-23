@@ -235,7 +235,7 @@
       "letter": "d",
       "disposition": "permanent-tripwire",
       "armed": true,
-      "value": 104
+      "value": 103
     },
     "host_fn_parity": {
       "letter": "m",
@@ -309,10 +309,10 @@
         "crates/moss-core/src/page.rs:267": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:307": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:310": 1,
-        "crates/moss-core/src/ast/shortcode_extract.rs:2114": 1,
         "crates/moss-core/src/page/excerpt.rs:369": 1,
         "crates/moss-core/src/frontmatter/members.rs:263": 1,
-        "crates/moss-core/src/frontmatter/members.rs:264": 1
+        "crates/moss-core/src/frontmatter/members.rs:264": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:2112": 1
       }
     },
     "app_host_surface": {

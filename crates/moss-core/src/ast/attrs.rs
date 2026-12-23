@@ -158,7 +158,7 @@ pub fn parse_attrs(input: &str) -> Result<AttrBlock, AttrError> {
 /// space. Call this once per opener, before the per-name readers, so none of
 /// them has to report the failure itself. `opener` is the fence line, used
 /// only to show the author which block it was.
-pub fn attr_block_warning(opener: &str, args: &str) -> Option<String> {
+pub fn attr_block_warning(opener: &str, args: &str, line: usize) -> Option<String> {
     #[allow(clippy::string_slice)] // `find` returns the byte index of an ASCII `{`
     let block = &args[args.find('{')?..];
     let err = parse_attrs(block).err()?;
@@ -171,7 +171,7 @@ pub fn attr_block_warning(opener: &str, args: &str) -> Option<String> {
         AttrError::MissingOpenBrace => "no opening `{`".to_string(),
     };
     Some(format!(
-        "shortcode attributes in `{shown}` could not be read ({why}), so the whole `{{…}}` block is ignored. \
+        "shortcode attributes in `{shown}` on line {line} could not be read ({why}), so the whole `{{…}}` block is ignored. \
          A value containing a space, `|` or any character other than letters, digits and `: / . - _` must be quoted: `image=\"cover.jpg|cover top\"`."
     ))
 }

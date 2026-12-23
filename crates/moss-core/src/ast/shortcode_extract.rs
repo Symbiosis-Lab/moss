@@ -1660,7 +1660,7 @@ fn extract_with_state(
 
             let body = body_lines.join("\n");
 
-            if let Some(w) = super::attrs::attr_block_warning(trimmed, args) {
+            if let Some(w) = super::attrs::attr_block_warning(trimmed, args, config.warning_line_offset + i + 1) {
                 collected.warnings.push(w);
             }
 
@@ -1840,10 +1840,8 @@ fn push_sentinel(output: &mut String, nonce: &str, collected: &mut Collected, sh
 /// A fence naming a declared block. Attribute checks need the manifest, so the
 /// host does them; only what the grammar cannot carry is reported here.
 fn parse_plugin_block(full: &str, written: &str, args: &str, body: &str, line: usize, body_config: &ParseConfig, collected: &mut Collected) -> Shortcode {
-    let attrs = super::attrs::parse_attrs(args).unwrap_or_else(|_| {
-        collected.warnings.push(format!("the attributes of `:::{written}` on line {line} could not be read, so they are ignored"));
-        Default::default()
-    });
+    // Unreadable attributes were reported with the opener.
+    let attrs = super::attrs::parse_attrs(args).unwrap_or_default();
     if !attrs.classes.is_empty() || attrs.id.is_some() || attrs.width.is_some() {
         collected.warnings.push(format!("`:::{written}` on line {line} takes only its declared attributes; its classes, id and width are ignored"));
     }

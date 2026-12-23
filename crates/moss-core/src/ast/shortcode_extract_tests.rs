@@ -3482,6 +3482,14 @@ mod plugin_blocks {
     }
 
     #[test]
+    fn unreadable_attributes_are_reported_once_with_their_line() {
+        let names = BlockNames::from_contributions([("catalog", "card")]);
+        let doc = parse("One.\n\n:::card {to=a@b.example}\nBody.\n:::\n", &names);
+        assert_eq!(doc.warnings.len(), 1, "{:?}", doc.warnings);
+        assert!(doc.warnings[0].contains("on line 3") && doc.warnings[0].contains("must be quoted"), "{:?}", doc.warnings);
+    }
+
+    #[test]
     fn a_nested_block_and_what_the_grammar_cannot_carry_are_reported_at_their_lines() {
         let names = BlockNames::from_contributions([("catalog", "card")]);
         let doc = parse("::::card {.wide-one #x}\n:::card\n:::\n::::\n", &names);
