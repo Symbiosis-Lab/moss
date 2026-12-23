@@ -11,6 +11,7 @@ All notable changes to moss will be documented here.
 - Keep the last paragraph in view when editing a page with a long list of child pages below it.
 - When a page in a form's inbox is already online, moss says so and gives both ways out: publish to take it offline, or move it out of the inbox to keep it public. A refused publish that lists several kinds of change now names `--accept-removals` once, for everything listed.
 - A dialog no longer opens with a blue line under its title.
+- Saving a page on a site with many pictures updates the preview sooner: moss no longer searches all the site's pictures again for every page to find its cover.
 
 ## [0.15.35] - 2026-12-22
 
