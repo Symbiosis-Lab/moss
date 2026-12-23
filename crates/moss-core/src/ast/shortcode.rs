@@ -695,7 +695,7 @@ mod tests {
             },
             button: Some("b".to_string()),
             fields: Vec::new(),
-            valid_for_filing: false,
+            well_formed: false,
         });
         let s = serde_json::to_string(&sc).expect("serialize");
         let back: Shortcode = serde_json::from_str(&s).expect("deserialize");

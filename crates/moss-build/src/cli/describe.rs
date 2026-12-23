@@ -463,9 +463,9 @@ fn config_tables() -> Vec<ConfigTableInfo> {
         rules: moss_core::terms::config::KIND_KEY_RULES.to_vec(),
     },
     ConfigTableInfo {
-        name: "forms.melden",
+        name: "forms.<name>",
         entry: "publish_fields = [\"organisation\", \"description\"]\ninbox = \"Inbox\"\ntitle = \"organisation\"",
-        description: "Replace `melden` with the form ID. Only the listed answers can enter new Markdown pages. The complete response stays in the private archive.",
+        description: "One request form, by its ID. Only the listed answers can enter new Markdown pages. The complete response stays in the private archive.",
         rules: vec![
             "Use stable field IDs. Never reuse an ID for a different question.",
             "An absent, empty or invalid list creates no page. Missing or changed field types keep the response in the archive. Email, telephone and Other text boxes stay private.",

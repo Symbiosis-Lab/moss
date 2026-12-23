@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use super::super::facts::{Facts, Icon, IconKind, NavEntry};
 use super::super::HomePage;
 use super::*;
+use crate::infra::atomic_write::create_complete;
 use crate::vault::import::scrape::fetch::{private_pair, Client};
 
 const BASE: &str = "https://studio.example/";

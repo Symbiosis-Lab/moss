@@ -109,6 +109,34 @@ fn replace_with<T>(path: &Path, private: bool, fill: impl FnOnce(&mut std::fs::F
     })
 }
 
+/// Make `path` with everything `fill` writes, or leave nothing there. Never
+/// replaces a file: one already at `path` is an `AlreadyExists` error.
+pub fn create_complete(path: &Path, fill: impl Fn(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    create_with(path, fill, |temp, path| temp.persist_noclobber(path).map(|_| ()).map_err(|e| e.error))
+}
+
+fn create_with(
+    path: &Path,
+    fill: impl Fn(&mut std::fs::File) -> std::io::Result<()>,
+    place: impl FnOnce(tempfile::NamedTempFile, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::io::ErrorKind::{InvalidInput, PermissionDenied, Unsupported};
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let mut temp = builder.tempfile_in(path.parent().ok_or(InvalidInput)?)?;
+    fill(temp.as_file_mut())?;
+    match place(temp, path) {
+        // Some disks have no way to move a file into place without replacing.
+        Err(e) if matches!(e.kind(), Unsupported | PermissionDenied) => {
+            // allow:raw_write a new file: create_new refuses to touch one that is there
+            let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+            fill(&mut file).inspect_err(|_| { let _ = std::fs::remove_file(path); })
+        }
+        placed => placed,
+    }
+}
+
 /// Replace a person's existing page with `bytes`, so a reader (a build, the
 /// preview, a sync client) sees the whole old page or the whole new one.
 ///
@@ -245,6 +273,19 @@ mod tests {
 
         write_atomic(&path, "second").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+    }
+
+    #[test]
+    fn a_disk_that_cannot_place_a_file_still_gets_one_and_keeps_what_is_there() {
+        use std::io::{Error, ErrorKind, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("page.md");
+        let refuse = |_: tempfile::NamedTempFile, _: &Path| Err(Error::from(ErrorKind::Unsupported));
+        create_with(&path, |f| f.write_all(b"first"), refuse).unwrap();
+        assert_eq!(create_with(&path, |f| f.write_all(b"second"), refuse).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(create_complete(&path, |f| f.write_all(b"second")).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

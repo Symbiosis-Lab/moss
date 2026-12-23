@@ -247,8 +247,7 @@ async fn pull_requests(sources: &Sources<'_>, root: &Path) -> Result<usize, Seta
         Err(e) => return Err(e),
     };
     let r = root.to_path_buf();
-    let site = sources.site_id.to_owned();
-    blocking(move || inbox::file_entries(&r, &site)).await?;
+    blocking(move || inbox::file_entries(&r)).await?;
     Ok(added)
 }
 
@@ -309,13 +308,7 @@ where
             seen(&fresh);
             added += fresh.len();
             let p = path.clone();
-            let first_request_page = stream.file == FORM_ENTRIES.file && since == 0;
-            blocking(move || {
-                if first_request_page {
-                    inbox::begin_archive(&p)?;
-                }
-                append_lines(&p, &fresh)
-            }).await?;
+            blocking(move || append_lines(&p, &fresh)).await?;
             crate::infra::liveness::bump();
             since = last;
         }

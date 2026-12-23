@@ -23,7 +23,7 @@ impl FormDecl {
     /// Resolve the entire list by wire ID. Label matching and historical aliases
     /// belong to private review, where a guess cannot publish a different answer.
     pub fn selected_fields<'a>(&self, form: &'a FormShortcode) -> Option<Vec<&'a FormField>> {
-        if !form.valid_for_filing || self.publish_fields.is_empty() || form.entry_name() != Some(self.name.as_str()) {
+        if !form.well_formed || self.publish_fields.is_empty() || form.entry_name() != Some(self.name.as_str()) {
             return None;
         }
         let mut seen = std::collections::BTreeSet::new();
@@ -97,7 +97,9 @@ pub(super) fn notes(forms: Option<&toml::Value>) -> Vec<String> {
         .iter()
         .filter_map(|(name, value)| Some((name, value.as_table()?)))
         .flat_map(|(name, t)| {
-            t.iter().filter_map(move |(key, value)| {
+            let unlisted = (t.contains_key("inbox") && !t.contains_key("publish_fields"))
+                .then(|| format!("[forms.{name}] has an inbox but no publish_fields in .moss/config.toml. New entries stay in the archive until publish_fields names the answers a page may hold."));
+            unlisted.into_iter().chain(t.iter().filter_map(move |(key, value)| {
                 if !KEYS.contains(&key.as_str()) {
                     let near = crate::config::site_settings::nearest_known_key(key, KEYS).map_or(String::new(), |k| format!("; did you mean \"{k}\"?"));
                     return Some(format!("[forms.{name}] has an unknown key \"{key}\" (forms.{name}.{key}) in .moss/config.toml{near}"));
@@ -107,7 +109,7 @@ pub(super) fn notes(forms: Option<&toml::Value>) -> Vec<String> {
                 }
                 let folder = value.as_str().filter(|_| ["held", "rejected"].contains(&key.as_str()))?;
                 (!is_plain_folder(folder)).then(|| format!("[forms.{name}] {key} = \"{folder}\" in .moss/config.toml must be one folder name inside the inbox; the default is used"))
-            })
+            }))
         })
         .collect()
 }

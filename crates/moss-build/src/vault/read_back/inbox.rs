@@ -1,21 +1,22 @@
 //! A request form's entries, filed as pages in the form's inbox.
 //!
-//! Only selected answers enter a Markdown page, written once with
-//! a no-clobber link. The inbox folder is never published; moving a page out of it
+//! Only selected answers enter a Markdown page, written once and never over
+//! another file. The inbox folder is never published; moving a page out of it
 //! publishes it. The first eligible entry declares an inbox if needed.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 
 use moss_core::ast::{FieldKind, FormField, FormShortcode};
 use moss_core::i18n::{t, Language};
 use serde_json::Value;
 
-use super::{answer, key_of, picks, FORM_ENTRIES};
+use super::{answer, key_of, picks, read_lines, FORM_ENTRIES};
 use crate::build::cloud_readiness::read_input_if_present;
 use crate::build::scan::path_collision::folders_in_any_case;
-use crate::infra::atomic_write::{write_atomic, write_private_atomic};
+use crate::infra::atomic_write::{create_complete, write_atomic};
 use crate::config::forms::{declared, FormDecl};
 
 const HELD_REASON: &str = "held by the spam check";
@@ -31,112 +32,19 @@ struct Folders {
 /// next pull, and a page a person deleted is not filed again.
 const FILED: &str = ".moss/data/forms/filed";
 
-const PENDING: &str = ".moss/data/forms/pending";
-
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Intent {
-    previous: u64,
-    seq: u64,
-    archive: String,
-    stage: String,
-}
-
-impl Intent {
-    fn stage_path(&self, root: &Path) -> std::path::PathBuf {
-        root.join(".moss/data/forms").join(format!(".filing-{}", self.stage))
-    }
-
-    fn clear_stage(&self, root: &Path) -> Result<(), String> {
-        let path = self.stage_path(root);
-        match fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if crate::build::icloud::is_definitely_absent(&path, &e) => Ok(()),
-            Err(e) => Err(e.to_string()),
-        }
+/// A missing mark means nothing was filed yet. One that cannot be read is an
+/// error: taking it for 0 would file again every page a person deleted.
+fn filed_to(mark: &Path) -> Result<u64, String> {
+    match read_input_if_present(mark).map_err(|e| e.to_string())? {
+        Some(text) => text.trim().parse().map_err(|_| format!("{} holds no number", mark.display())),
+        None => Ok(0),
     }
 }
 
-fn fingerprint(site: &str, record: &Value) -> String {
-    use sha2::{Digest, Sha256};
-    let mut digest = Sha256::new();
-    digest.update(site.as_bytes());
-    digest.update(b"\n");
-    digest.update(record.to_string().as_bytes());
-    format!("{digest:x}", digest = digest.finalize())
-}
-
-/// A second fetch may fail after the first page is durable. Establish
-/// the starting cursor before that append, never from the next pull's count.
-pub(super) fn begin_archive(log: &Path) -> std::io::Result<()> {
-    if let Some(file) = super::open_stream(log)? {
-        if file.metadata()?.len() != 0 {
-            return Err(std::io::Error::other("No complete entry found in .moss/data/forms/entries.jsonl. Back up the archive and restore the damaged record before pulling again."));
-        }
-    }
-    let mark = log.with_file_name("filed");
-    let pending = log.with_file_name("pending");
-    if read_input_if_present(&pending)?.is_some() {
-        return Err(std::io::Error::other("Check the pending form entry before starting an archive."));
-    }
-    match read_input_if_present(&mark)? {
-        None => write_atomic(&mark, "0").map_err(std::io::Error::other),
-        Some(value) if value.trim() == "0" => Ok(()),
-        Some(_) => Err(std::io::Error::other("The filing cursor has no matching form archive.")),
-    }
-}
-
-fn checkpoint(root: &Path, site: &str, records: &[Value]) -> Result<u64, String> {
+pub(super) fn file_entries(root: &Path) -> Result<(), String> {
+    let records = read_lines(&root.join(FORM_ENTRIES.file)).map_err(|e| e.to_string())?;
     let mark = root.join(FILED);
-    let pending = root.join(PENDING);
-    let read = |p: &Path| read_input_if_present(p).map_err(|e| e.to_string());
-    let intent = read(&pending)?;
-    let invalid = || "Check the form archive and filing cursor before retrying.".to_string();
-    let filed: u64 = match read(&mark)? {
-        Some(text) => text.trim().parse().map_err(|_| invalid())?,
-        None if intent.is_none() && records.is_empty() => 0,
-        None => return Err(invalid()),
-    };
-    if filed > 0 && !records.iter().any(|r| key_of(r, "seq") == Some(filed)) {
-        return Err(invalid());
-    }
-    if let Some(text) = intent {
-        let intent: Intent = serde_json::from_str(&text).map_err(|_| invalid())?;
-        let at = records.iter().position(|r| key_of(r, "seq") == Some(intent.seq)).ok_or_else(invalid)?;
-        let previous = at.checked_sub(1).and_then(|i| key_of(&records[i], "seq")).unwrap_or(0);
-        if uuid::Uuid::parse_str(&intent.stage).is_err() || previous != intent.previous || intent.archive != fingerprint(site, &records[at]) {
-            return Err(invalid());
-        }
-        if filed != intent.previous && filed != intent.seq {
-            return Err(invalid());
-        }
-        intent.clear_stage(root)?;
-        // A file's absence cannot tell us whether a person moved or deleted it.
-        if filed != intent.seq {
-            return Err(format!("Filing interrupted at entry {}. Check the archive and page history before recovering .moss/data/forms/pending.", intent.seq));
-        }
-        fs::remove_file(&pending).map_err(|e| e.to_string())?;
-    }
-    Ok(filed)
-}
-
-/// Validate the whole log before advancing past a missing or damaged row.
-fn entries(root: &Path) -> Result<Vec<Value>, String> {
-    let text = read_input_if_present(&root.join(FORM_ENTRIES.file)).map_err(|e| e.to_string())?.unwrap_or_default();
-    let mut last = 0;
-    text.lines().enumerate().map(|(i, line)| {
-        let invalid = || format!("Invalid form entry at line {}", i + 1);
-        let record: Value = serde_json::from_str(line).map_err(|_| invalid())?;
-        last = key_of(&record, "seq").filter(|&seq| seq > last).ok_or_else(invalid)?;
-        record["form"].as_str().filter(|name| !name.is_empty()).ok_or_else(invalid)?;
-        Ok(record)
-    }).collect()
-}
-
-pub(super) fn file_entries(root: &Path, site: &str) -> Result<(), String> {
-    let records = entries(root)?;
-    let mark = root.join(FILED);
-    let mut filed = checkpoint(root, site, &records)?;
+    let mut filed = filed_to(&mark)?;
     if !records.iter().any(|r| key_of(r, "seq").is_some_and(|seq| seq > filed)) {
         return Ok(());
     }
@@ -175,12 +83,7 @@ pub(super) fn file_entries(root: &Path, site: &str) -> Result<(), String> {
                 }
                 let at = &folders[form];
                 let dir = if held { root.join(&at.inbox).join(&at.held) } else { root.join(&at.inbox) };
-                let intent = Intent { previous: filed, seq, archive: fingerprint(site, record), stage: uuid::Uuid::new_v4().to_string() };
-                create_page(root, &intent, &dir, &name, &text)?;
-                write_atomic(&mark, seq.to_string())?;
-                filed = seq;
-                fs::remove_file(root.join(PENDING)).map_err(|e| e.to_string())?;
-                continue;
+                create_page(&dir, &name, &text)?;
             } else if !decl.publish_fields.is_empty() {
                 log::warn!(target: "deploy", "Form entry {seq} stays in the archive. Check the form name, publish_fields and recorded field types.");
             }
@@ -354,84 +257,35 @@ fn text_safe(s: &str) -> String {
 /// and render as literal punctuation in Markdown.
 fn body_text(s: &str) -> String {
     let mut out = String::new();
+    let mut opening = true;
     for ch in text_safe(s).chars() {
-        match ch {
-            '[' | ']' | '{' | '}' | ':' | '`' | '#' | '*' | '_' | '~' | '|' | '$' | '!' | '\\' | '-' | '+' | '=' =>
-                out.push_str(&format!("&#{};", ch as u32)),
-            _ => out.push(ch),
+        // These open a list, a rule or a block only at the start of a line.
+        let opens = opening && matches!(ch, '-' | '+' | '=' | ':');
+        if opens || matches!(ch, '[' | ']' | '{' | '}' | '`' | '#' | '*' | '_' | '~' | '|' | '$' | '\\') {
+            out.push_str(&format!("&#{};", ch as u32));
+        } else {
+            out.push(ch);
         }
+        opening = ch == '\n' || opening && (opens || ch.is_whitespace());
     }
     out
 }
 
-/// Link a complete private file into place. A filesystem without hard links
-/// must fail rather than replace a page created by another writer.
-fn create_page(root: &Path, intent: &Intent, dir: &Path, stem: &str, text: &str) -> Result<(), String> {
-    let pending = root.join(PENDING);
-    let stage = intent.stage_path(root);
-    write_private_atomic(&pending, serde_json::to_vec(intent).map_err(|e| e.to_string())?)?;
-    write_private_atomic(&stage, text).inspect_err(|_| {
-        let _ = fs::remove_file(&pending);
-    })?;
+/// Write `<stem>.md`, or the first free `<stem>-2.md`, never over a file. A page
+/// with these very bytes, `entry:` included, is this entry's own from a pull
+/// that stopped before the mark was written.
+fn create_page(dir: &Path, stem: &str, text: &str) -> Result<(), String> {
     for n in 1.. {
-        let name = if n == 1 { format!("{stem}.md") } else { format!("{stem}-{n}.md") };
-        match fs::hard_link(&stage, dir.join(name)) {
-            Ok(()) => return intent.clear_stage(root),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => {
-                intent.clear_stage(root)?;
-                if matches!(e.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::Unsupported | std::io::ErrorKind::CrossesDevices) {
-                    fs::remove_file(&pending).map_err(|err| err.to_string())?;
-                }
-                return Err(e.to_string());
-            }
+        let path = dir.join(if n == 1 { format!("{stem}.md") } else { format!("{stem}-{n}.md") });
+        match create_complete(&path, |file| file.write_all(text.as_bytes())) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            made => return made.map_err(|e| format!("{}: {e}", path.display())),
+        }
+        match read_input_if_present(&path) {
+            Ok(Some(there)) if there == text => return Ok(()),
+            Err(e) if e.kind() != ErrorKind::InvalidData => return Err(format!("{}: {e}", path.display())),
+            _ => {}
         }
     }
     unreachable!()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn interrupted_filing_never_infers_delivery_from_the_page_or_stage() {
-        for state in ["before", "missing", "edited", "moved", "deleted", "committed"] {
-            let temp = tempfile::tempdir().unwrap();
-            let root = temp.path();
-            let entry = serde_json::json!({"form":"test","seq":7,"fields":[{"name":"topic","type":"text"}],"answers":{"topic":"Art"}});
-            let intent = Intent { previous: 0, seq: 7, archive: fingerprint("site", &entry), stage: uuid::Uuid::new_v4().to_string() };
-            super::super::append_lines(&root.join(FORM_ENTRIES.file), &[entry]).unwrap();
-            write_atomic(&root.join(FILED), "0").unwrap();
-            let dir = root.join("Inbox");
-            fs::create_dir(&dir).unwrap();
-            let page = dir.join("art.md");
-            if state == "before" || state == "missing" {
-                write_private_atomic(&root.join(PENDING), serde_json::to_vec(&intent).unwrap()).unwrap();
-                if state == "before" {
-                    write_private_atomic(&intent.stage_path(root), "never promote this").unwrap();
-                }
-            } else {
-                create_page(root, &intent, &dir, "art", "complete page").unwrap();
-                assert_eq!(fs::read_to_string(&page).unwrap(), "complete page");
-                fs::hard_link(&page, intent.stage_path(root)).unwrap();
-                match state {
-                    "moved" => fs::rename(&page, root.join("moved.md")).unwrap(),
-                    "deleted" => fs::remove_file(&page).unwrap(),
-                    "edited" => fs::write(&page, "edited").unwrap(),
-                    _ => write_atomic(&root.join(FILED), "7").unwrap(),
-                }
-            }
-            assert!(file_entries(root, "another-site").is_err());
-            assert!(root.join(PENDING).exists());
-            let committed = state == "committed";
-            assert_eq!(file_entries(root, "site").is_ok(), committed, "{state}");
-            assert_eq!(root.join(PENDING).exists(), !committed);
-            assert_eq!(fs::read_to_string(root.join(FILED)).unwrap(), if committed { "7" } else { "0" });
-            assert!(!intent.stage_path(root).exists());
-            assert_eq!(fs::read_dir(&dir).unwrap().count(), usize::from(committed || state == "edited"));
-            if state == "edited" { assert_eq!(fs::read_to_string(&page).unwrap(), "edited"); }
-            if state == "moved" { assert_eq!(fs::read_to_string(root.join("moved.md")).unwrap(), "complete page"); }
-        }
-    }
 }

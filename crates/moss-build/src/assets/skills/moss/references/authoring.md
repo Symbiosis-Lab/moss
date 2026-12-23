@@ -1018,7 +1018,9 @@ The first eligible pull creates the inbox and its `On hold` and `Rejected` folde
 
 Pull from one computer at a time and let folder sync finish before switching computers. Filing requires an inbox on the same filesystem as the archive with hard links enabled.
 
-If moss reports interrupted filing, stop other pulls, let sync finish and back up the folder. Check the sequence in `.moss/data/forms/pending` against `entries.jsonl`, `filed` and file history. A missing page may have been moved or deleted. If you can confirm the page was created, record that entry’s sequence in `filed` and pull again. If you can confirm filing never created the page and `filed` still matches `previous`, remove only `pending` and retry with the current settings. Leave the records untouched if you cannot confirm the outcome.
+Entries that arrived before the list was set are not filed later. They stay in the archive.
+
+A form service other than moss’s must return each entry’s `fields` as `{name, label, type}`, with `other_of` on an Other box. moss files no page for an entry whose question types are missing.
 
 One selected long answer becomes the body. Other selected answers appear in frontmatter, with checkbox picks as a list. The page's `entry` number identifies the archived response. A selected `title` source names the file. Without a title setting, selected key IDs can name it. Otherwise moss uses the entry number.
 

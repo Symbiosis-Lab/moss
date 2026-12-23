@@ -374,9 +374,6 @@ async fn pull_after_commit(seta: &MossSetaClient, root: &Path, parts: &[Part], n
 }
 
 fn hold(root: &Path, stream: &Stream, records: &[Value]) {
-    if stream.file == FORM_ENTRIES.file {
-        inbox::begin_archive(&root.join(stream.file)).unwrap();
-    }
     append_lines(&root.join(stream.file), records).unwrap();
 }
 
@@ -629,7 +626,7 @@ fn a_filed_mark_still_in_the_cloud_stops_filing_rather_than_starting_over() {
     let mark = dir.path().join(".moss/data/forms/filed");
     std::fs::write(&mark, "5").unwrap();
     let _cloud = crate::build::icloud::pretend::evicted(&mark);
-    assert!(super::inbox::file_entries(dir.path(), "s1").is_err());
+    assert!(super::inbox::file_entries(dir.path()).is_err());
 }
 
 #[test]
@@ -641,11 +638,11 @@ fn no_selection_or_an_invalid_selection_consumes_the_entry_without_a_page() {
         let root = dir.path();
         let entry = melden_entry(7, "private-7", "private-source", "private-body");
         hold(root, &FORM_ENTRIES, &[entry.clone()]);
-        inbox::file_entries(root, "s1").unwrap();
+        inbox::file_entries(root).unwrap();
         assert_eq!(lines(root, FORM_ENTRIES.file), [entry]);
         assert_eq!(fs::read_to_string(root.join(".moss/data/forms/filed")).unwrap(), "7");
         fs::write(root.join(".moss/config.toml"), TITLED).unwrap();
-        inbox::file_entries(root, "s1").unwrap();
+        inbox::file_entries(root).unwrap();
         assert!(md_files(&root.join("Inbox")).is_empty(), "{config}");
     }
 }
@@ -664,7 +661,7 @@ fn only_a_unique_typed_id_can_disclose_an_answer() {
         let mut entry = melden_entry(1, "private-1", "", "");
         entry["fields"] = fields.clone();
         hold(dir.path(), &FORM_ENTRIES, &[entry]);
-        inbox::file_entries(dir.path(), "s1").unwrap();
+        inbox::file_entries(dir.path()).unwrap();
         assert!(md_files(&dir.path().join("Inbox")).is_empty(), "{fields}");
     }
 }
@@ -686,7 +683,7 @@ fn a_conflicting_form_or_an_other_box_collision_cannot_authorize_disclosure() {
             fs::write(dir.path().join("second.md"), form).unwrap();
         }
         hold(dir.path(), &FORM_ENTRIES, &[entry]);
-        inbox::file_entries(dir.path(), "s1").unwrap();
+        inbox::file_entries(dir.path()).unwrap();
         assert!(md_files(&dir.path().join("Inbox")).is_empty());
     }
 }
@@ -697,18 +694,18 @@ fn a_failed_read_or_corrupt_cursor_does_not_lose_or_replay_an_entry() {
     let root = dir.path();
     hold(root, &FORM_ENTRIES, &[melden_entry(8, "Example", "a", "b")]);
     let mark = root.join(".moss/data/forms/filed");
-    assert!(inbox::file_entries(root, "s1").is_err());
+    assert!(inbox::file_entries(root).is_err());
     fs::write(root.join(".moss/config.toml"), TITLED).unwrap();
     {
         let _cloud = crate::build::icloud::pretend::evicted(&root.join("index.md"));
-        assert!(inbox::file_entries(root, "s1").is_err());
+        assert!(inbox::file_entries(root).is_err());
     }
-    assert_eq!(fs::read_to_string(&mark).unwrap(), "0");
-    inbox::file_entries(root, "s1").unwrap();
+    assert!(!mark.exists());
+    inbox::file_entries(root).unwrap();
     let file = root.join("Inbox/2023-11-14-example.md");
     fs::rename(file, root.join("moved.md")).unwrap();
     fs::write(&mark, "bad").unwrap();
-    assert!(inbox::file_entries(root, "s1").is_err());
+    assert!(inbox::file_entries(root).is_err());
     assert!(md_files(&root.join("Inbox")).is_empty());
 }
 
@@ -720,7 +717,7 @@ fn private_aliases_never_supply_a_missing_public_answer() {
         "fields":[{"name":"straße","type":"text"},{"name":"stra_e","type":"text"}],
         "answers":{"stra_e":"privatealias3412"}});
     hold(dir.path(), &FORM_ENTRIES, &[entry]);
-    inbox::file_entries(dir.path(), "s1").unwrap();
+    inbox::file_entries(dir.path()).unwrap();
     assert_eq!(md_files(&dir.path().join("Inbox")), ["2023-11-14-entry-1.md"]);
     let page = fs::read_to_string(dir.path().join("Inbox/2023-11-14-entry-1.md")).unwrap();
     assert!(!page.contains("privatealias3412"));
@@ -730,7 +727,7 @@ fn private_aliases_never_supply_a_missing_public_answer() {
 fn a_filing_path_cannot_leave_the_declared_inbox() {
     let dir = melden_site(&format!("{TITLED}inbox = \"Inbox/../Out\"\n"));
     hold(dir.path(), &FORM_ENTRIES, &[melden_entry(9, "Example", "a", "b")]);
-    assert!(inbox::file_entries(dir.path(), "s1").is_err());
+    assert!(inbox::file_entries(dir.path()).is_err());
     assert!(!dir.path().join("Out").exists());
     assert_eq!(fs::read_to_string(dir.path().join(".moss/data/forms/filed")).unwrap(), "0");
 }
@@ -743,24 +740,8 @@ fn repeated_ids_and_page_control_aliases_are_not_disclosable() {
         fs::write(dir.path().join("index.md"), format!(":::form {{#melden next=/ok/}}\n{fields}\n:::\n")).unwrap();
         let entry = json!({"seq":1,"form":"melden","fields":[{"name":name,"type":"text"}],"answers":{(name):"private478"}});
         hold(dir.path(), &FORM_ENTRIES, &[entry]);
-        inbox::file_entries(dir.path(), "s1").unwrap();
+        inbox::file_entries(dir.path()).unwrap();
         assert!(md_files(&dir.path().join("Inbox")).is_empty(), "{name}");
-    }
-}
-
-#[test]
-fn a_damaged_record_cannot_be_skipped_to_file_a_later_entry() {
-    let dir = melden_site(TITLED);
-    let root = dir.path();
-    let record = melden_entry(9, "Private", "a", "b");
-    let log = root.join(FORM_ENTRIES.file);
-    fs::create_dir_all(log.parent().unwrap()).unwrap();
-    fs::write(root.join(".moss/data/forms/filed"), "0").unwrap();
-    for broken in ["{", "{}", r#"{"seq":9,"form":"melden"}"#] {
-        fs::write(&log, format!("{broken}\n{record}\n")).unwrap();
-        assert!(inbox::file_entries(root, "s1").is_err());
-        assert_eq!(fs::read_to_string(root.join(".moss/data/forms/filed")).unwrap(), "0");
-        assert!(md_files(&root.join("Inbox")).is_empty());
     }
 }
 
@@ -773,7 +754,6 @@ async fn first_archive_page_survives_a_restart_or_a_failed_next_fetch() {
         let first = melden_entry(7, "First", "a", "b");
         if restart {
             // Simulate exit immediately after appending, before filing starts.
-            inbox::begin_archive(&root.join(FORM_ENTRIES.file)).unwrap();
             append_lines(&root.join(FORM_ENTRIES.file), &[first.clone()]).unwrap();
         } else {
             let mut server = Server::new_async().await;
@@ -786,7 +766,7 @@ async fn first_archive_page_survives_a_restart_or_a_failed_next_fetch() {
             failed.assert_async().await;
         }
         let mark = root.join(".moss/data/forms/filed");
-        assert_eq!(fs::read_to_string(&mark).unwrap(), "0");
+        assert!(!mark.exists());
         assert_eq!(lines(root, FORM_ENTRIES.file), [first]);
         assert!(md_files(&root.join("Inbox")).is_empty());
 
@@ -797,35 +777,49 @@ async fn first_archive_page_survives_a_restart_or_a_failed_next_fetch() {
         assert_eq!(pull_requests(&sources, root).await.unwrap(), 0);
         assert_eq!(fs::read_to_string(&mark).unwrap(), "7");
         assert_eq!(md_files(&root.join("Inbox")), ["2023-11-14-first.md"]);
-
-        fs::remove_file(&mark).unwrap();
-        fs::remove_file(root.join("Inbox/2023-11-14-first.md")).unwrap();
-        let error = pull_requests(&sources, root).await.unwrap_err();
-        assert!(error.to_string().contains("filing cursor"), "{error}");
-        assert!(!mark.exists() && md_files(&root.join("Inbox")).is_empty());
     }
 }
 
+/// One pull of request forms that brings `records`, asked for from `since`.
+async fn pull_entries(root: &Path, since: u64, records: Vec<Value>) {
+    let mut server = Server::new_async().await;
+    let cursor = records.iter().filter_map(|r| key_of(r, "seq")).max().unwrap_or(since);
+    page(&mut server, "/api/sites/s1/form-entries", since, json!({"records": records, "cursor": cursor, "more": false})).await;
+    let seta = client(&server);
+    pull_requests(&Sources { seta: &seta, commerce: None, site_id: "s1", newest: None }, root).await.unwrap();
+}
+
 #[tokio::test]
-async fn a_torn_first_line_cannot_restart_the_archive() {
+async fn a_line_cut_short_by_a_crash_does_not_stop_later_entries() {
     let dir = melden_site(TITLED);
     let root = dir.path();
     let log = root.join(FORM_ENTRIES.file);
-    inbox::begin_archive(&log).unwrap();
-    let torn = r#"{"seq":7,"form":"melden","answers":{"was":"private534"#;
-    fs::write(&log, torn).unwrap();
-    assert_eq!(tail_key(&log, "seq").unwrap(), 0);
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(&log, r#"{"seq":7,"form":"melden","answers":{"was":"cut"#).unwrap();
+    pull_entries(root, 0, vec![melden_entry(7, "First", "a", "b"), melden_entry(8, "Second", "c", "d")]).await;
+    assert_eq!(md_files(&root.join("Inbox")), ["2023-11-14-first.md", "2023-11-14-second.md"]);
+}
 
-    let mut server = Server::new_async().await;
-    let entry = melden_entry(7, "First", "a", "b");
-    let fetched = page(&mut server, "/api/sites/s1/form-entries", 0, json!({"records":[entry], "cursor":7, "more":false})).await;
-    let seta = client(&server);
-    let sources = Sources { seta: &seta, commerce: None, site_id: "s1", newest: None };
-    let error = pull_requests(&sources, root).await.unwrap_err().to_string();
-    fetched.assert_async().await;
-    assert!(error.contains("entries.jsonl") && !error.contains("private534"), "{error}");
-    assert_eq!(fs::read_to_string(log).unwrap(), torn);
-    assert_eq!(fs::read_to_string(root.join(".moss/data/forms/filed")).unwrap(), "0");
-    assert!(!root.join(".moss/data/forms/pending").exists());
-    assert!(md_files(&root.join("Inbox")).is_empty());
+#[tokio::test]
+async fn an_archive_from_before_the_filed_mark_keeps_filing() {
+    let dir = melden_site(TITLED);
+    let root = dir.path();
+    let mut untyped = melden_entry(7, "Old", "a", "b");
+    untyped["fields"] = json!([{"name": "organisation", "label": "Organisation"}]);
+    append_lines(&root.join(FORM_ENTRIES.file), &[untyped]).unwrap();
+    pull_entries(root, 7, vec![melden_entry(8, "New", "c", "d")]).await;
+    assert_eq!(md_files(&root.join("Inbox")), ["2023-11-14-new.md"]);
+    assert_eq!(fs::read_to_string(root.join(".moss/data/forms/filed")).unwrap(), "8");
+}
+
+#[tokio::test]
+async fn a_page_written_before_its_mark_is_not_written_twice() {
+    let dir = melden_site(TITLED);
+    let root = dir.path();
+    let mark = root.join(".moss/data/forms/filed");
+    pull_entries(root, 0, vec![melden_entry(7, "First", "a", "b")]).await;
+    fs::write(&mark, "0").unwrap();
+    pull_entries(root, 7, vec![]).await;
+    assert_eq!(md_files(&root.join("Inbox")), ["2023-11-14-first.md"]);
+    assert_eq!(fs::read_to_string(&mark).unwrap(), "7");
 }
