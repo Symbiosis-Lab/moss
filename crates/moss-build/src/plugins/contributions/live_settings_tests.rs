@@ -13,6 +13,8 @@ const MANIFEST: &str = r#"{"name":"shop","version":"1.0.0","contributes":{
 #[derive(Default)]
 struct Shop {
     known: bool,
+    /// Another host's site has the id, until this one is introduced.
+    others: bool,
     offline: bool,
     saved: Option<(String, Value)>,
     published: Option<String>,
@@ -37,10 +39,14 @@ impl Service for &RefCell<Shop> {
                 return Ok((422, json!({"error": "unsupported_address"})));
             }
             s.known = true;
+            s.others = false;
             return Ok((200, json!({"ok": true})));
         }
         if !s.known {
             return Ok((404, json!({"error": "unknown_site"})));
+        }
+        if s.others {
+            return Ok((403, json!({"error": "Not authorized for this site"})));
         }
         if method == Method::POST {
             let hash = body.unwrap()["hash"].as_str().unwrap().to_string();
@@ -51,22 +57,22 @@ impl Service for &RefCell<Shop> {
             return Ok((200, json!({"ok": true})));
         }
         let held = |s: &Shop| match &s.saved {
-            Some((hash, schedule)) => json!({"hash": hash, "schedule": schedule}),
-            None => json!({"hash": null, "schedule": null}),
+            Some((hash, settings)) => json!({"hash": hash, "settings": settings}),
+            None => json!({"hash": null, "settings": null}),
         };
         if let Some(body) = body {
-            let schedule = &body["schedule"];
-            if !schedule["timezone"].as_str().is_some_and(|z| z.contains('/')) {
+            let settings = &body["settings"];
+            if !settings["timezone"].as_str().is_some_and(|z| z.contains('/')) {
                 return Ok((422, json!({"error": "invalid_schedule", "field": "timezone", "detail": "booking.timezone: an IANA time zone"})));
             }
             let current = s.saved.as_ref().map(|(hash, _)| hash.clone());
-            if current.as_deref() != Some(&hash_of(schedule)) {
-                if current.as_deref() != body["base"].as_str() {
+            if current.as_deref() != Some(&hash_of(settings)) {
+                if current.is_some() && current.as_deref() != body["base"].as_str() {
                     let mut said = held(&s);
                     said["error"] = "changed_elsewhere".into();
                     return Ok((409, said));
                 }
-                s.saved = Some((hash_of(schedule), schedule.clone()));
+                s.saved = Some((hash_of(settings), settings.clone()));
             }
         }
         Ok((200, held(&s)))
@@ -248,6 +254,47 @@ async fn a_site_on_its_own_domain_is_not_introduced() {
     let mut site = mac.site(&shop);
     site.connect = Some(("/sites/her-site".into(), json!({"address": "https://her-own.example"})));
     assert_eq!(site.sync(&mac.values(), false).await, pending(UNSUPPORTED_ADDRESS));
+}
+
+#[tokio::test]
+async fn an_id_another_host_gave_out_is_claimed_by_introducing_the_site() {
+    let (mac, shop) = (Mac::new(BERLIN), RefCell::new(Shop { known: true, others: true, ..Shop::default() }));
+    assert_eq!(mac.sync(&shop).await, LiveStatus::Live);
+    assert_eq!(zone(&shop), "Europe/Berlin");
+    // Where the site may not be introduced, the person is told they are not the owner.
+    shop.borrow_mut().others = true;
+    let mut site = mac.site(&shop);
+    site.connect = Some(("/sites/her-site".into(), json!({"address": "https://her-own.example"})));
+    site.record.sent = None;
+    assert_eq!(site.sync(&mac.values(), false).await, pending(NOT_OWNER));
+}
+
+#[tokio::test]
+async fn a_publish_noted_while_an_older_one_is_still_being_told_is_not_lost() {
+    let (mac, shop) = (Mac::new(BERLIN), RefCell::new(Shop { serving: "old".into(), ..Shop::default() }));
+    let mut telling = mac.site(&shop);
+    telling.remember(|r| r.published = Some(("old".into(), 0)));
+    mac.site(&shop).remember(|r| r.published = Some(("new".into(), 0)));
+    assert!(telling.refresh().await);
+    assert_eq!(mac.site(&shop).record.published, Some(("new".into(), 0)));
+    // Nor by a settings sync that started before it.
+    telling.record.published = None;
+    telling.sync(&mac.values(), false).await;
+    assert_eq!(mac.site(&shop).record.published, Some(("new".into(), 0)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_service_does_not_hold_up_a_finished_publish() {
+    let began = tokio::time::Instant::now();
+    look_twice(std::future::pending).await;
+    assert!(began.elapsed() <= Duration::from_secs(12), "{:?}", began.elapsed());
+}
+
+#[test]
+fn the_log_names_the_state_and_no_value() {
+    let private = json!({"desk_email": "desk@her-site.example"});
+    let said = [conflict(&private, &json!({"hash": "h", "settings": private})), LiveStatus::Refused { field: Some("desk_email".into()), detail: private.to_string() }];
+    assert_eq!(said.each_ref().map(state_of), ["conflict", "refused"]);
 }
 
 #[test]

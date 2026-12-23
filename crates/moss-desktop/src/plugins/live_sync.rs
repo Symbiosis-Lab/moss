@@ -1,6 +1,7 @@
 //! When a folder's plugin settings go to the service that applies them: after
 //! every build, which a saved setting, a hand edit, a folder sync and opening
-//! the folder each cause, and again while the service cannot be reached.
+//! the folder each cause, after a publish, and again while the service cannot
+//! be reached.
 
 use std::future::Future;
 use std::path::PathBuf;

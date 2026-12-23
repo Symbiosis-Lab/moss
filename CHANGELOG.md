@@ -16,8 +16,8 @@ All notable changes to moss will be documented here.
 
 ### New
 
-- Change your booking hours or time zone and they are live as soon as you save, with no publish. The booking tab says when a change is live, waiting or not accepted, and asks which to keep when another computer changed them too.
 - A site hosted on moss is set up for booking the first time you save its hours.
+- Change your booking hours or time zone, or switch booking on or off, and it is live as soon as you save, with no publish. The booking tab says when a change is live, waiting or not accepted, and asks which to keep when another computer changed them too or your site already shows other hours.
 
 ## [0.15.35] - 2026-12-22
 

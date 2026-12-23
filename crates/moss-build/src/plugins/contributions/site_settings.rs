@@ -30,7 +30,7 @@ pub struct SiteSettingsContribution {
 }
 
 /// The part of the plugin's table a moss service applies at once. moss sends
-/// `{"schedule": {<keys>}, "base": <hash last synced here, or null>}` as a `PUT`
+/// `{"settings": {<keys>}, "base": <hash last synced here, or null>}` as a `PUT`
 /// on `path`; `live_settings` has the exchange. The folder stays the source.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct LiveSettings {

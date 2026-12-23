@@ -189,6 +189,8 @@ async fn push_site_command_body(
     // with: the stored address has moved, so `rebuild_if_stale` builds again.
     let rebuild = || async { Ok(resolve_sealed_manifest_for_deploy(app, &session, &folder_path_str, &folder_path, sink).await?) };
     let pushed = push_site_inner(sealed, &cx, rebuild).await?;
+    // What the services had not taken when the publish finished is tried again without holding it up.
+    crate::plugins::live_sync::kick(app, folder_path.clone());
     let Some((mut receipt, answer)) = receipt_and_answer(pushed, first_publish) else {
         return Ok(PushAnswer::NeedsSetup);
     };

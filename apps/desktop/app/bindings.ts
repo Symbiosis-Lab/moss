@@ -6031,7 +6031,8 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | { [key 
 /**
  * The person's answer to a conflict, naming the service's copy they were shown.
  */
-export type Keep = { keep: "folder"; hash: string } | { keep: "service"; hash: string }
+export type Keep = { keep: KeepSide; hash: string }
+export type KeepSide = "folder" | "service"
 /**
  * Provenance of [`AppConfig::language`] — did moss auto-detect it, or did the
  * user pick it explicitly in App Settings?
@@ -6077,7 +6078,7 @@ acceleration_failed: boolean }
 export type ListPick = { new: string } | string
 /**
  * The part of the plugin's table a moss service applies at once. moss sends
- * `{"schedule": {<keys>}, "base": <hash last synced here, or null>}` as a `PUT`
+ * `{"settings": {<keys>}, "base": <hash last synced here, or null>}` as a `PUT`
  * on `path`; `live_settings` has the exchange. The folder stays the source.
  */
 export type LiveSettings = { service: string; path: string; 

@@ -8,6 +8,7 @@
 //! change it has not.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -41,10 +42,16 @@ pub enum LiveStatus {
 
 /// The person's answer to a conflict, naming the service's copy they were shown.
 #[derive(Debug, Clone, Deserialize, specta::Type)]
-#[serde(tag = "keep", rename_all = "lowercase")]
-pub enum Keep {
-    Folder { hash: String },
-    Service { hash: String },
+pub struct Keep {
+    keep: KeepSide,
+    hash: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum KeepSide {
+    Folder,
+    Service,
 }
 
 /// What this computer last agreed with the service about one site.
@@ -62,6 +69,9 @@ struct Record {
 /// A host's cache can serve the previous file for a moment after a publish; a
 /// hash still not found after this many looks was replaced by a later publish.
 const LOOKS: u8 = 6;
+
+/// How long a finished publish waits for the services.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// The service's side, so tests can stand in for it.
 trait Service {
@@ -100,19 +110,29 @@ fn waiting(answer: &Result<(u16, Value), SetaError>) -> LiveStatus {
 }
 
 impl<S: Service> Site<S> {
-    /// A call that first introduces a site the service does not know.
+    /// A call that first introduces a site the service does not know, or that it
+    /// knows as another host's: the same id may be given out on each, and the
+    /// service then decides whether the introduction may take it.
     async fn call(&self, method: Method, path: &str, body: Option<&Value>) -> Result<(u16, Value), SetaError> {
         let answer = self.service.call(method.clone(), path, body).await;
-        match (&answer, &self.connect) {
-            (Ok((404, said)), Some((at, who))) if said["error"] == "unknown_site" => match self.service.call(Method::PUT, at, Some(who)).await {
-                Ok((200, _)) => self.service.call(method, path, body).await,
-                refused => refused,
-            },
+        let Some((at, who)) = &self.connect else { return answer };
+        let unknown = matches!(&answer, Ok((404, said)) if said["error"] == "unknown_site");
+        if !unknown && !matches!(answer, Ok((403, _))) {
+            return answer;
+        }
+        match self.service.call(Method::PUT, at, Some(who)).await {
+            Ok((200, _)) => self.service.call(method, path, body).await,
+            refused if unknown => refused,
             _ => answer,
         }
     }
 
+    /// Changes the record as it is on disk now, since a publish notes its file
+    /// while a call made from an older copy may still be out.
     fn remember(&mut self, change: impl FnOnce(&mut Record)) {
+        static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _writing = WRITING.lock().unwrap_or_else(|held| held.into_inner());
+        self.record = read_record(&self.record_at, &self.record.service);
         change(&mut self.record);
         // Unwritten, the next sync sends the same settings again, which the service takes as no change.
         if let Err(e) = crate::infra::atomic_write::write_private_atomic(&self.record_at, serde_json::to_vec(&self.record).unwrap_or_default()) {
@@ -128,7 +148,7 @@ impl<S: Service> Site<S> {
 
     async fn send(&mut self, folder: &Value, base: Option<String>) -> LiveStatus {
         let path = self.path.clone();
-        let answer = self.call(Method::PUT, &path, Some(&json!({ "schedule": folder, "base": base }))).await;
+        let answer = self.call(Method::PUT, &path, Some(&json!({ "settings": folder, "base": base }))).await;
         match &answer {
             Ok((200, body)) => self.agreed(&body["hash"], folder),
             Ok((409, body)) => conflict(folder, body),
@@ -152,11 +172,9 @@ impl<S: Service> Site<S> {
         }
         let path = self.path.clone();
         match self.call(Method::GET, &path, None).await {
-            // A service that lost its copy is sent this one.
-            Ok((200, body)) if body["hash"].is_null() => self.send(folder, None).await,
-            Ok((200, body)) if body["hash"].as_str() == self.record.hash.as_deref() => LiveStatus::Live,
-            Ok((200, body)) if body["schedule"] == *folder => self.agreed(&body["hash"], folder),
-            Ok((200, body)) => conflict(folder, &body),
+            Ok((200, body)) if body["hash"].is_string() && body["hash"].as_str() == self.record.hash.as_deref() => LiveStatus::Live,
+            // One that lost its copy takes this one; one that holds others compares them and answers.
+            Ok((200, _)) => self.send(folder, self.record.hash.clone()).await,
             // The service took these settings before, so silence now does not make them less live.
             Err(SetaError::Http(_)) => LiveStatus::Live,
             answer => waiting(&answer),
@@ -169,21 +187,35 @@ impl<S: Service> Site<S> {
         let answer = self.call(Method::POST, &path, Some(&json!({ "hash": hash }))).await;
         let left = match &answer {
             Ok((200, _)) => None,
-            Ok((409, _)) if looks + 1 < LOOKS => Some((hash, looks + 1)),
+            Ok((409, _)) if looks + 1 < LOOKS => Some((hash.clone(), looks + 1)),
             Ok((409 | 422, body)) => {
                 log::warn!("the service did not take the published settings: {body}");
                 None
             }
-            _ => Some((hash, looks)),
+            _ => Some((hash.clone(), looks)),
         };
         let done = left.is_none();
-        self.remember(|r| r.published = left);
+        self.remember(|r| {
+            if r.published.as_ref().is_some_and(|(asked, _)| *asked == hash) {
+                r.published = left;
+            }
+        });
         done || waiting(&answer) == pending(NOT_OWNER)
     }
 }
 
+/// The state for the log, which must not carry the values: one may be private.
+fn state_of(status: &LiveStatus) -> &str {
+    match status {
+        LiveStatus::Live => "live",
+        LiveStatus::Pending { reason } => reason,
+        LiveStatus::Refused { .. } => "refused",
+        LiveStatus::Conflict { .. } => "conflict",
+    }
+}
+
 fn conflict(folder: &Value, body: &Value) -> LiveStatus {
-    LiveStatus::Conflict { folder: folder.clone(), service: body["schedule"].clone(), hash: body["hash"].as_str().unwrap_or_default().to_string() }
+    LiveStatus::Conflict { folder: folder.clone(), service: body["settings"].clone(), hash: body["hash"].as_str().unwrap_or_default().to_string() }
 }
 
 /// The declared keys as the folder has them, or `None` when it has none.
@@ -251,8 +283,8 @@ pub async fn status(
     };
     let answer = match keep {
         None => site.sync(&folder, true).await,
-        Some(Keep::Folder { hash }) => site.send(&folder, Some(hash)).await,
-        Some(Keep::Service { hash }) => {
+        Some(Keep { keep: KeepSide::Folder, hash }) => site.send(&folder, Some(hash)).await,
+        Some(Keep { keep: KeepSide::Service, hash }) => {
             let theirs = match site.take(&folder, &hash).await {
                 Ok(theirs) => theirs,
                 Err(status) => return Ok(Some(status)),
@@ -269,7 +301,7 @@ impl<S: Service> Site<S> {
     /// The service's copy, if it is still the one the person was shown.
     async fn take(&self, folder: &Value, hash: &str) -> Result<Value, LiveStatus> {
         match self.call(Method::GET, &self.path, None).await {
-            Ok((200, body)) if body["hash"].as_str() == Some(hash) => Ok(body["schedule"].clone()),
+            Ok((200, body)) if body["hash"].as_str() == Some(hash) => Ok(body["settings"].clone()),
             Ok((200, body)) if !body["hash"].is_null() => Err(conflict(folder, &body)),
             answer => Err(waiting(&answer)),
         }
@@ -294,7 +326,7 @@ pub async fn sync_folder(project_path: &str, identity: impl Fn(Option<&str>) -> 
             Ok(mut site) => {
                 let status = site.sync(&folder, false).await;
                 if status != LiveStatus::Live {
-                    log::info!("the settings of plugin `{plugin}` are saved but not live: {status:?}");
+                    log::info!("the settings of plugin `{plugin}` are saved but not live: {}", state_of(&status));
                 }
                 again |= status == pending(OFFLINE) || status == pending(UNAVAILABLE) || !site.refresh().await;
             }
@@ -310,7 +342,8 @@ fn with_live(project_path: &str) -> Vec<(String, LiveSettings)> {
 }
 
 /// After a publish: the services read the file it published, and take any
-/// settings still unsent. Best effort, since the site is already live.
+/// settings still unsent. Best effort, since the site is already live: what is
+/// left goes with a later sync.
 pub async fn after_publish(folder: &Path, sealed: &SealedManifest, identity: &Identity) {
     let project_path = folder.to_string_lossy();
     let generation = crate::moss_paths::MossPaths::new(folder).generation_dir(sealed.generation_id());
@@ -318,16 +351,27 @@ pub async fn after_publish(folder: &Path, sealed: &SealedManifest, identity: &Id
         let served = ServedPath::for_extension_data(&plugin);
         // allow:raw_read the generation this publish just built, never the vault
         let Some(body) = sealed.files().contains_key(served.as_str()).then(|| std::fs::read(generation.join(served.as_str())).ok()).flatten() else { continue };
-        let _turn = TURN.lock().await;
+        // Without waiting for a turn, which a silent service can hold.
         if let Ok(mut site) = open(&project_path, &plugin, &live, |_| Ok(identity.clone())) {
             use sha2::{Digest, Sha256};
             let hash = format!("{:x}", Sha256::digest(&body));
             site.remember(|r| r.published = Some((hash, 0)));
         }
     }
-    if sync_folder(&project_path, |_| Ok(identity.clone())).await {
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        sync_folder(&project_path, |_| Ok(identity.clone())).await;
+    look_twice(|| sync_folder(&project_path, |_| Ok(identity.clone()))).await;
+}
+
+/// `send`, and once more for a host still serving the previous file, but never
+/// long enough to look like a publish that stalled.
+async fn look_twice<F: std::future::Future<Output = bool>>(send: impl Fn() -> F) {
+    let looks = async {
+        if send().await {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            send().await;
+        }
+    };
+    if tokio::time::timeout(PATIENCE, looks).await.is_err() {
+        log::info!("a service is slow to answer after the publish; it is told again later");
     }
 }
 

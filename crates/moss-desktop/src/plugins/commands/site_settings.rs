@@ -44,7 +44,6 @@ pub async fn save_plugin_site_settings(
     require_app_shell(webview.label(), "writing a plugin's site settings")?;
     let project_path = state.require_project_path()?.to_string_lossy().to_string();
     save_in(&project_path, &plugin, &changes)?;
-    crate::plugins::live_sync::kick(&app, std::path::PathBuf::from(&project_path));
     super::super::plugin_install::rebuild_after_config_write(&app, &project_path).await
 }
 
