@@ -4,6 +4,10 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.
+
 ## [0.15.35] - 2026-12-22
 
 ### New
