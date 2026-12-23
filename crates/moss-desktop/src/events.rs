@@ -27,6 +27,7 @@
 //! | FullscreenWillChange | wired | `MOSS_EVENT_CHANNEL` |
 //! | ShowToast / ShowToastUpdate | never broadcast | queued for ONE surface by `system::feedback_router`, which that surface takes (`take_pending_toasts`) |
 //! | LocalSubscribersChanged | wired | `MOSS_EVENT_CHANNEL` |
+//! | LiveSettingsSettled | wired | `MOSS_EVENT_CHANNEL` |
 //! | EmailChannelInstalled | wired | `MOSS_EVENT_CHANNEL` |
 //! | PanelTaskUpdate | wired | `MOSS_EVENT_CHANNEL` |
 //! | OpenPluginsView | wired | `MOSS_EVENT_CHANNEL` (emit_to "main") |

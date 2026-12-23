@@ -27,18 +27,25 @@ pub(crate) fn kick(app: &tauri::AppHandle, folder: PathBuf) {
     tauri::async_runtime::spawn(async move {
         let path = folder.to_string_lossy().to_string();
         let send = || live_settings::sync_folder(&path, |_| app.state::<AppState>().resolve_identity_for(&folder));
-        until_sent(send, || NEWEST.load(Ordering::Relaxed) == turn && open(&app, &folder)).await;
+        if until_sent(send, || NEWEST.load(Ordering::Relaxed) == turn && open(&app, &folder)).await {
+            crate::events::emit_moss_event(&app, crate::events::MossEvent::LiveSettingsSettled);
+        }
     });
 }
 
 /// Run `send` until it has nothing left to try, waiting longer each time up to
-/// a minute, or until `still` says the work is no longer this run's.
-async fn until_sent<F: Future<Output = bool>>(send: impl Fn() -> F, still: impl Fn() -> bool) {
+/// a minute, or until `still` says the work is no longer this run's. `true`
+/// when it was this run that finished.
+async fn until_sent<F: Future<Output = bool>>(send: impl Fn() -> F, still: impl Fn() -> bool) -> bool {
     let mut wait = Duration::from_secs(5);
-    while still() && send().await {
+    while still() {
+        if !send().await {
+            return true;
+        }
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(Duration::from_secs(60));
     }
+    false
 }
 
 #[cfg(test)]
@@ -49,7 +56,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn an_unsent_change_is_tried_within_a_minute_until_it_lands() {
         let (tries, began) = (Cell::new(0), tokio::time::Instant::now());
-        until_sent(
+        let finished = until_sent(
             || async {
                 tries.set(tries.get() + 1);
                 began.elapsed().as_secs() < 600
@@ -57,6 +64,7 @@ mod tests {
             || true,
         )
         .await;
+        assert!(finished);
         assert!(began.elapsed().as_secs() <= 660, "sent within a minute of the network's return");
         assert!(tries.get() < 20, "and not hammering before it: {}", tries.get());
     }
@@ -64,7 +72,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_run_stops_when_a_newer_change_or_another_folder_takes_over() {
         let tries = Cell::new(0);
-        until_sent(
+        let finished = until_sent(
             || async {
                 tries.set(tries.get() + 1);
                 true
@@ -72,6 +80,7 @@ mod tests {
             || tries.get() < 3,
         )
         .await;
+        assert!(!finished, "the run that took over answers for it");
         assert_eq!(tries.get(), 3);
     }
 }

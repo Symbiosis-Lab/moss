@@ -335,6 +335,9 @@ pub enum MossEvent {
     /// module docstring in `tasks.rs` for the full rationale.
     PanelTaskUpdate(PanelTaskWire),
     LocalSubscribersChanged,
+    /// The background send of the open folder's live plugin settings has nothing
+    /// left to try: they are sent, or wait on the person. The settings row asks again.
+    LiveSettingsSettled,
     EmailChannelInstalled { folder: String },
     /// A source image file was created, modified (in-place), deleted, or
     /// renamed on the filesystem. Emitted by the file watcher BEFORE the

@@ -1558,7 +1558,12 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * `PanelTaskWire`, which strips it. See the
  * module docstring in `tasks.rs` for the full rationale.
  */
-{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | { kind: "EmailChannelInstalled"; payload: { folder: string } } | 
+{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | 
+/**
+ * The background send of the open folder's live plugin settings has nothing
+ * left to try: they are sent, or wait on the person. The settings row asks again.
+ */
+{ kind: "LiveSettingsSettled" } | { kind: "EmailChannelInstalled"; payload: { folder: string } } | 
 /**
  * A source image file was created, modified (in-place), deleted, or
  * renamed on the filesystem. Emitted by the file watcher BEFORE the
