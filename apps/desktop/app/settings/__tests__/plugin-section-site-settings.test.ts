@@ -6,7 +6,8 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { commands, openExternal, showToast } = vi.hoisted(() => ({
+const { commands, openExternal, showToast, heard } = vi.hoisted(() => ({
+  heard: new Map<string, (msg: unknown) => void>(),
   showToast: vi.fn(),
   commands: {
     getChannelIcon: vi.fn().mockResolvedValue({ status: "error", error: "missing" }),
@@ -22,6 +23,11 @@ const { commands, openExternal, showToast } = vi.hoisted(() => ({
 vi.mock("../../bindings", () => ({ commands }));
 vi.mock("@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager", async (actual) => ({ ...(await actual<object>()), showToast }));
 vi.mock("@symbiosis-lab/moss-ui/ui/utils/open-external", () => ({ openExternal }));
+
+vi.mock("@symbiosis-lab/moss-ui/ui/utils/moss-events", async (actual) => ({
+  ...(await actual<object>()),
+  onMossEvent: async (kind: string, handler: (msg: unknown) => void) => { heard.set(kind, handler); return () => heard.delete(kind); },
+}));
 
 import { PluginSection } from "../sections/plugin";
 import { setLocale, t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
@@ -122,7 +128,7 @@ describe("plugin tab: site settings", () => {
   it("asks where live settings stand on opening and after a save, and not for an older plugin", async () => {
     commands.readPluginSiteSettings.mockResolvedValue({ status: "ok", data: { currency: "usd" } });
     commands.pluginLiveSettings.mockReset().mockResolvedValueOnce({ status: "ok", data: { state: "live" } })
-      .mockResolvedValue({ status: "ok", data: { state: "pending", reason: "offline" } });
+      .mockResolvedValue({ status: "ok", data: { state: "pending", reason: "unavailable" } });
     const old = document.createElement("div");
     await new PluginSection(config()).mount(old);
     expect(commands.pluginLiveSettings).not.toHaveBeenCalled();
@@ -132,12 +138,68 @@ describe("plugin tab: site settings", () => {
     const el = document.createElement("div");
     document.body.appendChild(el);
     await new PluginSection(made).mount(el);
-    await vi.waitFor(() => expect(el.querySelector('[role="status"]')!.textContent).toBe(t("live_settings.live")));
+    await vi.waitFor(() => expect(el.querySelector('[role="status"]')!.textContent).toBe(t("live_settings.live", { names: "Bookings" })));
     const input = el.querySelector<HTMLInputElement>('[data-path="currency"] input')!;
     input.value = "eur";
     input.dispatchEvent(new Event("change", { bubbles: true }));
     input.dispatchEvent(new Event("blur", { bubbles: true }));
-    await vi.waitFor(() => expect(el.querySelector('[role="status"]')!.textContent).toContain(t("live_settings.reason.offline")));
+    await vi.waitFor(() => expect(el.querySelector('[role="status"]')!.textContent).toContain(t("live_settings.reason.unavailable")));
     expect(commands.pluginLiveSettings).toHaveBeenLastCalledWith("shop", null);
+  });
+
+  describe("while the tab is open", () => {
+    let el: HTMLElement;
+    let file: Record<string, unknown>;
+    const said = () => el.querySelector('[role="status"]')!.textContent;
+    const field = (key: string) => el.querySelector<HTMLInputElement>(`[data-path="${key}"] input`)!;
+    const edited = (next: Record<string, unknown>) => {
+      file = next;
+      heard.get("SourceContentChanged")!({ payload: { paths: [".moss/config.toml"] } });
+    };
+    beforeEach(async () => {
+      file = { currency: "usd", fee: 250 };
+      commands.readPluginSiteSettings.mockImplementation(async () => ({ status: "ok", data: structuredClone(file) }));
+      commands.pluginLiveSettings.mockReset().mockResolvedValueOnce({ status: "ok", data: { state: "live" } });
+      const made = config();
+      made.site_settings = { ...made.site_settings!, live: { service: "commerce", path: "/sites/{site}/x", keys: ["currency"], connect: null, published: null } };
+      el = document.createElement("div");
+      document.body.replaceChildren(el);
+      await new PluginSection(made).mount(el);
+      await vi.waitFor(() => expect(said()).toBe(t("live_settings.live", { names: "Bookings" })));
+    });
+
+    it("shows an edit made in the file, and does not call it live before the service has it", async () => {
+      let answer!: (now: unknown) => void;
+      commands.pluginLiveSettings.mockReturnValueOnce(new Promise((ok) => { answer = ok; }));
+      edited({ currency: "eur", fee: 250 });
+      await vi.waitFor(() => expect(said()).toBe(t("live_settings.pending")));
+      await vi.waitFor(() => expect(field("currency").value).toBe("eur"));
+      answer({ status: "ok", data: { state: "live" } });
+      await vi.waitFor(() => expect(said()).toBe(t("live_settings.live", { names: "Bookings" })));
+    });
+
+    it("keeps what the person is typing, and shows the file's values once they leave the field", async () => {
+      commands.pluginLiveSettings.mockResolvedValue({ status: "ok", data: { state: "live" } });
+      const typing = field("fee");
+      typing.focus();
+      typing.value = "9";
+      edited({ currency: "eur", fee: 250 });
+      await vi.waitFor(() => expect(commands.pluginLiveSettings).toHaveBeenCalledTimes(2));
+      await flush();
+      expect(field("fee")).toBe(typing);
+      expect(document.activeElement).toBe(typing);
+      commands.savePluginSiteSettings.mockImplementationOnce(async () => { file = { ...file, fee: 900 }; return { status: "ok", data: null }; });
+      typing.dispatchEvent(new Event("change", { bubbles: true }));
+      typing.blur();
+      await vi.waitFor(() => expect(field("currency").value).toBe("eur"));
+      expect(field("fee").value).toBe("9.00");
+      expect(commands.savePluginSiteSettings).toHaveBeenCalledOnce();
+    });
+
+    it("asks again as soon as the background send is done", async () => {
+      commands.pluginLiveSettings.mockResolvedValue({ status: "ok", data: { state: "refused", field: "currency", detail: "" } });
+      heard.get("LiveSettingsSettled")!({});
+      await vi.waitFor(() => expect(said()).toContain("Not accepted: Currency"));
+    });
   });
 });

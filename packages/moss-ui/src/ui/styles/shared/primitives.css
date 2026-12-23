@@ -272,19 +272,56 @@
 :is(.moss-site-settings-map, .moss-site-settings-add, .moss-disclosure, .moss-disclosure__body)[hidden] {
   display: none;
 }
+.moss-live-settings {
+  margin-bottom: var(--moss-space-md);
+}
 .moss-live-settings > p {
   margin: 0;
   color: var(--moss-color-text-secondary);
 }
-
 .moss-live-settings[data-state="refused"] > p {
   color: var(--moss-error);
 }
-
+/* The two copies side by side, their buttons level however many lines each has. */
 .moss-live-settings__choice {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--moss-space-md);
+  gap: var(--moss-space-md) var(--moss-space-lg);
+  margin-top: var(--moss-space-md);
+}
+.moss-live-settings__choice:empty {
+  display: none;
+}
+.moss-live-settings__choice > section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-sm);
+}
+.moss-live-settings__choice > section > .moss-btn {
+  align-self: start;
+  margin-top: auto;
+}
+.moss-live-settings__choice dl {
+  display: grid;
+  gap: var(--moss-space-2xs);
+  margin: 0;
+}
+.moss-live-settings__choice dt {
+  margin: 0;
+}
+.moss-live-settings__choice dd {
+  display: flex;
+  gap: var(--moss-space-sm);
+  margin: 0;
+}
+.moss-live-settings__choice dd + dt {
+  margin-top: var(--moss-space-sm);
+}
+.moss-live-settings__choice dd > span:first-child:not(:only-child) {
+  flex: 0 0 6rem;
+}
+.moss-live-settings__choice bdi {
+  white-space: nowrap;
 }
 
 .moss-site-settings-secret {

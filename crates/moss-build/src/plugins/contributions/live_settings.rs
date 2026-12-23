@@ -22,8 +22,8 @@ use crate::identity::Identity;
 use crate::plugins::contributions::public_data::FillContext;
 use crate::seta::client::{MossSetaClient, SetaError};
 
-/// Reasons a change waits, as keys the app translates. The first two pass on their own.
-const OFFLINE: &str = "offline";
+/// Reasons a change waits, as keys the app translates. The first passes on its own; it covers
+/// a computer that is offline too, since a failed call does not say which end is unreachable.
 const UNAVAILABLE: &str = "unavailable";
 const NOT_OWNER: &str = "not_owner";
 const UNSUPPORTED_ADDRESS: &str = "unsupported_address";
@@ -102,7 +102,6 @@ fn pending(reason: &str) -> LiveStatus {
 /// Why an answer that settles nothing leaves the change waiting.
 fn waiting(answer: &Result<(u16, Value), SetaError>) -> LiveStatus {
     pending(match answer {
-        Err(SetaError::Http(_)) => OFFLINE,
         Ok((403, _)) | Err(SetaError::Identity(_)) => NOT_OWNER,
         Ok((422, body)) if body["error"] == UNSUPPORTED_ADDRESS => UNSUPPORTED_ADDRESS,
         _ => UNAVAILABLE,
@@ -345,7 +344,7 @@ pub async fn sync_folder(project_path: &str, identity: impl Fn(Option<&str>) -> 
                 if status != LiveStatus::Live {
                     log::info!("the settings of plugin `{plugin}` are saved but not live: {}", state_of(&status));
                 }
-                again |= status == pending(OFFLINE) || status == pending(UNAVAILABLE) || !site.refresh().await;
+                again |= status == pending(UNAVAILABLE) || !site.refresh().await;
             }
             Err(why) => log::debug!("the settings of plugin `{plugin}` are not sent: {why}"),
         }

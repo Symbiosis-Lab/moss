@@ -158,7 +158,7 @@ async fn a_change_made_offline_waits_and_goes_when_the_service_answers() {
     shop.borrow_mut().offline = true;
     assert_eq!(mac.look(&shop).await, LiveStatus::Live, "what the service took stays live");
     mac.edit(BERLIN);
-    assert_eq!(mac.sync(&shop).await, pending(OFFLINE));
+    assert_eq!(mac.sync(&shop).await, pending(UNAVAILABLE));
     assert_eq!(zone(&shop), "America/New_York");
     shop.borrow_mut().offline = false;
     assert_eq!(mac.sync(&shop).await, LiveStatus::Live);

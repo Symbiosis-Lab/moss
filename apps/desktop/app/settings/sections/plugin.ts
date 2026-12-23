@@ -13,10 +13,11 @@ import type { SettingsSection } from "./base-section";
 import { SchemaFieldRenderer } from "../schema-field-renderer";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { t, channelName } from "@symbiosis-lab/moss-ui/ui/i18n/index";
+import { onMossEvent } from "@symbiosis-lab/moss-ui/ui/utils/moss-events";
 import { bindAction } from "@symbiosis-lab/moss-ui/ui/shared/ui/run-action";
 import { createPillInput } from "@symbiosis-lab/moss-ui/ui/shared/ui/pill-select";
 import { createLiveSettingsRow } from "../live-settings-row";
-import { drawSiteSettings, manifestWords, translateFields, type SettingTable } from "@symbiosis-lab/moss-ui/ui/shared/ui/site-settings-form";
+import { drawSiteSettings, manifestWords, sameSettings, translateFields, type SettingTable } from "@symbiosis-lab/moss-ui/ui/shared/ui/site-settings-form";
 import type { SiteSettingField } from "@symbiosis-lab/moss-ui/ui/shared/ui/setting-field-input";
 import { getLocale } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { openExternal } from "@symbiosis-lab/moss-ui/ui/utils/open-external";
@@ -36,7 +37,6 @@ function saidOf(name: string, error: string): string {
     case "not_listed": return t("plugin.call.not_listed", { name });
     case "no_list": return t("plugin.call.no_list");
     case "not_published": return t("plugin.call.not_published");
-    case "offline": return t("live_settings.reason.offline");
     case "unavailable": return t("live_settings.reason.unavailable");
     case "not_owner": return t("live_settings.reason.not_owner");
     case "unsupported_address": return t("live_settings.reason.unsupported_address");
@@ -96,6 +96,7 @@ export class PluginSection implements SettingsSection {
   private container: HTMLElement | null = null;
   private renderer: SchemaFieldRenderer | null = null;
   private mountId = 0;
+  private unhear: ReturnType<typeof onMossEvent>[] = [];
 
   constructor(pluginConfig: PluginConfigInfo, mode: PluginBodyMode = "page") {
     this.pluginConfig = pluginConfig;
@@ -155,10 +156,13 @@ export class PluginSection implements SettingsSection {
     mountId: number,
   ): Promise<void> {
     const pluginId = config.plugin_id;
-    const read = await commands.readPluginSiteSettings(pluginId).catch(() => null);
+    const inFile = async (): Promise<SettingTable | null> => {
+      const read = await commands.readPluginSiteSettings(pluginId).catch(() => null);
+      const data = read?.status === "ok" ? read.data : null;
+      return data && typeof data === "object" && !Array.isArray(data) ? (data as SettingTable) : null;
+    };
+    const values = (await inFile()) ?? {};
     if (mountId !== this.mountId) return;
-    const data = read?.status === "ok" ? read.data : null;
-    const values: SettingTable = data && typeof data === "object" && !Array.isArray(data) ? (data as SettingTable) : {};
     const locale = getLocale();
     const fields = translateFields(site.settings as unknown as SiteSettingField[], config.translations, locale);
 
@@ -167,25 +171,22 @@ export class PluginSection implements SettingsSection {
       answer.status === "error" ? { ...answer, error: saidOf(config.plugin_name, answer.error) } : answer;
     const form = document.createElement("div");
     form.setAttribute("data-slot", "site-settings");
-    const live: ReturnType<typeof createLiveSettingsRow> | null | undefined = site.live && createLiveSettingsRow({
+    const liveKeys = site.live?.keys ?? [];
+    const live = site.live && createLiveSettingsRow({
       fields,
+      keys: liveKeys,
       status: async (keep) => unwrap(await commands.pluginLiveSettings(pluginId, keep)),
       reason: (key) => saidOf(config.plugin_name, key),
-      adopted: () => {
-        if (mountId !== this.mountId) return;
-        live?.element.remove();
-        form.remove();
-        void this.mountSiteSettings(container, config, site, mountId);
-      },
+      adopted: () => void drawn.reread(inFile),
     });
     if (live) {
       container.appendChild(live.element);
       void live.refresh();
     }
-    drawSiteSettings(form, fields, values, {
+    const drawn = drawSiteSettings(form, fields, values, {
       write: async (changes) => {
         const saved = (await commands.savePluginSiteSettings(pluginId, changes)).status === "ok";
-        if (saved) void live?.refresh();
+        if (saved && changes.some(([path]) => liveKeys.includes(path[0]!))) void live?.changed();
         return saved;
       },
       add: async (path, name, entry) => unwrap(await commands.addPluginSiteEntry(pluginId, path, name, entry as never)),
@@ -203,6 +204,18 @@ export class PluginSection implements SettingsSection {
       },
     });
     container.appendChild(form);
+
+    const fileChanged = async (paths: string[]) => {
+      if (!paths.includes(".moss/config.toml")) return;
+      const now = await inFile();
+      if (mountId !== this.mountId) return;
+      if (now && liveKeys.some((key) => !sameSettings(now[key], values[key]))) void live?.changed();
+      void drawn.reread(inFile);
+    };
+    this.unhear.push(
+      onMossEvent("SourceContentChanged", ({ payload }) => void fileChanged(payload.paths)),
+      onMossEvent("LiveSettingsSettled", () => void live?.refresh()),
+    );
   }
 
   /** A stored identity is a binding, not proof that the provider session is valid. */
@@ -391,6 +404,7 @@ export class PluginSection implements SettingsSection {
 
   unmount(): void {
     this.mountId++;
+    this.unhear.splice(0).forEach((heard) => void heard.then((stop) => stop()));
 
     if (this.renderer) {
       this.renderer.destroy();
