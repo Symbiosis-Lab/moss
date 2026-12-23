@@ -1016,7 +1016,7 @@ Here `quelle` helps detect duplicates and stays private. Use exact field IDs for
 
 The first eligible pull creates the inbox and its `On hold` and `Rejected` folders in the site's language if needed. The inbox stays unpublished. Held entries go to `On hold`. Review each page before moving it into a published folder. Changing the list affects future filing only. Existing pages keep their contents, and a moved or deleted page stays moved or deleted.
 
-Pull from one computer at a time and let folder sync finish before switching computers. Filing requires an inbox on the same filesystem as the archive with hard links enabled.
+Pull from one computer at a time and let folder sync finish before switching computers.
 
 Entries that arrived before the list was set are not filed later. They stay in the archive.
 

@@ -110,7 +110,7 @@ fn replace_with<T>(path: &Path, private: bool, fill: impl FnOnce(&mut std::fs::F
 }
 
 /// Whether this disk has no way to move a file into place without replacing
-/// one. macOS's `ENOTSUP` maps to no specific `ErrorKind`.
+/// one. Disks also answer `EINVAL`, which has no `ErrorKind` of its own.
 fn cannot_place_here(e: &std::io::Error) -> bool {
     #[cfg(unix)]
     if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL | libc::ENOSYS)) {
