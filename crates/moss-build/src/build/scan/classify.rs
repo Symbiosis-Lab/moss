@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::build::scan::path_collision::logical_path;
+use crate::build::scan::path_collision::{folders_in_any_case, logical_path};
 use crate::types::content::FileInfo;
 use moss_core::frontmatter::plain_folders::PlainFolders;
 pub use moss_core::source_edit::policy::{
@@ -22,6 +22,18 @@ pub use moss_core::source_edit::policy::{
 /// build cannot link is never offered or found by the editor either.
 pub fn left_out_of_site(entry: &walkdir::DirEntry) -> Option<LeftOut> {
     left_out(entry.path(), entry.file_type().is_dir(), entry.depth())
+}
+
+/// One note for each form's inbox the disk holds under two or more
+/// capitalisations: all are left out, and the author may have meant to publish one.
+pub(crate) fn inboxes_in_two_cases(root: &Path, unpublished: &[(String, LeftOut)]) -> Vec<String> {
+    let inboxes = unpublished.iter().filter(|(_, why)| *why == LeftOut::FormInbox);
+    let in_two: std::collections::BTreeSet<Vec<String>> =
+        inboxes.map(|(folder, _)| folders_in_any_case(root, folder)).filter(|folders| folders.len() > 1).collect();
+    in_two
+        .iter()
+        .map(|folders| format!("{} match a form's inbox apart from capitals, so none of them is published. Rename any you meant to publish.", folders.join(", ")))
+        .collect()
 }
 
 /// The build's own walk of the site folder: [`left_out_of_site`] and what the

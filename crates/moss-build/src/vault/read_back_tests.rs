@@ -534,12 +534,14 @@ async fn the_first_pull_declares_the_inbox_and_makes_its_folders() {
     assert!(config.contains("title = \"organisation\""), "{config}");
     assert!(dir.path().join("Inbox/On hold").is_dir() && dir.path().join("Inbox/Rejected").is_dir());
 
-    // A folder already named like the inbox is not taken over.
-    let other = melden_site("");
-    fs::create_dir_all(other.path().join("Inbox")).unwrap();
-    pull_melden(&other, vec![melden_entry(1, "Haus A", "a", "x")]).await;
-    assert!(fs::read_to_string(other.path().join(".moss/config.toml")).unwrap().contains("inbox = \"Inbox-2\""));
-    assert_eq!(md_files(&other.path().join("Inbox-2")).len(), 1);
+    // A folder already named like the inbox, in any capitals, is not taken over.
+    for taken in ["Inbox", "inbox"] {
+        let other = melden_site("");
+        fs::create_dir_all(other.path().join(taken)).unwrap();
+        pull_melden(&other, vec![melden_entry(1, "Haus A", "a", "x")]).await;
+        assert!(fs::read_to_string(other.path().join(".moss/config.toml")).unwrap().contains("inbox = \"Inbox-2\""), "{taken}");
+        assert_eq!(md_files(&other.path().join("Inbox-2")).len(), 1);
+    }
 
     // No entry, no declaration.
     let quiet = melden_site("");

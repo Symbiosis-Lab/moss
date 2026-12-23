@@ -1581,6 +1581,7 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
     let mut empty_folders = crate::build::scan::classify::topmost_empty_folders(&dirs, &folders_holding_files);
     // A folder holding only a layer source is not empty: its content is read, just not published.
     let unpublished = crate::config::unpublished_folders(path);
+    crate::build::scan::classify::inboxes_in_two_cases(path, &unpublished).iter().for_each(|note| crate::build::cli_output::log_note!("{note}"));
     empty_folders.retain(|f| !plain.is_guest_root(f) && !unpublished.iter().any(|(s, _)| s.strip_prefix(f.as_str()).is_some_and(|rest| rest.starts_with('/'))));
     dirs.retain(|d| folders_holding_files.contains(d) || plain.is_guest_root(d));
     // Skip the listing of a folder that only carries a pre-built app (see
@@ -1588,9 +1589,7 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
     // theirs: `folder_index_plan_tests` pins that.
     let page_paths: Vec<&str> = markdown_files.iter().chain(&notebook_files).map(|f| f.path.as_str()).collect();
     // Storage folders (`assets/`) get no listing; their old addresses forward home (`FolderIndexPlan`).
-    let (storage_folders, kept_dirs): (Vec<String>, Vec<String>) =
-        dirs.drain(..).partition(|d| crate::build::scan::classify::holds_only_storage(d, &page_paths));
-    dirs = kept_dirs;
+    let storage_folders: Vec<String> = dirs.extract_if(.., |d| crate::build::scan::classify::holds_only_storage(d, &page_paths)).collect();
     // An app-only folder still keeps its listing while a kept folder sits
     // beneath it, since that folder's breadcrumb links up to it.
     let app_only: Vec<bool> = dirs.iter().map(|d| crate::build::scan::classify::holds_only_prebuilt_apps(d, &passthrough_roots, &page_paths)).collect();

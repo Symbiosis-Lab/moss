@@ -14,6 +14,7 @@ use moss_core::i18n::{t, Language};
 use serde_json::Value;
 
 use super::{answer, key_of, picks, read_lines, FORM_ENTRIES};
+use crate::build::scan::path_collision::folders_in_any_case;
 use crate::config::forms::{declared, FormDecl};
 
 const HELD_REASON: &str = "held by the spam check";
@@ -113,7 +114,8 @@ fn ensure_folders(root: &Path, decl: &FormDecl, decls: &mut Vec<FormDecl>) -> Re
         let first = if taken(base) && !slug.is_empty() { format!("{base}-{slug}") } else { base.to_string() };
         let mut name = first.clone();
         let mut n = 2;
-        while root.join(&name).exists() {
+        // A folder that differs only in capitals would be left out of the site with the inbox.
+        while root.join(&name).exists() || !folders_in_any_case(root, &name).is_empty() {
             name = format!("{first}-{n}");
             n += 1;
         }

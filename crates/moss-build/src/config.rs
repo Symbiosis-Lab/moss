@@ -470,14 +470,20 @@ pub(crate) fn logical_folder(written: &str) -> Option<String> {
 }
 
 /// The folders the config keeps out of the published site, as logical paths:
-/// each map layer's `source` and each form's `inbox`. A config that cannot be
-/// read or parsed declares none.
+/// each map layer's `source` and each form's `inbox`, as written and under
+/// every capitalisation the disk holds, since on a Mac those are one folder. A
+/// config that cannot be read or parsed declares none.
 pub fn unpublished_folders(site_root: &std::path::Path) -> Vec<(String, moss_core::source_edit::policy::LeftOut)> {
     use moss_core::source_edit::policy::LeftOut;
     let Some(parsed) = read_config(site_root) else { return Vec::new() };
     let layers = map_layers::sources_in(&parsed).into_iter().map(|path| (path, LeftOut::LayerSource));
     let inboxes = parsed.forms().into_iter().filter_map(|form| logical_folder(&form.inbox?)).map(|path| (path, LeftOut::FormInbox));
-    layers.chain(inboxes).collect()
+    let mut folders = Vec::new();
+    for (written, why) in layers.chain(inboxes) {
+        let on_disk = crate::build::scan::path_collision::folders_in_any_case(site_root, &written);
+        folders.extend(on_disk.into_iter().chain([written]).map(|folder| (folder, why)));
+    }
+    folders
 }
 
 #[cfg(test)]
