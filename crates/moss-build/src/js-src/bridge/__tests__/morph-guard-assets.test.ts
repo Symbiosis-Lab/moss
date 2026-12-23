@@ -55,6 +55,15 @@ describe("carryCacheBusts", () => {
 });
 
 describe("swapStylesheet", () => {
+  it("preserves literal import names", () => {
+    const root = document.createElement("div");
+    const local = document.createElement("style");
+    local.textContent = '@import "/theme/$$.css";';
+    root.append(local);
+    expect(swapStylesheet("/theme/$$.css", 7, root)).toBe(1);
+    expect(root.lastElementChild?.textContent).toBe('@import "/theme/$$.css?_t=7";');
+  });
+
   it("adds the stamped sheet beside the old one and drops the old once the new has loaded", () => {
     document.head.innerHTML = '<link rel="stylesheet" href="/theme/s.css"><link rel="stylesheet" href="/other.css">';
     expect(swapStylesheet("/theme/s.css", 7)).toBe(1);
@@ -70,6 +79,20 @@ describe("swapStylesheet", () => {
     expect(swapStylesheet("/theme/s.css", 7)).toBe(1);
     expect(Array.from(document.body.querySelectorAll("link")).map((l) => l.getAttribute("href"))).toEqual(["/theme/s.css", "/theme/s.css?_t=7"]);
     document.body.innerHTML = "";
+  });
+
+  it("only refreshes the preview's own stylesheet when paths coincide", () => {
+    document.head.innerHTML = '<link rel="stylesheet" href="https://cdn.example/theme/s.css"><link rel="stylesheet" href="/theme/s.css?v=1#top">';
+    expect(swapStylesheet("/theme/s.css", 7)).toBe(1);
+    expect(Array.from(document.head.querySelectorAll("link"), (link) => link.getAttribute("href"))).toEqual([
+      "https://cdn.example/theme/s.css", "/theme/s.css?v=1#top", "/theme/s.css?v=1&_t=7#top",
+    ]);
+  });
+
+  it("resolves the sheet against the page base without replacing its relative address", () => {
+    document.head.innerHTML = '<base href="/theme/"><link rel="stylesheet" href="s.css">';
+    expect(swapStylesheet("/theme/s.css", 7)).toBe(1);
+    expect(document.head.lastElementChild?.getAttribute("href")).toBe("s.css?_t=7");
   });
 
   it("leaves a sheet at another address alone", () => {

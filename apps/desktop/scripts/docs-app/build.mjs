@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lastChange, MANIFEST } from '../../../../packages/moss-ui/scripts/build-demo.mjs';
-import { allSheets, DESKTOP, dividerHtml, extractBalanced, indexHtml, railHtml, SHEET_SOURCES, shellSheets, titlebarHtml } from './shell-parts.mjs';
+import { allSheets, DESKTOP, dividerHtml, docsMarkup, extractBalanced, indexHtml, railHtml, SHEET_SOURCES, shellSheets, titlebarHtml } from './shell-parts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../../..');
@@ -18,18 +18,13 @@ export const COMPOSER_FILE = 'site/home/ui/app-composer.html';
 export const SETTINGS_FILE = 'site/home/ui/app-settings.html';
 export const ANALYTICS_FILE = 'site/home/ui/app-analytics.html';
 
-// The preview pane as shipped, less the launch screen and the script that titles it.
-let previewHtml = extractBalanced(indexHtml, '<div class="moss-preview-container"');
-previewHtml = previewHtml
-  .replace(extractBalanced(previewHtml, '<div id="moss-preview-overlay"'), '')
-  .replace(/<script>[\s\S]*?<\/script>/g, '')
-  .replace(/<!--[\s\S]*?-->/g, '');
-
+const previewHtml = extractBalanced(indexHtml, '<div class="moss-preview-container"');
+const settingsShell = docsMarkup(`<div class="moss-app">${titlebarHtml}${previewHtml}${railHtml}</div>`);
 const shellHtml = [
-  `<div class="moss-app">${titlebarHtml}${previewHtml}${railHtml}</div>`,
+  settingsShell,
   '<iframe id="moss-docs-editor" class="moss-docs-editor" title=""></iframe>',
-  dividerHtml,
-].join('\n').replace(/<!--[\s\S]*?-->/g, '');
+  docsMarkup(dividerHtml),
+].join('\n');
 
 const stub = (f) => resolve(HERE, '../../tests/render-gates/app/harness/tauri-stub', f);
 const bundle = (entry, define = {}) => buildSync({
@@ -82,7 +77,6 @@ const html = page(css, '', script);
 
 // The Plugins page's window: the shell without the editor, under the Settings modal and the
 // launcher's App Settings form, so it carries every shared partial and the launcher's sheet.
-const settingsShell = `<div class="moss-app">${titlebarHtml}${previewHtml}${railHtml}</div>`.replace(/<!--[\s\S]*?-->/g, '');
 const settingsBuild = bundle('settings.ts', { __SHELL_HTML__: JSON.stringify(settingsShell) });
 const settingsHtml = page(sheetsCss([...allSheets(), local('window.css'), local('settings.css')]), '', settingsBuild.outputFiles[0].text);
 

@@ -156,10 +156,8 @@ pub(super) fn forget(folder: &Path, records: &Records, mut record: CopyRecord, o
     let source = record.source_path.clone();
     let s = super::send::settle(records, record, Outcome::Deleted { url: url.clone() })
         .with_page_write(super::send::write_back(folder, &source, &url, false).err());
-    if off {
-        if let Err(e) = super::choose::set_post(folder, &source, &s.channel, false) {
-            log::warn!(target: "syndication", "{} stays on for {source}: {e}", crate::plugins::registry::listed_name(&s.channel));
-        }
+    if off && super::choose::set_post(folder, &source, &s.channel, false).is_err() {
+        log::warn!(target: "syndication", "{} stays on: could not update post selection", listed_name(&s.channel));
     }
     s
 }

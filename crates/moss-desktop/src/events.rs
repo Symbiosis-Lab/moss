@@ -80,8 +80,8 @@ pub fn emit_moss_event<R: tauri::Runtime>(emitter: &impl tauri::Emitter<R>, even
     // `CarrierReporter`, and `tier2_reporter`'s `match app` is what keeps them
     // from ever both running. See `preview::server::events`.
     crate::preview::server::events::publish(&event);
-    if let Err(e) = emitter.emit(MOSS_EVENT_CHANNEL, &event) {
-        log::error!("failed to emit MossEvent {:?}: {}", event, e);
+    if emitter.emit(MOSS_EVENT_CHANNEL, &event).is_err() {
+        log::error!("failed to emit MossEvent");
     }
 }
 
@@ -323,6 +323,16 @@ pub(crate) fn tier2_reporter(
 pub mod host_ports;
 pub use host_ports::host_ports;
 
+// Both fields can carry details intended for the open window only.
+fn pipeline_failure_log(event: &crate::build::progress::PipelineEvent) -> Option<&'static str> {
+    use crate::build::progress::PipelineEvent;
+    match event {
+        PipelineEvent::Error { phase, .. } if phase == "build" => Some("[build] failed"),
+        PipelineEvent::Error { .. } => Some("[pipeline] failed"),
+        _ => None,
+    }
+}
+
 /// Emit a Tier-2 pipeline event onto the typed bus.
 ///
 /// The relocated body of `build::progress::emit_tier2` — it was never anything
@@ -343,9 +353,8 @@ pub(crate) fn emit_tier2(
     handle: &tauri::AppHandle,
     event: &crate::build::progress::PipelineEvent,
 ) {
-    use crate::build::progress::PipelineEvent;
-    if let PipelineEvent::Error { phase, message } = event {
-        log::error!("[{}] {}", phase, message);
+    if let Some(summary) = pipeline_failure_log(event) {
+        log::error!("{summary}");
     }
     if let Some(m) = moss_event_for(event) {
         emit_moss_event(handle, m);
@@ -435,6 +444,18 @@ mod tests {
     use super::*;
     use crate::advisory::{Action, Advisory, Scope, Severity};
     use crate::build::progress::BackgroundProgress;
+
+    #[test]
+    fn pipeline_failure_details_stay_on_the_event_bus_and_out_of_the_log() {
+        for (phase, summary) in [("build", "[build] failed"), ("private phase", "[pipeline] failed")] {
+            let event = crate::build::progress::PipelineEvent::Error {
+                phase: phase.into(),
+                message: "private file".into(),
+            };
+            assert_eq!(pipeline_failure_log(&event), Some(summary));
+            assert!(matches!(moss_event_for(&event), Some(MossEvent::BuildFailed { message }) if message == "private file"));
+        }
+    }
 
     /// A toast that reached an emit would be drawn by every listening window
     /// and by none in the editor panel. Both emit functions refuse one, and

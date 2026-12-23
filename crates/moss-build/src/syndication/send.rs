@@ -1645,6 +1645,19 @@ mod tests {
         (records, articles)
     }
 
+    #[test]
+    fn a_failed_selection_change_logs_no_source_or_error_detail() {
+        use crate::build::cache::tests::logged_count;
+        let dir = tempfile::tempdir().unwrap();
+        let records = Records::at(dir.path().join("copies"));
+        let record = CopyRecord::due("aaaa0000", "unlisted", "private-selection-7d21.md", "a/");
+        let warning = "other stays on: could not update post selection";
+        let before = logged_count(log::Level::Warn, warning);
+        super::super::found::forget(dir.path(), &records, record, true);
+        assert_eq!(logged_count(log::Level::Warn, "private-selection-7d21"), 0);
+        assert!(logged_count(log::Level::Warn, warning) > before);
+    }
+
     /// A resting hand-over says nothing and is left untouched while the account is unknown or signed out;
     /// naming its page says where it waits, as it stands.
     #[tokio::test]
@@ -1654,18 +1667,22 @@ mod tests {
             ("a hand-off answer", "find_copy: async function () { return { success: true, copy: { handoff: { text: '', open_url: 'https://social.example.net/compose?text=hi' } } }; },"),
             ("no find_copy", ""),
         ];
-        for account in ["return { success: false, message: 'no answer' };", "return { success: true, copy: { signed_out: true } };", "return { success: true };"] {
+        for (case, account) in [
+            ("no answer", "return { success: false, message: 'no answer' };"),
+            ("signed out", "return { success: true, copy: { signed_out: true } };"),
+            ("unnamed", "return { success: true };"),
+        ] {
             for (what, find) in &finds {
                 let dir = tempfile::tempdir().unwrap();
                 let root = dir.path();
                 let (records, articles) = pasted(root, 1);
                 super::super::test_channel(root, "social", &format!("({{ copy_account: async function () {{ {account} }}, publish_copy: async function () {{ throw new Error('must not be called'); }}, {find} }})"));
                 let before = records.get("aaaa0000", "social").unwrap();
-                assert!(run_lookups(root, &articles, &[], None, PER_RUN).await.is_empty(), "{account} {what}");
-                assert_eq!(records.get("aaaa0000", "social").unwrap(), before, "{account} {what}");
+                assert!(run_lookups(root, &articles, &[], None, PER_RUN).await.is_empty(), "{case} {what}");
+                assert!(records.get("aaaa0000", "social").unwrap() == before, "{case} {what}");
                 let named = run_lookups(root, &articles, &[], Some("a0.md"), PER_RUN).await;
-                assert!(matches!(&named[..], [Sent { outcome: Outcome::HandedOff { .. }, .. }]), "{account} {what}: {named:?}");
-                assert_eq!(records.get("aaaa0000", "social").unwrap(), before, "{account} {what}");
+                assert!(matches!(&named[..], [Sent { outcome: Outcome::HandedOff { .. }, .. }]), "{case} {what}");
+                assert!(records.get("aaaa0000", "social").unwrap() == before, "{case} {what}");
             }
         }
     }

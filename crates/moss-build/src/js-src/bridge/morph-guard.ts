@@ -368,10 +368,18 @@ export function swapStylesheet(absPath: string, stamp: number, root: ParentNode 
   for (const old of sheetOwners(root)) {
     if (old.hasAttribute(OUTGOING)) continue;
     const key = ownerKey(old);
-    if (key === null || normPath(stripBust(key)) !== absPath) continue;
+    if (!key) continue;
+    const stamped = withBust(stripBust(key), stamp);
+    let url: URL;
+    try {
+      url = new URL(stamped, old.baseURI);
+    } catch {
+      continue;
+    }
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.origin !== location.origin || normPath(url.href) !== absPath) continue;
     const fresh = old.cloneNode(true) as SheetOwner;
-    if (fresh instanceof HTMLLinkElement) fresh.setAttribute("href", withBust(stripBust(key), stamp));
-    else fresh.textContent = (fresh.textContent ?? "").replace(key, withBust(stripBust(key), stamp));
+    if (fresh instanceof HTMLLinkElement) fresh.href = stamped;
+    else fresh.textContent = (fresh.textContent ?? "").replace(key, () => stamped);
     old.setAttribute(OUTGOING, "");
     old.after(fresh);
     swapped++;

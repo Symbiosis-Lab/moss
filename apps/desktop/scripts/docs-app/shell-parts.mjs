@@ -1,6 +1,7 @@
 // The shipped main-shell markup and stylesheets, lifted out of the app's own files so that
 // whatever shows the shell outside Tauri (a render gate, the docs window) shows what moss ships
 // and cannot drift into a likeness of it.
+import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,27 @@ export const DESKTOP = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const MOSS_UI = 'node_modules/@symbiosis-lab/moss-ui/src/ui';
 
 export const indexHtml = readFileSync(resolve(DESKTOP, 'app/index.html'), 'utf8');
+
+/** Keep the shipped markup byte-for-byte outside the launch UI, scripts and comments.
+ *  The source is the desktop template, never a site's HTML. */
+export function docsMarkup(source) {
+  const dom = new JSDOM(source, { includeNodeLocations: true });
+  const cuts = [];
+  function visit(parent) {
+    for (const node of parent.childNodes) {
+      if (node.nodeType === dom.window.Node.COMMENT_NODE || node.localName === 'script' || node.id === 'moss-preview-overlay') {
+        cuts.push(dom.nodeLocation(node));
+      } else {
+        visit(node instanceof dom.window.HTMLTemplateElement ? node.content : node);
+      }
+    }
+  }
+  visit(dom.window.document);
+  for (const { startOffset, endOffset } of cuts.sort((a, b) => b.startOffset - a.startOffset)) {
+    source = source.slice(0, startOffset) + source.slice(endOffset);
+  }
+  return source;
+}
 
 /** One element whole, from its opening tag to the close tag that balances it: the titlebar nests
  *  several divs, so a bare indexOf of the close tag would cut it short. */

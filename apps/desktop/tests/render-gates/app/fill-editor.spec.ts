@@ -63,11 +63,36 @@ async function editor(page: Page, { files, refuses = false, draft, replaces = fa
         if (last) own.setStartAfter(last);
         own.collapse(true);
       };
+      // Rebuild only the article shapes exercised here. Parsed nodes stay inert.
+      const articleFragment = (html: string) => {
+        const body = new DOMParser().parseFromString(html, 'text/html').body;
+        const tags = new Set(['p', 'h1', 'h2', 'h3', 'a', 'strong', 'ul', 'li', 'table', 'tbody', 'tr', 'th', 'td', 'pre', 'code', 'figure', 'img']);
+        const copy = (node: Node): Node => {
+          if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent!);
+          if (!(node instanceof HTMLElement) || !tags.has(node.localName)) throw new Error('Unexpected article element');
+          const el = document.createElement(node.localName);
+          if (node.dir === 'rtl') el.dir = 'rtl';
+          if (node instanceof HTMLAnchorElement && el instanceof HTMLAnchorElement) {
+            const href = node.getAttribute('href');
+            if (href === 'https://example.org/a' || href === 'https://example.org/zh') el.href = href;
+          }
+          if (node instanceof HTMLImageElement && el instanceof HTMLImageElement) {
+            if (node.hasAttribute('alt')) el.alt = node.alt;
+            const src = node.getAttribute('src');
+            if (src === 'https://site.example/a.png' || src === 'https://site.example/b.png') el.src = src;
+          }
+          el.append(...Array.from(node.childNodes, copy));
+          return el;
+        };
+        const fragment = document.createDocumentFragment();
+        fragment.append(...Array.from(body.childNodes, copy));
+        return fragment;
+      };
       ed.addEventListener('paste', (e) => {
         e.preventDefault();
         if (refuses) return;
         if (replaces && !e.clipboardData!.files[0]) {
-          ed.innerHTML = e.clipboardData!.getData('text/html');
+          ed.replaceChildren(articleFragment(e.clipboardData!.getData('text/html')));
           return;
         }
         const range = own ?? getSelection()!.getRangeAt(0);
@@ -89,8 +114,7 @@ async function editor(page: Page, { files, refuses = false, draft, replaces = fa
           return;
         }
         range.deleteContents();
-        const html = range.createContextualFragment(e.clipboardData!.getData('text/html'));
-        put(range, html);
+        put(range, articleFragment(e.clipboardData!.getData('text/html')));
         if (quirk) setTimeout(() => reshape(quirk), 100);
       });
       const reshape = (how: string) => {
@@ -812,7 +836,10 @@ test.describe('an editor known by its addresses', () => {
       for (const type of ['click', 'input', 'change', 'paste', 'focusin']) document.addEventListener(type, (e) => w.touched.push(type), true);
       document.querySelector('.ProseMirror')!.addEventListener('paste', (e) => {
         e.preventDefault();
-        (e.currentTarget as Element).innerHTML = (e as ClipboardEvent).clipboardData!.getData('text/html');
+        const html = (e as ClipboardEvent).clipboardData!.getData('text/html');
+        const paragraph = document.createElement('p');
+        paragraph.textContent = new DOMParser().parseFromString(html, 'text/html').body.textContent;
+        (e.currentTarget as Element).replaceChildren(paragraph);
       });
     }, SCRIPT);
   };
@@ -1035,7 +1062,11 @@ test.describe('host steps', () => {
       next.onclick = () => {
         dialog.remove();
         const figure = document.createElement('figure');
-        figure.innerHTML = `<img alt="${field.files![0].name}" data-media-urn="urn:li:digitalmediaAsset:${++urn}" src="data:image/png;base64,">`;
+        const img = document.createElement('img');
+        img.alt = field.files![0].name;
+        img.dataset.mediaUrn = `urn:li:digitalmediaAsset:${++urn}`;
+        img.src = 'data:image/png;base64,';
+        figure.append(img);
         range.insertNode(figure);
       };
     };
