@@ -4,35 +4,124 @@
 //! generation keeps all of it, for the preview and the moss host.
 
 use crate::build::emit::members::withheld;
-use crate::build::io_utils::{copy_output, create_output_dir_all, remove_output_dir_all};
+use crate::build::io_utils::{copy_output, create_output_dir_all, remove_output_dir_all, write_output};
 use crate::build::scan::path_collision::logical_path;
+use crate::build::stat::FileStat;
+use crate::build::store_gc::{prune_to_manifest, WholeGeneration};
 use crate::moss_paths::MossPaths;
+use std::collections::HashMap;
+use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
 
 /// The folder to upload for `generation`: the generation itself when all of it
-/// is public, else a copy of its public files. Any earlier copy is gone
-/// afterwards. An error means no folder may be named.
+/// is public, else a copy of its public files. Nothing else of an earlier copy
+/// is there afterwards. An error means no folder may be named.
 pub(crate) fn public_output(mp: &MossPaths, generation: &str) -> Result<PathBuf, String> {
     let _lock = crate::infra::folder_lock::acquire_named(mp.project_root(), "output")?;
     write(mp, generation).map_err(|e| format!("could not write the folder to upload: {e}"))
 }
 
+/// What the last run left at the output folder, kept beside it. A file there is
+/// kept only while its [`FileStat`] proves nobody touched it since: an edit can
+/// put size and mtime back, but not ctime.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Receipt {
+    generation: String,
+    recorded_at: u64,
+    files: HashMap<String, Copied>,
+}
+
+/// One copied file: the manifest entry of its bytes, and its own stat.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct Copied {
+    entry: String,
+    stat: FileStat,
+}
+
+impl Receipt {
+    fn load(path: &Path) -> Self {
+        // allow:raw_read regenerable build output
+        std::fs::read(path).ok().and_then(|json| serde_json::from_slice(&json).ok()).unwrap_or_default()
+    }
+
+    /// The line of `rel` when the file `now` describes is still that copy of
+    /// `entry`. Without a ctime and an inode there is no proof.
+    fn proven(&self, rel: &str, entry: &str, now: Option<&Metadata>) -> Option<Copied> {
+        let (copied, now) = (self.files.get(rel)?, FileStat::of(now?));
+        (copied.entry == entry
+            && now.ctime.is_some()
+            && now.inode.is_some()
+            && copied.stat.vouches_for(&now, Some(self.recorded_at)))
+        .then(|| copied.clone())
+    }
+}
+
 fn write(mp: &MossPaths, generation: &str) -> io::Result<PathBuf> {
     let (from, root) = (mp.generation_dir(generation), mp.public_output_dir());
-    let pending = root.with_extension("pending");
+    let (pending, receipt_path) = (root.with_extension("pending"), root.with_extension("json"));
+    let output = pending.join(generation);
+    let last = Receipt::load(&receipt_path);
     // allow:unlink the folder to upload is beside staging, and the preview serves no file of it
     remove_output_dir_all(&pending)?;
+    // From here until the end no folder to upload exists, so a failure leaves none.
+    create_output_dir_all(&pending)?;
+    let last_output = root.join(&last.generation);
+    let one_name = Path::new(&last.generation).file_name().is_some_and(|name| name == last.generation.as_str());
+    if one_name && is_real_dir(&root) && is_real_dir(&last_output) {
+        // allow:unlink moves the last copy out of the folder to upload
+        std::fs::rename(&last_output, &output)?;
+    }
     remove_output_dir_all(&root)?;
 
-    let Some(files) = public_files(&from)? else { return Ok(from) };
+    let Some(files) = public_files(&from)? else {
+        remove_output_dir_all(&pending)?;
+        let _ = std::fs::remove_file(&receipt_path); // allow:unlink it describes a folder that is gone
+        return Ok(from);
+    };
+    let whole = WholeGeneration::load(&mp.generations_dir(), generation);
+    let entries: HashMap<String, String> = files
+        .iter()
+        .map(|rel| {
+            let entry = whole.as_ref().and_then(|whole| whole.entry_of(&logical_path(rel)));
+            (moss_core::slug::slashed(rel), entry.unwrap_or_default().to_string())
+        })
+        .collect();
+    create_output_dir_all(&output)?;
+    let stats = prune_to_manifest(&output, &entries)?;
+
+    let recorded_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let mut receipt = Receipt { generation: generation.to_string(), recorded_at, files: HashMap::new() };
     for rel in &files {
-        copy(&from.join(rel), &pending.join(generation).join(rel))?;
+        let name = moss_core::slug::slashed(rel);
+        let entry = &entries[&name];
+        let mut line = last.proven(&name, entry, stats.get(&name));
+        if line.is_none() {
+            let (source, copied) = (from.join(rel), output.join(rel));
+            copy(&source, &copied)?;
+            // A generation file edited since it was finished is not its entry's bytes.
+            let key = logical_path(rel);
+            let source_stat = HashMap::from([(key.clone(), std::fs::symlink_metadata(&source)?)]);
+            if whole.as_ref().is_some_and(|whole| whole.still_holds(&key, entry, &source, &source_stat)) {
+                line = Some(Copied { entry: entry.clone(), stat: FileStat::of(&std::fs::symlink_metadata(&copied)?) });
+            }
+        }
+        receipt.files.extend(line.map(|line| (name, line)));
     }
     // allow:unlink renames the finished copy into place
     std::fs::rename(&pending, &root)?;
+    // Without it the next build copies everything again, which is only slower.
+    let kept = serde_json::to_vec(&receipt).map_err(io::Error::from).and_then(|json| write_output(&receipt_path, &json));
+    if let Err(e) = kept {
+        log::info!("the record of the folder to upload was not kept: {e}");
+    }
     // As deep as the generation, so a relative link still reaches its target.
     Ok(root.join(generation))
+}
+
+/// A folder itself, not a link to one.
+fn is_real_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
 /// The files of `from` any host may serve, or `None` when that is all of them.
