@@ -2,8 +2,8 @@
 //! own look-up fails after publishing: the copy is posted with the reply's address, its hook
 //! ends and the next network opens. A bare request never does.
 
-use super::hint_tests::{started_at, Run};
-use super::press_tests::{opened, went_on, Site, DRAFT};
+use super::hint_tests::{asked, asks, started_at, Run};
+use super::press_tests::{opened, Site, DRAFT};
 use super::turn_tests::*;
 use super::*;
 
@@ -41,34 +41,40 @@ async fn started(site: &Site, fills: bool) -> Run {
     started_at(site, None, if fills { "fill social" } else { "page social" }).await
 }
 
-fn asks(site: &Site) -> usize {
-    site.desk.log.lock().unwrap().iter().filter(|l| *l == "page social").count().saturating_sub(1)
-}
-
-async fn settles(fills: bool) {
-    let site = failing_to_find(fills);
-    let run = started(&site, fills).await;
-    if !fills {
-        assert!(run.manager.opened_draft("social", DRAFT), "the page is its own draft's editor");
-    }
+async fn settle(site: &Site, run: Run) {
     for no in [reply(200, "Draft", "77"), reply(403, "Published", "77"), reply(200, "Published", "78")] {
         assert!(!run.manager.pressed("social", &[no]), "a save, a refusal and another draft's reply settle nothing");
     }
     assert!(run.manager.pressed("social", &[reply(200, "Published", "77")]), "the reply to the press settles it");
     let sent = run.ends().await;
     assert!(posted(&sent).contains(&("social", LIVE)), "{sent:?}");
-    assert!(went_on(&site), "the next network opens by itself");
-    assert_eq!(asks(&site), 0, "no ask of the network");
+    assert_eq!(site.desk.log.lock().unwrap().iter().filter(|l| *l == "page zeta").count(), 1, "the next network opens once");
     let record = site.record();
     assert_eq!((record.state, record.remote.unwrap().url, record.handoff), (State::Posted, LIVE.to_string(), None));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_reply_to_publish_settles_a_filled_copy_whose_look_up_fails() {
-    settles(true).await;
+    let site = failing_to_find(true);
+    settle(&site, started(&site, true).await).await;
+    assert_eq!(asks(&site), 0, "no ask of the network");
+}
+
+// On one worker the opening hint cannot run until we yield after the reply.
+#[tokio::test]
+async fn the_reply_to_publish_settles_a_page_opened_without_a_fill() {
+    let site = failing_to_find(false);
+    let run = started(&site, false).await;
+    assert!(run.manager.opened_draft("social", DRAFT));
+    settle(&site, run).await;
+    assert_eq!(asks(&site), 0, "no ask of the network");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_reply_to_publish_settles_a_page_opened_without_a_fill() {
-    settles(false).await;
+async fn a_publish_reply_also_settles_after_the_opening_lookup_starts() {
+    let site = failing_to_find(false);
+    let run = started(&site, false).await;
+    assert!(run.manager.opened_draft("social", DRAFT));
+    asked(&site, 1).await;
+    settle(&site, run).await;
 }

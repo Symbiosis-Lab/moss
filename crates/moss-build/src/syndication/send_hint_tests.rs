@@ -71,12 +71,12 @@ impl Run {
     }
 }
 
-fn asks(site: &Site) -> usize {
+pub(super) fn asks(site: &Site) -> usize {
     // The send's own page is the first; each ask shows one more.
     site.desk.log.lock().unwrap().iter().filter(|l| *l == "page social").count().saturating_sub(1)
 }
 
-async fn asked(site: &Site, times: usize) {
+pub(super) async fn asked(site: &Site, times: usize) {
     let reached = async { while asks(site) < times { tokio::time::sleep(std::time::Duration::from_millis(10)).await; } };
     tokio::time::timeout(std::time::Duration::from_secs(10), reached).await.unwrap_or_else(|_| panic!("asked {} of {times}", asks(site)));
 }
