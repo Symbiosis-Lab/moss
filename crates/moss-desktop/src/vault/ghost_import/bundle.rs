@@ -357,7 +357,7 @@ fn read_handoff(directory: &Path) -> Result<Option<MemberHandoff>, String> {
     record.needs_sign_in = files.iter().any(|p| p.file_name().is_some_and(|name| name == "members.json"));
     let (emails, withdrawals) = waiting_emails(&files)?;
     record.readers = emails.len();
-    if subscribers::transfer::TRANSFER_ENABLED { record.withdrawals = withdrawals; }
+    if subscribers::transfer::MANUAL_TRANSFER_ENABLED { record.withdrawals = withdrawals; }
     Ok(Some(record))
 }
 

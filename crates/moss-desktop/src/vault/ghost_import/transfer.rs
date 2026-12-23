@@ -13,7 +13,8 @@ use tauri::Manager;
 // Enable only after owner authorization, receipts and suppression history
 // have been verified on the serving deployment.
 pub(crate) const TRANSFER_ENABLED: bool = false;
-// Pasted and CSV imports. While off they wait in the list as they were saved.
+// Pasted and CSV lists use the older import request until the service takes
+// them for every site that request serves.
 pub(crate) const MANUAL_TRANSFER_ENABLED: bool = false;
 const CHANGED: &str = "The subscriber list or site changed. Open Subscribers again.";
 const WAIT: &str = "Could not verify the newsletter service. The list is saved locally.";
@@ -21,6 +22,14 @@ const WAIT: &str = "Could not verify the newsletter service. The list is saved l
 #[tauri::command]
 #[specta::specta]
 pub fn subscriber_statement_available() -> bool { MANUAL_TRANSFER_ENABLED }
+
+/// The open site a pasted or CSV list joins the transfer in, or `None` while such lists use the older request.
+pub(crate) fn manual_session(webview: &str, folder: &Path) -> Result<Option<Arc<FolderSession>>, String> {
+    if !MANUAL_TRANSFER_ENABLED { return Ok(None); }
+    crate::system::window_controller::require_app_shell(webview, "Import subscribers")?;
+    crate::infra::folder_state::session_for(folder)
+        .filter(|s| s.is_current() && !s.cancel.is_cancelled()).ok_or_else(|| "This site is no longer open.".into()).map(Some)
+}
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Action {
@@ -90,8 +99,6 @@ struct Batch {
 }
 
 impl Batch {
-    fn served(&self, manual: bool) -> bool { manual || self.request.source == "import:ghost" }
-
     fn missing(&mut self, recheck: &mut Option<i64>) -> Result<(bool, bool), String> {
         if !self.superseded { return Ok((false, false)); }
         // After three delayed checks, look up only on the next independent resume.
@@ -127,10 +134,10 @@ impl Plan {
         Ok(())
     }
 
-    fn suppressed_first(&self, manual: bool) -> bool {
+    fn suppressed_first(&self) -> bool {
         let mut waiting = HashSet::new();
         for b in &self.batches {
-            if !b.served(manual) || (b.superseded && b.receipt.is_some()) { continue; }
+            if b.superseded && b.receipt.is_some() { continue; }
             for (index, row) in b.request.rows.iter().enumerate() {
                 if row.suppressed.is_none() { continue; }
                 let result = b.receipt.as_ref().and_then(|r| r.results.get(index));
@@ -162,9 +169,9 @@ impl Plan {
         });
     }
 
-    fn next(&self, checked: &HashSet<String>, manual: bool) -> Option<&Batch> {
-        let ready = self.suppressed_first(manual);
-        self.batches.iter().find(|b| b.served(manual) && b.receipt.is_none() && !checked.contains(&b.request.batch_id)
+    fn next(&self, checked: &HashSet<String>) -> Option<&Batch> {
+        let ready = self.suppressed_first();
+        self.batches.iter().find(|b| b.receipt.is_none() && !checked.contains(&b.request.batch_id)
             && (b.superseded || ready || b.request.rows.iter().all(|r| r.suppressed.is_some())))
     }
 
@@ -216,8 +223,7 @@ fn origin(key: &str) -> &'static str {
 
 // A withdrawal anywhere takes precedence. A second Ghost publication or
 // ambiguous evidence cannot confer permission to mail the default audience.
-// Without `manual`, a pasted or CSV row can still hold an address back but is not sent.
-fn audience(list: &List, mut excluded: HashSet<String>, manual: bool) -> Result<Option<Audience>, String> {
+fn audience(list: &List, mut excluded: HashSet<String>) -> Result<Option<Audience>, String> {
     if let Some(m) = &list.migration {
         let ImportAuthority::Migration { handoff_id, intent_at, .. } = &m.authority else { return Err(CHANGED.into()); };
         let entries = list.sources.get(&m.source).ok_or(CHANGED)?;
@@ -230,18 +236,15 @@ fn audience(list: &List, mut excluded: HashSet<String>, manual: bool) -> Result<
     let several = list.sources.keys().filter(|s| origin(s) == "import:ghost").count() > 1;
     for (source, entries) in &list.sources {
         let kind = origin(source);
-        let served = manual || kind == "import:ghost";
         for (email, entry) in entries {
             if !entry.present { continue; }
             if let Some(reason) = entry.withdrawal() {
-                if served {
-                    let previous = negatives.entry(email).or_insert((kind, reason));
-                    if reason_rank(reason) > reason_rank(previous.1) { *previous = (kind, reason); }
-                }
+                let previous = negatives.entry(email).or_insert((kind, reason));
+                if reason_rank(reason) > reason_rank(previous.1) { *previous = (kind, reason); }
                 excluded.insert(email.clone());
             } else if entry.status != Some(SubscriberStatus::Queued) || (several && kind == "import:ghost") {
                 excluded.insert(email.clone());
-            } else if served {
+            } else {
                 positives.entry(email).or_insert(kind);
             }
         }
@@ -359,12 +362,12 @@ impl Open {
     async fn migrate(&self) -> Result<(), String> {
         if !self.change(|list, _| {
             self.no_import()?;
-            Ok((pending(list, MANUAL_TRANSFER_ENABLED), false))
+            Ok((pending(list), false))
         })? { return Ok(()); }
         let service = self.service().await?;
         self.change(|list, excluded| {
             self.no_import()?;
-            let changed = enroll(list, excluded, &service.cap, &service.destination, MANUAL_TRANSFER_ENABLED)?;
+            let changed = enroll(list, excluded, &service.cap, &service.destination)?;
             Ok(((), changed))
         })
     }
@@ -392,12 +395,12 @@ impl Open {
     }
 }
 
-fn pending(list: &List, manual: bool) -> bool {
-    (manual && !list.pending.is_empty()) || list.migration.as_ref().is_some_and(|m| m.host.is_none())
+fn pending(list: &List) -> bool {
+    !list.pending.is_empty() || list.migration.as_ref().is_some_and(|m| m.host.is_none())
 }
 
-fn enroll(list: &mut List, excluded: HashSet<String>, cap: &ImportCapability, destination: &str, manual: bool) -> Result<bool, String> {
-    if !pending(list, manual) { return Ok(false); }
+fn enroll(list: &mut List, excluded: HashSet<String>, cap: &ImportCapability, destination: &str) -> Result<bool, String> {
+    if !pending(list) { return Ok(false); }
     if list.migration.as_ref().and_then(|m| m.host.as_deref()).is_some_and(|host| host != destination) {
         return Err(CHANGED.into());
     }
@@ -412,7 +415,7 @@ fn enroll(list: &mut List, excluded: HashSet<String>, cap: &ImportCapability, de
         }
         let sign_in = &list.migration.as_ref().ok_or(CHANGED)?.handoff;
         let (fresh, pending) = std::mem::take(&mut list.pending).into_iter()
-            .partition(|(_, action)| !manual || action.sign_in.as_ref() == Some(sign_in));
+            .partition(|(_, action)| action.sign_in.as_ref() == Some(sign_in));
         list.pending = fresh;
         plan.retired.push(Retired {
             destination: std::mem::replace(&mut plan.destination, destination.into()),
@@ -421,7 +424,7 @@ fn enroll(list: &mut List, excluded: HashSet<String>, cap: &ImportCapability, de
             pending,
         });
     }
-    if let Some(group) = audience(list, excluded, manual)? {
+    if let Some(group) = audience(list, excluded)? {
         let mut plan = prepare(list, group, cap, destination.into())?;
         if let Some(prior) = &mut list.transfer {
             prior.batches.append(&mut plan.batches);
@@ -430,7 +433,7 @@ fn enroll(list: &mut List, excluded: HashSet<String>, cap: &ImportCapability, de
         }
     }
     if let Some(m) = &mut list.migration { m.host = Some(destination.into()); }
-    if manual { list.pending.clear(); }
+    list.pending.clear();
     Ok(true)
 }
 
@@ -452,7 +455,7 @@ pub(crate) fn resume(app: &tauri::AppHandle, session: &Arc<FolderSession>) {
             let _guard = runner.lock.lock().await;
             if let Some(old) = runner.timer.lock().unwrap().take() { old.cancel(); }
             if !reference(&at.session.folder).is_ok_and(|link| link.exists()) { return; }
-            if at.change(|list, _| Ok((list.transfer.is_some() || pending(list, MANUAL_TRANSFER_ENABLED), false))).unwrap_or(false) {
+            if at.change(|list, _| Ok((list.transfer.is_some() || pending(list), false))).unwrap_or(false) {
                 let retry = match at.drain().await {
                     Ok(next) => next,
                     Err(_) => Some(chrono::Utc::now().timestamp() + 300),
@@ -490,9 +493,9 @@ impl Open {
                 let plan = list.transfer.as_ref().ok_or(CHANGED)?;
                 if plan.destination != service.destination { return Err(CHANGED.into()); }
                 self.no_import()?;
-                let pruned = prune_unsent(list, &excluded, MANUAL_TRANSFER_ENABLED)?;
+                let pruned = prune_unsent(list, &excluded)?;
                 let plan = list.transfer.as_ref().ok_or(CHANGED)?;
-                let Some(next) = plan.next(&checked, MANUAL_TRANSFER_ENABLED) else { return Ok((None, pruned)); };
+                let Some(next) = plan.next(&checked) else { return Ok((None, pruned)); };
                 let batch = next.request.clone();
                 if batch.rows.len() > service.cap.max_rows { return Err(CHANGED.into()); }
                 Ok((Some((batch, next.attempted)), pruned))
@@ -502,7 +505,7 @@ impl Open {
                 self.refresh(&service).await?;
                 let (added, when) = self.change(|list, excluded| {
                     self.no_import()?;
-                    let (child, when) = deferred(list, &excluded, chrono::Utc::now().timestamp(), MANUAL_TRANSFER_ENABLED)?;
+                    let (child, when) = deferred(list, &excluded, chrono::Utc::now().timestamp())?;
                     let added = child.is_some();
                     if let Some(batch) = child {
                         list.transfer.as_mut().ok_or(CHANGED)?.schedule(batch)?;
@@ -527,7 +530,7 @@ impl Open {
                     if current.key != service.key || current.destination != service.destination { return Err(CHANGED.into()); }
                     self.change(|list, excluded| {
                         self.no_import()?;
-                        check_rows(list, &excluded, &batch, MANUAL_TRANSFER_ENABLED)?;
+                        check_rows(list, &excluded, &batch)?;
                         pending_batch(list, &current.destination, &batch)?.attempted = true;
                         Ok(((), true))
                     })?;
@@ -567,12 +570,12 @@ fn pending_batch<'a>(list: &'a mut List, destination: &str, batch: &ImportBatch)
 }
 
 // A change to one address cannot discard another import or a durable receipt.
-fn prune_unsent(list: &mut List, excluded: &HashSet<String>, manual: bool) -> Result<bool, String> {
-    let current = audience(list, excluded.clone(), manual)?.ok_or(CHANGED)?;
+fn prune_unsent(list: &mut List, excluded: &HashSet<String>) -> Result<bool, String> {
+    let current = audience(list, excluded.clone())?.ok_or(CHANGED)?;
     let available: BTreeMap<_, _> = current.rows.iter().map(|(source, row)| (&row.email, (source, row))).collect();
     let mut changed = false;
     list.transfer.as_mut().ok_or(CHANGED)?.batches.retain_mut(|batch| {
-        if batch.attempted || !batch.served(manual) { return true; }
+        if batch.attempted { return true; }
         batch.request.rows.retain(|row| {
             let keep = available.get(&row.email).is_some_and(|(source, expected)|
                 *source == &batch.request.source && row.subscribed == expected.subscribed && row.suppressed == expected.suppressed);
@@ -584,7 +587,7 @@ fn prune_unsent(list: &mut List, excluded: &HashSet<String>, manual: bool) -> Re
     Ok(changed)
 }
 
-fn check_rows(list: &List, excluded: &HashSet<String>, batch: &ImportBatch, manual: bool) -> Result<(), String> {
+fn check_rows(list: &List, excluded: &HashSet<String>, batch: &ImportBatch) -> Result<(), String> {
     if list.transfer.as_ref().ok_or(CHANGED)?.batches.iter().any(|b| b.superseded && b.request.batch_id == batch.batch_id) {
         return Err(CHANGED.into());
     }
@@ -592,7 +595,7 @@ fn check_rows(list: &List, excluded: &HashSet<String>, batch: &ImportBatch, manu
     if batch.source == "import:ghost" && !list.migration.as_ref().is_some_and(|m| m.authority == batch.authority) {
         return Err(CHANGED.into());
     }
-    let current = audience(list, excluded.clone(), manual)?.ok_or(CHANGED)?;
+    let current = audience(list, excluded.clone())?.ok_or(CHANGED)?;
     let available: BTreeMap<_, _> = current.rows.iter().map(|(source, row)| (&row.email, (source, row))).collect();
     for row in &batch.rows {
         let (source, expected) = available.get(&row.email).ok_or(CHANGED)?;
@@ -605,14 +608,14 @@ fn check_rows(list: &List, excluded: &HashSet<String>, batch: &ImportBatch, manu
 
 // Undated deferrals require a change of plan or capacity. Only the service
 // can specify a retry time. The server accepts one ordered child per parent.
-fn deferred(list: &List, excluded: &HashSet<String>, now: i64, manual: bool) -> Result<(Option<Batch>, Option<i64>), String> {
+fn deferred(list: &List, excluded: &HashSet<String>, now: i64) -> Result<(Option<Batch>, Option<i64>), String> {
     let plan = list.transfer.as_ref().ok_or(CHANGED)?;
-    let ready = plan.suppressed_first(manual);
+    let ready = plan.suppressed_first();
     let parents: HashSet<_> = plan.batches.iter().filter_map(|b| b.request.retry_of.as_deref())
         .chain(plan.settled.iter().filter_map(|b| b.retry_of.as_deref())).collect();
     let mut earliest: Option<i64> = None;
     for b in &plan.batches {
-        if !b.served(manual) || b.superseded || parents.contains(b.request.batch_id.as_str()) { continue; }
+        if b.superseded || parents.contains(b.request.batch_id.as_str()) { continue; }
         if !ready && b.request.rows.iter().any(|r| r.suppressed.is_none()) { continue; }
         let receipt = b.receipt.as_ref().ok_or(CHANGED)?;
         let mut due = None;
@@ -622,7 +625,7 @@ fn deferred(list: &List, excluded: &HashSet<String>, now: i64, manual: bool) -> 
             if result.status != "deferred" { return Err(CHANGED.into()); }
             let when = chrono::DateTime::parse_from_rfc3339(date).map_err(|_| CHANGED)?.timestamp();
             if when <= b.after { continue; }
-            let weekly = result.reason.as_deref() == Some("weekly_limit");
+            let weekly = matches!(result.reason.as_deref(), Some("weekly_limit" | "site_limit"));
             if due.replace((when, weekly)).is_some_and(|d| d != (when, weekly)) { return Err(CHANGED.into()); }
             let row = b.request.rows.get(result.index).ok_or(CHANGED)?;
             if !list.removed.contains(&row.email) && (!excluded.contains(&row.email) || row.suppressed.is_some()) {
@@ -640,7 +643,7 @@ fn deferred(list: &List, excluded: &HashSet<String>, now: i64, manual: bool) -> 
             batch_id: uuid::Uuid::new_v4().to_string(), retry_of: Some(b.request.batch_id.clone()),
             rows, ..b.request.clone()
         };
-        check_rows(list, excluded, &request, manual)?;
+        check_rows(list, excluded, &request)?;
         return Ok((Some(Batch { request, superseded: false, misses: 0, depth: b.depth + u8::from(!weekly), weekly: b.weekly + u8::from(weekly), after: when, attempted: false, receipt: None }), None));
     }
     Ok((None, earliest))

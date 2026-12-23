@@ -371,10 +371,7 @@ pub fn pending_import_members(app: tauri::AppHandle, folder: String)
 pub async fn add_import_members(app: tauri::AppHandle, webview: tauri::Webview, folder: String, id: String) -> Result<usize, String> {
     let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
     let path = std::path::Path::new(&folder);
-    if ghost_import::bundle::subscribers::transfer::TRANSFER_ENABLED {
-        crate::system::window_controller::require_app_shell(webview.label(), "Import subscribers")?;
-        let session = crate::infra::folder_state::session_for(path)
-            .filter(|s| s.is_current() && !s.cancel.is_cancelled()).ok_or("This site is no longer open.")?;
+    if let Some(session) = ghost_import::bundle::subscribers::transfer::manual_session(webview.label(), path)? {
         let count = ghost_import::bundle::subscribers::append_csv(&data, path, &id)?;
         ghost_import::bundle::subscribers::transfer::resume(&app, &session);
         if session.is_current() && !session.cancel.is_cancelled() { readers_changed(&app, Ok(Some(count))); }

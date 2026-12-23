@@ -393,13 +393,12 @@ pub async fn email_import_subscribers(
     stated: bool,
 ) -> Result<(), String> {
     use crate::vault::ghost_import::bundle::subscribers;
-    if !subscribers::transfer::MANUAL_TRANSFER_ENABLED || rows.iter().any(|r| !r.scope.is_empty()) {
+    let scoped = rows.iter().any(|r| !r.scope.is_empty());
+    let session = if scoped { None } else { subscribers::transfer::manual_session(webview.label(), Path::new(&project_path))? };
+    let Some(session) = session else {
         if stated { return Err("This newsletter cannot accept a statement.".into()); }
         return legacy_import(app, project_path, rows).await;
-    }
-    crate::system::window_controller::require_app_shell(webview.label(), "Import subscribers")?;
-    let session = crate::infra::folder_state::session_for(Path::new(&project_path))
-        .filter(|s| s.is_current() && !s.cancel.is_cancelled()).ok_or("This site is no longer open.")?;
+    };
     let data = app.path().app_data_dir().map_err(|_| "Private storage unavailable.")?;
     subscribers::append_paste(&data, &session.folder, &rows, stated)?;
     subscribers::transfer::resume(&app, &session);
