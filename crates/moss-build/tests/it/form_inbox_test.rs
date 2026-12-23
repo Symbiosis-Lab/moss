@@ -93,7 +93,18 @@ title: Suggest
         let result = tokio::runtime::Runtime::new().unwrap().block_on(pull(&sources, &site.root, &[Part::Forms]));
         assert_eq!(result[0].1.as_ref().unwrap(), &0);
     };
+    // The archive alone may hold them: not the pages, their names, the caches or the published copy.
+    let assert_private = |dir: &std::path::Path| for entry in walkdir::WalkDir::new(dir).follow_links(true) {
+        let entry = entry.unwrap();
+        if entry.path().ends_with(".moss/data/forms/entries.jsonl") { continue; }
+        let bytes = if entry.file_type().is_file() { fs::read(entry.path()).unwrap() } else { Vec::new() };
+        for secret in ["privatetitle4821", "privatequestion8271", "privateother3951"] {
+            assert!(!entry.path().to_string_lossy().contains(secret), "{secret} names {}", entry.path().display());
+            assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "{secret} is in {}", entry.path().display());
+        }
+    };
     retry();
+    assert_private(&site.root);
     let archive = request_forms(&site.root).unwrap();
     assert_eq!(archive[0].entries[0].answers["contact"], ["privatetitle4821"]);
     let filed = site.root.join("Inbox/2023-11-14-entry-7.md");
@@ -108,13 +119,6 @@ title: Suggest
     let public = paths.generation_dir(&paths.current_generation_id().unwrap());
     assert!(fs::read_to_string(public.join("shared/index.html")).unwrap().contains("SharedAnswer7432"));
     assert!(public.join("_moss/source").is_dir());
-    for entry in walkdir::WalkDir::new(public).follow_links(true) {
-        let entry = entry.unwrap();
-        if !entry.file_type().is_file() { continue; }
-        let bytes = fs::read(entry.path()).unwrap();
-        for secret in ["privatetitle4821", "privatequestion8271", "privateother3951"] {
-            assert!(!entry.path().to_string_lossy().contains(secret));
-            assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "{}", entry.path().display());
-        }
-    }
+    assert_private(&public);
+    assert_private(&site.root);
 }

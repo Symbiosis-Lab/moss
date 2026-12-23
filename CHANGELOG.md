@@ -19,6 +19,10 @@ All notable changes to moss will be documented here.
 - A site hosted on moss is set up for booking the first time you save its hours.
 - Change your booking hours or time zone, or switch booking on or off, and it is live as soon as you save, with no publish. The booking tab says when a change is live, waiting or not accepted, and asks which to keep when another computer changed them too or your site already shows other hours.
 
+### Changed
+
+- Choose which form answers can become page text. List their question names in `publish_fields` under `[forms.<name>]` in `.moss/config.toml`. Every other answer stays in the private archive. A form without the list no longer creates inbox pages.
+
 ## [0.15.35] - 2026-12-22
 
 ### New
