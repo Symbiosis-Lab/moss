@@ -401,10 +401,10 @@ pub(crate) fn apply(
         let mut head = String::new();
         for entry in &result.head {
             match entry {
-                HeadEntry::Stylesheet(href) => head.push_str(&format!(
-                    "<link rel=\"stylesheet\" href=\"{}\">\n",
-                    moss_core::media::html_escape(href)
-                )),
+                HeadEntry::Stylesheet(href) => {
+                    head.push_str(&crate::build::render::layer_import(href, "plugins"));
+                    head.push('\n');
+                }
                 HeadEntry::Script(src) => {
                     head.push_str(&format!("<script src=\"{}\" defer></script>\n", moss_core::media::html_escape(src)))
                 }

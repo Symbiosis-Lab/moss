@@ -23,7 +23,6 @@ All notable changes to moss will be documented here.
 - moss started through a link to it, such as `/usr/local/bin/moss`, finds its data files again. In 0.15.35 the Mac app started this way left out equations, diagrams and maps, and publishing was refused.
 - A page keeps the text and links it had when several notes share a name. `![[plan]]` shows the nearest one again, as before 0.15.35, instead of nothing. When the page does not settle which note is meant, the build and the editor say which one is shown and how to choose another. A `[[/address/]]` link to an address a page sets with `url:` works again too.
 - A folder that holds only drafts no longer gets a page of its own on the published site, so its name stays private until one of them is published. The next publish removes such a page. A folder that also lists a published page, or a page cross-listed with `also_in:`, keeps its page. In the preview, the address of a folder with no published page now says so instead of showing 404.
-- A site's theme can now restyle a plugin's block. The plugin's stylesheet is imported into the `plugins` cascade layer, so the theme's rules beat it, including plain `h1` or `button` rules inside the block.
 
 ### New
 
@@ -36,6 +35,7 @@ All notable changes to moss will be documented here.
 ### Changed
 
 - Choose which form answers can become page text. List their field IDs in `publish_fields` under `[forms.<name>]` in `.moss/config.toml`. Every other answer stays in the private archive. A form without the list no longer creates inbox pages. `title` now takes a field ID, not a question's wording.
+- A site's theme now overrides a plugin's stylesheet, both a block's and a listing style's. moss imports it into the `plugins` cascade layer, so even a plain `h1` or `button` rule in the theme reaches inside the plugin's part of the page. If a block looks different, scope that theme rule to your prose, or add a theme rule for the block's element.
 
 ## [0.15.35] - 2026-12-22
 

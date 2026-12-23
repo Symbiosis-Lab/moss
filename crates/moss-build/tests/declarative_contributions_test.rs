@@ -89,6 +89,8 @@ fn a_block_wraps_its_body_escapes_attributes_and_loads_assets_once_on_using_page
     assert!(html[import..].split("</style>").next().unwrap().ends_with(r#"") layer(plugins);"#), "a theme must be able to restyle it: {html}");
     // The first sheet naming a layer fixes its place, so moss's own, which orders them all, comes first.
     assert!(html.find(r#"<link rel="stylesheet""#).unwrap() < import, "{html}");
+    let mounted = moss_build::build::site_meta::mount::Mount::of_site_url("https://example.org/sub/").rewrite_html(&html);
+    assert!(mounted.contains(r#"<style>@import url("/sub/_moss/plugins/catalog/view.css?v="#), "{mounted}");
     assert!(!output(root, "plain/index.html").contains("/_moss/plugins/"));
     assert!(output(root, "_moss/plugins/catalog/view.js").contains("customElements.define"));
 }
