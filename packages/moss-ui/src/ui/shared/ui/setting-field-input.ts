@@ -280,7 +280,7 @@ function buildWidget(
   const current = String(initial ?? field.default ?? "");
   const declared = field.options ?? [];
   if (field.type === "string" && (declared.length > 0 || field.format === "currency" || field.format === "timezone")) {
-    return buildChoice(field, current, ariaLabel, options);
+    return buildChoice(field, initial, current, ariaLabel, options);
   }
 
   // An amount is shown in its currency's own decimals; another scaled number
@@ -329,7 +329,7 @@ function buildWidget(
 }
 
 /** A string chosen from a list: the manifest's, or one the system holds. */
-function buildChoice(field: SettingField, current: string, ariaLabel: string, options: FieldInputOptions): Widget {
+function buildChoice(field: SettingField, initial: SettingValue | undefined, current: string, ariaLabel: string, options: FieldInputOptions): Widget {
   const declared = (field.options ?? []).map(({ value, label }) => ({ value, label }));
   const onChange = () => options.onCommit?.();
   const pick = (el: HTMLElement & { value: string }): Widget => ({ el, value: () => el.value, raw: () => el.value });
@@ -343,7 +343,7 @@ function buildChoice(field: SettingField, current: string, ariaLabel: string, op
     }
     if (declared.length === 0) {
       // A webview that lists no zones or currencies: typed, as any string is.
-      return buildWidget({ ...field, format: null }, current, options);
+      return buildWidget({ ...field, format: null }, initial, options);
     }
   }
   // A stored value the plugin no longer offers is kept as a choice rather

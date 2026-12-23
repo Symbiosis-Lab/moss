@@ -248,13 +248,15 @@ function asTable(v: SettingValue | undefined): SettingTable | null {
  * The table as `when` reads it. A closed select with no stored value is read
  * from the fields it reveals: the one option whose fields hold values, else
  * its default, else the first. A table written before the select existed
- * draws as what it is.
+ * draws as what it is. An absent switch is read as its default.
  */
 function effective(fields: SettingField[], table: SettingTable): SettingTable {
   const out: SettingTable = { ...table };
   for (const select of fields) {
     const choices = select.options ?? [];
-    if (choices.length === 0 || filled(table[select.key])) continue;
+    if (filled(table[select.key])) continue;
+    if (select.type === "boolean" && filled(select.default ?? undefined)) out[select.key] = select.default!;
+    if (choices.length === 0) continue;
     const revealing = choices.filter((o) => fields.some((f) => f.when?.[select.key] === o.value && filled(table[f.key])));
     out[select.key] = revealing.length === 1 ? revealing[0]!.value : (select.default ?? choices[0]!.value);
   }

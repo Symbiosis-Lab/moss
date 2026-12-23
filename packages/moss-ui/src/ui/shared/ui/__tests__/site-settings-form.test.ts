@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { drawSiteSettings, translateFields, type SettingTable } from "../site-settings-form";
 import type { SiteSettingField as SettingField, SettingValue } from "../setting-field-input";
 
@@ -134,6 +134,25 @@ describe("site settings form", () => {
     select(container, "mobile").dispatchEvent(new Event("change"));
     await flush();
     expect(writes).toEqual([[["mobile"], "off"]]);
+  });
+
+  it("hints, never holds, the default of a time zone typed where the webview lists none", async () => {
+    const zones = vi.spyOn(Intl, "supportedValuesOf").mockReturnValue([]);
+    draw({}, [{ key: "zone", type: "string", label: "Time zone", format: "timezone", default: "Europe/Paris" }]);
+    zones.mockRestore();
+
+    const zone = input(container, "zone");
+    expect([zone.value, zone.placeholder]).toEqual(["", "Europe/Paris"]);
+    await commit(zone, zone.value);
+    expect(writes).toEqual([]);
+  });
+
+  it("reads an absent switch as its default when deciding what to show", () => {
+    draw({}, [
+      { key: "remind", type: "boolean", label: "Remind", default: true },
+      { key: "why", type: "string", label: "Why not", when: { remind: "false" } },
+    ]);
+    expect(row(container, "why").hidden).toBe(true);
   });
 
   it("does not draw a setting sign-in fills", () => {

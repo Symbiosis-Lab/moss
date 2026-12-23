@@ -112,7 +112,7 @@ A key the site leaves out can be filled by the build with the address of one of 
 
 ### Settings kept in the site's own table
 
-A plugin whose settings belong to the site, and should travel with it and be readable in `.moss/config.toml`, declares them under `contributes.site_settings` instead of `setup.settings`. moss draws them in the plugin's tab and writes each change into `[services.<plugin>]`, one key at a time, keeping the file's comments and order, so a person, an agent or a text editor can change the same keys by hand.
+A plugin whose settings belong to the site, and should travel with it and be readable in `.moss/config.toml`, declares them under `contributes.site_settings` instead of `setup.settings`. moss draws them in the plugin's tab and writes each change into `[services.<plugin>]`, one key at a time, keeping the file's comments and order, so a person, an agent or a text editor can change the same keys by hand. A field's `default` is what applies while its key is absent: the tab shows it without writing it, and moss does not fill it in for you, so the plugin and its service must read an absent key as that value.
 
 ```json
 "site_settings": {

@@ -8830,7 +8830,10 @@ description?: string | null;
  */
 group?: string | null; 
 /**
- * Pre-filled value. Refused on a `secret` (a default credential is a
+ * What applies while the key is absent; the form shows it without
+ * writing it. moss applies it to a plugin's own `settings`; nothing fills
+ * it into `site_settings`, so whatever reads that table must.
+ * Refused on a `secret` (a default credential is a
  * placeholder nobody replaces or a token a registry serves to everyone)
  * and refused beside `required` (a defaulted field can never be missing).
  */
