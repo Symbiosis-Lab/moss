@@ -5385,9 +5385,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'live_settings.there': "当前线上",
     'live_settings.keep_here': "使用这个文件夹的",
     'live_settings.keep_there': "保留线上的",
-    'live_settings.reason.unavailable': "moss 暂时连不上服务，会继续重试。",
+    'live_settings.reason.unavailable': "青苔暂时连不上服务，会继续重试。",
     'live_settings.reason.not_owner': "请以网站所有者的身份登录。",
-    'live_settings.reason.unsupported_address': "目前只支持网站的 moss 地址，不支持自定义域名。",
+    'live_settings.reason.unsupported_address': "目前只支持网站的青苔地址，不支持自定义域名。",
 
     // [deployment]
     'deployment.label.host': "托管",
@@ -7461,9 +7461,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'live_settings.there': "目前線上",
     'live_settings.keep_here': "使用這個資料夾的",
     'live_settings.keep_there': "保留線上的",
-    'live_settings.reason.unavailable': "moss 暫時連不上服務，會繼續重試。",
+    'live_settings.reason.unavailable': "青苔暫時連不上服務，會繼續重試。",
     'live_settings.reason.not_owner': "請以網站擁有者的身分登入。",
-    'live_settings.reason.unsupported_address': "目前只支援網站的 moss 地址，不支援自訂網域。",
+    'live_settings.reason.unsupported_address': "目前只支援網站的青苔地址，不支援自訂網域。",
 
     // [deployment]
     'deployment.label.host': "託管",
