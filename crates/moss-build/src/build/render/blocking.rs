@@ -2008,7 +2008,7 @@ pub fn generate_blocking_content_for_build(
         if exits_after_build && !external_urls_this_build.is_empty() {
             let url_refs: Vec<&str> = external_urls_this_build.iter().map(String::as_str).collect();
             let _trace = PhaseTrace::start("link_meta_build_fetch");
-            crate::build::page::link_meta::fetch_all_link_meta_parallel(&url_refs, &moss_dir, |cold| {
+            crate::build::page::link_meta::fetch_for_ending_build(&url_refs, &moss_dir, |cold| {
                 // A slow site can hold this up to the full budget; say why.
                 if reporter.is_terminal() {
                     eprintln!("Fetching {cold} link previews…");

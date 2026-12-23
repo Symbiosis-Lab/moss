@@ -472,7 +472,7 @@ async fn hand_over(config: &PipelineConfig, pass: Pass, seal: &LastSeal, port: O
 /// refreshed, or `None` when the build must render: which cards are waiting is
 /// not known, or one arrived.
 fn fetch_before_stop(plugins: crate::build::PluginMode, folder_path: &str, paths: &crate::moss_paths::MossPaths) -> Option<bool> {
-    let cards = crate::phase!("link_meta_build_fetch", { crate::build::page::link_meta::settle(paths) })?;
+    let cards = crate::phase!("link_meta_build_fetch", { crate::build::page::link_meta::settle_for_ending_build(paths) })?;
     if cards.fetched > 0 {
         return None;
     }
