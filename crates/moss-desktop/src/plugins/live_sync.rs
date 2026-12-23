@@ -19,7 +19,7 @@ static NEWEST: AtomicU64 = AtomicU64::new(0);
 /// Send what the open folder has unsent, in the background. Costs no call when nothing is.
 pub(crate) fn kick(app: &tauri::AppHandle, folder: PathBuf) {
     let app = app.clone();
-    let open = move |app: &tauri::AppHandle, folder: &PathBuf| app.state::<AppState>().require_project_path().is_ok_and(|now| now == *folder);
+    let open = move |app: &tauri::AppHandle, folder: &PathBuf| app.state::<AppState>().project_path().as_ref() == Some(folder);
     if !open(&app, &folder) {
         return;
     }

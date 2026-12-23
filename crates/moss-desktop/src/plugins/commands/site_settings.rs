@@ -10,7 +10,7 @@
 //! `site_action`, shared with `moss plugin action`; the broker with grants
 //! replaces it.
 
-use crate::state::AppState;
+use crate::state::{AppState, Session};
 use crate::system::window_controller::require_app_shell;
 use moss_build::plugins::contributions::live_settings;
 use moss_build::plugins::contributions::site_action::{self, declared, manifest_of};
@@ -85,8 +85,9 @@ pub async fn plugin_live_settings(
     keep: Option<live_settings::Keep>,
 ) -> Result<Option<live_settings::LiveStatus>, String> {
     require_app_shell(webview.label(), "a plugin's service call")?;
-    let project_path = state.require_project_path()?.to_string_lossy().to_string();
-    live_settings::status(&project_path, &plugin, keep, |_| state.resolve_identity()).await
+    let session = Session::resolve(None, crate::system::folder_session::registry().current()).map_err(|e| e.to_string())?;
+    let folder = &session.0.folder;
+    live_settings::status(&folder.to_string_lossy(), &plugin, keep, |_| state.resolve_identity_for(folder)).await
 }
 
 /// Make the action's call to its service. The answer's `url` comes back only
