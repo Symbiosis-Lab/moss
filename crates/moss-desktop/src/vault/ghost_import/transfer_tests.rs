@@ -387,3 +387,95 @@ fn ghost_new_sign_in_retires_old_revision_without_rebinding_unresolved_requests(
     assert!(plan.batches.iter().all(|b| b.request.batch_id != request.batch_id
         && b.request.audience.audience_revision == service.audience.audience_revision));
 }
+
+#[test]
+fn ghost_signed_snapshot_rejects_changed_evidence_without_consuming_manual_actions() {
+    let mut original = list();
+    for (kind, email) in [("paste", "typed@example.test"), ("import:csv", "file@example.test")] {
+        let mut entries = BTreeMap::new();
+        add_entry(&mut entries, email, Some(true), kind).unwrap();
+        original.sources.insert(kind.into(), entries);
+        manual(&mut original, kind, kind, kind == "paste");
+    }
+    let snapshot = serde_json::to_vec(&original).unwrap();
+    for field in ["source", "intent", "digest", "timestamp", "row", "folder"] {
+        let mut restored: List = serde_json::from_slice(&snapshot).unwrap();
+        let migration = restored.migration.as_mut().unwrap();
+        let ImportAuthority::Migration { intent, handoff_id, intent_at } = &mut migration.authority else { panic!() };
+        match field {
+            "source" => migration.source = "paste".into(),
+            "intent" => *intent = "import_subscribers".into(),
+            "digest" => *handoff_id = "0".repeat(64),
+            "timestamp" => *intent_at = "2026-12-22T00:00:00Z".into(),
+            "row" => { restored.sources.get_mut(&migration.source).unwrap().remove("a@example.test"); }
+            "folder" => restored.identity.1 += 1,
+            _ => unreachable!(),
+        }
+        let before = serde_json::to_vec(&restored).unwrap();
+        assert!(enroll(&mut restored, HashSet::new(), &cap(), "destination").is_err(), "{field}");
+        assert_eq!(serde_json::to_vec(&restored).unwrap(), before, "{field}");
+    }
+}
+
+#[test]
+fn ghost_signed_empty_and_withdrawal_only_snapshots_never_invent_a_positive() {
+    for empty in [true, false] {
+        let mut list = list();
+        let source = "https://press.example/";
+        list.sources.get_mut(source).unwrap().retain(|_, entry| !empty && entry.withdrawal().is_some());
+        list.migration = Some(Migration::signed(&list, source, "import-one", "2026-12-21T00:00:00Z".into()).unwrap());
+        let expected = serde_json::to_value(&list.migration.as_ref().unwrap().authority).unwrap();
+        assert!(enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap());
+        let mut restored: List = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+        assert!(!enroll(&mut restored, HashSet::new(), &cap(), "destination").unwrap());
+        if empty {
+            assert!(restored.transfer.is_none());
+            continue;
+        }
+        let plan = restored.transfer.unwrap();
+        assert_eq!(plan.batches.len(), 1);
+        let request = &plan.batches[0].request;
+        assert_eq!(request.source, "import:ghost");
+        assert_eq!(serde_json::to_value(&request.authority).unwrap(), expected);
+        assert_eq!(expected["intent"], "migrate_subscribers");
+        assert_eq!(request.rows.iter().map(|r| r.email.as_str()).collect::<Vec<_>>(),
+            ["left@example.test", "suppressed@example.test"]);
+        assert!(request.rows.iter().all(|r| r.suppressed.as_deref() == Some("unsubscribed") && r.subscribed.is_none()));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn ghost_signed_reimport_requires_fresh_evidence_and_preserves_older_withdrawals() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    fs::create_dir(&site).unwrap();
+    let data = storage_outside_site(&root.path().join("private"), &site).unwrap();
+    let source = "https://press.example/";
+    let save = |id: &str, authorized: bool, members: serde_json::Value| {
+        let entries = classify(serde_json::json!({"moss_single_newsletter_id":"one", "members":members}), id).unwrap();
+        save_source(&data, &site, folder_identity(&site).unwrap(), id, 1797811200,
+            Update::Snapshot(source, authorized), entries).unwrap();
+        read(&record(&data, &site).unwrap(), &site).unwrap()
+    };
+    let mut legacy = save("old", false, serde_json::json!([
+        {"email":"old@example.test","newsletters":[{"id":"one"}]},
+        {"email":"left@example.test","subscribed":false}
+    ]));
+    let before = serde_json::to_vec(&legacy).unwrap();
+    assert!(!enroll(&mut legacy, HashSet::new(), &cap(), "destination").unwrap());
+    assert_eq!(serde_json::to_vec(&legacy).unwrap(), before);
+
+    let mut fresh = save("new", true, serde_json::json!([
+        {"email":"new@example.test","newsletters":[{"id":"one"}]},
+        {"email":"left@example.test","newsletters":[{"id":"one"}]}
+    ]));
+    assert_eq!(fresh.id, legacy.id);
+    assert!(enroll(&mut fresh, HashSet::new(), &cap(), "destination").unwrap());
+    let plan = fresh.transfer.unwrap();
+    assert_eq!(plan.batches.len(), 2);
+    let rows: Vec<_> = plan.batches.iter().flat_map(|b| &b.request.rows).collect();
+    assert_eq!(rows.iter().map(|r| r.email.as_str()).collect::<Vec<_>>(), ["left@example.test", "new@example.test"]);
+    assert_eq!(rows[0].suppressed.as_deref(), Some("unsubscribed"));
+    assert_eq!(rows[1].subscribed, Some(true));
+}
