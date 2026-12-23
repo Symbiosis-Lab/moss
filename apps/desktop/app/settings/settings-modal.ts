@@ -108,6 +108,7 @@ export class SettingsModal extends BaseModal {
     const titleEl = this.container.querySelector<HTMLElement>("#settings-modal-title");
     if (titleEl) titleEl.textContent = t("settings.title");
     this.tabs.relabel();
+    for (const [id, section] of this.sections) if (section.tabLabel) this.tabs.ensureItem(id, section.tabLabel);
     if (this.activeSectionId) this.sectionLocaleStale = true;
   }
 
