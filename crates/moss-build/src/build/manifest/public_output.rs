@@ -70,9 +70,11 @@ fn write(mp: &MossPaths, generation: &str) -> io::Result<PathBuf> {
         // allow:unlink moves the last copy out of the folder to upload
         std::fs::rename(&last_output, &output)?;
     }
+    // allow:unlink the folder to upload is beside staging, never in it
     remove_output_dir_all(&root)?;
 
     let Some(files) = public_files(&from)? else {
+        // allow:unlink the unfinished copy is beside staging, never in it
         remove_output_dir_all(&pending)?;
         let _ = std::fs::remove_file(&receipt_path); // allow:unlink it describes a folder that is gone
         return Ok(from);
