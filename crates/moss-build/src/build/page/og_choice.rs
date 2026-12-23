@@ -52,12 +52,10 @@ pub struct OgCoverInputs<'a> {
 /// The picture a page leads with: the first rung of the cover chain that has one.
 pub fn lead_cover(
     doc: Option<&ParsedDocument>,
-    project: &ProjectStructure,
     path_resolver: &PathResolver,
     source_root: &std::path::Path,
-    dir_overrides: &std::collections::HashMap<String, String>,
     share_cover: crate::build::page::cover::ShareCover,
-    filename_covers: &crate::build::page::cover::FilenameCovers,
+    lookups: &crate::build::page::cover::CoverLookups<'_>,
 ) -> Option<CoverRef> {
     let resolve_cover_url = |raw: &str| -> String {
         let (path_part, _) = moss_core::media::split_pipe(raw);
@@ -82,8 +80,7 @@ pub fn lead_cover(
         crate::build::page::cover::pick_body_cover(
             &d.body_cover_candidates,
             d.body_cover_path.as_deref(),
-            &project.image_files,
-            dir_overrides,
+            lookups,
             share_cover,
         )
     });
@@ -102,7 +99,7 @@ pub fn lead_cover(
             body_cover_path: body_cover_for_chain,
             bundle_dir: bundle_dir_ref,
             source_root,
-            filename_covers,
+            lookups,
         },
     )
 }
@@ -127,16 +124,16 @@ pub fn resolve(
         share_cover,
     } = *input;
     // A render with no sink is a single page outside a build: nothing to share.
-    let unshared_covers;
-    let filename_covers = match og_outputs.as_deref() {
-        Some(sink) => sink.filename_covers(),
+    let unshared;
+    let lookups = match og_outputs.as_deref() {
+        Some(sink) => sink.lookups(),
         None => {
-            unshared_covers = crate::build::page::cover::FilenameCovers::default();
-            &unshared_covers
+            unshared = crate::build::page::cover::CoverLookups::new(&project.image_files, dir_overrides);
+            &unshared
         }
     };
 
-    let cheap_choice = lead_cover(doc, project, path_resolver, source_root, dir_overrides, share_cover, filename_covers);
+    let cheap_choice = lead_cover(doc, path_resolver, source_root, share_cover, lookups);
 
     // The homepage card shows the site name; every other listable page
     // (article, nav landing, folder index) shows its own page label. Both
@@ -192,17 +189,13 @@ pub fn resolve(
         // holds both decisions and their reasons.
         let plate = can_render_card
             .then(|| {
-                crate::build::page::cover::plate_source(
-                    &project.image_files, &cover_ref, dir_overrides, source_root, share_cover,
-                )
+                crate::build::page::cover::plate_source(lookups, &cover_ref, source_root, share_cover)
             })
             .flatten();
         match plate.as_ref().and_then(|p| render_card(Some(p))) {
             Some(card) => Some(OgCover { cover: card, dims: Some((1200u32, 630u32)), alt: None }),
             None => {
-                let dims = crate::build::page::cover::served_cover_dims(
-                    &project.image_files, &cover_ref, dir_overrides,
-                );
+                let dims = crate::build::page::cover::served_cover_dims(lookups, &cover_ref);
                 let alt = doc.and_then(|d| crate::build::page::cover::cover_alt(&cover_ref, &d.body_cover_candidates)).map(String::from);
                 Some(OgCover { cover: cover_ref, dims, alt })
             }

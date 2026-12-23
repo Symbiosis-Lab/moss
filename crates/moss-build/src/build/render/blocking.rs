@@ -1601,8 +1601,8 @@ pub fn generate_blocking_content_for_build(
     // Every runtime script's bytes + content hash, from the one registration
     // table that also decides which get written. See `build::emit::scripts`.
     let scripts = crate::build::emit::scripts::ScriptAssets::resolve();
-    // One listing per folder for the filename-cover rung, shared by its pages.
-    let filename_covers = crate::build::page::cover::FilenameCovers::default();
+    // What a page's cover is looked up in, shared by every page.
+    let cover_lookups = crate::build::page::cover::CoverLookups::new(&project_structure.image_files, &dir_overrides);
     let js_version = scripts.hash("theme").to_string();
     let fullscreen_hash = scripts.hash("fullscreen").to_string();
 
@@ -1644,7 +1644,7 @@ pub fn generate_blocking_content_for_build(
     }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));
-    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &filename_covers, site_config.share_cover.draws_cards().then(|| std::sync::Arc::clone(&card_theme)));
+    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &cover_lookups, site_config.share_cover.draws_cards().then(|| std::sync::Arc::clone(&card_theme)));
     let user_css_version = user_css_content.as_ref().zip(theme_css.as_ref()).map(|(content, themed)| {
         // Non-fatal: a theme problem never fails a build.
         for warning in crate::build::theme_lint::lint_theme_css(content, site_config.color_scheme) {
@@ -2646,8 +2646,8 @@ pub fn generate_blocking_content_for_build(
     // PREVIOUS build's pages as if they were this build's. Hence the warning:
     // it is the only signal that the two have diverged.
     let site_pictures = crate::build::page::placements::SiteInputs {
-        project: project_structure, path_resolver: &PathResolver::new().with_dir_overrides(dir_overrides.clone()), source_root: Path::new(source_path),
-        dir_overrides: &dir_overrides, share_cover: site_config.share_cover, filename_covers: &filename_covers, assets: asset_snapshot,
+        path_resolver: &PathResolver::new().with_dir_overrides(dir_overrides.clone()), source_root: Path::new(source_path),
+        share_cover: site_config.share_cover, lookups: &cover_lookups, assets: asset_snapshot,
     };
     let pictures = crate::build::page::placements::pictures_by_page(&documents, &site_pictures);
     if let Err(e) = crate::build::emit::inventory::write_inventory(

@@ -7187,8 +7187,9 @@ mod og_url_tests {
                 is_animated: false,
             }];
             let no_previous = std::collections::HashMap::new();
-            let filename_covers = crate::build::page::cover::FilenameCovers::default();
-            let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+            let overrides = std::collections::HashMap::new();
+            let cover_lookups = crate::build::page::cover::CoverLookups::new(&project.image_files, &overrides);
+            let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
             generate_html_collect_og(
                 Some(&article), &all_docs, &project, &make_layout(), false, None, None,
                 Language::En, None, false, false, None, false, None, None,
@@ -7242,7 +7243,7 @@ mod og_url_tests {
         std::fs::write(items.join("Cover.JPG"), b"").unwrap();
         let out = tempfile::tempdir().expect("tempdir");
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
+        let cover_lookups = crate::build::page::cover::CoverLookups::default();
 
         for i in 0..5 {
             std::fs::write(items.join(format!("p{i}.md")), b"").unwrap();
@@ -7250,7 +7251,7 @@ mod og_url_tests {
             page.source_path = Some(format!("items/p{i}.md"));
             let all_docs = vec![make_doc("Home", "index.html"), page.clone()];
             let mut og_outputs =
-                crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+                crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
             let html = generate_html_collect_og(
                 Some(&page), &all_docs, &make_project(), &make_layout(), false, None, None,
                 Language::En, None, false, false, None, false, None, None,
@@ -7290,7 +7291,8 @@ mod og_url_tests {
         all_docs.extend(pages.iter().cloned());
         let project = make_project();
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
+        let overrides = std::collections::HashMap::new();
+        let cover_lookups = crate::build::page::cover::CoverLookups::new(&project.image_files, &overrides);
 
         let media_lookup = crate::build::media::dimensions::MediaDimensionLookup::new(&project.image_files, &project.video_files, &std::collections::HashMap::new(), None, &Default::default());
         let shared = crate::build::render::build_shared::BuildShared::new(crate::build::emit::scripts::ScriptAssets::resolve(), &media_lookup, crate::build::inputs::now());
@@ -7298,7 +7300,7 @@ mod og_url_tests {
         // The homepage and a regular page take different branches, and each
         // used to build its own index.
         for (page, is_homepage) in std::iter::once((&home, true)).chain(pages.iter().map(|p| (p, false))) {
-            let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+            let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
             generate_html_collect_og(
                 Some(page), &all_docs, &project, &make_layout(), is_homepage, None, None,
                 Language::En, None, false, false, None, false, None, None,
@@ -7342,13 +7344,14 @@ mod og_url_tests {
         ];
         let project = make_project();
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
+        let overrides = std::collections::HashMap::new();
+        let cover_lookups = crate::build::page::cover::CoverLookups::new(&project.image_files, &overrides);
         let media_lookup = crate::build::media::dimensions::MediaDimensionLookup::new(&project.image_files, &project.video_files, &std::collections::HashMap::new(), None, &Default::default());
         let shared = crate::build::render::build_shared::BuildShared::new(crate::build::emit::scripts::ScriptAssets::resolve(), &media_lookup, crate::build::inputs::now());
 
         let before = SEQUENCES_ORDERED.with(|n| n.get());
         for (i, part) in (1..=3).zip(&parts) {
-            let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+            let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
             let html = generate_html_collect_og(
                 Some(part), &all_docs, &project, &make_layout(), false, None, None,
                 Language::En, None, false, false, None, false, None, None,
@@ -7396,10 +7399,11 @@ mod og_url_tests {
         ];
         let project = make_project();
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
+        let overrides = std::collections::HashMap::new();
+        let cover_lookups = crate::build::page::cover::CoverLookups::new(&project.image_files, &overrides);
         let media_lookup = crate::build::media::dimensions::MediaDimensionLookup::new(&project.image_files, &project.video_files, &std::collections::HashMap::new(), None, &Default::default());
         let shared = crate::build::render::build_shared::BuildShared::new(crate::build::emit::scripts::ScriptAssets::resolve(), &media_lookup, crate::build::inputs::now());
-        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
         let html = generate_html_collect_og(
             Some(&second), &all_docs, &project, &make_layout(), false, None, None,
             Language::En, None, false, false, None, false, None, None,
@@ -7436,8 +7440,8 @@ mod og_url_tests {
         let homepage = make_doc("Home", "index.html");
         let all_docs = vec![homepage.clone()];
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
-        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+        let cover_lookups = crate::build::page::cover::CoverLookups::default();
+        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
         let html = generate_html_collect_og(
             Some(&homepage), &all_docs, &make_project(), &make_layout(), true, None, None,
             Language::En, None, false, false, None, false, None, None,
@@ -7471,8 +7475,8 @@ mod og_url_tests {
         let layout = make_layout();
 
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
-        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+        let cover_lookups = crate::build::page::cover::CoverLookups::default();
+        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
         let html = generate_html_collect_og(
             Some(&article),
             &all_docs,
@@ -7551,8 +7555,8 @@ mod og_url_tests {
         let layout = make_layout();
 
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
-        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+        let cover_lookups = crate::build::page::cover::CoverLookups::default();
+        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
         let html = generate_html_collect_og(
             Some(&article),
             &all_docs,
@@ -7617,8 +7621,8 @@ mod og_url_tests {
         let layout = make_layout();
 
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
-        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+        let cover_lookups = crate::build::page::cover::CoverLookups::default();
+        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
         let html = generate_html_collect_og(
             Some(&article),
             &all_docs,
@@ -7677,8 +7681,8 @@ mod og_url_tests {
             let all_docs = vec![homepage, article.clone()];
             let project = make_project();
             let no_previous = std::collections::HashMap::new();
-            let filename_covers = crate::build::page::cover::FilenameCovers::default();
-            let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+            let cover_lookups = crate::build::page::cover::CoverLookups::default();
+            let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
             let html = generate_html_collect_og(
                 Some(&article),
                 &all_docs,
@@ -7737,8 +7741,8 @@ mod og_url_tests {
         let layout = make_layout();
 
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
-        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+        let cover_lookups = crate::build::page::cover::CoverLookups::default();
+        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
         let html = generate_html_collect_og(
             Some(&article),
             &all_docs,
@@ -7801,8 +7805,8 @@ mod og_url_tests {
         let tmp = tempfile::tempdir().expect("tempdir");
 
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
-        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+        let cover_lookups = crate::build::page::cover::CoverLookups::default();
+        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
         let html = super::super::generate_html_collect_og(
             Some(&page),
             &all_docs,
@@ -7962,8 +7966,8 @@ mod listable_page_card_tests {
         let layout = make_layout();
 
         let no_previous = std::collections::HashMap::new();
-        let filename_covers = crate::build::page::cover::FilenameCovers::default();
-        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &filename_covers);
+        let cover_lookups = crate::build::page::cover::CoverLookups::default();
+        let mut og_outputs = crate::build::page::og_card::OgSink::new(&no_previous, &cover_lookups);
         generate_html_collect_og(
             Some(&page),
             &all_docs,
