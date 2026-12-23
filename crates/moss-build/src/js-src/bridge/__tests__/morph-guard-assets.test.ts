@@ -95,6 +95,17 @@ describe("swapStylesheet", () => {
     expect(document.head.lastElementChild?.getAttribute("href")).toBe("s.css?_t=7");
   });
 
+  it("does not refresh a stylesheet with URL credentials", () => {
+    const root = document.createElement("div");
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    const url = new URL("/theme/s.css", location.href);
+    url.username = "reader";
+    link.href = url.href;
+    root.append(link);
+    expect(swapStylesheet("/theme/s.css", 7, root)).toBe(0);
+  });
+
   it("leaves a sheet at another address alone", () => {
     document.head.innerHTML = '<link rel="stylesheet" href="/other.css">';
     expect(swapStylesheet("/theme/s.css", 7)).toBe(0);

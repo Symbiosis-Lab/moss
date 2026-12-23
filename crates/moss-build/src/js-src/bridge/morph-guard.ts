@@ -359,6 +359,16 @@ export function carryCacheBusts(live: ParentNode, next: ParentNode): void {
   }
 }
 
+function matchesLocalSheet(address: string, base: string, path: string): boolean {
+  try {
+    const url = new URL(address, base);
+    return (url.protocol === "https:" || url.protocol === "http:") &&
+      !url.username && !url.password && url.origin === location.origin && normPath(url.href) === path;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A stylesheet at `absPath` changed under its own address: load it again beside the one in use and drop that one
  * once the new sheet has loaded, so no frame is drawn without it. Returns how many owners it replaced.
@@ -367,19 +377,20 @@ export function swapStylesheet(absPath: string, stamp: number, root: ParentNode 
   let swapped = 0;
   for (const old of sheetOwners(root)) {
     if (old.hasAttribute(OUTGOING)) continue;
-    const key = ownerKey(old);
-    if (!key) continue;
-    const stamped = withBust(stripBust(key), stamp);
-    let url: URL;
-    try {
-      url = new URL(stamped, old.baseURI);
-    } catch {
-      continue;
-    }
-    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.origin !== location.origin || normPath(url.href) !== absPath) continue;
     const fresh = old.cloneNode(true) as SheetOwner;
-    if (fresh instanceof HTMLLinkElement) fresh.href = stamped;
-    else fresh.textContent = (fresh.textContent ?? "").replace(key, () => stamped);
+    if (fresh instanceof HTMLLinkElement) {
+      const href = fresh.getAttribute("href");
+      if (!href) continue;
+      const stamped = withBust(stripBust(href), stamp);
+      if (!matchesLocalSheet(stamped, old.baseURI, absPath)) continue;
+      fresh.href = stamped;
+    } else {
+      const key = styleImport(fresh);
+      if (!key) continue;
+      const stamped = withBust(stripBust(key), stamp);
+      if (!matchesLocalSheet(stamped, old.baseURI, absPath)) continue;
+      fresh.textContent = (fresh.textContent ?? "").replace(key, () => stamped);
+    }
     old.setAttribute(OUTGOING, "");
     old.after(fresh);
     swapped++;

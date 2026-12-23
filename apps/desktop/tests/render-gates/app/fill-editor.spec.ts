@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '../../support/browser-test';
+import { buildSync } from 'esbuild';
+import type { DefaultTreeAdapterMap } from 'parse5';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +19,11 @@ import { fileURLToPath } from 'node:url';
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+// The simulated editor parses clipboard data without a browser HTML sink.
+const parser = buildSync({
+  stdin: { contents: "export { parseFragment } from 'parse5';", resolveDir: HERE },
+  bundle: true, write: false, format: 'iife', globalName: 'fixtureParser',
+}).outputFiles[0].text;
 const SCRIPT = readFileSync(resolve(HERE, '../../../../../crates/moss-desktop/src/plugins/runtime/browser/fill/fill_editor.js'), 'utf8');
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const MARK = '⟦moss-picture-';
@@ -36,6 +43,7 @@ type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; r
 
 async function editor(page: Page, { files, refuses = false, draft, replaces = false, late = 0, deaf = false, blocks = false, quirk }: Editor): Promise<void> {
   await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
+  await page.addScriptTag({ content: parser });
   await page.evaluate(
     ({ files, refuses, draft, replaces, late, deaf, blocks, quirk, script }) => {
       const ed = document.getElementById('ed')!;
@@ -65,27 +73,24 @@ async function editor(page: Page, { files, refuses = false, draft, replaces = fa
       };
       // Rebuild only the article shapes exercised here. Parsed nodes stay inert.
       const articleFragment = (html: string) => {
-        const body = new DOMParser().parseFromString(html, 'text/html').body;
+        const { fixtureParser } = window as unknown as { fixtureParser: Pick<typeof import('parse5'), 'parseFragment'> };
+        const body = fixtureParser.parseFragment(html);
         const tags = new Set(['p', 'h1', 'h2', 'h3', 'a', 'strong', 'ul', 'li', 'table', 'tbody', 'tr', 'th', 'td', 'pre', 'code', 'figure', 'img']);
-        const copy = (node: Node): Node => {
-          if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent!);
-          if (!(node instanceof HTMLElement) || !tags.has(node.localName)) throw new Error('Unexpected article element');
-          const el = document.createElement(node.localName);
-          if (node.dir === 'rtl') el.dir = 'rtl';
-          if (node instanceof HTMLAnchorElement && el instanceof HTMLAnchorElement) {
-            const href = node.getAttribute('href');
-            if (href === 'https://example.org/a' || href === 'https://example.org/zh') el.href = href;
+        const copy = (node: DefaultTreeAdapterMap['childNode']): Node => {
+          if ('value' in node) return document.createTextNode(node.value);
+          if (!('tagName' in node) || !tags.has(node.tagName)) throw new Error('Unexpected article element');
+          const el = document.createElement(node.tagName);
+          for (const { name, value } of node.attrs) {
+            if (name === 'dir' && value === 'rtl') el.dir = 'rtl';
+            if (el instanceof HTMLAnchorElement && name === 'href' && (value === 'https://example.org/a' || value === 'https://example.org/zh')) el.href = value;
+            if (el instanceof HTMLImageElement && name === 'alt') el.alt = value;
+            if (el instanceof HTMLImageElement && name === 'src' && (value === 'https://site.example/a.png' || value === 'https://site.example/b.png')) el.src = value;
           }
-          if (node instanceof HTMLImageElement && el instanceof HTMLImageElement) {
-            if (node.hasAttribute('alt')) el.alt = node.alt;
-            const src = node.getAttribute('src');
-            if (src === 'https://site.example/a.png' || src === 'https://site.example/b.png') el.src = src;
-          }
-          el.append(...Array.from(node.childNodes, copy));
+          el.append(...node.childNodes.map(copy));
           return el;
         };
         const fragment = document.createDocumentFragment();
-        fragment.append(...Array.from(body.childNodes, copy));
+        fragment.append(...body.childNodes.map(copy));
         return fragment;
       };
       ed.addEventListener('paste', (e) => {
@@ -836,9 +841,8 @@ test.describe('an editor known by its addresses', () => {
       for (const type of ['click', 'input', 'change', 'paste', 'focusin']) document.addEventListener(type, (e) => w.touched.push(type), true);
       document.querySelector('.ProseMirror')!.addEventListener('paste', (e) => {
         e.preventDefault();
-        const html = (e as ClipboardEvent).clipboardData!.getData('text/html');
         const paragraph = document.createElement('p');
-        paragraph.textContent = new DOMParser().parseFromString(html, 'text/html').body.textContent;
+        paragraph.textContent = (e as ClipboardEvent).clipboardData!.getData('text/plain');
         (e.currentTarget as Element).replaceChildren(paragraph);
       });
     }, SCRIPT);
