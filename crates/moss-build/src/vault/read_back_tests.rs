@@ -729,7 +729,7 @@ fn a_filing_path_cannot_leave_the_declared_inbox() {
     hold(dir.path(), &FORM_ENTRIES, &[melden_entry(9, "Example", "a", "b")]);
     assert!(inbox::file_entries(dir.path()).is_err());
     assert!(!dir.path().join("Out").exists());
-    assert_eq!(fs::read_to_string(dir.path().join(".moss/data/forms/filed")).unwrap(), "0");
+    assert!(!dir.path().join(".moss/data/forms/filed").exists());
 }
 
 #[test]
