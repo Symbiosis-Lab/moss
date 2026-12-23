@@ -826,7 +826,7 @@ async fn engine_thread_spawn_is_lazy() {
 /// Interrupt-under-drive (gc_decref_child history, engine-kill-respawn probe):
 /// a sync loop inside a TIMER CALLBACK runs under drive()'s pending-job pump,
 /// not under a hook poll. The global kill flag must still kill it, and the
-/// pinned rquickjs 0.12.0 must not corrupt refcounts doing so (no abort).
+/// pinned rquickjs must not corrupt refcounts doing so (no abort).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_interrupts_sync_loop_in_timer_callback_under_drive() {
     let (engine, mut dispatch_rx) = QuickJsEngine::new(None);
@@ -1049,4 +1049,28 @@ async fn a_panic_under_an_event_listener_leaves_the_engine_running() {
     engine.deliver_event("p", "x", "null");
     assert_eq!(run("ping").await.as_deref(), Ok("\"pong\""));
     engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_queued_send_never_enters_a_poisoned_context() {
+    let runtime = AsyncRuntime::new().unwrap();
+    let ctx = AsyncContext::full(&runtime).await.unwrap();
+    let poisoned = Rc::new(Cell::new(false));
+    ctx.with(|c| {
+        JOBS.with(|jobs| jobs.borrow_mut().insert(c.as_raw(), Jobs {
+            poisoned: poisoned.clone(),
+            fault: watch::channel(None).0,
+        }));
+    }).await;
+    let calls = Cell::new(0);
+    let stopped = Cell::new(false);
+    let queued = invoke(&ctx, &stopped, "", |c| {
+        calls.set(calls.get() + 1);
+        Ok(Value::new_undefined(c))
+    }, |_, _| Ok(()));
+    poisoned.set(true);
+    let outcome = queued.await;
+    ctx.with(|c| { JOBS.with(|jobs| jobs.borrow_mut().remove(&c.as_raw())); }).await;
+    assert_eq!(calls.get(), 0);
+    assert!(outcome.is_err());
 }

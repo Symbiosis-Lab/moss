@@ -186,13 +186,13 @@ const SEARCH_PARAMS_JS: &str = r##"(parse, serialize, withQuery) => {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rquickjs::{async_with, AsyncContext, AsyncRuntime};
+    use rquickjs::{AsyncContext, AsyncRuntime};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn resolves_relative_and_throws_on_garbage() {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        let (href, pathname, threw): (String, String, bool) = async_with!(ctx => |ctx| {
+        let (href, pathname, threw): (String, String, bool) = ctx.with(|ctx| {
             install_url(&ctx).unwrap();
             let href: String = ctx.eval(
                 "new URL('../../scale-compare.html', 'https://x.io/a/b/c.html').href"
@@ -212,7 +212,7 @@ mod tests {
     async fn carries_the_fields_a_browser_url_has() {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        let fields: Vec<String> = async_with!(ctx => |ctx| {
+        let fields: Vec<String> = ctx.with(|ctx| {
             install_url(&ctx).unwrap();
             ctx.eval(
                 "(() => { const u = new URL('../x?q=1#top', 'https://a:b@host.example:8443/p/q/'); \
@@ -232,7 +232,7 @@ mod tests {
     async fn search_params_read_and_write_as_the_url_standard_says() {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        let out: String = async_with!(ctx => |ctx| {
+        let out: String = ctx.with(|ctx| {
             install_url(&ctx).unwrap();
             ctx.eval(r#"
                 const u = new URL("https://x.io/p?q=a+b%26c&tag=1&tag=2&empty&caf%C3%A9=%E2%9C%93#top");
@@ -277,7 +277,7 @@ mod tests {
     async fn a_hash_set_into_the_query_is_part_of_the_query() {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        let out: String = async_with!(ctx => |ctx| {
+        let out: String = ctx.with(|ctx| {
             install_url(&ctx).unwrap();
             ctx.eval(r#"
                 const u = new URL("https://x.io/p#old");
