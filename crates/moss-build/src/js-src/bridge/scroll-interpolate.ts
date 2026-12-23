@@ -129,12 +129,9 @@ export interface ScrollPosition {
  * none at all it is 0, or 1 at the very top, where `atTop` is what the editor
  * actually acts on.
  *
- * `atTop` and `atBottom` are authoritative and independent of annotations.
- * Page chrome (a site header, a hero) and the last screenful (a tall footer, an
- * unannotated embed) carry no `data-source-line`, so a line alone cannot say
- * "the page is at its top" or "at its end"; without the flags the editor would
- * chase a line near the edge instead. A page too short to scroll sets both, and
- * the editor resolves `atTop` first.
+ * `atTop` and `atBottom` stand for the header and footer, which carry no line.
+ * A generated tail can scroll past every authored block. Report no line and no
+ * edge there, so reading an archive never pulls the editor to a file edge.
  */
 export function readScrollPosition(win: Window): ScrollPosition {
   const doc = win.document;
@@ -154,12 +151,22 @@ export function readScrollPosition(win: Window): ScrollPosition {
       topLine = line;
     }
   }
+  if (authoredBottom(doc) <= 0) return { line: 0, atTop: false, atBottom: false };
   const atTop = win.scrollY < TOP_THRESHOLD;
   const maxScroll = doc.documentElement.scrollHeight - win.innerHeight;
   const atBottom = win.scrollY >= maxScroll - BOTTOM_THRESHOLD;
   let line = focusLine || topLine;
   if (atTop && line === 0) line = 1;
   return { line, atTop, atBottom };
+}
+
+/** Viewport-relative bottom of the page's last rendered authored block, or Infinity when it has none. */
+function authoredBottom(doc: Document): number {
+  const bottoms = linesOf(doc, null)
+    .map(({ el }) => el.getBoundingClientRect())
+    .filter(({ height }) => height > 0)
+    .map(({ bottom }) => bottom);
+  return bottoms.length ? Math.max(...bottoms) : Infinity;
 }
 
 /** What the editor asks of the preview beside the line: the two edges, and for
@@ -176,7 +183,7 @@ export interface ScrollRequest {
  * runs it on its own preview pane, so the two follow the editor the same way.
  *
  * `atTop` wins over `atBottom`, so a page too short to scroll goes to its top.
- * `atBottom` parks the page at its end: a line-based target stops short there,
+ * `atBottom` follows the end of the file. The requested line can fall short
  * since the editor's top visible line comes before its last. A caret move or a
  * restore after a reload (`onlyIfOffscreen`) leaves the page where it is when it
  * already rests at the edge asked for or shows the line, or the page would
@@ -186,11 +193,20 @@ export interface ScrollRequest {
  * the page moved, which is when the bridge mutes the echo of its own scroll.
  */
 export function scrollToSourceLine(win: Window, targetLine: number, request: ScrollRequest): { line: number; scrolled: boolean } {
-  const maxTop = Math.max(0, win.document.documentElement.scrollHeight - win.innerHeight);
+  let maxTop = Math.max(0, win.document.documentElement.scrollHeight - win.innerHeight);
+  if (request.atBottom && !request.atTop) {
+    // A generated listing can extend far past the last authored block. When the
+    // page's end would leave that block above the quiet band, stop with it at
+    // the focus line instead.
+    const bottom = win.scrollY + authoredBottom(win.document);
+    if (bottom - maxTop < win.innerHeight * QUIET_BAND) {
+      maxTop = Math.max(0, bottom - win.innerHeight * FOCUS_FRACTION);
+    }
+  }
   const { best, bestLine, next, nextLine } = anchorsAround(win.document, targetLine);
   if (request.onlyIfOffscreen) {
     // Already where the edge asked for, or showing the line: nothing to do.
-    const atEdge = request.atTop ? win.scrollY <= 0 : request.atBottom && win.scrollY >= maxTop - 1;
+    const atEdge = request.atTop ? win.scrollY <= 0 : request.atBottom && Math.abs(win.scrollY - maxTop) <= 1;
     if (atEdge || (best && isAlreadyShowing(best.getBoundingClientRect().top, win.innerHeight))) return { line: bestLine, scrolled: false };
   }
   if (request.atTop) {

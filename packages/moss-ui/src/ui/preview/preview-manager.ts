@@ -887,9 +887,7 @@ export class PreviewManager {
 
   /**
    * Scroll the preview to the source line for editor-to-preview sync.
-   * When atTop is true, the bridge short-circuits to scrollTop=0; when
-   * atBottom is true it short-circuits to the preview's max scroll. In both
-   * cases the line / fallbackAnchorId are informational only.
+   * The bridge resolves file edges against the rendered source blocks.
    */
   scrollToSourceLine(line: number, fallbackAnchorId: string | null, atTop = false, atBottom = false, onlyIfOffscreen = false): void {
     this.navigationManager.scrollToSourceLine(line, fallbackAnchorId, atTop, atBottom, onlyIfOffscreen);

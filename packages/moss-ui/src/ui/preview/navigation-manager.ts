@@ -1376,10 +1376,6 @@ export class NavigationManager {
   async scrollToSourceLine(line: number, fallbackAnchorId: string | null, atTop = false, atBottom = false, onlyIfOffscreen = false, afterLoad = false): Promise<void> {
     if (!this.rpc) return;
     try {
-      // atTop / atBottom flow to the bridge as args[1] / args[2]. When atTop is
-      // set the bridge scrollTo({top:0}); when atBottom is set it scrolls to
-      // its max. The line arg is informational in both cases.
-      //
       // args[3] onlyIfOffscreen marks a CARET-driven request (the caret moved,
       // rather than the editor being scrolled). The bridge drops it when the
       // target is already comfortably in view — it is the only party that knows

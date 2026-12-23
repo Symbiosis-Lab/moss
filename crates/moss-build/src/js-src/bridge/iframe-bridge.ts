@@ -864,12 +864,11 @@ const RULED_OBSERVER = "mutation-observer";
   function reportScrollPosition(): void {
     if (lockedOut()) return;
     const { line, atTop, atBottom } = readScrollPosition(window);
-    // Send when there's a line to report OR an edge flag — atBottom must post
-    // even when no annotated element sits near the focus line (line stays 0;
-    // the receiver's atBottom branch ignores the line).
-    if (line > 0 || atBottom) {
+    // A reader below the authored body still owns the preview position.
+    const hand = readerInput.isHand();
+    if (line > 0 || atBottom || hand) {
       window.parent.postMessage(
-        { type: 'moss-scroll-position', url: location.href, line, atTop, atBottom, hand: readerInput.isHand() },
+        { type: 'moss-scroll-position', url: location.href, line, atTop, atBottom, hand },
         '*'
       );
     }

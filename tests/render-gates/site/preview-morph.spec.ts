@@ -81,6 +81,10 @@ const serve = useEditServe('preview-morph', (site, testInfo) => {
     (tag === 'reveal' ? '\n<p id="observed" class="before">A marked paragraph.</p>\n' : '') +
     (testInfo.title.includes('blank lines refresh') ? '\n![[notes/frost]]\n' : '') +
     (testInfo.title.includes('tall last part') ? '\n![Tail](pic-tall.png)\n\nThe end.\n' : ''));
+  if (testInfo.title.includes('long generated list')) {
+    writeFileSync(join(site, 'index.md'), '---\ntitle: Garden\n---\nHello garden.\n\n' + 'A line of the page.\n\n'.repeat(25) + 'The last paragraph.\n');
+    for (let i = 10; i < 40; i++) writeFileSync(join(site, 'notes', `entry-${i}.md`), `---\ntitle: Entry ${i}\ndate: 2026-09-01\n---\nAn entry.\n`);
+  }
 }, { MOSS_LOG_LEVEL: 'info' });
 
 /** What the page itself records about each frame it draws, from now on. */
@@ -390,6 +394,23 @@ test('a page whose theme script draws into it, with a tall last part, keeps the 
   expect(words, 'the typed words are on the page').not.toBeNull();
   expect(words!.top, 'the typed words start inside the window').toBeGreaterThanOrEqual(0);
   expect(words!.bottom, 'the typed words end inside the window').toBeLessThanOrEqual(words!.window);
+});
+
+test('typing at the end of a page above a long generated list keeps the typed words in view', async ({ page }) => {
+  const { editor, preview } = await openEditor(page, serve, 'Hello garden');
+  await expect.poll(() => serve.output, { timeout: 90_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
+  await expect.poll(() => preview.evaluate(() => {
+    const last = [...document.querySelectorAll('main p')].find((p) => p.textContent?.includes('The last paragraph.'));
+    return !!last && document.documentElement.scrollHeight - window.innerHeight > last.getBoundingClientRect().bottom + window.scrollY;
+  }), { timeout: 40_000, message: 'the end of the page is past the text' }).toBe(true);
+  await editor.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await preview.waitForTimeout(2_500);
+  await page.keyboard.type(' The beds are dug.', { delay: 45 });
+  await settle(preview, 'The beds are dug.');
+  const top = await topOf(preview, 'The beds are dug.');
+  expect(top, 'the typed words start inside the window').toBeGreaterThanOrEqual(0);
+  expect(top, 'the typed words are inside the window').toBeLessThan(await preview.evaluate(() => window.innerHeight));
 });
 
 /**

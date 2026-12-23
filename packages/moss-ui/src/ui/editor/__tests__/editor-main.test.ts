@@ -2125,6 +2125,12 @@ describe('scroll sync always-on', () => {
       .map(([, payload]) => payload);
   }
 
+  test('a preview position beyond the authored text has no editor line to reveal', async () => {
+    const { dispatch } = await loadWithRealScroller();
+    listenCallbacks.get('scroll-sync:preview-to-editor')!({ line: 0, hand: true, atBottom: false, atTop: false });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   test('a scroll the user makes in the editor moves the preview', async () => {
     const { scroller } = await loadWithRealScroller();
 
