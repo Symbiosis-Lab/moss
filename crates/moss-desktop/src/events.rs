@@ -192,6 +192,7 @@ impl crate::build::ports::announcer::SealAnnouncer for AppAnnouncer {
 
     async fn adopt_sealed(&self, sealed: crate::build::manifest::SealedManifest) {
         *self.folder_state().current_sealed_manifest.lock().await = Some(sealed);
+        crate::plugins::live_sync::kick(&self.app, self.session.folder.clone());
     }
 
     async fn publish_change_set(

@@ -15,6 +15,7 @@ import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { t, channelName } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { bindAction } from "@symbiosis-lab/moss-ui/ui/shared/ui/run-action";
 import { createPillInput } from "@symbiosis-lab/moss-ui/ui/shared/ui/pill-select";
+import { createLiveSettingsRow } from "../live-settings-row";
 import { drawSiteSettings, manifestWords, translateFields, type SettingTable } from "@symbiosis-lab/moss-ui/ui/shared/ui/site-settings-form";
 import type { SiteSettingField } from "@symbiosis-lab/moss-ui/ui/shared/ui/setting-field-input";
 import { getLocale } from "@symbiosis-lab/moss-ui/ui/i18n/index";
@@ -35,6 +36,10 @@ function saidOf(name: string, error: string): string {
     case "not_listed": return t("plugin.call.not_listed", { name });
     case "no_list": return t("plugin.call.no_list");
     case "not_published": return t("plugin.call.not_published");
+    case "offline": return t("live_settings.reason.offline");
+    case "unavailable": return t("live_settings.reason.unavailable");
+    case "not_owner": return t("live_settings.reason.not_owner");
+    case "unsupported_address": return t("live_settings.reason.unsupported_address");
     default: return error;
   }
 }
@@ -162,8 +167,27 @@ export class PluginSection implements SettingsSection {
       answer.status === "error" ? { ...answer, error: saidOf(config.plugin_name, answer.error) } : answer;
     const form = document.createElement("div");
     form.setAttribute("data-slot", "site-settings");
+    const live: ReturnType<typeof createLiveSettingsRow> | null | undefined = site.live && createLiveSettingsRow({
+      fields,
+      status: async (keep) => unwrap(await commands.pluginLiveSettings(pluginId, keep)),
+      reason: (key) => saidOf(config.plugin_name, key),
+      adopted: () => {
+        if (mountId !== this.mountId) return;
+        live?.element.remove();
+        form.remove();
+        void this.mountSiteSettings(container, config, site, mountId);
+      },
+    });
+    if (live) {
+      container.appendChild(live.element);
+      void live.refresh();
+    }
     drawSiteSettings(form, fields, values, {
-      write: async (changes) => (await commands.savePluginSiteSettings(pluginId, changes)).status === "ok",
+      write: async (changes) => {
+        const saved = (await commands.savePluginSiteSettings(pluginId, changes)).status === "ok";
+        if (saved) void live?.refresh();
+        return saved;
+      },
       add: async (path, name, entry) => unwrap(await commands.addPluginSiteEntry(pluginId, path, name, entry as never)),
       actions: (site.actions ?? []).map((a) => ({ ...a, label: tr(a.label), group: tr(a.group) })),
       run: async (action) => {

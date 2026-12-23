@@ -197,6 +197,7 @@ pub use moss_build::plugins::setup;
 pub use moss_build::plugins::types;
 // Reachability probe + failure classifier for the login browser-panel.
 pub mod login_probe;
+pub(crate) mod live_sync;
 
 pub use manager::PluginManager;
 pub use types::{

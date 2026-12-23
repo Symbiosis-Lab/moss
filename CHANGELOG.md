@@ -14,6 +14,11 @@ All notable changes to moss will be documented here.
 - Saving a page on a site with many pictures updates the preview sooner: moss no longer searches all the site's pictures again for every page to find its cover.
 - A linked page that never answers no longer holds up every `moss build` by ten seconds. After one timeout, builds go on without its preview for an hour; publishing still asks for it.
 
+### New
+
+- Change your booking hours or time zone and they are live as soon as you save, with no publish. The booking tab says when a change is live, waiting or not accepted, and asks which to keep when another computer changed them too.
+- A site hosted on moss is set up for booking the first time you save its hours.
+
 ## [0.15.35] - 2026-12-22
 
 ### New

@@ -966,6 +966,19 @@ async callPluginAction(plugin: string, action: string) : Promise<Result<string |
 }
 },
 /**
+ * Where the plugin's `live` settings stand at its service, after sending what
+ * is unsent; `keep` is the person's answer to a conflict. `None` for a plugin
+ * with none, or a folder that has set none.
+ */
+async pluginLiveSettings(plugin: string, keep: Keep | null) : Promise<Result<LiveStatus | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("plugin_live_settings", { plugin, keep }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Connect, replace (`Some`) or disconnect (`None`). The local copy changes
  * only after the service has taken the change.
  */
@@ -6016,6 +6029,10 @@ local: boolean }
 export type ImportTarget = { kind: "folder"; path: string } | { kind: "newFolder"; path: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue }
 /**
+ * The person's answer to a conflict, naming the service's copy they were shown.
+ */
+export type Keep = { keep: "folder"; hash: string } | { keep: "service"; hash: string }
+/**
  * Provenance of [`AppConfig::language`] — did moss auto-detect it, or did the
  * user pick it explicitly in App Settings?
  * 
@@ -6058,6 +6075,37 @@ export type LinkedDomain = {
  */
 acceleration_failed: boolean }
 export type ListPick = { new: string } | string
+/**
+ * The part of the plugin's table a moss service applies at once. moss sends
+ * `{"schedule": {<keys>}, "base": <hash last synced here, or null>}` as a `PUT`
+ * on `path`; `live_settings` has the exchange. The folder stays the source.
+ */
+export type LiveSettings = { service: string; path: string; 
+/**
+ * Top-level keys of the plugin's table. A key need not be published, or drawn.
+ */
+keys: string[]; 
+/**
+ * Where a site the service does not know is introduced, with its address and name.
+ */
+connect?: string | null; 
+/**
+ * Told the sha256 of the plugin's published `public_data` file after each publish.
+ */
+published?: string | null }
+export type LiveStatus = { state: "live" } | 
+/**
+ * Saved in the folder, not yet at the service.
+ */
+{ state: "pending"; reason: string } | 
+/**
+ * The service does not take the value of `field`, a dotted path in the table.
+ */
+{ state: "refused"; field: string | null; detail: string } | 
+/**
+ * The service holds settings this computer never sent. `hash` names them in a [`Keep`].
+ */
+{ state: "conflict"; folder: JsonValue; service: JsonValue; hash: string }
 export type LocalSubscribers = { count: number; rows: Subscriber[] }
 /**
  * How Locate… ended, for the launcher to say in its own words.
@@ -9265,7 +9313,11 @@ actions?: SiteAction[];
 /**
  * Values moss keeps on this computer for the site and hands to a service.
  */
-secrets?: SiteSecret[] }
+secrets?: SiteSecret[]; 
+/**
+ * Settings a service applies as they are saved, with no publish.
+ */
+live?: LiveSettings | null }
 /**
  * What the launcher knows about one listed site right now.
  */

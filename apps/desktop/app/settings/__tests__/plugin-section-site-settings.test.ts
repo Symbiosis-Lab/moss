@@ -15,6 +15,7 @@ const { commands, openExternal, showToast } = vi.hoisted(() => ({
     readPluginSiteSettings: vi.fn(),
     savePluginSiteSettings: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     callPluginAction: vi.fn(),
+    pluginLiveSettings: vi.fn(),
   },
   openExternal: vi.fn().mockResolvedValue(undefined),
 }));
@@ -116,5 +117,27 @@ describe("plugin tab: site settings", () => {
     await flush();
     await flush();
     expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it("asks where live settings stand on opening and after a save, and not for an older plugin", async () => {
+    commands.readPluginSiteSettings.mockResolvedValue({ status: "ok", data: { currency: "usd" } });
+    commands.pluginLiveSettings.mockReset().mockResolvedValueOnce({ status: "ok", data: { state: "live" } })
+      .mockResolvedValue({ status: "ok", data: { state: "pending", reason: "offline" } });
+    const old = document.createElement("div");
+    await new PluginSection(config()).mount(old);
+    expect(commands.pluginLiveSettings).not.toHaveBeenCalled();
+
+    const made = config();
+    made.site_settings = { ...made.site_settings!, live: { service: "commerce", path: "/sites/{site}/x", keys: ["currency"], connect: null, published: null } };
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    await new PluginSection(made).mount(el);
+    await vi.waitFor(() => expect(el.querySelector('[role="status"]')!.textContent).toBe(t("live_settings.live")));
+    const input = el.querySelector<HTMLInputElement>('[data-path="currency"] input')!;
+    input.value = "eur";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new Event("blur", { bubbles: true }));
+    await vi.waitFor(() => expect(el.querySelector('[role="status"]')!.textContent).toContain(t("live_settings.reason.offline")));
+    expect(commands.pluginLiveSettings).toHaveBeenLastCalledWith("shop", null);
   });
 });

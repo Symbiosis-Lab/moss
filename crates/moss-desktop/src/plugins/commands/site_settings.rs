@@ -12,6 +12,7 @@
 
 use crate::state::AppState;
 use crate::system::window_controller::require_app_shell;
+use moss_build::plugins::contributions::live_settings;
 use moss_build::plugins::contributions::site_action::{self, declared, manifest_of};
 use tauri::State;
 
@@ -43,6 +44,7 @@ pub async fn save_plugin_site_settings(
     require_app_shell(webview.label(), "writing a plugin's site settings")?;
     let project_path = state.require_project_path()?.to_string_lossy().to_string();
     save_in(&project_path, &plugin, &changes)?;
+    crate::plugins::live_sync::kick(&app, std::path::PathBuf::from(&project_path));
     super::super::plugin_install::rebuild_after_config_write(&app, &project_path).await
 }
 
@@ -70,6 +72,22 @@ pub async fn add_plugin_site_entry(
     let id = moss_build::vault::config::add_plugin_entry(&project_path, &plugin, declared(&manifest)?, &path, &name, entry)?;
     super::super::plugin_install::rebuild_after_config_write(&app, &project_path).await?;
     Ok(id)
+}
+
+/// Where the plugin's `live` settings stand at its service, after sending what
+/// is unsent; `keep` is the person's answer to a conflict. `None` for a plugin
+/// with none, or a folder that has set none.
+#[tauri::command]
+#[specta::specta]
+pub async fn plugin_live_settings(
+    webview: tauri::Webview,
+    state: State<'_, AppState>,
+    plugin: String,
+    keep: Option<live_settings::Keep>,
+) -> Result<Option<live_settings::LiveStatus>, String> {
+    require_app_shell(webview.label(), "a plugin's service call")?;
+    let project_path = state.require_project_path()?.to_string_lossy().to_string();
+    live_settings::status(&project_path, &plugin, keep, |_| state.resolve_identity()).await
 }
 
 /// Make the action's call to its service. The answer's `url` comes back only

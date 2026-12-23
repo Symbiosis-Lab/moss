@@ -129,6 +129,7 @@ macro_rules! command_list {
             plugins::commands::site_settings::save_plugin_site_settings,
             plugins::commands::site_settings::add_plugin_site_entry,
             plugins::commands::site_settings::call_plugin_action,
+            plugins::commands::site_settings::plugin_live_settings,
             plugins::commands::site_secret::set_plugin_site_secret,
             plugins::commands::site_secret::plugin_site_secret_status,
             plugins::commands::credential_prompt::submit_credential_prompt,

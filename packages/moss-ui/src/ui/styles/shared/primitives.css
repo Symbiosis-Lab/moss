@@ -272,6 +272,21 @@
 :is(.moss-site-settings-map, .moss-site-settings-add, .moss-disclosure, .moss-disclosure__body)[hidden] {
   display: none;
 }
+.moss-live-settings > p {
+  margin: 0;
+  color: var(--moss-color-text-secondary);
+}
+
+.moss-live-settings[data-state="refused"] > p {
+  color: var(--moss-error);
+}
+
+.moss-live-settings__choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--moss-space-md);
+}
+
 .moss-site-settings-secret {
   display: flex;
   flex-wrap: wrap;
