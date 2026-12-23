@@ -369,8 +369,7 @@ jobs:
           xcrun stapler staple "$APP_PATH"
           rm -f "$RUNNER_TEMP/moss-notarize.zip"
 
-          DMG_PATH=$(find "$DMG_DIR" -maxdepth 1 -name "*.dmg" | head -1)
-          [ -n "$DMG_PATH" ] || exit 0
+          DMG_PATH=$(bash scripts/one-release-file.sh "$DMG_DIR"/*.dmg)
           # tauri made the disk image before the app was stapled, so the app
           # inside it has no ticket, and Gatekeeper would need an online lookup
           # for an app copied out of it. Rebuild the image from the stapled app.
@@ -390,8 +389,12 @@ jobs:
           rm -f "$DMG_PATH"
           hdiutil convert "$DMG_RW" -format UDZO -imagekey zlib-level=9 -o "$DMG_PATH"
           rm -f "$DMG_RW"
+          # Conversion discards the original image signature.
+          bash scripts/sign-macos-release.sh dmg "$DMG_PATH"
           notarize "$DMG_PATH"
           xcrun stapler staple "$DMG_PATH"
+          xcrun stapler validate "$DMG_PATH"
+          spctl -a -vv -t open --context context:primary-signature "$DMG_PATH"
 
           # Gatekeeper's verdict from a machine that has never seen these
           # cdhashes. Reported, not enforced.
@@ -468,6 +471,20 @@ jobs:
           path: mac-size.json
           if-no-files-found: error
 
+      # The two chip-specific images keep the archive rooted at the workspace.
+      - name: Upload Mac app and installers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moss-macos-release
+          path: |
+            ${{ env.DMG_DIR }}/*.dmg
+            moss-arm64.dmg
+            moss-x86_64.dmg
+            ${{ env.APP_DIR }}/*.app.tar.gz
+            ${{ env.APP_DIR }}/*.app.tar.gz.sig
+          retention-days: 1
+          if-no-files-found: error
+
       # The command-line binary, built from the same commit as the app.
       - name: Build the CLI (universal)
         run: bash scripts/build-cli-release-asset.sh darwin-universal
@@ -496,18 +513,11 @@ jobs:
             --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 30m
           rm -f moss-darwin-universal.zip
 
-      # The top-level file keeps download-artifact's layout rooted at the
-      # workspace rather than collapsed to the leaf directory.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - name: Upload Mac CLI
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: moss-macos-release
-          path: |
-            ${{ env.DMG_DIR }}/*.dmg
-            moss-arm64.dmg
-            moss-x86_64.dmg
-            ${{ env.APP_DIR }}/*.app.tar.gz
-            ${{ env.APP_DIR }}/*.app.tar.gz.sig
-            moss-darwin-universal
+          name: moss-macos-cli-release
+          path: moss-darwin-universal
           retention-days: 1
           if-no-files-found: error
 
@@ -787,18 +797,21 @@ jobs:
           pattern: moss-*
           merge-multiple: true
 
-      # An artifact is rooted at its files' common folder: the macOS and
-      # Windows ones carry a top-level binary, so theirs keep `target/`; the
-      # Linux desktop one arrives as `deb/` and `appimage/`.
+      # The top-level Mac disk images and Windows CLI preserve target/ in
+      # their archives. The Mac CLI arrives separately at the root, and the
+      # Linux desktop archive starts at deb/ and appimage/.
       - name: Every leg's files arrived
         run: |
           set -euo pipefail
-          one() { [ -f "$1" ] || { echo "::error::no $1 among the legs' files"; exit 1; }; echo "$1"; }
+          DMG=$(bash scripts/one-release-file.sh target/universal-apple-darwin/release-optimized/bundle/dmg/*.dmg)
+          SETUP_EXE=$(bash scripts/one-release-file.sh target/release-optimized/bundle/nsis/moss_*_x64-setup.exe)
+          DEB=$(bash scripts/one-release-file.sh deb/moss_*_amd64.deb)
+          APPIMAGE=$(bash scripts/one-release-file.sh appimage/moss_*_amd64.AppImage)
           {
-            echo "DMG=$(one target/universal-apple-darwin/release-optimized/bundle/dmg/*.dmg)"
-            echo "SETUP_EXE=$(one target/release-optimized/bundle/nsis/moss_*_x64-setup.exe)"
-            echo "DEB=$(one deb/moss_*_amd64.deb)"
-            echo "APPIMAGE=$(one appimage/moss_*_amd64.AppImage)"
+            echo "DMG=$DMG"
+            echo "SETUP_EXE=$SETUP_EXE"
+            echo "DEB=$DEB"
+            echo "APPIMAGE=$APPIMAGE"
           } | tee -a "$GITHUB_ENV"
 
       # Every published file is staged under the name a person sees on the

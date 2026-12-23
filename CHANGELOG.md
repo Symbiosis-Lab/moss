@@ -4,6 +4,8 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.35] - 2026-12-22
+
 ### New
 
 - View subscribers imported from Ghost in Settings before setting up Email Newsletter. The list stays private on this computer.
