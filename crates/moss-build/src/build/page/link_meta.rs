@@ -369,7 +369,7 @@ fn is_slow(moss_dir: &Path, url: &str) -> bool {
     noted.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < SLOW_FOR))
 }
 
-/// For a build made to publish: it asks for every card it lacks, whatever
+/// For a publish: it asks for every card it lacks, whatever
 /// timed out before, since what it leaves out goes live. Its first fetch notes
 /// an address that times out again, so it waits for one only once.
 pub(crate) fn forget_slow(mp: &MossPaths) {
@@ -734,8 +734,8 @@ const FETCH_BUDGET: std::time::Duration = std::time::Duration::from_secs(60);
 /// `on_cold` hears how many need the network, before any request, so a
 /// caller can say why it is waiting.
 ///
-/// Callers: [`fetch_for_ending_build`], a publish ([`settle`]), and the
-/// background fetch an interactive build asks for once it returns
+/// Callers: [`fetch_for_ending_build`], and the background fetch an
+/// interactive build asks for once it returns
 /// (`features::sync::fetch_link_meta_in_background`).
 ///
 /// # Visibility
@@ -891,30 +891,21 @@ pub struct Settled {
 /// generation is stale and a publish rebuilds it. `None` when the list is
 /// absent or unreadable, so which cards are waiting is not known.
 pub fn settle(mp: &MossPaths) -> Option<Settled> {
-    settle_with(mp, |urls, moss_dir| {
-        fetch_all_link_meta_parallel(urls, moss_dir, say_fetching);
-    })
+    forget_slow(mp);
+    settle_for_ending_build(mp)
 }
 
 /// [`settle`] for a build about to end at its entry, which goes on to render
 /// when `fetched` is not zero.
 pub(crate) fn settle_for_ending_build(mp: &MossPaths) -> Option<Settled> {
-    settle_with(mp, |urls, moss_dir| fetch_for_ending_build(urls, moss_dir, say_fetching))
-}
-
-/// A slow site can hold a fetch up to the full budget; say why.
-fn say_fetching(cold: usize) {
-    crate::build::cli_output::eprint_status_line(format_args!("Fetching {cold} link previews…"));
-}
-
-fn settle_with(mp: &MossPaths, fetch: impl FnOnce(&[&str], &Path)) -> Option<Settled> {
     let listed: Vec<String> = serde_json::from_slice(&std::fs::read(waiting_path(&mp.hashes())).ok()?).ok()?;
     if listed.is_empty() {
         return Some(Settled::default());
     }
     let moss_dir = mp.root();
     let refs: Vec<&str> = listed.iter().map(String::as_str).collect();
-    fetch(&refs, moss_dir);
+    // A slow site can hold this up to the full budget; say why.
+    fetch_for_ending_build(&refs, moss_dir, |cold| crate::build::cli_output::eprint_status_line(format_args!("Fetching {cold} link previews…")));
     let fetched = refs.iter().filter(|u| is_settled(moss_dir, u)).count();
     log::info!(target: "link-meta", "{fetched} of {} waiting link cards fetched", listed.len());
     Some(Settled { fetched, waiting: listed.len() - fetched })
