@@ -637,12 +637,12 @@ fn a_mistyped_form_key_is_told_so_the_inbox_is_not_left_published_by_accident() 
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("forms.melden.inbx") && notes[0].contains("did you mean \"inbox\"?"), "{notes:?}");
     assert!(crate::config::site_settings::config_keys().any(|k| k == "forms.*.inbox"));
-    assert!(ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"H\"\nrejected = \"R\"\ntitle = \"t\"\n").unwrap().notes().is_empty());
+    assert!(ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"H\"\nrejected = \"R\"\ntitle = \"t\"\npublish_fields = [\"a\"]\n").unwrap().notes().is_empty());
 }
 
 #[test]
 fn a_held_or_rejected_folder_that_leaves_the_inbox_is_told_and_not_used() {
-    let config = ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"../Notes\"\nrejected = \"/tmp/out\"\n").unwrap();
+    let config = ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"../Notes\"\nrejected = \"/tmp/out\"\npublish_fields = [\"a\"]\n").unwrap();
     let notes = config.notes();
     assert_eq!(notes.len(), 2, "{notes:?}");
     assert!(notes.iter().any(|n| n.contains("held = \"../Notes\"")), "{notes:?}");
