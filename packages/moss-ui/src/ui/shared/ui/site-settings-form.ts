@@ -68,13 +68,29 @@ export interface SiteSettingsFormOptions {
 
 const SAVED_MS = 2000;
 
+export interface SiteSettingsForm {
+  /**
+   * Show what `read` finds in the file, if it differs. Text that is typed and
+   * not saved stays: the form waits while the person is in it, and puts back
+   * what a redraw would lose.
+   */
+  reread(read: () => Promise<SettingTable | null>): Promise<void>;
+}
+
+/** The same settings, whatever order they are in and whether an empty table is written or left out. */
+export function sameSettings(a: SettingValue | undefined, b: SettingValue | undefined): boolean {
+  const [x, y] = [asTable(a), asTable(b)];
+  if (x || y) return [...new Set([...Object.keys(x ?? {}), ...Object.keys(y ?? {})])].every((key) => sameSettings(x?.[key], y?.[key]));
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
 /** Draw `fields` over `values` into `container`, which gets the settings row grammar. */
 export function drawSiteSettings(
   container: HTMLElement,
   fields: SettingField[],
   values: SettingTable,
   options: SiteSettingsFormOptions,
-): void {
+): SiteSettingsForm {
   container.classList.add("moss-info-grid");
   // A choice that adds or removes keys redraws from the live table, so every
   // input shows what was just written; what was open stays open, and the
@@ -89,9 +105,17 @@ export function drawSiteSettings(
     if (at !== undefined) focusIn(container, at);
   };
   // The one place a landed save reaches `values`, before any caller hears of it.
-  const landed = (changes: SettingChange[]) => changes.forEach(([path, value]) => setAt(values, path, value));
+  const landed = (changes: SettingChange[]) => {
+    for (const [path, value] of changes) {
+      setAt(values, path, value);
+      for (const input of began.keys()) if (pathOf(input) === pathId(path)) began.delete(input);
+    }
+  };
+  let writing = Promise.resolve<unknown>(undefined);
   const write: Ctx["write"] = async (changes) => {
-    const ok = await options.write(changes).catch(() => false);
+    const saving = options.write(changes).catch(() => false);
+    writing = saving;
+    const ok = await saving;
     if (ok) landed(changes);
     return ok;
   };
@@ -103,6 +127,48 @@ export function drawSiteSettings(
   });
   const ctx: Ctx = { write, add: addEntry, redraw: draw, open: new Set(), currency: null };
   draw();
+
+  // What each input held when the person came to it: one that holds something else is a draft.
+  const began = new Map<HTMLInputElement, string>();
+  const pathOf = (input: HTMLElement) => input.closest<HTMLElement>("[data-path]")?.dataset.path;
+  const drafts = () => [...began].filter(([input, start]) => input.isConnected && input.value !== start);
+  container.addEventListener("focusin", ({ target }) => {
+    if (target instanceof HTMLInputElement && !began.has(target)) began.set(target, target.value);
+  });
+
+  let newest = 0;
+  const reread: SiteSettingsForm["reread"] = async (read) => {
+    const mine = ++newest;
+    for (;;) {
+      await writing;
+      if (mine !== newest) return;
+      const active = document.activeElement;
+      if (drafts().some(([input]) => input === active)) {
+        await new Promise((left) => active!.addEventListener("blur", left, { once: true }));
+        // The save that leaving starts comes after this event.
+        await new Promise((next) => setTimeout(next));
+        continue;
+      }
+      const saving = writing;
+      const next = await read();
+      if (mine !== newest) return;
+      if (saving !== writing || drafts().some(([input]) => input === document.activeElement)) continue;
+      if (!next || sameSettings(next, values)) return;
+      const kept = drafts().map(([input]) => [pathOf(input), input.value] as const);
+      for (const key of Object.keys(values)) delete values[key];
+      Object.assign(values, next);
+      began.clear();
+      draw();
+      for (const [path, text] of kept) {
+        const input = path && container.querySelector<HTMLInputElement>(`[data-path="${CSS.escape(path)}"] input`);
+        if (!input) continue;
+        began.set(input, input.value);
+        input.value = text;
+      }
+      return;
+    }
+  };
+  return { reread };
 }
 
 function focusIn(container: HTMLElement, path: string): void {
