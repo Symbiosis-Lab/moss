@@ -179,6 +179,21 @@ fields = ["author", "editor"]
 - `shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.
 - `sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title. Without it, the order of its fields' `of`.
 
+### `[forms.<name>]`
+
+One request form, by its ID. Only the listed answers can enter new Markdown pages. The complete response stays in the private archive.
+
+```toml
+[forms.<name>]
+publish_fields = ["organisation", "description"]
+inbox = "Inbox"
+title = "organisation"
+```
+
+- Use stable field IDs. Never reuse an ID for a different question.
+- An absent, empty or invalid list creates no page. Missing or changed field types keep the response in the archive. Email, telephone and Other text boxes stay private.
+- The inbox stays unpublished. Review each page before moving it out. Changing the selection leaves existing pages untouched.
+
 ### `[services.forms]`
 
 Where the site's `:::form` blocks post: a form named `booking` posts to `<endpoint>/booking`. With no endpoint the build notes it (a note, so `--strict` still passes), published pages do not show the forms, and the preview shows them with sending simulated.
