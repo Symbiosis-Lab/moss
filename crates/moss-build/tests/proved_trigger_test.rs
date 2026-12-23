@@ -1236,7 +1236,7 @@ fn opening_a_folder_gives_plugins_the_person_s_reach_and_no_person_to_sign_in() 
     let heard = site.root().join(".moss/plugins/importer/run");
     let the_run = || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while !heard.exists() && std::time::Instant::now() < deadline {
+        while fs::read_to_string(&heard).unwrap_or_default().is_empty() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         fs::read_to_string(&heard).unwrap_or_default()
