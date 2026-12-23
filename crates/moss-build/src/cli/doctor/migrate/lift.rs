@@ -194,16 +194,23 @@ fn declare(config_text: &str, request: &LiftRequest, declared: Option<&FieldDecl
         return Ok(None);
     }
     let mut table: toml::Table = toml::from_str(config_text).map_err(|e| format!("could not read .moss/config.toml: {e}"))?;
-    let fields = table.entry("fields").or_insert_with(|| toml::Value::Table(Default::default()));
+    // Keep the placement with its type even when the folder uses both spellings.
+    let section = ["properties", "fields"].into_iter()
+        .find(|key| table.get(*key).and_then(|t| t.get(request.field)).is_some())
+        .unwrap_or(if table.contains_key("properties") || table.contains_key("types") { "properties" } else { "fields" });
+    let fields = table.entry(section).or_insert_with(|| toml::Value::Table(Default::default()));
     let Some(fields) = fields.as_table_mut() else {
-        return Err("[fields] in .moss/config.toml is not a table".to_string());
+        return Err(format!("[{section}] in .moss/config.toml is not a table"));
     };
     let decl = fields.entry(request.field).or_insert_with(|| toml::Value::Table(Default::default()));
     let Some(decl) = decl.as_table_mut() else {
-        return Err(format!("fields.{} in .moss/config.toml is not a table", request.field));
+        return Err(format!("{section}.{} in .moss/config.toml is not a table", request.field));
     };
     let builtin = moss_core::schema_fields::builtin_field(request.field).is_some();
     if declared.is_none() && !builtin {
+        if decl.contains_key("type") {
+            return Err(format!("Cannot replace the existing type of `{}` with text", request.field));
+        }
         decl.insert("type".to_string(), toml::Value::String("text".to_string()));
     }
     match request.place {

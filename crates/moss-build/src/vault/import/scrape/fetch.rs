@@ -12,6 +12,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::crawl_state::HostPacer;
+use super::failures::FailureKind;
+use crate::system::redirects::RedirectError;
 use super::scope::UrlScope;
 
 /// Strip query + fragment from a URL, leaving a clean canonical form for the
@@ -188,7 +190,7 @@ fn fetch_with_validated_redirects(
     accept: Option<&str>,
     referer: Option<&str>,
     scope: Option<&UrlScope>,
-) -> Result<ureq::Response, ureq::Error> {
+) -> Result<ureq::Response, RedirectError> {
     fetch_following_redirects(agent, start_url, client.user_agent(), accept, referer, |url| client.check(url), |next| {
         scope.is_some_and(|scope| leaves_site(scope, next))
     })
@@ -199,6 +201,7 @@ fn fetch_with_validated_redirects(
 /// client, so a refusal anywhere reaches one report.
 #[derive(Clone, Debug)]
 pub(crate) struct Client {
+    pub(crate) cancel: tokio_util::sync::CancellationToken,
     user_agent: String,
     own: Option<OwnSite>,
     refused: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
@@ -275,11 +278,15 @@ impl Client {
             }
             Some(OwnSite { host: u.host_str()?.to_string(), port: site_port(u.port()), addrs })
         });
-        Self { user_agent: super::service::default_user_agent(), own, refused: Default::default() }
+        Self { user_agent: super::service::default_user_agent(), own, refused: Default::default(), cancel: Default::default() }
     }
 
     pub(crate) fn no_own_site() -> Self {
         Self::new(None)
+    }
+
+    pub(crate) fn check_cancelled(&self) -> Result<(), String> {
+        if self.cancel.is_cancelled() { Err("Import cancelled.".into()) } else { Ok(()) }
     }
 
     pub(crate) fn user_agent(&self) -> &str {
@@ -576,7 +583,7 @@ fn fetch_following_redirects(
     referer: Option<&str>,
     validate: impl Fn(&str) -> Result<(), String>,
     reports: impl Fn(&str) -> bool,
-) -> Result<ureq::Response, ureq::Error> {
+) -> Result<ureq::Response, RedirectError> {
     // A redirect can land on a ruled CDN host carrying a query the table never
     // produced, so asset hops are re-canonicalized; a page fetch has no media
     // URL to canonicalize and must not have one invented for it.
@@ -605,11 +612,22 @@ fn fetch_following_redirects(
 pub(crate) struct FetchError {
     status: Option<u16>,
     message: String,
+    kind: FailureKind,
 }
 
 impl FetchError {
-    fn message(message: String) -> Self {
-        Self { status: None, message }
+    pub(crate) fn message(message: String) -> Self {
+        Self { status: None, message, kind: FailureKind::Incomplete }
+    }
+
+    /// An answer the site gives: the address is gone (404, 410) or the walk
+    /// of its redirects can never end. Anything else a re-run could change.
+    fn broken_on_the_source(message: String, status: Option<u16>) -> Self {
+        Self { status, message, kind: FailureKind::SourceBroken }
+    }
+
+    pub(crate) fn kind(&self) -> FailureKind {
+        self.kind
     }
 }
 
@@ -666,24 +684,33 @@ fn call_with_retry_n(
             let delay = retry_after.take().unwrap_or_else(|| BACKOFF_BASE * 2u32.pow(attempt - 1));
             std::thread::sleep(delay);
         }
+        client.check_cancelled().map_err(FetchError::message)?;
         // Proxy-aware like every other moss HTTP client (system::proxy):
         // a direct connect times out on hosts only reachable via proxy.
         let agent = agent_for(agent_builder(url, timeout), client);
         match fetch_with_validated_redirects(&agent, url, client, accept, referer, scope) {
             Ok(resp) => return Ok(resp),
-            Err(ureq::Error::Status(code, resp)) => {
-                let err = FetchError { status: Some(code), message: format!("{} {}", code, resp.status_text()) };
+            Err(e @ (RedirectError::Loop | RedirectError::TooManyHops)) => {
+                return Err(FetchError::broken_on_the_source(e.to_string(), None));
+            }
+            Err(RedirectError::Http(ureq::Error::Status(code, resp))) => {
+                let message = format!("{} {}", code, resp.status_text());
+                let err = if matches!(code, 404 | 410) {
+                    FetchError::broken_on_the_source(message, Some(code))
+                } else {
+                    FetchError { status: Some(code), message, kind: FailureKind::Incomplete }
+                };
                 if !should_retry_status(Some(code)) {
                     return Err(err);
                 }
                 retry_after = resp.header("Retry-After").and_then(parse_retry_after);
                 last_err = err;
             }
-            Err(e) => {
+            Err(RedirectError::Http(e)) => {
                 if let Some(refusal) = refusal_in(&e) {
                     let at = if let ureq::Error::Transport(t) = &e { t.url().map(|u| u.as_str()) } else { None };
                     client.record_refused(at.unwrap_or(url));
-                    return Err(FetchError { status: Some(400), message: format!("400 disallowed URL: {refusal}") });
+                    return Err(FetchError { status: Some(400), message: format!("400 disallowed URL: {refusal}"), kind: FailureKind::Incomplete });
                 }
                 // Transport-level error (timeout, connection reset, TLS...)
                 // — no response at all, so no status code either.
@@ -699,10 +726,11 @@ fn call_with_retry_n(
 fn agent_builder(url: &str, timeout: std::time::Duration) -> (ureq::AgentBuilder, bool) {
     // A registered address exists only in this process: no proxy could reach it.
     #[cfg(test)]
-    if url::Url::parse(url).ok().is_some_and(|u| test_servers::class_of(&u).is_some()) {
-        return crate::system::proxy::proxied_agent_builder_via(None, timeout, 0);
-    }
-    crate::system::proxy::proxied_agent_builder(url, timeout, 0)
+    let direct = url::Url::parse(url).ok().is_some_and(|u| test_servers::class_of(&u).is_some());
+    #[cfg(not(test))]
+    let direct = false;
+    let (builder, proxied) = if direct { crate::system::proxy::builder_via(None) } else { crate::system::proxy::builder(url) };
+    (builder.timeout(timeout).redirects(0), proxied)
 }
 
 /// `builder`'s agent, connecting only to addresses `client` admits. Behind a
@@ -790,7 +818,7 @@ pub(crate) async fn fetch_page(
 /// every other fetch in this file for free. A hostile or misconfigured
 /// sitemap is refused the same way an oversized ordinary page response
 /// already is, rather than buffered without limit.
-const MAX_RAW_FETCH_BYTES: usize = 10 * 1024 * 1024;
+pub(crate) const MAX_RAW_FETCH_BYTES: usize = 10 * 1024 * 1024;
 
 /// A URL's raw response bytes, in a single attempt — the primitive
 /// [`fetch_raw`] wraps with a lossy UTF-8 decode, and that a sitemap
@@ -878,7 +906,22 @@ pub(crate) async fn download_asset(
     client: &Client,
     page_url: Option<&str>,
 ) -> Result<String, FetchError> {
-    match download_to(url, assets_dir, client, page_url, hashed_filename, u64::MAX).await? {
+    saved(url, download_to(url, assets_dir, client, page_url, hashed_filename, u64::MAX).await?)
+}
+
+/// [`download_asset`] saved under `filename` (see [`picture_name`]).
+pub(crate) async fn download_named(
+    url: &str,
+    assets_dir: &Path,
+    client: &Client,
+    page_url: Option<&str>,
+    filename: String,
+) -> Result<String, FetchError> {
+    saved(url, download_to(url, assets_dir, client, page_url, move |_, _, _| filename, u64::MAX).await?)
+}
+
+fn saved(url: &str, downloaded: Downloaded) -> Result<String, FetchError> {
+    match downloaded {
         Downloaded::Saved(filename) => Ok(filename),
         Downloaded::TooLarge => Err(FetchError::message(format!("{url} is too large to download"))),
     }
@@ -886,6 +929,48 @@ pub(crate) async fn download_asset(
 
 fn hashed_filename(url: &str, _assets_dir: &Path, content_type: &str) -> String {
     format!("{}.{}", hash_url(url), content_type_to_extension(content_type))
+}
+
+/// The last path segment of `url`, decoded and passed through the
+/// importer's filename policy, as its stem and lowercased extension:
+/// `/s/Violin%20Part.PDF` is `("Violin Part", Some("pdf"))`.
+fn url_file_name(url: &str) -> (String, Option<String>) {
+    let segment = url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.path_segments().and_then(|s| s.last().map(str::to_string)))
+        .unwrap_or_default();
+    let decoded = urlencoding::decode(&segment).map(|d| d.into_owned()).unwrap_or(segment);
+    let (stem, ext) = match decoded.rsplit_once('.') {
+        Some((s, e)) if !e.is_empty() => (s, Some(e.to_ascii_lowercase())),
+        _ => (decoded.as_str(), None),
+    };
+    (super::writer::sanitize_filename(stem), ext)
+}
+
+/// The readable name a picture is saved under: the URL's file name, or the
+/// alt text where that name says nothing (none, `image`, a hash), with the
+/// URL's extension when it has a plausible one. `None` when neither names
+/// it, and the hash does.
+pub(crate) fn picture_name(url: &str, alt: &str) -> Option<(String, Option<String>)> {
+    let (stem, ext) = url_file_name(url);
+    let ext = ext.filter(|e| e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()));
+    if !says_nothing(&stem) {
+        return Some((stem, ext));
+    }
+    let alt = super::writer::sanitize_filename(alt);
+    let mut words = String::new();
+    for word in alt.split(' ') {
+        if !words.is_empty() && words.chars().count() + word.chars().count() >= 60 { break; }
+        if !words.is_empty() { words.push(' '); }
+        words.push_str(word);
+    }
+    (!says_nothing(&words)).then_some((words, ext))
+}
+
+fn says_nothing(stem: &str) -> bool {
+    const GENERIC: [&str; 8] = ["image", "img", "picture", "photo", "file", "download", "original", "index"];
+    let hash_like = stem.len() >= 8 && stem.chars().all(|c| c.is_ascii_hexdigit() || c == '-' || c == '_');
+    stem.is_empty() || hash_like || GENERIC.contains(&stem.to_ascii_lowercase().as_str())
 }
 
 /// [`download_asset`] for a file a page links to (a PDF, a score, a
@@ -903,23 +988,12 @@ pub(crate) async fn download_linked_file(
     download_to(url, assets_dir, client, page_url, move |_, _, _| filename, max_bytes).await
 }
 
-/// The name a linked file keeps: the last path segment of its URL,
-/// decoded and passed through the importer's filename policy, so
-/// `/s/Violin%20Part.PDF` is `Violin Part.pdf`. A URL with no usable name
-/// falls back to its hash.
+/// The name a linked file keeps: its URL's file name (see
+/// [`url_file_name`]), `bin` when it has no extension, its hash when it
+/// has no usable name.
 pub(crate) fn linked_filename(url: &str) -> String {
-    let last_segment = url::Url::parse(url)
-        .ok()
-        .and_then(|u| u.path_segments().and_then(|s| s.last().map(str::to_string)))
-        .unwrap_or_default();
-    let decoded = urlencoding::decode(&last_segment)
-        .map(|d| d.into_owned())
-        .unwrap_or(last_segment);
-    let (stem, ext) = match decoded.rsplit_once('.') {
-        Some((s, e)) if !e.is_empty() => (s.to_string(), e.to_ascii_lowercase()),
-        _ => (decoded, "bin".to_string()),
-    };
-    let stem = super::writer::sanitize_filename(&stem);
+    let (stem, ext) = url_file_name(url);
+    let ext = ext.unwrap_or_else(|| "bin".to_string());
     if stem.is_empty() {
         format!("{}.{}", hash_url(url), ext)
     } else {
@@ -960,7 +1034,7 @@ async fn download_to(
         {
             return Ok(Downloaded::TooLarge);
         }
-        let filename = name(&url_clone, &assets_dir, response.content_type());
+        let content_type = response.content_type().to_string();
 
         // A response without a content-length is buffered up to the cap.
         let mut bytes = Vec::new();
@@ -972,7 +1046,13 @@ async fn download_to(
         if bytes.len() as u64 > max_bytes {
             return Ok(Downloaded::TooLarge);
         }
+        // A picture served under no picture type is named by what its bytes are.
+        let sniffed = (content_type_to_extension(&content_type) == "bin")
+            .then(|| image::guess_format(&bytes).ok()).flatten().map(|format| format.to_mime_type());
+        let filename = name(&url_clone, &assets_dir, sniffed.unwrap_or(&content_type));
 
+        // The blocking HTTP read can finish after its caller has stopped the import.
+        client.check_cancelled().map_err(FetchError::message)?;
         // Made with its first file: an import with no media leaves no empty folder.
         fs::create_dir_all(&assets_dir)
             .map_err(|e| FetchError::message(format!("Failed to create assets directory: {e}")))?;

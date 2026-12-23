@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use futures::FutureExt;
 
+use crate::build::cloud_readiness::is_locally_readable;
 use crate::build::watch::{drift, scope};
 use crate::ops::watch::cadence::{Cadence, CadenceTicker, Tick};
 use crate::ops::watch::{derive_folders, supervision, worker};
@@ -329,9 +330,9 @@ pub(crate) async fn run(
                     // here (covers the upstream-delete case too — still a
                     // structural change).
                     let mut next: HashSet<PathBuf> = outcome.walk.dataless.iter().cloned().collect();
-                    next.extend(pending.iter().filter(|p| pending_still_present(p) && !readable_arrival(p)).cloned());
+                    next.extend(pending.iter().filter(|p| pending_still_present(p) && !is_locally_readable(p)).cloned());
                     let swallowed = pending.iter().filter(|p| !next.contains(*p)).count();
-                    let arrived_unseen = pending.iter().filter(|p| !next.contains(*p) && readable_arrival(p)).count();
+                    let arrived_unseen = pending.iter().filter(|p| !next.contains(*p) && is_locally_readable(p)).count();
                     let deleted_unseen = pending.iter().filter(|p| !next.contains(*p) && pending_confirmed_absent(p)).count();
                     pending = next;
                     if swallowed > 0 {
@@ -437,7 +438,7 @@ pub(crate) async fn run(
                         if walk::should_log_no_baseline_transition(passes_without_baseline) {
                             log::debug!(
                                 target: "moss::build::watch",
-                                "Sweep: no baseline this pass (nothing sealed yet, or a seal is landing) — drift skipped"
+                                "Sweep: no baseline this pass (nothing sealed yet, or a seal is landing) — only edited pages judged"
                             );
                         }
                     }
@@ -635,7 +636,7 @@ pub(super) fn answer_unavailable_query(
     let files: Vec<String> = paths
         .iter()
         .filter_map(|path| path.strip_prefix(folder).ok())
-        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .map(moss_core::slug::slashed)
         .collect();
     let result = if files.len() == paths.len() {
         Ok(files)
@@ -643,15 +644,6 @@ pub(super) fn answer_unavailable_query(
         Err("A failed file was outside the active folder".to_string())
     };
     let _ = query.reply.send(result);
-}
-
-/// A pending path leaves the unresolved set only after it can be opened.
-/// Disappearance and an unreadable present file are different outcomes.
-/// These probes only stat and open read-only; they never read bytes, truncate
-/// or coordinate materialization. Provider refusals keep the path pending;
-/// actual materialization belongs to the byte pool.
-fn readable_arrival(path: &std::path::Path) -> bool {
-    !crate::build::icloud::is_still_in_the_cloud(path) && std::fs::File::open(path).is_ok()
 }
 
 /// Navigation may name a file that the sweep already queued in its background
@@ -675,7 +667,7 @@ pub(super) fn observe_pending(pending: &mut HashSet<PathBuf>) -> (usize, usize) 
     let mut arrived = 0;
     let mut deleted = 0;
     pending.retain(|path| {
-        if readable_arrival(path) {
+        if is_locally_readable(path) {
             arrived += 1;
             return false;
         }

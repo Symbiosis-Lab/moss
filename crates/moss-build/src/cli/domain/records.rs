@@ -1,59 +1,11 @@
-//! The DNS records a site owner types at their registrar, and how a live
-//! lookup measures them. Pure: DNS arrives through [`Lookup`], so nothing here
+//! How a live lookup measures the DNS records a site owner added at their
+//! registrar. Pure: DNS arrives through [`Lookup`], so nothing here
 //! touches the network.
 
 use crate::config::deployment::DnsRecord;
-use crate::deploy::MOSSPUB_VPS_IP;
 use crate::seta::cdn::CdnStatus;
 use serde::Serialize;
 use std::net::ToSocketAddrs;
-
-/// Reduce what a person types (`www.Example.com.`, `https://example.com/`) to
-/// the registered domain the hosting service keys its rows by. Only a name of
-/// exactly two labels qualifies: telling `example.co.uk` from `blog.example.com`
-/// takes a public-suffix list, which this does not carry.
-pub fn normalize_domain(input: &str) -> Result<String, String> {
-    let mut d = input.trim().to_ascii_lowercase();
-    for scheme in ["https://", "http://"] {
-        if let Some(rest) = d.strip_prefix(scheme) {
-            d = rest.trim_end_matches('/').to_string();
-        }
-    }
-    let d = d.trim_end_matches('.');
-    let d = d.strip_prefix("www.").unwrap_or(d);
-    let label_ok = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    let labels: Vec<&str> = d.split('.').collect();
-    if labels.len() != 2 || !labels.iter().all(|l| label_ok(l)) {
-        return Err(format!(
-            "{}: only a registered domain such as example.com is supported, not a subdomain or any other name",
-            input
-        ));
-    }
-    Ok(d.to_string())
-}
-
-/// What the owner must have in their zone: the apex address (the apex
-/// redirects to www from the origin) followed by the records the service
-/// listed for the edge.
-pub fn required_records(service: &[DnsRecord]) -> Vec<DnsRecord> {
-    let is_apex_a = |r: &DnsRecord| r.record_type == "A" && matches!(r.name.as_str(), "@" | "");
-    let mut records = Vec::new();
-    if !service.iter().any(is_apex_a) {
-        records.push(DnsRecord {
-            record_type: "A".into(),
-            name: "@".into(),
-            value: MOSSPUB_VPS_IP.into(),
-            ttl: None,
-        });
-    }
-    records.extend(service.iter().cloned().map(|mut r| {
-        if r.name.is_empty() {
-            r.name = "@".into();
-        }
-        r
-    }));
-    records
-}
 
 /// The addresses a name resolves to right now.
 pub trait Lookup {

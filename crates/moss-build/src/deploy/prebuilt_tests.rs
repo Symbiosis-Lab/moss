@@ -87,7 +87,7 @@ fn prebuilt_generation_id_is_deterministic() {
 // ---- single-flight: prebuilt shares ONE latch with the normal publish ----
 //
 // `push_prebuilt` runs its own full upload loop. If it doesn't take the same
-// latch `push_site` takes, `moss deploy --prebuilt` can run a second complete
+// latch `push_site` takes, `moss publish --prebuilt` can run a second complete
 // deploy on top of an in-flight one — the exact double-deploy these tests exist
 // to prevent. Both directions are asserted: prebuilt must be refused while a
 // normal publish holds the latch, and must itself hold it while it runs.
@@ -120,6 +120,7 @@ fn ok() -> Result<PushResult, String> {
         url: "https://x.mosspub.com".to_string(),
         files_uploaded: 1,
         files_removed: 0,
+        generation_id: "g1".to_string(),
     })
 }
 
@@ -258,6 +259,9 @@ async fn a_prebuilt_open_sends_sizes_and_embeddable_on_and_shows_the_storage_cap
 
     let project = tmp_dir();
     let prebuilt = tmp_dir();
+    let commerce = br#"{"subscribe":{"audience":{"scope":"","channel":"email"}}}"#;
+    std::fs::create_dir_all(prebuilt.path().join("_moss")).unwrap();
+    std::fs::write(prebuilt.path().join("_moss/commerce.json"), commerce).unwrap();
     let page = b"<html>a page</html>";
     std::fs::write(prebuilt.path().join("index.html"), page).unwrap();
     std::fs::create_dir_all(project.path().join(".moss")).unwrap();
@@ -281,7 +285,9 @@ async fn a_prebuilt_open_sends_sizes_and_embeddable_on_and_shows_the_storage_cap
     assert!(!seta.requests().iter().any(is_deploy_send));
     let manifest = seta.opened();
     let entry = manifest["files"]["index.html"].as_str().unwrap();
-    assert_eq!(manifest["sizes"], serde_json::json!({ entry: page.len() }));
+    let config = manifest["files"]["_moss/commerce.json"].as_str().unwrap();
+    assert_eq!(manifest["sizes"], serde_json::json!({ entry: page.len(), config: commerce.len() }));
+    assert!(manifest.get("commerce_sha256").is_none());
     assert_eq!(manifest["embeddable_on"], serde_json::json!(["https://example.org"]));
 }
 
@@ -377,9 +383,9 @@ fn a_prebuilt_manifest_lists_files_under_well_known() {
 }
 
 #[test]
-fn a_prebuilt_folder_sends_nothing_under_the_members_only_prefix() {
+fn a_prebuilt_folder_sends_no_members_only_file_and_no_letter() {
     let tmp = tempfile::tempdir().unwrap();
-    for (path, body) in [("index.html", "home"), ("post/index.html", "public"), ("_gated/post/index.html", "members")] {
+    for (path, body) in [("index.html", "home"), ("post/index.html", "public"), ("_gated/post/index.html", "members"), (".moss-email/welcome.default.json", "{}")] {
         let full = tmp.path().join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(full, body).unwrap();
@@ -387,4 +393,25 @@ fn a_prebuilt_folder_sends_nothing_under_the_members_only_prefix() {
     let mut paths: Vec<_> = build_manifest_from_dir(tmp.path()).unwrap().into_keys().collect();
     paths.sort();
     assert_eq!(paths, ["index.html", "post/index.html"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_moss_build_sent_as_a_prebuilt_folder_sends_no_draft() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mp = crate::moss_paths::MossPaths::new(tmp.path());
+    let build = mp.generation_dir("0123456789abcdef");
+    for page in ["index.html", "plan/index.html", "entw\u{fc}rfe/index.html"] {
+        std::fs::create_dir_all(build.join(page).parent().unwrap()).unwrap();
+        std::fs::write(build.join(page), page).unwrap();
+    }
+    crate::build::manifest::publish_view::hold_back_for_tests(tmp.path(), "0123456789abcdef", &["plan/index.html", "entw\u{fc}rfe/index.html"]).unwrap();
+    let link = tmp.path().join("site");
+    std::os::unix::fs::symlink(&build, &link).unwrap();
+    for dir in [&build, &link] {
+        assert_eq!(build_manifest_from_dir(dir).unwrap().into_keys().collect::<Vec<_>>(), ["index.html"]);
+    }
+
+    std::fs::write(crate::build::manifest::publish_view::receipt_path(&mp.generations_dir(), "0123456789abcdef"), "[").unwrap();
+    assert!(build_manifest_from_dir(&build).unwrap_err().contains("drafts"));
 }

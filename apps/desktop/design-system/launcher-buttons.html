@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Launcher Buttons (render-gate fixture)</title>
+<!--
+  Same reasoning as editor-buttons.html in this directory, for the launcher
+  webview: app/launcher/launcher.html links launcher.css only, and
+  the main design-system showcase (index.html) never loads it. `body` carries
+  `own-titlebar controls-trailing` so `.launcher__caption-btn` actually
+  renders (launcher.css: `body.own-titlebar.controls-trailing
+  .launcher__caption-btn { display: grid; }`, else `display: none`) — those
+  are moss's one deliberately square exemption (Windows' own minimize/close
+  caption convention), and the render gate needs a real instance of them on
+  their real stylesheet to prove the exemption still matches something.
+
+  Not part of the shipped app — nothing here is bundled into dist/, and this
+  file is never linked from launcher.html.
+-->
+<script>(function(){var r=document.documentElement;if(!r.getAttribute('data-theme')&&matchMedia('(prefers-color-scheme: dark)').matches)r.setAttribute('data-theme','dark');})();</script>
+<link rel="stylesheet" href="../app/launcher/launcher.css">
+<style>
+  html, body { height: auto; }
+  body { margin: 0; padding: 24px; display: flex; flex-direction: column; gap: 20px; align-items: flex-start; }
+  .fixture-row { display: flex; align-items: center; gap: 12px; }
+  .fixture-label { font-size: 12px; color: var(--moss-color-muted, #8a8580); min-width: 220px; }
+</style>
+</head>
+<body class="own-titlebar controls-trailing">
+
+  <div class="fixture-row">
+    <span class="fixture-label">.launcher__gear</span>
+    <header class="launcher__bar" style="position: static;">
+      <button type="button" class="launcher__gear" aria-label="Settings" aria-expanded="false">
+        <span class="launcher__gear-open" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 10v6m11-11h-6M7 12H1"/></svg>
+        </span>
+        <span class="launcher__gear-close" aria-hidden="true">&times;</span>
+      </button>
+    </header>
+  </div>
+
+  <div class="fixture-row">
+    <span class="fixture-label">.launcher__cta</span>
+    <button type="button" class="launcher__cta">Open folder</button>
+  </div>
+
+  <!-- Exemption fixture: square by Windows' own caption convention, not
+       moss's — see EXEMPT_SELECTORS in button-shape.spec.ts. -->
+  <div class="fixture-row">
+    <span class="fixture-label">.launcher__caption-btn (exempt — Windows caption)</span>
+    <header class="launcher__bar" style="position: static;">
+      <button type="button" class="launcher__caption-btn launcher__caption-btn--minimize" aria-label="Minimize">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" stroke-width="1"/></svg>
+      </button>
+      <button type="button" class="launcher__caption-btn launcher__caption-btn--close" aria-label="Close">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1"/></svg>
+      </button>
+    </header>
+  </div>
+
+</body>
+</html>

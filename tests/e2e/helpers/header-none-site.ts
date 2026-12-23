@@ -7,14 +7,14 @@
  * with no marker, whose contents ruler runs to the closing picture. Search is
  * on and the home page has a translation, so the controls are all three. BAND_GATE: the default header, with a long home page that
  * has a full-width band in the middle of its sections and a second page, so
- * the header, the island and the ruler's step-aside all have a normal site to
+ * the header, its row and the ruler's step-aside all have a normal site to
  * be checked on. All text is invented.
  * Served by playwright/header-none.config.ts.
  */
 import type { ScratchSiteSpec } from "./scratch-site";
 import { png } from "./contents-ruler-site";
 
-/** The last title is longer than the island's old 16rem label box, and fits the bar. */
+/** The last title is long, and still fits the row. */
 export const LONG_TITLE = "Landings of the Lantern Ferry, 1861–62";
 export const COLLECTIONS = ["Quays", "Lanterns", "Nets", "Ropewalk", LONG_TITLE];
 export const SITE_SUBTITLE = "An index of invented collections";
@@ -34,6 +34,7 @@ export const UPRIGHT_PATH = "/upright/";
 
 /** A page whose title is long enough to reach the controls on a phone. */
 export const LONG_TITLE_PATH = "/landings/";
+
 
 const FILLER =
   "The harbour wall holds the morning for a while before it lets the light " +
@@ -118,7 +119,7 @@ ${PICTURE_SECTIONS.slice(0, 3).map((title) => `## ${title}\n\n![${title}](closin
 ## The shelf is open.
 :::
 `,
-    // One section only: no contents table, so the island is controls alone.
+    // One section only: no contents list, so the controls stand alone.
     "short.md": `---
 title: Short
 uid: "hng00002"
@@ -134,6 +135,43 @@ ${sections(["Only"])}
 lang = "en"
 header = "none"
 search = true
+`,
+  },
+};
+
+export const SHELF_PATH = "/shelf/";
+const SHELF_ITEMS = ["Jar", "Bowl", "Cup", "Lid", "Spoon", "Ladle"];
+
+/**
+ * No header and no controls: a fixed colour scheme and no search leave the
+ * returning row the site's name alone. The shelf is a folder with no page of
+ * its own, so moss writes its page, whose title has no top margin and starts
+ * where the row would.
+ */
+export const BARE_GATE: ScratchSiteSpec = {
+  name: "header-none-bare-gate",
+  files: {
+    "index.md": `---
+title: Pantry
+uid: "hng00201"
+---
+
+# Pantry
+
+${paragraphs(1)}
+`,
+    ...Object.fromEntries(
+      SHELF_ITEMS.map((title, i) => [
+        `Shelf/${title}.md`,
+        `---\ntitle: ${title}\nuid: "hng0021${i}"\n---\n\n${paragraphs(1)}\n`,
+      ]),
+    ),
+    ".moss/config.toml": `schema_version = 5
+
+[site]
+lang = "en"
+header = "none"
+color_scheme = "dark"
 `,
   },
 };

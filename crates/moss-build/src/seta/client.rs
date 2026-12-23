@@ -1,4 +1,4 @@
-//! moss-seta HTTP client — struct, auth helpers, error types, base URL resolution.
+//! seta HTTP client — struct, auth helpers, error types, base URL resolution.
 
 use crate::identity::Identity;
 use crate::seta::signing::sign_request_v2;
@@ -48,7 +48,10 @@ fn build_seta_http_client() -> Client {
             .connect_timeout(SETA_CONNECT_TIMEOUT)
             .timeout(SETA_REQUEST_TIMEOUT)
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if is_safe_transport(attempt.url()) {
+                // Even a same-origin 307 would replay subscriber data at another path.
+                if attempt.previous().iter().any(private_subscribers) || private_subscribers(attempt.url()) {
+                    attempt.stop()
+                } else if is_safe_transport(attempt.url()) {
                     reqwest::redirect::Policy::default().redirect(attempt)
                 } else {
                     attempt.error("seta redirects require HTTPS or loopback HTTP without credentials")
@@ -330,7 +333,7 @@ where
     }
 }
 
-/// Default moss-seta URL - production backend.
+/// Default seta URL - production backend.
 pub(super) const DEFAULT_SETA_URL: &str = "https://api.mosspub.com";
 
 /// Environment variable name for overriding the seta URL.
@@ -362,6 +365,14 @@ fn is_safe_base_url(address: &str) -> bool {
     url::Url::parse(address).is_ok_and(|url| is_safe_transport(&url))
 }
 
+/// These routes carry private reader data. Neither a redirect nor an error
+/// response may relay it to another endpoint or to a support log.
+fn private_subscribers(url: &url::Url) -> bool {
+    url.path().rsplit_once("/subscribers/").is_some_and(|(_, tail)| {
+        matches!(tail.trim_end_matches('/'), "imports" | "imports-state") || tail.starts_with("imports/")
+    })
+}
+
 /// Enforce the same transport boundary for configured endpoints and redirects.
 fn is_safe_transport(url: &url::Url) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
@@ -380,7 +391,7 @@ fn is_safe_transport(url: &url::Url) -> bool {
     }
 }
 
-/// moss-seta client for backend communication.
+/// seta client for backend communication.
 ///
 /// The client can be constructed with or without an `Identity`:
 /// - **With identity** (`with_identity`): For authenticated endpoints (purchase, DNS, etc.)
@@ -394,9 +405,12 @@ pub struct MossSetaClient {
     pub(super) base_url: String,
     pub(super) identity: Option<Identity>,
     pub(super) wire: std::sync::Arc<super::wire::WireCounters>,
+    /// Whether sends go gzipped: `deploys::GZIP_*`. A 415 to one is final for
+    /// the client, whatever later answers advertise.
+    pub(super) deploy_gzip: std::sync::Arc<std::sync::atomic::AtomicU8>,
 }
 
-/// Error types for moss-seta operations.
+/// Error types for seta operations.
 #[derive(Debug, thiserror::Error)]
 pub enum SetaError {
     #[error("HTTP request failed: {0}")]
@@ -517,9 +531,22 @@ pub struct SignInFolder {
     pub name: Option<String>,
 }
 
-/// Extract the user-facing message from a moss-seta error response body.
+/// What the server says beside a sign-in link it sent. While new accounts are
+/// limited, an address with no account gets no link until the next day; the
+/// server says it to every address alike.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, specta::Type)]
+pub struct SignInSent {
+    pub new_accounts_limited: bool,
+}
+
+#[derive(Deserialize)]
+struct SignInAnswer {
+    new_accounts: Option<String>,
+}
+
+/// Extract the user-facing message from a seta error response body.
 ///
-/// moss-seta returns errors as `{"error": "..."}` JSON; auth endpoints sometimes
+/// seta returns errors as `{"error": "..."}` JSON; auth endpoints sometimes
 /// use `{"message": "..."}`. If either key parses, that string is returned,
 /// followed by `": <detail>"` when the body also carries a `detail` (a site
 /// transfer's `key_shared` names the other sites there); otherwise the raw
@@ -631,6 +658,9 @@ impl SetaError {
     /// `Response` itself to this function.
     pub(super) async fn from_failed_response(response: reqwest::Response) -> SetaError {
         let status = response.status().as_u16();
+        if private_subscribers(response.url()) {
+            return SetaError::Api { status, message: "Subscriber sync failed.".into() };
+        }
         // Logged below, and the log is what "Send logs" uploads: an auth session
         // id in the path is a bearer for its status route, so it is not written.
         let url = super::redact::url_for_log(response.url().as_str());
@@ -747,7 +777,7 @@ impl MossSetaClient {
         Self::with_url(&get_seta_url())
     }
 
-    /// Create an unauthenticated client with a custom moss-seta URL.
+    /// Create an unauthenticated client with a custom seta URL.
     ///
     /// # Panics
     /// Panics if the URL violates the HTTPS or loopback HTTP transport policy.
@@ -758,6 +788,7 @@ impl MossSetaClient {
             base_url: url,
             identity: None,
             wire: super::wire::WireCounters::current(),
+            deploy_gzip: Default::default(),
         }
     }
 
@@ -770,6 +801,15 @@ impl MossSetaClient {
     /// in-crate tests.
     pub(crate) fn with_identity(identity: &Identity) -> Self {
         Self::with_identity_and_url(identity, &get_seta_url())
+    }
+
+    /// A client that signs with `folder`'s own key, in the folder's environment.
+    /// The key is read now, never made: a new one would make seta stop
+    /// recognizing this account as the owner of the site.
+    pub fn for_folder(folder: &std::path::Path) -> Result<Self, crate::identity::keypair::IdentityError> {
+        let identity = Identity::load_for_signing(folder)?;
+        let env = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
+        Ok(Self::for_environment(&identity, &env))
     }
 
     /// Create a client for a specific hosting environment.
@@ -785,7 +825,7 @@ impl MossSetaClient {
         Self::with_url(&base_url)
     }
 
-    /// Create a client with a custom moss-seta URL and identity.
+    /// Create a client with a custom seta URL and identity.
     ///
     /// # Panics
     /// Panics if the URL violates the HTTPS or loopback HTTP transport policy.
@@ -796,6 +836,7 @@ impl MossSetaClient {
             base_url: url,
             identity: Some(identity.clone()),
             wire: super::wire::WireCounters::current(),
+            deploy_gzip: Default::default(),
         }
     }
 
@@ -817,7 +858,7 @@ impl MossSetaClient {
 
         assert!(
             is_safe_base_url(url),
-            "Security error: moss-seta URL must use HTTPS or loopback HTTP without credentials"
+            "Security error: seta URL must use HTTPS or loopback HTTP without credentials"
         );
 
         url.to_string()
@@ -859,7 +900,9 @@ impl MossSetaClient {
             None => url.path().to_string(),
         };
         let body = body.into();
-        log::debug!(target: "seta", "{method} {path_and_query} ({} bytes, signed)", body.len());
+        if !private_subscribers(&url) {
+            log::debug!(target: "seta", "{method} {path_and_query} ({} bytes, signed)", body.len());
+        }
         let auth = sign_request_v2(identity, method.as_str(), &path_and_query, &body)
             .map_err(|e| SetaError::Identity(e.to_string()))?;
         let request = self.client.request(method, url).header(header::AUTHORIZATION, auth);
@@ -880,7 +923,8 @@ impl MossSetaClient {
         let upload = matches!(*request.method(), Method::PUT | Method::PATCH)
             || (*request.method() == Method::POST && request.url().path().ends_with("/files"));
         let body = request.body().and_then(|b| b.as_bytes()).map_or(0, |b| b.len() as u64);
-        let sent = self.client.execute(request).await;
+        let private = private_subscribers(request.url());
+        let sent = self.client.execute(request).await.map_err(|e| if private { e.without_url() } else { e });
         let ray = sent.as_ref().ok().and_then(|r| r.headers().get("cf-ray")).and_then(|v| v.to_str().ok());
         self.wire.note(if upload { body } else { 0 }, sent.as_ref().ok().map(|r| r.status().as_u16()), ray);
         sent
@@ -892,7 +936,8 @@ impl MossSetaClient {
         if !resp.status().is_success() {
             return Err(SetaError::from_failed_response(resp).await);
         }
-        resp.json().await.map_err(|e| SetaError::Parse(e.to_string()))
+        let private = private_subscribers(resp.url());
+        resp.json().await.map_err(|e| SetaError::Parse(if private { "Invalid subscriber response.".into() } else { e.to_string() }))
     }
 
     /// Signed GET → deserialize JSON response.
@@ -927,7 +972,7 @@ impl MossSetaClient {
         session_id: &str,
         lang: Option<&str>,
         folder: &SignInFolder,
-    ) -> Result<(), SetaError> {
+    ) -> Result<SignInSent, SetaError> {
         let url = self.secure_url("/auth/request");
 
         log::debug!(target: "seta", "POST {} email={}", url, email);
@@ -946,7 +991,9 @@ impl MossSetaClient {
                 (e, _) => e,
             });
         }
-        Ok(())
+        // The link is sent: a body it cannot read says nothing more.
+        let answer = response.json::<SignInAnswer>().await.ok();
+        Ok(SignInSent { new_accounts_limited: answer.and_then(|a| a.new_accounts).as_deref() == Some("limited") })
     }
 
     /// Check email verification status by polling session.
@@ -994,7 +1041,7 @@ impl MossSetaClient {
         Ok(body.publishable_key)
     }
 
-    /// Send application logs to moss-seta for debugging/support. Returns the
+    /// Send application logs to seta for debugging/support. Returns the
     /// ticket id the server assigns, for the user to quote; `None` from an
     /// older server, which answers `{ success: true }` with no ticket.
     pub async fn send_logs(&self, payload: &serde_json::Value) -> Result<Option<String>, SetaError> {

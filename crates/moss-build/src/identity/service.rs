@@ -4,7 +4,7 @@
 //!
 //! Identity management is independent of any specific backend service.
 //! This allows the same identity to be used by:
-//! - moss-seta (domain search, purchase)
+//! - seta (domain search, purchase)
 //! - Nostr (content syndication)
 //! - Future services requiring user identity
 //!

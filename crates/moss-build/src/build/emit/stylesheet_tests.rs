@@ -180,6 +180,7 @@ fn every_partial_file_has_a_row() {
         .expect("assets/css/site/ must exist")
         .map(|e| e.expect("readable dir entry").file_name())
         .filter_map(|n| n.to_str().and_then(|s| s.strip_suffix(".css")).map(String::from))
+        .chain(moss_core::css::DECORATIONS.iter().map(|d| d.name.to_string()))
         .collect();
     let in_table: BTreeSet<String> = CSS_PARTIALS.iter().map(|p| p.name.to_string()).collect();
     assert_eq!(
@@ -252,7 +253,10 @@ fn a_partial_only_styles_elements_it_owns() {
 
     // A partial in the `base` layer loses every contest with core, whose rules
     // are all in `shortcodes`, so appending it cannot change which rule wins.
-    for (name, source) in appended.into_iter().filter(|(_, source)| !in_base_layer(source)) {
+    // A decoration styles core's own elements by design: it is core's
+    // decoration of them, shipped apart so a theme can drop it.
+    let decoration = |name: &str| moss_core::css::DECORATIONS.iter().any(|d| d.name == name);
+    for (name, source) in appended.into_iter().filter(|(name, source)| !in_base_layer(source) && !decoration(name)) {
         let mine = declarations(source);
         assert!(
             !mine.is_empty(),

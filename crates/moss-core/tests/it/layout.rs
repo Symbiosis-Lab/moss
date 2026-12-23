@@ -24,16 +24,17 @@ fn tests_dir() -> PathBuf {
 fn every_file_in_tests_it_is_declared_in_main() {
     let it = tests_dir().join("it");
     let main = fs::read_to_string(it.join("main.rs")).unwrap();
-    let mut declared: BTreeSet<String> = main
-        .lines()
-        .filter_map(|l| l.strip_prefix("mod ")?.strip_suffix(';'))
+    // A `mod` under a `#[path]` line names a file kept elsewhere, not one in this directory.
+    let lines: Vec<&str> = main.lines().collect();
+    let declared: BTreeSet<String> = lines
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i == 0 || !lines[i - 1].starts_with("#[path"))
+        .filter_map(|(_, l)| l.strip_prefix("mod ")?.strip_suffix(';'))
         .map(str::to_owned)
         .collect();
     let mut on_disk = stems(&it);
     on_disk.remove("main");
-    // moss-build and moss-cli declare this file under a `#[path]` attribute and hold no copy.
-    declared.remove("layout");
-    on_disk.remove("layout");
     assert_eq!(declared, on_disk, "tests/it/main.rs and the directory disagree");
 }
 

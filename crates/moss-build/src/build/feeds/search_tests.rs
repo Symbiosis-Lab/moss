@@ -2,7 +2,24 @@ use super::*;
 use std::path::Path;
 
 fn segment(html: &str) -> String {
-    segment_html(html).expect("rewrite should succeed")
+    segment_html(words().expect("the segmenter pack loads"), html).expect("rewrite should succeed")
+}
+
+/// The segmenter pack splits Han text exactly where ICU's compiled-in data
+/// did (offsets recorded from it), so moving the data into a pack changes no
+/// site's search index.
+#[test]
+fn the_pack_breaks_han_text_where_the_compiled_in_data_did() {
+    let cases: [(&str, &[usize]); 4] = [
+        ("這是一段用繁體中文寫成的文字", &[0, 6, 12, 15, 21, 27, 33, 36, 42]),
+        ("我们在花园里种了很多植物", &[0, 6, 9, 15, 18, 21, 24, 30, 36]),
+        ("東京都立図書館", &[0, 6, 12, 21]),
+        ("青苔讓網站回到資料夾裡", &[0, 6, 9, 15, 21, 27, 30, 33]),
+    ];
+    let words = words().expect("the segmenter pack loads");
+    for (run, expected) in cases {
+        assert_eq!(words.segment_str(run).collect::<Vec<_>>(), expected, "{run}");
+    }
 }
 
 /// Latin text must survive byte-for-byte: the segmentation pass is a no-op
@@ -403,13 +420,42 @@ fn a_redirect_stub_is_not_indexed() {
     let dir = tempfile::tempdir().unwrap();
     write_bilingual_site(dir.path());
     std::fs::create_dir_all(dir.path().join("old-name")).unwrap();
-    let stub = crate::build::feeds::redirects::generate_redirect_html("/new-name/");
+    let stub = crate::build::feeds::redirects::generate_redirect_html("/new-name/", crate::i18n::Language::En);
     std::fs::write(dir.path().join("old-name/index.html"), stub).unwrap();
     let _serialize = lock_index_counter();
     clear_segment_cache();
     let index = build_search_index(dir.path()).expect("index should build");
     assert_eq!(index.pages, SITE_PAGES);
     assert_eq!(index.skipped, 0, "leaving the stub out is not a skip");
+}
+
+#[test]
+fn search_read_batches_preserve_page_numbers_and_shortfalls() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = dir.path();
+    let write = |i| std::fs::write(site.join(format!("p{i:04}.html")), format!("<p>{i}</p>")).unwrap();
+    for i in 0..473 {
+        write(i);
+    }
+    let sizes = || page_batches(site).map(|b| b.pages.len() + b.unreadable + b.left_out).collect::<Vec<_>>();
+    assert_eq!(sizes(), [473]);
+    for i in 473..READ_BATCH - 1 {
+        write(i);
+    }
+    std::fs::create_dir(site.join("_gated")).unwrap();
+    std::fs::write(site.join("_gated/private.html"), "secret").unwrap();
+    std::fs::write(site.join("quiet.html"), r#"<html><head><meta name="robots" content="noindex"></head></html>"#).unwrap();
+    std::fs::write(site.join("r.html"), [0xff]).unwrap();
+    std::fs::write(site.join("éclair.html"), "fruit").unwrap();
+    std::fs::write(site.join("z.html"), "last ASCII").unwrap();
+    assert_eq!(sizes(), [READ_BATCH, 3]);
+    let read = read_pages(site);
+    assert_eq!((read.pages.len(), read.unreadable, read.left_out), (READ_BATCH + 1, 1, 1));
+    assert_eq!(read.pages[READ_BATCH - 1].rel_path, "z.html");
+    assert_eq!(read.pages[READ_BATCH].source, "fruit");
+    let serial: Vec<_> = walkdir::WalkDir::new(site).sort_by(crate::build::scan::path_collision::nfc_name_order)
+        .into_iter().map(Result::unwrap).filter(|e| e.depth() == 1 && e.file_type().is_file()).collect();
+    assert_eq!(corpus_key(&read.pages), corpus_key(&read_batch(site, &serial).pages));
 }
 
 /// Pages reach Pagefind in composed name order, so an accented name spelled
@@ -497,4 +543,33 @@ fn a_chinese_query_finds_its_page_through_pagefinds_own_search() {
     assert!(out.status.success(), "search failed: {}", String::from_utf8_lossy(&out.stderr));
     let urls: Vec<String> = serde_json::from_slice(&out.stdout).expect("a JSON list of hits");
     assert!(urls.iter().any(|u| u.contains("queer")), "酷兒 did not find the page with 酷兒性: {urls:?}");
+}
+
+/// A damaged segmenter pack fails an index that has Han text to segment, and
+/// a Latin-only site never opens the pack. The pack is kept per process, so
+/// this runs in a child with `MOSS_PACK_DIR` holding the damaged file.
+#[test]
+fn a_damaged_segmenter_pack_fails_only_an_index_with_han_text() {
+    let name = "build::feeds::search::tests::a_damaged_segmenter_pack_fails_only_an_index_with_han_text";
+    let Some(dir) = std::env::var_os("MOSS_PACK_DIR") else {
+        let packs = tempfile::tempdir().unwrap();
+        std::fs::write(packs.path().join(Pack::IcuSegmenter.file_name()), b"not the pack").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env("MOSS_PACK_DIR", packs.path())
+            .output()
+            .unwrap();
+        let out = format!("{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+        assert!(child.status.success() && out.contains("1 passed"), "{out}");
+        return;
+    };
+    assert!(Path::new(&dir).join(Pack::IcuSegmenter.file_name()).exists());
+    let site = |text: &str| {
+        let site = tempfile::tempdir().unwrap();
+        std::fs::write(site.path().join("index.html"), format!("<html lang=\"en\"><body><main><p>{text}</p></main></body></html>")).unwrap();
+        site
+    };
+    build_search_index(site("Moss builds a website from a folder.").path()).expect("a Latin-only site indexes");
+    let error = build_search_index(site("青苔讓網站回到資料夾裡").path()).expect_err("a damaged segmenter pack fails a site with Han text");
+    assert!(error.contains("word breaks for Chinese and Japanese search need") && error.contains("damaged"), "{error}");
 }

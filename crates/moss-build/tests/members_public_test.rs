@@ -8,7 +8,7 @@ use moss_build::build::BuildTrigger;
 mod site;
 
 const SECRET: &str = "quartz-private-sentinel-837461";
-const CONFIG: &str = "schema_version = 6\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\nsearch = true\narchival = true\n[ai]\nllms_txt = true\n";
+const CONFIG: &str = "schema_version = 6\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\nsearch = true\npublish_source = true\n[ai]\nllms_txt = true\n";
 
 fn assert_public(site: &site::Site) {
     let mut count = 0;
@@ -50,8 +50,11 @@ fn members_bodies_never_reach_public_outputs_or_transclusions() {
         ("index.md", "---\ntitle: Journal\n---\nWelcome.\n\n![[members]]\n\n![[no-preview]]\n\n![[paid]]\n\n![[invalid]]\n\n![[broken]]\n"),
         ("members.md", &marked), ("no-preview.md", &no_marker), ("paid.md", &paid),
         ("invalid.md", &invalid), ("broken.md", &broken),
+        ("letters/index.md", "---\ntitle: Letters\n---\n"), ("letters/first.md", &marked.replace("A public title", "First letter")),
     ]);
     assert_public(&site);
+    let listing = site.html("letters/index.html");
+    assert!(listing.contains("Visible preview.") && !listing.contains("members-only"), "the card shows the opening words alone: {listing}");
     assert!(site.html("members/index.html").contains("Visible preview."));
     assert!(site.html("index.html").contains("Visible preview."), "public transclusion keeps the preview");
     assert!(site.html("paid/index.html").contains("Paid public preview."));
@@ -67,7 +70,7 @@ fn members_bodies_never_reach_public_outputs_or_transclusions() {
     assert!(site.html("_gated/no-preview/index.html").contains(SECRET));
     assert!(!site.output("_gated/paid").exists());
     let manifest = manifest_of(&site);
-    let gated = moss_build::build::emit::members::gated_entries(&manifest);
+    let gated = moss_build::build::emit::members::gated_entries(&manifest, &gates_of(&site)).unwrap();
     assert_eq!(
         serde_json::to_value(gated.get("_gated/members/index.html")).unwrap(),
         serde_json::json!({ "access": "subscribers", "fallback": "projection" })
@@ -152,7 +155,9 @@ fn uncertain_members_frontmatter_exposes_no_metadata_or_preview() {
     for (path, source) in &sources {
         assert_eq!(fs::read_to_string(site.root.join(path)).unwrap(), *source);
         let archived = site.html(&format!("_moss/source/{path}"));
-        assert!(archived.contains("members: subscribers"));
+        assert!(archived.contains("<!--members-only-->") && !archived.contains("members:"), "{path}");
+        let url = path.to_lowercase().replace(".md", "/index.html");
+        assert!(!site.output(&format!("_gated/{url}")).exists());
     }
 }
 
@@ -207,13 +212,67 @@ fn malformed_ancestor_members_never_expose_descendant_bodies() {
     for path in ["library/article/index.html", "rss.xml", "_moss/source/library/article.md"] {
         let output = site.html(path);
         assert!(!output.contains(SECRET), "private body leaked into {path}");
-        assert!(output.contains("Visible inherited preview."), "missing public preview in {path}");
+        assert!(!output.contains("Visible inherited preview."), "an ambiguous cascade keeps no preview in {path}");
     }
     for path in ["library/free/index.html", "rss.xml", "_moss/source/library/free.md"] {
         assert!(site.html(path).contains("Explicit public body."), "missing public override in {path}");
     }
     assert_public(&site);
     assert_eq!(fs::read_to_string(site.root.join("library/article.md")).unwrap(), article);
+}
+
+#[test]
+fn read_first_access_preserves_legacy_audiences_and_withholds_ambiguous_artifacts() {
+    let post = |fields: &str| format!("---\n{fields}\n---\nAn authored preview.\n<!--members-only-->\n{SECRET}");
+    let matched = post("access: subscribers\nmembers: subscribers");
+    let alias_only = post("access: subscribers");
+    let paid = post("access: subscribers");
+    let cannot_open = post("access: public");
+    let denied = post(&format!("access: subscribers\nmembers: paid\ntitle: {SECRET}"));
+    let denied_by_home = post(&format!("title: {SECRET}\nurl: authored-denied-route\nexternal_url: https://journal.example/{SECRET}"));
+    let site = site::Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "Home.\n\n![[paid/notes/post]]\n\n![[denied]]"),
+        ("matched.md", &matched), ("new.md", &alias_only), ("denied.md", &denied),
+        ("paid/index.md", "---\ncascade: {members: paid}\n---\nPublic declaration home."),
+        ("paid/notes/index.md", "---\ncascade: {access: subscribers}\n---\nNotes."),
+        ("paid/notes/post.md", &paid),
+        ("paid/notes/data.csv", "record\nAn example paid row\n"),
+        ("paid/ambiguous/index.md", "---\ncascade: {members: paid, access: subscribers}\n---\nAmbiguous."),
+        ("paid/ambiguous/data.csv", "record\nAn example ambiguous row\n"),
+        ("paid/ambiguous/report.md", &denied_by_home),
+        ("sub/index.md", "---\ncascade: {members: subscribers}\n---\nSubscriptions."),
+        ("sub/post.md", &cannot_open),
+        ("sub/free.md", "---\nmembers: public\naccess: public\n---\nEveryone reads this."),
+    ]);
+    assert_public(&site);
+    for path in ["matched/index.html", "new/index.html", "sub/post/index.html"] {
+        assert!(site.html(&format!("_gated/{path}")).contains(SECRET), "{path}");
+    }
+    for path in ["denied/index.html", "paid/notes/post/index.html"] {
+        assert!(!site.output(&format!("_gated/{path}")).exists());
+    }
+    assert!(!site.html("denied/index.html").contains("An authored preview."));
+    assert!(!site.html("paid/ambiguous/report/index.html").contains("An authored preview."));
+    assert!(!site.output("paid/ambiguous/authored-denied-route").exists());
+    assert!(site.html("paid/notes/post/index.html").contains("Paid members only."));
+    assert!(site.html("paid/index.html").contains("Public declaration home."));
+    assert!(site.html("sub/free/index.html").contains("Everyone reads this."));
+    for path in ["paid/notes/data.csv", "paid/ambiguous/data.csv"] {
+        for root in ["", "_gated/", "_moss/source/"] {
+            assert!(!site.output(&format!("{root}{path}")).exists(), "{root}{path}");
+        }
+    }
+    for (path, original) in [("matched.md", &matched), ("new.md", &alias_only), ("denied.md", &denied), ("paid/notes/post.md", &paid), ("sub/post.md", &cannot_open)] {
+        assert_eq!(&fs::read_to_string(site.root.join(path)).unwrap(), original);
+    }
+
+    site.write("matched.md", &denied);
+    site::build_sync(&site.root.to_string_lossy(), BuildTrigger::ContentOnly(vec![site.root.join("matched.md")])).unwrap();
+    assert_public(&site);
+    assert!(!site.output("_gated/matched/index.html").exists());
+    let archived = site.html("_moss/source/matched.md");
+    assert!(archived.contains("<!--members-only-->") && !archived.contains("members:"));
 }
 
 #[test]
@@ -382,6 +441,11 @@ fn manifest_of(site: &site::Site) -> std::collections::HashMap<String, String> {
     hashes["files"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect()
 }
 
+fn gates_of(site: &site::Site) -> moss_build::build::emit::members::Gates {
+    let mp = MossPaths::new(&site.root);
+    moss_build::build::manifest::gates(&mp.generations_dir(), &mp.current_generation_id().unwrap()).unwrap()
+}
+
 const MAP_SITE: &[(&str, &str)] = &[
     (".moss/config.toml", CONFIG),
     ("index.md", "---\ntitle: Harbour watch\n---\nWelcome.\n"),
@@ -419,7 +483,7 @@ fn a_data_file_under_a_members_cascade_is_published_only_under_the_gated_prefix(
 
     let manifest = manifest_of(&site);
     assert!(!manifest.contains_key("maps/incidents/incidents.csv"));
-    let gated = moss_build::build::emit::members::gated_entries(&manifest);
+    let gated = moss_build::build::emit::members::gated_entries(&manifest, &gates_of(&site)).unwrap();
     assert_eq!(
         serde_json::to_value(&gated).unwrap(),
         serde_json::json!({
@@ -682,4 +746,41 @@ fn a_script_that_is_not_served_is_not_named() {
     ]);
     assert_eq!(assert_named_are_published(&site, &site.notes), ["maps/detail.js"], "{:?}", site.notes);
     assert!(!site.output("script.js").exists());
+}
+
+/// A network's copy is made from the article map, so a members page goes out as its public part alone.
+#[test]
+fn a_copy_of_a_members_page_holds_nothing_from_below_the_line() {
+    use moss_build::syndication::{channel::ChannelSpec, shape::{shape_with, ShapeOptions}};
+    let page = format!("---\ntitle: Tide tables\ndate: 2026-01-01\nmembers: subscribers\nsyndicate: [bluesky]\n---\nVisible preview.\n<!--members-only-->\n{SECRET}\n\n![{SECRET}](/{SECRET}.jpg)\n");
+    let no_line = format!("---\ntitle: Moon tables\ndate: 2026-01-02\nmembers: subscribers\nsyndicate: [bluesky]\n---\n{SECRET}\n");
+    let site = site::Site::new(&[(".moss/config.toml", CONFIG), ("index.md", "# Journal\n"), ("tides.md", &page), ("moon.md", &no_line)]);
+    for gated in ["_gated/tides/index.html", "_gated/moon/index.html"] {
+        assert!(site.html(gated).contains(SECRET), "{gated} is the members' version");
+    }
+    let map = moss_build::build::scan::article_map::ArticleMap::load(&site.root.join(".moss")).unwrap();
+    let [tides, moon] = ["tides.md", "moon.md"].map(|source| map.articles.values().find(|a| a.source_path == source).expect(source));
+    assert_eq!(tides.syndicate.as_deref(), Some(&["bluesky".to_string()][..]));
+    let tides_body = map.body_of(tides).unwrap();
+    assert!(tides_body.content.contains("Visible preview.") && tides_body.html_content.as_ref().unwrap().contains("Visible preview."));
+    // Not in the map, and not in the shards that hold the bodies either.
+    let store = moss_build::build::cache::ObjectStore::new(moss_build::moss_paths::MossPaths::new(&site.root).cache_local_objects());
+    for oid in &map.body_shards {
+        let shard = std::fs::read_to_string(store.get_path(oid).expect("a shard")).unwrap();
+        assert!(!shard.contains(SECRET), "shard {oid}");
+    }
+    for post in [tides, moon] {
+        let body = map.body_of(post).unwrap();
+        let written = format!("{}{}{:?}", serde_json::to_string(post).unwrap(), body.content, body.html_content);
+        assert!(!written.contains(SECRET), "{written}");
+        for (form, max) in [("short", 3000), ("thread", 3000), ("long", 3000), ("teaser", 300)] {
+            let spec: ChannelSpec = serde_json::from_value(serde_json::json!({ "forms": [form], "max_chars": max, "images": { "max": 4, "alt": true } })).unwrap();
+            let Ok(copy) = shape_with(&body.of(post), &spec, "https://journal.example", &ShapeOptions::default()) else {
+                assert_eq!(form, "thread", "only a thread can be refused for a page of one part");
+                continue;
+            };
+            let sent = format!("{copy:?}");
+            assert!(!sent.contains(SECRET), "{form}: {sent}");
+        }
+    }
 }

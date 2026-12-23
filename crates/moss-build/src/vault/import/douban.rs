@@ -175,6 +175,10 @@ pub(crate) async fn import_tofu_backup(
             total_pages: total,
             kept_pages: 0,
             failed_pages: 0,
+            broken_pages: 0,
+            failures: Vec::new(),
+            kept_stubs: Vec::new(),
+            kept_edited: Vec::new(),
             skipped_pages: 0,
             duplicate_pages: 0,
             unreachable_variants: 0,
@@ -182,9 +186,11 @@ pub(crate) async fn import_tofu_backup(
             left_by_redirect: 0,
             linked_files_downloaded: 0,
             oversized_files: 0,
-            widgets_carried: 0,
+            widget_carries: Vec::new(),
             widget_gaps: Vec::new(),
+            sized_headings: Vec::new(),
             capped: false,
+            stopped: false,
             remaining_urls: 0,
             sitemap_urls: 0,
             sitemap_truncated: false,
@@ -468,7 +474,7 @@ fn reshared_block(r: &Value) -> String {
         .join("\n>\n")
 }
 
-fn escape_link_text(s: &str) -> String {
+pub(super) fn escape_link_text(s: &str) -> String {
     s.replace('[', "\\[").replace(']', "\\]")
 }
 

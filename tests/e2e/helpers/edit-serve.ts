@@ -93,11 +93,12 @@ export async function openShell(page: Page, serve: EditServe, ready: string, vie
   return { shell, preview };
 }
 
-/** `openShell`, then the editor opened beside the preview. */
+/** `openShell`, then the editor opened: beside the preview, or in its place at a phone's width (shell-host's `narrow`). */
 export async function openEditor(page: Page, serve: EditServe, ready: string, viewport?: { width: number; height: number }): Promise<{ shell: Frame; editor: Frame; preview: Frame }> {
   const { shell, preview } = await openShell(page, serve, ready, viewport);
   const editor = await frameOf(page, 'moss-editor-frame');
   await shell.click('#moss-edit-button');
-  await expect(page.locator('#moss-frames')).toHaveAttribute('data-editor', 'split', { timeout: 10_000 });
+  const narrow = await page.evaluate(() => matchMedia('(max-width: 760px)').matches);
+  await expect(page.locator('#moss-frames')).toHaveAttribute('data-editor', narrow ? 'full' : 'split', { timeout: 10_000 });
   return { shell, editor, preview };
 }

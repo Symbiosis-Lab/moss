@@ -1,4 +1,4 @@
-//! The list of files `moss deploy` hands a deploy plugin is the published set,
+//! The list of files `moss publish` hands a deploy plugin is the published set,
 //! drafts left out, written with `/` on every system. The separator check can
 //! only fail on Windows.
 
@@ -41,7 +41,7 @@ fn a_deploy_plugin_is_handed_forward_slash_paths_without_a_nested_draft() {
     write(&root, ".moss/plugins/list/main.bundle.js", PLUGIN);
 
     let out = Command::new(MOSS)
-        .args(["deploy", root.to_str().unwrap(), "--allow-plugins"])
+        .args(["publish", root.to_str().unwrap(), "--allow-plugins"])
         .env("MOSS_HOME", &home)
         .env("HOME", &home)
         .env("USERPROFILE", &home)
@@ -57,4 +57,7 @@ fn a_deploy_plugin_is_handed_forward_slash_paths_without_a_nested_draft() {
     assert!(listed.iter().all(|f| !f.contains('\\')), "{listed:?}");
     assert!(listed.iter().any(|f| f.starts_with("notes/visible")), "{listed:?}");
     assert!(!listed.iter().any(|f| f.contains("plans")), "the draft is withheld: {listed:?}");
+    // A host that runs Jekyll on a branch would turn the copies into pages without it.
+    assert!(listed.iter().any(|f| f == ".nojekyll"), "{listed:?}");
+    assert!(listed.iter().any(|f| f == "notes/visible/index.md"), "the page's copy is sent: {listed:?}");
 }

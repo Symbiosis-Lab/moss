@@ -227,7 +227,7 @@ fn shared_social_data_rejects_the_reserved_review_id() {
 /// first-party `review.json`, the legacy directory, no plugin identity — are
 /// not hand-duplicated here. This test and the TS mock's own test
 /// (`plugins/matters/src/__tests__/social-integration.test.ts`) both read
-/// `open/fixtures/social-data-fence-cases.json`, so the Rust guard and its
+/// `fixtures/social-data-fence-cases.json`, so the Rust guard and its
 /// TS mirror cannot silently drift the way the mock and the real guard once
 /// did (the regression this whole exception exists to fix).
 ///
@@ -646,4 +646,24 @@ fn delete_entry_inner_rejects_the_project_root_itself() {
     let dir = tempfile::tempdir().unwrap();
     let err = delete_entry_inner(dir.path(), dir.path().to_str().unwrap()).unwrap_err();
     assert!(err.contains("Cannot delete the project root"), "{err}");
+}
+
+#[test]
+fn trash_refusal_reports_only_confirmed_moves_and_stops_at_the_failed_file() {
+    let root = project_root();
+    let paths: Vec<_> = ["gone", "first", "locked", "last"].iter()
+        .map(|name| root.path().join(name).to_string_lossy().into_owned()).collect();
+    for path in &paths[1..] { std::fs::write(path, "draft").unwrap(); }
+    let refuse = || trash::Error::Unknown { description: "unavailable".into() };
+    let error = trash_entries(root.path(), &paths, |target| {
+        if target.ends_with("locked") { return Err(refuse()); }
+        std::fs::rename(target, target.with_extension("moved")).unwrap();
+        Ok(())
+    }).unwrap_err();
+    assert!(error.contains("locked") && error.contains("One item moved") && error.contains("One item was not attempted"), "{error}");
+    assert!(root.path().join("first.moved").exists());
+    assert!(paths[2..].iter().all(|path| std::fs::read_to_string(path).unwrap() == "draft"));
+    let single = trash_entries(root.path(), &paths[2..3], |_| Err(refuse())).unwrap_err();
+    assert!(single.contains("try again") && !single.contains("Finder"), "{single}");
+    assert!(root.path().join("locked").exists());
 }

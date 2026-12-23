@@ -29,6 +29,7 @@ pub(crate) fn cause_line(r: &RemovedAddress) -> String {
     match r.reason {
         RemovalReason::AuthorRemoved => return format!("{at} is gone because you deleted its source ({src})."),
         RemovalReason::Withheld => return format!("{at} is no longer published because {src} says `draft: true`."),
+        RemovalReason::HeldCopy => return format!("{at} is no longer published because {src} is a copy your cloud drive left beside another page."),
         _ => {}
     }
     pending_line(&r.pending())
@@ -58,9 +59,9 @@ pub(crate) fn pending_line(p: &PendingRemoval) -> String {
 }
 
 /// One entry of the refusal: a folder that two or more moved addresses share
-/// (`old`, `new`, how many), or one address on its own.
+/// (`old`, `new`, the output paths under it), or one address on its own.
 enum Group<'a> {
-    Folder { old: String, new: String, count: usize },
+    Folder { old: String, new: String, paths: Vec<String> },
     One(&'a PendingRemoval),
 }
 
@@ -98,16 +99,16 @@ fn groups(pending: &[PendingRemoval]) -> Vec<Group<'_>> {
         }
     };
     let folders: Vec<Option<(String, String)>> = pairs.into_iter().map(|p| p.map(lift)).collect();
-    let mut sizes: std::collections::BTreeMap<&(String, String), usize> = std::collections::BTreeMap::new();
-    for f in folders.iter().flatten() {
-        *sizes.entry(f).or_default() += 1;
+    let mut members: std::collections::BTreeMap<&(String, String), Vec<String>> = std::collections::BTreeMap::new();
+    for (p, f) in pending.iter().zip(&folders) {
+        if let Some(f) = f { members.entry(f).or_default().push(p.path.clone()) }
     }
     let mut printed = std::collections::BTreeSet::new();
     let mut groups = Vec::new();
     for (p, folder) in pending.iter().zip(&folders) {
-        match folder.as_ref().filter(|f| sizes[f] > 1) {
+        match folder.as_ref().filter(|f| members[f].len() > 1) {
             Some(f) if printed.insert(f) => {
-                groups.push(Group::Folder { old: f.0.clone(), new: f.1.clone(), count: sizes[f] })
+                groups.push(Group::Folder { old: f.0.clone(), new: f.1.clone(), paths: members[f].clone() })
             }
             Some(_) => {}
             None => groups.push(Group::One(p)),
@@ -122,9 +123,10 @@ fn grouped_lines(pending: &[PendingRemoval]) -> Vec<String> {
     groups(pending)
         .into_iter()
         .map(|g| match g {
-            Group::Folder { old, new, count } => format!(
-                "{count} pages under {old} now live under {new}. To keep them working, add {} under [redirects] \
+            Group::Folder { old, new, paths } => format!(
+                "{} pages under {old} now live under {new}. To keep them working, add {} under [redirects] \
                  in .moss/config.toml.",
+                paths.len(),
                 redirect_line(&old, &new)
             ),
             Group::One(p) => pending_line(p),
@@ -132,23 +134,39 @@ fn grouped_lines(pending: &[PendingRemoval]) -> Vec<String> {
         .collect()
 }
 
-/// The `[redirects]` lines that keep every moved address working, as they go
-/// in `.moss/config.toml`: one per folder moved together, one per other move.
-pub(crate) fn redirect_lines(pending: &[PendingRemoval]) -> Vec<String> {
+/// A `[redirects]` line that keeps moved addresses working: `from` = `to`,
+/// and the output paths of the pending removals it keeps.
+#[derive(Clone, Debug, serde::Serialize, specta::Type, PartialEq, Eq)]
+pub struct ProposedRedirect {
+    pub from: String,
+    pub to: String,
+    pub paths: Vec<String>,
+}
+
+/// The redirects that keep every moved address working: one per folder moved
+/// together, one per other move.
+pub fn proposed_redirects(pending: &[PendingRemoval]) -> Vec<ProposedRedirect> {
     groups(pending)
         .into_iter()
         .filter_map(|g| match g {
-            Group::Folder { old, new, .. } => Some(redirect_line(&old, &new)),
-            Group::One(PendingRemoval { address, cause: RemovalCause::Moved { to }, .. }) => Some(redirect_line(address, to)),
+            Group::Folder { old, new, paths } => Some(ProposedRedirect { from: old, to: new, paths }),
+            Group::One(PendingRemoval { path, address, cause: RemovalCause::Moved { to } }) => {
+                Some(ProposedRedirect { from: address.clone(), to: to.clone(), paths: vec![path.clone()] })
+            }
             Group::One(_) => None,
         })
         .collect()
 }
 
-/// Where a capped list is given in full.
-pub(crate) const JSON_LISTS_ALL: &str = "`moss deploy --dry-run --json` lists every one";
+/// [`proposed_redirects`] as they go in `.moss/config.toml`.
+pub(crate) fn redirect_lines(pending: &[PendingRemoval]) -> Vec<String> {
+    proposed_redirects(pending).iter().map(|r| redirect_line(&r.from, &r.to)).collect()
+}
 
-/// The cut line of a list `moss deploy --dry-run --json` gives in full.
+/// Where a capped list is given in full.
+pub(crate) const JSON_LISTS_ALL: &str = "`moss publish --dry-run --json` lists every one";
+
+/// The cut line of a list `moss publish --dry-run --json` gives in full.
 pub(crate) fn more_in_json<T>(rest: &[T]) -> String {
     format!("and {} more; {JSON_LISTS_ALL}", rest.len())
 }
@@ -183,7 +201,7 @@ pub(crate) fn refusal_text(pending: &[PendingRemoval]) -> String {
     }
     let text = format!(
         "Nothing published — {}:\n{}Either keep {} for members (`members:` on the page, or `cascade:` on its folder's home), \
-         or accept that and publish with `moss deploy --accept-removals`.",
+         or accept that and publish with `moss publish --accept-removals`.",
         if opened.len() == 1 { "1 address that was for members only would be open to everyone".to_string() }
         else { format!("{} addresses that were for members only would be open to everyone", opened.len()) },
         capped_lines_cut(&opened, pending_line, more_in_json),
@@ -200,7 +218,7 @@ fn lost_refusal_text(pending: &[PendingRemoval]) -> String {
     };
     format!(
         "Nothing published — {head}:\n{}Either keep {} working (for a moved page, add the redirect shown), \
-         or accept losing {them} and publish with `moss deploy --accept-removals`.",
+         or accept losing {them} and publish with `moss publish --accept-removals`.",
         capped_lines_cut(&grouped_lines(pending), String::clone, more_in_json),
         if pending.len() == 1 { "the page" } else { "the pages" },
     )
@@ -306,7 +324,7 @@ fn stale_refusal_text(pages: &[String]) -> Option<String> {
     if pages.is_empty() { return None; }
     Some(format!(
         "Nothing published — these pages would roll back to older source content:\n{}\nRestore the current files and rebuild. \
-         If this is a deliberate revert, accept it with `moss deploy --accept-stale-content`.",
+         If this is a deliberate revert, accept it with `moss publish --accept-stale-content`.",
         pages.iter().map(|p| format!("  {p}")).collect::<Vec<_>>().join("\n"),
     ))
 }
@@ -347,7 +365,7 @@ mod tests {
              /map/rows.csv was for members only and would be open to everyone.\n  \
              /post/ was for members only and would be open to everyone.\n\
              Either keep them for members (`members:` on the page, or `cascade:` on its folder's home), \
-             or accept that and publish with `moss deploy --accept-removals`."
+             or accept that and publish with `moss publish --accept-removals`."
         );
         let accepted = opened.into_iter().collect();
         let removed = [RemovedAddress { path: "post/index.html".into(), reason: RemovalReason::Opened, moved_to: None, source: None }];

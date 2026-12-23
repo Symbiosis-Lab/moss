@@ -43,3 +43,14 @@ fn a_page_named_decomposed_on_disk_opens_under_its_composed_path() {
     assert_eq!(info.source_path.as_deref(), Some("Caf\u{e9}.md"));
     assert_eq!(info.title, "The cafe");
 }
+
+#[test]
+fn a_rooted_wiki_card_reads_the_heading_of_the_selected_note() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("docs")).unwrap();
+    std::fs::write(tmp.path().join("Page.md"), "# Wrong page\n").unwrap();
+    std::fs::write(tmp.path().join("docs/Page.md"), "# Right page\n\n## Next steps\n").unwrap();
+    let info = reference_card_for("/docs/Page.md#Next steps", "index.md", tmp.path()).unwrap();
+    assert_eq!(info.source_path.as_deref(), Some("docs/Page.md"));
+    assert_eq!(info.heading.as_deref(), Some("Next steps"));
+}

@@ -7,7 +7,7 @@
 pub fn plan(config_text: &str) -> Result<Option<String>, String> {
     let mut table: toml::Table = toml::from_str(config_text).map_err(|e| format!("could not read .moss/config.toml: {e}"))?;
     let mut changed = false;
-    for kind in table.get_mut("terms").and_then(toml::Value::as_table_mut).into_iter().flat_map(|terms| terms.iter_mut().map(|(_, kind)| kind)) {
+    for kind in super::properties::kinds(&mut table) {
         let Some(kind) = kind.as_table_mut() else { continue };
         if kind.get("type").and_then(toml::Value::as_str) == Some("place") && !kind.contains_key("landscape") {
             kind.insert("landscape".to_string(), toml::Value::String(crate::build::place_map::DETAIL_LANDSCAPE.to_string()));

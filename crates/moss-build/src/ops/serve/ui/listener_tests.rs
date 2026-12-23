@@ -120,6 +120,51 @@ fn ui_listener_is_separate_and_recorded_and_shuts_down() {
         });
 }
 
+/// Run `moss doctor --surface` on the folder while a preview serves it, with
+/// the preview's build sealed or not. Returns doctor's exit code.
+fn doctor_beside_a_preview(sealed: bool) -> i32 {
+    let _guard = crate::infra::home::MOSS_HOME_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            let config = config(root.path());
+            let site = config.site_dir_cell.read().unwrap().dir.clone();
+            if sealed {
+                let paths = crate::moss_paths::MossPaths::new(&site);
+                std::fs::create_dir_all(paths.generation_dir("gen001")).unwrap();
+                std::fs::create_dir_all(paths.generations_dir()).unwrap();
+                paths.set_current_ptr("gen001").unwrap();
+                std::fs::write(crate::build::manifest::publish_view::receipt_path(&paths.generations_dir(), "gen001"), b"[]").unwrap();
+            }
+            let (_preview, _ui, shutdown) = start_server(config).await.unwrap();
+            let args = ["--surface".to_string(), site.to_string_lossy().into_owned()];
+            let code = tokio::task::spawn_blocking(move || crate::cli::doctor::run(&args))
+                .await
+                .unwrap();
+            shutdown.send(()).unwrap();
+            code
+        })
+}
+
+/// `moss doctor` reads the last finished build of the preview serving a
+/// folder instead of being refused by it.
+#[test]
+fn doctor_runs_while_the_folder_is_served() {
+    assert_eq!(doctor_beside_a_preview(true), 0);
+}
+
+/// A preview with no sealed build yet has nothing finished to read.
+#[test]
+fn doctor_will_not_read_a_build_the_preview_has_not_finished() {
+    assert_eq!(doctor_beside_a_preview(false), 1);
+}
+
 /// A request with the `Host` a proxy would forward, which a URL-based client
 /// derives from the address instead.
 fn get_as(port: u16, host: &str, path: &str, cookie: Option<&str>) -> (u16, String) {

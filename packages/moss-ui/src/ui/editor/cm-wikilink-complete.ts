@@ -12,6 +12,7 @@ import {
   type CompletionResult,
 } from '@codemirror/autocomplete';
 import { completionSource } from './cm-completion.js';
+import { beginPending, pendingInsertExtension } from './cm/pending-insert.js';
 import { syntaxTree } from '@codemirror/language';
 import type { Extension, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -97,6 +98,10 @@ export function wikilinkBracketCloseHandler(): Extension {
     const afterCursor = view.state.doc.sliceString(to, line.to);
     const close = wikilinkBracketClose(beforeCursor, afterCursor);
     if (!close) return false;
+    if (close.insert === '[]]' && !isInCode(view.state, from)) {
+      const open = beforeCursor.endsWith('![') ? '![[' : '[[';
+      if (beginPending(view, from - (open.length - 1), to, open, ']]')) return true;
+    }
     view.dispatch({
       changes: { from, to, insert: close.insert },
       selection: { anchor: from + close.caretOffset },
@@ -128,5 +133,6 @@ export function wikilinkCompleteExtension(
   return [
     autocompletion({ override: [silentInCode(completionSource(opts))], tooltipClass: () => 'moss-menu', optionClass: () => 'moss-menu-row' }),
     wikilinkBracketCloseHandler(),
+    pendingInsertExtension,
   ];
 }

@@ -1,0 +1,389 @@
+use super::*;
+
+fn cap() -> ImportCapability {
+    ImportCapability {
+        version: 1, site_id: "press".into(), owner_email: "owner@example.test".into(),
+        incarnation: "first".into(), audience: crate::email::client::ImportAudience { audience_id: "a".repeat(64), audience_revision: "b".repeat(64) }, statement: IMPORT_STATEMENT.into(), scopes: vec![String::new()],
+        max_rows: 10_000, ready: true,
+    }
+}
+
+fn list() -> List {
+    let entries = classify(serde_json::json!({
+        "moss_single_newsletter_id":"one",
+        "members":[
+            {"email":"a@example.test","newsletters":[{"id":"one"}]},
+            {"email":"b@example.test","newsletters":[{"id":"one"}]},
+            {"email":"elsewhere@example.test","newsletters":[{"id":"other"}]},
+            {"email":"left@example.test","newsletters":[]},
+            {"email":"missing@example.test"},
+            {"email":"suppressed@example.test","subscribed":true,"email_suppression":{"suppressed":true}}
+        ]
+    }), "import-one").unwrap();
+    let mut list = List {
+        folder: PathBuf::from("press"), identity: (1,2), id: "private".into(), last_handoff: "import-one".into(),
+        sources: BTreeMap::from([("https://press.example/".into(), entries)]), removed: HashSet::new(), transfer: None, migration: None, pending: BTreeMap::new(),
+    };
+    list.migration = Some(Migration::signed(&list, "https://press.example/", "import-one", "2026-12-21T00:00:00Z".into()).unwrap());
+    list
+}
+
+fn manual(list: &mut List, kind: &str, id: &str, stated: bool) {
+    let action = Action::new(list, kind, id, "2026-01-01T00:00:00Z", &list.sources[kind], stated).unwrap();
+    list.pending.insert(id.into(), action);
+}
+
+#[test]
+fn ghost_and_paste_keep_separate_authority_across_restart_and_later_imports() {
+    let mut list = list();
+    let mut entries = BTreeMap::new();
+    add_entry(&mut entries, "old@example.test", Some(true), "never-approved").unwrap();
+    add_entry(&mut entries, "first@example.test", Some(true), "first").unwrap();
+    list.sources.insert("paste".into(), entries);
+    manual(&mut list, "paste", "first", false);
+    list.last_handoff = "first".into();
+    let mut list: List = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+    let mut service = cap();
+    service.ready = false;
+    assert!(enroll(&mut list, HashSet::new(), &service, "destination").is_err());
+    assert!(enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap());
+    let plan = list.transfer.as_mut().unwrap();
+    let original = serde_json::to_vec(&plan.batches).unwrap();
+    let paste = &plan.batches.last().unwrap().request;
+    assert_eq!(paste.rows.len(), 1);
+    assert_eq!(paste.rows[0].email, "first@example.test");
+    assert_eq!(serde_json::to_value(paste).unwrap()["intent"], "import_subscribers");
+    assert!(serde_json::to_value(paste).unwrap().get("statement").is_none());
+    assert_eq!(serde_json::to_value(&plan.batches[0].request).unwrap()["intent"], "migrate_subscribers");
+    add_entry(list.sources.get_mut("paste").unwrap(), "second@example.test", Some(true), "second").unwrap();
+    manual(&mut list, "paste", "second", true);
+    assert!(enroll(&mut list, HashSet::new(), &cap(), "other").is_err());
+    assert!(enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap());
+    assert!(!enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap());
+    let mut batches = list.transfer.unwrap().batches;
+    let next = batches.pop().unwrap().request;
+    assert_eq!(serde_json::to_vec(&batches).unwrap(), original);
+    assert_eq!(next.rows.len(), 1);
+    assert_eq!(next.rows[0].email, "second@example.test");
+    assert_eq!(serde_json::to_value(&next).unwrap()["statement"], IMPORT_STATEMENT);
+}
+
+#[test]
+fn ghost_suppressions_go_first_only_matching_readers_enter_the_plan() {
+    let mut list = list();
+    let group = audience(&list, HashSet::new()).unwrap().unwrap();
+    assert_eq!(group.rows.iter().filter(|(_,r)| r.subscribed == Some(true)).count(), 2);
+    let mut service = cap();
+    service.max_rows = 1;
+    let plan = prepare(&list, group, &service, "destination".into()).unwrap();
+    let rows: Vec<_> = plan.batches.iter().map(|b| &b.request.rows[0]).collect();
+    assert_eq!(rows.iter().map(|r| r.email.as_str()).collect::<Vec<_>>(),
+        ["left@example.test", "suppressed@example.test", "a@example.test", "b@example.test"]);
+    assert!(rows[..2].iter().all(|r| r.subscribed.is_none() && r.suppressed.is_some()));
+    assert!(rows[2..].iter().all(|r| r.subscribed == Some(true) && r.suppressed.is_none()));
+    list.sources.insert("other".into(), BTreeMap::new());
+    let restricted = audience(&list, HashSet::new()).unwrap().unwrap();
+    assert_eq!(restricted.rows.iter().filter(|(_,r)| r.subscribed == Some(true)).count(), 0);
+    assert_eq!(restricted.rows.len(), 2);
+}
+
+#[test]
+fn ghost_restart_preserves_the_original_request_and_removal_blocks_replay() {
+    let mut list = list();
+    list.sources.insert("paste".into(), BTreeMap::new());
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    let batch = list.transfer.as_ref().unwrap().batches.last().unwrap().request.clone();
+    pending_batch(&mut list, "destination", &batch).unwrap().attempted = true;
+    let mut restored: List = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+    assert!(restored.transfer.as_ref().unwrap().in_flight("a@example.test"));
+    assert!(pending_batch(&mut restored, "another-site", &batch).is_err());
+    let resumed = pending_batch(&mut restored, "destination", &batch).unwrap();
+    assert_eq!(serde_json::to_vec(&resumed.request).unwrap(), serde_json::to_vec(&batch).unwrap());
+    check_rows(&restored, &HashSet::new(), &batch).unwrap();
+    restored.transfer.as_mut().unwrap().supersede_ghost();
+    assert!(check_rows(&restored, &HashSet::new(), &batch).is_err());
+    restored.transfer.as_mut().unwrap().batches.last_mut().unwrap().superseded = false;
+    restored.transfer.as_mut().unwrap().exclude("a@example.test");
+    assert!(restored.transfer.as_ref().unwrap().in_flight("a@example.test"));
+    restored.removed.insert("a@example.test".into());
+    assert!(check_rows(&restored, &HashSet::new(), &batch).is_err());
+}
+
+#[test]
+fn ghost_retries_only_dated_deferred_rows_once_in_original_order() {
+    use crate::email::client::ImportResult;
+    let mut list = list();
+    list.sources.insert("paste".into(), BTreeMap::new());
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    let plan = list.transfer.as_mut().unwrap();
+    for batch in &mut plan.batches {
+        batch.attempted = true;
+        batch.receipt = Some(ImportReceipt {
+            version: 1, site_id: "press".into(), incarnation: "first".into(), audience: batch.request.audience.clone(), batch_id: batch.request.batch_id.clone(),
+            scope: String::new(), replayed: false, results: batch.request.rows.iter().enumerate().map(|(index,r)| ImportResult {
+                index, reason: None, status: if r.suppressed.is_some() { "suppressed" } else { "deferred" }.into(),
+                retry_at: (r.email == "b@example.test").then(|| "2026-01-01T00:00:00Z".into()),
+            }).collect(),
+        });
+    }
+    assert!(plan.suppressed_first());
+    for status in ["held", "skipped", "deferred"] {
+        plan.batches[0].receipt.as_mut().unwrap().results[0].status = status.into();
+        assert!(!plan.suppressed_first());
+    }
+    plan.batches[0].receipt.as_mut().unwrap().results[0].status = "suppressed".into();
+    plan.batches.last_mut().unwrap().after = 1767225600;
+    assert!(deferred(&list, &HashSet::new(), 1767225601).unwrap().0.is_none());
+    list.transfer.as_mut().unwrap().batches.last_mut().unwrap().after = 0;
+    list.transfer.as_mut().unwrap().batches.last_mut().unwrap().depth = 8;
+    assert!(deferred(&list, &HashSet::new(), 1767225601).unwrap().0.is_none());
+    let plan = list.transfer.as_mut().unwrap();
+    let last = plan.batches.last_mut().unwrap();
+    let row = last.receipt.as_mut().unwrap().results.iter_mut().find(|r| r.retry_at.is_some()).unwrap();
+    row.reason = Some("weekly_limit".into());
+    let weekly = deferred(&list, &HashSet::new(), 1767225601).unwrap().0.unwrap();
+    assert_eq!(weekly.depth, 8);
+    assert_eq!(weekly.weekly, 1);
+    list.transfer.as_mut().unwrap().batches.last_mut().unwrap().weekly = 8;
+    let resumed: List = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+    assert_eq!(deferred(&resumed, &HashSet::new(), 1767225601).unwrap().0.unwrap().weekly, 9);
+    list.transfer.as_mut().unwrap().batches.last_mut().unwrap().weekly = 52;
+    assert!(deferred(&list, &HashSet::new(), 1767225601).unwrap().0.is_none());
+    let last = list.transfer.as_mut().unwrap().batches.last_mut().unwrap();
+    let row = last.receipt.as_mut().unwrap().results.iter_mut().find(|r| r.retry_at.is_some()).unwrap();
+    row.reason = Some("retry_exhausted".into());
+    row.retry_at = None;
+    assert!(deferred(&list, &HashSet::new(), 1767225601).unwrap().0.is_none());
+    let plan = list.transfer.as_mut().unwrap();
+    let last = plan.batches.last_mut().unwrap();
+    last.depth = 0;
+    let row = last.receipt.as_mut().unwrap().results.iter_mut().find(|r| r.reason.as_deref() == Some("retry_exhausted")).unwrap();
+    row.reason = Some("history_unavailable".into());
+    row.retry_at = Some("2026-01-01T00:00:00Z".into());
+    let parent = plan.batches.last().unwrap().request.clone();
+    let due = 1767225600;
+    let (child, when) = deferred(&list, &HashSet::new(), due - 1).unwrap();
+    assert!(child.is_none());
+    assert_eq!(when, Some(due));
+    assert!(deferred(&list, &HashSet::from(["b@example.test".into()]), due + 1).unwrap().0.is_none());
+    let child = deferred(&list, &HashSet::new(), due + 1).unwrap().0.unwrap();
+    assert_eq!(child.request.retry_of.as_ref(), Some(&parent.batch_id));
+    assert_ne!(child.request.batch_id, parent.batch_id);
+    assert_eq!(serde_json::to_value(&child.request.authority).unwrap(), serde_json::to_value(&parent.authority).unwrap());
+    assert_eq!(child.request.rows.len(), 1);
+    assert_eq!(child.request.rows[0].email, "b@example.test");
+    list.transfer.as_mut().unwrap().batches.push(child);
+    assert!(deferred(&list, &HashSet::new(), due + 2).is_err());
+}
+
+#[test]
+fn ghost_existing_subscribers_preserve_explicit_withdrawals_without_positive_rows() {
+    let mut list = list();
+    let csv = csv_entries(b"email,subscribed_to_emails\na@example.test,true\n A@EXAMPLE.TEST ,false\nb@example.test,\nc@example.test,unknown\n", "csv").unwrap();
+    list.migration = None;
+    list.sources = BTreeMap::from([("import:csv".into(), csv)]);
+    let shown = audience(&list, HashSet::new()).unwrap().unwrap();
+    assert_eq!((shown.rows.iter().filter(|(_,r)| r.subscribed == Some(true)).count(), shown.rows.len()), (0, 1));
+    assert_eq!(shown.rows[0].1.email, "a@example.test");
+    assert_eq!(shown.rows[0].1.suppressed.as_deref(), Some("unsubscribed"));
+    manual(&mut list, "import:csv", "csv", false);
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    let plan = list.transfer.as_ref().unwrap();
+    assert_eq!(plan.batches.len(), 1);
+    assert_eq!(plan.batches[0].request.source, "import:csv");
+    assert!(!plan.suppressed_first());
+    assert!(csv_entries(b"email,subscribed_to_emails,subscribed_to_emails\na@example.test,true,false\n","csv").is_err());
+}
+
+#[test]
+fn ghost_mixed_sources_share_one_plan_and_negative_rows_go_first() {
+    let mut list = list();
+    let pasted = ["A@example.test", "paste@example.test", "left@example.test"];
+    let mut entries = BTreeMap::new();
+    for email in pasted { add_entry(&mut entries, email, Some(true), "paste").unwrap(); }
+    list.sources.insert("paste".into(), entries);
+    manual(&mut list, "paste", "paste", false);
+    list.sources.insert("import:csv".into(), csv_entries(
+        b"email,subscribed_to_emails\nA@example.test,false\nunknown@example.test,\n", "file").unwrap());
+    manual(&mut list, "import:csv", "file", false);
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    let batches = &list.transfer.as_ref().unwrap().batches;
+    assert_eq!(batches.iter().map(|b| b.request.source.as_str()).collect::<Vec<_>>(),
+        ["import:csv", "import:ghost", "import:ghost", "paste"]);
+    assert_eq!(batches.iter().flat_map(|b| &b.request.rows).map(|r| r.email.as_str()).collect::<Vec<_>>(),
+        ["a@example.test", "left@example.test", "suppressed@example.test", "b@example.test", "paste@example.test"]);
+    assert!(batches[..2].iter().all(|b| b.request.rows.iter().all(|r| r.suppressed.is_some())));
+    let mut wrong = batches[3].request.clone();
+    wrong.source = "import:csv".into();
+    assert!(check_rows(&list, &HashSet::new(), &wrong).is_err());
+    let plan = list.transfer.as_mut().unwrap();
+    plan.exclude("a@example.test");
+    plan.exclude("b@example.test");
+    assert_eq!(plan.batches.len(), 3);
+    assert_eq!(plan.batches[0].request.rows[0].suppressed.as_deref(), Some("unsubscribed"));
+    assert_eq!(plan.batches[2].request.rows[0].email, "paste@example.test");
+}
+
+#[test]
+fn ghost_missing_newsletter_id_is_not_a_withdrawal() {
+    let mut list = list();
+    let entries = classify(serde_json::json!({"members":[{"email":"unknown@example.test","newsletters":[{}]}]}), "file").unwrap();
+    list.migration = None;
+    list.sources = BTreeMap::from([("https://press.example/".into(), entries)]);
+    assert!(audience(&list, HashSet::new()).unwrap().is_none());
+}
+
+#[test]
+fn ghost_weekly_retries_keep_only_the_latest_payload_and_never_reopen_an_ancestor() {
+    use crate::email::client::ImportResult;
+    let mut list = list();
+    let group = audience(&list, HashSet::new()).unwrap().unwrap();
+    list.transfer = Some(prepare(&list, group, &cap(), "destination".into()).unwrap());
+    let restart = |l: &List| serde_json::from_slice::<List>(&serde_json::to_vec(l).unwrap()).unwrap();
+    let mut previous = None;
+    for step in 0..=52 {
+        let plan = list.transfer.as_mut().unwrap();
+        let id = plan.batches.last().unwrap().request.batch_id.clone();
+        assert_eq!(plan.batches.last().unwrap().request.retry_of, previous);
+        for batch in plan.batches.iter_mut().filter(|b| b.receipt.is_none()) {
+            batch.attempted = true;
+            let request = &batch.request;
+            let results = request.rows.iter().enumerate().map(|(index, row)| {
+                let status = if row.suppressed.is_some() { "suppressed" }
+                    else if row.email == "a@example.test" { "held" } else { "deferred" };
+                ImportResult { index, status: status.into(), reason: (status == "deferred").then(|| "weekly_limit".into()),
+                    retry_at: (status == "deferred").then(|| format!("2026-01-01T00:00:{step:02}Z")) }
+            }).collect();
+            batch.receipt = Some(ImportReceipt {
+                version: 1, site_id: "press".into(), incarnation: "first".into(), audience: request.audience.clone(),
+                batch_id: request.batch_id.clone(), scope: String::new(), replayed: false, results,
+            });
+        }
+        list = restart(&list);
+        let (child, _) = deferred(&list, &HashSet::new(), 1767225700).unwrap();
+        if step == 52 {
+            assert!(child.is_none());
+            break;
+        }
+        previous = Some(id);
+        let plan = list.transfer.as_mut().unwrap();
+        if step == 0 {
+            // A persisted chain from before compaction retains its first parent.
+            plan.batches.push(child.unwrap());
+        } else {
+            plan.schedule(child.unwrap()).unwrap();
+        }
+        list = restart(&list);
+        let plan = list.transfer.as_mut().unwrap();
+        assert_eq!(plan.batches.len(), 3);
+        assert!(plan.suppressed_first());
+        let pending = plan.batches.iter_mut().find(|b| b.receipt.is_none()).unwrap();
+        assert_eq!(pending.request.retry_of, previous);
+        pending.attempted = true;
+        let lost = restart(&list);
+        assert!(lost.transfer.as_ref().unwrap().unresolved());
+        assert!(deferred(&lost, &HashSet::new(), 1767225700).is_err());
+    }
+    assert!(serde_json::to_vec(&list).unwrap().len() < 16000);
+}
+
+#[test]
+fn ghost_reimport_preserves_weekly_paste_and_prunes_only_a_new_csv_withdrawal() {
+    let mut list = list();
+    let mut rows = BTreeMap::new();
+    for email in ["left-now@example.test", "other@example.test"] {
+        add_entry(&mut rows, email, Some(true), "paste1").unwrap();
+    }
+    list.sources.insert("paste".into(), rows);
+    manual(&mut list, "paste", "paste1", false);
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    let plan = list.transfer.as_mut().unwrap();
+    let paste = plan.batches.iter_mut().find(|b| b.request.source == "paste").unwrap();
+    paste.request.retry_of = Some(uuid::Uuid::new_v4().to_string());
+    paste.weekly = 9;
+    let request = paste.request.clone();
+    plan.supersede_ghost();
+    list.migration = Some(Migration::signed(&list, "https://press.example/", "second", "2026-12-22T00:00:00Z".into()).unwrap());
+    list.sources.insert("import:csv".into(), csv_entries(b"email,subscribed_to_emails\nleft-now@example.test,false\n","csv").unwrap());
+    manual(&mut list, "import:csv", "csv", false);
+    let mut list: List = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    assert!(prune_unsent(&mut list, &HashSet::new()).unwrap());
+    let plan = list.transfer.as_ref().unwrap();
+    assert!(!plan.suppressed_first());
+    let paste = plan.batches.iter().find(|b| b.request.source == "paste").unwrap();
+    assert_eq!(paste.weekly, 9);
+    assert_eq!(paste.request.batch_id, request.batch_id);
+    assert_eq!(paste.request.retry_of, request.retry_of);
+    assert_eq!(paste.request.rows.len(), 1);
+    assert_eq!(paste.request.rows[0].email, "other@example.test");
+    assert!(plan.batches.iter().any(|b| b.request.source == "import:csv" && b.request.rows[0].suppressed.is_some()));
+    assert_eq!(plan.batches.iter().filter(|b| b.request.source == "import:ghost").count(), 2);
+}
+
+#[test]
+fn ghost_missing_superseded_receipt_allows_independent_work_and_late_recovery() {
+    let mut list = list();
+    let mut rows = BTreeMap::new();
+    add_entry(&mut rows, "other@example.test", Some(true), "paste1").unwrap();
+    list.sources.insert("paste".into(), rows);
+    manual(&mut list, "paste", "paste1", false);
+    enroll(&mut list, HashSet::new(), &cap(), "destination").unwrap();
+    let plan = list.transfer.as_mut().unwrap();
+    plan.batches[1].attempted = true;
+    let request = plan.batches[1].request.clone();
+    plan.supersede_ghost();
+    for pass in 0..4 {
+        list = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+        let mut checked = HashSet::new();
+        assert_eq!(list.transfer.as_ref().unwrap().next(&checked).unwrap().request.batch_id, request.batch_id);
+        let mut retry = None;
+        assert!(pending_batch(&mut list, "destination", &request).unwrap().missing(&mut retry).unwrap().0);
+        assert_eq!(retry.is_some(), pass < 3);
+        checked.insert(request.batch_id.clone());
+        assert_eq!(list.transfer.as_ref().unwrap().next(&checked).unwrap().request.source, "paste");
+    }
+    pending_batch(&mut list, "destination", &request).unwrap().receipt = Some(ImportReceipt {
+        version: 1, site_id: request.site_id.clone(), incarnation: request.incarnation.clone(),
+        audience: request.audience.clone(), batch_id: request.batch_id.clone(), replayed: true,
+        scope: String::new(), results: Vec::new(),
+    });
+    assert_eq!(list.transfer.as_ref().unwrap().next(&HashSet::new()).unwrap().request.source, "paste");
+}
+
+#[test]
+fn ghost_new_sign_in_retires_old_revision_without_rebinding_unresolved_requests() {
+    let mut list = list();
+    let first = format!("site:{}", cap().audience.audience_revision);
+    enroll(&mut list, HashSet::new(), &cap(), &first).unwrap();
+    let plan = list.transfer.as_mut().unwrap();
+    plan.batches[1].attempted = true;
+    let request = plan.batches[1].request.clone();
+    plan.supersede_ghost();
+    list.sources.insert("paste".into(), BTreeMap::new());
+    add_entry(list.sources.get_mut("paste").unwrap(), "old@example.test", Some(true), "old").unwrap();
+    manual(&mut list, "paste", "old", false);
+    list.migration = Some(Migration::signed(&list, "https://press.example/", "new", "2026-12-22T00:00:00Z".into()).unwrap());
+    list.sources.insert("paste".into(), BTreeMap::new());
+    add_entry(list.sources.get_mut("paste").unwrap(), "fresh@example.test", Some(true), "fresh").unwrap();
+    manual(&mut list, "paste", "fresh", false);
+    list.sources.insert("import:csv".into(), csv_entries(b"email,subscribed_to_emails\nwithdrawn@example.test,false\n","csv").unwrap());
+    manual(&mut list, "import:csv", "csv", false);
+    let mut list: List = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+    let mut service = cap();
+    service.audience.audience_revision = "c".repeat(64);
+    let second = format!("site:{}", service.audience.audience_revision);
+    assert!(enroll(&mut list, HashSet::new(), &service, &format!("other:{second}")).is_err());
+    assert!(enroll(&mut list, HashSet::new(), &service, &second).unwrap());
+    let list: List = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+    let plan = list.transfer.unwrap();
+    assert_eq!(plan.retired[0].destination, first);
+    assert_eq!(plan.retired[0].pending.len(), 1);
+    assert!(plan.retired[0].pending.contains_key("old"));
+    assert_eq!(plan.retired[0].batches[0].request.batch_id, request.batch_id);
+    assert_eq!(plan.batches.len(), 4);
+    assert!(plan.batches.iter().any(|b| b.request.source == "paste" && b.request.rows[0].email == "fresh@example.test"));
+    assert!(plan.batches.iter().any(|b| b.request.source == "import:csv" && b.request.rows[0].suppressed.is_some()));
+    assert!(plan.batches.iter().all(|b| b.request.batch_id != request.batch_id
+        && b.request.audience.audience_revision == service.audience.audience_revision));
+}

@@ -67,6 +67,9 @@ struct FolderLifecycle {
     reclaimed: bool,
     /// The `locked_at` of the build this process last promoted.
     own_promotion: Option<u64>,
+    /// The `locked_at` of this process's last build that entered a stage the
+    /// previous tail had swept ([`unless_tail_swept`]).
+    entered_swept: Option<u64>,
 }
 
 /// One folder's record. Leases, permits and seal tails hold it, which is what
@@ -198,7 +201,15 @@ pub(crate) fn unless_tail_swept<'a>(mp: &MossPaths, locked_at: u64, permit: Opti
         let _ = std::fs::remove_file(sweep_stamp(mp));
         return permit;
     }
+    lock_for(mp).state().entered_swept = swept.then_some(locked_at);
     permit.filter(|_| !swept)
+}
+
+/// Whether the build that entered at `locked_at` found staging swept and is
+/// still the last build to enter, so staging holds nothing the previous
+/// manifest and this build's own writes do not account for.
+pub(crate) fn entered_swept(mp: &MossPaths, locked_at: u64) -> bool {
+    lock_for(mp).state().entered_swept == Some(locked_at) && read_sweep_stamp(mp).0 == Some(locked_at)
 }
 
 /// Record that this process promoted the generation of the build that entered
@@ -265,15 +276,17 @@ impl SweepPermit {
     }
 
     /// Whether this seal's reclaim must walk all of staging, and the claim
-    /// that it will. The walk is owed when no reclaim has walked yet, when a
-    /// render was overtaken, or when another process promoted since this one
-    /// did (its builds may have left files the manifests cannot name). The
-    /// caller holds the folder build lock, which keeps the promotion record
-    /// from moving between this read and the reclaim.
-    pub(crate) fn claim_whole_sweep(&self, folder: &Path) -> bool {
+    /// that it will. The walk is owed when a render was overtaken; before this
+    /// process's first walk, unless its build `entered_swept`; and after it,
+    /// when another process promoted since this one did (its builds may have
+    /// left files the manifests cannot name). The caller holds the folder
+    /// build lock, which keeps the promotion record from moving between this
+    /// read and the reclaim.
+    pub(crate) fn claim_whole_sweep(&self, folder: &Path, entered_swept: bool) -> bool {
         let promoted = crate::infra::folder_lock::last_promoted_epoch(folder);
         let mut st = self.record.state();
-        let whole = !st.reclaimed || st.residue || st.own_promotion.unwrap_or(0) != promoted;
+        let unaccounted = if st.reclaimed { st.own_promotion.unwrap_or(0) != promoted } else { !entered_swept };
+        let whole = st.residue || unaccounted;
         st.reclaimed = true;
         st.residue = false;
         whole
@@ -294,6 +307,12 @@ impl SweepPermit {
 /// Minted at exactly that call site (`staging_unlink_invariant_test` pins it).
 pub(crate) fn final_build_permit(mp: &MossPaths) -> SweepPermit {
     SweepPermit { record: lock_for(mp), encode_outputs: Default::default(), _folder_lock: None }
+}
+
+/// Drop this process's record of `mp`'s folder, as a new process starts.
+#[cfg(test)]
+pub(crate) fn forget_folder_for_test(mp: &MossPaths) {
+    RECORDS.lock().unwrap_or_else(PoisonError::into_inner).remove(mp.root());
 }
 
 /// A GC token for tests that drive `cache::gc` directly, on a record of their
@@ -417,9 +436,11 @@ pub(crate) fn protect_current_before_rebuild(mp: &MossPaths) {
     let current = mp.current_ptr();
     if !current.exists() { return }
     let record = lock_for(mp);
-    if let Some(cell) = &record.state().served {
-        point(cell, mp, &current);
-    };
+    let st = record.state();
+    let Some(cell) = &st.served else { return };
+    let mut served = cell.write().unwrap_or_else(PoisonError::into_inner);
+    let folder = Served::folder_of(mp);
+    if served.folder == folder { served.select(Served { folder, dir: current }); }
 }
 
 /// Mint this render's number and, when it may be shown, point the preview at
@@ -554,6 +575,21 @@ impl Render {
         }
     }
 
+    /// The stash describes staging even if the frame reloaded the older copy.
+    /// Only the same page on the newly visible render needs another paint.
+    pub(crate) fn restored_output(&self, route: &str, hashes: &crate::types::content::SiteHashes) -> Option<String> {
+        let (loaded, entry) = {
+            let st = self.record.state();
+            if st.next_render != self.seq || st.shown_render != Some(self.seq) { return None; }
+            let mut served = st.served.as_ref()?.write().unwrap_or_else(PoisonError::into_inner);
+            if served.folder != Served::folder_of(&self.mp) || served.dir != self.mp.staging_dir() { return None; }
+            served.take_frame()?
+        };
+        if loaded != route { return None; }
+        let (key, fresh) = hashes.files.iter().find(|(key, _)| crate::build::served_path::served_address(key) == route)?;
+        (fresh != &entry).then(|| key.clone())
+    }
+
     /// Reveal this render once its required outputs became ready after its
     /// initial preview decision. A detached tail may do this only while its
     /// render is still the newest admitted one.
@@ -569,9 +605,7 @@ impl Render {
         // cannot land between the check and the write.
         let mut served = cell.write().unwrap_or_else(PoisonError::into_inner);
         if served.folder != Served::folder_of(&self.mp) { return false; }
-        if served.dir != staging {
-            served.dir = staging;
-        }
+        served.select(Served::of(&self.mp, staging));
         drop(served);
         state.shown_render = Some(self.seq);
         true

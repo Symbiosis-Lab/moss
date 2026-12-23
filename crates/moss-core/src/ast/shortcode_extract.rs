@@ -22,14 +22,14 @@
 
 use crate::contract::retired::{self, RetiredKind};
 use super::attrs::{gather_multi_line_attrs, html_attribute_name};
-use super::cells::split_cells;
+use cells::split_cells;
 use super::document::{BlockMeta, Document};
 use super::node::{Block, Inline};
 use super::parser::{parse_fragment_with_config, ParseConfig};
 use crate::page::block_names::BlockName;
 use super::shortcode::{
     BlockShortcode, ButtonItem, ButtonsShortcode, GalleryItem, GalleryShortcode, GridShortcode,
-    RecentShortcode, Shortcode, ShortcodeSource, SourceFragment, SubscribeShortcode,
+    RecentShortcode, Shortcode, ShortcodeSource, SourceFragment,
 };
 use super::url::Url;
 use crate::resolve::md_extract::{
@@ -112,7 +112,7 @@ pub(crate) fn fragment_parts(doc: Document) -> (Vec<Block>, Vec<BlockMeta>, Diag
 /// fragment lines.
 pub(crate) fn config_at_body_line<'a>(config: &ParseConfig<'a>, body_line: usize) -> ParseConfig<'a> {
     ParseConfig {
-        source_line_offset: config.source_line_offset + body_line,
+        source_lines: config.source_lines.map(|lines| lines.from_line(body_line)),
         warning_line_offset: config.warning_line_offset + body_line,
         ..*config
     }
@@ -126,7 +126,10 @@ pub(crate) fn source_fragment(
     raw: &str,
     metas: Vec<BlockMeta>,
 ) -> SourceFragment {
-    let first = config.emit_source_lines.then(|| config.source_line_offset + body_line + 1);
+    let first = config.emit_source_lines.then(|| {
+        let line = body_line + 1;
+        config.source_lines.and_then(|lines| lines.origin(line)).map_or(line, |origin| origin.line as usize)
+    });
     SourceFragment {
         first_line: first,
         last_line: first.map(|f| f + raw.lines().count().saturating_sub(1)),
@@ -157,7 +160,23 @@ fn parse_shortcode_block(
     body: &str,
     config: &ParseConfig,
 ) -> (Option<Shortcode>, Diagnostics) {
+    let cleaned = old_forms::cleaner(name, args);
+    let args = cleaned.as_ref().map_or(args, |(args, _)| args.as_str());
     let (shortcode, mut diagnostics) = parse_shortcode_by_name(name, args, body, config);
+    for row in cleaned.iter().flat_map(|(_, rows)| rows) {
+        let shown = |word: &str| match word.chars().next() {
+            Some('.') => format!("{{{word}}}"),
+            Some(':') => word.to_string(),
+            _ => format!("{word}="),
+        };
+        diagnostics.advisories.push(format!(
+            "shortcode `:::{name}` uses `{}`, retired {}. The current spelling is `{}`: {}. `moss migrate --apply` rewrites it.",
+            shown(row.name),
+            row.when(),
+            shown(row.renamed_to()),
+            row.note
+        ));
+    }
     // Only `:::grid` carries an `{#id}` to its element; say so for the rest
     // instead of dropping it silently.
     if shortcode.is_some() && name != "grid" && name != "form" {
@@ -184,12 +203,6 @@ fn parse_shortcode_by_name(
     config: &ParseConfig,
 ) -> (Option<Shortcode>, Diagnostics) {
     match name {
-        "subscribe" => {
-            let mut sc = parse_subscribe_args(args);
-            let mut problems = Vec::new();
-            sc.fields = super::extract_form::parse_fields("`:::subscribe`", &["scope", "lang", "return", "_hp"], body, &mut problems);
-            (Some(Shortcode::Subscribe(sc)), Diagnostics { warnings: problems, ..Default::default() })
-        }
         "buttons" => {
             let (sc, warnings) = parse_buttons_body(args, body);
             (Some(Shortcode::Buttons(sc)), Diagnostics { warnings, ..Default::default() })
@@ -199,11 +212,11 @@ fn parse_shortcode_by_name(
             (Some(Shortcode::Gallery(sc)), warns)
         }
         "hero" => {
-            // Body media lines are the CANONICAL multi-slide grammar (the
-            // only way to express a crossfading hero), not a deprecated
-            // fallback — the old Priority-3 deprecation warning retired
-            // with the multi-image hero.
-            let (sc, _used_p3, fragment_warnings) = super::extract_hero::parse_hero(args, body, config);
+            // Body media lines are the canonical way to write a hero's
+            // picture, and the only way to write several slides. `image=`
+            // and a path on the fence are read as well and build the same
+            // page, so none of the three forms warns.
+            let (sc, fragment_warnings) = super::extract_hero::parse_hero(args, body, config);
             let mut warns = fragment_warnings;
             if let Some(ref v) = sc.mobile {
                 if v != "overlay" {
@@ -269,8 +282,8 @@ fn parse_shortcode_by_name(
             (Some(Shortcode::Grid(sc)), warns)
         }
         "recent" => (Some(Shortcode::Recent(parse_recent_args(args, body))), Diagnostics::default()),
-        "form" => {
-            let (form, problems) = super::extract_form::parse_form(args, body);
+        "subscribe" | "form" => {
+            let (form, problems) = super::extract_form::parse_form(name == "subscribe", args, body);
             (Some(Shortcode::Form(form)), Diagnostics { warnings: problems, ..Default::default() })
         }
         _ => (None, Diagnostics::default()),
@@ -299,34 +312,6 @@ pub fn parse_recent_args(args: &str, body: &str) -> RecentShortcode {
     }
 }
 
-/// Reads the `per-line=` column-count attribute, with the deprecated
-/// `cols=` spelling as a fallback. Shared between `:::grid` and
-/// `:::gallery` so the alias and its warning exist in exactly one place.
-///
-/// `per-line` is the current name — under vertical typesetting the grid's
-/// tracks run along the line, not down a "column", so "N per line" is true
-/// in both writing modes where "N columns" is not. When both are written,
-/// `per-line` wins, but the second element is still `true` — the author
-/// wrote the deprecated key, so they still see the warning even though it
-/// lost the value.
-fn per_line_attr<'a>(parsed: &'a super::attrs::AttrBlock) -> (Option<&'a str>, bool) {
-    let cols = parsed.get("cols");
-    (parsed.get("per-line").or(cols), cols.is_some())
-}
-
-/// Note for the `cols=` alias, shared between `:::grid` and `:::gallery` so
-/// the message can't drift between the two shortcodes. An advisory, not a
-/// problem: the alias still renders, so `--strict` must not fail on it.
-fn cols_alias_warning(shortcode_name: &str) -> String {
-    let r = retired::row(RetiredKind::ShortcodeAttr, "cols");
-    format!(
-        "shortcode `:::{shortcode_name}` uses `cols=`, renamed {}. \
-         The current spelling is `{}=`, or the positional form `:::{shortcode_name} 3`.",
-        r.when(),
-        r.renamed_to()
-    )
-}
-
 /// Warning for a word on a fence's opening line that sits outside its
 /// braces, before or after them, where the fence does not read it.
 fn unread_word_warning(shortcode_name: &str, word: &str) -> String {
@@ -351,8 +336,7 @@ pub const MAX_GRID_COLUMNS: u32 = 6;
 /// - **Attribute** (current grammar): `:::grid {per-line=2}` or
 ///   `:::grid {per-line=1:1:2}` — `per-line=integer` sets the column
 ///   count; `per-line=ratio` sets both the ratio and the count (= ratio
-///   length). `cols=` is a deprecated alias for `per-line=` — see
-///   [`per_line_attr`].
+///   length).
 ///
 /// Cells are split on lines containing only `+++` (new grammar) or
 /// `---` (legacy moss-releases). A migration step rewrites `---` to `+++`
@@ -363,8 +347,7 @@ pub const MAX_GRID_COLUMNS: u32 = 6;
 /// when any `---` legacy divider was encountered (triggers a deprecation
 /// warning), and the `Vec<String>` carries warnings collected while
 /// re-parsing cell bodies as fragments (e.g. a misspelled shortcode nested
-/// inside a cell) — see [`parse_cell_to_blocks`] — plus the `cols=`
-/// deprecation warning when that alias was written and one warning for each
+/// inside a cell) — see [`parse_cell_to_blocks`] — plus one warning for each
 /// word outside the braces that the grid does not read.
 fn parse_grid(args: &str, body: &str, config: &ParseConfig) -> (GridShortcode, Option<usize>, Diagnostics) {
     let trimmed = args.trim();
@@ -391,11 +374,10 @@ fn parse_grid(args: &str, body: &str, config: &ParseConfig) -> (GridShortcode, O
 
     let mut columns: u32 = 1;
     let mut ratio: Option<String> = None;
-    let (per_line_value, used_cols_alias) = per_line_attr(&parsed);
     let parts: Vec<&str> = positional.split_whitespace().collect();
     let mut unread: &[&str] = &parts;
 
-    if let Some(cols_value) = per_line_value {
+    if let Some(cols_value) = parsed.get("per-line") {
         if cols_value.contains(':') {
             ratio = Some(cols_value.to_string());
             columns = cols_value.split(':').count() as u32;
@@ -449,9 +431,6 @@ fn parse_grid(args: &str, body: &str, config: &ParseConfig) -> (GridShortcode, O
         })
         .collect();
     fragment.warnings.extend(unread.iter().copied().chain(words_after_braces(args)).map(|word| unread_word_warning("grid", word)));
-    if used_cols_alias {
-        fragment.advisories.push(cols_alias_warning("grid"));
-    }
     let mid_columns = parsed.get("mid").and_then(|v| match v.parse::<u32>() {
         Ok(n) if (1..=MAX_GRID_COLUMNS).contains(&n) => Some(n),
         _ => {
@@ -812,7 +791,7 @@ pub(super) fn detect_compound_link(cell_text: &str) -> Option<(String, String, S
 /// Split a grid body into cells on lines containing only `+++` (new
 /// grammar) or `---` (legacy moss-releases backward-compat).
 ///
-/// Mirrors [`super::cells::split_cells`] but accepts either divider.
+/// Mirrors [`cells::split_cells`] but accepts either divider.
 /// A migration step rewrites `---` to `+++` in moss-releases content;
 /// after that, this helper retires in favor of `split_cells`.
 ///
@@ -1198,9 +1177,15 @@ fn gallery_lines<'a>(lines: impl Iterator<Item = &'a str>, config: &ParseConfig)
             let mut item = gallery_item_span(line);
             // A wiki embed's pipe text is sorted as a picture's words are
             // everywhere: its caption words are the alt, display words stay display.
-            if let (Some(it), true) = (item.as_mut(), line.trim_start().starts_with("![[")) {
-                let words = crate::media::read_image_words(&it.attrs);
-                (it.alt, it.attrs) = (words.caption, words.display);
+            // A pixel size has nothing to size in a gallery's own layout, so a
+            // standard image's only leaves its alt.
+            match (item.as_mut(), line.trim_start().starts_with("![[")) {
+                (Some(it), true) => {
+                    let words = crate::media::read_image_words(&it.attrs);
+                    (it.alt, it.attrs) = (words.caption, words.display);
+                }
+                (Some(it), false) => it.alt = crate::media::split_alt_pixel_size(&it.alt).0.to_string(),
+                _ => {}
             }
             after_item = item.is_some();
             item.map(|it| GalleryLine::Item(it, markdown_image_title(line.trim())))
@@ -1213,12 +1198,10 @@ fn gallery_lines<'a>(lines: impl Iterator<Item = &'a str>, config: &ParseConfig)
 /// Args: `N {.classes width per-line=N}` where `N` is optional column
 /// count and `width` is one of the spec § P9 width tokens (handled inside
 /// [`split_positional_classes_width_and_per_line`]). `per-line=` wins over
-/// a positional `N` when both are present; `cols=` is a deprecated alias
-/// for `per-line=` — see [`per_line_attr`].
+/// a positional `N` when both are present.
 ///
 /// Returns the shortcode plus its diagnostics: as warnings, a count a layout
-/// word overrides and each word outside the braces it does not read; as an
-/// advisory, the `cols=` alias.
+/// word overrides and each word outside the braces it does not read.
 fn parse_gallery_body(args: &str, body: &str, config: &ParseConfig) -> (GalleryShortcode, Diagnostics) {
     let attrs = split_positional_classes_width_and_per_line(args);
     let mut warnings = Vec::new();
@@ -1271,7 +1254,6 @@ fn parse_gallery_body(args: &str, body: &str, config: &ParseConfig) -> (GalleryS
             }
         }
     }
-    let advisories = if attrs.used_cols_alias { vec![cols_alias_warning("gallery")] } else { Vec::new() };
     (
         GalleryShortcode {
             columns,
@@ -1282,7 +1264,7 @@ fn parse_gallery_body(args: &str, body: &str, config: &ParseConfig) -> (GalleryS
             marquee,
             caption: Vec::new(),
         },
-        Diagnostics { warnings, advisories },
+        Diagnostics { warnings, advisories: Vec::new() },
     )
 }
 
@@ -1291,16 +1273,11 @@ struct GalleryPositionalAttrs {
     positional: String,
     classes: String,
     width: Option<String>,
-    /// Resolved `per-line=` value, with `cols=` as a fallback — see
-    /// [`per_line_attr`].
     per_line: Option<String>,
-    /// Whether `cols=` was written (whichever value won), so the caller
-    /// knows to emit the deprecation warning.
-    used_cols_alias: bool,
 }
 
 /// Split `args` into positional text, classes, the spec § P9 width token,
-/// and the resolved `per-line=`/`cols=` column count.
+/// and the `per-line=` column count.
 ///
 /// Same routing as [`split_positional_and_classes`]. `width` and `per_line`
 /// are `None` when the author did not set them, or when the legacy
@@ -1320,13 +1297,11 @@ fn split_positional_classes_width_and_per_line(args: &str) -> GalleryPositionalA
             #[allow(clippy::string_slice)]
             let attr_block_str = &trimmed[brace_start..=brace_start + brace_end];
             if let Ok(parsed) = super::attrs::parse_attrs(attr_block_str) {
-                let (per_line, used_cols_alias) = per_line_attr(&parsed);
                 return GalleryPositionalAttrs {
                     positional,
                     classes: parsed.class_string(),
                     width: parsed.width.map(str::to_string),
-                    per_line: per_line.map(str::to_string),
-                    used_cols_alias,
+                    per_line: parsed.get("per-line").map(str::to_string),
                 };
             }
             #[allow(clippy::string_slice)]
@@ -1344,7 +1319,6 @@ fn split_positional_classes_width_and_per_line(args: &str) -> GalleryPositionalA
                 classes: classes.join(" "),
                 width: None,
                 per_line: None,
-                used_cols_alias: false,
             };
         }
     }
@@ -1353,7 +1327,6 @@ fn split_positional_classes_width_and_per_line(args: &str) -> GalleryPositionalA
         classes: String::new(),
         width: None,
         per_line: None,
-        used_cols_alias: false,
     }
 }
 
@@ -1519,36 +1492,6 @@ fn extract_wikilink(s: &str) -> Option<(String, String)> {
     };
     let (path, suffix) = crate::resolve::fuzzy_path::split_url_path(&r.text);
     Some((text, format!("{path}{}", super::resolve_urls::slug_wikilink_suffix(suffix))))
-}
-
-/// Parse `:::subscribe {placeholder="..." button="..."}` into a typed struct.
-///
-/// Reads `placeholder` and `button` from the attribute block; ignores
-/// classes/id (the renderer uses fixed `moss-subscribe` chrome). Body
-/// must be empty under the unified grammar — caller is responsible for
-/// surfacing a deprecation warning if non-empty.
-fn parse_subscribe_args(args: &str) -> SubscribeShortcode {
-    // Empty args produce an empty AttrBlock; both fields stay None
-    // and the renderer falls back to language defaults.
-    let parsed = match super::attrs::parse_attrs(args) {
-        Ok(b) => b,
-        Err(_) => return SubscribeShortcode::default(),
-    };
-    let placeholder = parsed
-        .get("placeholder")
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let button = parsed
-        .get("button")
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let members = parsed.get("members").and_then(crate::frontmatter::members::Members::restricted);
-    SubscribeShortcode {
-        placeholder,
-        button,
-        members,
-        fields: Vec::new(),
-    }
 }
 
 /// The sentinel HTML comment used to mark an extracted shortcode in the
@@ -1731,7 +1674,7 @@ fn extract_with_state(
             // 2. Typed-known name (subscribe / buttons / gallery / hero / grid)
             //    — extract into the typed AST and substitute a sentinel.
             //    Parse-time deprecation warnings (e.g. legacy `---` dividers
-            //    in grid, body-image fallback in hero) are threaded back via
+            //    in grid) are threaded back via
             //    the warnings vector.
             //
             // 3. Anything else — render as a `moss-unknown-shortcode` div
@@ -1769,6 +1712,9 @@ fn extract_with_state(
                 if let Some(name) = &accordion {
                     classes.insert(0, "moss-accordion".to_string());
                     extra_attrs.push_str(&format!(r#" data-accordion="{name}""#));
+                }
+                if parsed.center {
+                    extra_attrs.push_str(r#" data-text-align="center""#);
                 }
                 let open = render_div_open(&classes, parsed.id.as_deref(), parsed.width, Some(&extra_attrs));
                 push_wrapped_div(&mut output, &mut inserted, &mut seen, &open, body_processed);
@@ -2172,6 +2118,9 @@ pub fn without_block_syntax(markdown: &str) -> String {
     }
     markdown.split_inclusive('\n').zip(&keep).filter(|(_, k)| **k).map(|(l, _)| l).collect()
 }
+
+pub mod cells;
+pub mod old_forms;
 
 #[cfg(test)]
 #[path = "shortcode_extract_tests.rs"]

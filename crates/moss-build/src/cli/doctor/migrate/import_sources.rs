@@ -145,10 +145,10 @@ mod tests {
 
     #[test]
     fn a_listed_source_becomes_origin_and_leaves_syndicated() {
-        let page = format!("---\ntitle: Music\nsyndicated:\n- {OLD}\nuid: 34f2f76c\n---\n\nSongs.\n");
+        let page = format!("---\ntitle: Music\nsyndicated:\n- {OLD}\nuid: 3a0f3b3c\n---\n\nSongs.\n");
         let plan = plan(&one("music.md", &page), &urls(&[OLD]), &[]);
         assert!(plan.skipped.is_empty() && plan.unmatched.is_empty());
-        assert_eq!(plan.changes[0].after, format!("---\ntitle: Music\nuid: 34f2f76c\norigin: {OLD}\n---\n\nSongs.\n"));
+        assert_eq!(plan.changes[0].after, format!("---\ntitle: Music\nuid: 3a0f3b3c\norigin: {OLD}\n---\n\nSongs.\n"));
     }
 
     #[test]

@@ -3,6 +3,7 @@ import { installQuoteFloat } from "./quote-float";
 import { readStored, writeStored } from "../safe-storage";
 import { widgetCopy } from "./i18n";
 import { langBucket } from "../subscribe/i18n";
+import { checkForm, watchForm } from "../forms/fields";
 
 interface LiveComment {
   id: number | string;
@@ -518,6 +519,7 @@ interface LiveComment {
     }, 3000);
   }
 
+  watchForm(form);
   form.addEventListener("submit", function (e: Event) {
     e.preventDefault();
     // Guard against double-submit: ignore re-entry while a POST (or the captcha
@@ -526,20 +528,17 @@ interface LiveComment {
     // (duplicate comment) and can stack a second captcha modal.
     if (form.dataset.state === "loading") return;
     if (!textarea) return;
+    if (!checkForm(form)) {
+      setState("error");
+      status.classList.add("comment-form-status--error");
+      return;
+    }
     const content = textarea.value.trim();
-    if (!content) return;
 
     const nameVal = (form.querySelector('[name="name"]') as HTMLInputElement).value.trim();
     const emailVal = (form.querySelector('[name="email"]') as HTMLInputElement).value.trim();
     const linkVal = (form.querySelector('[name="link"]') as HTMLInputElement).value.trim();
     const normalizedLink = normalizeOptionalLink(linkVal);
-
-    if (!nameVal) {
-      status.textContent = copy.nameRequired;
-      status.classList.add("comment-form-status--error");
-      setState("error");
-      return;
-    }
 
     writeStored(STORAGE_KEY, JSON.stringify({ name: nameVal, email: emailVal, link: normalizedLink }));
 

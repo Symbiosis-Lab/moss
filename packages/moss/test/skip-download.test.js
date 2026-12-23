@@ -21,8 +21,7 @@ function asInstalled() {
   if (!installedCopy) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moss-npm-test-'));
     const dest = path.join(dir, 'node_modules', '@symbiosis-lab', 'moss');
-    fs.mkdirSync(path.join(dest, 'lib'), { recursive: true });
-    fs.copyFileSync(fetchLib, path.join(dest, 'lib', 'fetch.js'));
+    fs.cpSync(path.join(packageRoot, 'lib'), path.join(dest, 'lib'), { recursive: true });
     fs.copyFileSync(
       path.join(packageRoot, 'package.json'),
       path.join(dest, 'package.json')

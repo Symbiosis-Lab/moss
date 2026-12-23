@@ -1,0 +1,61 @@
+[2026-01-05 09:38:04] Port 8080 in use, trying offset 10000
+[2026-01-05 09:38:05] Detected container runtime: colima-bundled
+[2026-01-05 09:38:05] Starting OnionPress containers...
+[2026-01-05 09:38:05] Pulling pre-built images...
+ tor Skipped - Image is already being pulled by onionheaven 
+ wordpress Pulling 
+ autoheal Pulling 
+ onionheaven Pulling 
+ db Pulling 
+ wordpress Pulled 
+ db Pulled 
+ onionheaven Error pull access denied for onionpress-tor, repository does not exist or may require 'docker login': denied: requested access to the resource is denied
+ autoheal  Interrupted
+Error response from daemon: pull access denied for onionpress-tor, repository does not exist or may require 'docker login': denied: requested access to the resource is denied
+[2026-01-05 09:38:09] WARNING: Failed to pull images (will build locally)
+ Container onionpress-autoheal  Running
+ Container onionheaven  Recreate
+ Container onionpress-db  Recreate
+ Container onionpress-db  Recreated
+ Container onionpress-wordpress  Recreate
+ Container onionpress-wordpress  Recreated
+ Container onionheaven  Recreated
+ Container onionpress-db  Starting
+ Container onionheaven  Starting
+ Container onionpress-db  Started
+ Container onionpress-wordpress  Starting
+ Container onionheaven  Started
+ Container onionpress-wordpress  Started
+[2026-01-05 09:38:20] WordPress, DB, and Tor client containers starting
+[2026-01-05 09:38:22] WordPress is installed
+[2026-01-05 09:38:22] Starting Tor containers...
+time="2026-01-05T09:38:22Z" level=warning msg="volume \"onionpress-arti-state\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container onionpress-db  Running
+ Container onionheaven  Running
+ Container onionpress-wordpress  Running
+ Container onionpress-tor  Recreate
+ Container onionpress-tor  Recreated
+ Container onionpress-tor  Starting
+ Container onionpress-tor  Started
+[2026-01-05 09:38:33] Checking Internet Archive Wayback Machine Link Fixer plugin...
+[2026-01-05 09:38:33] Internet Archive plugin already installed, checking activation status...
+Activating plugin: internet-archive-wayback-machine-link-fixer/internet-archive-wayback-machine-link-fixer.php
+WordPress not yet configured, plugin will activate after setup
+[2026-01-05 09:38:33] Plugin will auto-activate after WordPress setup
+[2026-01-05 09:38:33] Checking Cache Enabler plugin...
+[2026-01-05 09:38:33] Cache Enabler already installed, checking activation...
+Activating plugin: cache-enabler/cache-enabler.php
+WordPress not yet configured, plugin will activate after setup
+[2026-01-05 09:38:33] Cache Enabler will auto-activate after WordPress setup
+[2026-01-05 09:38:39] ✓ Clearnet logging rules installed
+[2026-01-05 09:38:40] Waiting for services to be ready (polling with curl)...
+[2026-01-05 09:38:40] ✓ WordPress is responding on localhost:18080
+[2026-01-05 09:38:40] Waiting for Tor to bootstrap and onion service to be reachable (est. 30-90s)...
+[2026-01-05 09:38:42] ✓ Onion service ready: aaaabbbbccccddddeeeeffffgggghhhhiiiijjjjkkkkllllmmmmnnnd.onion
+[2026-01-05 09:38:42] All services are ready after 2s
+[2026-01-05 09:38:42] Healthcheck address: nnnnooooppppqqqqrrrrssssttttuuuuvvvvwwwwxxxxyyyyzzzz222d.onion
+[2026-01-05 09:38:42] ✓ Onion address written to shared volume
+[2026-01-05 09:38:42] OnionPress is running!
+[2026-01-05 09:38:42] Onion address: aaaabbbbccccddddeeeeffffgggghhhhiiiijjjjkkkkllllmmmmnnnd.onion
+[2026-01-05 09:38:42] Local access: http://localhost:18080
+[2026-01-05 09:38:42] OnionPress is now running! Check the menu bar for status.

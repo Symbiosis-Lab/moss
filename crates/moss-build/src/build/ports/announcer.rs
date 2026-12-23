@@ -49,6 +49,13 @@ pub trait SealAnnouncer: Send + Sync {
     /// withheld seal), and the standing stash must be left alone — see
     /// `AppState::apply_change_set` for the pair contract this preserves.
     async fn publish_change_set(&self, project_root: &Path, change_set: Option<ChangeSet>);
+
+    /// A seal produced `generation_id`, but its tail has not adopted it yet.
+    /// An implementation holding an adopted manifest of another generation
+    /// marks the standing change set stale (`ChangeSet::pending`) and says so
+    /// to listeners, without writing counts: the tail's `publish_change_set`
+    /// stays the only writer, and replaces the mark.
+    async fn note_unadopted_seal(&self, _project_root: &Path, _generation_id: &str) {}
 }
 
 /// The one-shot announcer: log lines. The process exits when the build

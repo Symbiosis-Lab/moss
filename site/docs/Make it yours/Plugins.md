@@ -2,99 +2,40 @@
 title: Plugins
 url: plugins
 uid: 1bcf1f9b
-weight: 25
-description: "Add what moss doesn't do, including a new provider for a service."
+order: 25
+description: "Extend what moss can do, right from your site folder."
 translationKey: docs-extend
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Plugin reference]]", "[[Configuration]]"]
+goes_on_to: ["[[Hosting]]", "[[Channels]]"]
 ---
 
-A plugin adds what pages, settings and a theme can't: bring in posts from another service, publish to your own hosting, send each post to a network moss doesn't know yet. For a different look, a theme is enough ([[Themes]]).
+moss is designed so anyone can extend it. A plugin can be as simple as a JavaScript file and a manifest in your site's plugin folder. The manifest tells moss what to run and what the plugin adds.
 
-A plugin is a folder in `.moss/plugins/` with a manifest and a script. moss finds it there and calls the functions it names at the right moment of each build.
+moss runs the script in a sandbox and gives it APIs for tasks like publishing to another host. The plugin can also declare things moss shows in the app, like its own settings or new page properties.
 
-## A plugin in two files
+## Add one
 
-`.moss/plugins/hello/manifest.json`:
+In moss
+: Settings (the gear) › App Settings › Preview features
+: Settings (the gear) › + Install plugin
 
-```json
-{
-  "name": "hello",
-  "version": "1.0.0",
-  "description": "Says hello before each build",
-  "entry": "main.bundle.js",
-  "capabilities": ["process"],
-  "global_name": "HelloPlugin"
-}
-```
+Plugins are unfinished, so moss lists them only with **Preview features** on. The page has hosts for your site ([[Hosting]]), networks to post to ([[Channels]]), newsletter services ([[Subscribers]]) and tools. Click one to add it. [▶](#scene=settings-preview-features)
 
-`.moss/plugins/hello/main.bundle.js`:
+If you need a plugin just for your site, you can write one or [[Build with an AI agent|ask an AI agent to write it]].
 
-```js
-var HelloPlugin = {
-  async process(ctx) {
-    console.log("Hello from " + ctx.project_info.folder_name);
-    return { success: true };
-  }
-};
-```
+## A folder from someone else
 
-Build with `moss build . --allow-plugins` and the output shows `[plugin hello] process done`. A plugin that came with a folder runs only once you allow it: with `--allow-plugins` on the command line, or by trusting the folder in the moss app. Without that, the build says the plugin is off and why.
+In moss
+: To change your answer: Settings › + Install plugin › Trust or Stop trusting
 
-## What a plugin can hook into
+A plugin runs code on your computer, so moss asks **Trust "folder name"?** when you open a folder that came with plugins. Only trust a folder from someone you know. **Open without plugins** leaves them off; if one of them publishes the site, **Publish** waits until you trust the folder.
 
-| Hook | When it runs | For |
-|---|---|---|
-| `process` | before each build | fetching outside data, preparing files |
-| `deploy` | on publish | publishing to your own hosting; one plugin per site |
-| `publish_copy`, `update_copy`, `find_copy` | after a post is live | sending a copy of each post to another network |
-| `login` | when the person presses Sign in | signing in to the network a channel posts to |
-| `listing` | while a folder's list of pages is drawn | a listing style of the plugin's own |
+## Keys and passwords
 
-`capabilities` in the manifest turns on `process` and `deploy`; a channel's copy hooks and `login` come with `contributes.channel`, and `listing` with `contributes.listing_styles`. moss calls each by its name on the object `global_name` names. Each gets a context and answers whether it worked. [[Plugin reference#Hooks]] has every context and answer.
+Some plugins sign what they publish with a key, as IPFS does to keep your site at one address. moss keeps the key in your folder, in the hidden folder .moss/keys. It can't be made again, so back it up. Git leaves it out; a cloud drive copies it with the rest, also to anyone you share the folder with.
 
-## Write it in TypeScript
+Passwords and sign-ins stay on your computer, outside the folder.
 
-The SDK has the types and the functions a hook needs: reading and writing files in the folder, fetching from the web, a secret store, progress messages.
+Details: [[Plugin reference]]
 
-```sh
-npm install @symbiosis-lab/moss-api
-```
-
-Bundle to one file, so the global object is defined when moss runs it:
-
-```sh
-esbuild src/main.ts --bundle --format=iife --global-name=MyPlugin --outfile=main.bundle.js
-```
-
-`--global-name` matches `global_name` in the manifest. Plugins run in a JavaScript engine inside moss, not in a browser or Node, so an npm package that needs the DOM or Node's built-ins won't load; [[Plugin reference#Where plugins run]] says what is there.
-
-## Running programs
-
-Most plugins need nothing outside the sandbox. One that runs a program on the computer, as a git deploy runs `git`, names each program in its manifest as `"requires": ["execute_binary:git"]`; a call to any other program fails ([[Plugin reference#Permissions]]).
-
-## Your own keys
-
-A plugin can have its own signing keys, for an IPNS record, a Nostr event or anything a protocol signs. moss keeps the key and signs on request; the plugin never receives the private bytes, so a broken or compromised build of it can't take the key away.
-
-```ts
-import { getKey, signWithKey } from "@symbiosis-lab/moss-api";
-
-const key = await getKey("ipns", "ed25519");           // created the first time
-const signature = await signWithKey("ipns", recordBytes);
-```
-
-- The keys belong to your plugin: two plugins that both ask for `"ipns"` get two different keys, and `listKeys()` lists only yours.
-- They need no permission, since using them costs the person nothing.
-- moss signs exactly the bytes you pass. Any framing the protocol wants, such as an IPNS record's signature prefix, you add first.
-- Two algorithms: `ed25519`, the right default for most protocols, and `secp256k1-schnorr` for Nostr.
-
-A key like this is often a name's identity (an IPNS name is its public key and can't be changed), so moss keeps it out of the folder and out of git. Tell your users the site's identity lives in `.moss/`, and that it is worth backing up.
-
-## A plugin with no script
-
-A plugin that only turns one kind of file into text needs no JavaScript. It declares `contributes.derivations`: the file types it reads, the pieces of text it returns, and a pinned program that reads one file and prints JSON. moss runs the program once per file, in a sandbox, and keeps the answer until the file changes. Authors then embed the text like any file ([[Links and embeds]]).
-
-## A new provider for a service
-
-Today analytics is the service that takes a plugin as its provider: set `provider` in `[services.analytics]` to the plugin's name, with the `site_id` it needs ([[Configuration]]). A plugin's own site settings go in a `[services.<plugin>]` table, declared in its manifest under `contributes.site_settings`.
+Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml).

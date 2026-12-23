@@ -9,7 +9,7 @@
 //! Terminology follows Hugo conventions:
 //! Reference: https://gohugo.io/quick-reference/glossary/
 
-use crate::build::theme_lint::{comment_end, string_end};
+use moss_core::css::{comment_end, string_end};
 use crate::build::types::ParsedDocument;
 use moss_core::PageKind;
 
@@ -125,8 +125,7 @@ pub struct ShellVars {
     /// video ladder.
     pub lazy_chunk_attrs: String,
     pub navigation: String,
-    /// Whether the page carries the `<header>` band: false under
-    /// `[site].header = "none"`, where the island holds the controls.
+    /// Whether the page carries the `<header>`: false on a `chrome: none` page.
     pub has_header: bool,
     /// `chrome: none`: the page stands without the site's frame, so it has
     /// no skip link either.
@@ -140,11 +139,9 @@ pub struct ShellVars {
     /// The site's own line before the mark (`[site].credit`); `None` leaves
     /// the colophon as moss writes it.
     pub colophon_credit: Option<crate::build::render::credits::ColophonCredit>,
-    /// Floating nav island markup, or empty when the page has no
-    /// breadcrumb trail to continue. Emitted as a sibling *before* `<header>`
-    /// so it is `position: fixed` against the viewport rather than against any
-    /// transformed ancestor the masthead might acquire.
-    pub nav_island: String,
+    /// The header's controls on a page with no `<header>` (`chrome: none`),
+    /// placed on the title's first line; empty otherwise.
+    pub bare_nav: String,
     pub homepage_content: String,
     pub latest_list: Option<String>,
     pub latest_sidebar: Option<String>,
@@ -418,7 +415,7 @@ impl ShellProcessor {
             ("js_path", vars.js_path),
             ("lazy_chunk_attrs", vars.lazy_chunk_attrs),
             ("header", header),
-            ("nav_island", vars.nav_island),
+            ("bare_nav", vars.bare_nav),
             ("homepage_content", vars.homepage_content),
             ("body_attrs", vars.body_attrs),
             ("page_wrapper_class", vars.page_wrapper_class),
@@ -494,12 +491,10 @@ impl ShellProcessor {
         // ({post_article}, {date_line}).
         if is_preview {
             // Each piece of chrome is named by its own opening tag, never by
-            // position: the nav island is emitted before <header> with a <nav>
-            // of its own, and series-nav and the font-anchor arrive through
+            // position: series-nav and the font-anchor arrive through
             // substituted values, so "the first <nav>" is not reliably anything.
             for (open, marked) in [
                 (r#"<nav class="main-nav "#, r#"<nav data-source-none class="main-nav "#),
-                (r#"<div class="moss-nav-island""#, r#"<div class="moss-nav-island" data-source-none"#),
                 (r#"<nav class="moss-series-nav""#, r#"<nav class="moss-series-nav" data-source-none"#),
                 (r#"<div class="font-anchor""#, r#"<div class="font-anchor" data-source-none"#),
                 (r#"<div class="moss-colophon">"#, r#"<div class="moss-colophon" data-source-none>"#),
@@ -594,7 +589,7 @@ impl Default for ShellProcessor {
 /// The embedded CSS ensures consistent styling in generated static sites across
 /// different environments. For reliable rebuilds when CSS changes, see build.rs
 /// which uses rerun-if-changed to track asset dependencies.
-pub const DEFAULT_CSS: &str = include_str!("../../assets/css/site.css");
+pub static DEFAULT_CSS: &str = include_str!("../../assets/css/site.css");
 
 /// Minifies CSS by removing comments, collapsing whitespace, and removing
 /// unnecessary characters. This is a simple, regex-free minifier that covers

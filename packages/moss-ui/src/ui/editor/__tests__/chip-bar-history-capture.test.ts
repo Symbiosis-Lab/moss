@@ -184,7 +184,7 @@ describe('ChipBar → combined history capture', () => {
     expect(edits).toEqual([{ key: 'draft', before: false, after: true }]);
   });
 
-  it('the seeded nav click is one step, and undo removes nav again', () => {
+  it('materializing a ghost chip is one step, and undo removes it again', () => {
     // Through the real DocumentHistory: the first write of a provisional ghost
     // must be undoable as an add (before undefined), not left in the file.
     const navSchema: any = {
@@ -207,9 +207,9 @@ describe('ChipBar → combined history capture', () => {
     bar = new ChipBar(navSchema, store, { onFieldEdit: (k, b, a) => hist.recordField(k, b, a) });
     bar.render(document.body.appendChild(document.createElement('div')));
 
-    bar.openField('nav', true);
+    bar.openField('nav');
     (document.querySelector('.chip--provisional[data-key="nav"]') as HTMLElement).click();
-    expect(store.getValues().nav).toBe(false);
+    expect(store.getValues()).toHaveProperty('nav');
 
     expect(hist.undo()).toBe(true);
     expect(store.getValues()).not.toHaveProperty('nav');
@@ -224,7 +224,7 @@ describe('ChipBar → combined history capture', () => {
     const remove = [...document.querySelectorAll('.ctx-menu [role="menuitem"]')].find((el) =>
       /remove/i.test(el.textContent ?? ''),
     ) as HTMLElement;
-    expect(remove, 'no Remove field entry in the chip context menu').toBeTruthy();
+    expect(remove, 'no Remove setting entry in the chip context menu').toBeTruthy();
     remove.click();
 
     expect(store.getValues().tags).toBeUndefined();

@@ -15,16 +15,16 @@ function mount(): HTMLFormElement {
           <p class="moss-form__error" id="f-email-error" hidden></p>
         </div>
         <div class="moss-form__field" data-field="name">
-          <label class="moss-form__label" for="f-name">怎麼稱呼你</label>
+          <label class="moss-form__label" for="f-name">如何稱呼您</label>
           <input class="moss-input" type="text" id="f-name" name="name" required>
           <p class="moss-form__error" id="f-name-error" hidden></p>
         </div>
         <fieldset class="moss-form__field moss-form__group" data-field="source" data-required="true">
-          <legend>從哪裡知道</legend>
+          <legend>從何處得知</legend>
           <div class="moss-form__choice"><input type="checkbox" id="f-s0" name="source" value="Facebook"><label for="f-s0">Facebook</label></div>
           <div class="moss-form__choice"><input type="checkbox" id="f-s1" name="source" value="微信群"><label for="f-s1">微信群</label></div>
           <div class="moss-form__choice"><input type="checkbox" id="f-s2" name="source" value="其他"><label for="f-s2">其他</label></div>
-          <div class="moss-form__other"><label for="f-s2-other">其他管道</label><input class="moss-input" type="text" id="f-s2-other" name="source_other"></div>
+          <div class="moss-form__other"><label for="f-s2-other">其他來源</label><input class="moss-input" type="text" id="f-s2-other" name="source_other"></div>
         </fieldset>
         <fieldset class="moss-form__field moss-form__group" data-field="city">
           <legend>城市</legend>
@@ -43,6 +43,7 @@ function mount(): HTMLFormElement {
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  Element.prototype.scrollIntoView = () => {}; // jsdom has none
   fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ subscribed: true, confirmationSent: true }), { status: 200 }));
 });
 afterEach(() => {
@@ -129,7 +130,7 @@ test('a filled-in malformed address is called invalid, not listed as still to fi
   set(form, 'f-s1', true);
   form.requestSubmit();
   const status = form.querySelector('.moss-form__status')!;
-  expect(status.textContent).toBe('還要填寫： 怎麼稱呼你');
+  expect(status.textContent).toBe('還要填寫： 如何稱呼您');
   expect(form.querySelector('#f-email-error')!.textContent).toBe('請輸入電子郵件地址。');
   expect(fetchSpy).not.toHaveBeenCalled();
 });
@@ -139,5 +140,5 @@ test('the still-to-fill-in list joins names with the page language separator', (
   form.querySelector('[data-copy="sep"]')!.textContent = ', ';
   hydrateSubscribeForm(form);
   form.requestSubmit();
-  expect(form.querySelector('.moss-form__status')!.textContent).toBe('還要填寫： 電郵, 怎麼稱呼你, 從哪裡知道');
+  expect(form.querySelector('.moss-form__status')!.textContent).toBe('還要填寫： 電郵, 如何稱呼您, 從何處得知');
 });

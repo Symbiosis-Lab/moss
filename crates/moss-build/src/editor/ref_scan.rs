@@ -3,16 +3,8 @@
 //! `#[tauri::command]` wrappers stay app-side in `editor/ref_scan.rs`; the
 //! bodies live here so `moss rename` answers in both binaries.
 //!
-//! ## Why is_embed:true everywhere?
-//!
-//! `classify_reference(is_embed:false)` routes through `classify_link` →
-//! ArticleMapIndex (the *deployed URL space*), which may not exist in the
-//! editor (no published site). Calling it with `is_embed:false` for a
-//! `[[note]]` or `[text](note.md)` reference returns NotFound/no target_path
-//! in the editor context. We ALWAYS call `classify_reference(is_embed:true)`,
-//! which resolves through the one resolver (`ContentGraph::resolve_path`) over
-//! the project's files read from disk, always available. This is the correct
-//! editor path for ALL reference kinds, and picks the file the build links.
+//! Scan and removal use the same source lookup even before a site is built.
+//! A wiki note without a unique target belongs to neither candidate.
 
 use crate::build::scan::article_map::ArticleMap;
 use crate::build::scan::classify::{is_page_path, left_out_of_site, LeftOut};
@@ -20,11 +12,11 @@ use crate::editor::resolve::asset_resolver::project_graph;
 use moss_core::content_graph::ContentGraph;
 use crate::editor::resolve::folder_index::EditorFolderIndex;
 use moss_core::resolve::editor::urls::ArticleMapIndex;
-use crate::editor::ref_rewrite::{matches_target, rewrite_for_removal};
+use crate::editor::ref_rewrite::{dest_form, matches_target, reference_target, rewrite_for_removal, DestForm};
 use moss_core::resolve::md_extract::{
     extract_md_references, extract_structural_asset_refs, AssetPathSpan,
 };
-use moss_core::resolve::reference::{classify_reference, ReferenceContext};
+use moss_core::resolve::reference::ReferenceContext;
 use std::path::Path;
 
 /// One reference found in a file that points to a given target.
@@ -36,6 +28,15 @@ pub struct FileReferenceHit {
     pub ref_text: String,
     /// 1-based line number of the reference in the referencing file.
     pub line: u32,
+}
+
+/// What a scan for references to a file found.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct ReferenceScan {
+    /// Each reference found in a page that was read.
+    pub hits: Vec<FileReferenceHit>,
+    /// Absolute paths of pages still in the cloud, so not read: each may hold a reference.
+    pub in_cloud: Vec<String>,
 }
 
 /// Build the three indexes from the project root (canonicalized).
@@ -69,24 +70,23 @@ fn site_pages(root: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
 }
 
 /// Scan every page ([`site_pages`]) for references that resolve to
-/// `target_abs` (absolute path). Returns one hit per reference found.
-///
-/// ALWAYS calls `classify_reference(is_embed:true)` — see module doc.
+/// `target_abs` (absolute path): one hit per reference found, and each page
+/// still in the cloud, which was not read.
 pub fn scan_project_references_to(
     target_abs: &Path,
     project_root: &Path,
-) -> Result<Vec<FileReferenceHit>, String> {
+) -> Result<ReferenceScan, String> {
     let canonical_root = std::fs::canonicalize(project_root)
         .map_err(|e| format!("Cannot canonicalize root: {}", e))?;
     let canonical_target = std::fs::canonicalize(target_abs)
         .map_err(|e| format!("Cannot canonicalize target '{}': {}", target_abs.display(), e))?;
 
     // Compute root-relative target path (forward slashes).
-    let target_root_rel = canonical_target
-        .strip_prefix(&canonical_root)
-        .map_err(|_| format!("Target '{}' is not inside project root", target_abs.display()))?
-        .to_string_lossy()
-        .replace('\\', "/");
+    let target_root_rel = moss_core::slug::slashed(
+        canonical_target
+            .strip_prefix(&canonical_root)
+            .map_err(|_| format!("Target '{}' is not inside project root", target_abs.display()))?,
+    );
 
     let target_is_dir = canonical_target.is_dir();
 
@@ -97,44 +97,41 @@ pub fn scan_project_references_to(
         urls: &article_idx,
     };
 
-    let mut hits = Vec::new();
+    let mut scan = ReferenceScan::default();
 
     for entry in site_pages(&canonical_root) {
         let file_path = entry.path();
-        let source = match std::fs::read_to_string(file_path) {
-            Ok(s) => s,
-            Err(_) => continue, // Skip unreadable files silently
+        let source = match crate::editor::content::read_vault_text_no_wait(file_path) {
+            Ok(Some(s)) => s,
+            Ok(None) => {
+                scan.in_cloud.push(file_path.to_string_lossy().into_owned());
+                continue;
+            }
+            Err(_) => continue,
         };
 
         // Root-relative from_source for the classifier.
         let from_source = file_path
             .strip_prefix(&canonical_root)
-            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .map(moss_core::slug::slashed)
             .unwrap_or_default();
 
         // (ref_text, byte offset) from BOTH passes: bracketed markdown tokens
         // and structural asset paths (bare gallery lines, `image=` attrs,
         // frontmatter `cover:`). Without the second, deleting an image
         // referenced only by a bare gallery line showed "no references".
-        let found: Vec<(String, usize)> = extract_md_references(&source)
+        let found = extract_md_references(&source)
             .into_iter()
-            .map(|rr| (rr.text, rr.byte_from))
+            .map(|rr| (dest_form(&source, &rr), rr.text, rr.byte_from))
             .chain(
                 extract_structural_asset_refs(&source)
                     .into_iter()
-                    .map(|sp: AssetPathSpan| (sp.path, sp.value.start)),
-            )
-            .collect();
+                    .map(|sp: AssetPathSpan| (DestForm::Bare, sp.path, sp.value.start)),
+            );
 
-        for (ref_text, byte_from) in found {
-            // ALWAYS is_embed:true — see module doc.
-            let resolved = classify_reference(&ref_text, &from_source, true, &ctx);
-            let target_path = match &resolved.target_path {
-                Some(p) => p.as_str(),
-                None => continue, // NotFound / Link / External / Anchor → skip
-            };
-
-            if !matches_target(target_path, &target_root_rel, target_is_dir) {
+        for (form, ref_text, byte_from) in found {
+            let Some(target_path) = reference_target(form, &ref_text, &from_source, &ctx) else { continue };
+            if !matches_target(&target_path, &target_root_rel, target_is_dir) {
                 continue;
             }
 
@@ -147,7 +144,7 @@ pub fn scan_project_references_to(
                 .count() as u32
                 + 1;
 
-            hits.push(FileReferenceHit {
+            scan.hits.push(FileReferenceHit {
                 referencing_file: file_path.to_string_lossy().to_string(),
                 ref_text,
                 line,
@@ -155,7 +152,7 @@ pub fn scan_project_references_to(
         }
     }
 
-    Ok(hits)
+    Ok(scan)
 }
 
 /// Remove every reference to each of `paths` from every page ([`site_pages`]) in the
@@ -194,29 +191,30 @@ fn clean_references_to(
     };
     // A target outside the project root is an error, not a silent "" (which
     // would coerce every ref to "match" the empty root-relative prefix).
-    let target_root_rel = canonical_target
-        .strip_prefix(canonical_root)
-        .map_err(|_| format!("Path '{}' is not inside project root", target_abs.display()))?
-        .to_string_lossy()
-        .replace('\\', "/");
+    let target_root_rel = moss_core::slug::slashed(
+        canonical_target
+            .strip_prefix(canonical_root)
+            .map_err(|_| format!("Path '{}' is not inside project root", target_abs.display()))?,
+    );
     let target_is_dir = canonical_target.is_dir();
 
     for entry in site_pages(canonical_root) {
         let file_path = entry.path();
-        let source = match std::fs::read_to_string(file_path) {
-            Ok(s) => s,
-            Err(_) => continue,
+        // A page still in the cloud keeps its references: the confirmation
+        // named it and its download has been asked for, but nothing cleans it
+        // once it arrives.
+        let Ok(Some(source)) = crate::editor::content::read_vault_text_no_wait(file_path) else {
+            continue;
         };
         let from_source = file_path
             .strip_prefix(canonical_root)
-            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .map(moss_core::slug::slashed)
             .unwrap_or_default();
 
         let rewritten =
             rewrite_for_removal(&source, &from_source, &target_root_rel, ctx, target_is_dir);
         if rewritten != source {
-            // allow:raw_write the vault's own .md source, rewritten in place after a rename -- not build output
-            std::fs::write(file_path, &rewritten)
+            crate::infra::atomic_write::replace_page(file_path, rewritten.as_bytes())
                 .map_err(|e| format!("Failed to write '{}': {}", file_path.display(), e))?;
         }
     }
@@ -272,7 +270,7 @@ pub fn plan_loose(project_root: &Path, moves: &[(String, String)]) -> Result<Loo
         planned.push((old_c, new.clone()));
     }
     // Spelled relative to the folder as given; a path outside it is not announced.
-    let rel = |p: &Path| p.strip_prefix(project_root).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
+    let rel = |p: &Path| p.strip_prefix(project_root).ok().map(moss_core::slug::slashed);
     let mut pairs = Vec::new();
     for (old, new) in moves {
         let (old, new) = (Path::new(old), Path::new(new));

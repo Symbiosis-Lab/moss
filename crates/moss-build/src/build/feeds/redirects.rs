@@ -17,10 +17,11 @@
 use crate::build::assets::paths::compute_binary_hash;
 use crate::build::manifest::live_baseline::{self, Baseline, LiveBaseline, Unreadable};
 use crate::build::scan::article_map::ArticleMap;
+use crate::i18n::{t, Language};
 #[cfg(test)]
 use crate::types::content::file_entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Detect URL renames by comparing page UIDs between what is live and what
 /// this build produced.
@@ -158,22 +159,35 @@ pub fn resolve_chains(history: &BTreeMap<String, String>) -> BTreeMap<String, St
     history.keys().filter_map(follow).collect()
 }
 
-/// How every redirect stub begins, so [`is_redirect_stub`] can tell one from a page.
-const STUB_HEAD: &str = "<!DOCTYPE html>\n<html><head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\"";
+/// How every redirect stub begins. Its `<html>` tag then carries the site's
+/// `lang`, so the head is not one fixed string: [`is_redirect_stub`] reads the
+/// refresh on the fourth line instead.
+const STUB_TOP: &str = "<!DOCTYPE html>\n<html";
 
-/// Whether built HTML is a redirect stub this module wrote.
+/// Whether built HTML is a redirect stub this module wrote. A page's own head
+/// is indented, so a stub's unindented refresh line on line four tells them apart.
 pub fn is_redirect_stub(html: &str) -> bool {
-    html.starts_with(STUB_HEAD)
+    html.starts_with(STUB_TOP) && html.lines().nth(3).is_some_and(|line| line.starts_with("<meta http-equiv=\"refresh\""))
 }
 
-/// Generate an HTML redirect page for the given target URL.
+/// The language a stub it writes speaks: the site's `[site] lang`, English when
+/// the config has none or cannot be read (its own errors are reported elsewhere).
+pub(crate) fn site_language(paths: &crate::moss_paths::MossPaths) -> Language {
+    let project = paths.project_root().to_string_lossy();
+    crate::build::site_config::read_project_config(&project)
+        .ok()
+        .and_then(|config| config.site_lang().map(Language::from_bcp47_lenient))
+        .unwrap_or_default()
+}
+
+/// Generate an HTML redirect page for the given target URL, in `lang`.
 ///
 /// An immediate `<meta http-equiv="refresh">`, a `<link rel="canonical">`
 /// naming the target and a fallback anchor link, the form static generators
 /// share for an alias page. It also says `noindex`: a stub never wants to be
 /// found by search, its target does, under its own address (and an unlisted
 /// page's old address is as secret as its new one).
-pub fn generate_redirect_html(target_url: &str) -> String {
+pub fn generate_redirect_html(target_url: &str, lang: Language) -> String {
     // Ensure absolute path (pretty URLs from article-map don't have leading /);
     // an external https URL is already absolute.
     let absolute = if target_url.starts_with('/') || target_url.starts_with("https://") {
@@ -185,13 +199,17 @@ pub fn generate_redirect_html(target_url: &str) -> String {
     // here, at the one place a stub is written, so no source can break out of
     // the attribute or the link text.
     let absolute = crate::build::page::meta::escape_html_attr(&absolute);
+    let (title, moved_to) = (t(lang, "redirect_title"), t(lang, "redirect_moved_to"));
+    let tag = lang.as_bcp47_attr();
     format!(
-        r#"{STUB_HEAD} content="0; url={absolute}">
+        r#"{STUB_TOP} lang="{tag}"><head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url={absolute}">
 <meta name="robots" content="noindex">
 <link rel="canonical" href="{absolute}">
-<title>Redirecting...</title>
+<title>{title}</title>
 </head><body>
-<p>This page has moved to <a href="{absolute}">{absolute}</a>.</p>
+<p>{moved_to} <a href="{absolute}">{absolute}</a>.</p>
 </body></html>"#
     )
 }
@@ -318,18 +336,26 @@ pub fn emit_redirect_table(
     let project_root = paths.project_root();
     let probe = Probe { pending, source_root: project_root, written_later: &inputs.written_later };
     let table::Plan { entries: mut planned, folder_moves } = table::plan(candidates, &probe);
-    // A page kept by a redirect keeps its QR code's address too, as a copy of its target's code.
-    let kept_qr: Vec<Candidate> = planned
-        .iter()
-        .filter(|p| p.form == Form::Stub)
-        .filter_map(|p| match &p.to {
-            table::Target::Internal(t, _) => Some((qr_key_for_url_path(p.from.key()), qr_key_for_url_path(t.key()))),
-            table::Target::External(_) => None,
-        })
-        .filter(|(old_qr, new_qr)| previous.as_ref().is_some_and(|p| p.files.contains_key(old_qr)) && pending.is_registered(new_qr))
-        .map(|(old_qr, new_qr)| trusted(&old_qr, &new_qr))
-        .collect();
-    planned.extend(table::plan(kept_qr, &probe).entries);
+    // A page kept by a redirect keeps the address of what hangs off it: its QR
+    // code and its markdown copy, each a copy of its target's.
+    let mut keep_companion = |address: &dyn Fn(&str) -> Option<String>, made: &dyn Fn(&str) -> bool| {
+        let kept: Vec<Candidate> = planned
+            .iter()
+            .filter(|p| p.form == Form::Stub)
+            .filter_map(|p| match &p.to {
+                table::Target::Internal(t, _) => Some((address(p.from.key())?, address(t.key())?)),
+                table::Target::External(_) => None,
+            })
+            .filter(|(old, new)| previous.as_ref().is_some_and(|p| p.files.contains_key(old)) && made(new))
+            .map(|(old, new)| trusted(&old, &new))
+            .collect();
+        planned.extend(table::plan(kept, &probe).entries);
+    };
+    keep_companion(&|url_path| Some(qr_key_for_url_path(url_path)), &|key| pending.is_registered(key));
+    keep_companion(
+        &|url_path| Some(crate::build::served_path::ServedPath::for_markdown_copy(url_path)?.as_str().to_string()),
+        &|key| inputs.written_later.contains(key),
+    );
 
     let records = crate::system::build_records::records();
     let folder_key = project_root.to_string_lossy().into_owned();
@@ -359,7 +385,7 @@ pub fn emit_redirect_table(
     let pages: HashSet<String> = pending.source_to_output().values().cloned().collect();
     for p in planned.iter().filter(|p| p.form == Form::Stub) {
         let sp = p.from.served_path();
-        let html = generate_redirect_html(&p.to.href());
+        let html = generate_redirect_html(&p.to.href(), site_language(paths));
         if sp.as_str().ends_with(".html") {
             pending.register_unwritten_page(sp, html);
         } else {
@@ -431,31 +457,30 @@ fn site_has_been_published(paths: &crate::moss_paths::MossPaths) -> bool {
         .unwrap_or(false)
 }
 
-/// Load the redirect history from `.moss/redirects.json`, folding in a copy
-/// left at the old `.moss/data/redirects.json`. The tracked file wins a
-/// conflicting key.
+/// Load the redirect history from `.moss/redirects.json`, or, while there is
+/// none, from where an older moss kept it, `.moss/data/redirects.json`. Once the
+/// new file exists the old one is ignored: it stays in the folder, and read on,
+/// it would bring back a redirect deleted since.
 ///
 /// `None` means a file is present but could not be read — see
 /// `emit_redirect_table`, where that is the difference between merging and
 /// erasing. `Some(empty)` means both are genuinely absent (or empty), which is
 /// the ordinary state of a site that has never renamed a page.
 pub fn load_redirects(paths: &crate::moss_paths::MossPaths) -> Option<BTreeMap<String, String>> {
-    let read = |path: PathBuf| match crate::build::cloud_readiness::read_input_if_present(&path) {
-        Ok(Some(contents)) => Some(serde_json::from_str(&contents).unwrap_or_default()),
-        Ok(None) => Some(BTreeMap::new()),
-        Err(e) => {
-            log::info!("could not read {} ({e})", path.display());
-            None
+    for path in [paths.redirects(), paths.data_dir().join("redirects.json")] {
+        match crate::build::cloud_readiness::read_input_if_present(&path) {
+            Ok(Some(contents)) => return Some(serde_json::from_str(&contents).unwrap_or_default()),
+            Ok(None) => {}
+            Err(e) => {
+                log::info!("could not read {} ({e})", path.display());
+                return None;
+            }
         }
-    };
-    // The pre-move location: read once to migrate, never written.
-    let mut history: BTreeMap<String, String> = read(paths.data_dir().join("redirects.json"))?;
-    history.extend(read(paths.redirects())?);
-    Some(history)
+    }
+    Some(BTreeMap::new())
 }
 
-/// Save the redirect history to `.moss/redirects.json`, then remove the old
-/// `.moss/data/redirects.json` it supersedes.
+/// Save the redirect history to `.moss/redirects.json`.
 ///
 /// Deliberately NOT an `io_utils` output write. This file is user state — a
 /// site's rename history, it syncs on purpose, and it is not regenerable — so
@@ -468,7 +493,6 @@ pub fn save_redirects(
     evidence: Option<&crate::build::cloud_ledger::InputEvidence>,
 ) -> Result<(), String> {
     let path = paths.redirects();
-    let old_path = paths.data_dir().join("redirects.json");
     let json = serde_json::to_string_pretty(redirects)
         .map_err(|e| format!("Failed to serialize redirects: {}", e))?;
     if !std::fs::read(&path).is_ok_and(|existing| existing == json.as_bytes()) {
@@ -480,16 +504,8 @@ pub fn save_redirects(
         std::fs::write(&path, json.as_bytes())  // allow:raw_write user state under .moss, not regenerable output
             .map_err(|e| format!("Failed to write {}: {}", path.display(), e))?;
     }
-    // allow:unlink .moss/data user state, never under staging
-    match std::fs::remove_file(&old_path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            return Err(format!("Failed to remove the old redirects file: {e}"));
-        }
-        _ => {}
-    }
     if let Some(evidence) = evidence {
         evidence.moss_left(&path);
-        evidence.moss_left(&old_path);
     }
     Ok(())
 }
@@ -519,8 +535,7 @@ mod tests {
         ArticleInfo {
             source_path: String::new(),
             title: String::new(),
-            content: String::new(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: String::new(),
             date: None,
@@ -936,31 +951,42 @@ mod tests {
 
     #[test]
     fn generate_redirect_html_contains_meta_refresh() {
-        let html = generate_redirect_html("posts/new-article/");
+        let html = generate_redirect_html("posts/new-article/", Language::En);
         assert!(html.contains(r#"content="0; url=/posts/new-article/""#));
     }
 
     #[test]
     fn generate_redirect_html_contains_canonical() {
-        let html = generate_redirect_html("posts/new-article/");
+        let html = generate_redirect_html("posts/new-article/", Language::En);
         assert!(html.contains(r#"<link rel="canonical" href="/posts/new-article/">"#));
     }
 
     #[test]
     fn generate_redirect_html_contains_fallback_anchor() {
-        let html = generate_redirect_html("posts/new-article/");
+        let html = generate_redirect_html("posts/new-article/", Language::En);
         assert!(html.contains(r#"<a href="/posts/new-article/">/posts/new-article/</a>"#));
     }
 
     #[test]
     fn generate_redirect_html_has_doctype() {
-        let html = generate_redirect_html("somewhere/");
+        let html = generate_redirect_html("somewhere/", Language::En);
         assert!(html.starts_with("<!DOCTYPE html>"));
+    }
+
+    // A page's head is indented, and a stub's refresh sits unindented on line four:
+    // this is what keeps the search index from dropping every page.
+    #[test]
+    fn is_redirect_stub_tells_stubs_from_pages() {
+        assert!(is_redirect_stub(&generate_redirect_html("x/", Language::De)));
+        let old_stub = "<!DOCTYPE html>\n<html><head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0; url=/x/\">\n";
+        assert!(is_redirect_stub(old_stub));
+        let page = "<!DOCTYPE html>\n<html data-moss-html-version=\"1\" lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta http-equiv=\"refresh\" content=\"0; url=/x/\">\n";
+        assert!(!is_redirect_stub(page));
     }
 
     #[test]
     fn generate_redirect_html_already_absolute() {
-        let html = generate_redirect_html("/posts/new-article/");
+        let html = generate_redirect_html("/posts/new-article/", Language::En);
         // Should not double-prefix
         assert!(html.contains(r#"url=/posts/new-article/"#));
         assert!(!html.contains("url=//"));
@@ -1140,7 +1166,7 @@ mod tests {
         assert!(stub_file.exists(), "stub file must exist at {:?}", stub_file);
 
         // The recorded hash must match file_entry(compute_binary_hash(...)).
-        let expected_html = generate_redirect_html("new/page/");
+        let expected_html = generate_redirect_html("new/page/", Language::En);
         let expected_hash = file_entry(&compute_binary_hash(expected_html.as_bytes()));
         assert_eq!(
             sealed.files().get(stub_key).unwrap(),
@@ -1353,8 +1379,8 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // where the history lives: `.moss/redirects.json`, with a one-way
-    // migration from `.moss/data/redirects.json`
+    // where the history lives: `.moss/redirects.json`, and until there is one
+    // `.moss/data/redirects.json`
     // ---------------------------------------------------------------
 
     fn read_map(path: &Path) -> BTreeMap<String, String> {
@@ -1382,7 +1408,7 @@ mod tests {
     }
 
     #[test]
-    fn history_in_the_old_place_moves_to_the_tracked_file_in_one_build() {
+    fn history_in_the_old_place_answers_until_there_is_a_tracked_file() {
         let (paths, output_dir, _tmp) = gate_test_fixture();
         let old = paths.root().join("data/redirects.json");
         std::fs::write(&old, r#"{"hand/old/": "new/page/"}"#).unwrap();
@@ -1392,23 +1418,11 @@ mod tests {
         assert!(emitted.contains("hand/old/index.html"), "stubs come from the same build: {emitted:?}");
         let moved = read_map(&paths.root().join("redirects.json"));
         assert_eq!(moved.get("hand/old/").map(String::as_str), Some("new/page/"));
-        assert!(!old.exists(), "the old file is removed once the new one is written");
-    }
+        assert!(old.exists());
 
-    #[test]
-    fn a_restored_old_copy_is_merged_into_the_tracked_file_and_loses_conflicts() {
-        let (paths, output_dir, _tmp) = gate_test_fixture();
-        let old = paths.root().join("data/redirects.json");
-        std::fs::write(&old, r#"{"only/old/": "new/page/", "both/": "stale/"}"#).unwrap();
-        std::fs::write(paths.root().join("redirects.json"), r#"{"only/new/": "new/page/", "both/": "new/page/"}"#).unwrap();
-
-        build_once(&paths, &output_dir);
-
-        let merged = read_map(&paths.root().join("redirects.json"));
-        assert_eq!(merged.get("only/old/").map(String::as_str), Some("new/page/"));
-        assert_eq!(merged.get("only/new/").map(String::as_str), Some("new/page/"));
-        assert_eq!(merged.get("both/").map(String::as_str), Some("new/page/"), "the tracked file wins a conflict");
-        assert!(!old.exists());
+        std::fs::write(paths.root().join("redirects.json"), "{}").unwrap();
+        let emitted = build_once(&paths, &output_dir);
+        assert!(!emitted.contains("hand/old/index.html"), "a redirect deleted since does not return: {emitted:?}");
     }
 
     /// A tracked file that cannot be read (a directory stands in for an

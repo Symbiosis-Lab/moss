@@ -1,4 +1,5 @@
 import { toAbsolute, siblingPath } from './path-domain';
+import type { RenameResult } from './session/rename-via-tree';
 import type { HeadingSource } from '@symbiosis-lab/moss-ui';
 import { t } from "../i18n/index";
 
@@ -48,10 +49,7 @@ export interface RouteHeadingCommitArgs {
    * captured `source` is not yet trustworthy).
    */
   headingStateLoaded: boolean;
-  renameEntry(oldPath: string, newPath: string): Promise<{ status: 'ok'; data: null } | { status: 'error'; error: string }>;
-  /** Announce a rename moss is about to issue, so the watcher echo for
-   *  either side is swallowed rather than reloading a path mid-move. */
-  registerPendingRename(from: string, to: string): void;
+  renameEntry(oldPath: string, newPath: string): Promise<RenameResult>;
   /**
    * Title-mode commit: write the `title:` frontmatter field. Empty string is
    * written verbatim (`title: ""`), which makes `compute()` return
@@ -63,7 +61,7 @@ export interface RouteHeadingCommitArgs {
 }
 
 export async function routeHeadingCommit(args: RouteHeadingCommitArgs): Promise<RouteHeadingCommitResult> {
-  const { newText, currentFilePath, projectRoot, source, headingStateLoaded, renameEntry, registerPendingRename, setTitleField } = args;
+  const { newText, currentFilePath, projectRoot, source, headingStateLoaded, renameEntry, setTitleField } = args;
 
   if (!headingStateLoaded) {
     return { ok: false, error: t('heading.state_not_loaded') };
@@ -89,10 +87,6 @@ export async function routeHeadingCommit(args: RouteHeadingCommitArgs): Promise<
   // Shared rename-path math with FileTree.startRename (root-level safe).
   const newPath = siblingPath(currentFilePath, `${newText}${ext}`);
 
-  // Relative paths — the domain the watcher echo carries. Both sides, so the
-  // echo about the NEW name is swallowed too; registering only the old one
-  // left the arrival of `newPath` looking like an external edit.
-  registerPendingRename(currentFilePath, newPath);
   // rename_entry (Rust) requires absolute paths; convert at the FS boundary.
   const result = await renameEntry(
     toAbsolute(currentFilePath, projectRoot),

@@ -26,7 +26,7 @@ Site builds keep asking for the same few things, and each time the alternative w
 - a value every page in a folder repeats (a credit line on each of 55 prints);
 - a line composed from several fields (a credit from title, date, holder and licence).
 
-A general template engine would let a site do all of these, and it would also let a site drop what moss's renderer guarantees: landmarks, headings, navigation, dark mode, accessibility fixes, the archival copy's edition and citation. Its inputs would become a public contract that every later feature owes a variable to. So moss does not get one. Measured against real builds, none of these needs logic the author writes.
+A general template engine would let a site do all of these, and it would also let a site drop what moss's renderer guarantees: landmarks, headings, navigation, dark mode, accessibility fixes. Its inputs would become a public contract that every later feature owes a variable to. So moss does not get one. Measured against real builds, none of these needs logic the author writes.
 
 ## The changes
 

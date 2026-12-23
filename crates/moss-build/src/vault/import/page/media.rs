@@ -5,7 +5,7 @@ use std::path::Path;
 use super::{ImportedPage, PageStyle};
 use crate::vault::import::scrape::{
     crawl_state::{AssetMap, HostPacer}, crawler::host_of,
-    fetch::{content_type_to_extension, download_asset, download_linked_file, hash_url, linked_filename, observe_pace, Downloaded, Client, FetchError, FileProgress},
+    fetch::{content_type_to_extension, download_asset, download_linked_file, download_named, hash_url, linked_filename, observe_pace, picture_name, Downloaded, Client, FetchError, FileProgress},
     mhtml::MhtmlResource, writer::rename_for_collision,
 };
 
@@ -14,6 +14,21 @@ pub(crate) struct PageReport {
     pub pages_written: usize,
     pub media_downloaded: usize,
     pub media_failed: usize,
+}
+
+/// A picture a page shows: the address as written, the address to fetch, and
+/// its alt text, which names the file when the address does not.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Picture {
+    pub raw: String,
+    pub url: String,
+    pub alt: String,
+}
+
+impl Picture {
+    pub fn at(url: &str) -> Self {
+        Picture { raw: url.to_string(), url: url.to_string(), alt: String::new() }
+    }
 }
 
 pub(crate) struct MediaWriter<'a> {
@@ -26,19 +41,38 @@ pub(crate) struct MediaWriter<'a> {
 
 impl MediaWriter<'_> {
     /// The map's lifetime defines deduplication: across a crawl, or within a
-    /// page bundle. Failed URLs stay remote and are not fetched twice.
+    /// page bundle. Failed URLs stay remote and are not fetched twice. Names
+    /// are claimed in `images` order, so give it in document order.
     pub async fn download(
         &self,
-        images: &[(String, String)],
+        images: &[Picture],
         assets: &mut AssetMap,
         mut pacing: Option<(&mut HostPacer, &mut FileProgress)>,
     ) -> PageReport {
         let mut report = PageReport::default();
-        for (raw, url) in images {
+        for Picture { raw, url, alt } in images {
             if assets.is_settled(raw) { continue; }
             let host = host_of(url);
             if let Some((pacer, _)) = pacing.as_mut() { pacer.wait(&host).await; }
-            let result = download_asset(url, self.directory, self.client, self.referer).await;
+            let result = match picture_name(url, alt) {
+                Some((stem, Some(ext))) => {
+                    let file = assets.claim_name(format!("{stem}.{ext}"), raw);
+                    download_named(url, self.directory, self.client, self.referer, file).await
+                }
+                // No extension in the address: the response's type gives it,
+                // so the name is claimed once the file has landed.
+                Some((stem, None)) => match download_asset(url, self.directory, self.client, self.referer).await {
+                    Ok(hashed) => {
+                        let ext = hashed.rsplit_once('.').map_or("bin", |(_, e)| e);
+                        let file = assets.claim_name(format!("{stem}.{ext}"), raw);
+                        std::fs::rename(self.directory.join(&hashed), self.directory.join(&file))
+                            .map(|()| file)
+                            .map_err(|e| FetchError::message(format!("Failed to name asset: {e}")))
+                    }
+                    Err(e) => Err(e),
+                },
+                None => download_asset(url, self.directory, self.client, self.referer).await,
+            };
             if let Some((pacer, progress)) = pacing.as_mut() {
                 observe_pace(pacer, &host, &result);
                 progress.finished_one(pacer.current_interval(&host));

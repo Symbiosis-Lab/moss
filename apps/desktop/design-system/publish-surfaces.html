@@ -1,0 +1,675 @@
+<!doctype html>
+<!--
+  Publish change-set surfaces — the prototype the resting form was settled
+  against. Every claim in its design was checked HERE rather than argued: the composition ring, the ink button, and the restyled
+  hairline, side by side across both chrome themes at typical and spike
+  ratios (412 restyled : 1 edit is the common case, and it is what kills a
+  naive proportional split).
+
+  Standalone by design — open it in a browser, no build step. The tokens
+  below are COPIED from node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tokens.css, so they are a
+  snapshot, not a live import; if a token moves, this page keeps rendering
+  what the decision was made against, which is the point of keeping it.
+
+  Screenshots are regenerable: serve this directory, then
+  `node scratch/shoot-publish-surfaces.mjs` from the repo root. The committed
+  PNGs under scratch/ are the ones the decisions were read from.
+
+  Lives here rather than under docs/ because docs/ is .md-only (CI-enforced),
+  and rather than under scratch/ because a cited artifact must survive a
+  scratch sweep.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>moss — publish change-set surfaces: resting-form prototypes</title>
+<style>
+/* ── moss tokens, copied from node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tokens.css ── */
+:root {
+  --bg: #faf8f5;
+  --text: #2c2825;
+  --text-2: #5d5853;
+  --accent: #2d5a2d;
+  --danger: #c85450;
+  --success: #10b981;
+  --pill-bg: rgba(255, 255, 255, 0.9);
+  --icon: #5d5853;
+  --card: #ffffff;
+  --hair: rgba(0,0,0,0.08);
+
+  /* verb colours — candidates, the thing under review */
+  --v-added: #4a7c4a;
+  --v-edited: #4a80b8;
+  --v-deleted: #b86a66;
+  --v-restyled: rgba(93,88,83,0.62);
+  --ink-arc: #3f3a35;
+
+  /* ── Elevation: one light — snapshot copied from tokens.css, not a live
+     import (see the file header). Re-declared verbatim in [data-theme="dark"]
+     below so the level strings re-evaluate there too: a custom property
+     substitutes its var()s where it is DECLARED, not where it is read. */
+  --moss-light-x: 0;
+  --moss-light-y: -1;
+  --moss-shadow-color: #2b2117;
+  --moss-shadow-strength: 1;
+  --moss-edge-light: rgba(255, 255, 255, 0.45);
+  --moss-elevation-1: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-edge-light), 0 0 1px color-mix(in srgb, var(--moss-shadow-color) calc(8% * var(--moss-shadow-strength)), transparent), calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 3px color-mix(in srgb, var(--moss-shadow-color) calc(12% * var(--moss-shadow-strength)), transparent);
+  --moss-elevation-2: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-edge-light), 0 0 1px color-mix(in srgb, var(--moss-shadow-color) calc(8% * var(--moss-shadow-strength)), transparent), calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 2px color-mix(in srgb, var(--moss-shadow-color) calc(4% * var(--moss-shadow-strength)), transparent), calc(var(--moss-light-x) * -8px) calc(var(--moss-light-y) * -8px) 24px -4px color-mix(in srgb, var(--moss-shadow-color) calc(14% * var(--moss-shadow-strength)), transparent);
+}
+[data-theme="dark"] {
+  --bg: #1a1816;
+  --text: #c8c3bc;
+  --text-2: #8a857e;
+  --accent: #4a7c4a;
+  --danger: #d96960;
+  --success: #34d399;
+  --pill-bg: rgba(255, 255, 255, 0.14);
+  /* ── Elevation: one light — dark re-declaration (see the :root block). ── */
+  --moss-shadow-color: #000000;
+  --moss-shadow-strength: 2.6;
+  --moss-edge-light: rgba(255, 255, 255, 0.07);
+  --moss-elevation-1: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-edge-light), 0 0 1px color-mix(in srgb, var(--moss-shadow-color) calc(8% * var(--moss-shadow-strength)), transparent), calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 3px color-mix(in srgb, var(--moss-shadow-color) calc(12% * var(--moss-shadow-strength)), transparent);
+  --moss-elevation-2: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-edge-light), 0 0 1px color-mix(in srgb, var(--moss-shadow-color) calc(8% * var(--moss-shadow-strength)), transparent), calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 2px color-mix(in srgb, var(--moss-shadow-color) calc(4% * var(--moss-shadow-strength)), transparent), calc(var(--moss-light-x) * -8px) calc(var(--moss-light-y) * -8px) 24px -4px color-mix(in srgb, var(--moss-shadow-color) calc(14% * var(--moss-shadow-strength)), transparent);
+  --icon: #b5b0a9;
+  --card: #232019;
+  --hair: rgba(255,255,255,0.10);
+  --v-added: #6f9e6f;
+  --v-edited: #7aa3d4;
+  --v-deleted: #cf837f;
+  --v-restyled: rgba(200,195,188,0.52);
+  --ink-arc: #c8c3bc;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 28px 20px 80px;
+  background: var(--bg); color: var(--text);
+  font: 15px/1.55 -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  transition: background .25s, color .25s;
+}
+h1 { font-size: 21px; font-weight: 650; margin: 0 0 4px; }
+h2 { font-size: 16px; font-weight: 650; margin: 42px 0 4px; }
+.sub { color: var(--text-2); font-size: 13.5px; margin: 0 0 18px; max-width: 62ch; }
+.controls {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  padding: 10px 0; margin-bottom: 6px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px);
+}
+.controls button {
+  border: 1px solid var(--hair); background: var(--card); color: var(--text);
+  border-radius: 999px; padding: 5px 14px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.controls button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: transparent; }
+.controls { top: 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.card {
+  background: var(--card); border: 1px solid var(--hair); border-radius: 14px;
+  padding: 16px 16px 14px; box-shadow: var(--moss-elevation-1);
+}
+.card h3 { margin: 0 0 2px; font-size: 14px; font-weight: 650; }
+.card .note { color: var(--text-2); font-size: 12.5px; margin: 0 0 14px; min-height: 3.4em; }
+.stage {
+  display: flex; align-items: center; justify-content: space-around; gap: 12px;
+  padding: 18px 8px; border-radius: 10px;
+  background: var(--bg);
+  border: 1px dashed var(--hair);
+}
+.stage .zoom { transform: scale(3); transform-origin: center; }
+.slot { display: flex; flex-direction: column; align-items: center; gap: 26px; }
+.slot > span { font-size: 10.5px; color: var(--text-2); letter-spacing: .04em; }
+.slot .holder { height: 60px; display:flex; align-items:center; justify-content:center; }
+.slot.zoomed .holder { height: 150px; width: 150px; }
+
+/* the real publish button, geometry from style.css + ship-ring.ts */
+.pub {
+  position: relative;
+  width: 36px; height: 36px; border-radius: 50%;
+  background: var(--btn-bg);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: var(--moss-elevation-1);
+  border: var(--btn-border, none); flex: none;
+}
+.pub svg.icon { width: 16px; height: 16px; stroke: var(--btn-ink); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ── button treatment axis (§D) ──
+   Scope-based (not body-only) so section D can render all three side by side
+   while the global toggle drives every other section. */
+body, [data-btn="green"] { --btn-bg: rgba(45,90,45,0.9); --btn-ink: #fff; --btn-border: none; }
+[data-btn="ink"] { --btn-bg: #26221e; --btn-ink: #fff; --btn-border: none; }
+[data-btn="glass"] { --btn-bg: var(--pill-bg); --btn-ink: var(--text); --btn-border: 1px solid var(--hair); }
+/* Dark: green shifts to its dark token; ink INVERTS to bone (an ink button on
+   dark chrome disappears — this is the whole reason the treatment is
+   theme-relative rather than a fixed color). */
+body[data-theme="dark"], [data-theme="dark"] [data-btn="green"] { --btn-bg: rgba(74,124,74,0.9); --btn-ink: #fff; }
+body[data-theme="dark"][data-btn="ink"], [data-theme="dark"] [data-btn="ink"] { --btn-bg: #ece7e0; --btn-ink: #1a1816; }
+body[data-theme="dark"][data-btn="glass"], [data-theme="dark"] [data-btn="glass"] { --btn-bg: var(--pill-bg); --btn-ink: var(--text); }
+.ring { position: absolute; inset: -4px; width: 44px; height: 44px; pointer-events: none; overflow: visible; }
+
+/* ── §F: the hover line ──
+   moss's portal tooltip (components/tooltip.ts) sets textContent, so this is
+   deliberately ONE line with no markup — what you see here is what that surface
+   can actually render. Positioned above because the real button is pinned to
+   the bottom-right corner of the window. */
+.tipwrap { position: relative; display: flex; }
+.tip {
+  position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%);
+  background: var(--tip-bg); color: var(--tip-fg);
+  font-size: 11.5px; line-height: 1; letter-spacing: .01em;
+  padding: 6px 9px; border-radius: 6px; white-space: nowrap;
+  opacity: 0; transition: opacity .12s; pointer-events: none;
+  box-shadow: var(--moss-elevation-2);
+}
+.tipwrap:hover .tip, .tip.pinned { opacity: 1; }
+body { --tip-bg: #26221e; --tip-fg: #f8f5f0; }
+body[data-theme="dark"] { --tip-bg: #ece7e0; --tip-fg: #1a1816; }
+
+/* nav pill with globe */
+.navpill {
+  display: flex; align-items: center; gap: 8px;
+  height: 36px; padding: 0 14px 0 10px; border-radius: 999px;
+  background: var(--pill-bg); box-shadow: var(--moss-elevation-1);
+  backdrop-filter: blur(20px);
+  font-size: 13px; color: var(--text-2); white-space: nowrap;
+}
+.globewrap { position: relative; width: 20px; height: 20px; flex: none; }
+.globewrap svg { width: 20px; height: 20px; stroke: var(--icon); fill: none; stroke-width: 1.6; }
+.badge-dot {
+  position: absolute; top: -1px; right: -1px; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--accent);
+  outline: 2px solid var(--card);
+}
+.badge-count {
+  position: absolute; top: -5px; right: -7px; min-width: 13px; height: 13px;
+  border-radius: 7px; background: var(--accent); color: #fff;
+  font-size: 9px; font-weight: 700; line-height: 13px; text-align: center; padding: 0 3px;
+}
+.badge-arc { position: absolute; inset: -3.5px; width: 27px; height: 27px; }
+
+.legend { display: flex; gap: 14px; flex-wrap: wrap; margin: 10px 0 0; font-size: 12px; color: var(--text-2); }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+/* transition demo */
+.demo-stage { display: flex; align-items: center; gap: 26px; padding: 26px 18px; border-radius: 10px; background: var(--bg); border: 1px dashed var(--hair); }
+.demo-caption { font-size: 12.5px; color: var(--text-2); min-height: 2.6em; flex: 1; }
+.kbd { font-size: 12px; border: 1px solid var(--hair); border-radius: 6px; padding: 1px 7px; background: var(--card); }
+</style>
+</head>
+<body data-theme="light" data-scenario="typical" data-btn="ink" data-pal="verbs">
+
+<h1>Publish change-set surfaces — resting-form candidates</h1>
+<p class="sub">Every ring is drawn at the app's real geometry (36px button, 44×44 viewBox, 2.5px stroke — same as <code>ShipRing</code>) plus a 3× magnification. Rendering rule under test, from the design doc: the resting form must read as <b>presence and rough weight, never a quantity to decode</b>. Exact counts stay in the panel.</p>
+
+<div class="controls">
+  <button id="themeBtn" onclick="toggleTheme()">◐ dark</button>
+  <span style="width:10px"></span>
+  <button class="scen" data-s="single" onclick="setScenario('single')">1 edit</button>
+  <button class="scen" data-s="typical" aria-pressed="true" onclick="setScenario('typical')">typical (2+ 5± 1−)</button>
+  <button class="scen" data-s="big" onclick="setScenario('big')">big (12+ 30± 4−, 46 restyled)</button>
+  <button class="scen" data-s="spike" onclick="setScenario('spike')">restyle spike (1± + 412 restyled)</button>
+  <button class="scen" data-s="none" onclick="setScenario('none')">nothing pending</button>
+</div>
+<div class="controls" style="top:52px">
+  <span style="font-size:12px;color:var(--text-2)">button:</span>
+  <button class="btnt" data-b="green" aria-pressed="true" onclick="setBtn('green')">Green (today)</button>
+  <button class="btnt" data-b="ink" onclick="setBtn('ink')">Ink (inverts in dark)</button>
+  <button class="btnt" data-b="glass" onclick="setBtn('glass')">Glass (like sibling pills)</button>
+  <span style="width:10px"></span>
+  <span style="font-size:12px;color:var(--text-2)">ring palette:</span>
+  <button class="pal" data-p="verbs" aria-pressed="true" onclick="setPal('verbs')">verb hues</button>
+  <button class="pal" data-p="tonal" onclick="setPal('tonal')">tonal (one hue)</button>
+  <button class="pal" data-p="mono" onclick="setPal('mono')">mono (§C)</button>
+</div>
+<div class="legend">
+  <span><i style="background:var(--v-added)"></i>added</span>
+  <span><i style="background:var(--v-edited)"></i>edited</span>
+  <span><i style="background:var(--v-deleted)"></i>deleted</span>
+  <span><i style="background:var(--v-restyled)"></i>restyled (always subordinate)</span>
+</div>
+
+<h2>D · The collision, and the button treatments</h2>
+<p class="sub">Green currently does <b>six</b> jobs here: the button at rest, the button's success state, the ShipRing "sent" leg, the pill flash (<i>site updated</i>), the hairline fill — and now "added". Only the first is decorative. Note <code>style.css:1461</code> disables this button with <code>filter:grayscale(1)</code>, so literal <b>gray</b> reads as <b>disabled</b> — the neutral has to be <b>ink</b>, inverting in dark mode or it vanishes against dark chrome.</p>
+<div class="grid" id="btnCards"></div>
+
+<h2>A · The ring at rest, around the publish button</h2>
+<p class="sub">Four candidate encodings of the pending change set. Judge each against the restyle-spike scenario — 412 restyled pages must not read as alarm, and 1 real edit must stay visible.</p>
+
+<div class="grid" id="ringCards"></div>
+
+<h2>B · The globe's resting signal</h2>
+<p class="sub">The nav-pill globe should say "something is pending" at rest. Three candidates, from quietest to loudest.</p>
+<div class="grid" id="globeCards"></div>
+
+<h2>C · The transition — the ring converts "what will change" into "how far along"</h2>
+<p class="sub">The schedule: pending change set at rest → publish → single honest progress sweep (byte-true, from <code>hairline-pacing</code>) → channel legs as each ships → resolve to idle. One meaning on screen at a time.</p>
+<div class="demo-stage">
+  <button class="pub" id="demoBtn" onclick="runDemo()" aria-label="Publish">
+    <svg class="ring" viewBox="0 0 44 44" id="demoRing"></svg>
+    <svg class="icon" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+  </button>
+  <div class="demo-caption" id="demoCaption">Click the button to run the full cycle: rest → upload sweep → 3 channel legs (web · RSS · email) → idle. <span class="kbd">R</span> replays.</div>
+</div>
+
+<h2>E · Where the restyle hairline orbits</h2>
+<p class="sub"><b>Held at the <i>big</i> scenario</b> (12 added · 30 edited · 4 deleted · 46 restyled) regardless of the toggle above — half the scenarios carry no restyle, and under those all three orbits draw the same ring and the comparison says nothing. A1 draws restyled as a thin full circle so the whole-site re-render is <b>included and visible</b> without entering the percentage split — at 412-of-413 a true proportional share would take 99.8% of the ring and bury the one real edit. But once the verb arcs became <b>always whole</b>, the hairline lost its home: it was sharing the verbs' orbit, where they now cover it. Three orbits, same data. <b>Hover any button</b> for the count line.</p>
+<div class="grid" id="orbitCards"></div>
+
+<h2>F · Magnitude lives in words, not in the ring</h2>
+<p class="sub">The ring has spent every channel it has at 44px — angle is proportion, hue is verb, orbit+weight is <i>whose doing</i>. So the ring answers <b>what kind</b>, hover answers <b>how many of each</b>, the panel answers <b>which files</b>: three grains, each strictly finer, no number repeated at the same grain. The button already carries <code>data-tooltip="Publish"</code> on an icon that plainly means publish — replacing that redundancy costs nothing. <code>tooltip.ts</code> sets <code>textContent</code>, so it must be <b>one line</b>.</p>
+<div class="grid" id="hoverCards"></div>
+
+<script>
+const SVG = "http://www.w3.org/2000/svg";
+const R = 20, C = 2 * Math.PI * R;
+const STROKE = 2.5;
+/* Gap between adjacent arcs. `stroke-linecap: round` extends every arc by
+   STROKE/2 PAST its geometric end, so two neighbours eat a full STROKE of
+   whatever gap you leave — at the inherited 1.5u the arcs rendered touching
+   (ShipRing has the same constant and says so out loud: "very small — nearly
+   continuous look"). The drawn length must give the caps back, so the
+   subtracted gap is the visual gap PLUS the stroke width. */
+let GAP_VISUAL = 2.2;              // tunable at runtime for the sweep below
+const gapUnits = () => GAP_VISUAL + STROKE;
+
+const SCENARIOS = {
+  single:  { added: 0, edited: 1,  deleted: 0, restyled: 0 },
+  typical: { added: 2, edited: 5,  deleted: 1, restyled: 0 },
+  big:     { added: 12, edited: 30, deleted: 4, restyled: 46 },
+  spike:   { added: 0, edited: 1,  deleted: 0, restyled: 412 },
+  none:    { added: 0, edited: 0,  deleted: 0, restyled: 0 },
+};
+const VERBS = ["added", "edited", "deleted"];
+
+/* Three palettes for the SAME data — the axis under test.
+   verbs: three hues (today's prototype; collides with a green button)
+   tonal: ONE hue, three lightness steps — groups instead of competing
+   mono : no verb encoding at all (§C — the resting form is admittedly
+          illegible as quantity, so hue is false precision; the panel labels) */
+const ink = () => getComputedStyle(document.body).getPropertyValue("--ink-arc").trim();
+/* Single-hue forms follow the palette too: under `mono` they go ink,
+   so nothing in the chrome competes with the button or the hairline. */
+const primary = () =>
+  (document.body.dataset.pal === "mono")
+    ? ink()
+    : getComputedStyle(document.body).getPropertyValue("--accent").trim();
+function vcolor(v) {
+  const pal = document.body.dataset.pal || "verbs";
+  if (pal === "mono") return ink();
+  if (pal === "tonal") {
+    const step = { added: 1, edited: 0.62, deleted: 0.34 }[v] ?? 1;
+    const base = primary();
+    return `color-mix(in srgb, ${base} ${Math.round(step * 100)}%, transparent)`;
+  }
+  return getComputedStyle(document.body).getPropertyValue(`--v-${v}`).trim();
+}
+
+function ringSvg() {
+  const s = document.createElementNS(SVG, "svg");
+  s.setAttribute("class", "ring"); s.setAttribute("viewBox", "0 0 44 44");
+  return s;
+}
+function arc(svg, startFrac, lenFrac, color, width = STROKE, r = R, gap = gapUnits()) {
+  const c = 2 * Math.PI * r;
+  const el = document.createElementNS(SVG, "circle");
+  el.setAttribute("cx", 22); el.setAttribute("cy", 22); el.setAttribute("r", r);
+  el.setAttribute("fill", "none"); el.setAttribute("stroke", color);
+  el.setAttribute("stroke-width", width); el.setAttribute("stroke-linecap", "round");
+  // A closed under-ring takes no gap — it has no neighbour to clear.
+  const full = lenFrac >= 0.999;
+  // Floor at ~0, NOT at the gap: a round cap on a zero-length dash still paints
+  // a dot, so a verb with one file stays PRESENT instead of vanishing. That is
+  // the presence-and-rough-weight rule doing real work at the small end.
+  const len = full ? c : Math.max(0.01, lenFrac * c - gap);
+  el.setAttribute("stroke-dasharray", `${len} ${c - len}`);
+  el.setAttribute("transform", `rotate(${-90 + startFrac * 360} 22 22)`);
+  svg.appendChild(el);
+  return el;
+}
+
+/* weight scale: presence + rough weight. sqrt compresses; author verbs
+   count 1.0, restyled counts 0.05 (subordinate by construction). */
+const weight = n => Math.sqrt(n);
+
+/* ── the composition ring, factored out so §A and §E cannot drift apart ──
+   `restyle` = {r, w} for the hairline orbit, or null to omit it. */
+function drawComposition(svg, sc, restyle) {
+  /* Restyled: a HAIRLINE, not a track, and NOT a share of the circle. At the
+     verb arcs' own 2.5 weight it read as a progress track with the author's
+     edit sitting on it — two different things wearing one shape. It is also
+     deliberately excluded from the percentage split: at 412-of-413 it would
+     take 99.8% of the ring and bury the one real edit, which is exactly what
+     the ring must never do. Separate orbit, lighter class, no share — but always drawn,
+     so a whole-site upload is never a surprise (§E). */
+  if (sc.restyled > 0 && restyle) {
+    arc(svg, 0, 1, vcolor("restyled"), restyle.w, restyle.r);
+  }
+
+  /* True percentages of the AUTHOR's change set — no √ compression, no log
+     scale. The circle is the whole of what is pending; each verb takes its
+     real share of it. An empty change set draws no ring at all. */
+  const present = VERBS.map(v => ({ v, c: sc[v] })).filter(x => x.c > 0);
+  const total = present.reduce((a, x) => a + x.c, 0);
+  if (!total) return;
+  // A lone verb is 100% — a closed ring, no gap (nothing to clear).
+  if (present.length === 1) { arc(svg, 0, 1, vcolor(present[0].v)); return; }
+  /* Take the gaps out of the circle FIRST, then divide what remains by true
+     percentage. Subtracting a fixed gap from each arc (the obvious way, and
+     what arc() does by default) taxes every verb the same ABSOLUTE amount,
+     so a 6% slice loses far more of itself than a 60% one and the drawn
+     lengths stop being the percentages they claim to be. */
+  const g = gapUnits();
+  const available = C - present.length * g;
+  let at = 0; // in units along the orbit
+  present.forEach(({ v, c }) => {
+    const drawn = (c / total) * available;
+    arc(svg, at / C, drawn / C, vcolor(v), STROKE, R, 0);
+    at += drawn + g;
+  });
+}
+
+/* §E — three orbits for the restyle hairline. The verb arcs occupy radius
+   18.75–21.25 (r=20, stroke 2.5); the button face ends at 18. */
+const RESTYLE_ORBITS = [
+  { id: "outer", r: 22.6, w: 1.2, name: "E2 · Outer hairline — recommended",
+    note: "Clears the verb arcs by 0.75u and never touches the button face. The mapping is also the right way round: restyled is the WIDER scope — the whole site enclosing the author's change set — so it reads as the outer ring. Subordination is already carried by weight (1.2 vs 2.5) and by the muted hue, so it does not need to be the smaller circle too." },
+  { id: "coincident", r: 20, w: 1.2, name: "E1 · Same orbit (what A1 does today)",
+    note: "Fine while the verb arcs were short. Now that they are ALWAYS whole, they cover the hairline everywhere except the 2.2u gaps — the whole-site signal is effectively erased at exactly the moment it carries the most bytes. This is a real regression introduced by the full-circle change, visible here." },
+  { id: "inner", r: 18.0, w: 1.2, name: "E3 · Inner hairline",
+    note: "My first instinct (subordinate = smaller), and it does not survive contact with the geometry: the arcs' inner edge is 18.75 and the button face ends at 18.0, leaving 0.75u of room for a 1.2u stroke. It grazes the disc and reads as a rim light on the button rather than a ring." },
+];
+
+function summaryLine(sc) {
+  const parts = [];
+  if (sc.added) parts.push(`${sc.added} added`);
+  if (sc.edited) parts.push(`${sc.edited} edited`);
+  if (sc.deleted) parts.push(`${sc.deleted} deleted`);
+  if (sc.restyled) parts.push(`${sc.restyled} restyled`);
+  return parts.length ? parts.join(" · ") : "Nothing to publish";
+}
+
+const RING_FORMS = [
+  {
+    id: "arcs",
+    name: "A1 · Composition ring",
+    note: "The ring is ALWAYS whole; the verbs divide it by true percentage. Length encodes composition, never volume — \"7 changes\" is not comparable across a 5-page site and a 500-page one, so magnitude was never a meaningful thing to draw. Restyled rides its own outer hairline (§E) — included, so nothing uploads unannounced, but out of the split so it cannot bury one real edit. Counts live in the hover line (§F).",
+    render(svg, sc) {
+      // Orbit per §E — outer hairline, the only one with room.
+      drawComposition(svg, sc, RESTYLE_ORBITS[0]);
+    },
+  },
+  {
+    id: "singlearc",
+    name: "A2 · Single arc, accent",
+    note: "One arc, length = log-scaled total author changes (30° for one change → 300° for dozens). One colour, zero taxonomy. Restyled adds a faint under-ring only.",
+    render(svg, sc) {
+      const n = sc.added + sc.edited + sc.deleted;
+      if (sc.restyled) arc(svg, 0, 1, vcolor("restyled"), 2);
+      if (!n) return;
+      const frac = Math.min(0.83, (30 + 65 * Math.log2(1 + n)) / 360);
+      arc(svg, 0, frac, primary());
+    },
+  },
+  {
+    id: "ticks",
+    name: "A3 · Ticks",
+    note: "One tick per author change, capped at 12, coloured by verb, clustered from 12 o'clock. A count you can feel without reading. Restyled: faint under-ring.",
+    render(svg, sc) {
+      if (sc.restyled) arc(svg, 0, 1, vcolor("restyled"), 2);
+      const items = VERBS.flatMap(v => Array(Math.min(sc[v], 12)).fill(v)).slice(0, 12);
+      /* Pitch must clear the drawn length PLUS the stroke (round caps paint
+         STROKE/2 past each end). At the old 5.6 pitch / 3.2 length the chain
+         was continuous — measured, not guessed. Same visual gap as the arcs. */
+      const drawn = 1.5, pitch = drawn + STROKE + GAP_VISUAL;
+      items.forEach((v, i) => arc(svg, (i * pitch) / C, drawn / C, vcolor(v), STROKE, R, 0));
+    },
+  },
+  {
+    id: "dot",
+    name: "A4 · Presence dot",
+    note: "A single 5px dot at 12 o'clock on the ring's orbit. Pure presence — needs only \"any hash differs\", no classification at rest. Quietest; says nothing about what.",
+    render(svg, sc) {
+      const n = sc.added + sc.edited + sc.deleted + (sc.restyled ? 1 : 0);
+      if (!n) return;
+      const d = document.createElementNS(SVG, "circle");
+      d.setAttribute("cx", 22); d.setAttribute("cy", 2); d.setAttribute("r", 2.5);
+      d.setAttribute("fill", primary());
+      svg.appendChild(d);
+    },
+  },
+];
+
+const GLOBE_FORMS = [
+  { id: "gdot", name: "B1 · Presence dot", note: "6px accent dot on the globe's shoulder, ringed by the pill background. Same data cost as A4.",
+    badge: () => `<span class="badge-dot"></span>` },
+  { id: "gcount", name: "B2 · Count badge", note: "Author-change count (never includes restyled). Loud — reads as an inbox/notification. The doc flags this as probably too loud for chrome that is always on screen.",
+    badge: (sc) => { const n = sc.added + sc.edited + sc.deleted; return n ? `<span class="badge-count">${n > 99 ? "99+" : n}</span>` : ""; } },
+  { id: "garc", name: "B3 · Micro-arc", note: "A thin arc hugging the globe, length = same log scale as A2. Rhymes with the publish ring — the two surfaces visibly speak the same language.",
+    badge: () => `<svg class="badge-arc" viewBox="0 0 44 44" data-garc></svg>` },
+];
+
+function pubButton(zoom) {
+  return `<button class="pub" aria-label="Publish">
+    <svg class="ring" viewBox="0 0 44 44" data-ring></svg>
+    <svg class="icon" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+  </button>`;
+}
+
+/* Same button, wrapped so it can carry the §F hover line. `pin` renders the
+   tooltip always-visible (§F compares four scenarios at once; you cannot hover
+   four things simultaneously). */
+function pubButtonWithTip(pin) {
+  return `<span class="tipwrap">${pubButton()}<span class="tip${pin ? " pinned" : ""}" data-tip></span></span>`;
+}
+
+/* Section D — each treatment rendered in ITS OWN scope (data-btn on the card),
+   so all three are comparable on one screen regardless of the global toggle. */
+const BTN_TREATMENTS = [
+  { id: "green", name: "Green (today)", note: "The button competes with every green the ring, hairline and flash need. Recoloring \"added\" only moves the collision onto the hairline or the sent-leg." },
+  { id: "ink", name: "Ink — recommended", note: "Full primary weight (filled, shadowed, white icon), zero hue. Inverts to bone-on-dark so it never sinks into dark chrome. Vercel / Linear / Stripe all ship this. Frees green entirely for meaning." },
+  { id: "glass", name: "Glass", note: "Same treatment as its sibling pills. Quietest, and honest that publish is one control among several — but it loses the \"this is THE action\" prominence a primary deserves." },
+];
+
+function buildBtnCards() {
+  document.getElementById("btnCards").innerHTML = BTN_TREATMENTS.map(t => `
+    <div class="card" data-btncard="${t.id}">
+      <h3>${t.name}</h3>
+      <p class="note">${t.note}</p>
+      <div class="stage" data-btn="${t.id}" style="justify-content:space-around">
+        <div class="slot"><span>at rest</span><div class="holder">${pubButton()}</div></div>
+        <div class="slot"><span>+ ring</span><div class="holder">${pubButton()}</div></div>
+        <div class="slot"><span>succeeded</span><div class="holder">
+          <div class="pub" style="background:var(--success)">
+            <svg class="icon" viewBox="0 0 24 24" style="stroke:#fff"><path d="M20 6 9 17l-5-5"/></svg>
+          </div>
+        </div></div>
+      </div>
+    </div>`).join("");
+}
+
+function buildCards() {
+  const rc = document.getElementById("ringCards");
+  rc.innerHTML = RING_FORMS.map(f => `
+    <div class="card" data-form="${f.id}">
+      <h3>${f.name}</h3>
+      <p class="note">${f.note}</p>
+      <div class="stage">
+        <div class="slot"><span>real size</span><div class="holder">${pubButton()}</div></div>
+        <div class="slot zoomed"><span>3×</span><div class="holder"><div class="zoom">${pubButton()}</div></div></div>
+      </div>
+    </div>`).join("");
+  const gc = document.getElementById("globeCards");
+  gc.innerHTML = GLOBE_FORMS.map(f => `
+    <div class="card" data-gform="${f.id}">
+      <h3>${f.name}</h3>
+      <p class="note">${f.note}</p>
+      <div class="stage" style="justify-content:center">
+        <div class="slot"><span>real size</span><div class="holder">
+          <div class="navpill"><span class="globewrap">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span data-badge></span>
+          </span>mysite.mosspub.com</div>
+        </div></div>
+      </div>
+    </div>`).join("");
+}
+
+function buildOrbitCards() {
+  document.getElementById("orbitCards").innerHTML = RESTYLE_ORBITS.map(o => `
+    <div class="card" data-orbit="${o.id}">
+      <h3>${o.name}</h3>
+      <p class="note">${o.note}</p>
+      <div class="stage">
+        <div class="slot"><span>real size</span><div class="holder">${pubButtonWithTip(false)}</div></div>
+        <div class="slot zoomed"><span>3×</span><div class="holder"><div class="zoom">${pubButton()}</div></div></div>
+      </div>
+    </div>`).join("");
+}
+
+/* §F renders all four scenarios at once with the line pinned — the point is to
+   read the TEXT across change-set shapes, which the global scenario toggle
+   (one at a time) cannot show. */
+const HOVER_CASES = [
+  { s: "single",  label: "one edit" },
+  { s: "typical", label: "an ordinary session" },
+  { s: "spike",   label: "one edit + a token change" },
+  { s: "none",    label: "nothing pending" },
+];
+function buildHoverCards() {
+  document.getElementById("hoverCards").innerHTML = HOVER_CASES.map(h => `
+    <div class="card" data-hover="${h.s}">
+      <h3>${h.label}</h3>
+      <p class="note">Ring: ${h.s === "none" ? "nothing — an empty change set draws no ring, so absence is legible too" : "what kind, and in what proportion"}. Line: how many of each. Panel (not shown): which files.</p>
+      <div class="stage" style="justify-content:center;padding-top:34px">
+        <div class="slot"><div class="holder">${pubButtonWithTip(true)}</div></div>
+      </div>
+    </div>`).join("");
+}
+
+function renderAll() {
+  const sc = SCENARIOS[document.body.dataset.scenario];
+  /* §E pins its OWN data and ignores the global scenario toggle. The section
+     exists to compare orbits, and two of the five scenarios carry restyled: 0 —
+     under those the hairline correctly draws nothing, which makes the whole
+     comparison show three identical rings. Held at `big`, which has all three
+     verbs AND a restyle, so both orbits are populated at once. */
+  const orbitSc = SCENARIOS.big;
+  document.querySelectorAll("[data-orbit]").forEach(card => {
+    const o = RESTYLE_ORBITS.find(x => x.id === card.dataset.orbit);
+    card.querySelectorAll("[data-ring]").forEach(svg => { svg.innerHTML = ""; drawComposition(svg, orbitSc, o); });
+    card.querySelectorAll("[data-tip]").forEach(t => (t.textContent = summaryLine(orbitSc)));
+  });
+  document.querySelectorAll("[data-hover]").forEach(card => {
+    const s = SCENARIOS[card.dataset.hover];
+    card.querySelectorAll("[data-ring]").forEach(svg => { svg.innerHTML = ""; drawComposition(svg, s, RESTYLE_ORBITS[0]); });
+    card.querySelectorAll("[data-tip]").forEach(t => (t.textContent = summaryLine(s)));
+  });
+  document.querySelectorAll("[data-form]").forEach(card => {
+    const form = RING_FORMS.find(f => f.id === card.dataset.form);
+    card.querySelectorAll("[data-ring]").forEach(svg => { svg.innerHTML = ""; form.render(svg, sc); });
+  });
+  document.querySelectorAll("[data-gform]").forEach(card => {
+    const form = GLOBE_FORMS.find(f => f.id === card.dataset.gform);
+    const holder = card.querySelector("[data-badge]");
+    holder.innerHTML = (sc.added + sc.edited + sc.deleted + sc.restyled) ? form.badge(sc) : "";
+    const g = card.querySelector("[data-garc]");
+    if (g) { g.innerHTML = ""; const n = sc.added + sc.edited + sc.deleted;
+      if (n) { const frac = Math.min(0.8, (30 + 65 * Math.log2(1 + n)) / 360);
+        arc(g, 0, frac, primary(), 2, 20); } }
+  });
+  // Section D: the "+ ring" slot shows the currently-selected ring form so the
+  // collision (or its absence) is visible against each button treatment.
+  const form = RING_FORMS.find(f => f.id === (document.body.dataset.form || "arcs"));
+  document.querySelectorAll("[data-btncard] .slot:nth-child(2) [data-ring]").forEach(svg => {
+    svg.innerHTML = ""; form.render(svg, sc);
+  });
+  document.querySelectorAll("[data-btncard] .slot:nth-child(1) [data-ring]").forEach(s => (s.innerHTML = ""));
+  renderDemoRest();
+}
+
+function setScenario(s) {
+  document.body.dataset.scenario = s;
+  document.querySelectorAll(".scen").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === s));
+  renderAll();
+}
+function setBtn(b) {
+  document.body.dataset.btn = b;
+  document.querySelectorAll(".btnt").forEach(x => x.setAttribute("aria-pressed", x.dataset.b === b));
+  renderAll();
+}
+function setPal(p) {
+  document.body.dataset.pal = p;
+  document.querySelectorAll(".pal").forEach(x => x.setAttribute("aria-pressed", x.dataset.p === p));
+  renderAll();
+}
+function toggleTheme() {
+  const d = document.body.dataset.theme === "dark";
+  document.body.dataset.theme = d ? "light" : "dark";
+  document.getElementById("themeBtn").textContent = d ? "◐ dark" : "◑ light";
+  renderAll();
+}
+
+/* ── C: transition demo ── */
+let demoBusy = false;
+function renderDemoRest() {
+  if (demoBusy) return;
+  const svg = document.getElementById("demoRing"); svg.innerHTML = "";
+  RING_FORMS[0].render(svg, SCENARIOS[document.body.dataset.scenario]);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function runDemo() {
+  if (demoBusy) return; demoBusy = true;
+  const svg = document.getElementById("demoRing");
+  const cap = document.getElementById("demoCaption");
+  const say = t => cap.textContent = t;
+
+  /* 1. resting arcs sweep away */
+  say("Publish pressed — the pending arcs sweep into the progress track…");
+  svg.style.transition = "opacity .3s"; svg.style.opacity = "0.25";
+  await sleep(320); svg.innerHTML = ""; svg.style.opacity = "1";
+
+  /* 2. one honest sweep (hairline-pacing: monotonic, byte-true) */
+  const accent = primary();
+  arc(svg, 0, 1, "rgba(128,128,128,0.18)", 2.5);
+  const prog = arc(svg, 0, 0.001, accent);
+  say("Uploading — one monotonic 0→1, denominator known before the first byte.");
+  const t0 = performance.now(), DUR = 2600;
+  await new Promise(res => {
+    (function tick() {
+      const p = Math.min(1, (performance.now() - t0) / DUR);
+      const eased = p < 0.7 ? p * 0.86 : 0.602 + (p - 0.7) * 1.327; /* honest-ish: steady then tail */
+      // No gap on a continuous sweep — it has no neighbour to clear.
+      const len = Math.max(0, eased * C);
+      prog.setAttribute("stroke-dasharray", `${len} ${C - len}`);
+      p < 1 ? requestAnimationFrame(tick) : res();
+    })();
+  });
+
+  /* 3. split into channel legs */
+  say("Shipped — legs colour per channel: web ✓, RSS ✓, email skipped.");
+  svg.innerHTML = "";
+  const outcomes = [["sent", "var(--success)"], ["sent", "var(--success)"], ["skipped", "rgba(128,128,128,0.45)"]];
+  for (let i = 0; i < 3; i++) {
+    await sleep(420);
+    const varName = outcomes[i][1];
+    const col = varName.startsWith("var") ? getComputedStyle(document.body).getPropertyValue(varName.slice(4, -1)).trim() : varName;
+    arc(svg, i / 3, 1 / 3, col);
+  }
+
+  /* 4. resolve to idle */
+  await sleep(900);
+  say("Done — ring fades; the change set is now empty until the next edit. R replays.");
+  svg.style.transition = "opacity .6s"; svg.style.opacity = "0";
+  await sleep(650); svg.innerHTML = ""; svg.style.opacity = "1"; svg.style.transition = "";
+  demoBusy = false; renderDemoRest();
+}
+document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "r") runDemo(); });
+
+buildBtnCards();
+buildCards();
+buildOrbitCards();
+buildHoverCards();
+renderAll();
+</script>
+</body>
+</html>

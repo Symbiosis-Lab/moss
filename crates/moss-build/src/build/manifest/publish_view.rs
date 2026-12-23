@@ -1,6 +1,7 @@
-//! The publish view of a sealed manifest, and two records kept beside each
+//! The publish view of a sealed manifest, and three records kept beside each
 //! generation, like the original-identities receipt: which of its files are
-//! built for preview only, and the article map of the render that built it.
+//! built for preview only, the article map of the render that built it, and
+//! what only moss's service is sent, and the gate of each gated file.
 //!
 //! The generation directory holds draft pages so the preview can serve them,
 //! so anything that lists or reads that directory directly (a deploy plugin,
@@ -21,9 +22,62 @@ pub(crate) fn articles_path(generations: &Path, generation: &str) -> PathBuf {
     generations.join(format!(".{generation}.articles.json"))
 }
 
+/// Where a render keeps its article map under a name of its own until its
+/// generation claims it, beside `article-map.json`.
+pub(crate) fn private_articles_path(map_path: &Path) -> PathBuf {
+    map_path.with_file_name(format!(".articles.{}.json", uuid::Uuid::new_v4().simple()))
+}
+
+/// Remove the private article maps of renders whose generation never claimed
+/// one (withheld, superseded, cut off). A render still in flight loses only
+/// the saving: its seal writes the map instead.
+pub(crate) fn sweep_unclaimed_articles(build_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(build_dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(".articles.") && name.ends_with(".json") {
+            // allow:unlink an unclaimed second name for a render's article map
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+pub(crate) fn service_path(generations: &Path, generation: &str) -> PathBuf {
+    generations.join(format!(".{generation}.service.json"))
+}
+
+/// The files only moss's service is sent, by the path its server reads them
+/// at: the welcome letters and the Reply-to. They carry a personal address,
+/// so they stay out of the output, which a person or a hook may publish as it is.
+pub type ServiceFiles = std::collections::BTreeMap<String, serde_json::Value>;
+
+/// What `generation` sends moss's service; empty when it sends nothing, or
+/// was sealed before these were kept.
+pub fn service_files(generations: &Path, generation: &str) -> ServiceFiles {
+    // allow:raw_read regenerable build output under `.moss/build.nosync/`
+    std::fs::read(service_path(generations, generation)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+pub(crate) fn gates_path(generations: &Path, generation: &str) -> PathBuf {
+    generations.join(format!(".{generation}.gates.json"))
+}
+
+/// The gate of each gated file `generation` holds. A generation with no gated
+/// file has no record; one that will not read is an error, never "no gates".
+pub fn gates(generations: &Path, generation: &str) -> Result<crate::build::emit::members::Gates, String> {
+    let path = gates_path(generations, generation);
+    // allow:raw_read regenerable build output under `.moss/build.nosync/`
+    match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("The gates of {generation} will not read: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(format!("The gates of {generation} will not read: {e}")),
+    }
+}
+
 impl SiteHashes {
     /// The output-path → mode-tagged-hash entries that are published: every
-    /// built file except the HTML of a `draft: true` or empty page. Every publish path (the
+    /// built file except what is [withheld][Self::withheld]. Every publish path (the
     /// upload, the change set, the sitemap-adjacent counts) reads this view.
     /// Borrowed when nothing is withheld, which is the common case.
     pub fn files(&self) -> std::borrow::Cow<'_, HashMap<String, String>> {
@@ -70,9 +124,17 @@ impl SiteHashes {
     }
 
     /// Output paths built for preview only: the pages whose source says
-    /// `draft: true` or is empty. Derived from the persisted page metadata, so
-    /// a page carried forward unrendered stays withheld.
+    /// `draft: true` or is empty, and the pictures only they show. The pages
+    /// come from the persisted page metadata, so a page carried forward
+    /// unrendered stays withheld.
     pub fn withheld(&self) -> HashSet<&str> {
+        let mut withheld = self.preview_pages();
+        withheld.extend(self.preview_media.iter().map(String::as_str));
+        withheld
+    }
+
+    /// The pages of [`withheld`][Self::withheld], without their pictures.
+    pub(crate) fn preview_pages(&self) -> HashSet<&str> {
         self.outputs_where(|meta| meta.draft)
     }
 
@@ -103,19 +165,27 @@ impl SealedManifest {
         let json = serde_json::to_string(&withheld).map_err(std::io::Error::other)?;
         crate::infra::atomic_write::write_atomic(&receipt_path(generations, self.generation_id()), &json)
             .map_err(std::io::Error::other)?;
+        if let Some(service) = &self.service {
+            let json = serde_json::to_string(service.as_ref()).map_err(std::io::Error::other)?;
+            crate::infra::atomic_write::write_atomic(&service_path(generations, self.generation_id()), &json)
+                .map_err(std::io::Error::other)?;
+        }
+        if !self.gates.is_empty() {
+            let json = serde_json::to_string(&self.gates).map_err(std::io::Error::other)?;
+            crate::infra::atomic_write::write_atomic(&gates_path(generations, self.generation_id()), &json)
+                .map_err(std::io::Error::other)?;
+        }
         let Some(articles) = &self.articles else { return Ok(()) };
+        let record = articles_path(generations, self.generation_id());
+        // allow:unlink claim the render's own article map as this generation's record
+        if self.articles_link.as_ref().is_some_and(|link| std::fs::rename(link, &record).is_ok()) {
+            // allow:raw_write opens the claimed record only to fsync it; writes no bytes
+            return std::fs::OpenOptions::new().write(true).open(&record)?.sync_all();
+        }
         let json = serde_json::to_string(articles.as_ref()).map_err(std::io::Error::other)?;
-        crate::infra::atomic_write::write_atomic(&articles_path(generations, self.generation_id()), &json)
+        crate::infra::atomic_write::write_atomic(&record, &json)
             .map_err(std::io::Error::other)
     }
-}
-
-/// The article map of the render that built `generation`, or `None` when the
-/// generation was sealed before these were kept, or its record cannot be read.
-pub(crate) fn read_articles(generations: &Path, generation: &str) -> Option<crate::build::scan::article_map::ArticleMap> {
-    // allow:raw_read regenerable build output under `.moss/build.nosync/`
-    let bytes = std::fs::read(articles_path(generations, generation)).ok()?;
-    serde_json::from_slice(&bytes).ok()
 }
 
 /// What the site's last publish did with a page.
@@ -139,6 +209,8 @@ pub struct PublishedPages {
     map: crate::build::scan::article_map::ArticleMap,
     /// Pretty addresses of the pages built for preview only.
     held_back: BTreeSet<String>,
+    /// The publish's built files, kept while it is the last one.
+    files: PathBuf,
 }
 
 /// The last publish's pages; `None` before the site's first publish, or when
@@ -146,9 +218,9 @@ pub struct PublishedPages {
 pub fn published_pages(folder: &Path) -> Option<PublishedPages> {
     let generation = crate::build::site_config::get_domain_config(&folder.to_string_lossy()).ok()?.last_deployed_generation_id?;
     let generations = crate::moss_paths::MossPaths::new(folder).generations_dir();
-    let map = read_articles(&generations, &generation)?;
+    let map = crate::build::scan::article_map::ArticleMap::from_generation(&crate::moss_paths::MossPaths::new(folder), &generation)?;
     let held_back = read_withheld(&generations, &generation).iter().map(|out| crate::build::scan::article_map::to_pretty_url(out)).collect();
-    Some(PublishedPages { map, held_back })
+    Some(PublishedPages { map, held_back, files: generations.join(&generation) })
 }
 
 impl PublishedPages {
@@ -168,6 +240,15 @@ impl PublishedPages {
     pub fn article(&self, source_path: &str) -> Option<&crate::build::scan::article_map::ArticleInfo> {
         let source = crate::build::scan::path_collision::logical_path(source_path);
         self.articles().find(|a| a.source_path == source)
+    }
+
+    /// What the publish's render says of its pages: their language, the site's name.
+    pub(crate) fn map(&self) -> &crate::build::scan::article_map::ArticleMap {
+        &self.map
+    }
+
+    pub(crate) fn files(&self) -> &Path {
+        &self.files
     }
 
     /// The articles the site serves.
@@ -190,9 +271,11 @@ pub fn last_publish_state(folder: &Path, source_path: &str) -> PublishState {
 /// The page at `source_path` as the site's last publish built it: the text on
 /// the site, whatever the folder says now, so a step that follows the upload
 /// (a newsletter) sends what the site published even when the page was edited
-/// while it uploaded. `None` unless that publish serves it as an article.
-pub fn published_article(folder: &Path, source_path: &str) -> Option<crate::build::scan::article_map::ArticleInfo> {
-    published_pages(folder)?.article(source_path).cloned()
+/// while it uploaded. `None` unless that publish serves it as an article; an
+/// error, naming the publish, when its text cannot be read.
+pub fn published_article(folder: &Path, source_path: &str) -> Result<Option<crate::syndication::record::PublishedPost>, String> {
+    let Some(pages) = published_pages(folder) else { return Ok(None) };
+    pages.article(source_path).map(|article| crate::syndication::record::PublishedPost::new(article, pages.map())).transpose()
 }
 
 /// Keeps `map` beside `generation` as the article map its render built, so a
@@ -214,6 +297,17 @@ pub fn hold_back_for_tests(folder: &Path, generation: &str, outputs: &[&str]) ->
     std::fs::create_dir_all(&generations)?;
     // allow:raw_write a test fixture; no production build compiles it
     std::fs::write(receipt_path(&generations, generation), serde_json::to_vec(outputs).map_err(std::io::Error::other)?)
+}
+
+/// The files of the generation at `dir` built for preview only. Read strictly:
+/// an unreadable list taken for an empty one would let every draft through.
+pub(crate) fn preview_only(dir: &Path) -> std::io::Result<BTreeSet<String>> {
+    let (Some(generations), Some(generation)) = (dir.parent(), dir.file_name()) else {
+        return Err(std::io::ErrorKind::NotFound.into());
+    };
+    // allow:raw_read regenerable build output
+    let receipt = std::fs::read(receipt_path(generations, &generation.to_string_lossy()))?;
+    Ok(serde_json::from_slice(&receipt)?)
 }
 
 /// The paths of `generation` that must not leave the machine; empty when the
@@ -242,17 +336,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().to_string_lossy().to_string();
         let generations = crate::moss_paths::MossPaths::new(dir.path()).generations_dir();
-        assert!(published_article(dir.path(), "notes/caf\u{e9}.md").is_none(), "nothing has been published");
+        assert!(published_article(dir.path(), "notes/caf\u{e9}.md").unwrap().is_none(), "nothing has been published");
         assert_eq!(last_publish_state(dir.path(), "notes/draft.md"), PublishState::Unknown, "nothing has been published");
 
         std::fs::create_dir_all(&generations).unwrap();
         let page = |source: &str, url: &str| -> crate::build::scan::article_map::ArticleInfo {
-            serde_json::from_value(serde_json::json!({ "source_path": source, "title": "", "content": "As published.", "url_path": url, "date": null })).unwrap()
+            serde_json::from_value(serde_json::json!({ "source_path": source, "title": "", "url_path": url, "date": null })).unwrap()
         };
         let mut map = ArticleMap::default();
         for a in [page("notes/caf\u{e9}.md", "notes/cafe/"), page("notes/draft.md", "notes/draft/")] {
             map.articles.insert(a.url_path.clone(), a);
         }
+        crate::build::scan::article_bodies::give_bodies(dir.path(), &mut map, &[("notes/cafe/", "As published.", None), ("notes/draft/", "As published.", None)]).unwrap();
         for (address, source, title) in [("", "index.md", "Home"), ("wip/", "wip/index.md", "In progress")] {
             map.pages.insert(address.into(), source.into());
             map.page_titles.insert(address.into(), title.into());
@@ -261,11 +356,12 @@ mod tests {
         hold_back_for_tests(dir.path(), "g1", &["notes/draft/index.html", "wip/index.html"]).unwrap();
         let config = crate::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
         crate::vault::deployment_state::save_domain_config(&folder, &config).unwrap();
+        crate::vault::deployment_state::record_site_id(&folder, "example").unwrap();
 
         let decomposed = "notes/cafe\u{301}.md";
-        assert_eq!(published_article(dir.path(), decomposed).map(|a| a.content).as_deref(), Some("As published."));
-        assert!(published_article(dir.path(), "notes/draft.md").is_none(), "a draft the publish withheld");
-        assert!(published_article(dir.path(), "notes/other.md").is_none());
+        assert_eq!(published_article(dir.path(), decomposed).unwrap().map(|a| a.content).as_deref(), Some("As published."));
+        assert!(published_article(dir.path(), "notes/draft.md").unwrap().is_none(), "a draft the publish withheld");
+        assert!(published_article(dir.path(), "notes/other.md").unwrap().is_none());
         let states: Vec<PublishState> = [decomposed, "notes/draft.md", "notes/other.md", "index.md", "wip/index.md"].iter().map(|p| last_publish_state(dir.path(), p)).collect();
         use PublishState::{Absent, HeldBack, Served};
         assert_eq!(states, [Served, HeldBack, Absent, Served, HeldBack]);

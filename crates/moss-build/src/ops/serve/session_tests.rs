@@ -96,3 +96,29 @@ fn carrier_announcement_child() {
         }).await.expect("server releases both listeners on shutdown");
     });
 }
+
+/// A session's preview address follows the server: its port while it runs, none once it stops, the next one's after that.
+#[tokio::test]
+async fn the_preview_origin_is_the_running_servers() {
+    use crate::commands::CommandHost;
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(folder.path().join(".moss")).unwrap();
+    let ctx = InvokeCtx::standalone();
+    let site_dir = crate::moss_paths::Served::test_cell(folder.path());
+    let start = |base| start_server(ServeConfig { invoke: Some(ctx.clone()), ..ServeConfig::new(site_dir.clone(), base) });
+
+    let (port, _, shutdown) = start(61970).await.unwrap();
+    let session = ctx.bind(&site_dir).unwrap();
+    assert_eq!(session.preview_origin(), Some(format!("http://localhost:{port}")));
+    shutdown.send(()).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while session.preview_origin().is_some() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a stopped server has no address");
+    let (port, _, shutdown) = start(61980).await.unwrap();
+    assert_eq!(session.preview_origin(), Some(format!("http://localhost:{port}")));
+    let _ = shutdown.send(());
+}

@@ -16,7 +16,7 @@ fn build(folder: &Path, trigger: moss_build::build::BuildTrigger) -> Result<Stri
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder.to_string_lossy()),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(folder.to_path_buf())),
         trigger, reason: None,
         exits_after_build: true,
         site_url_override: None,
@@ -72,7 +72,7 @@ fn site() -> Site {
             ("remote", "", "![Far](https://example.com/far.jpg)\n\nA picture on another site."),
             ("inline", "", "![Dot](data:image/png;base64,iVBORw0KGgo=)\n\nA picture inside the page."),
             ("drawing", "", "![Plan](Photos/plan.svg)\n\nA vector drawing."),
-            ("contents", "", ":::grid 2\n[[lighthouse]]\n+++\n[[plain]]\n:::\n"),
+            ("contents", "", ":::grid 2\n[[./lighthouse]]\n+++\n[[./plain]]\n:::\n"),
             ("opening", "", ":::hero {image=Photos/hero.jpg}\n:::\n\n![Later](Photos/later.jpg)\n"),
         ];
         for (stem, front, body) in pages {
@@ -262,4 +262,56 @@ fn changing_a_pages_first_picture_re_renders_its_listing() {
 
     let after = picture_of(&card_pictures(s.root(), "harbor-notes"), "lighthouse");
     assert_eq!(after, Some("/harbor-notes/photos/body.jpg".into()));
+}
+
+/// A German site whose English pages sit in `en/`, none with a picture: the
+/// pages a reader shares from a second language.
+fn bilingual_site(cover: bool) -> Site {
+    let root = std::env::temp_dir().join(format!("moss_share_fallback_{}", uuid::Uuid::new_v4()));
+    write(&root, ".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"de\"\ntitle = \"Netzwerk Elbe\"\n");
+    write(&root, ".moss/theme/style.css", ":root {\n  --cream: #f5efdf;\n  --fir: #203d34;\n  --moss-color-bg: var(--cream);\n  --moss-color-text: var(--fir);\n}\n");
+    write(&root, "index.md", &page("Willkommen", "", "Netzwerke an der Elbe."));
+    write(&root, "en/index.md", &page("Welcome", "", "Networks along the Elbe."));
+    write(&root, "en/networks.md", &page("Networks", "", "Who works with whom."));
+    if cover {
+        write_picture(&root, "cover.jpg", 120);
+    }
+    Site(root)
+}
+
+fn built_bilingual(cover: bool) -> Built {
+    let guard = ONE_BUILD_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = moss_build::build::cli_output::take_cli_problems();
+    let s = bilingual_site(cover);
+    let r = build(&s.0, moss_build::build::BuildTrigger::Full);
+    assert!(r.is_ok(), "{r:?}");
+    Built(s, guard)
+}
+
+fn og_image(root: &Path, page: &str) -> Option<String> {
+    let html = fs::read_to_string(MossPaths::new(root).staging_dir().join(page)).unwrap();
+    let doc = scraper::Html::parse_document(&html);
+    doc.select(&scraper::Selector::parse(r#"meta[property="og:image"]"#).unwrap())
+        .next()
+        .and_then(|m| m.value().attr("content"))
+        .map(str::to_string)
+}
+
+#[test]
+fn a_page_in_a_language_folder_shares_the_sites_cover() {
+    let s = built_bilingual(true);
+    for page in ["en/index.html", "en/networks/index.html"] {
+        let image = og_image(s.root(), page);
+        assert!(image.as_deref().is_some_and(|u| u.ends_with("/cover.jpg")), "{page} shares {image:?}");
+    }
+}
+
+#[test]
+fn with_no_picture_anywhere_the_card_is_drawn_in_the_sites_colours() {
+    let s = built_bilingual(false);
+    let image = og_image(s.root(), "en/networks/index.html").expect("the English page has a share image");
+    let card = image.split_once("/_moss/og/").map(|(_, name)| name).unwrap_or_else(|| panic!("a drawn card, got {image}"));
+    let png = image::open(MossPaths::new(s.root()).staging_dir().join("_moss/og").join(card)).unwrap().to_rgb8();
+    assert_eq!(png.dimensions(), (1200, 630));
+    assert_eq!(png.get_pixel(1150, 40).0, [0xf5, 0xef, 0xdf], "the card's ground is the site's background");
 }

@@ -35,11 +35,11 @@
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
-    
+    <link rel="alternate" type="text/markdown" href="/zh/index.md">
     
     <script>var t=null;try{t=localStorage.getItem("moss-theme")}catch(e){}document.documentElement.setAttribute("data-theme",t||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"));</script>
-    <link rel="stylesheet" href="/_moss/style.fc4adb29aa6656ea.css">
-    <link rel="stylesheet" href="/_moss/css/email.aa72b05621856f3b.css"><script class="moss-subscribe-script">"use strict";(()=>{var c="__Host-moss_subscribed=1",d="/_moss/account/session",r=()=>document.cookie.split("; ").includes(c);function t(e){let i=document.documentElement;i.hasAttribute("data-moss-subscribed")!==e&&(i.toggleAttribute("data-moss-subscribed",e),document.dispatchEvent(new CustomEvent("moss:subscribed",{detail:{subscribed:e}})))}var o=null;function n(){return r()?(t(!0),o??=fetch(d,{headers:{Accept:"application/json"}}).then(e=>{e.status===401&&t(!1)},()=>{}).finally(()=>{o=null}),o):(t(!1),Promise.resolve())}function s(){typeof document>"u"||(n(),document.addEventListener("visibilitychange",()=>{document.visibilityState==="visible"&&n()}))}s();})();
+    <link rel="stylesheet" href="/_moss/style.918147277d2a0c36.css">
+    <link rel="stylesheet" href="/_moss/css/email.7d1a572c146df2f1.css"><script class="moss-subscribe-script">"use strict";(()=>{var a="__Host-moss_subscribed=1",c="/_moss/account/session",d=()=>document.cookie.split("; ").includes(a);function n(e){let o=document.documentElement;o.hasAttribute("data-moss-subscribed")!==e&&(o.toggleAttribute("data-moss-subscribed",e),document.dispatchEvent(new CustomEvent("moss:subscribed",{detail:{subscribed:e}})))}var t=null;function s(){return d()?(n(!0),t??=fetch(c,{headers:{Accept:"application/json"}}).then(e=>{e.status===401&&n(!1)},()=>{}).finally(()=>{t=null}),t):(document.documentElement.dataset.mossSubscribed!=="here"&&n(!1),Promise.resolve())}function i(){typeof document>"u"||(s(),document.addEventListener("visibilitychange",()=>{document.visibilityState==="visible"&&s()}))}i();})();
 </script>
 </head>
 <body data-page="home" data-path="/zh/"><a class="moss-skip-link" data-pagefind-ignore href="#main-content">跳到內容</a>
@@ -48,7 +48,7 @@
             <div class="nav-content">
                 <div class="nav-icons"><div class="nav-lang-toggle" role="group" aria-label="語言"><span class="nav-lang-current">繁</span> / <a href="/" class="nav-lang-link" hreflang="en" lang="en">EN</a></div><button class="nav-theme-btn" type="button" aria-label="切換主題" onclick="toggleTheme()"><svg class="theme-toggle-icon" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="1em" height="1em" fill="currentColor" stroke-linecap="round" viewBox="0 0 32 32"><clipPath id="theme-toggle__classic__cutout"><path d="M0-5h30a1 1 0 0 0 9 13v24H0Z"/></clipPath><g clip-path="url(#theme-toggle__classic__cutout)"><circle cx="16" cy="16" r="9.34"/><g stroke="currentColor" stroke-width="1"><path d="M16 5.5v-4"/><path d="M16 30.5v-4"/><path d="M1.5 16h4"/><path d="M26.5 16h4"/><path d="m23.4 8.6 2.8-2.8"/><path d="m5.7 26.3 2.9-2.9"/><path d="m5.8 5.8 2.8 2.8"/><path d="m23.4 23.4 2.9 2.9"/></g></g></svg></button></div><div class="nav-left"><a href="/zh/" class="site-name">Field Notes</a></div><div class="nav-right"></div>
             </div>
-        </nav><script>"use strict";(()=>{var a=["compact","split","stack","scroll","flat"];function r(t,e,o=!1){for(let n of a)t.removeAttribute(`data-nav-${n}`);e&&t.setAttribute(`data-nav-${e}`,""),t.toggleAttribute("data-nav-owned",o)}function s(t){r(t,null,!0);let e=t.querySelector(".nav-right"),o=e!==null&&getComputedStyle(e).display==="contents",n=o||getComputedStyle(t).flexWrap==="nowrap";return r(t,null,n),{owned:n,flattened:o}}var l=document.querySelector(".nav-content");if(l){let{owned:t,flattened:e}=s(l),o=getComputedStyle(l),n=l.querySelector(".mobile-menu-button");t&&!e&&(!n||getComputedStyle(n).display==="none")&&o.getPropertyValue("--moss-nav-phone").trim()!=="1"&&!o.writingMode.startsWith("vertical")&&l.scrollWidth>l.clientWidth&&r(l,"scroll",!0)}})();</script>
+        </nav><script>"use strict";(()=>{var s=["compact","split","stack","scroll","flat","break"];function r(t,e,o=!1,n=""){for(let a of s)t.removeAttribute(`data-nav-${a}`);e&&t.setAttribute(`data-nav-${e}`,n),t.toggleAttribute("data-nav-owned",o)}function c(t){r(t,null,!0);let e=t.querySelector(".nav-right"),o=e!==null&&getComputedStyle(e).display==="contents",n=o||getComputedStyle(t).flexWrap==="nowrap";return r(t,null,n),{owned:n,flattened:o}}var l=document.querySelector(".nav-content");if(l){let{owned:t,flattened:e}=c(l),o=getComputedStyle(l),n=l.querySelector(".mobile-menu-button");t&&!e&&(!n||getComputedStyle(n).display==="none")&&o.getPropertyValue("--moss-nav-phone").trim()!=="1"&&!o.writingMode.startsWith("vertical")&&l.scrollWidth>l.clientWidth&&r(l,"scroll",!0)}})();</script>
     </header>
 
     
@@ -63,22 +63,22 @@
     <input class="moss-input" type="email" id="moss-subscribe-257620aa-0-email" name="email" autocomplete="email" spellcheck="false" required>
     <p class="moss-form__error" id="moss-subscribe-257620aa-0-email-error" hidden></p>
   </div>
-  <div class="moss-form__field" data-field="怎麼稱呼你">
-    <label class="moss-form__label" for="moss-subscribe-257620aa-0-怎麼稱呼你">怎麼稱呼你</label>
-    <input class="moss-input" type="text" id="moss-subscribe-257620aa-0-怎麼稱呼你" name="怎麼稱呼你" required>
-    <p class="moss-form__error" id="moss-subscribe-257620aa-0-怎麼稱呼你-error" hidden></p>
+  <div class="moss-form__field" data-field="如何稱呼您">
+    <label class="moss-form__label" for="moss-subscribe-257620aa-0-如何稱呼您">如何稱呼您</label>
+    <input class="moss-input" type="text" id="moss-subscribe-257620aa-0-如何稱呼您" name="如何稱呼您" required>
+    <p class="moss-form__error" id="moss-subscribe-257620aa-0-如何稱呼您-error" hidden></p>
   </div>
-  <fieldset class="moss-form__field moss-form__group" data-field="從哪裡知道我們" data-required="true">
-    <legend>從哪裡知道我們</legend>
+  <fieldset class="moss-form__field moss-form__group" data-field="從何處得知我們" data-required="true">
+    <legend>從何處得知我們</legend>
     <p class="moss-form__help">可複選。</p>
-      <div class="moss-form__choice"><input type="checkbox" id="moss-subscribe-257620aa-0-從哪裡知道我們-0" name="從哪裡知道我們" value="朋友"><label for="moss-subscribe-257620aa-0-從哪裡知道我們-0">朋友</label></div>
-      <div class="moss-form__choice"><input type="checkbox" id="moss-subscribe-257620aa-0-從哪裡知道我們-1" name="從哪裡知道我們" value="活動"><label for="moss-subscribe-257620aa-0-從哪裡知道我們-1">活動</label></div>
-    <p class="moss-form__error" id="moss-subscribe-257620aa-0-從哪裡知道我們-error" hidden></p>
+      <div class="moss-form__choice"><input type="checkbox" id="moss-subscribe-257620aa-0-從何處得知我們-0" name="從何處得知我們" value="朋友"><label for="moss-subscribe-257620aa-0-從何處得知我們-0">朋友</label></div>
+      <div class="moss-form__choice"><input type="checkbox" id="moss-subscribe-257620aa-0-從何處得知我們-1" name="從何處得知我們" value="活動"><label for="moss-subscribe-257620aa-0-從何處得知我們-1">活動</label></div>
+    <p class="moss-form__error" id="moss-subscribe-257620aa-0-從何處得知我們-error" hidden></p>
   </fieldset>
-  <div class="moss-form__field" data-field="想說的話">
-    <label class="moss-form__label" for="moss-subscribe-257620aa-0-想說的話">想說的話 <span class="moss-form__optional">選填</span></label>
-    <textarea class="moss-input moss-input--boxed" rows="5" id="moss-subscribe-257620aa-0-想說的話" name="想說的話"></textarea>
-    <p class="moss-form__error" id="moss-subscribe-257620aa-0-想說的話-error" hidden></p>
+  <div class="moss-form__field" data-field="想留的話">
+    <label class="moss-form__label" for="moss-subscribe-257620aa-0-想留的話">想留的話 <span class="moss-form__optional">選填</span></label>
+    <textarea class="moss-input moss-input--boxed" rows="5" id="moss-subscribe-257620aa-0-想留的話" name="想留的話"></textarea>
+    <p class="moss-form__error" id="moss-subscribe-257620aa-0-想留的話-error" hidden></p>
   </div>
   <span class="moss-btn-slot">
     <button type="submit" class="moss-btn">
@@ -87,14 +87,14 @@
       <span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     </button>
   </span>
-  <p class="moss-form__status" aria-live="polite"></p>
+  <p class="moss-form__status" id="moss-subscribe-257620aa-0-status" aria-live="polite"></p>
   <div class="moss-subscribe-status" aria-live="polite" tabindex="-1">
     <svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <span data-copy="check-email" hidden>請查收郵件</span>
     <span data-copy="error" hidden>出錯了，請重試。</span>
   </div>
   <span class="moss-subscribe-subscribed">已訂閱</span>
-  <div hidden><span data-copy="required">此項必填。</span><span data-copy="format">請檢查此項的內容。</span><span data-copy="email">請輸入電子郵件地址，例如 name@example.com。</span><span data-copy="pick_one">請至少選一項。</span><span data-copy="left">還要填寫：</span><span data-copy="sep">、</span></div>
+  <div hidden><span data-copy="required">請填寫。</span><span data-copy="format">請檢查此項的內容。</span><span data-copy="email">請輸入電子郵件地址，例如 name@example.com。</span><span data-copy="pick_one">請至少選一項。</span><span data-copy="left">還要填寫：</span><span data-copy="sep">、</span></div>
 </form>
 </div>
         </article>
@@ -110,11 +110,11 @@
         </a>
     </div>
 
-    <script src="/_moss/js/theme.18167beaad443bd1.js"></script>
-    <script src="/_moss/js/preview.0355dab2d231ccb4.js"></script>
-    <script src="/_moss/js/heading-anchor.5575c94ff5c45b79.js"></script>
+    <script src="/_moss/js/theme.541e91d9c84114db.js"></script>
+    <script src="/_moss/js/preview.c3fab5c528f7468c.js"></script>
+    <script src="/_moss/js/heading-anchor.8c8a2493de0f12e8.js"></script>
     <script src="/_moss/js/math-copy.a0631cefced34dd8.js"></script>
-    <script src="/_moss/js/forms.25f120e52e63c595.js"></script>
+    <script src="/_moss/js/forms.2422fc14f9ca93a4.js"></script>
     
 </body>
 </html>

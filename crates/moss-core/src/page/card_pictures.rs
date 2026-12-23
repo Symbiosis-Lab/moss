@@ -88,6 +88,38 @@ pub fn card_pictures_after_cover(listing_cover: Option<&str>, hero_image_url: Op
     taken.split_off(1)
 }
 
+/// A frame a picture is drawn in: its kind, and its width over height as the
+/// build draws it (the stylesheet's own shape unless the page changes it).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct PictureFrame {
+    pub label: crate::media::FrameKind,
+    pub ratio: f64,
+}
+
+/// A picture of a page with the frames the build draws it in, so an editor can
+/// show an area as each frame would.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct PagePicture {
+    /// Its path from the site root, percent-decoded, with no leading slash.
+    pub src: String,
+    /// The picture's own width over height.
+    pub image_ratio: f64,
+    pub frames: Vec<PictureFrame>,
+}
+
+impl PagePicture {
+    /// The picture at `src` (already decoded, from the site root) of
+    /// `image_ratio`, in `frames`: each a kind and the shape the page gives it,
+    /// or `None` for the kind's own.
+    pub fn new(src: &str, image_ratio: f64, frames: &[(crate::media::FrameKind, Option<f64>)]) -> Self {
+        let src = src.to_string();
+        let frames = frames.iter().map(|&(label, ratio)| PictureFrame { label, ratio: ratio.unwrap_or_else(|| label.ratio(image_ratio)) }).collect();
+        Self { src, image_ratio, frames }
+    }
+}
+
 #[cfg(test)]
 #[path = "card_pictures_tests.rs"]
 mod tests;

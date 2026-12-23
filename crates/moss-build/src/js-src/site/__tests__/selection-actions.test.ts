@@ -898,7 +898,7 @@ describe("comment button", () => {
 
     // Real moss heading markup: text + permalink anchor with aria-hidden "#"
     const h = document.createElement("h2");
-    h.textContent = "二、禅修与生活";
+    h.textContent = "二、观潮与生活";
     const a = document.createElement("a");
     a.className = "moss-heading-anchor";
     a.setAttribute("href", "#x");
@@ -944,7 +944,7 @@ describe("comment button", () => {
     }) as EventListener);
     (document.querySelector(".sel-popover .sel-comment") as HTMLElement).click();
 
-    expect(receivedText).toBe("二、禅修与生活");
+    expect(receivedText).toBe("二、观潮与生活");
   });
 
   test("hides popover after dispatching comment event", async () => {
@@ -1006,8 +1006,8 @@ describe("captureBlocks", () => {
 
   // 1. Mid-paragraph selection
   test("mid-paragraph selection returns 1 block with prefix + highlighted + suffix segments", () => {
-    const fullText = "在书中，他提到什么应当被计算机自动化：你不该去自动化你喜欢做的事。";
-    const selected = "你不该去自动化你喜欢做的事。";
+    const fullText = "在信中，他提到什么应当被灯塔守夜人：你不该去照亮海鸥喜欢睡的岸。";
+    const selected = "你不该去照亮海鸥喜欢睡的岸。";
     const [p] = buildParagraphs(fullText);
 
     const textNode = p.firstChild!;
@@ -1029,7 +1029,7 @@ describe("captureBlocks", () => {
     // The prefix segment
     const prefix = selectionBlock!.lines.flat().filter(s => !s.highlighted);
     expect(prefix.length).toBeGreaterThanOrEqual(1);
-    expect(prefix[0].text).toBe("在书中，他提到什么应当被计算机自动化：");
+    expect(prefix[0].text).toBe("在信中，他提到什么应当被灯塔守夜人：");
   });
 
   // 2. Full paragraph selection
@@ -1416,7 +1416,7 @@ describe("extraction junk stripping", () => {
   test("before-sibling heading context sheds the anchor #", () => {
     document.body.appendChild(makeHeading("二、"));
     const p = document.createElement("p");
-    p.textContent = "按宗派，纽约禅堂算是临济宗。";
+    p.textContent = "按航线，海港茶堂算是北岸线。";
     document.body.appendChild(p);
 
     const sel = selectRange(p.firstChild!, 0, p.firstChild!, 12);

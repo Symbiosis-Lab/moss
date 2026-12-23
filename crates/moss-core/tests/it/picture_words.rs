@@ -13,10 +13,10 @@ fn caption_text(caption: &Option<Vec<Inline>>) -> String {
 
 fn figure(md: &str) -> (String, String, Option<String>, Option<String>) {
     match first(md) {
-        Block::Figure { image: Inline::Image { alt, .. }, caption, img_style, link, .. } => (
+        Block::Figure { image: Inline::Image { alt, .. }, caption, display, link, .. } => (
             alt,
             caption_text(&caption),
-            img_style,
+            display.to_inline_style(),
             link.map(|u| match u {
                 Url::Unresolved(s) => s,
                 Url::Resolved(r) => r.href,

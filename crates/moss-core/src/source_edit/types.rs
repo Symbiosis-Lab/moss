@@ -38,6 +38,9 @@ pub struct ParsedFrontmatter {
     pub hash: String,
     /// Parsed frontmatter as a JSON value (object).
     pub frontmatter: serde_json::Value,
+    /// The frontmatter's keys in the file's order, for a save to hand back.
+    #[serde(default)]
+    pub order: Vec<String>,
     /// The markdown body (everything after the closing `---`).
     pub body: String,
     /// Whether the document had frontmatter delimiters.
@@ -67,6 +70,7 @@ impl ParsedFrontmatter {
         Self {
             hash: String::new(),
             frontmatter: serde_json::Value::Object(serde_json::Map::new()),
+            order: Vec::new(),
             body: String::new(),
             has_frontmatter: false,
             frontmatter_error: None,

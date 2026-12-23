@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { createNavigationHistory } from "../navigation-history";
+import { pageSource } from "../page-source";
 import { engine } from "../../engine";
 
 // Mocks for NavigationManager class (used in reload() tests)
@@ -652,7 +653,7 @@ describe("URL autocomplete integration", () => {
 /**
  * Tests for NavigationManager.reset() functionality.
  *
- * When switching between website folders (e.g., yi-website → guo-website),
+ * When switching between website folders (e.g., garden-site → harbor-site),
  * the navigation history must be cleared to prevent stale state.
  *
  * BUG FIX: Previously, when switching folders:
@@ -904,7 +905,7 @@ describe("a link click the bridge announces", () => {
     document.body.appendChild(iframe);
     navManager = new NavigationManager(iframe);
     rpcCall = vi.fn().mockResolvedValue(undefined);
-    rpcMorph = vi.fn().mockResolvedValue({ applied: false, error: "Load failed" });
+    rpcMorph = vi.fn().mockResolvedValue({ applied: false, reason: "morph-error", detail: "Load failed" });
     // @ts-ignore — accessing private for testing
     Object.assign(navManager.rpc, { call: rpcCall, morph: rpcMorph });
   });
@@ -917,7 +918,7 @@ describe("a link click the bridge announces", () => {
   test("a build landing before the new page reports in neither morphs nor reloads the page being left", async () => {
     start("http://localhost:8080/pictures/?__moss_shell=1");
     expect(navManager.isNavigationPending()).toBe(true);
-    await expect(navManager.morph()).resolves.toBe("failed");
+    await expect(navManager.morph()).resolves.toMatchObject({ applied: false });
     await expect(navManager.reload()).resolves.toBe(true);
     expect(rpcMorph).not.toHaveBeenCalled();
     expect(rpcCall).not.toHaveBeenCalled();
@@ -972,7 +973,7 @@ describe("NavigationManager.morph()", () => {
 
   test("fails immediately when there is no iframe", async () => {
     const noIframe = new NavigationManager(null);
-    await expect(noIframe.morph()).resolves.toBe("failed");
+    await expect(noIframe.morph()).resolves.toMatchObject({ applied: false });
   });
 
   test("posts moss-morph with the generation and resolves applied on the ack", async () => {
@@ -980,15 +981,15 @@ describe("NavigationManager.morph()", () => {
     expect(postSpy).toHaveBeenCalledWith({ type: "moss-morph", gen: 1 }, "*");
     // Bridge acks success.
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-applied" } }));
-    await expect(p).resolves.toBe("applied");
+    await expect(p).resolves.toEqual({ applied: true });
   });
 
   test("a page that declines resolves declined, not failed", async () => {
     const p = navManager.morph();
     window.dispatchEvent(
-      new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-declined", scripts: ["src:/_moss/theme/script.js"] } }),
+      new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-declined", detail: "listener src:/_moss/theme/script.js" } }),
     );
-    await expect(p).resolves.toBe("declined");
+    await expect(p).resolves.toMatchObject({ applied: false, reason: "author-script", detail: "listener src:/_moss/theme/script.js" });
   });
 
   test("resolves failed on moss-morph-failed", async () => {
@@ -996,7 +997,7 @@ describe("NavigationManager.morph()", () => {
     window.dispatchEvent(
       new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-failed", error: "boom" } }),
     );
-    await expect(p).resolves.toBe("failed");
+    await expect(p).resolves.toMatchObject({ applied: false, reason: "morph-error", detail: "boom" });
   });
 
   test("ignores unrelated messages, then resolves on the real ack", async () => {
@@ -1004,14 +1005,14 @@ describe("NavigationManager.morph()", () => {
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "unrelated-navigation", url: "/x" } }));
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "something-else" } }));
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-applied" } }));
-    await expect(p).resolves.toBe("applied");
+    await expect(p).resolves.toEqual({ applied: true });
   });
 
   test("resolves failed after the timeout when no ack arrives", async () => {
     vi.useFakeTimers();
     const p = navManager.morph();
     await vi.advanceTimersByTimeAsync(4000);
-    await expect(p).resolves.toBe("failed");
+    await expect(p).resolves.toMatchObject({ applied: false, reason: "morph-timeout" });
   });
 
   test("syncs the nav-pill title from the morph ack (heals a stuck title)", async () => {
@@ -1024,11 +1025,11 @@ describe("NavigationManager.morph()", () => {
     const p = navManager.morph();
     window.dispatchEvent(
       new MessageEvent("message", { source: iframe.contentWindow,
-        data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-applied", title: "奥林匹克国家公园" },
+        data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-applied", title: "北岸灯塔国家公园" },
       }),
     );
-    await expect(p).resolves.toBe("applied");
-    expect(pill.textContent).toBe("奥林匹克国家公园");
+    await expect(p).resolves.toEqual({ applied: true });
+    expect(pill.textContent).toBe("北岸灯塔国家公园");
   });
 
   test("applyMorphedTitle is a no-op for an empty or unchanged title", () => {
@@ -1047,13 +1048,13 @@ describe("NavigationManager.morph()", () => {
     const secondGen = (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen;
     expect(secondGen).not.toBe(firstGen);
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "moss-morph-applied", gen: firstGen, title: "First" } }));
-    await expect(first).resolves.toBe("applied");
+    await expect(first).resolves.toEqual({ applied: true });
     let secondSettled = false;
     void second.then(() => { secondSettled = true; });
     await Promise.resolve();
     expect(secondSettled).toBe(false);
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "moss-morph-applied", gen: secondGen, title: "Second" } }));
-    await expect(second).resolves.toBe("applied");
+    await expect(second).resolves.toEqual({ applied: true });
   });
 
   test("a late morph acknowledgement cannot change the title after navigation intent changes", async () => {
@@ -1062,7 +1063,7 @@ describe("NavigationManager.morph()", () => {
     const gen = (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen;
     navManager.beginNavigation("http://localhost:8080/posts/");
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "moss-morph-applied", gen, title: "Obsolete" } }));
-    await expect(morph).resolves.toBe("failed");
+    await expect(morph).resolves.toMatchObject({ applied: false });
     expect(document.getElementById("moss-url-text")!.textContent).toBe("Current");
   });
 
@@ -1147,15 +1148,7 @@ describe("NavigationManager navigation-result listener", () => {
   });
 });
 
-/**
- * getCurrentUrl() must reflect the page actually displayed (`activePage`), not
- * the back/forward history. An editor-driven follow (PreviewFollower) lands as
- * an ECHO that updates activePage but deliberately does NOT push history. If
- * getCurrentUrl() read history, SmartDiff would compare a rebuilt page against
- * the pre-follow URL and never refresh the preview — the user-visible symptom
- * of "editing a folder index opened from the file tree doesn't refresh".
- */
-describe("getCurrentUrl reflects editor-driven follow (activePage, not history)", () => {
+describe("getCurrentUrl reflects editor-driven follow", () => {
   let navManager: NavigationManager;
 
   beforeEach(() => {
@@ -1195,15 +1188,9 @@ describe("getCurrentUrl reflects editor-driven follow (activePage, not history)"
     // Editor opens a self-named folder index from the file tree → PreviewFollower
     // issues an editor-driven nav to /research/ and pre-registers the echo token.
     navManager.markEditorNavigation(research);
-    // The iframe bridge bounces back moss-navigation(/research/) → recognized as
-    // an echo: activePage becomes /research/, history is intentionally NOT pushed.
-    navMessage(research, /* canGoBack */ true);
-
-    // getCurrentUrl() must report the displayed page so SmartDiff refreshes it.
+    navMessage(research, true);
     expect(navManager.getCurrentUrl()).toBe(research);
-    // History stays on home (editor follows don't pollute back/forward).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect((navManager as any).history.getCurrentUrl()).toBe(home);
+    expect(navManager["history"]._stack).toEqual([home, research]);
   });
 
   test("getCurrentUrl falls back to history when no page is active yet", () => {
@@ -1308,7 +1295,7 @@ describe("post-rebuild scroll restoration", () => {
     navManager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
 
     // Should call scrollToSourceLine via RPC with atTop forwarded
-    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 42, false, false, false);
+    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 42, false, false, true, true);
     document.body.innerHTML = "";
   });
 
@@ -1454,12 +1441,11 @@ describe("PREVIEW_URL_CHANGED isReload flag", () => {
     expect(lastUrlChangedEvent()?.isReload).toBe(true);
   });
 
-  test("leaving a page the editor opened for the page history still points at is a navigation", () => {
+  test("a link back to home from an editor-opened page is a navigation", () => {
     const home = "http://localhost:8080/";
     const event = "http://localhost:8080/events/reading-circle/";
     // @ts-ignore — calling private for testing
     navManager.handleNavigationUpdate({ url: home, title: "Home" });
-    // The editor opens the event: an echo, which history does not record.
     navManager.markEditorNavigation(event);
     // @ts-ignore — calling private for testing
     navManager.handleNavigationUpdate({ url: event, title: "Reading circle", navType: "navigate" });
@@ -1820,14 +1806,14 @@ describe("folder switching flow", () => {
   }
 
   test("switching folders clears old history and initializes with new URL", () => {
-    // Old folder: guo-website
+    // Old folder: harbor-site
     const oldHistory = createNavigationHistory();
     oldHistory._setInitialUrl("http://localhost:8080/");
-    oldHistory._onNewNavigation("http://localhost:8080/posts/guo-post.html");
+    oldHistory._onNewNavigation("http://localhost:8080/posts/harbor-post.html");
     expect(oldHistory.length()).toBe(2);
-    expect(oldHistory.getCurrentUrl()).toBe("http://localhost:8080/posts/guo-post.html");
+    expect(oldHistory.getCurrentUrl()).toBe("http://localhost:8080/posts/harbor-post.html");
 
-    // Switch to: yi-website
+    // Switch to: garden-site
     const newHistory = simulateFolderSwitch(oldHistory, "http://localhost:8080/?_t=12345");
 
     // New folder should have fresh history
@@ -1847,11 +1833,11 @@ describe("folder switching flow", () => {
     const newHistory = simulateFolderSwitch(oldHistory, "http://localhost:8080/");
 
     // Navigate in new folder
-    newHistory._onNewNavigation("http://localhost:8080/yi-post.html");
+    newHistory._onNewNavigation("http://localhost:8080/garden-post.html");
 
     expect(newHistory.length()).toBe(2);
     expect(newHistory.canGoBack()).toBe(true);
-    expect(newHistory.getCurrentUrl()).toBe("http://localhost:8080/yi-post.html");
+    expect(newHistory.getCurrentUrl()).toBe("http://localhost:8080/garden-post.html");
   });
 });
 
@@ -2290,7 +2276,7 @@ describe("scrollIntent — hash-nav wins", () => {
     // @ts-ignore — calling private for testing
     manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
 
-    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 42, false, false, false);
+    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 42, false, false, true, true);
     cleanup();
   });
 
@@ -2312,6 +2298,35 @@ describe("scrollIntent — hash-nav wins", () => {
     cleanup();
   });
 
+  test("an edited claim yields to a place the person holds, and any other claim takes it back", () => {
+    const { manager, cleanup } = makeManager();
+    manager.holdScrollForUser();
+    // @ts-ignore — accessing private for testing
+    expect(manager.scrollIntent).toBe("user");
+    expect(manager.claimScrollForEditor(true)).toBe(false);
+    // @ts-ignore — accessing private for testing
+    expect(manager.scrollIntent).toBe("user");
+    expect(manager.claimScrollForEditor(false)).toBe(true);
+    // @ts-ignore — accessing private for testing
+    expect(manager.scrollIntent).toBe("editor");
+    // With nothing held, an edited claim wins as before.
+    expect(manager.claimScrollForEditor(true)).toBe(true);
+    cleanup();
+  });
+
+  test("a place the person scrolled to survives a same-URL reload", () => {
+    const { manager, mockRpcCall, cleanup } = makeManager();
+    // @ts-ignore — calling private for testing
+    manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
+    manager.setLastEditorPosition(5, null);
+    manager.holdScrollForUser();
+    mockRpcCall.mockClear();
+    // @ts-ignore — calling private for testing
+    manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
+    expect(mockRpcCall).not.toHaveBeenCalledWith("scrollToSourceLine", expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything());
+    cleanup();
+  });
+
   test("after claimScrollForEditor, same-URL reload calls scrollToSourceLine again", () => {
     const { manager, mockRpcCall, cleanup } = makeManager();
 
@@ -2330,8 +2345,37 @@ describe("scrollIntent — hash-nav wins", () => {
     // @ts-ignore — calling private for testing
     manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html#intro", title: "Article" });
 
-    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 10, false, false, false);
+    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 10, false, false, true, true);
     cleanup();
+  });
+
+  describe("a reload restores the editor's position through the bridge, which judges it after the load", () => {
+    const reload = (pos: { line: number; atTop: boolean; atBottom: boolean }) => {
+      const { manager, mockRpcCall, cleanup } = makeManager();
+      // @ts-ignore — calling private for testing
+      manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
+      manager.setLastEditorPosition(pos.line, null, pos.atTop, pos.atBottom);
+      // @ts-ignore — calling private for testing
+      manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
+      const calls = mockRpcCall.mock.calls.map((c) => c.slice());
+      cleanup();
+      return calls.filter((c) => c[0] !== undefined && String(c[0]).startsWith("scroll"));
+    };
+
+    test("an editor at the end sends its edge with the after-load flag, and asks nothing first", () => {
+      expect(reload({ line: 30, atTop: false, atBottom: true })).toEqual([["scrollToSourceLine", 30, false, true, true, true]]);
+    });
+
+    test("an editor at the top sends its edge too", () => {
+      expect(reload({ line: 1, atTop: true, atBottom: false })).toEqual([["scrollToSourceLine", 1, true, false, true, true]]);
+    });
+
+    test("a caret-driven follow is not held for the load: it carries no after-load flag", async () => {
+      const { manager, mockRpcCall, cleanup } = makeManager();
+      await manager.scrollToSourceLine(30, null, false, false, true);
+      expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 30, false, false, true);
+      cleanup();
+    });
   });
 
   test("hash nav to a different pathname does NOT set scrollIntent to 'user'", () => {
@@ -2560,6 +2604,47 @@ describe("NavigationManager history reconciliation", () => {
     navManager.pendingNavType = "back";
     echo("http://localhost:8080/", "back_forward");
   }
+
+  test.each(["/photo.jpg", "/article/"])("Back and Forward publish the page shown after an editor follow to %s", async (path) => {
+    const origin = "http://localhost:8080";
+    const previous = origin + "/start/";
+    const target = origin + path;
+    echo(origin + "/", "navigate");
+    echo(previous, "navigate");
+    navManager.markEditorNavigation(target);
+    echo(target, "navigate");
+    echo(target, "reload");
+
+    await navManager.goBack();
+    echo(previous, "back_forward");
+    expect(pageSource.current).toMatchObject({ urlPath: "/start/", isReload: false });
+    await navManager.goForward();
+    echo(target, "back_forward");
+    expect(pageSource.current).toMatchObject({ urlPath: path, isReload: false });
+    expect(navManager["history"]._stack).toEqual([origin + "/", previous, target]);
+    expect(navManager["history"].canGoForward()).toBe(false);
+  });
+
+  test("an editor image superseding Back owns its untyped echo and subsequent traversals", async () => {
+    const home = "http://localhost:8080/";
+    const page = home + "article/";
+    const image = home + "photo.webp";
+    echo(home, "navigate");
+    echo(page, "navigate");
+    await navManager.goBack();
+    navManager.markEditorNavigation(image);
+    navManager.beginNavigation(image);
+    echo(image);
+    expect(navManager["history"]._stack).toEqual([home, page, image]);
+
+    await navManager.goBack();
+    echo(page);
+    expect(pageSource.current?.urlPath).toBe("/article/");
+    await navManager.goForward();
+    echo(image);
+    expect(pageSource.current?.urlPath).toBe("/photo.webp");
+    expect(navManager["history"]._stack).toEqual([home, page, image]);
+  });
 
   test("a back_forward echo without pendingNavType moves the index (no truncation)", () => {
     echo("http://localhost:8080/", "navigate");
@@ -2809,6 +2894,20 @@ describe("NavigationManager navigation deadline", () => {
     expect(required).toHaveBeenLastCalledWith("/x/");
   });
 
+  test("a navigation settles once, landed or abandoned, with the shown page already in place", () => {
+    const settled = vi.fn(() => [manager.getActivePage()?.url, manager.isNavigationPending()]);
+    manager.setNavigationSettledListener(settled);
+    echoAt(manager, "/y/");
+    expect(settled).toHaveBeenLastCalledWith("landed");
+    expect(settled.mock.results.at(-1)!.value).toEqual([`${origin}/y/`, false]);
+    manager.beginNavigation(`${origin}/x/`);
+    settled.mockClear();
+    vi.advanceTimersByTime(30000);
+    expect(settled.mock.calls).toEqual([["abandoned"]]);
+    expect(settled.mock.results[0].value).toEqual([`${origin}/y/`, false]);
+    manager.setNavigationSettledListener(null);
+  });
+
   test("a pending navigation is not reloaded or morphed over", async () => {
     const call = vi.fn().mockResolvedValue(undefined);
     (manager as any).rpc = { call, destroy: vi.fn() };
@@ -2816,7 +2915,7 @@ describe("NavigationManager navigation deadline", () => {
     (manager as any).iframe = { contentWindow: { postMessage: post }, addEventListener: vi.fn() };
     manager.beginNavigation(`${origin}/x/`);
     await expect(manager.reload()).resolves.toBe(true);
-    await expect(manager.morph()).resolves.toBe("failed");
+    await expect(manager.morph()).resolves.toMatchObject({ applied: false });
     expect(call).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
     (manager as any).iframe = null;
@@ -2893,5 +2992,44 @@ describe("NavigationManager navigation deadline", () => {
     vi.advanceTimersByTime(1);
     expect(history._stack).toEqual([`${origin}/`]);
     expect((manager as any).pendingNavType).toBeNull();
+  });
+});
+
+describe("NavigationManager moss-trust-request handling", () => {
+  let iframe: HTMLIFrameElement;
+  let asked: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <button id="btn-nav-back"></button>
+      <button id="btn-nav-forward"></button>
+      <span id="moss-url-text">/</span>
+      <div class="moss-device-toggle"></div>
+      <div class="moss-preview-container"></div>
+    `;
+    iframe = document.createElement("iframe");
+    document.body.appendChild(iframe);
+    asked = vi.fn();
+    new NavigationManager(iframe).setTrustRequestListener(asked);
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  const post = (source: MessageEventSource | null) =>
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "moss-trust-request" }, source }));
+
+  test("a request from the preview frame reaches the shell", () => {
+    post(iframe.contentWindow);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked).toHaveBeenCalledWith();
+  });
+
+  test("a request from any other window, or none, asks nothing", () => {
+    post(window);
+    post(null);
+    expect(asked).not.toHaveBeenCalled();
   });
 });

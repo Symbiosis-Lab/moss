@@ -20,6 +20,21 @@ pub enum UpcomingLabel {
     Hidden,
 }
 
+fn known_status(status: Option<&str>) -> Option<&str> {
+    status.map(str::trim).filter(|s| STATUSES.contains(s))
+}
+
+/// The event's status, time and place as plain text, or `None` when the page
+/// is not an event: what its meta line says whatever the day.
+pub fn text(doc: &ParsedDocument) -> Option<String> {
+    let ev = doc.event.as_ref()?;
+    let status = known_status(ev.status.as_deref()).map(|s| t(doc.lang, &format!("event_status_{s}")).to_string());
+    let time = crate::build::markdown::html_post::strip_html_tags(&time_parts(ev.start, ev.end, doc.lang));
+    let place = (!doc.location.is_empty()).then(|| doc.location.join(", "));
+    let parts: Vec<String> = [status, Some(moss_core::html_entities::decode(&time).to_string()), place].into_iter().flatten().collect();
+    Some(parts.join(" · "))
+}
+
 /// The event's meta span, or `None` when the page is not an event.
 /// `calendar_href` is the event file's address, from the calendar plan; the
 /// "Add to calendar" link goes after the tickets and online links. The caller
@@ -37,7 +52,7 @@ pub fn render(
     let ev = doc.event.as_ref()?;
     let (start, end) = (ev.start, ev.end);
     let now = crate::build::folder_embed::upcoming::minute(now);
-    let status = ev.status.as_deref().map(str::trim).filter(|s| STATUSES.contains(s));
+    let status = known_status(ev.status.as_deref());
 
     let mut html = format!(
         r#"<span class="date moss-event-meta"{}{}{}>"#,

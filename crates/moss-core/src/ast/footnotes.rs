@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 
 use super::hooks::{escape_text, RenderHooks};
 use super::node::{Block, Inline};
-use super::render::{render_blocks_with, render_inlines};
+use super::render::{classify_passage, render_blocks_with, render_passage_inlines};
 
 /// The document's footnotes, numbered.
 ///
@@ -240,15 +240,13 @@ fn collect_refs_in_inlines(inlines: &[Inline], out: &mut Vec<String>, seen: &mut
     }
 }
 
-/// The per-document render context: footnote numbering and whether headings carry permalinks.
+/// The per-document render context: footnote numbering.
 ///
-/// Default (empty index, permalinks left to the hooks) is what every
+/// Default (empty index) is what every
 /// [`super::render::render_blocks`] entry point carries.
 #[derive(Default)]
 pub struct FootnoteCtx {
     index: FootnoteIndex,
-    /// The page fails [`crate::heading::anchor_rule::wants_heading_anchors`].
-    permalinks_off: bool,
     /// Markers emitted per label so far. Drives the `fnref-N-K` id suffix
     /// and, once the whole document is rendered, the number of back-links.
     emitted: HashMap<String, usize>,
@@ -273,13 +271,7 @@ impl FootnoteCtx {
             index: FootnoteIndex::from_definitions(blocks, &definitions),
             emitted: HashMap::new(),
             hoisted: definitions.addresses(),
-            permalinks_off: !crate::heading::anchor_rule::wants_heading_anchors(blocks),
         }
-    }
-
-    /// The document is too short for heading permalinks; its headings keep their ids.
-    pub(super) fn permalinks_off(&self) -> bool {
-        self.permalinks_off
     }
 }
 
@@ -375,9 +367,10 @@ pub fn render_section<H: RenderHooks + ?Sized>(
         return;
     }
     // (number, label, blocks before the trailing paragraph, that paragraph's
-    // inline HTML). The back-link rides inside the trailing paragraph so it
+    // attributes and inline HTML). The back-link rides inside the trailing paragraph so it
     // sits at the end of the note's text, not on a line of its own.
-    let mut notes: Vec<(usize, String, String, Option<String>)> = Vec::new();
+    let mut notes: Vec<(usize, String, String, Option<(String, String)>)> = Vec::new();
+    let _scope = hooks.passages().map(|marks| marks.apart());
     let definitions = Definitions::collect(blocks);
     for (n, label) in ctx.index.entries().to_vec() {
         let Some(children) = definitions.body(&label) else {
@@ -388,8 +381,9 @@ pub fn render_section<H: RenderHooks + ?Sized>(
             Some((Block::Paragraph(inlines), rest)) => {
                 render_blocks_with(hooks, &mut head, rest, ctx);
                 let mut last = String::new();
-                render_inlines(hooks, &mut last, inlines, ctx);
-                tail = Some(last);
+                let passage = classify_passage(hooks, inlines);
+                render_passage_inlines(hooks, &mut last, inlines, ctx, passage.preserve_han);
+                tail = Some((passage.attrs, last));
             }
             _ => render_blocks_with(hooks, &mut head, children, ctx),
         }
@@ -404,10 +398,19 @@ pub fn render_section<H: RenderHooks + ?Sized>(
         } else {
             out.push_str("<li>");
         }
+        if emit_anchors && backrefs > 0 {
+            let first = marker_id(n, 1);
+            let _ = write!(
+                out,
+                r##"<a class="moss-footnote-number" href="#{first}" tabindex="-1" aria-hidden="true"></a>"##
+            );
+        } else {
+            out.push_str(r#"<span class="moss-footnote-number" aria-hidden="true"></span>"#);
+        }
         out.push_str(&head);
         if tail.is_some() || backrefs > 0 {
-            out.push_str("<p>");
-            out.push_str(tail.as_deref().unwrap_or_default());
+            let (attrs, text) = tail.unwrap_or_default();
+            let _ = write!(out, "<p{attrs}>{text}");
             if emit_anchors {
                 push_backrefs(out, n, backrefs);
             }
@@ -468,23 +471,23 @@ mod tests {
     /// HTML and plain text of each case above, recorded before definition lookups shared one walk.
     const RENDERED: [(&str, &str); 5] = [
         (
-            "<p>A<sup class=\"moss-footnote-ref\" id=\"fnref-1\" tabindex=\"-1\"><a href=\"#fn-1\" role=\"doc-noteref\">1</a></sup> B<sup class=\"moss-footnote-ref\" id=\"fnref-2\" tabindex=\"-1\"><a href=\"#fn-2\" role=\"doc-noteref\">2</a></sup></p>\n<p>second a</p>\n<section class=\"moss-footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"fn-1\" tabindex=\"-1\"><p>first a <a class=\"moss-footnote-backref\" href=\"#fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-2\" tabindex=\"-1\"><p>bee <a class=\"moss-footnote-backref\" href=\"#fnref-2\" role=\"doc-backlink\" aria-label=\"Back to reference 2\">&#8617;&#xFE0E;</a></p>\n</li>\n</ol>\n</section>\n",
+            "<p>A<sup class=\"moss-footnote-ref\" id=\"fnref-1\" tabindex=\"-1\"><a href=\"#fn-1\" role=\"doc-noteref\">1</a></sup> B<sup class=\"moss-footnote-ref\" id=\"fnref-2\" tabindex=\"-1\"><a href=\"#fn-2\" role=\"doc-noteref\">2</a></sup></p>\n<p>second a</p>\n<section class=\"moss-footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"fn-1\" tabindex=\"-1\"><a class=\"moss-footnote-number\" href=\"#fnref-1\" tabindex=\"-1\" aria-hidden=\"true\"></a><p>first a <a class=\"moss-footnote-backref\" href=\"#fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-2\" tabindex=\"-1\"><a class=\"moss-footnote-number\" href=\"#fnref-2\" tabindex=\"-1\" aria-hidden=\"true\"></a><p>bee <a class=\"moss-footnote-backref\" href=\"#fnref-2\" role=\"doc-backlink\" aria-label=\"Back to reference 2\">&#8617;&#xFE0E;</a></p>\n</li>\n</ol>\n</section>\n",
             "A[1] B[2]\n\nsecond a\n\n--\n[1] first a\n[2] bee\n\n",
         ),
         (
-            "<ul>\n<li>\n<p>item<sup class=\"moss-footnote-ref\" id=\"fnref-1\" tabindex=\"-1\"><a href=\"#fn-1\" role=\"doc-noteref\">1</a></sup></p>\n</li>\n</ul>\n<blockquote>\n<p>quote<sup class=\"moss-footnote-ref\" id=\"fnref-2\" tabindex=\"-1\"><a href=\"#fn-2\" role=\"doc-noteref\">2</a></sup></p>\n</blockquote>\n<section class=\"moss-footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"fn-1\" tabindex=\"-1\"><p>in list <a class=\"moss-footnote-backref\" href=\"#fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-2\" tabindex=\"-1\"><p>in quote <a class=\"moss-footnote-backref\" href=\"#fnref-2\" role=\"doc-backlink\" aria-label=\"Back to reference 2\">&#8617;&#xFE0E;</a></p>\n</li>\n</ol>\n</section>\n",
+            "<ul>\n<li>\n<p>item<sup class=\"moss-footnote-ref\" id=\"fnref-1\" tabindex=\"-1\"><a href=\"#fn-1\" role=\"doc-noteref\">1</a></sup></p>\n</li>\n</ul>\n<blockquote>\n<p>quote<sup class=\"moss-footnote-ref\" id=\"fnref-2\" tabindex=\"-1\"><a href=\"#fn-2\" role=\"doc-noteref\">2</a></sup></p>\n</blockquote>\n<section class=\"moss-footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"fn-1\" tabindex=\"-1\"><a class=\"moss-footnote-number\" href=\"#fnref-1\" tabindex=\"-1\" aria-hidden=\"true\"></a><p>in list <a class=\"moss-footnote-backref\" href=\"#fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-2\" tabindex=\"-1\"><a class=\"moss-footnote-number\" href=\"#fnref-2\" tabindex=\"-1\" aria-hidden=\"true\"></a><p>in quote <a class=\"moss-footnote-backref\" href=\"#fnref-2\" role=\"doc-backlink\" aria-label=\"Back to reference 2\">&#8617;&#xFE0E;</a></p>\n</li>\n</ol>\n</section>\n",
             "- item[1]\n\n> quote[2]\n\n--\n[1] in list\n[2] in quote\n\n",
         ),
         (
-            "<p>Text<sup class=\"moss-footnote-ref\" id=\"fnref-1\" tabindex=\"-1\"><a href=\"#fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"moss-footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"fn-1\" tabindex=\"-1\"><p>defined first <sup class=\"moss-footnote-ref\" id=\"fnref-2\" tabindex=\"-1\"><a href=\"#fn-2\" role=\"doc-noteref\">2</a></sup> <a class=\"moss-footnote-backref\" href=\"#fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-2\" tabindex=\"-1\"><p>inner note <a class=\"moss-footnote-backref\" href=\"#fnref-2\" role=\"doc-backlink\" aria-label=\"Back to reference 2\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-3\" tabindex=\"-1\"><p>never cited</p>\n</li>\n</ol>\n</section>\n",
+            "<p>Text<sup class=\"moss-footnote-ref\" id=\"fnref-1\" tabindex=\"-1\"><a href=\"#fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"moss-footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"fn-1\" tabindex=\"-1\"><a class=\"moss-footnote-number\" href=\"#fnref-1\" tabindex=\"-1\" aria-hidden=\"true\"></a><p>defined first <sup class=\"moss-footnote-ref\" id=\"fnref-2\" tabindex=\"-1\"><a href=\"#fn-2\" role=\"doc-noteref\">2</a></sup> <a class=\"moss-footnote-backref\" href=\"#fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-2\" tabindex=\"-1\"><a class=\"moss-footnote-number\" href=\"#fnref-2\" tabindex=\"-1\" aria-hidden=\"true\"></a><p>inner note <a class=\"moss-footnote-backref\" href=\"#fnref-2\" role=\"doc-backlink\" aria-label=\"Back to reference 2\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-3\" tabindex=\"-1\"><span class=\"moss-footnote-number\" aria-hidden=\"true\"></span><p>never cited</p>\n</li>\n</ol>\n</section>\n",
             "Text[1].\n\n--\n[1] defined first [2]\n[2] inner note\n[3] never cited\n\n",
         ),
         (
-            "<p>See<sup class=\"moss-footnote-ref\" id=\"fnref-1\" tabindex=\"-1\"><a href=\"#fn-1\" role=\"doc-noteref\">1</a></sup> and<sup class=\"moss-footnote-ref\" id=\"fnref-2\" tabindex=\"-1\"><a href=\"#fn-2\" role=\"doc-noteref\">2</a></sup>.</p>\n<p>repeat</p>\n<p>repeat of m</p>\n<section class=\"moss-footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"fn-1\" tabindex=\"-1\"><p>quoted first <a class=\"moss-footnote-backref\" href=\"#fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-2\" tabindex=\"-1\"><p>outer <a class=\"moss-footnote-backref\" href=\"#fnref-2\" role=\"doc-backlink\" aria-label=\"Back to reference 2\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-3\" tabindex=\"-1\"><p>inside o</p>\n</li>\n</ol>\n</section>\n",
+            "<p>See<sup class=\"moss-footnote-ref\" id=\"fnref-1\" tabindex=\"-1\"><a href=\"#fn-1\" role=\"doc-noteref\">1</a></sup> and<sup class=\"moss-footnote-ref\" id=\"fnref-2\" tabindex=\"-1\"><a href=\"#fn-2\" role=\"doc-noteref\">2</a></sup>.</p>\n<p>repeat</p>\n<p>repeat of m</p>\n<section class=\"moss-footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"fn-1\" tabindex=\"-1\"><a class=\"moss-footnote-number\" href=\"#fnref-1\" tabindex=\"-1\" aria-hidden=\"true\"></a><p>quoted first <a class=\"moss-footnote-backref\" href=\"#fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-2\" tabindex=\"-1\"><a class=\"moss-footnote-number\" href=\"#fnref-2\" tabindex=\"-1\" aria-hidden=\"true\"></a><p>outer <a class=\"moss-footnote-backref\" href=\"#fnref-2\" role=\"doc-backlink\" aria-label=\"Back to reference 2\">&#8617;&#xFE0E;</a></p>\n</li>\n<li id=\"fn-3\" tabindex=\"-1\"><span class=\"moss-footnote-number\" aria-hidden=\"true\"></span><p>inside o</p>\n</li>\n</ol>\n</section>\n",
             "See[1] and[2].\n\nrepeat\n\nrepeat of m\n\n--\n[1] quoted first\n[2] outer\n[3] inside o\n\n",
         ),
         (
-            "<p>Just text.</p>\n<h2 id=\"heading\">Heading</h2>\n",
+            "<p>Just text.</p>\n<h2 id=\"heading\"><span class=\"moss-heading-end\">Heading<a class=\"moss-heading-anchor\" href=\"#heading\" aria-label=\"Permalink to this section\"></a></span></h2>\n",
             "Just text.\n\nHeading\n\n",
         ),
     ];

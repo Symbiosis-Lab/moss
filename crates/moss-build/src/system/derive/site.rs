@@ -94,15 +94,16 @@ pub struct UnreadyReport {
 }
 
 impl DerivedSite {
-    /// The derivations of the plugins this folder carries, or `None` when
-    /// plugins are off or none declares one. Admission is the loader's:
+    /// The derivations of the plugins this folder carries and has not switched
+    /// off, or `None` when plugins are off or none declares one. Admission is the loader's:
     /// a refused plugin is not in the list.
     pub fn load(plugins_on: bool, folder: &Path, gate: DerivedWorkGate) -> Option<Arc<Self>> {
         if !plugins_on {
             return None;
         }
         let folder_str = folder.to_string_lossy().to_string();
-        let plugins = crate::plugins::discovery::discover_installed_plugins(&folder_str).ok()?;
+        let mut plugins = crate::plugins::discovery::discover_installed_plugins(&folder_str).ok()?;
+        plugins.retain(|p| crate::plugins::discovery::not_switched_off(&folder_str, p));
         let registry = DerivationRegistry::from_plugins(&plugins);
         if registry.is_empty() {
             return None;

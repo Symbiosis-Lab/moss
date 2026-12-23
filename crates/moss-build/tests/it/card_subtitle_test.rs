@@ -46,7 +46,7 @@ fn year_grouped_list_rows_draw_the_subtitle() {
 
 #[test]
 fn list_rows_in_a_hand_set_order_draw_the_subtitle() {
-    assert_subtitle_under_title(&listing("children_style: list\nsort: weight\n"), "list by weight");
+    assert_subtitle_under_title(&listing("children_style: list\nsort: order\n"), "list by order");
 }
 
 #[test]

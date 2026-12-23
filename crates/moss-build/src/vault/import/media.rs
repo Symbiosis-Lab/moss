@@ -2,6 +2,11 @@
 //! CDN transform queries hiding originals, provider thumbnails standing in
 //! for embeds, and file-carrying viewer URLs (Google Drive previews).
 
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use regex::Regex;
+use scraper::ElementRef;
 use url::Url;
 
 /// `Accept` header for a media/asset download — asks for the file as
@@ -90,19 +95,30 @@ const ORIGINAL_MEDIA_RULES: &[OriginalMediaRule] = &[
     },
 ];
 
-/// Rewrite a URL through the original-media table. `None` when the host has
-/// no row (leave the URL alone) or it is already in the row's canonical
-/// form (nothing to rewrite).
+/// Ghost resizes an upload under `/content/images/size/w1200/…` (optionally
+/// `w600h400`, then `format/webp/`) and keeps the upload itself at the same
+/// path without those segments. Keyed on the path, since a Ghost site serves
+/// it from its own domain or from `storage.ghost.io`.
+static GHOST_RESIZED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"/content/images/size/(?:w\d+(?:h\d+)?|h\d+)/(?:format/[a-z0-9]+/)?").expect("static regex")
+});
+
+/// The address of the original behind a resized picture: Ghost's path, or a
+/// row of the original-media table. `None` when neither applies or the URL is
+/// already the original's.
 pub(crate) fn original_media_url(url: &str) -> Option<String> {
-    let parsed = Url::parse(url).ok()?;
+    let mut parsed = Url::parse(url).ok()?;
+    if let Cow::Owned(path) = GHOST_RESIZED.replace(parsed.path(), "/content/images/") {
+        parsed.set_path(&path);
+        return Some(parsed.to_string());
+    }
     let host = parsed.host_str()?;
     let rule = ORIGINAL_MEDIA_RULES.iter().find(|r| r.host == host)?;
     if parsed.query() == Some(rule.query) {
         return None;
     }
-    let mut rewritten = parsed;
-    rewritten.set_query(Some(rule.query));
-    Some(rewritten.to_string())
+    parsed.set_query(Some(rule.query));
+    Some(parsed.to_string())
 }
 
 /// Recover a YouTube watch URL from a lightbox thumbnail
@@ -194,6 +210,7 @@ pub(crate) fn is_image_url(url: &str) -> bool {
 /// site (see [`CONTENT_FILE_EXTENSION_GROUPS`]).
 pub(crate) fn is_linked_content_file_url(url: &str) -> bool {
     path_has_extension(url, CONTENT_FILE_EXTENSION_GROUPS)
+        || (path_has_extension(url, &[&["txt"]]) && Url::parse(url).is_ok_and(|u| u.path().starts_with("/content/files/")))
 }
 
 /// Whether a remote URL names a downloadable FILE that the import should
@@ -212,6 +229,19 @@ pub(crate) fn is_localizable_file_url(url: &str) -> bool {
         return true;
     }
     path_has_extension(url, &[PDF_EXTENSIONS, AUDIO_EXTENSIONS])
+}
+
+/// The URL in an element's inline `background-image: url(…)`. Reads the
+/// `background-image` property only, not the `background` shorthand.
+pub(crate) fn background_image_url(el: ElementRef) -> Option<String> {
+    let style = el.value().attr("style")?;
+    let (_, after_prop) = style.split_once("background-image")?;
+    let (_, after_open) = after_prop.split_once("url(")?;
+    let (inner, _) = after_open.split_once(')')?;
+    let url = inner
+        .trim_matches(|c| c == '"' || c == '\'' || c == ' ')
+        .replace("&quot;", "");
+    (!url.is_empty()).then_some(url)
 }
 
 #[cfg(test)]
@@ -275,6 +305,17 @@ mod tests {
     }
 
     #[test]
+    fn ghost_resized_picture_is_asked_for_as_uploaded() {
+        let original = "https://storage.ghost.io/c/41/6b/site/content/images/2025/07/board.jpg";
+        for size in ["w1200/", "w600h400/", "h300/", "w750/format/webp/"] {
+            let resized = original.replace("/images/", &format!("/images/size/{size}"));
+            assert_eq!(original_media_url(&resized).as_deref(), Some(original), "{size}");
+        }
+        assert_eq!(original_media_url(original), None);
+        assert_eq!(original_media_url("https://example.com/size/w1200/2025/07/board.jpg"), None);
+    }
+
+    #[test]
     fn original_media_leaves_other_hosts_alone() {
         assert_eq!(
             original_media_url("https://cdn.example.com/photo.jpg?format=2500w"),
@@ -286,9 +327,9 @@ mod tests {
     #[test]
     fn recovers_youtube_watch_from_thumbnail() {
         assert_eq!(
-            youtube_watch_from_thumb("https://i.ytimg.com/vi/sPuJnLOmIJo/maxresdefault.jpg")
+            youtube_watch_from_thumb("https://i.ytimg.com/vi/AbCdEfGhIjK/maxresdefault.jpg")
                 .as_deref(),
-            Some("https://www.youtube.com/watch?v=sPuJnLOmIJo")
+            Some("https://www.youtube.com/watch?v=AbCdEfGhIjK")
         );
         assert_eq!(
             youtube_watch_from_thumb("https://i.ytimg.com/other/x.jpg"),
@@ -325,3 +366,4 @@ mod tests {
         assert!(!is_localizable_file_url("https://example.com/page.html"));
     }
 }
+

@@ -1,4 +1,5 @@
-// Downloads the moss CLI binary for this platform from moss.
+// Finds the moss CLI binary for this platform: the one npm installed with
+// this package, or one downloaded from the moss release.
 //
 // No dependencies: uses the global fetch that ships with Node >= 18.
 // The version defaults to this package's own version (the wrapper is
@@ -10,6 +11,8 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+
+const { TARGETS, assetFor, atLeast, binaryFile, packageName } = require('./targets.js');
 
 const RELEASES = 'https://github.com/Symbiosis-Lab/moss/releases/download';
 
@@ -53,6 +56,9 @@ function skipDownloadReason() {
   if (process.env.MOSS_BINARY_PATH) {
     return `MOSS_BINARY_PATH points at ${process.env.MOSS_BINARY_PATH}`;
   }
+  if (!process.env.MOSS_VERSION_OVERRIDE && platformBinary()) {
+    return `the binary came with ${packageName(targetKey())}`;
+  }
   if (!isInstalledAsDependency()) {
     return 'running from a source checkout, not an install — build moss yourself, ' +
       'or set MOSS_FORCE_BINARY_DOWNLOAD=1 to fetch the release binary anyway';
@@ -60,10 +66,32 @@ function skipDownloadReason() {
   return null;
 }
 
+function targetKey() {
+  return `${process.platform}-${process.arch}`;
+}
+
+// The binary npm installed beside this package as an optional dependency, or
+// null: an install with optional dependencies turned off has none, and neither
+// does a platform with no package.
+function platformBinary() {
+  const key = targetKey();
+  if (!TARGETS[key]) return null;
+  try {
+    return require.resolve(`${packageName(key)}/${binaryFile(key)}`);
+  } catch {
+    return null;
+  }
+}
+
 // Which binary `moss` should execute. `MOSS_BINARY_PATH` wins so a developer can
 // point the wrapper at a locally built moss (esbuild's `ESBUILD_BINARY_PATH`).
+// A downloaded binary comes next: one exists only where a download was asked
+// for or the platform package is missing.
 function resolveBinary() {
-  return process.env.MOSS_BINARY_PATH || vendorBinary();
+  if (process.env.MOSS_BINARY_PATH) return process.env.MOSS_BINARY_PATH;
+  const vendored = vendorBinary();
+  if (fs.existsSync(vendored)) return vendored;
+  return platformBinary() || vendored;
 }
 
 function resolveVersion() {
@@ -72,26 +100,13 @@ function resolveVersion() {
   return require(path.join(packageRoot, 'package.json')).version;
 }
 
-// Platform → release asset. The Mac binary is a universal (x64 + arm64)
-// build, so both Mac architectures map to the same asset. Releases before
-// CLI_NAMES_SINCE named the same binaries without the `cli` word.
-const CLI_NAMES_SINCE = [0, 15, 28];
-
+// Platform → release asset, for the download.
 function resolveAsset(version) {
-  const { platform, arch } = process;
-  const named = atLeast(version, CLI_NAMES_SINCE);
-  if (platform === 'darwin' && (arch === 'x64' || arch === 'arm64')) {
-    return named ? 'moss-cli-mac' : 'moss-darwin-universal';
-  }
-  if (platform === 'linux' && arch === 'x64') {
-    return named ? 'moss-cli-linux-x86_64' : 'moss-linux-x86_64';
-  }
-  if (platform === 'win32' && arch === 'x64') {
-    return named ? 'moss-cli-windows-x86_64.exe' : 'moss-windows-x86_64.exe';
-  }
+  const asset = assetFor(targetKey(), version);
+  if (asset) return asset;
   throw new Error(
-    `moss-npm: no moss binary is published for ${platform}-${arch}.\n` +
-      'Supported: macOS (x64/arm64), Linux (x64), and Windows (x64). ' +
+    `moss-npm: no moss binary is published for ${targetKey()}.\n` +
+      'Supported: macOS (x64/arm64), Linux (x64/arm64), and Windows (x64). ' +
       'See https://github.com/Symbiosis-Lab/moss for available builds.'
   );
 }
@@ -107,17 +122,6 @@ async function download(url) {
 // The first release that published a SHA256SUMS file. Before it there is
 // nothing to verify against; from it on, every release has one.
 const CHECKSUMS_SINCE = [0, 11, 2];
-
-// Is `version` at or after `since`? Anything unparseable answers yes: it is
-// treated as a release newer than every rule here.
-function atLeast(version, since) {
-  const parts = String(version).split('-')[0].split('.').map(Number);
-  if (parts.length !== 3 || parts.some((n) => !Number.isInteger(n))) return true;
-  for (let i = 0; i < 3; i += 1) {
-    if (parts[i] !== since[i]) return parts[i] > since[i];
-  }
-  return true;
-}
 
 // Must a missing checksum be fatal for this version? An unrecognised version
 // string is not a licence to skip the only check on bytes we are about to
@@ -174,14 +178,19 @@ async function verifyChecksum(bytes, asset, version) {
   }
 }
 
+// A release asset's bytes, verified.
+async function fetchAsset(asset, version) {
+  const bytes = await download(`${RELEASES}/v${version}/${asset}`);
+  await verifyChecksum(bytes, asset, version);
+  return bytes;
+}
+
 async function fetchBinary() {
   const version = resolveVersion();
   const asset = resolveAsset(version);
-  const url = `${RELEASES}/v${version}/${asset}`;
 
   console.log(`moss-npm: downloading moss v${version} (${asset})...`);
-  const bytes = await download(url);
-  await verifyChecksum(bytes, asset, version);
+  const bytes = await fetchAsset(asset, version);
 
   const binaryPath = vendorBinary();
   fs.mkdirSync(path.dirname(binaryPath), { recursive: true });
@@ -192,6 +201,7 @@ async function fetchBinary() {
 
 module.exports = {
   checksumsRequired,
+  fetchAsset,
   fetchBinary,
   vendorBinary,
   resolveAsset,

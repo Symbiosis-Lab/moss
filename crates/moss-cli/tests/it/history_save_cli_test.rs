@@ -1,4 +1,4 @@
-//! `moss history --save` through the real binary: a save records the source
+//! `moss versions --save` through the real binary: a save records the source
 //! as the disk holds it and writes nothing but the version, under
 //! `.moss/history`. It never builds, so a folder whose build cache never
 //! arrived (a synced copy, a fresh clone) saves the same as any other. All
@@ -33,7 +33,7 @@ fn listing(dir: &Path) -> BTreeSet<String> {
 }
 
 fn save(tmp: &Path, site: &Path) -> Output {
-    Command::new(MOSS).arg("history").arg(site).args(["--save", "Before delivery", "--json"])
+    Command::new(MOSS).arg("versions").arg(site).args(["--save", "Before delivery", "--json"])
         .env("MOSS_HOME", tmp.join("moss-home")).env("HOME", tmp.join("home"))
         .output().unwrap()
 }
@@ -90,4 +90,42 @@ fn a_page_that_cannot_be_read_stops_the_save_and_names_it() {
     let message = error["error"].as_str().unwrap();
     assert!(message.contains("notes/one.md") && message.contains("nothing was saved"), "{message}");
     assert!(!site.join(".moss/history/publishes").exists() || listing(&site.join(".moss/history/publishes")).is_empty());
+}
+
+/// `moss versions` and its older name `history` answer the same bytes.
+#[test]
+fn the_older_name_prints_what_versions_prints() {
+    let tmp = tempfile::tempdir().unwrap();
+    let site = site(tmp.path());
+    assert!(save(tmp.path(), &site).status.success());
+    let run = |name: &str, args: &[&str]| {
+        let o = Command::new(MOSS).arg(name).args(args).current_dir(&site)
+            .env("MOSS_HOME", tmp.path().join("moss-home")).env("HOME", tmp.path().join("home"))
+            .output().unwrap();
+        assert!(o.status.success(), "moss {name} {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        (o.stdout, o.stderr)
+    };
+    for args in [&["--json"][..], &[], &["--help"]] {
+        assert_eq!(run("versions", args), run("history", args), "{args:?}");
+    }
+}
+
+/// A folder whose `.moss` was renamed to a copy: a build puts it back, this
+/// command names the way out and leaves the folder as it found it.
+#[test]
+fn a_folder_whose_moss_is_a_copy_is_left_untouched() {
+    let tmp = tempfile::tempdir().unwrap();
+    let site = site(tmp.path());
+    std::fs::create_dir_all(site.join(".moss/cache")).unwrap();
+    std::fs::rename(site.join(".moss"), site.join(".moss 2")).unwrap();
+    let before = listing(&site);
+    for name in ["versions", "history"] {
+        let o = Command::new(MOSS).args([name, "--save", "x"]).current_dir(&site)
+            .env("MOSS_HOME", tmp.path().join("moss-home")).env("HOME", tmp.path().join("home"))
+            .output().unwrap();
+        assert!(!o.status.success());
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        assert!(stderr.contains("mv "), "{stderr}");
+        assert_eq!(listing(&site), before, "moss {name} changed the folder");
+    }
 }

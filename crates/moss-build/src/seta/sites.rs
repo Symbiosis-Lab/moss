@@ -1,4 +1,4 @@
-//! Site registration, metadata, publish/push, and analytics endpoints for moss-seta.
+//! Site registration, metadata, publish/push, and analytics endpoints for seta.
 
 use super::client::NOT_OWNER;
 use bytes::Bytes;
@@ -46,13 +46,14 @@ pub enum Generation {
     NotOwner,
     /// The owner's key, not signed in to this site, named by its address.
     NotSignedIn { site: String },
-    /// A site the server does not have, or a server too old to have the route.
-    NotFound,
+    /// A 404: a site the server does not have (`by_service`, in its own words),
+    /// a server too old to have the route, or something in between.
+    NotFound { by_service: bool },
 }
 
 /// One live chunked-upload session, from GET /api/sites/{id}/uploads.
 ///
-/// Wire contract (moss-seta `listUploadSessions`): `offset` is the byte count
+/// Wire contract (seta `listUploadSessions`): `offset` is the byte count
 /// the server actually holds in the `.partial`, and `size` is the length the
 /// session was created for — the client must check `size` against the local
 /// file before adopting a session, or it would resume a *different* file that
@@ -65,6 +66,15 @@ pub struct UploadSession {
     pub file_path: String,
     pub size: u64,
     pub offset: u64,
+}
+
+/// Response from GET /api/sites/{id}/available. `reason` is seta's sentence
+/// for a name it would refuse whoever asked.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct NameAnswer {
+    pub available: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// Response from GET /api/sites/{id}/data (pull runtime data).
@@ -95,8 +105,8 @@ impl MossSetaClient {
     // ========== Site Hosting (Public) Endpoints ==========
 
     /// Check if a site ID is available on mosspub.com (public, no auth required).
-    /// `Ok(false)` is the server's own "taken"; any failed request is an `Err`.
-    pub async fn check_site_id_available(&self, site_id: &str) -> Result<bool, SetaError> {
+    /// `available: false` is the server's own "taken"; any failed request is an `Err`.
+    pub async fn check_site_id_available(&self, site_id: &str) -> Result<NameAnswer, SetaError> {
         let url = format!("{}/api/sites/{}/available", self.base_url, site_id);
 
         log::debug!(target: "seta", "GET {}", url);
@@ -107,16 +117,10 @@ impl MossSetaClient {
             return Err(SetaError::from_failed_response(response).await);
         }
 
-        #[derive(Deserialize)]
-        struct AvailabilityResponse {
-            available: bool,
-        }
-
-        let body: AvailabilityResponse = response
+        response
             .json()
             .await
-            .map_err(|e| SetaError::Parse(e.to_string()))?;
-        Ok(body.available)
+            .map_err(|e| SetaError::Parse(e.to_string()))
     }
 
     // ========== Site Hosting (Authenticated) Endpoints ==========
@@ -127,6 +131,21 @@ impl MossSetaClient {
     /// * `site_id` - Desired site identifier (e.g., "her-blog" → her-blog.mosspub.com)
     pub async fn register_site(&self, site_id: &str) -> Result<RegisterSiteResponse, SetaError> {
         self.post_json("/api/sites", &serde_json::json!({ "id": site_id })).await
+    }
+
+    /// Tell the service that another host publishes the site at `address`, with
+    /// the settings it runs the site's services from (`files`, by served path).
+    /// It is accepted once `<address>/_moss/commerce.json` names the site; the
+    /// service keeps trying a host that does not answer yet.
+    /// Bounded at 15 s, since it runs on the publish path.
+    pub async fn declare_address(&self, site_id: &str, address: &str, files: &serde_json::Map<String, serde_json::Value>) -> Result<(), SetaError> {
+        let path = format!("/api/sites/{}/addresses", urlencoding::encode(site_id));
+        let request = self.signed_json(Method::POST, &path, &serde_json::json!({ "address": address, "files": files }))?;
+        let response = self.send(request.timeout(std::time::Duration::from_secs(15))).await?;
+        if !response.status().is_success() {
+            return Err(SetaError::from_failed_response(response).await);
+        }
+        Ok(())
     }
 
     /// Upload a symlink entry to the site.
@@ -220,12 +239,12 @@ impl MossSetaClient {
     }
 
     /// The generation the site serves and the time it went live,
-    /// which `moss deploy` compares with this folder's last publish. 404 is
+    /// which `moss publish` compares with this folder's last publish. 404 is
     /// `LiveGeneration::default()` — nothing known, for the same reason.
     pub async fn live_generation(&self, site_id: &str) -> Result<LiveGeneration, SetaError> {
         match self.generation(site_id, None).await? {
             Generation::Live(live) => Ok(live),
-            Generation::NotFound => Ok(LiveGeneration::default()),
+            Generation::NotFound { .. } => Ok(LiveGeneration::default()),
             Generation::NotOwner => Err(SetaError::Api { status: 403, message: NOT_OWNER.to_string() }),
             Generation::NotSignedIn { site } => Err(SetaError::NotSignedIn { site }),
         }
@@ -244,7 +263,9 @@ impl MossSetaClient {
         let response = self.send(request).await?;
         match response.status().as_u16() {
             200..=299 => Ok(Generation::Live(response.json().await.map_err(|e| SetaError::Parse(e.to_string()))?)),
-            404 => Ok(Generation::NotFound),
+            404 => Ok(Generation::NotFound {
+                by_service: response.json::<serde_json::Value>().await.is_ok_and(|body| body.get("error").is_some()),
+            }),
             _ => match SetaError::from_failed_response(response).await {
                 SetaError::Api { status: 403, message } if message == NOT_OWNER => Ok(Generation::NotOwner),
                 SetaError::NotSignedIn { site } => Ok(Generation::NotSignedIn { site }),

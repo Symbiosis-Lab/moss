@@ -5,7 +5,7 @@
 // The page's width is known only after its body is rendered, so a picture in
 // a top-level grid or band is first given the text column's `sizes=` and the
 // build restates it for the widened block or the page's column
-// (`sizes_in_screen_block`, `sizes_in_page_column`, contract/sizes.rs). The golden file next to this spec holds the restated
+// (`sizes_in_widened_block`, `sizes_in_page_column`, contract/sizes.rs). The golden file next to this spec holds the restated
 // values, kept honest by a moss-core test, because this gate cannot call Rust.
 // Only an engine can say whether the rung it picks covers the box the CSS
 // draws: the pictures here are eager, which is also how an engine without
@@ -58,7 +58,7 @@ const ratioGrid = (sizes: string) =>
 const midGrid = (sizes: string) => grid(4, sizes).replace('data-columns="4"', 'data-columns="4" data-columns-mid="2"');
 // A page's card, as a grid cell that links to it becomes.
 const cardGrid = (sizes: string) =>
-  `<div class="moss-grid" data-columns="2" data-width="screen"><a href="#" class="moss-card"><div class="moss-card-cover"><img id="pic" srcset="${SRCSET}" sizes="${sizes}" width="${W}" height="${H}" loading="eager" alt=""></div><div class="moss-card-content"><span class="moss-card-meta"></span><span class="moss-card-title">Card</span></div></a><div class="moss-grid-card"><p>Cell</p></div></div>`;
+  `<div class="moss-grid" data-columns="2" data-width="screen"><a href="#" class="moss-card" data-shape="grid"><div class="moss-card-cover"><img id="pic" srcset="${SRCSET}" sizes="${sizes}" width="${W}" height="${H}" loading="eager" alt=""></div><div class="moss-card-body moss-card-content"><span class="moss-card-meta"></span><span class="moss-card-title">Card</span></div></a><div class="moss-grid-card"><p>Cell</p></div></div>`;
 // `:::grid {collage}` of four: the lead, then three tiles a sixth of the band each.
 const collage = (sizes: string, pictured: number) =>
   `<div class="moss-grid" data-columns="1" data-collage data-count="4" data-width="screen">${[0, 1, 2, 3].map((i) =>
@@ -96,8 +96,8 @@ const BLOCKS: Array<[string, string, string?]> = [
 for (const [name, body, contentWidth] of BLOCKS) {
   for (const [vw, vh] of VIEWPORTS) {
     for (const scale of [1, 2]) {
-      test(`a picture in ${name} at ${vw}x${vh}@${scale}x fetches a rung covering its drawn width`, async ({ browser }) => {
-        const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: scale });
+      test(`a picture in ${name} at ${vw}x${vh}@${scale}x fetches a rung covering its drawn width`, async ({ holder }) => {
+        const ctx = await holder.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: scale });
         const { picked, need } = await fetchVsBox(await newPage(ctx), body, contentWidth);
         await ctx.close();
         expect(picked).toBeGreaterThanOrEqual(need - STEP);
@@ -121,16 +121,16 @@ const SHORT: Array<[string, string, number, string?]> = [
   ['the default column on a full page', picture('pic', column), 1920, 'full'],
 ];
 for (const [name, body, vw, contentWidth] of SHORT) {
-  test(`${name} falls short at ${vw}`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: vw, height: 1080 } });
+  test(`${name} falls short at ${vw}`, async ({ holder }) => {
+    const ctx = await holder.newContext({ viewport: { width: vw, height: 1080 } });
     const { picked, need } = await fetchVsBox(await newPage(ctx), body, contentWidth);
     await ctx.close();
     expect(picked).toBeLessThan(need - STEP);
   });
 }
 
-test('a small collage tile does not fetch a file as wide as the band', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+test('a small collage tile does not fetch a file as wide as the band', async ({ holder }) => {
+  const ctx = await holder.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   const { picked, need } = await fetchVsBox(await newPage(ctx), collage(GOLDEN.grid2, 1));
   await ctx.close();
   expect(picked).toBeGreaterThanOrEqual(need - STEP);
@@ -151,16 +151,16 @@ async function edges(p: Page, theme: string) {
 }
 
 for (const vw of [1280, 390]) {
-  test(`the nav's edges are the band's at ${vw}`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: vw, height: 800 } });
+  test(`the nav's edges are the band's at ${vw}`, async ({ holder }) => {
+    const ctx = await holder.newContext({ viewport: { width: vw, height: 800 } });
     const { nav, band } = await edges(await newPage(ctx), '');
     await ctx.close();
     expect(nav).toEqual(band);
   });
 }
 
-test('--moss-nav-width alone sets the nav\'s width', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+test('--moss-nav-width alone sets the nav\'s width', async ({ holder }) => {
+  const ctx = await holder.newContext({ viewport: { width: 1280, height: 800 } });
   const { navBox } = await edges(await newPage(ctx), ':root { --moss-nav-width: 60rem; }');
   await ctx.close();
   expect(navBox.right - navBox.left).toBe(960);

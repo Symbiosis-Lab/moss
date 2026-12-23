@@ -132,19 +132,6 @@ export function escapeLabel(action: Action): string {
 }
 
 /**
- * Name of the Tauri command for the escape action. `Action::None` cancels;
- * the in-app `RecheckDns` op re-checks an out-of-band state; any other in-app
- * op (e.g. `SignIn`, the domain "resend" affordance) re-triggers the awaited
- * action through `task_resend`. The renderer routes `Command`/`Link` actions
- * to their own effect (copy / open) rather than a registry command.
- */
-export function escapeCommand(action: Action): string {
-  if (action === "None") return "cancel_task";
-  if ("InApp" in action && action.InApp.op === "RecheckDns") return "task_recheck";
-  return "task_resend";
-}
-
-/**
  * The `data-escape-kind` attribute value for an escape action — preserves the
  * legacy "cancel" / "resend" / "recheck" classification for styling + tests,
  * derived from the typed `Action`.

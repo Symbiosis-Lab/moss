@@ -438,8 +438,8 @@ fn a_link_into_a_layer_source_is_reported_as_broken() {
 }
 
 #[test]
-fn an_archival_source_copy_still_holds_the_layer_source_data() {
-    let site = Site::new(&format!("{LAYER}\n[site]\narchival = true\n"), PLACES);
+fn a_published_source_copy_still_holds_the_layer_source_data() {
+    let site = Site::new(&format!("{LAYER}\n[site]\npublish_source = true\n"), PLACES);
     site.plate("maps/atlas", |_, b| b);
     let out = site.build(&[]);
     assert!(out.ok, "{}", out.log);

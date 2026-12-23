@@ -25,6 +25,7 @@
 //! `alt text=cover` from being mis-parsed as `text=cover`.
 
 use crate::asset_snapshot::AssetSnapshot;
+use crate::ast::Embedded;
 use crate::content_graph::ContentGraph;
 use crate::path_ext::path_extension;
 use crate::media::{
@@ -33,7 +34,7 @@ use crate::media::{
 };
 
 use super::embed_renderer::{ParsedEmbed, Sizing, IMAGE_EXTENSIONS};
-use super::fuzzy_path::{resolve_reference, ResolvedRef};
+use super::fuzzy_path::{resolve_wikilink, ResolvedRef};
 use super::title_params::TitleParams;
 use super::{Diagnostic, DiagnosticKind, LinkType, OutgoingLink};
 
@@ -97,14 +98,14 @@ pub enum EmitKind {
     /// [`crate::ast::dispatch_wikilink_embeds`]'s mid-paragraph path splice
     /// it straight into a paragraph's inline stream. Example: iframe
     /// renderer, or any non-image embed with no caption.
-    Html(String),
+    Html(Embedded),
     /// Final HTML wrapping the embed in a captioned `<figure>`
     /// ([`crate::render::placement::wrap_embed_with_caption`]) — block-level,
     /// never phrasing content. Distinct from [`EmitKind::Html`] so a
     /// mid-paragraph splice site can refuse it by type instead of sniffing
     /// the string for a leading `<figure`; the block-level (lone-paragraph)
     /// path treats it exactly like `Html`.
-    HtmlFigure(String),
+    HtmlFigure(Embedded),
     /// A standard markdown link string. Used for non-embed wikilinks
     /// (`[[file]]` rather than `![[file]]`).
     Link(String),
@@ -301,10 +302,30 @@ pub fn dispatch_wikilink_embed(
     };
 
     if is_embed {
-        dispatch_embed_form(&split, pothole_content, graph, from_path, assets)
+        if crate::resolve::ext_kind::is_web_address(split.file) {
+            let full_url = reassemble_url(&split);
+            if crate::resolve::ext_kind::is_remote_image_url(&full_url) {
+                return WikilinkEmit {
+                    output: EmitKind::Inline(remote_image_markdown(&full_url, pothole.unwrap_or(""))),
+                    outgoing_link: None,
+                    diagnostics: vec![],
+                };
+            }
+        }
+        let size = pothole.and_then(|p| crate::media::split_pixel_size(p).1);
+        dispatch_embed_form(&split, pothole_content, size, graph, from_path, assets)
     } else {
         dispatch_wikilink_form(&split, pothole_content, graph, from_path)
     }
+}
+
+/// A link to an image file is an image, not a frame around one: it lowers to
+/// the standard spelling, whose parser reads the same words, size included.
+/// A bare size goes after a pipe there, since `![400](x)` is alt text.
+fn remote_image_markdown(url: &str, words: &str) -> String {
+    let lead = if !words.contains('|') && crate::media::parse_pixel_size(words).is_some() { "|" } else { "" };
+    let words = words.replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]");
+    format!("![{lead}{words}](<{url}>)")
 }
 
 /// Reassemble a `SplitDestUrl` back into a single URL string.
@@ -334,6 +355,8 @@ fn reassemble_url(split: &SplitDestUrl<'_>) -> String {
 fn dispatch_embed_form(
     split: &SplitDestUrl<'_>,
     pothole: PotholeContent,
+    // The pixel size ending the pothole as written, placement words included.
+    size: Option<crate::media::Pixels>,
     graph: &ContentGraph,
     from_path: &str,
     assets: &AssetSnapshot,
@@ -343,22 +366,18 @@ fn dispatch_embed_form(
     // A web address other than an image file is a player or a generic frame.
     if crate::resolve::ext_kind::is_web_address(split.file) {
         let full_url = reassemble_url(split);
-        // A link to an image file is an image, not a frame around one: it
-        // lowers to the standard spelling, which renders it as `<img>`.
-        if crate::resolve::ext_kind::is_remote_image_url(&full_url) {
-            return WikilinkEmit {
-                output: EmitKind::Inline(format!("![](<{full_url}>)")),
-                outgoing_link: None,
-                diagnostics: vec![],
-            };
-        }
         let html = crate::render::url_embed::synthesize_url_embed_html(
             &full_url,
             &pothole,
             assets,
         );
+        let label = match &pothole {
+            PotholeContent::Alias(text) => extract_placement_from_alias(text).1,
+            _ => String::new(),
+        };
+        let label = if label.is_empty() { full_url.clone() } else { label };
         return WikilinkEmit {
-            output: EmitKind::Html(html),
+            output: EmitKind::Html(Embedded { href: full_url, label, html }),
             outgoing_link: None,
             diagnostics: vec![],
         };
@@ -369,7 +388,7 @@ fn dispatch_embed_form(
     let resolved = if split.file.is_empty() {
         ResolvedRef::Found(from_path.to_string())
     } else {
-        resolve_reference(split.file, graph, from_path)
+        resolve_wikilink(split.file, graph, from_path)
     };
 
     // Derive `alias` and `placement` for ParsedEmbed from the pothole.
@@ -515,11 +534,17 @@ fn dispatch_embed_form(
                 // which shape the HTML below actually is — see `EmitKind`'s
                 // doc for why the two are kept distinct rather than both
                 // emitted as `Html`.
+                let href = reassemble_url(&SplitDestUrl { file: &url, ..*split });
                 let output = match caption {
-                    Some(ref c) => EmitKind::HtmlFigure(
-                        crate::render::placement::wrap_embed_with_caption(&html, &placement, c),
-                    ),
-                    None => EmitKind::Html(html),
+                    Some(label) => {
+                        let html = crate::render::placement::wrap_embed_with_caption(&html, &placement, &label);
+                        EmitKind::HtmlFigure(Embedded { href, label, html })
+                    }
+                    None => {
+                        let named = params.get("title").or_else(|| params.get("label"));
+                        let label = named.map_or_else(|| split.file.to_string(), |name| name.to_string());
+                        EmitKind::Html(Embedded { href, label, html })
+                    }
                 };
                 return WikilinkEmit {
                     output,
@@ -539,13 +564,14 @@ fn dispatch_embed_form(
             // dispatch → synth → Html; image now matches via
             // dispatch → Block::Figure → render_document.
             //
-            // Four sources of display params are assembled into the figure:
+            // Five sources of display params are assembled into the figure:
             //   1. width  ← `embed.width` (canonical WidthToken) → figure `data-width=`
             //   2. caption + alt ← `read_image_words` (structural → none,
             //      caption-text → both, empty → none; never `Some("")`)
-            //   3. fit/position ← `build_image_media_attrs` → `to_inline_style()`
+            //   3. fit/position ← `build_image_media_attrs` → `display()`
             //      → inner `<img>` `style=` (NOT the figure)
             //   4. align + class_names ← `build_image_media_attrs` → figure class list
+            //   5. pixel size ← `read_image_words` → the image's own `size`
             //
             // Emitting `EmitKind::Block` (not `EmitKind::Html`) keeps the
             // 1:1 `apply_emit` substitution so the figure inherits the source
@@ -557,12 +583,18 @@ fn dispatch_embed_form(
             if matches!(ext.as_deref(), Some(e) if IMAGE_EXTENSIONS.iter().any(|x| *x == e)) {
                 // The alias reaching here is the placement-stripped remainder,
                 // so what is left is display words and a caption.
-                let words = crate::media::read_image_words(parsed.alias.unwrap_or_default());
+                // Only a size that ended the whole pothole counts, so a number
+                // left last here by a placement word after it stays caption text.
+                let alias = parsed.alias.unwrap_or_default();
+                let rest = if size.is_some() { crate::media::split_pixel_size(alias).0 } else { alias };
+                let words = crate::media::sort_image_words(rest, size);
                 let media = build_image_media_attrs(&words.display, &pothole, parsed.attrs.as_ref());
-                // A bare trailing `|` means alt only, as in `![Description|](x.jpg)`.
+                // A bare trailing `|` means alt only, as in `![Description|](x.jpg)`,
+                // and so does a pixel size: a sized picture with no caption
+                // line under it is a picture in a paragraph, its text the alt.
                 let (alt, captioned) = match crate::ast::parser::alt_only_text(&words.caption) {
                     Some(alt) => (alt, false),
-                    None => (words.caption, true),
+                    None => (words.caption, words.pixels.is_none()),
                 };
                 let caption: Option<Vec<crate::ast::node::Inline>> =
                     (captioned && !alt.is_empty()).then(|| vec![crate::ast::node::Inline::Text(alt.clone())]);
@@ -570,7 +602,7 @@ fn dispatch_embed_form(
                 // `moss-align-left` / `moss-align-right` class verbatim —
                 // the same class the figure renderer appends.
                 let align = placement.align.map(|side| side.css_class().to_string());
-                let img_style = media.to_inline_style();
+                let display = media.display();
                 // `Block::Figure.width` carries both width vocabularies: a
                 // named token emits `data-width=`, a percent emits an inline
                 // `style="width:NN%"`. A percent wins over a named width when
@@ -593,6 +625,7 @@ fn dispatch_embed_form(
                     title: None,
                     is_wikilink: true,
                     wikilink_pothole: None,
+                    size: words.pixels.map(crate::media::PictureSize::Pixels),
                 };
                 // An image with nothing to say about its display is the same
                 // decorative image `![](x.png)` is: a bare paragraph, not a
@@ -601,7 +634,7 @@ fn dispatch_embed_form(
                     && figure_width.is_none()
                     && align.is_none()
                     && media.class_names.is_empty()
-                    && img_style.is_none()
+                    && display.is_empty()
                 {
                     crate::ast::node::Block::Paragraph(vec![image])
                 } else {
@@ -613,7 +646,7 @@ fn dispatch_embed_form(
                         width: figure_width,
                         align,
                         class_names: media.class_names,
-                        img_style,
+                        display,
                         italic_caption: false,
                         link: None,
                     }
@@ -714,7 +747,7 @@ fn dispatch_wikilink_form(
     let resolved = if split.file.is_empty() {
         ResolvedRef::Found(from_path.to_string())
     } else {
-        resolve_reference(split.file, graph, from_path)
+        resolve_wikilink(split.file, graph, from_path)
     };
 
     match resolved {

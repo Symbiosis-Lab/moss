@@ -136,6 +136,19 @@ fn classifies_mailto() {
 }
 
 #[test]
+fn an_email_autolink_is_not_an_unresolved_target() {
+    let mut doc = parse("<name@example.org>");
+    let graph = graph_with(&["index.md"]);
+    let diagnostics = resolve_urls(&mut doc, &graph, "index.md").diagnostics;
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|d| d.message.contains("Unresolved link target")),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+}
+
+#[test]
 fn resolves_bare_filename_image_against_graph() {
     let mut doc = parse("![My Photo](photo.jpg)");
     let mut b = ContentGraphBuilder::new();
@@ -462,15 +475,16 @@ fn link_wrapping_image_target_path() {
 // -----------------------------------------------------------------
 
 #[test]
-fn pipe_bearing_image_url_unchanged() {
+fn pipe_bearing_image_url_is_missing() {
+    // In `![](...)` the `|` is part of the file name, unlike `![[photo.jpg|contain]]`.
     let mut doc = parse("![alt](photo.jpg|contain)");
     let mut b = ContentGraphBuilder::new();
     b.add_file("assets/photo.jpg", "p");
     let graph = b.build();
-    let outgoing = resolve_urls(&mut doc, &graph, "articles/post.md").outgoing;
+    let found = resolve_urls(&mut doc, &graph, "articles/post.md");
 
-    // Pipe-bearing URLs pass through verbatim, no OutgoingLink emitted.
-    assert!(outgoing.is_empty());
+    assert!(found.outgoing.is_empty());
+    assert!(found.diagnostics.iter().any(|d| d.kind == DiagnosticKind::MissingAsset));
 }
 
 #[test]
@@ -803,6 +817,17 @@ fn image_separator_fallback_rebases_to_root() {
 }
 
 #[test]
+fn image_under_a_stale_non_latin_folder_is_found_by_name_and_a_missing_one_is_left_alone() {
+    // The editor drops its mark from a picture the build finds; this is the build's side of that.
+    let graph = graph_with(&["圖片/頭像.png", "關於/index.md"]);
+    assert_eq!(
+        resolve_image_src("舊資料夾/頭像.png", "關於/index.md", &graph),
+        "/%E5%9C%96%E7%89%87/%E9%A0%AD%E5%83%8F.png"
+    );
+    assert_eq!(resolve_image_src("舊資料夾/不存在.png", "關於/index.md", &graph), "舊資料夾/不存在.png");
+}
+
+#[test]
 fn image_with_a_query_or_fragment_resolves_the_file_and_keeps_the_suffix() {
     let graph = graph_with(&["photos/photo.jpg", "News/post.md"]);
     for suffix in ["?v=2", "#top", "?v=2#top"] {
@@ -1039,4 +1064,39 @@ fn a_missing_picture_is_not_an_outgoing_link() {
     let mut doc = parse("![](nonexistent.jpg)\n\nSee ![](gone.png) here.");
     let outgoing = resolve_urls(&mut doc, &graph_with(&["index.md"]), "articles/post.md").outgoing;
     assert!(outgoing.is_empty());
+}
+
+#[test]
+fn a_link_in_any_uri_scheme_is_external_not_an_unresolved_page() {
+    let graph = graph_with(&["index.md"]);
+    for link in ["ipns://k51example.example/", "hyper://abc123example/", "<ipns://k51example.example/>", "gemini://example.org/", "web+ap://example.org/"] {
+        let mut doc = parse(&format!("[mirror]({link})"));
+        let found = resolve_urls(&mut doc, &graph, "index.md");
+        assert!(found.diagnostics.is_empty(), "{link}: {:?}", found.diagnostics);
+        assert!(found.outgoing.is_empty(), "{link}");
+    }
+}
+
+#[test]
+fn a_scheme_is_letters_then_a_colon_and_a_windows_drive_is_not_one() {
+    use crate::resolve::link_class::has_scheme;
+    for yes in ["ipns://x", "hyper://x", "mailto:a@b", "tel:+1", "data:image/png;base64,x", "web+ap://x", "coap+tcp://x"] {
+        assert!(has_scheme(yes), "{yes}");
+    }
+    for no in ["C:\\notes\\a.md", "c:/a.md", "page.md", "/a:b", "1abc://x", "#top", "//cdn.example/x", "notes/a:b.md", ""] {
+        assert!(!has_scheme(no), "{no}");
+    }
+}
+
+#[test]
+fn a_script_link_is_never_external_and_still_fails_as_unresolved() {
+    use crate::resolve::link_class::is_external;
+    for no in ["javascript:alert(1)", "JavaScript:alert(1)", "vbscript:x", "data:text/html,<script>x</script>", "moss-resolved:/a/", "wikilink:/a/"] {
+        assert!(!is_external(no), "{no}");
+    }
+    assert!(is_external("data:image/png;base64,AAAA"));
+    let graph = graph_with(&["index.md"]);
+    let mut doc = parse("[x](javascript:alert(1))");
+    let found = resolve_urls(&mut doc, &graph, "index.md");
+    assert_eq!(found.diagnostics.len(), 1, "a script link is reported, as before: {:?}", found.diagnostics);
 }

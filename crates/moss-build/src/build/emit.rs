@@ -14,7 +14,7 @@ pub mod listing_style;
 pub mod math_png;
 pub(crate) mod hosted_png;
 pub mod diagram_png;
-pub mod archival;
+pub mod source_copy;
 pub mod feature_styles;
 pub mod font_slices;
 pub mod place_map_assets;

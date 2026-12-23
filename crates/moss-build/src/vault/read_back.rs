@@ -17,8 +17,7 @@
 //!   events.jsonl                 analytics, by `id`
 //!   email/events.jsonl           newsletter and forms: the subscriber stream, by `seq`
 //!   forms/<scope>.csv            a view of the subscribe-form answers in that stream, rewritten when one arrives
-//!   forms/entries.jsonl          request form entries, by `seq`
-//!   forms/<form name>.csv        a view of one request form's entries, rewritten when one arrives
+//!   forms/entries.jsonl          request form entries, by `seq`; each new one also arrives as a page in the form's inbox folder
 //!   comments/comment.jsonl       comments with their commenter's email, by `id`
 //!   comments/approved.jsonl      what became of a comment held as pending
 //!   booking/bookings.jsonl       every change to a booking, by `changeSeq`; the newest line per `id` is the booking
@@ -36,11 +35,13 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use moss_core::ast::extract_form::ascii_field_name;
 
 use crate::seta::client::{MossSetaClient, SetaError};
 use crate::seta::sites::RecordsPage;
 
 pub mod cli;
+mod inbox;
 
 /// One part of a site's records, named as the verb, the routes and the folders name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -88,8 +89,6 @@ const BOOKINGS: Stream = Stream { file: ".moss/data/booking/bookings.jsonl", key
 const FORM_ENTRIES: Stream = Stream { file: ".moss/data/forms/entries.jsonl", key: "seq", newest_key: Some("forms") };
 const COMMENT_ANSWERS: &str = ".moss/data/comments/approved.jsonl";
 const FORMS_DIR: &str = ".moss/data/forms";
-/// Where analytics kept its cursor before the stream's tail became it.
-const OLD_ANALYTICS_CURSOR: &str = ".moss/data/events-cursor.json";
 
 /// What the folder holds of `part`, counted by the stream's own key: analytics
 /// by page view (an `engage` record is not a visit), bookings by distinct id
@@ -133,7 +132,7 @@ impl<'a> Sources<'a> {
     pub fn new(seta: &'a MossSetaClient, env: &crate::config::environment::HostingEnvironment, site_id: &'a str, root: &Path) -> Self {
         let offers_bookings = crate::build::site_config::read_project_config(&root.to_string_lossy())
             .map_or(true, |config| crate::config::services::booking::read(&config).is_some());
-        let commerce = env.service_url("commerce").filter(|_| offers_bookings).map(|url| seta.at(url));
+        let commerce = env.service_url("commerce").filter(|_| offers_bookings).map(|url| seta.at(&url));
         Sources { seta, commerce, site_id, newest: None }
     }
 }
@@ -146,6 +145,24 @@ pub type Outcome = (Part, Result<usize, SetaError>);
 struct SubscriberPull {
     added: usize,
     entries: usize,
+}
+
+/// Bring every part home once a publish landed, on whichever host. The site is
+/// live whatever happens here, so a part that fails is only logged. `newest` is
+/// what moss hosting's commit said, where there was one.
+pub async fn pull_after_publish(
+    seta: &MossSetaClient,
+    env: &crate::config::environment::HostingEnvironment,
+    site_id: &str,
+    root: &Path,
+    newest: Option<BTreeMap<String, u64>>,
+) {
+    let sources = Sources { newest, ..Sources::new(seta, env, site_id, root) };
+    for (part, pulled) in pull(&sources, root, &Part::ALL).await {
+        if let Err(e) = pulled {
+            log::warn!(target: "deploy", "{} read-back after publish failed: {}", part.name(), e);
+        }
+    }
 }
 
 /// Pull each named part into `root`. One part's failure never stops another's.
@@ -197,8 +214,6 @@ pub async fn pull(sources: &Sources<'_>, root: &Path, parts: &[Part]) -> Vec<Out
                 None => Ok(0),
             },
             Part::Analytics => {
-                let old = root.join(OLD_ANALYTICS_CURSOR);
-                let _ = blocking(move || fs::remove_file(&old)).await;
                 pull_stream(sources, root, &ANALYTICS, 0, |since, _| sources.seta.pull_events(sources.site_id, since, PAGE_LIMIT), |_| {})
                     .await
                     .map(|(n, _)| n)
@@ -222,7 +237,7 @@ async fn pull_subscriber(sources: &Sources<'_>, root: &Path) -> Result<Subscribe
     Ok(SubscriberPull { added, entries })
 }
 
-/// Request form entries, then their views when any arrived.
+/// Request form entries, then a page in the form's inbox for each one not yet filed.
 async fn pull_requests(sources: &Sources<'_>, root: &Path) -> Result<usize, SetaError> {
     let fetch = |since: u64, _: usize| sources.seta.pull_form_entries(sources.site_id, since, PAGE_LIMIT);
     let added = match pull_stream(sources, root, &FORM_ENTRIES, 0, fetch, |_| {}).await {
@@ -231,10 +246,8 @@ async fn pull_requests(sources: &Sources<'_>, root: &Path) -> Result<usize, Seta
         Err(SetaError::Api { status: 404, .. }) => 0,
         Err(e) => return Err(e),
     };
-    if added > 0 {
-        let r = root.to_path_buf();
-        blocking(move || write_request_views(&r)).await?;
-    }
+    let r = root.to_path_buf();
+    blocking(move || inbox::file_entries(&r)).await?;
     Ok(added)
 }
 
@@ -418,11 +431,12 @@ fn write_forms_view(root: &Path) -> Result<(), SetaError> {
         scopes.entry(scope.to_string()).or_default().push(event);
     }
     for (scope, entries) in &scopes {
-        let questions: BTreeSet<&str> = entries
+        let asked: BTreeSet<&str> = entries
             .iter()
             .filter_map(|e| e["fact"]["answers"].as_object())
             .flat_map(|a| a.keys().map(String::as_str))
             .collect();
+        let questions = columns(&asked.into_iter().collect::<Vec<_>>());
         let mut csv = String::new();
         let header = ["recordedAt", "email"].into_iter().chain(questions.iter().copied());
         push_row(&mut csv, header.map(str::to_string));
@@ -430,7 +444,7 @@ fn write_forms_view(root: &Path) -> Result<(), SetaError> {
             let answers = &entry["fact"]["answers"];
             let row = [cell(&entry["recordedAt"]), cell(&entry["email"])]
                 .into_iter()
-                .chain(questions.iter().map(|q| cell(&answers[*q])));
+                .chain(questions.iter().map(|q| cell(answer(answers, q))));
             push_row(&mut csv, row);
         }
         write_view(root, scope, csv)?;
@@ -438,42 +452,101 @@ fn write_forms_view(root: &Path) -> Result<(), SetaError> {
     Ok(())
 }
 
-/// Regenerate `forms/<form>.csv` for each request form: one row per entry, the
-/// form's fields in the order it declared them.
-fn write_request_views(root: &Path) -> Result<(), SetaError> {
-    let entries = read_lines(&root.join(FORM_ENTRIES.file)).map_err(|e| SetaError::Io(e.to_string()))?;
+/// A request form (any form that is not a subscribe form) and the answers the
+/// folder holds for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestForm {
+    pub name: String,
+    /// In the order the form declared them, older ASCII-only names folded in.
+    pub fields: Vec<String>,
+    /// A field's words as the newest entry that stored them reads; a bare name reads as itself.
+    pub labels: BTreeMap<String, String>,
+    pub entries: Vec<RequestEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestEntry {
+    pub seq: u64,
+    /// Unix seconds.
+    pub received_at: u64,
+    pub page: Option<String>,
+    /// One list per field: a pick per item, a text answer as one item, an unanswered field empty.
+    pub answers: BTreeMap<String, Vec<String>>,
+}
+
+/// The request forms whose entries the folder has pulled, by name, entries in arrival order.
+pub fn request_forms(root: &Path) -> std::io::Result<Vec<RequestForm>> {
+    let lines = read_lines(&root.join(FORM_ENTRIES.file))?;
     let mut forms: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
-    for entry in &entries {
+    for entry in &lines {
         if let Some(form) = entry["form"].as_str() {
             forms.entry(form).or_default().push(entry);
         }
     }
-    for (form, entries) in forms {
-        let mut fields: Vec<&str> = Vec::new();
-        for name in entries.iter().flat_map(|e| e["fields"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
-            if !fields.contains(&name) {
-                fields.push(name);
+    Ok(forms.into_iter().map(|(name, entries)| {
+        let mut declared: Vec<&str> = Vec::new();
+        let mut labels: BTreeMap<String, String> = BTreeMap::new();
+        for (field, label) in entries.iter().flat_map(|e| e["fields"].as_array().into_iter().flatten()).filter_map(stored_field) {
+            if !declared.contains(&field) {
+                declared.push(field);
             }
+            labels.insert(field.to_string(), label.to_string());
         }
-        let mut csv = String::new();
-        push_row(&mut csv, ["receivedAt", "page"].into_iter().chain(fields.iter().copied()).map(str::to_string));
-        for entry in entries {
-            let answers = &entry["answers"];
-            push_row(&mut csv, [cell(&entry["receivedAt"]), cell(&entry["page"])].into_iter().chain(fields.iter().map(|f| cell(&answers[*f]))));
+        let fields = columns(&declared);
+        labels.retain(|name, _| fields.contains(&name.as_str()));
+        let entries = entries.iter().map(|e| RequestEntry {
+            seq: key_of(e, "seq").unwrap_or_default(),
+            received_at: key_of(e, "receivedAt").unwrap_or_default(),
+            page: e["page"].as_str().map(str::to_string),
+            answers: fields.iter().map(|f| (f.to_string(), picks(answer(&e["answers"], f)))).collect(),
+        }).collect();
+        RequestForm { name: name.to_string(), fields: fields.into_iter().map(str::to_string).collect(), labels, entries }
+    }).collect())
+}
+
+/// A field as an entry stores it: a bare name (older rows) or `{name, label}`.
+/// The label is the question's words and never names a column, so a reworded
+/// label does not read as a new question.
+fn stored_field(v: &Value) -> Option<(&str, &str)> {
+    match v {
+        Value::String(name) => Some((name, name)),
+        Value::Object(_) => {
+            let name = v["name"].as_str()?;
+            Some((name, v["label"].as_str().unwrap_or(name)))
         }
-        write_view(root, form, csv)?;
+        _ => None,
     }
-    Ok(())
+}
+
+fn picks(v: &Value) -> Vec<String> {
+    match v {
+        Value::Null => Vec::new(),
+        Value::String(s) => vec![s.clone()],
+        Value::Array(items) => items.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        other => vec![other.to_string()],
+    }
+}
+
+/// A view's columns: a name from when field names kept only ASCII words
+/// (`e_mail_f_r_r_ckfragen`) is folded into the readable name the field has
+/// now (`e_mail_für_rückfragen`), so entries from before and after share one column.
+/// The old name is rebuilt from the new one, so where the 40-character cap cut
+/// the two at different words, the old column stays beside the new; no answer is lost.
+fn columns<'a>(names: &[&'a str]) -> Vec<&'a str> {
+    names.iter().copied().filter(|old| !names.iter().any(|n| n != old && ascii_field_name(n) == *old)).collect()
+}
+
+/// A column's answer in one entry, under the field's ASCII-only name if it was stored under that.
+fn answer<'v>(answers: &'v Value, column: &str) -> &'v Value {
+    match &answers[column] {
+        Value::Null => &answers[ascii_field_name(column).as_str()],
+        found => found,
+    }
 }
 
 /// One answer as a spreadsheet cell: a pick-several answer joined by `; `.
 fn cell(v: &Value) -> String {
-    match v {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "),
-        other => other.to_string(),
-    }
+    picks(v).join("; ")
 }
 
 /// A view is written only when its bytes change, since each write is a change the folder syncs.

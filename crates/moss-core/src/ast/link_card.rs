@@ -16,7 +16,7 @@
 //! internal page card uses, never the retired `.moss-grid-card.link-preview`
 //! shape.
 
-use super::hooks::{escape_attr, escape_text};
+use super::hooks::escape_attr;
 use super::node::{Block, Inline};
 use super::url::{ResolvedUrl, Url};
 
@@ -103,7 +103,8 @@ pub fn push_inlines_text(out: &mut String, inlines: &[Inline]) {
             }
             Inline::Link { children, .. } => push_inlines_text(out, children),
             Inline::LineBreak => out.push(' '),
-            Inline::Image { .. } | Inline::Other(_) | Inline::FootnoteRef(_) | Inline::TaskMarker(_) => {}
+            Inline::Other(html) if super::plain_text::is_br_tag(html) => out.push(' '),
+            Inline::Image { .. } | Inline::Embed(_) | Inline::Other(_) | Inline::FootnoteRef(_) | Inline::TaskMarker(_) => {}
         }
     }
 }
@@ -154,14 +155,7 @@ pub fn render_external_link_card(resolved: &ResolvedUrl, children: &[Block]) -> 
     } else {
         title_text
     };
-    let domain = extract_domain(&resolved.href);
-    format!(
-        r#"<a href="{}" class="moss-card" data-external target="_blank" rel="noopener">{}<div class="moss-card-content"><span class="moss-card-kicker">{}</span><span class="moss-card-meta"></span><span class="moss-card-title">{}</span></div></a>"#,
-        escape_attr(&resolved.href),
-        cover_html,
-        escape_text(&domain),
-        escape_text(&title),
-    )
+    crate::render::cards::grid::render_external_card(&resolved.href, &title, None, &cover_html)
 }
 
 #[cfg(test)]

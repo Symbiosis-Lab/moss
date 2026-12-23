@@ -120,6 +120,16 @@ fn poster_is_read_like_href_and_src() {
 }
 
 #[test]
+fn a_theme_imported_into_its_layer_is_a_reference() {
+    let html = r#"<head><style>@import url("/_moss/theme/style.ab12.css") layer(themes);</style>
+        <style>body { background: url("/not-an-import.png") }</style><a href="/a/">a</a></head>
+        <body><p>@import url(&quot;/prose.css&quot;);</p></body>"#;
+    let mut got = root_relative_urls(html);
+    got.sort();
+    assert_eq!(got, vec!["/_moss/theme/style.ab12.css", "/a/"]);
+}
+
+#[test]
 fn an_unterminated_attribute_ends_the_scan_without_hanging() {
     assert_eq!(url_attr_values(r#"<a href="/never-closed"#), Vec::<String>::new());
 }

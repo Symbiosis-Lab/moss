@@ -17,6 +17,9 @@ pub enum PublishError {
     /// Another copy of this folder published after this one last did
     /// (`deployed_at`, Unix seconds), and publishing would undo it.
     StaleCopy { deployed_at: i64 },
+    /// The host can't keep a page to the readers its access names; the live
+    /// site was left as it was.
+    AudienceRefused,
     /// Anything else, already a sentence.
     Other(String),
 }
@@ -33,10 +36,11 @@ impl PublishError {
         match self {
             Self::NotSignedIn { host } => crate::identity::verify_email::not_signed_in(folder, host),
             Self::NameTaken { address } => format!(
-                "{address} is taken, or this folder can't claim it. Choose another name: moss deploy {} --site-id=<name>",
+                "{address} is taken, or this folder can't claim it. Choose another name: moss publish {} --site-id=<name>",
                 folder.display()
             ),
             Self::StaleCopy { deployed_at } => crate::deploy::stale_copy_text(*deployed_at),
+            Self::AudienceRefused => self.plain_text_in(crate::i18n::AppLanguage::En),
             Self::Other(text) => text.clone(),
         }
     }
@@ -53,6 +57,7 @@ impl PublishError {
             Self::NotSignedIn { host } => fmt_in(lang, "not_signed_in", &[("host", host)]),
             Self::NameTaken { address } => fmt_in(lang, "name_taken", &[("address", address)]),
             Self::StaleCopy { deployed_at } => fmt_in(lang, "stale_copy", &[("when", &crate::deploy::live_since(*deployed_at, true))]),
+            Self::AudienceRefused => fmt_in(lang, "audience_refused", &[]),
             Self::Other(text) => text.clone(),
         }
     }

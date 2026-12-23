@@ -383,14 +383,15 @@ fn the_walk_stops_at_a_nested_moss_site() {
 }
 
 /// Outside `.moss/` the watcher's filter still decides — the sweep must not
-/// start reading `.git/` objects because the `.moss/` half changed.
+/// start reading `.git/` objects because the `.moss/` half changed — and a
+/// file of any other extension is requested, because the asset copy publishes it.
 #[test]
 fn outside_moss_the_watcher_filter_still_decides() {
     let folder = Path::new("/vault");
     assert!(should_request(folder, &folder.join("posts/hello.md")));
     assert!(should_request(folder, &folder.join("photos/cat.jpg")));
     assert!(!should_request(folder, &folder.join(".git/HEAD")));
-    assert!(!should_request(folder, &folder.join("notes/scratch.xyz")));
+    assert!(should_request(folder, &folder.join("notes/scratch.xyz")));
 }
 
 /// `drift_eligible` as the walk asks it.
@@ -398,15 +399,8 @@ fn eligible(folder: &Path, path: &Path) -> bool {
     drift_eligible(folder, path, scope::path_is_watchable(folder, path))
 }
 
-/// `drift_eligible` used to defer its extension question entirely
-/// to `scope::path_passes_filter`, a hand-maintained watcher-side list that
-/// never included `.html`/`.htm` and still doesn't include word-processor
-/// sources — both real scan buckets (`classify::ScanBucket::Html` and
-/// `::Document`). Asking the scan's own classifier directly closes that gap
-/// without a second extension list to remember, while an extension the
-/// classifier does not recognize at all (`.xyz`) stays ineligible exactly as
-/// before — `outside_moss_the_watcher_filter_still_decides` above pins that
-/// half.
+/// Every scan bucket the build reads (`classify::ScanBucket::Html`,
+/// `::Document`) is drift-eligible.
 #[test]
 fn scan_recognized_extensions_are_drift_eligible_even_when_the_watcher_filter_missed_them() {
     let folder = Path::new("/vault");
@@ -465,7 +459,7 @@ fn a_relocated_vault_is_swept_the_same_way() {
         assert!(!eligible(folder, &config), "under {shape}");
         // The dot rule still applies to what is INSIDE the vault — that is the
         // whole reason the predicate is consulted at all.
-        for rel in [".git/HEAD", "node_modules/x/index.js", "notes/scratch.xyz"] {
+        for rel in [".git/HEAD", "node_modules/x/index.js"] {
             let path = mount_join(mount, rel);
             assert!(!should_request(folder, &path), "`{rel}` under {shape}");
             assert!(!eligible(folder, &path), "`{rel}` under {shape}");
@@ -1454,8 +1448,6 @@ fn availability_resumed_suffix_eof_is_not_complete_structure() {
     std::fs::write(dir.path().join("a.md"), "# Already visited").unwrap();
     std::fs::write(dir.path().join("b.md"), "# Suffix").unwrap();
     let session = FolderSession::new(dir.path().into());
-    let folder = dir.path().to_string_lossy().into_owned();
-    crate::system::folder_session::registry().insert(folder.clone(), session.clone());
     let pool = crate::build::cloud_prefetch::Prefetcher::with_materializer(3, std::sync::Arc::new(|_| Ok(())), false);
     let (send, receive) = std::sync::mpsc::channel();
     pool.set_settlement_emitter(std::sync::Arc::new(move |event| { let _ = send.send(event); }));
@@ -1485,7 +1477,6 @@ fn availability_resumed_suffix_eof_is_not_complete_structure() {
     let event = receive.recv_timeout(Duration::from_millis(30));
     let wakes = pool.take_structural_arrivals(dir.path()).wake_count();
     session.cancel.cancel();
-    crate::system::folder_session::registry().remove(&folder);
     assert!(event.is_err(), "suffix EOF must not emit Ready for the whole source tree");
     assert_eq!(wakes, 0, "suffix completion cannot certify a rebuild arrival");
 }

@@ -15,6 +15,7 @@
 import { StateField, StateEffect, type ChangeSet, type Text } from '@codemirror/state';
 import { EditorView, Decoration, type DecorationSet } from '@codemirror/view';
 import { revealLine } from './cm-scroll-sync';
+import { committedRangeToDoc } from './cm/pending-insert';
 
 /** How long the wash stays mounted. Matches the 1.4s `moss-revealed` wash on
  *  chips so both ends of the gesture read as one vocabulary; the CSS animation
@@ -149,8 +150,9 @@ export async function revealPublishPreflight(
   request: PublishPreflightOpen,
 ): Promise<'matched' | 'mismatch' | 'invalid'> {
   if ((await sha256Lower(raw)).toLowerCase() !== request.sourceRevision.toLowerCase()) return 'mismatch';
-  const range = sourceSpanToBodyRange(raw, body, request.sourceSpan);
-  if (!range) return 'invalid';
+  const committed = sourceSpanToBodyRange(raw, body, request.sourceSpan);
+  if (!committed) return 'invalid';
+  const range = committedRangeToDoc(view.state, committed);
   view.dispatch({ selection: { anchor: range.from, head: range.to } });
   const first = view.state.doc.lineAt(range.from).number;
   revealLines(view, first, view.state.doc.lineAt(range.to).number);

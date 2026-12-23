@@ -22,7 +22,7 @@ fn delivering() -> Wait {
 }
 
 fn on_disk(dir: &Path) -> Result<SourceTree, String> {
-    SourceTree::on_disk_with(dir, &stalled, "run `moss history --save` again", &mut |_| {})
+    SourceTree::on_disk_with(dir, &stalled, "run `moss versions --save` again", &mut |_| {})
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn a_config_file_in_the_cloud_keeps_its_recorded_hash_unread() {
     let _in_cloud = icloud::pretend::evicted(&dir.path().join(key));
 
     let mut said = Vec::new();
-    let hashes = SourceTree::on_disk_with(dir.path(), &stalled, "run `moss history --save` again", &mut |line| said.push(line.to_string())).unwrap().hashes();
+    let hashes = SourceTree::on_disk_with(dir.path(), &stalled, "run `moss versions --save` again", &mut |line| said.push(line.to_string())).unwrap().hashes();
 
     // Read, it would hash to its raw bytes, which the build recorded rewritten.
     assert_eq!(hashes.get(key), baseline.get(key));
@@ -245,7 +245,7 @@ fn a_built_page_in_the_cloud_keeps_its_recorded_hash_and_is_named() {
     let _in_cloud = icloud::pretend::evicted(&dir.path().join("about.md"));
 
     let mut said = Vec::new();
-    let hashes = SourceTree::on_disk_with(dir.path(), &stalled, "run `moss history --save` again", &mut |line| said.push(line.to_string())).unwrap().hashes();
+    let hashes = SourceTree::on_disk_with(dir.path(), &stalled, "run `moss versions --save` again", &mut |line| said.push(line.to_string())).unwrap().hashes();
 
     assert_eq!(hashes.get("about.md"), baseline.get("about.md"));
     assert!(said.contains(&"kept the last built version of about.md: it is still in the cloud".to_string()), "{said:?}");
@@ -278,7 +278,7 @@ fn a_never_built_page_in_the_cloud_is_downloaded_before_it_is_hashed() {
     std::fs::write(&page, b"arrived").unwrap();
     let _in_cloud = icloud::pretend::evicted_until_requested(&page);
 
-    let tree = SourceTree::on_disk_with(dir.path(), &delivering, "run `moss history --save` again", &mut |_| {}).unwrap();
+    let tree = SourceTree::on_disk_with(dir.path(), &delivering, "run `moss versions --save` again", &mut |_| {}).unwrap();
 
     assert_eq!(icloud::pretend::requests_for(&page), 1);
     assert_eq!(tree.hashes().get("b.md"), Some(&format!("{:x}", Sha256::digest(b"arrived"))));
@@ -295,7 +295,7 @@ fn a_never_built_page_the_provider_does_not_deliver_refuses_the_tree_and_names_i
 
     assert!(err.contains("is not delivering 1 of 1 cloud-only files"), "{err}");
     assert!(err.contains("Still in the cloud: b.md."), "{err}");
-    assert!(err.contains("run `moss history --save` again"), "{err}");
+    assert!(err.contains("run `moss versions --save` again"), "{err}");
 }
 
 #[cfg(target_os = "macos")]

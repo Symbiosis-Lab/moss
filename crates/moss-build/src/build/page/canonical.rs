@@ -7,7 +7,7 @@
 //! `og:url` and the `<link rel="canonical">` href so scrapers and search
 //! engines agree on a single URL per page.
 //!
-//! See the canonical-www-prefix architecture decision in moss-seta for the
+//! See the canonical-www-prefix architecture decision in seta for the
 //! full rationale (CDN portability, apex/email separation).
 
 use crate::build::served_path::ServedPath;

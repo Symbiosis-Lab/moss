@@ -5,7 +5,7 @@
  *   <div class="moss-diagram-narrow" …><svg class="pele …"></div>   (only with data-narrow)
  * </figure>
  * <figure class="moss-diagram moss-diagram-error">
- *   <figcaption class="moss-diagram-message">…</figcaption><pre><code class="language-mermaid">…</code></pre>
+ *   <figcaption class="moss-diagram-message">…</figcaption><div class="moss-code"><pre><code class="language-mermaid">…</code></pre></div>
  * </figure>
  *
  * The drawing reads its colours and fonts from --pele-* custom properties, so it follows the
@@ -73,7 +73,7 @@
     font-size: var(--moss-size-xs);
     margin-block-end: var(--moss-space-xs);
   }
-  .moss-diagram-error > pre {
+  .moss-diagram-error > .moss-code {
     margin-block-start: 0;
   }
 }

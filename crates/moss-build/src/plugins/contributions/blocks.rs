@@ -32,6 +32,10 @@ pub struct BlockContribution {
     /// The attributes a fence may set. Anything else is dropped with a warning.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attributes: Vec<BlockAttribute>,
+    /// The element draws a form marked `data-moss-check`, so a page that places
+    /// it loads moss's form script and stylesheet, which check it before it is sent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forms: bool,
 }
 
 /// One attribute a fence may set, and what placement checks its value
@@ -144,6 +148,15 @@ pub fn asset_paths(manifest: &PluginManifest) -> Vec<&str> {
     paths.into_iter().collect()
 }
 
+/// What placing a page's blocks found.
+#[derive(Debug, Default)]
+pub struct Placement {
+    pub assets: BTreeSet<BlockAsset>,
+    /// A placed block draws a form moss checks.
+    pub forms: bool,
+    pub problems: Vec<String>,
+}
+
 /// One block a build can place.
 #[derive(Debug)]
 pub struct PlacedBlock {
@@ -205,18 +218,18 @@ impl BlockPlan {
     /// Fill in each block's element and keep the attributes it declares,
     /// reporting the rest by the fence's line. Returns what the page loads and
     /// those problems, so the caller can report them from the page as authored.
-    pub fn place(&self, doc: &mut Document) -> (BTreeSet<BlockAsset>, Vec<String>) {
-        let mut used = BTreeSet::new();
-        let mut all_problems = Vec::new();
+    pub fn place(&self, doc: &mut Document) -> Placement {
+        let mut out = Placement::default();
         moss_core::ast::visit_plugin_blocks_mut(doc, |shortcode| {
             let Some(block) = self.blocks.get(&shortcode.name) else { return };
             let (kept, problems) = checked_attributes(&shortcode.name, shortcode.line, &block.contribution.attributes, &shortcode.attrs);
-            all_problems.extend(problems);
+            out.problems.extend(problems);
             shortcode.element = Some(block.contribution.element.clone());
             shortcode.attrs = kept;
-            used.extend(block.assets.iter().map(|(_, asset)| asset.clone()));
+            out.assets.extend(block.assets.iter().map(|(_, asset)| asset.clone()));
+            out.forms |= block.contribution.forms;
         });
-        (used, all_problems)
+        out
     }
 
     /// Publish the scripts and stylesheets of the blocks pages place, so a

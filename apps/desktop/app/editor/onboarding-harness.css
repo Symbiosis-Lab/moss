@@ -1,0 +1,6 @@
+/* The UI's shared sheets the onboarding harness draws with, in the order the
+   app loads them. */
+@import '@symbiosis-lab/moss-ui/ui/styles/shared/tokens.css';
+@import '@symbiosis-lab/moss-ui/ui/styles/shared/primitives.css';
+@import '@symbiosis-lab/moss-ui/ui/styles/shared/progress.css';
+@import '@symbiosis-lab/moss-ui/ui/styles/shared/tooltip.css';

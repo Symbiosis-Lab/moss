@@ -219,6 +219,8 @@ export const NAV_PAD_BOTTOM = 0; // .nav-body has no bottom padding (breadcrumb 
 // one-frame layout shift at mount.
 export const TITLEBAR_H = 48;
 export const MIN_EDITOR_H = 144;
+/** The share of the window the editor keeps under an open tree, so a phone still shows a screenful of text. */
+export const EDITOR_SHARE = 0.4;
 
 /** Height in pixels for the nav surface given extra tree rows beyond the breadcrumb.
  *  Breadcrumb sits in row 1 at TITLEBAR_H (48px); each extra row adds ROW_H + ROW_GAP. */
@@ -260,17 +262,10 @@ export function isParkedHeight(park: number | null): boolean {
 }
 
 /**
- * Maximum tree height that preserves a minimum editor height.
- * Pure arithmetic — no DOM access. The divider is the only chrome zone left
- * between the nav surface and the editor (the chip bar became document
- * content INSIDE the scroller with Amendment III, so it spends editor height,
- * not window chrome budget); the editor has no footer surface, so subtracting
- * the divider plus `minEditorH` from `windowH` is the full budget.
+ * Maximum tree height that leaves the editor its share of the window, never
+ * under MIN_EDITOR_H. `chromeH` is every other row in the editor column
+ * (divider, notes, status and comment bars). Pure arithmetic, no DOM access.
  */
-export function maxTreeHeight(
-  windowH: number,
-  dividerH: number,
-  minEditorH: number,
-): number {
-  return windowH - dividerH - minEditorH;
+export function maxTreeHeight(windowH: number, chromeH: number): number {
+  return windowH - chromeH - Math.max(MIN_EDITOR_H, Math.round(windowH * EDITOR_SHARE));
 }

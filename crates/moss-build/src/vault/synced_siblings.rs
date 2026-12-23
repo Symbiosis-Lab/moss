@@ -7,56 +7,52 @@
 //! lacks (canonical wins where both have one), a line-oriented log takes the
 //! lines it lacks, and a file with no mergeable shape keeps the canonical copy
 //! and says so in the log. A sibling with no canonical beside it becomes the
-//! canonical. Only the synced state moss itself writes is reconciled:
-//! `state.toml`, `redirects.json`, and everything under `.moss/deploy/` and `.moss/data/`.
+//! canonical. Only the files in [`NAMED_BY_MOSS`] are reconciled here: a drive's
+//! copy of a person's page is never merged, but held back from the site until
+//! they answer (`build/render/drive_copies.rs`).
 
 use std::path::{Path, PathBuf};
 
 use crate::moss_paths::MossPaths;
 
-/// Fold every `name N` sibling under the synced state paths into its
-/// canonical file. Idempotent; a sibling that cannot be read is left in place
-/// and reported, never dropped on a guess.
+/// Folders under `.moss`, and the names moss writes in each. `*` stands for a
+/// name without a space: a publish target's slug, or the plain ids of a page
+/// and a channel.
+const NAMED_BY_MOSS: &[(&str, &[&str])] = &[
+    ("", &["state.toml", "redirects.json"]),
+    ("deploy", &["deployed-article-map.json", "last-published.json"]),
+    ("deploy/records", &["*"]),
+    ("deploy/copies", &["*"]),
+    ("deploy/choices", &["*"]),
+    ("data", &["events.jsonl", "visits.jsonl", "redirects.json", "deployed-article-map.json"]),
+    ("data/email", &["events.jsonl", "outbox.jsonl"]),
+    ("data/forms", &["entries.jsonl"]),
+    ("data/comments", &["comment.jsonl", "approved.jsonl"]),
+    ("data/booking", &["bookings.jsonl"]),
+    ("data/social", &["comment.json", "moderation.jsonl"]),
+];
+
+/// Fold every `name N` sibling of a file moss names into its canonical file.
+/// Idempotent; a sibling that cannot be read is left in place and reported,
+/// never dropped on a guess.
 pub fn reconcile_synced_state(mp: &MossPaths) {
-    let mut files = Vec::new();
-    if let Some(parent) = mp.state().parent() {
-        files.extend(std::fs::read_dir(parent).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()));
-    }
-    for dir in [mp.deploy_dir(), mp.data_dir()] {
-        collect_files(&dir, &mut files);
-    }
-    for path in files {
-        let Some(canonical) = canonical_of(&path) else { continue };
-        if canonical == mp.state() || canonical == mp.redirects() || canonical.starts_with(mp.deploy_dir()) || canonical.starts_with(mp.data_dir()) {
-            reconcile(&canonical, &path);
+    for (folder, names) in NAMED_BY_MOSS {
+        for entry in std::fs::read_dir(mp.root().join(folder)).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let Some(canonical) = canonical_of(&path) else { continue };
+            let named = canonical.file_name().and_then(|n| n.to_str()).is_some_and(|name| names.iter().any(|n| *n == name || (*n == "*" && !name.contains(' '))));
+            if named && path.is_file() {
+                reconcile(&canonical, &path);
+            }
         }
     }
 }
 
-fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_files(&path, out);
-        } else {
-            out.push(path);
-        }
-    }
-}
-
-/// `state 2.toml` → `state.toml`; `deployed-article-map 3.json` → the map;
-/// `cursor 2` → `cursor`. `None` for a name that is not a conflict sibling.
+/// `state 2.toml` → `state.toml`; `cursor 2` → `cursor`. `None` for a name
+/// that is not a sync copy (see [`crate::nested_roots::file_copy_of`]).
 fn canonical_of(path: &Path) -> Option<PathBuf> {
-    let name = path.file_name()?.to_str()?;
-    let (base, ext) = match name.rfind('.') {
-        Some(dot) if dot > 0 && !name[dot + 1..].contains(' ') => (&name[..dot], &name[dot..]),
-        _ => (name, ""),
-    };
-    let (stem, digits) = base.rsplit_once(' ')?;
-    if stem.is_empty() || digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    Some(path.with_file_name(format!("{stem}{ext}")))
+    let (canonical, _) = crate::nested_roots::file_copy_of(path.file_name()?.to_str()?)?;
+    Some(path.with_file_name(canonical))
 }
 
 fn reconcile(canonical: &Path, sibling: &Path) {
@@ -223,8 +219,12 @@ mod tests {
         write(&mp.deploy_dir().join("deployed-article-map 2.json"), r#"{"a": {"url": "/old-a/"}, "b": {"url": "/b/"}}"#);
         write(&mp.data_dir().join("events.jsonl"), "{\"n\":1}\n{\"n\":2}\n");
         write(&mp.data_dir().join("events 2.jsonl"), "{\"n\":2}\n{\"n\":3}\n");
-        write(&mp.social_dir().join("feed.json"), "[1]");
-        write(&mp.social_dir().join("feed 2.json"), "[2]");
+        write(&mp.data_dir().join("email/outbox.jsonl"), "{\"id\":\"a\"}\n");
+        write(&mp.data_dir().join("email/outbox 2.jsonl"), "{\"id\":\"b\"}\n");
+        write(&mp.social_dir().join("comment.json"), "[1]");
+        write(&mp.social_dir().join("comment 2.json"), "[2]");
+        write(&mp.deploy_dir().join("copies/ab12.bluesky 2.json"), r#"{"url": "/post/"}"#);
+        write(&mp.deploy_dir().join("choices/ab12.bluesky 2"), "off");
         write(&moss.join("redirects 2.json"), r#"{"/old/": "/new/"}"#);
 
         reconcile_synced_state(&mp);
@@ -236,13 +236,47 @@ mod tests {
         assert_eq!(map["a"]["url"], "/a/");
         assert_eq!(map["b"]["url"], "/b/");
         assert_eq!(std::fs::read_to_string(mp.data_dir().join("events.jsonl")).unwrap(), "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n");
-        assert_eq!(std::fs::read_to_string(mp.social_dir().join("feed.json")).unwrap(), "[1]", "no mergeable shape: canonical kept");
+        assert_eq!(std::fs::read_to_string(mp.social_dir().join("comment.json")).unwrap(), "[1]", "no mergeable shape: canonical kept");
         assert_eq!(std::fs::read_to_string(mp.redirects()).unwrap(), r#"{"/old/": "/new/"}"#, "a lone sibling becomes canonical");
-        for gone in ["state 2.toml", "deploy/deployed-article-map 2.json", "data/events 2.jsonl", "data/social/feed 2.json", "redirects 2.json"] {
+        assert_eq!(std::fs::read_to_string(mp.data_dir().join("email/outbox.jsonl")).unwrap(), "{\"id\":\"a\"}\n{\"id\":\"b\"}\n", "an edit queued on another computer is still sent");
+        assert!(mp.deploy_dir().join("copies/ab12.bluesky.json").exists() && mp.deploy_dir().join("choices/ab12.bluesky").exists(), "a lone record is read again");
+        for gone in ["state 2.toml", "deploy/deployed-article-map 2.json", "data/events 2.jsonl", "data/social/comment 2.json", "redirects 2.json"] {
             assert!(!moss.join(gone).exists(), "{gone} should be gone");
         }
         reconcile_synced_state(&mp);
         assert_eq!(std::fs::read_to_string(mp.state()).unwrap(), state, "a second pass changes nothing");
+    }
+
+    #[test]
+    fn a_file_moss_does_not_name_is_never_a_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mp = MossPaths::new(tmp.path());
+        let files = [
+            "data/email/drafts/Letter.md",
+            "data/email/drafts/Letter 2.md",
+            "data/email/drafts/posts/Letter 2026.md",
+            "data/email/subscribers.csv",
+            "data/email/subscribers 2.csv",
+            "data/email/sent.jsonl",
+            "data/email/sent 2.jsonl",
+            "data/forms/event.csv",
+            "data/forms/event 2.csv",
+            "data/forms/Anmeldung 2026.csv",
+            "data/social/shelf.json",
+            "data/social/shelf 2.json",
+            "data/social/picture.png",
+            "data/social/picture 2.png",
+            "data/comments/event 2.csv",
+            "deploy/notes.md",
+            "deploy/notes 2.md",
+        ];
+        for file in files {
+            write(&mp.root().join(file), file);
+        }
+        reconcile_synced_state(&mp);
+        for file in files {
+            assert_eq!(std::fs::read_to_string(mp.root().join(file)).ok().as_deref(), Some(file), "{file}");
+        }
     }
 
     #[test]

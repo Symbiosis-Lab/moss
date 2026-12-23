@@ -30,7 +30,7 @@ pub struct FileArgs {
 }
 
 pub async fn parse_frontmatter(host: &dyn CommandHost, a: FileArgs) -> Result<ParsedFrontmatter, String> {
-    crate::editor::content::parse_frontmatter_from_disk(lossy(&resolve(host, &a.file_path)?)).await
+    crate::editor::content::parse_frontmatter_from_disk(lossy(&super::resolve_document(host, &a.file_path)?)).await
 }
 
 #[derive(serde::Deserialize, specta::Type)]
@@ -143,8 +143,15 @@ pub async fn compute_heading_state(
     host: &dyn CommandHost,
     a: HeadingStateArgs,
 ) -> Result<moss_core::heading::HeadingState, String> {
-    let path = resolve(host, &a.file_path)?;
-    Ok(crate::editor::content::compute_heading_state_inner(&lossy(&path), &a.frontmatter, &a.body))
+    // Site-relative, so the site home is told from a folder's home.
+    let (path, root_name) = match host.folder() {
+        Some(_) if matches!(host.scope(), EditorScope::Site) => {
+            let (root, rel) = site_relative(host, &a.file_path)?;
+            (rel, root.file_name().and_then(|n| n.to_str()))
+        }
+        _ => (lossy(&resolve(host, &a.file_path)?), None),
+    };
+    Ok(crate::editor::content::compute_heading_state_inner(&path, root_name, &a.frontmatter, &a.body))
 }
 
 pub async fn describe_source_role(host: &dyn CommandHost, a: FileArgs) -> Result<SourceRole, String> {
@@ -188,6 +195,14 @@ pub async fn resolve_url_for_file(
 ) -> Result<Option<String>, String> {
     let (root, rel) = site_relative(host, &a.file_path)?;
     crate::editor::resolve::links::resolve_url_for_file_inner(&rel, root, &host.served_dir())
+}
+
+/// The page built from `filePath` as the preview serves it now; `None` while nothing serves or has built it.
+pub async fn built_page(host: &dyn CommandHost, a: FileArgs) -> Result<Option<crate::editor::page_source::BuiltPage>, String> {
+    let (root, rel) = site_relative(host, &a.file_path)?;
+    let served = host.served_dir();
+    let Some(url) = crate::editor::resolve::links::resolve_url_for_file_inner(&rel, root, &served)? else { return Ok(None) };
+    Ok(host.preview_origin().and_then(|origin| crate::editor::page_source::built_page(&served, &origin, &url)))
 }
 
 /// The open folder's last preflight. A request about any other folder is
@@ -239,7 +254,7 @@ pub struct AttachmentDirArgs {
 pub async fn resolve_attachment_dir(host: &dyn CommandHost, a: AttachmentDirArgs) -> Result<String, String> {
     resolve(host, &a.page_relative_path)?;
     let raw = crate::build::site_config::load_attachment_folder(&lossy(host.root()));
-    Ok(moss_core::attachment::attachment_dir_for_page(&raw, &a.page_relative_path.as_written().replace('\\', "/")))
+    Ok(moss_core::attachment::attachment_dir_for_page(&raw, &moss_core::slug::normalize_separators(a.page_relative_path.as_written())))
 }
 
 #[derive(serde::Deserialize, specta::Type)]
@@ -259,6 +274,27 @@ pub async fn resolve_page_source(
         resolve(host, &VaultPath::from(url))?;
     }
     crate::editor::page_source::resolve_page_source(url, root)
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameAreaArgs {
+    pub area: moss_core::media::Area,
+    /// The picture's width over height.
+    pub image_ratio: f64,
+    /// Each frame's width over height.
+    pub frame_ratios: Vec<f64>,
+}
+
+/// Where each frame shows an area not yet written, one answer per ratio.
+pub async fn frame_area(_host: &dyn CommandHost, a: FrameAreaArgs) -> Result<Vec<moss_core::media::Framed>, String> {
+    let moss_core::media::Area { x, y, w, h } = a.area;
+    let area = moss_core::media::Area::new(x, y, w, h).ok_or("the area is empty or leaves the picture")?;
+    let positive = |r: f64| r.is_finite() && r > 0.0;
+    if !positive(a.image_ratio) || !a.frame_ratios.iter().copied().all(positive) {
+        return Err("a ratio must be a positive number".into());
+    }
+    Ok(moss_core::media::frame::frame_area(area, a.image_ratio, &a.frame_ratios))
 }
 
 #[derive(serde::Deserialize, specta::Type)]
@@ -297,7 +333,7 @@ pub struct WikilinkCompletionsArgs {
     pub prefix: String,
     pub from_file: VaultPath,
     pub syntax: moss_core::link_completions::LinkSyntax,
-    /// A root-relative page: complete its headings instead of the folder's pages and files.
+    /// For headings, a wiki note as written (empty for this page) or an inline link’s project-relative page. None lists files.
     pub page: Option<String>,
     pub allowed_kinds: Option<Vec<moss_core::resolve::ext_kind::ExtKind>>,
 }
@@ -308,12 +344,13 @@ pub async fn wikilink_completions(
 ) -> Result<Vec<crate::editor::completions::WikilinkCompletion>, String> {
     use crate::editor::completions::{heading_completions, link_completions};
     let root = lossy(host.root());
+    let from_file = lossy(&resolve(host, &a.from_file)?);
+    let scope = host.scope();
     match a.page {
-        Some(page) => heading_completions(&root, &page, a.syntax, &a.prefix),
-        None => {
-            let from_file = lossy(&resolve(host, &a.from_file)?);
-            Ok(link_completions(&root, &from_file, a.syntax, &a.prefix, a.allowed_kinds.as_deref(), host.scope()))
-        }
+        Some(page) => tokio::task::spawn_blocking(move || heading_completions(&root, &from_file, &page, a.syntax, &a.prefix, scope))
+            .await
+            .map_err(|e| format!("completion task failed: {e}"))?,
+        None => Ok(link_completions(&root, &from_file, a.syntax, &a.prefix, a.allowed_kinds.as_deref(), scope)),
     }
 }
 
@@ -328,8 +365,8 @@ pub struct AssetRefForPathArgs {
 pub async fn asset_ref_for_path(
     host: &dyn CommandHost,
     a: AssetRefForPathArgs,
-) -> Result<crate::editor::completions::WikilinkCompletion, String> {
-    crate::editor::completions::asset_ref_in(host.root(), &a.abs_path, &a.from_page)
+) -> Result<crate::editor::completions::PickedRef, String> {
+    crate::editor::completions::asset_ref_in(host.root(), &a.abs_path, &a.from_page, host.scope())
 }
 
 /// Every folder name in the site, for a field whose value names a section.
@@ -412,10 +449,18 @@ pub struct ExpandedDerived {
 
 /// The editor's text with every ready derived-text embed written out as
 /// markdown. Pending, skipped and failed embeds stay as written, and nothing is
-/// written to disk: the editor applies the result as its own edit.
+/// written to disk: the editor applies the result as its own edit. An embedded
+/// note still in the cloud is waited for, so the work runs off the runtime.
 pub async fn expand_derived(host: &dyn CommandHost, a: ExpandDerivedArgs) -> Result<ExpandedDerived, String> {
-    use moss_core::resolve::embeds::derived::{DerivedFragment, DerivedTable, Derivations};
     let (root, page) = site_relative(host, &a.page_path)?;
+    let root = root.to_path_buf();
+    tokio::task::spawn_blocking(move || expand_derived_blocking(&root, &page, &a.content))
+        .await
+        .map_err(|e| format!("expand task failed: {e}"))?
+}
+
+fn expand_derived_blocking(root: &std::path::Path, page: &str, content: &str) -> Result<ExpandedDerived, String> {
+    use moss_core::resolve::embeds::derived::{DerivedFragment, DerivedTable, Derivations};
     let root_str = root.to_str().ok_or("the site path is not valid UTF-8")?;
     let structure = crate::build::scan::scan::scan_folder_with_dedup_emit(root_str, None, None, true)?;
     let graph = crate::build::scan::scan::build_content_graph(&structure);
@@ -426,7 +471,12 @@ pub async fn expand_derived(host: &dyn CommandHost, a: ExpandDerivedArgs) -> Res
         None => DerivedFragment::Pending,
     };
     let derivations = Derivations { table: site.as_ref().map_or(&empty, |s| s.table()), reader: &read_derived };
-    let read_note = |path: &str| std::fs::read_to_string(on_disk(root, path)).ok();
-    let expansion = moss_core::resolve::embeds::expand::expand_page(&page, &a.content, &graph, &read_note, &derivations);
+    // Every embedded note shares one wait; a note still away when it runs out stays as written.
+    let started = std::time::Instant::now();
+    let read_note = |path: &str| {
+        let left = crate::build::cloud_readiness::INTERACTIVE_DEADLINE.saturating_sub(started.elapsed());
+        crate::editor::content::read_vault_text_within(&on_disk(root, path).to_string_lossy(), left).ok().flatten()
+    };
+    let expansion = moss_core::resolve::embeds::expand::expand_page(page, content, &graph, &read_note, &derivations);
     Ok(ExpandedDerived { content: expansion.content, replaced: u32::try_from(expansion.expanded.len()).unwrap_or(u32::MAX) })
 }

@@ -305,8 +305,8 @@ mod tests {
     #[test]
     fn signing_message_is_exact() {
         assert_eq!(
-            ModEvent::signing_message("hide", "artalk", "23", "guo", "cc4f602b", 7, 1718280000000),
-            "mod:v1:hide:artalk:23:guo:cc4f602b:7:1718280000000"
+            ModEvent::signing_message("hide", "artalk", "23", "guo", "c0c1c2c3", 7, 1718280000000),
+            "mod:v1:hide:artalk:23:guo:c0c1c2c3:7:1718280000000"
         );
     }
 
@@ -314,7 +314,7 @@ mod tests {
     fn sign_then_verify_roundtrip() {
         let (sk, pubkey) = owner_key();
         let ev = sign_mod_event(
-            &sk, "hide", "artalk", "23", "guo", "cc4f602b", 7, 1718280000000,
+            &sk, "hide", "artalk", "23", "guo", "c0c1c2c3", 7, 1718280000000,
         );
         assert!(ev.verify(&pubkey), "valid event verifies");
 
@@ -333,7 +333,7 @@ mod tests {
     fn a_malformed_signature_fails_rather_than_panicking() {
         let (sk, pubkey) = owner_key();
         use k256::schnorr::signature::Signer;
-        let msg = b"mod:v1:hide:artalk:23:guo:cc4f602b:7:1718280000000";
+        let msg = b"mod:v1:hide:artalk:23:guo:c0c1c2c3:7:1718280000000";
         let sig_hex = hex::encode(sk.sign(msg).to_bytes());
         assert!(verify_schnorr(&pubkey, msg, &sig_hex), "valid sig must verify");
         assert!(!verify_schnorr(&pubkey, b"tampered", &sig_hex), "wrong msg fails");

@@ -100,7 +100,7 @@ async fn deploy_profile_refusal_records_once_without_error_text() {
     crate::system::build_records::records().install_publish_preflight(
         folder.to_str().unwrap(), crate::build::types::PublishPreflightProjection {
             build_generation: 1, missing_references: vec![],
-            unresolved_inputs: vec!["private-note.md".into()], drafts_linked: vec![], remote_pictures: vec![],
+            unresolved_inputs: vec!["private-note.md".into()], drafts_linked: vec![], remote_pictures: vec![], unlinked_folders: Vec::new(),
         },
     );
     let sealed = crate::build::manifest::PendingManifest::for_build(
@@ -170,11 +170,12 @@ fn every_refusal_kind_is_a_listed_word() {
         K::UnresolvedInputs | K::MissingReferences | K::DraftsLinked | K::LinksInCloud | K::LinksInFlight
         | K::PendingDerivations | K::BuildUnfinished | K::Removals | K::StaleContent | K::OutputCollision
         | K::NoEnvironment | K::ForeignInputs | K::NotOwner | K::StaleCopy | K::NotSignedIn
-        | K::ModerationUnverified => k,
+        | K::ModerationUnverified | K::NameTaken | K::PackMissing => k,
     };
     for k in [K::UnresolvedInputs, K::MissingReferences, K::DraftsLinked, K::LinksInCloud, K::LinksInFlight,
         K::PendingDerivations, K::BuildUnfinished, K::Removals, K::StaleContent, K::OutputCollision,
-        K::NoEnvironment, K::ForeignInputs, K::NotOwner, K::StaleCopy, K::NotSignedIn, K::ModerationUnverified] {
+        K::NoEnvironment, K::ForeignInputs, K::NotOwner, K::StaleCopy, K::NotSignedIn, K::ModerationUnverified,
+        K::NameTaken, K::PackMissing] {
         let word = serde_json::to_value(every(k)).unwrap();
         assert!(record::REFUSALS.contains(&word.as_str().unwrap()), "{word}");
     }

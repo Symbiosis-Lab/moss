@@ -20,8 +20,9 @@ import { EditorState, RangeSet, RangeSetBuilder, StateEffect, type Extension } f
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { t, onLocaleChange } from "../i18n/index";
-import { hangsInRanges, isGrip, type Hang } from './cm-hangs';
+import { hangsInRanges, isFence, isGrip, type Hang } from './cm-hangs';
 import { headFitExtension } from './cm-head-fit';
+import { tileAttributes, tilesChanged } from './cm/embed/embed-tiles';
 import { listDecorations, listHangExtension, type DecoRange, type SyntaxNode } from './cm-lists';
 import { footnoteDecorations, shortcodeBlockField, type FootnoteDeco } from '@symbiosis-lab/moss-syntax/cm6';
 
@@ -41,17 +42,26 @@ const LINE_HEADING: Record<string, Decoration> = Object.fromEntries(
 const indicatorLabel = (h: Pick<Hang, 'kind' | 'level'>): string =>
   h.kind === 'heading' ? t('indicator.heading', { level: String(h.level) }) : t('indicator.quote');
 
+/** A fence of more colons than this shrinks so its mark is no wider than six at full size, which the rails of a five-rail pane leave room for. */
+const FENCE_FULL_SIZE_COLONS = 6;
+
 /** An indicator in the margin: brightens on hover, names its line type in a tooltip, and is the click target of the line-type menu (cm-format-keys.ts). A fence has no line type, so its marker carries none of that. A grip (cm/grip-drag.ts) is also dragged. */
-const markHang = (h: Hang, lineFrom: number) =>
+const markHang = (state: EditorState, h: Hang, lineFrom: number) =>
   Decoration.mark({
     class: 'cm-hang',
     attributes: {
+      ...(h.kind === 'embed' && tileAttributes(state, h.from)),
       ...((h.kind === 'heading' || h.kind === 'quote') && { 'data-indicator': h.kind, 'data-tooltip': indicatorLabel(h), 'data-tooltip-position': 'top' }),
+      ...((h.kind === 'divider' || isFence(h)) && { 'data-indicator': h.kind }),
       ...(isGrip(h, lineFrom) && { 'data-grip': '' }),
+      ...(/\s$/.test(state.sliceDoc(h.from, h.to)) && { 'data-trail': '' }),
+      ...(isFence(h) && h.to - h.from > FENCE_FULL_SIZE_COLONS && { style: `--moss-hang-scale: ${(0.8 * FENCE_FULL_SIZE_COLONS) / (h.to - h.from)}` }),
     },
   });
 const LINE_HUNG = Decoration.line({ class: 'cm-hung' });
 const MARK_HANG_RUN = Decoration.mark({ class: 'cm-hang-run' });
+/** A run whose last indicator ends in a space gives it back like a lone one does. */
+const MARK_HANG_RUN_TRAIL = Decoration.mark({ class: 'cm-hang-run', attributes: { 'data-trail': '' } });
 
 export type { SyntaxNode };
 
@@ -174,9 +184,9 @@ export function buildMarkdownStyleDecorations(
       // `> # h`: both indicators hang from the same static position and would overlap, so a run of several is positioned as one box and the indicators sit side by side inside it.
       let last = i;
       while (hangs[last + 1] && state.doc.lineAt(hangs[last + 1].from).from === lineFrom) last++;
-      if (last > i) decos.push({ from: h.from, to: hangs[last].to, deco: MARK_HANG_RUN });
+      if (last > i) decos.push({ from: h.from, to: hangs[last].to, deco: /\s$/.test(state.sliceDoc(hangs[last].from, hangs[last].to)) ? MARK_HANG_RUN_TRAIL : MARK_HANG_RUN });
     }
-    decos.push({ from: h.from, to: h.to, deco: markHang(h, lineFrom) });
+    decos.push({ from: h.from, to: h.to, deco: markHang(state, h, lineFrom) });
   }
   return Decoration.set(decos.map((d) => d.deco.range(d.from, d.to)), true);
 }
@@ -344,9 +354,9 @@ function handleInlineMath(
 /**
  * An embed's source (`![[path|50%]]`, `![alt](path)`) stays on screen as text:
  * brackets and any `|width` suffix faint, the path in the link colour. The
- * picture or player is a block widget below the line (cm-block-embeds.ts), so
- * nothing here is replaced. An embed inside a line of prose draws nothing at
- * all: these marks are all it is, and its picture is in the hover card.
+ * picture or player is never drawn under the line: its margin tile and the
+ * popover show it, so nothing here is replaced. An embed inside a line of prose
+ * has these marks alone, and its picture is in the popover.
  */
 function styleEmbedSource(node: NodeWithCursor, decos: DecoRange[]): void {
   const cur = node.node.cursor();
@@ -358,7 +368,7 @@ function styleEmbedSource(node: NodeWithCursor, decos: DecoRange[]): void {
       decos.push({ from: cur.from, to: cur.to, deco: MARK_DELIM });
       closeFrom = cur.from;
     } else if (cur.name === 'URL' || cur.name === 'WikilinkTarget') {
-      decos.push({ from: cur.from, to: cur.to, deco: MARK_LINK_DEST });
+      if (cur.from < cur.to) decos.push({ from: cur.from, to: cur.to, deco: MARK_LINK_DEST });
       targetTo = cur.to;
     }
   } while (cur.nextSibling());
@@ -508,7 +518,8 @@ export const markdownStylePlugin = ViewPlugin.fromClass(
     update(update: ViewUpdate) {
       const treeAdvanced = syntaxTree(update.state) != syntaxTree(update.startState);
       const relocalized = update.transactions.some((tr) => tr.effects.some((e) => e.is(localeChanged)));
-      if (!update.docChanged && !update.viewportChanged && !treeAdvanced && !relocalized) return;
+      const answered = update.transactions.some((tr) => tilesChanged(tr.effects));
+      if (!update.docChanged && !update.viewportChanged && !treeAdvanced && !relocalized && !answered) return;
       this.build(update.view);
     }
     private build(view: EditorView) {

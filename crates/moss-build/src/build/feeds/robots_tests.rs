@@ -228,11 +228,9 @@ fn from_config_reads_the_same_keys_resolve_takes() {
 }
 
 #[test]
-fn the_view_is_the_generators_own_output() {
-    let s = switches(false, true, false);
-    let v = s.view(SITE);
-    assert!(v.switches_set && !v.search && v.answers && !v.training);
-    assert_eq!(v.robots_txt, s.robots_txt(SITE));
-    assert_eq!(v.robots_tag, s.robots_tag(false));
-    assert!(!preset(None).view(SITE).switches_set);
+fn the_view_is_the_three_uses_as_the_build_reads_them() {
+    let v = switches(false, true, false).view();
+    assert!(!v.search && v.answers && !v.training);
+    let v = preset(None).view();
+    assert!(v.search && v.answers && !v.training);
 }

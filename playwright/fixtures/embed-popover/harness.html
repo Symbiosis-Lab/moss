@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/packages/moss-ui/src/ui/styles/shared/tokens.css">
+  <link rel="stylesheet" href="/packages/moss-ui/src/ui/editor/cm/embed/popover/popover.css">
+  <link rel="stylesheet" href="/packages/moss-ui/src/ui/styles/shared/tooltip.css">
+  <link rel="stylesheet" href="/packages/moss-ui/src/ui/editor/cm-markdown-style.css">
+  <style>
+    body { margin: 0; font: 16px system-ui; }
+    #editor { max-width: 640px; margin: 60px auto; }
+    :root { --moss-editor-reading-size: 16px; }
+    #editor .cm-line { padding-left: 56px; } /* the margin the tiles hang into: the editor insets its lines, not its content */
+    .cm-line { position: relative; }
+  </style>
+</head>
+<body>
+  <div id="editor"></div>
+  <iframe id="preview" title="preview" style="position:fixed;right:0;top:0;width:200px;height:200px;border:1px solid #888" srcdoc="<body style=&quot;margin:0;height:100vh&quot;>preview</body>"></iframe>
+  <script type="module">
+    import { EditorView } from '@codemirror/view';
+    import { EditorState } from '@codemirror/state';
+    import { markdown } from '@codemirror/lang-markdown';
+    import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
+    import { host } from '/packages/moss-ui/src/ui/host.ts';
+    import { embedPopoverExtension, toggleEmbedPopover } from '/packages/moss-ui/src/ui/editor/cm/embed/popover/embed-popover.ts';
+    import { markdownStyleExtension } from '/packages/moss-ui/src/ui/editor/cm-markdown-style.ts';
+    import { embedTilesExtension } from '/packages/moss-ui/src/ui/editor/cm/embed/embed-tiles.ts';
+    import { gripDragExtension } from '/packages/moss-ui/src/ui/editor/cm/grip-drag.ts';
+
+    import { initTooltips } from '/packages/moss-ui/src/ui/components/tooltip.ts';
+    initTooltips();
+
+    host.sourceAssetBase = '';
+    const params = new URLSearchParams(location.search);
+    const longN = Number(params.get('long') || 0);
+    const delay = Number(params.get('delay') || 0);
+    const pageHeight = Number(params.get('page') || 120);
+    const sentence = 'Some ordinary prose of about sixty characters in this one. ';
+    const wrapN = Number(new URLSearchParams(location.search).get('wrap') || 0);
+    // After a crop the line carries its area: long enough to wrap to a second row in a narrow pane.
+    const cropped = '![[photo.svg|focus:10%,10%,40%,40%|' + 'words '.repeat(wrapN) + ']]';
+    const doc = wrapN ? 'Intro.\n\n' + cropped + '\n\nEnd.\n' : longN ? sentence.repeat(longN) + '![[' + (params.get('embed') || 'photo.svg') + ']] ' + sentence.repeat(longN) + '\n' : 'Intro.\n\n![[logo.png]]\n\nMiddle text.\n\n![[paper.pdf]]\n\nEnd.\n\n![[note]]\n\n![[photo.svg]]\n\n![[solo.svg]]\n';
+    const kinds = { 'logo.png': { kind: { kind: 'image' } }, 'paper.pdf': { kind: { kind: 'pdf' } }, note: { kind: { kind: 'transclusion' } },
+      'photo.svg': { kind: { kind: 'image' }, resolved: { absolute_path: '/site/photo.svg', request_url: '/playwright/fixtures/embed-popover/photo.svg', mime_type: 'image/svg+xml', width: 400, height: 200, size_bytes: 1 } },
+      // The same file, in no frame the page crops it in.
+      'solo.svg': { kind: { kind: 'image' }, resolved: { absolute_path: '/site/solo.svg', request_url: '/playwright/fixtures/embed-popover/photo.svg', mime_type: 'image/svg+xml', width: 400, height: 200, size_bytes: 1 } } };
+    // The engine's answer stands in: a frame that is not square cuts any area wider than it is tall.
+    // A build lands for every card that subscribed to rebuilds, whatever it subscribed through.
+    const rebuilt = new Set();
+    window.__finishBuild = () => { window.__built = true; rebuilt.forEach((run) => run()); };
+    const picture = {
+      // The engine lists the last build's pictures: solo.svg is in a frame only once the next build has landed.
+      pictures: async () => [
+        { src: 'photo.svg', image_ratio: 2, frames: [{ label: 'hero_desktop', ratio: 2.38 }, { label: 'grid_cell', ratio: 1 }] },
+        ...(window.__built ? [{ src: 'solo.svg', image_ratio: 2, frames: [{ label: 'hero_desktop', ratio: 2.38 }] }] : []),
+      ],
+      onRebuilt: (run) => { rebuilt.add(run); return () => rebuilt.delete(run); },
+      frames: async (area, _ratio, ratios) => ratios.map((r) => ({ x: area.x, y: area.y, cut: r === 1 && area.w > 50 })),
+    };
+    // The built page: styles on :root, and an embedded note that tries to run by a script, a handler and a javascript: link.
+    const page = (text) => `<html><head><style>:root { --ink: rgb(1, 2, 3); } main > section p { color: var(--ink); min-height: ${pageHeight}px }</style></head><body><main><p>Host only</p><section data-source-host="${longN ? 1 : 11}"><p>${text}</p><script>parent.__ran = 'script'</${''}script><img src="data:," onerror="parent.__ran = 'handler'"><a id="run" href="javascript:parent.__ran = 'link'">Run</a> <a id="go" href="/elsewhere">Go</a> <a id="self" href="/elsewhere" target="_self">Self</a></section></main></body></html>`;
+    let text = 'Embedded note';
+    const page_deps = { load: async () => { await new Promise((done) => setTimeout(done, delay)); return { url: location.origin + '/site/page/', html: page(text) }; }, onRebuilt: (run) => { window.__rebuild = (next) => { text = next; run(); }; return () => {}; } };
+    window.__view = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: [
+          markdown({ extensions: [wikilinkConfig] }),
+          EditorView.lineWrapping,
+          // The margin tile of an embed alone on its line, pressed as the app presses it.
+          markdownStyleExtension(),
+          embedTilesExtension({ resolveEmbed: (target) => kinds[target]?.kind }),
+          gripDragExtension({ press: (view, grip) => toggleEmbedPopover(view, view.posAtDOM(grip)), siblingsAt: () => null, move: () => {} }),
+          embedPopoverExtension({
+            resolved: { get: (text) => kinds[text] }, open: () => {}, page: page_deps, picture,
+            // Writes the width option in place, as the editor does, so the embed's span survives it.
+            setWidth: (view, from, width) => {
+              const line = view.state.doc.lineAt(from);
+              view.dispatch({ changes: { from: line.to - 2, to: line.to - 2, insert: width ? `|${width}` : '' } });
+            },
+          }),
+        ],
+      }),
+      parent: document.getElementById('editor'),
+    });
+    window.__ready = true;
+  </script>
+</body>
+</html>

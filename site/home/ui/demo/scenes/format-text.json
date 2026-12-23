@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "dblclick": "text.word",
+      "reveals": 2
+    },
+    {
+      "click": "format.bold",
+      "reveals": 1
+    }
+  ]
+}

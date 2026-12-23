@@ -28,7 +28,7 @@ pub fn term_fold(name: &str) -> String {
 
 /// URL segment for a term name: the standard text-to-slug rules (CJK
 /// preserved, spaces to hyphens, ASCII lowercased). Distinct terms can
-/// collide to one slug (`Scarly`/`scarly`); that is the merge behaviour we
+/// collide to one slug (`Sorrel`/`sorrel`); that is the merge behaviour we
 /// want for case variants, and a diagnostic's job for true collisions.
 ///
 /// Dots become hyphens before slugging: the pseudo-folder key round-trips
@@ -123,23 +123,23 @@ mod tests {
 
     #[test]
     fn fold_is_trimmed_and_case_insensitive() {
-        assert_eq!(term_fold(" ScarlyZ "), "scarlyz");
+        assert_eq!(term_fold(" SorrelZ "), "sorrelz");
         assert_eq!(term_fold("林小滿"), "林小滿");
     }
 
     #[test]
     fn slug_preserves_cjk_and_hyphenates_spaces() {
         assert_eq!(term_slug("林小滿"), "林小滿");
-        assert_eq!(term_slug("David Yang"), "david-yang");
+        assert_eq!(term_slug("Dario Yarn"), "dario-yarn");
         assert_eq!(term_slug("Web 2.0"), "web-2-0");
-        assert_eq!(term_folder_key(AUTHOR_NS, "David Yang"), "authors/david-yang");
+        assert_eq!(term_folder_key(AUTHOR_NS, "Dario Yarn"), "authors/dario-yarn");
         assert_eq!(term_folder_key(TAGS_NS, "城市"), "tags/城市");
     }
 
     #[test]
     fn claim_name_resolves_use_title_to_the_page_title() {
         assert_eq!(TermClaim::UseTitle.name("林小滿"), "林小滿");
-        assert_eq!(TermClaim::Name("Scarly".into()).name("ScarlyZ 的頁面"), "Scarly");
+        assert_eq!(TermClaim::Name("Sorrel".into()).name("SorrelZ 的頁面"), "Sorrel");
     }
 
     #[test]

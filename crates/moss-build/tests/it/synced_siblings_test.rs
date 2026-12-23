@@ -28,7 +28,7 @@ async fn a_build_folds_a_conflict_sibling_into_the_state_file() {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder_str),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder_str))),
         trigger: BuildTrigger::Full, reason: None,
         exits_after_build: true,
         site_url_override: Some("https://example.com".to_string()),

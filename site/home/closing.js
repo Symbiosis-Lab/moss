@@ -9,6 +9,21 @@
     ? document.addEventListener('DOMContentLoaded', fn, { once: true })
     : fn();
 
+  // Keep the direct universal link for unsupported browsers, copying and new tabs.
+  // Only contact GitHub when someone requests a download. Older releases have no thin DMGs.
+  async function macDownload(link, hints) {
+    const chip = hints.architecture === 'arm' ? 'apple-silicon' : hints.architecture === 'x86' ? 'intel' : null;
+    if (!chip || hints.bitness !== '64') return link.href;
+    const response = await fetch('https://api.github.com/repos/Symbiosis-Lab/moss/releases/latest', {
+      credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return link.href;
+    const release = await response.json();
+    const name = `moss-${chip}.dmg`;
+    if (!/^v\d+\.\d+\.\d+$/.test(release.tag_name) || !release.assets.some(asset => asset.name === name)) return link.href;
+    return `https://github.com/Symbiosis-Lab/moss/releases/download/${release.tag_name}/${name}`;
+  }
+
   ready(() => {
     // Not `closingWired`: older cached pages show their form on that flag, and nothing here would submit it.
     if (document.documentElement.dataset.landingWired === 'true') return;
@@ -24,6 +39,18 @@
         img.alt = '';
         img.setAttribute('aria-hidden', 'true');
         link.prepend(img);
+        if (platform === 'macos' && navigator.userAgentData?.platform === 'macOS') {
+          link.addEventListener('click', async event => {
+            if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            let url = link.href;
+            try {
+              const hints = await navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness']);
+              url = await macDownload(link, hints);
+            } catch { /* Denied hints or unavailable release metadata leave the universal URL. */ }
+            location.assign(url);
+          });
+        }
       }
     }
 
@@ -89,34 +116,6 @@
       }, true);
     }
 
-    // The try-it block's stylesheet and script load on the first open, never with the page.
-    const tryOpen = document.getElementById('try-it-open');
-    const tryDialog = document.getElementById('try-it');
-    if (tryOpen && typeof tryDialog?.showModal === 'function') {
-      let loaded = null;
-      const load = () => loaded ??= new Promise((done, fail) => {
-        const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'home/try-it/try-it.css' });
-        css.addEventListener('load', () => import(new URL('home/try-it/try-it.js', document.baseURI).href).then(done, fail));
-        css.addEventListener('error', fail);
-        document.head.append(css);
-      });
-      const press = tryOpen.querySelector('button');
-      tryOpen.hidden = false;
-      press.addEventListener('click', async () => {
-        if (tryOpen.dataset.state === 'loading') return;
-        tryOpen.dataset.state = 'loading';
-        press.setAttribute('aria-disabled', 'true');
-        try { await load(); tryDialog.showModal(); } catch { loaded = null; } finally {
-          tryOpen.dataset.state = 'idle';
-          press.removeAttribute('aria-disabled');
-        }
-      });
-      tryDialog.querySelector('.try-it-close').addEventListener('click', () => tryDialog.close());
-      // The backdrop, and a link to a place on the page behind (Download moss), close it.
-      tryDialog.addEventListener('click', (e) => { if (e.target === tryDialog || e.target.closest('a[href^="#"]')) tryDialog.close(); });
-    }
-
-    // Delegated, so a link added later (the try-it block's) leads there too.
     document.addEventListener('click', (event) => {
       if (!event.target.closest?.('a[href="#downloads"]')) return;
       event.preventDefault();

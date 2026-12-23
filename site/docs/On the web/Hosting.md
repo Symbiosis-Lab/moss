@@ -2,57 +2,74 @@
 title: Hosting
 url: hosting
 uid: 36d59578
-weight: 11
-description: "Where your site is published."
+order: 11
+description: "Publish to seta, your own server or another host."
 translationKey: docs-deploy
 builds_on:
   - "[[How moss works]]"
 goes_on_to:
-  - "[[Address]]"
-  - "[[Search on your site]]"
   - "[[Subscribers]]"
+  - "[[Channels]]"
+cover: false
 ---
 
-Press **Publish**, the green button at the bottom right of the moss window, and your folder goes online. moss builds the site on your computer and sends only the finished pages, so your folder stays where it is.
+moss builds your site on your computer. Choose where to publish it. The default host is seta. You can use your own server without a seta account.
 
-![[first time publish.mp4|loop|100%|First publish: verify your email and pick a name]]
+## Your own server
 
-## With moss
+On your first **Publish**, choose **Publish to your own server instead**. Enter the SSH login and the full path to the folder your web server serves, for example `deploy@example.org:/var/www/studio`. Check the site address. If asked, confirm the server fingerprint with your host before trusting it. **Connect** adds this computer’s publishing key to the server.
 
-The first time you publish, moss asks for your email and sends you a sign-in link. Open it, then pick a name, and your site is at name.mosspub.page, free during the beta. After that, Publish just publishes. If the email doesn't come, look in your spam folder, then press **Resend** or **Use a different address**. To use your own domain instead, see [[Address]].
+### Hand the site to a client
 
-## Other providers
+Include `.moss/config.toml` with the site files and theme. It keeps the destination. Review private drafts, history and reader data before sharing. On the client’s computer, open the folder in moss and check **Host**. Give that computer permission to publish to the same server. Each computer keeps its own private key.
 
-| Host | Status | What it takes |
-|---|---|---|
-| moss | Built in | An email address |
-| GitHub Pages | Plugin | A GitHub account |
-| IPFS | Plugin | A Pinata account, or your own IPFS node |
-| OnionPress | Plugin | Nothing: the site gets a `.onion` address on the Tor network |
-| Your own server | Coming soon | A server you can reach over SSH or SFTP |
-| Any other host | Any service | Upload the folder `moss build` writes |
+## Publish with seta
 
-**GitHub Pages.** Open your site's settings with the globe button at the right edge of the window, and add it with the **+** under the tabs. moss shows a code; enter it on GitHub to sign in. moss creates the repository if it doesn't exist, turns on Pages and pushes the built site to it.
+Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">, at the bottom right of the window.
 
-**Any other host.** `moss build <folder>` writes the finished site into a folder of plain files and prints where it is. Upload that folder to any web host. Subscribers, members-only pages and visit counts need moss to host the site; comments and forms work elsewhere too (see [[Comments]] and [[Forms]]).
+<figure class="app-shot">
+<video class="app-clip on-light" src="/assets/app/first-publish.en.light.mp4" poster="/assets/app/first-publish.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses Publish. An email address is typed, moss waits for the link in the email to be opened, an address is picked, and moss says: Your site is live."></video>
+<video class="app-clip on-dark" src="/assets/app/first-publish.en.dark.mp4" poster="/assets/app/first-publish.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses Publish. An email address is typed, moss waits for the link in the email to be opened, an address is picked, and moss says: Your site is live."></video>
+</figure>
 
-## Switching
+The first time, seta emails you a link to sign in. Open it, then pick your site's address. When you change something, press **Publish** again.
 
-Choose a host in your site's settings under **Deployment**, or write it in `.moss/config.toml`:
+## Change the host
 
-```toml
-[hooks]
-deploy = "github"   # or "ipfs", "onionpress"; leave it out to publish with moss
-```
+Your pages stay in the folder. Before switching, check which services the new host supports.
 
-Your folder keeps everything, and the next Publish goes to the new host. The old host keeps the last copy you sent it until you take it down there.
+<!-- providers:hosting -->
+<ul class="providers">
+<li data-state="ready"><span class="mark" aria-hidden="true">s</span><a href="https://symbiosis-lab.org/#hosting">seta</a><span class="state">Ready</span></li>
+<li data-state="ready"><span class="mark" aria-hidden="true">Y</span><span>Your own server</span><span class="state">Ready</span></li>
+<li data-state="preview"><img class="on-light" src="/assets/providers/github.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/github-dark.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/github">GitHub Pages</a><span class="state">In preview</span></li>
+<li data-state="preview"><img src="/assets/providers/ipfs.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/ipfs">IPFS</a><span class="state">In preview</span></li>
+<li data-state="preview"><span class="mark" aria-hidden="true">O</span><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/onionpress">OnionPress (Tor)</a><span class="state">In preview</span></li>
+</ul>
 
-## When a publish would take an address offline
+### On the way
 
-If a publish would stop serving an address that other sites link to, and you didn't delete its page, moss stops and lists each one with what happened to it, such as a page that now lives somewhere else.
+<ul class="providers">
+<li data-state="building"><img src="/assets/providers/cloudflare.svg" alt="" width="20" height="20"><span class="what"><span>Cloudflare</span> <small>Also your domain and visit counts</small></span><span class="state">Being built</span></li>
+<li data-state="planned"><span class="mark" aria-hidden="true">N</span><span>Netlify</span><span class="state">Planned</span></li>
+</ul>
+<!-- /providers -->
 
-Keep the address working with the redirect moss prints (see [[Folders and pages#When an address moves]]), then publish again. Or let those addresses go: `moss deploy <folder> --accept-removals` accepts exactly the ones listed, so a different address that goes offline later asks again. Pages you deleted never ask.
+Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml&use=Hosting).
 
-## Try a publish first
+Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, open **Host**, press **Add a host…** and pick one. For those in preview, first turn on **Preview features** in **App Settings**.
 
-`moss deploy <folder> --dry-run` builds the site exactly as a publish would and lists the pages that would be added, changed and deleted, the addresses that would go offline, and how many files would be uploaded. It uploads nothing, though it does ask the server whether another copy of your folder has published since.
+<figure class="app-shot">
+<video class="app-clip on-light" src="/assets/app/change-host.en.light.mp4" poster="/assets/app/change-host.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the gear, opens Host, presses Add a host…, then GitHub. Host now says GitHub Pages."></video>
+<video class="app-clip on-dark" src="/assets/app/change-host.en.dark.mp4" poster="/assets/app/change-host.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the gear, opens Host, presses Add a host…, then GitHub. Host now says GitHub Pages."></video>
+</figure>
+
+For a host with its own upload API, a developer can add a deploy plugin ([[Plugins]]). To upload the static files yourself, see [[Command line]].
+
+Your next **Publish** goes to the new host. The old one keeps its last copy until you delete it there. For a copy on seta, write to hi@symbiosis-lab.org.
+
+A new host gives your site a new address, unless you use [[Address|your own domain]].
+
+Choose [[Subscribers|newsletter delivery]], [[Forms]], [[Comments]] and [[Analytics|visit counts]] separately. Some services need their own sign-in. [[Members-only pages]] need a host that checks access before serving the page.
+
+Details: [[Configuration]], [[Command line]]

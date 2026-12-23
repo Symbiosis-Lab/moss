@@ -4,7 +4,7 @@ import { FrontmatterStore } from '../frontmatter-store';
 import type { ContentSchema } from '@symbiosis-lab/moss-ui';
 
 // One chip-list widget serves every name-list field, whichever of its two
-// authored shapes the file holds: `author: 顧玉玲` and `author: [顧玉玲, 陳小華]`
+// authored shapes the file holds: `author: 顧汀蘭` and `author: [顧汀蘭, 陳小華]`
 // are the same field to the editor. The round trip is what this file is
 // about — a one-name edit must write the bare string back, or opening a
 // chip and closing it would silently rewrite the YAML of every single-author
@@ -63,30 +63,30 @@ describe('name-list chip round trip', () => {
   }
 
   test('a bare string renders as a chip list and opens the chip-list editor', () => {
-    const { bar } = mount({ author: '顧玉玲' });
+    const { bar } = mount({ author: '顧汀蘭' });
 
     const names = [...container.querySelectorAll('.chip[data-key="author"] .chip-accent')]
       .map((el) => el.textContent);
-    expect(names).toEqual(['顧玉玲']);
+    expect(names).toEqual(['顧汀蘭']);
 
     openEditor();
     expect(document.body.querySelector('.pop .pop-tags')).toBeTruthy();
     expect([...document.body.querySelectorAll('.pop-tag')].map((el) => el.textContent))
-      .toEqual(['顧玉玲×']);
+      .toEqual(['顧汀蘭×']);
     bar.destroy();
   });
 
   test('a second name is written as a list', () => {
-    const { setField, store, bar } = mount({ author: '顧玉玲' });
+    const { setField, store, bar } = mount({ author: '顧汀蘭' });
     typeName(openEditor(), '陳小華');
 
-    expect(setField).toHaveBeenLastCalledWith('author', ['顧玉玲', '陳小華'], { immediate: true });
-    expect(store.getValues().author).toEqual(['顧玉玲', '陳小華']);
+    expect(setField).toHaveBeenLastCalledWith('author', ['顧汀蘭', '陳小華'], { immediate: true });
+    expect(store.getValues().author).toEqual(['顧汀蘭', '陳小華']);
     bar.destroy();
   });
 
   test('editing back down to one name writes a bare string, not a one-element list', () => {
-    const { setField, store, bar } = mount({ author: ['顧玉玲', '陳小華'] });
+    const { setField, store, bar } = mount({ author: ['顧汀蘭', '陳小華'] });
     // Remove the second name through its × — the same gesture the tag editor
     // has always had, now on a field whose file shape is a scalar.
     const removes = document.body.querySelector('.pop-tag-x') as HTMLElement | null;
@@ -95,16 +95,16 @@ describe('name-list chip round trip', () => {
     const xs = [...document.body.querySelectorAll('.pop-tag-x')] as HTMLElement[];
     xs[1].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
-    expect(setField).toHaveBeenLastCalledWith('author', '顧玉玲', { immediate: true });
-    expect(store.getValues().author).toBe('顧玉玲');
+    expect(setField).toHaveBeenLastCalledWith('author', '顧汀蘭', { immediate: true });
+    expect(store.getValues().author).toBe('顧汀蘭');
     bar.destroy();
   });
 
   test('the first name typed into an empty field is written as a bare string', () => {
     const { setField, bar } = mount({ author: [] });
-    typeName(openEditor(), '顧玉玲');
+    typeName(openEditor(), '顧汀蘭');
 
-    expect(setField).toHaveBeenLastCalledWith('author', '顧玉玲', { immediate: true });
+    expect(setField).toHaveBeenLastCalledWith('author', '顧汀蘭', { immediate: true });
     bar.destroy();
   });
 

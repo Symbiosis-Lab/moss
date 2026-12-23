@@ -3,7 +3,7 @@
 //!
 //! Nothing is written without `--apply`; a run without it prints the change
 //! as a diff. With `--apply`, a version of the site is saved first, as
-//! `moss history --save` does, so `moss history --restore` undoes the run.
+//! `moss versions --save` does, so `moss versions --restore` undoes the run.
 //! Only frontmatter lines the change names are touched (see
 //! `moss_core::frontmatter::edit_fields`).
 //!
@@ -23,16 +23,24 @@
 //! The run without `--lift` also undoes what a release changed on purpose,
 //! so the site keeps the look it had: `series: true` where a folder's order
 //! alone drew previous and next links (`series.rs`), and bare `:::` lines that
-//! close nothing deleted (`stray_fences.rs`).
+//! close nothing deleted (`stray_fences.rs`). It writes a block opener in the
+//! form that replaced it (`old_forms.rs`), which builds the same, and the older
+//! spellings of the ordering field (`weight:`, `sort: weight`) as `order`
+//! (`order.rs`), which builds the same, and gives a country map without
+//! `shapes:` the borders moss drew while it carried its own (`borders.rs`).
 
 use std::path::{Path, PathBuf};
 
 use crate::vault_root::{resolve_input, VaultRoot};
 
+mod borders;
 mod import_sources;
 mod landscape;
 mod lift;
 mod list;
+mod old_forms;
+mod order;
+mod properties;
 mod series;
 mod stray_fences;
 mod translation_keys;
@@ -63,6 +71,7 @@ struct Args {
     apply: bool,
     json: bool,
     list: bool,
+    properties: bool,
     lift: Option<String>,
     field: Option<String>,
     place: Option<String>,
@@ -87,6 +96,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         match arg.as_str() {
             "--apply" => out.apply = true,
             "--json" => out.json = true,
+            "--properties" => out.properties = true,
             "--list" => out.list = true,
             "--lift" => out.lift = Some(value("--lift")?.trim_start_matches('.').to_string()),
             "--as" => out.field = Some(value("--as")?),
@@ -97,6 +107,9 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             folder if out.folder.is_none() => out.folder = Some(folder.to_string()),
             extra => return Err(format!("unexpected argument {extra}")),
         }
+    }
+    if out.properties && (out.list || out.lift.is_some() || out.import_sources.is_some()) {
+        return Err("--properties takes only a folder, --apply and --json".to_string());
     }
     if out.list && (out.apply || out.lift.is_some() || out.field.is_some() || out.place.is_some() || out.import_sources.is_some()) {
         return Err("--list is a run of its own, with only a folder and --json".to_string());
@@ -117,7 +130,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
 }
 
 /// The command's forms, as `moss describe` lists them and `--help` prints them.
-pub(crate) const ARGS: &str = "[<folder>] [--apply] [--json] | [<folder>] --list [--json] | [<folder>] --lift <class> --as <field> --place <place> [--apply] [--json] | [<folder>] --import-sources <list.json> [--apply] [--json]";
+pub(crate) const ARGS: &str = "[<folder>] [--apply] [--json] | [<folder>] --properties [--apply] [--json] | [<folder>] --list [--json] | [<folder>] --lift <class> --as <field> --place <place> [--apply] [--json] | [<folder>] --import-sources <list.json> [--apply] [--json]";
 
 fn usage() -> String {
     let forms: Vec<String> = ARGS.split(" | ").map(|form| format!("moss migrate {form}")).collect();
@@ -126,13 +139,16 @@ fn usage() -> String {
 
 const HELP: &str = "Rewrites what `moss doctor --surface` finds. Without --apply it prints the
 change as a diff and writes nothing; with --apply it saves a version of the
-site first (undo with `moss history --restore`), then writes.
+site first (undo with `moss versions --restore`), then writes.
+
+--properties converts only [fields] and [terms] in .moss/config.toml into
+[properties] and [types]. The converted site requires moss 0.15.35 or later.
 
 --list prints the retired names the folder still uses (today, in the theme's
 style.css): each with its id, how many times it appears, the release that
 retired it and what replaces it, or that nothing does. It reads files only.
 
-With no --lift, it removes a `translationKey` that the page's path already
+With no rewrite selected, it removes a `translationKey` that the page's path already
 implies, and only when building the site with and without it gives the same
 output.
 
@@ -141,7 +157,7 @@ a build does, but a tool that reads translationKey from the files themselves is
 not checked, and a page renamed later pairs by key and not by path.
 
 It keeps what moss 0.15.30 changed on purpose looking as it did: a folder
-ordered by weight: or a sort: list, whose home page sets no series:, gets
+ordered by order: or a sort: list, whose home page sets no series:, gets
 `series: true`, so its pages keep their previous and next links; and a bare
 `:::` line that closes nothing is deleted (it once turned the paragraph above
 it into a definition list).
@@ -149,6 +165,10 @@ it into a definition list).
 It also gives a place-typed kind without one `landscape = \"detail\"` and
 copies moss's place-map pack into .moss/maps/, so the site's maps stay as they
 are once moss stops carrying the pack.
+
+A country map without `shapes:` gets the borders moss drew while it carried its
+own: they are downloaded once from moss's public repository into .moss/maps/,
+and `shapes:` names them. Offline, that page is left as written.
 
 --lift <class> --as <field> moves each `::: {.class}` div holding one paragraph
 of plain text into the page's frontmatter as <field>, declares <field> in
@@ -237,10 +257,16 @@ struct Report {
     applied: bool,
     /// moss's place-map pack is (to be) copied into `.moss/maps/`.
     pack: bool,
+    /// Files of borders (to be) written into `.moss/maps/`, with their bytes once fetched.
+    borders: Vec<(&'static borders::Borders, Vec<u8>)>,
 }
 
 fn migrate(folder: &Path, args: &Args) -> Result<Report, String> {
-    let mut report = plan(folder, args)?;
+    migrate_with(folder, args, &borders::download)
+}
+
+fn migrate_with(folder: &Path, args: &Args, fetch: borders::Fetch) -> Result<Report, String> {
+    let mut report = plan(folder, args, args.apply.then_some(fetch))?;
     if !(args.apply && report.writable()) {
         return Ok(report);
     }
@@ -264,9 +290,11 @@ fn migrate(folder: &Path, args: &Args) -> Result<Report, String> {
         }
     }
     report.saved = Some(id);
+    borders::install(folder, &report.borders).map_err(|e| format!("the borders could not be written into .moss/maps/: {e} — no page was changed"))?;
     write_all(folder, &mut report.changes, &mut report.skipped);
     if report.pack {
-        match crate::build::place_map::install_landscape(&crate::moss_paths::MossPaths::new(folder), crate::build::place_map::embedded_stored()) {
+        let stored = crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).map_err(|e| e.to_string());
+        match stored.and_then(|stored| crate::build::place_map::install_landscape(&crate::moss_paths::MossPaths::new(folder), stored).map_err(|e| e.to_string())) {
             Ok(wrote) => report.pack = wrote,
             Err(e) => {
                 report.pack = false;
@@ -278,25 +306,35 @@ fn migrate(folder: &Path, args: &Args) -> Result<Report, String> {
     Ok(report)
 }
 
-/// What a run would change, without writing anything.
-fn plan(folder: &Path, args: &Args) -> Result<Report, String> {
-    let pages: Vec<(String, String)> = super::markdown_files(folder)
-        .into_iter()
-        .filter_map(|p| Some((site_relative(folder, &p), std::fs::read_to_string(&p).ok()?)))
-        .collect();
+/// What a run would change, without writing anything. `fetch` is what gets a
+/// missing file of borders, when the run is to write it.
+fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Report, String> {
     let config_text = match std::fs::read_to_string(folder.join(CONFIG)) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("could not read {CONFIG}: {e}")),
     };
 
+    if args.properties {
+        let after = properties::plan(&config_text).map_err(|reason| format!("{CONFIG}: {reason} — nothing was changed"))?;
+        let changes = after.map(|after| FileChange { path: CONFIG.to_string(), before: config_text, after }).into_iter().collect();
+        return Ok(Report { changes, skipped: vec![], notes: vec![], check: Check::NotNeeded, saved: None, applied: false, pack: false, borders: vec![] });
+    }
+    let pages: Vec<(String, String)> = super::markdown_files(folder)
+        .into_iter()
+        .filter_map(|p| Some((super::surface::site_relative(folder, &p), std::fs::read_to_string(&p).ok()?)))
+        .collect();
     if let Some(list) = &args.import_sources {
         return plan_import_sources(folder, &pages, list);
     }
     let mut notes = Vec::new();
+    let mut border_files = Vec::new();
     let (changes, skipped, check) = match (&args.lift, &args.field) {
         (Some(class), Some(field)) => {
             let config = crate::config::ConfigFile::parse(&config_text)?;
+            if crate::build::terms::declared_name_list_fields(&config).contains(field) {
+                return Err(format!("Cannot lift text into `{field}` because it supplies names for listing pages"));
+            }
             let (decls, _) = config.field_decls();
             let place = match args.place.as_deref().ok_or("--lift needs --place")? {
                 "none" => None,
@@ -308,7 +346,7 @@ fn plan(folder: &Path, args: &Args) -> Result<Report, String> {
             let lang = crate::i18n::Language::from_code(lang.as_deref().unwrap_or("en")).unwrap_or(crate::i18n::Language::En);
             let format = moss_core::fields::PageFormat {
                 lang: lang.as_bcp47_attr(),
-                decimal: crate::build::components::field_text::decimal_mark(lang),
+                decimal: moss_core::fields::text::decimal_mark(lang),
             };
             let request = lift::LiftRequest { class, field, place };
             let plan = lift::plan(&request, &pages, &config_text, &decls, format)?;
@@ -332,10 +370,10 @@ fn plan(folder: &Path, args: &Args) -> Result<Report, String> {
         _ => {
             let (mut changes, mut skipped) = translation_keys::redundant(&pages);
             // Only a page that orders a folder can unlink one, so this must cover every
-            // input of `linked_by_order`: a weight, a sort, or a cascade carrying either.
+            // input of `linked_by_order`: an order, a sort, or a cascade carrying either.
             let orders = pages.iter().any(|(_, text)| {
                 let fm = moss_core::frontmatter::typed(text);
-                fm.weight.is_some() || fm.sort.is_some() || fm.cascade.is_some()
+                fm.order.is_some() || fm.sort.is_some() || fm.cascade.is_some()
             });
             let scratch = if orders || !changes.is_empty() { Some(ScratchBuild::of(folder)?) } else { None };
             let check = match &scratch {
@@ -352,27 +390,42 @@ fn plan(folder: &Path, args: &Args) -> Result<Report, String> {
             }
             let (series, series_skipped) = series::plan(&texts_after(&pages, &changes), scratch.as_ref().map_or(&[], |s| s.before.unlinked_folders()));
             if !series.is_empty() {
-                notes.push("`series: true` keeps the previous and next links these folders had before moss 0.15.30; delete it where the pages are not read in order.".to_string());
+                notes.push("`series: true` links the pages of these folders to the previous and next page, as moss did before 0.15.30; write `series: false` where the pages are not read in order.".to_string());
             }
             fold(&mut changes, series);
             skipped.extend(series_skipped);
             let fences = stray_fences::plan(&texts_after(&pages, &changes));
             fold(&mut changes, fences);
+            let openers = old_forms::plan(&texts_after(&pages, &changes));
+            fold(&mut changes, openers);
+            let (order, order_skipped) = order::plan(&texts_after(&pages, &changes));
+            fold(&mut changes, order);
+            skipped.extend(order_skipped);
+            let maps = borders::plan(folder, &texts_after(&pages, &changes), fetch);
+            fold(&mut changes, maps.changes);
+            skipped.extend(maps.skipped);
+            notes.extend(maps.files.iter().map(|(file, _)| format!("Adds {}.", file.describe())));
+            border_files = maps.files;
             (changes, skipped, check)
         }
     };
 
-    let mut report = Report { changes, skipped, notes, check, saved: None, applied: false, pack: false };
+    let mut report = Report { changes, skipped, notes, check, saved: None, applied: false, pack: false, borders: border_files };
     if args.lift.is_none() {
         let landscape_config = landscape::plan(&config_text)?;
-        report.pack = landscape::needs_pack(folder, landscape_config.as_deref().unwrap_or(&config_text));
-        if let Some(after) = landscape_config {
+        let order_config = order::plan_config(landscape_config.as_deref().unwrap_or(&config_text))?.or(landscape_config);
+        let scroll_config = order::plan_header_scroll(order_config.as_deref().unwrap_or(&config_text))?.or(order_config);
+        let new_config = order::plan_publish_source(scroll_config.as_deref().unwrap_or(&config_text))?.or(scroll_config);
+        report.pack = landscape::needs_pack(folder, new_config.as_deref().unwrap_or(&config_text));
+        if let Some(after) = new_config {
             report.changes.push(FileChange { path: CONFIG.to_string(), before: config_text, after });
         }
         if report.pack {
             report.notes.push("Copies moss's place-map pack into .moss/maps/.".to_string());
         }
     }
+    // A rule may rewrite a file to the text it already had; that is no change.
+    report.changes.retain(|c| c.before != c.after);
     Ok(report)
 }
 
@@ -397,7 +450,7 @@ fn fold(changes: &mut Vec<FileChange>, more: Vec<FileChange>) {
 fn plan_import_sources(folder: &Path, pages: &[(String, String)], list: &str) -> Result<Report, String> {
     let plan = import_sources::plan(pages, &import_sources::load(list)?, &import_sources::copy_addresses(folder));
     let notes = if plan.unmatched.is_empty() { Vec::new() } else { vec![format!("No page's syndicated: holds {}.", plan.unmatched.join(", "))] };
-    Ok(Report { changes: plan.changes, skipped: plan.skipped, notes, check: Check::NotNeeded, saved: None, applied: false, pack: false })
+    Ok(Report { changes: plan.changes, skipped: plan.skipped, notes, check: Check::NotNeeded, saved: None, applied: false, pack: false, borders: Vec::new() })
 }
 
 /// Write every change whose file still holds the text it was planned from,
@@ -459,8 +512,8 @@ impl ScratchBuild {
 
 /// A real headless build of `root` and the manifest it sealed, with the setup
 /// a fresh CLI process owes first: the headless logger, the plugin admission
-/// check, and a folder session inside a runtime of its own.
-fn headless_build_sealed(root: &VaultRoot) -> Result<crate::build::manifest::SealedManifest, String> {
+/// check, and a runtime of its own.
+pub(super) fn headless_build_sealed(root: &VaultRoot) -> Result<crate::build::manifest::SealedManifest, String> {
     crate::build::cli_output::install_headless_logger();
     crate::plugins::install::registry_client::enforce::install_headless_for_running_app(false);
 
@@ -468,12 +521,6 @@ fn headless_build_sealed(root: &VaultRoot) -> Result<crate::build::manifest::Sea
         .enable_all()
         .build()
         .map_err(|e| format!("failed to start runtime: {e}"))?;
-    // In the runtime: a second build in this process spawns the first one's shutdown.
-    let _session = {
-        let _context = runtime.enter();
-        crate::system::folder_session::register_session(root.as_str())
-    };
-
     // The copy's own notes and progress are not the author's to read here; errors still show.
     let _quiet = crate::build::cli_output::quiet();
     let level = log::max_level();
@@ -525,10 +572,6 @@ fn theme_mentions(folder: &Path, class: &str) -> bool {
         .any(|css| crate::cli::describe::css_query::mentions(&css, &format!(".{class}")))
 }
 
-fn site_relative(folder: &Path, file: &Path) -> String {
-    file.strip_prefix(folder).unwrap_or(file).to_string_lossy().replace('\\', "/")
-}
-
 impl Report {
     fn writable(&self) -> bool {
         !self.changes.is_empty() || self.pack
@@ -551,10 +594,10 @@ impl Report {
         }
         let files = |n: usize| if n == 1 { "1 file".to_string() } else { format!("{n} files") };
         out.push('\n');
-        out.push_str(&match (&self.saved, self.changes.len() + usize::from(self.pack), &self.check) {
+        out.push_str(&match (&self.saved, self.changes.len() + usize::from(self.pack) + self.borders.len(), &self.check) {
             (_, 0, _) if self.skipped.is_empty() && self.notes.is_empty() => "Nothing to rewrite.\n".to_string(),
             (Some(id), n, _) if self.applied => format!(
-                "Wrote {}. A version of the site from before was saved as {id}; undo with `moss history --restore --at {id} --yes`.\n",
+                "Wrote {}. A version of the site from before was saved as {id}; undo with `moss versions --restore --at {id} --yes`.\n",
                 files(n)
             ),
             (_, 0, _) => "Nothing to rewrite.\n".to_string(),
@@ -575,6 +618,7 @@ impl Report {
             "same_output": match self.check { Check::NotNeeded => serde_json::Value::Null, Check::SameOutput => true.into(), Check::DifferentOutput => false.into() },
             "applied": self.applied,
             "pack": self.pack,
+            "borders": self.borders.iter().map(|(file, _)| serde_json::json!({ "path": file.path(), "from": file.url() })).collect::<Vec<_>>(),
             "saved_version": self.saved,
         })
     }

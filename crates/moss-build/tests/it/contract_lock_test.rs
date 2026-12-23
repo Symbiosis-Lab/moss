@@ -155,10 +155,46 @@ fn date(s: &str) -> Option<(u32, u32, u32)> {
 }
 
 /// Removals that skip the year of notice. Each one changes no theme's page,
-/// so the waiver is pinned here, where adding another is a reviewed test edit.
+/// or replaces its thing on purpose and names what to style instead, or is
+/// part of an opt-in setting its owner withdrew, named with the setting, so the
+/// waiver is pinned here, where adding another is a reviewed test edit.
 const NOTICE_WAIVED: &[&str] = &[
+    // The `[site] archival` edition line and citation, withdrawn with the
+    // setting's rename to `publish_source`; `[site] author` only fed the citation.
+    "config-key:site.author",
+    "class:moss-cite",
+    "class:moss-cite-label",
+    "class:moss-cite-text",
+    "class:moss-edition",
+    "class:moss-edition-line",
+    "class:moss-edition-rights",
     // The honeypot div went with it, and its one rule only hid that div.
     "class:moss-form__hp",
+    // The section name went with it: the sections button is its glyph alone.
+    "class:moss-nav-island-section-name",
+    // Replaced on purpose rather than dropped: the floating island became the
+    // header's own returning row, and a theme styles `header` and `.main-nav`
+    // for it. A year of notice would keep the island to carry the old names.
+    "class:moss-nav-island",
+    "class:moss-nav-island-actions",
+    "class:moss-nav-island-bar",
+    "class:moss-nav-island-current",
+    "class:moss-nav-island-more",
+    "class:moss-nav-island-trail",
+    "data:moss-nav-island-menu[data-island-menu=levels]",
+    "data:moss-nav-island[data-header=none]",
+    "data:moss-nav-island[data-ruler=lane]",
+    "data:moss-nav-island[data-ruler=off]",
+    "data:moss-nav-island[data-ruler=on]",
+    "data:moss-nav-island[data-shown=false]",
+    "data:moss-nav-island[data-shown=true]",
+    "property:--moss-nav-island-control-pad",
+    "property:--moss-nav-island-controls",
+    "property:--moss-nav-island-controls-guess",
+    "property:--moss-nav-island-display",
+    "property:--moss-nav-island-edge",
+    "property:--moss-nav-island-pad-block",
+    "property:--moss-nav-island-pad-end",
 ];
 
 /// A feature leaves only after a year of notes saying it is going: a removal

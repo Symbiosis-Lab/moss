@@ -32,6 +32,10 @@ pub(crate) enum DiagramRefusal {
     TimedOut,
     Unsafe(String),
     Engine(String),
+    /// The pele pack is not there: the source is shown, and the build records the miss.
+    PackMissing,
+    /// The pele pack is damaged; [`PageDiagrams`] stops the build on it.
+    Pack(crate::infra::packs::PackError),
 }
 
 /// What the renderer objected to, in a form each page language can say.
@@ -64,7 +68,7 @@ impl DiagramRefusal {
             DiagramRefusal::Source { why: Why::Said(said), .. } => said.clone(),
             DiagramRefusal::TimedOut => t("diagram_timed_out"),
             DiagramRefusal::Unsafe(_) => t("diagram_unsafe"),
-            DiagramRefusal::Engine(_) => t("diagram_failed"),
+            DiagramRefusal::Engine(_) | DiagramRefusal::PackMissing | DiagramRefusal::Pack(_) => t("diagram_failed"),
         }
     }
 
@@ -201,6 +205,8 @@ fn draw(
         engine::EngineError::Refused(r) => DiagramRefusal::Source { line: r.line, why: why(&r.code, &r.message, source) },
         engine::EngineError::TimedOut => DiagramRefusal::TimedOut,
         engine::EngineError::Engine(e) => DiagramRefusal::Engine(e),
+        engine::EngineError::Pack(e) if e.is_missing() => DiagramRefusal::PackMissing,
+        engine::EngineError::Pack(e) => DiagramRefusal::Pack(e),
     })?;
     drawn.svg = link_notes(&named(&drawn, lang), notes, unresolved);
     sanitize::check(&drawn.svg, prefix).map_err(DiagramRefusal::Unsafe)?;
@@ -231,7 +237,7 @@ fn link_notes(svg: &str, notes: NoteLinks<'_>, unresolved: &mut Vec<String>) -> 
             out.push_str(&rest[at..]);
             return out;
         };
-        let name = unescape_xml(&after[..quote]);
+        let name = moss_core::html_entities::decode(&after[..quote]);
         let body = &after[tag_end + 1..];
         match notes.and_then(|resolve| resolve(&name)) {
             Some(href) => {
@@ -253,10 +259,6 @@ fn link_notes(svg: &str, notes: NoteLinks<'_>, unresolved: &mut Vec<String>) -> 
     }
     out.push_str(rest);
     out
-}
-
-fn unescape_xml(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
 }
 
 fn font_sizes(svg: &str) -> impl Iterator<Item = f64> + '_ {
@@ -327,11 +329,22 @@ pub(crate) struct PageDiagrams<'a> {
     lang: Language,
     notes: NoteLinks<'a>,
     seen: RefCell<HashMap<String, u32>>,
+    pack_error: RefCell<Option<crate::infra::packs::PackError>>,
 }
 
 impl<'a> PageDiagrams<'a> {
     pub(crate) fn new(page: &'a str, lang: Language, notes: NoteLinks<'a>) -> Self {
-        PageDiagrams { page, lang, notes, seen: RefCell::default() }
+        PageDiagrams { page, lang, notes, seen: RefCell::default(), pack_error: RefCell::default() }
+    }
+
+    /// Keeps a damaged pack's error, a diagram's or an equation's, for [`Self::take_pack_error`].
+    pub(crate) fn keep_pack_error(&self, error: crate::infra::packs::PackError) {
+        self.pack_error.borrow_mut().get_or_insert(error);
+    }
+
+    /// A damaged pack, not a broken diagram: the page's parse returns it so the build stops.
+    pub(crate) fn take_pack_error(&self) -> Option<crate::infra::packs::PackError> {
+        self.pack_error.take()
     }
 
     /// Writes the figure for one fenced block, or its source with the reason
@@ -359,6 +372,9 @@ impl<'a> PageDiagrams<'a> {
                 out.push_str(&figure.html);
             }
             Err(refusal) => {
+                if let DiagramRefusal::Pack(error) = &refusal {
+                    self.keep_pack_error(error.clone());
+                }
                 crate::build::cli_output::log_warn_problem!("{}", warning(page, source, source_line, &refusal));
                 out.push_str(&refused_html(&refusal, lang, fallback_html));
             }

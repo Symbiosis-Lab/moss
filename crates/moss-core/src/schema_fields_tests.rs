@@ -198,7 +198,7 @@ fn test_event_fields_are_registered() {
         field("status").enum_values,
         Some(&["cancelled", "postponed", "moved-online", "rescheduled"][..])
     );
-    assert!(field("children_group").enum_values.unwrap().contains(&"upcoming"));
+    assert!(field("children_group").enum_values.is_none());
 }
 
 #[test]
@@ -225,4 +225,20 @@ fn every_typed_frontmatter_key_has_a_schema_row() {
         })
         .collect();
     assert!(missing.is_empty(), "typed frontmatter keys without a BUILTIN_FIELDS row: {missing:?}");
+}
+
+#[test]
+fn every_field_says_whether_a_published_source_file_keeps_it() {
+    let undecided: Vec<_> = BUILTIN_FIELDS.iter().filter(|f| f.source == Source::Undecided).map(|f| f.name).collect();
+    assert!(undecided.is_empty(), "decide `source` for: {undecided:?}");
+}
+
+#[test]
+fn a_source_file_keeps_what_a_reader_sees_and_not_who_it_goes_to() {
+    for shown in ["title", "author", "weight", "source_url", "also", "sections", "listed"] {
+        assert!(shown_in_source(shown), "{shown}");
+    }
+    for private in ["members", "access", "syndicate", "syndicated", "cascade", "uid", "origin", "fee"] {
+        assert!(!shown_in_source(private), "{private}");
+    }
 }

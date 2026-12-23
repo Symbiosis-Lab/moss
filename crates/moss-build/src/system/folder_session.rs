@@ -13,11 +13,12 @@
 //! cancellable task into the session's `JoinSet`. Today the JoinSet is
 //! empty in production — UiBound work takes a [`UiBoundHold`] instead.
 
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::task::JoinSet;
@@ -31,9 +32,19 @@ pub(crate) use derived_work::CorePool;
 
 pub struct FolderSession {
     pub folder: PathBuf,
+    pub id: SessionId,
+    /// The registry's current id; this session is current while it holds `id`.
+    current_id: Arc<AtomicU64>,
+    /// Per-folder state a host keeps, one value per type, dropped with the
+    /// session. See [`extension`](Self::extension).
+    extensions: StdMutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
     pub cancel: CancellationToken,
     preview_requirement: StdMutex<Option<PreviewRequirement>>,
     tasks: Mutex<JoinSet<()>>,
+    /// Tasks the cancel bridges park for the session's life, which a test
+    /// waiting for its runtime to go quiet must not count as work.
+    #[cfg(test)]
+    parked: Arc<AtomicU32>,
     /// Counter of in-flight UiBound work (build, image/video conversion,
     /// asset copy). Used by `wait_for_in_flight_work` and the window-close
     /// handler to decide whether to wait for the folder's work to drain.
@@ -78,7 +89,7 @@ pub struct FolderSession {
     /// encoding, only by (at most) one prior generation's
     /// materialize+cleanup pass.
     ///
-    /// `Arc`-wrapped so `register_session_in_registry` can CARRY IT FORWARD
+    /// `Arc`-wrapped so [`FolderSessionRegistry::open`] can CARRY IT FORWARD
     /// into the next session on a reopen of the same folder, instead of
     /// minting a fresh, unrelated `Mutex`. The lock's whole job is
     /// serializing writes to a physical directory (`stage_dir`) that does
@@ -108,6 +119,8 @@ pub struct FolderSession {
     /// registry has to outlive any one build. Carried across a reopen like
     /// `stage_write_lock`, since a running server still holds it.
     assets: Arc<crate::types::assets::AssetRegistry>,
+    /// The sharing cards this folder's builds owe.
+    cards: Arc<crate::build::page::og_card::queue::CardQueue>,
 }
 
 /// The page the preview currently requests. An unresolved source stays pending;
@@ -154,31 +167,59 @@ impl Drop for ConvertingHold {
 }
 
 impl FolderSession {
+    /// A session no registry holds as current, current to itself for its whole
+    /// life: for work on a folder no window has open. It still takes the
+    /// folder's one stage lock, so it is never a second writer beside the
+    /// current session on the same folder.
     pub fn new(folder: PathBuf) -> Arc<Self> {
-        Self::carrying(folder, Arc::new(Mutex::new(())), Arc::default())
+        let id = SessionId::mint();
+        let stage_write_lock = registry().stage_lock(&folder);
+        Self::build(id, Arc::new(AtomicU64::new(id.0)), folder, stage_write_lock, Arc::default())
     }
 
-    /// As [`new`](Self::new), but reusing the `stage_write_lock` and `assets`
-    /// a PRIOR session for the same folder already held, instead of minting
-    /// fresh, unrelated ones. `register_session_in_registry` is the one
-    /// caller: see the field docs for why a reopen must carry them forward.
-    fn carrying(
+    fn build(
+        id: SessionId,
+        current_id: Arc<AtomicU64>,
         folder: PathBuf,
         stage_write_lock: Arc<Mutex<()>>,
         assets: Arc<crate::types::assets::AssetRegistry>,
     ) -> Arc<Self> {
         Arc::new(Self {
             folder,
+            id,
+            current_id,
+            extensions: StdMutex::default(),
             cancel: CancellationToken::new(),
             preview_requirement: StdMutex::new(None),
             tasks: Mutex::new(JoinSet::new()),
+            #[cfg(test)]
+            parked: Arc::default(),
             ui_bound: AtomicU32::new(0),
             converting: AtomicU32::new(0),
             stage_write_lock,
             unavailable: AtomicBool::new(false),
             cadence: Default::default(),
             assets,
+            cards: Arc::default(),
         })
+    }
+
+    /// Whether this is still the open folder. Work that outlived its session
+    /// checks this, under the stage lock, before it writes the folder.
+    pub fn is_current(&self) -> bool {
+        self.current_id.load(Ordering::SeqCst) == self.id.0
+    }
+
+    /// This session's `T`, made with `T::default()` on first use.
+    pub fn extension<T: Default + Send + Sync + 'static>(&self) -> Arc<T> {
+        let mut slots = self.extensions.lock().unwrap();
+        let slot = slots.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(T::default())).clone();
+        drop(slots);
+        slot.downcast().expect("an extension slot holds the type it is keyed by")
+    }
+
+    pub(crate) fn cards(&self) -> Arc<crate::build::page::og_card::queue::CardQueue> {
+        self.cards.clone()
     }
 
     /// See the `assets` field. The desktop GUI host does not read it yet; it
@@ -238,6 +279,22 @@ impl FolderSession {
     /// `tokio::sync::Mutex::blocking_lock`.
     pub fn blocking_lock_stage_write(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.stage_write_lock.blocking_lock()
+    }
+
+    /// The stage-write guard, or `None` once another opening replaced this one.
+    /// The check runs under the lock, which the next opening of this folder
+    /// shares, so a write it admits completes before that opening's first
+    /// stage read.
+    pub async fn lock_stage_if_current(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let guard = self.stage_write_lock.lock().await;
+        self.is_current().then_some(guard)
+    }
+
+    /// [`lock_stage_if_current`](Self::lock_stage_if_current) from the
+    /// blocking pool.
+    pub fn blocking_lock_stage_if_current(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let guard = self.stage_write_lock.blocking_lock();
+        self.is_current().then_some(guard)
     }
 
     /// Non-blocking probe of the stage-write guard — the rebuild worker's
@@ -324,11 +381,7 @@ impl FolderSession {
         if self.cancel.is_cancelled() {
             flag.store(true, Ordering::SeqCst);
         }
-        let token = self.cancel.clone();
-        tokio::spawn(async move {
-            token.cancelled().await;
-            flag.store(true, Ordering::SeqCst);
-        });
+        self.bridge_call(move || flag.store(true, Ordering::SeqCst));
     }
 
     /// Bridge: call a closure when the cancel token fires.
@@ -338,10 +391,21 @@ impl FolderSession {
     /// task per call that awaits the token and then runs the closure.
     pub fn bridge_call(&self, on_cancel: impl FnOnce() + Send + 'static) {
         let token = self.cancel.clone();
+        #[cfg(test)]
+        let parked = Parked::new(&self.parked);
         tokio::spawn(async move {
             token.cancelled().await;
+            #[cfg(test)]
+            drop(parked);
             on_cancel();
         });
+    }
+
+    /// How many tasks [`bridge_call`](Self::bridge_call) has parked that
+    /// the cancel token has not yet released.
+    #[cfg(test)]
+    pub(crate) fn parked_tasks(&self) -> usize {
+        self.parked.load(Ordering::SeqCst) as usize
     }
 
     /// Fire cancel and drain the JoinSet within `grace`, then drop the
@@ -373,16 +437,51 @@ impl FolderSession {
         crate::build::cloud_readiness::storage::drop_cache_publications_under(std::path::Path::new(&self.folder));
         leaked
     }
+
+    /// [`shutdown`](Self::shutdown) with the registry's grace, for a session
+    /// that was replaced. A task blocking a thread cannot be aborted and is
+    /// counted here too; it can only write through this retired session.
+    async fn retire(self: Arc<Self>) {
+        let folder = self.folder.clone();
+        let leaked = self.shutdown(SHUTDOWN_GRACE).await;
+        if leaked > 0 {
+            log::warn!("folder session for {} closed with leaked={leaked} task(s) aborted", folder.display());
+        }
+    }
 }
 
-/// Registry of active folder sessions, keyed by canonicalized folder path.
-///
-/// moss enforces one open folder at a time, so this
-/// registry typically holds zero or one session. When a new folder is opened,
-/// `swap_in` cancels and removes any existing session before inserting the new one.
+/// Identifies one opening of a folder. Opening the same folder twice gives two
+/// ids, so work started under the first can tell it is no longer current.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SessionId(u64);
+
+impl SessionId {
+    fn mint() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub fn get(self) -> u64 { self.0 }
+}
+
+/// How long a replaced session's tasks get to stop before they are aborted.
+pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+
+/// The one current folder session of a process. A folder is reached through
+/// the session that opened it, never looked up by its path: work started under
+/// a session carries that session, so a late result can only land in it.
 #[derive(Default)]
 pub struct FolderSessionRegistry {
-    sessions: StdMutex<HashMap<String, Arc<FolderSession>>>,
+    current: StdMutex<Option<Arc<FolderSession>>>,
+    /// The id of the current session, shared with every session this registry
+    /// made, so [`FolderSession::is_current`] needs no registry lookup.
+    current_id: Arc<AtomicU64>,
+    /// The newest id handed out by [`request`](Self::request).
+    latest: AtomicU64,
+    opening: Mutex<()>,
+    /// One stage lock per folder on disk, shared by every opening of it, so
+    /// A, then B, then A again still excludes the first A's last write.
+    stage_locks: StdMutex<HashMap<PathBuf, std::sync::Weak<Mutex<()>>>>,
 }
 
 /// The process-global registry (2026-08-24 extension: lifetime
@@ -401,102 +500,102 @@ pub fn registry() -> &'static FolderSessionRegistry {
 impl FolderSessionRegistry {
     pub fn new() -> Self { Self::default() }
 
-    pub fn get(&self, folder: &str) -> Option<Arc<FolderSession>> {
-        self.sessions.lock().unwrap().get(folder).cloned()
+    /// The current session, for entry points only (a command, the CLI's start,
+    /// the watcher's arm). Work they start carries the handle from here on.
+    pub fn current(&self) -> Option<Arc<FolderSession>> {
+        self.current.lock().unwrap().clone()
     }
 
-    /// Insert a new session, returning any session that was previously registered
-    /// for the same folder (caller is responsible for shutting it down).
-    pub fn insert(&self, folder: String, session: Arc<FolderSession>) -> Option<Arc<FolderSession>> {
-        self.sessions.lock().unwrap().insert(folder, session)
+    /// Claim the next open before anything slow runs (a dialog, a guard), so an
+    /// open that began earlier and resumes later loses to this one in
+    /// [`open_requested`](Self::open_requested).
+    pub fn request(&self) -> SessionId {
+        let id = SessionId::mint();
+        self.latest.fetch_max(id.0, Ordering::SeqCst);
+        id
     }
 
-    pub fn remove(&self, folder: &str) -> Option<Arc<FolderSession>> {
-        self.sessions.lock().unwrap().remove(folder)
+    /// Whether `id` is still the newest open requested.
+    pub fn is_latest(&self, id: SessionId) -> bool {
+        self.latest.load(Ordering::SeqCst) == id.0
     }
 
-    /// Take all currently registered sessions, leaving the registry empty.
-    /// Used on folder switch to cancel any prior session.
-    pub fn drain(&self) -> Vec<Arc<FolderSession>> {
-        let mut guard = self.sessions.lock().unwrap();
-        guard.drain().map(|(_, v)| v).collect()
+    /// Make `folder` current now.
+    pub async fn open(&self, folder: &Path) -> Arc<FolderSession> {
+        let _serial = self.opening.lock().await;
+        let id = self.request();
+        self.swap_in(id, folder)
     }
-}
 
-/// Construct a `FolderSession` and register it in the process-global
-/// [`registry`]. Called from both GUI (`build_with_preview_window`) and CLI
-/// (`start_cli_build`) so both paths share the same session lifecycle.
-///
-/// Drains and shuts down any prior session for the same folder before
-/// installing the new one.
-///
-/// **Pre-Track A this also installed `bridge_call` adapters from the session's
-/// cancel token to the three `*ConversionState::cancel()` methods** (hence its
-/// former name, `register_session_with_bridges`). Those methods are now
-/// `#[deprecated]` no-ops (the underlying `cancelled: AtomicBool` field was
-/// removed); installing bridges to no-op closures is pure overhead so the
-/// bridges have been removed. Cancellation now flows exclusively through
-/// `FolderSession::cancel`; consumers that need to read it install their own
-/// short-lived `bridge_to_atomic` (see e.g. `run_video_conversion`,
-/// `run_image_conversion`, `run_notebook_processing`).
-pub fn register_session(folder_path: &str) -> Arc<FolderSession> {
-    register_session_in_registry(registry(), folder_path)
-}
+    /// Make `folder` current under the id [`request`](Self::request) gave,
+    /// unless a later open was requested meanwhile: the latest open wins.
+    pub async fn open_requested(&self, id: SessionId, folder: &Path) -> Option<Arc<FolderSession>> {
+        let _serial = self.opening.lock().await;
+        if !self.is_latest(id) { return None; }
+        Some(self.swap_in(id, folder))
+    }
 
-/// Inner helper: drain prior session(s), construct a new session, insert into
-/// the registry. Extracted from `register_session` so it can be
-/// unit-tested without a `tauri::AppHandle`.
-pub(crate) fn register_session_in_registry(
-    reg: &FolderSessionRegistry,
-    folder_path: &str,
-) -> Arc<FolderSession> {
-    // Step 1: drain any prior session(s) (folder-switch path). A prior
-    // session FOR THIS SAME FOLDER (a reopen) hands its stage_write_lock
-    // forward to the new session below, BEFORE its shutdown is spawned —
-    // shutdown fires `cancel` and drains `tasks` (empty in production; see
-    // the module doc), it does NOT wait for `ui_bound` to reach zero, so a
-    // build that started under the prior session can still be running,
-    // unkillable, when this function returns. Reusing the same `Mutex`
-    // (rather than each session minting its own) is what keeps that build
-    // and anything admitted under the NEW session serialized against each
-    // other regardless — see the field doc on `stage_write_lock`.
-    let mut reused = None;
-    for prior in reg.drain() {
-        if prior.folder == std::path::Path::new(folder_path) {
-            reused = Some((prior.stage_write_lock.clone(), prior.assets.clone()));
+    /// Called under `opening`. Never waits for the old session: its shutdown
+    /// runs detached and logs what it had to abort.
+    fn swap_in(&self, id: SessionId, folder: &Path) -> Arc<FolderSession> {
+        let prior = self.current();
+        // A reopen of the same folder keeps the lock over its one `.moss/`
+        // stage and the variant registry a running preview server holds.
+        let assets = prior.as_ref().filter(|p| p.folder == folder).map(|p| p.assets.clone()).unwrap_or_default();
+        let stage_write_lock = self.stage_lock(folder);
+        // The new session's stage reads and writes take the very lock the old
+        // one's writes hold while they check `is_current`. An old write that
+        // saw itself current therefore finishes before the new session's
+        // first stage read, and is simply the folder's last write; one that
+        // checks after this swap is skipped. The swap itself does not take
+        // the lock, so a wedged build cannot hold up an open.
+        let session = FolderSession::build(id, self.current_id.clone(), folder.to_path_buf(), stage_write_lock, assets);
+        *self.current.lock().unwrap() = Some(session.clone());
+        self.current_id.store(id.0, Ordering::SeqCst);
+        if let Some(prior) = prior {
+            tokio::spawn(prior.retire());
         }
-        tokio::spawn(async move {
-            let leaked = prior.shutdown(Duration::from_secs(2)).await;
-            if leaked > 0 {
-                log::info!(
-                    "FolderSession folder-switch dropped {} task(s) past grace",
-                    leaked
-                );
-            }
-        });
+        session
     }
 
-    // Step 2: construct the new session and insert.
-    let session = match reused {
-        Some((lock, assets)) => FolderSession::carrying(PathBuf::from(folder_path), lock, assets),
-        None => FolderSession::new(PathBuf::from(folder_path)),
-    };
-    if let Some(prior) = reg.insert(folder_path.to_string(), session.clone()) {
-        // Belt-and-suspenders: if a prior session was somehow still registered
-        // (Step 1 drain raced with another insert, or future refactor decouples
-        // drain from insert), shut it down rather than leak its tasks.
-        tokio::spawn(async move {
-            let leaked = prior.shutdown(Duration::from_secs(2)).await;
-            if leaked > 0 {
-                log::info!(
-                    "FolderSession replaced-via-insert dropped {} task(s) past grace",
-                    leaked
-                );
-            }
-        });
+    /// The folder's stage lock: keyed by path because it guards the directory,
+    /// not the session.
+    fn stage_lock(&self, folder: &Path) -> Arc<Mutex<()>> {
+        let mut locks = self.stage_locks.lock().unwrap();
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        if let Some(lock) = locks.get(folder).and_then(std::sync::Weak::upgrade) { return lock; }
+        let lock = Arc::default();
+        locks.insert(folder.to_path_buf(), Arc::downgrade(&lock));
+        lock
     }
 
-    session
+    /// Empty the registry and hand back the session it held, for a workspace
+    /// close or quit to shut down.
+    pub fn close(&self) -> Option<Arc<FolderSession>> {
+        let prior = self.current.lock().unwrap().take();
+        self.current_id.store(0, Ordering::SeqCst);
+        prior
+    }
+}
+
+
+/// One task parked by a cancel bridge, counted until it is released.
+#[cfg(test)]
+struct Parked(Arc<AtomicU32>);
+
+#[cfg(test)]
+impl Parked {
+    fn new(count: &Arc<AtomicU32>) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count.clone())
+    }
+}
+
+#[cfg(test)]
+impl Drop for Parked {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 #[cfg(test)]
@@ -505,7 +604,7 @@ mod tests {
 
     #[test]
     fn a_folder_is_busy_until_its_last_hold_drops() {
-        let s = FolderSession::new(PathBuf::from("/tmp/test"));
+        let s = FolderSession::new(PathBuf::from("/tmp/folder-session-test-1"));
         let (first, second) = (s.hold_ui_bound(), s.hold_ui_bound());
         drop(first);
         assert!(s.has_ui_bound());
@@ -534,7 +633,7 @@ mod tests {
     /// Reopening the same folder must inherit the PRIOR session's
     /// `stage_write_lock`, not mint a fresh, unrelated one — the reopen half
     /// of the seal-persist-race-404 class part 1 of the open-double-build fix
-    /// left open. `register_session_in_registry`'s shutdown of the prior
+    /// left open. `open`'s shutdown of the prior
     /// session fires `cancel` and drains `tasks` (empty in production), but
     /// does NOT wait for `ui_bound` to reach zero — a build started under the
     /// prior session can still be running (unkillable — `spawn_blocking`)
@@ -544,12 +643,12 @@ mod tests {
     #[tokio::test]
     async fn reopen_shares_the_stage_write_lock() {
         let reg = FolderSessionRegistry::new();
-        let folder = "/tmp/reopen-stage-lock-test";
+        let folder = Path::new("/tmp/reopen-stage-lock-test");
 
-        let first = register_session_in_registry(&reg, folder);
+        let first = reg.open(folder).await;
         let held = first.lock_stage_write().await; // stands in for an in-flight build
 
-        let second = register_session_in_registry(&reg, folder);
+        let second = reg.open(folder).await;
         assert!(
             second.try_lock_stage_write().is_none(),
             "a reopen must inherit the prior session's stage_write_lock — a \
@@ -568,6 +667,20 @@ mod tests {
         );
     }
 
+    /// Every session on a folder in this process, standalone or opened, takes
+    /// the folder's one stage lock: a headless build of the open folder waits
+    /// for the window's write instead of racing it.
+    #[tokio::test]
+    async fn sessions_on_one_folder_share_its_stage_lock() {
+        let folder = PathBuf::from("/tmp/shared-stage-lock-test");
+        let first = FolderSession::new(folder.clone());
+        let held = first.lock_stage_write().await;
+        let second = FolderSession::new(folder);
+        assert!(second.try_lock_stage_write().is_none(), "a second session must not write beside the first");
+        drop(held);
+        assert!(second.try_lock_stage_write().is_some());
+    }
+
     /// The inheritance above is keyed on folder path, not "whatever was
     /// registered" — opening a DIFFERENT folder while one is in flight must
     /// get its own, independent lock rather than blocking on an unrelated
@@ -575,10 +688,10 @@ mod tests {
     #[tokio::test]
     async fn opening_a_different_folder_gets_its_own_stage_write_lock() {
         let reg = FolderSessionRegistry::new();
-        let a = register_session_in_registry(&reg, "/tmp/reopen-stage-lock-test-a");
+        let a = reg.open(Path::new("/tmp/reopen-stage-lock-test-a")).await;
         let _held = a.lock_stage_write().await;
 
-        let b = register_session_in_registry(&reg, "/tmp/reopen-stage-lock-test-b");
+        let b = reg.open(Path::new("/tmp/reopen-stage-lock-test-b")).await;
         assert!(
             b.try_lock_stage_write().is_some(),
             "a different folder's session must not inherit folder A's lock"
@@ -600,7 +713,7 @@ mod tests {
     /// proceeds afterward.
     #[tokio::test]
     async fn stage_write_lock_serializes_seal_tail_against_next_rebuild_write() {
-        let s = FolderSession::new(PathBuf::from("/tmp/test"));
+        let s = FolderSession::new(PathBuf::from("/tmp/folder-session-test-2"));
         let log: Arc<StdMutex<Vec<&'static str>>> = Arc::new(StdMutex::new(Vec::new()));
         let a_acquired = Arc::new(tokio::sync::Notify::new());
         let release_a = Arc::new(tokio::sync::Notify::new());
@@ -671,7 +784,7 @@ mod tests {
     /// same-flavor callers (covered by the test above).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn stage_write_lock_serializes_across_blocking_and_async_callers() {
-        let s = FolderSession::new(PathBuf::from("/tmp/test"));
+        let s = FolderSession::new(PathBuf::from("/tmp/folder-session-test-3"));
         let log: Arc<StdMutex<Vec<&'static str>>> = Arc::new(StdMutex::new(Vec::new()));
         let acquired = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Notify::new());
@@ -727,7 +840,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancellation_aborts_future() {
-        let s = FolderSession::new(PathBuf::from("/tmp/test"));
+        let s = FolderSession::new(PathBuf::from("/tmp/folder-session-test-4"));
         let counter = Arc::new(AtomicU32::new(0));
         let c = counter.clone();
         s.spawn_ui_bound(async move {
@@ -740,7 +853,7 @@ mod tests {
 
     #[tokio::test]
     async fn fast_task_completes_within_grace() {
-        let s = FolderSession::new(PathBuf::from("/tmp/test"));
+        let s = FolderSession::new(PathBuf::from("/tmp/folder-session-test-5"));
         let counter = Arc::new(AtomicU32::new(0));
         let c = counter.clone();
         s.spawn_ui_bound(async move {
@@ -757,7 +870,7 @@ mod tests {
 
     #[tokio::test]
     async fn bridge_flips_atomic() {
-        let s = FolderSession::new(PathBuf::from("/tmp/test"));
+        let s = FolderSession::new(PathBuf::from("/tmp/folder-session-test-6"));
         let flag = Arc::new(AtomicBool::new(false));
         s.bridge_to_atomic(flag.clone());
         assert!(!flag.load(Ordering::SeqCst));
@@ -772,7 +885,7 @@ mod tests {
 
     #[tokio::test]
     async fn bridge_call_invokes_closure() {
-        let s = FolderSession::new(PathBuf::from("/tmp/test"));
+        let s = FolderSession::new(PathBuf::from("/tmp/folder-session-test-7"));
         let counter = Arc::new(AtomicU32::new(0));
         let c = counter.clone();
         s.bridge_call(move || { c.fetch_add(42, Ordering::SeqCst); });
@@ -785,72 +898,132 @@ mod tests {
         assert_eq!(counter.load(Ordering::SeqCst), 42);
     }
 
-    #[test]
-    fn registry_insert_and_remove() {
-        let reg = FolderSessionRegistry::new();
-        let s = FolderSession::new(PathBuf::from("/tmp/foo"));
-        assert!(reg.get("/tmp/foo").is_none());
-        let prev = reg.insert("/tmp/foo".to_string(), s.clone());
-        assert!(prev.is_none());
-        assert!(reg.get("/tmp/foo").is_some());
-        let removed = reg.remove("/tmp/foo");
-        assert!(removed.is_some());
-        assert!(reg.get("/tmp/foo").is_none());
-    }
-
-    #[test]
-    fn registry_drain_takes_all() {
-        let reg = FolderSessionRegistry::new();
-        reg.insert("/a".to_string(), FolderSession::new(PathBuf::from("/a")));
-        reg.insert("/b".to_string(), FolderSession::new(PathBuf::from("/b")));
-        let drained = reg.drain();
-        assert_eq!(drained.len(), 2);
-        assert!(reg.get("/a").is_none());
-        assert!(reg.get("/b").is_none());
-    }
-
-    /// Helper smoke test: registers a new session and the registry holds it.
-    ///
-    /// Tests `register_session_in_registry` (the testable inner function)
-    /// rather than `register_session` directly, because the
-    /// latter requires a `tauri::AppHandle` that's unavailable in unit tests.
-    /// The outer wrapper is a thin AppHandle adapter — it just looks up the
-    /// registry from managed state and delegates here.
     #[tokio::test]
-    async fn helper_registers_new_session() {
+    async fn open_makes_the_folder_current_and_retires_the_one_before() {
         let reg = FolderSessionRegistry::new();
-        let session = register_session_in_registry(&reg, "/tmp/test-folder");
-        assert!(reg.get("/tmp/test-folder").is_some());
-        assert!(Arc::ptr_eq(&reg.get("/tmp/test-folder").unwrap(), &session));
-    }
-
-    /// Helper drains prior session for the same folder and registers the new one.
-    #[tokio::test]
-    async fn helper_drains_prior_session_for_same_folder() {
-        let reg = FolderSessionRegistry::new();
-        let first = register_session_in_registry(&reg, "/tmp/folder-A");
-        let first_token = first.cancel.clone();
-        let second = register_session_in_registry(&reg, "/tmp/folder-A");
-
-        // The drain spawn fires shutdown which fires cancel; wait for it.
+        let a = reg.open(Path::new("/tmp/open-a")).await;
+        assert!(a.is_current() && !a.cancel.is_cancelled());
+        let b = reg.open(Path::new("/tmp/open-b")).await;
+        assert!(Arc::ptr_eq(&reg.current().unwrap(), &b));
+        assert!(!a.is_current() && b.is_current());
         for _ in 0..100 {
-            if first_token.is_cancelled() {
-                break;
-            }
+            if a.cancel.is_cancelled() { break; }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        assert!(first_token.is_cancelled(), "prior session not drained");
-        assert!(Arc::ptr_eq(&reg.get("/tmp/folder-A").unwrap(), &second));
+        assert!(a.cancel.is_cancelled(), "the replaced session is shut down");
+        assert!(reg.close().is_some_and(|s| Arc::ptr_eq(&s, &b)));
+        assert!(reg.current().is_none() && !b.is_current());
     }
 
-    /// Helper returns a session even when the registry has no prior entries
-    /// (first-build path; nothing to drain).
+    /// A, then B, then A again while the first A's write, admitted before the
+    /// switch, is still running: the second A's first stage read waits for it.
     #[tokio::test]
-    async fn helper_first_build_no_drain() {
+    async fn a_reopen_after_another_folder_waits_for_the_first_openings_write() {
         let reg = FolderSessionRegistry::new();
-        let session = register_session_in_registry(&reg, "/tmp/first");
-        // Token starts un-cancelled.
-        assert!(!session.cancel.is_cancelled());
-        assert!(reg.get("/tmp/first").is_some());
+        let (folder_a, folder_b) = (Path::new("/tmp/aba-lock-a"), Path::new("/tmp/aba-lock-b"));
+        let a1 = reg.open(folder_a).await;
+        let writing = a1.lock_stage_if_current().await.expect("the first A is current");
+        reg.open(folder_b).await;
+        let a2 = reg.open(folder_a).await;
+        assert!(a2.try_lock_stage_write().is_none(), "the second A must wait for the first A's write");
+        drop(writing);
+        assert!(a2.try_lock_stage_write().is_some());
+    }
+
+    #[test]
+    fn a_session_no_registry_holds_is_current_to_itself() {
+        let (a, b) = (FolderSession::new(PathBuf::from("/a")), FolderSession::new(PathBuf::from("/a")));
+        assert!(a.is_current() && b.is_current());
+        assert_ne!(a.id, b.id);
+    }
+
+    #[derive(Default)]
+    struct Shown(StdMutex<Vec<&'static str>>);
+
+    /// A, then B, then A again, while work started under the first A is still
+    /// running. When it resolves it writes only into the session that started
+    /// it: the second A's state and `.moss/` stage are untouched, and what it
+    /// reports carries the first A's id.
+    #[tokio::test]
+    async fn work_of_an_earlier_opening_lands_only_in_its_own_session() {
+        let root = tempfile::tempdir().unwrap();
+        let (folder_a, folder_b) = (root.path().join("a"), root.path().join("b"));
+        let stage = folder_a.join(".moss/stage-probe");
+        std::fs::create_dir_all(folder_a.join(".moss")).unwrap();
+        let reg = FolderSessionRegistry::new();
+        let a1 = reg.open(&folder_a).await;
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let reported = Arc::new(StdMutex::new(Vec::new()));
+        let work = tokio::spawn({
+            let (session, reported, stage) = (a1.clone(), reported.clone(), stage.clone());
+            async move {
+                released.await.unwrap();
+                session.extension::<Shown>().0.lock().unwrap().push("late result");
+                reported.lock().unwrap().push(session.id);
+                if let Some(_stage) = session.lock_stage_if_current().await {
+                    std::fs::write(&stage, "late").unwrap();
+                }
+            }
+        });
+
+        reg.open(&folder_b).await;
+        let a2 = reg.open(&folder_a).await;
+        release.send(()).unwrap();
+        work.await.unwrap();
+
+        assert!(a2.extension::<Shown>().0.lock().unwrap().is_empty(), "the second A shows nothing of the first");
+        assert_eq!(*a1.extension::<Shown>().0.lock().unwrap(), ["late result"]);
+        assert!(!stage.exists(), "the first A must not write the second A's stage");
+        assert_eq!(*reported.lock().unwrap(), [a1.id]);
+        assert_ne!(a1.id, a2.id);
+    }
+
+    /// The open of A waits at a question (the nested-site guard) while B is
+    /// opened. When A's open resumes it loses: B stays current.
+    #[tokio::test]
+    async fn an_open_that_resumes_after_a_later_one_loses() {
+        let reg = FolderSessionRegistry::new();
+        let a = reg.request();
+        let b = reg.open_requested(reg.request(), Path::new("/tmp/latest-b")).await.unwrap();
+        assert!(reg.open_requested(a, Path::new("/tmp/latest-a")).await.is_none());
+        assert!(Arc::ptr_eq(&reg.current().unwrap(), &b));
+        assert!(b.is_current());
+    }
+
+    /// Sets a flag when the future holding it is dropped, as an abort does.
+    struct DroppedFlag(Arc<AtomicBool>);
+
+    impl Drop for DroppedFlag {
+        fn drop(&mut self) { self.0.store(true, Ordering::SeqCst); }
+    }
+
+    /// A task that ignores its cancel token does not hold up the next open.
+    /// The replaced session's shutdown aborts it after the grace and warns
+    /// with the count.
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn a_hung_task_does_not_hold_up_the_next_open() {
+        crate::build::cache::tests::install_capture();
+        let folder_a = PathBuf::from("/tmp/hung-task-a-6f1c");
+        let reg = FolderSessionRegistry::new();
+        let a = reg.open(&folder_a).await;
+        let aborted = Arc::new(AtomicBool::new(false));
+        let flag = DroppedFlag(aborted.clone());
+        a.tasks.lock().await.spawn(async move {
+            let _flag = flag;
+            std::future::pending::<()>().await;
+        });
+
+        let before = tokio::time::Instant::now();
+        let b = reg.open(Path::new("/tmp/hung-task-b-6f1c")).await;
+        assert_eq!(tokio::time::Instant::now(), before, "open(B) must not wait for A's tasks");
+        assert!(b.is_current());
+        assert!(!aborted.load(Ordering::SeqCst));
+
+        tokio::time::sleep(SHUTDOWN_GRACE + Duration::from_millis(1)).await;
+        for _ in 0..10 { tokio::task::yield_now().await; }
+        assert!(aborted.load(Ordering::SeqCst), "the hung task is aborted after the grace");
+        let warned = crate::build::cache::tests::logged_lines(log::Level::Warn, "hung-task-a-6f1c");
+        assert!(warned.iter().any(|l| l.contains("leaked=1")), "{warned:?}");
     }
 }

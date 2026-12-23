@@ -131,6 +131,19 @@ fn save_compare_and_restore_need_no_build() {
     assert_eq!(read_version(&vault, &undo, "a.md").unwrap().text.as_deref(), Some("second"));
 }
 
+#[test]
+fn a_damaged_copy_is_not_reported_as_not_kept() {
+    let (_dir, vault) = tmp_vault();
+    std::fs::write(vault.join("a.md"), b"published").unwrap();
+    let saved = save_version(&vault, None).unwrap();
+    let kept = crate::deploy::history::store::object_store(HistoryStore::in_vault(&vault).store_dir());
+    std::fs::write(kept.blob_path(&format!("{:x}", sha2::Sha256::digest(b"published"))), b"publi").unwrap();
+
+    let version = read_version(&vault, &saved.id, "a.md").unwrap();
+
+    assert!(!version.kept && version.unreadable && version.text.is_none());
+}
+
 /// A version id is joined into a filename by the store, so an id the store
 /// does not list must be refused before it reaches one. Over Tauri IPC the id
 /// is always a row moss listed; over the HTTP carrier it is whatever the
@@ -339,4 +352,114 @@ fn reveal_targets_the_vaults_own_history_store() {
         HistoryStore::in_vault(&vault).store_dir(),
         Path::new(&vault).join(".moss").join("history")
     );
+}
+
+#[test]
+fn an_unavailable_undo_blob_stops_the_whole_scope_even_on_dedup() {
+    let (_dir, vault) = tmp_vault();
+    let id = publish(&vault, &[("a.md", b"old")], "2026-01-01T00:00:00Z");
+    std::fs::write(vault.join("a.md"), "new").unwrap();
+    std::fs::write(vault.join("added.md"), "keep").unwrap();
+    let undo = save_version(&vault, None).unwrap();
+    let store = HistoryStore::in_vault(&vault);
+    let record = store.load_record(&undo.id).unwrap();
+    let objects = super::super::store::object_store(store.store_dir());
+    std::fs::remove_file(objects.blob_path(&record.entries["added.md"].hash)).unwrap();
+    let calls = std::cell::Cell::new(0);
+    let trash = |_: &Path, _: &str| { calls.set(calls.get() + 1); Ok(()) };
+    let result = restore_version_with(&vault, &id, VersionScope::Site, RestoreMode::InPlace, &trash);
+    assert!(result.unwrap_err().contains("added.md"));
+    assert_eq!(calls.get(), 0);
+    assert_eq!(std::fs::read(vault.join("a.md")).unwrap(), b"new");
+    assert_eq!(store.list_records().len(), 2);
+
+    let page = VersionScope::Page("a.md".into());
+    let report = restore_version(&vault, &id, page, RestoreMode::InPlace).unwrap();
+    assert!(report.undo_id.is_none());
+    assert_eq!(std::fs::read(vault.join("a.md")).unwrap(), b"old");
+}
+
+#[test]
+fn disabled_history_cannot_lose_local_changes() {
+    let (_dir, vault) = tmp_vault();
+    let id = publish(&vault, &[("a.md", b"old")], "2026-01-01T00:00:00Z");
+    std::fs::write(vault.join(".moss/config.toml"), "[history]\nenabled = false\n").unwrap();
+    let path = vault.join("a.md");
+    std::fs::write(&path, "new").unwrap();
+    let page = VersionScope::Page("a.md".into());
+    assert!(restore_version(&vault, &id, page.clone(), RestoreMode::InPlace).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"new");
+}
+
+#[test]
+fn restoring_a_copy_cannot_replace_an_earlier_copy() {
+    let (_dir, vault) = tmp_vault();
+    let id = publish(&vault, &[("a.md", b"old")], "2026-01-01T00:00:00Z");
+    let path = vault.join("a.md");
+    let copy = || restore_version(&vault, &id, VersionScope::Page("a.md".into()), RestoreMode::AsCopy).unwrap();
+    assert!(copy().failed.is_empty());
+    let sibling = std::fs::read_dir(&vault).unwrap().flatten().map(|e| e.path())
+        .find(|p| p != &path && p.is_file()).unwrap();
+    std::fs::write(&sibling, "edited copy").unwrap();
+    assert_eq!(copy().failed.len(), 1);
+    assert_eq!(std::fs::read(sibling).unwrap(), b"edited copy");
+}
+
+#[test]
+fn an_empty_blob_is_not_a_recoverable_backup() {
+    let (_dir, vault) = tmp_vault();
+    let id = publish(&vault, &[("a.md", b"old")], "2026-01-01T00:00:00Z");
+    std::fs::write(vault.join("a.md"), []).unwrap();
+    let page = VersionScope::Page("a.md".into());
+    assert!(restore_version(&vault, &id, page, RestoreMode::InPlace).is_err());
+    assert_eq!(std::fs::metadata(vault.join("a.md")).unwrap().len(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_untracked_link_cannot_be_replaced_without_a_backup() {
+    let (_dir, vault) = tmp_vault();
+    let id = publish(&vault, &[("a.md", b"old")], "2026-01-01T00:00:00Z");
+    let path = vault.join("a.md");
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink("missing", &path).unwrap();
+    let request = restore::Request {
+        vault: &vault, store: HistoryStore::in_vault(&vault), id,
+        current: SourceTree::from_sources(Default::default()), target: "moss".into(),
+    };
+    assert!(request.apply(VersionScope::Page("a.md".into()), RestoreMode::InPlace, &|_, _| panic!()).is_err());
+    assert_eq!(std::fs::read_link(&path).unwrap(), Path::new("missing"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_parent_cannot_redirect_restore_or_copy() {
+    let (dir, vault) = tmp_vault();
+    let id = publish(&vault, &[("posts/a.md", b"old")], "2026-01-01T00:00:00Z");
+    let outside = dir.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::rename(vault.join("posts"), dir.path().join("before")).unwrap();
+    std::os::unix::fs::symlink(&outside, vault.join("posts")).unwrap();
+    for mode in [RestoreMode::AsCopy, RestoreMode::InPlace] {
+        let answer = restore_version(&vault, &id, VersionScope::Page("posts/a.md".into()), mode);
+        assert!(answer.is_err() || !answer.unwrap().failed.is_empty());
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn a_later_removal_rechecks_its_backup_after_an_earlier_change() {
+    let (_dir, vault) = tmp_vault();
+    let id = publish(&vault, &[("home.md", b"old")], "2026-01-01T00:00:00Z");
+    std::fs::write(vault.join("a.md"), "one").unwrap();
+    std::fs::write(vault.join("b.md"), "two").unwrap();
+    let trash = |root: &Path, path: &str| {
+        assert_eq!(path, "a.md");
+        std::fs::write(root.join("b.md"), "later").unwrap();
+        Ok(())
+    };
+    let report = restore_version_with(&vault, &id, VersionScope::Site, RestoreMode::InPlace, &trash).unwrap();
+    assert_eq!(report.trashed, ["a.md"]);
+    assert_eq!(report.failed[0].path, "b.md");
+    assert_eq!(std::fs::read(vault.join("b.md")).unwrap(), b"later");
 }

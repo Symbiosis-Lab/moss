@@ -27,6 +27,27 @@ fn the_embedded_bundle_is_the_pinned_release() {
     assert!(header.contains(&format!("Pele {}", engine::pele_version())), "{header}");
 }
 
+/// The bundle is read once per process, so the check runs in a child of this
+/// test binary with `MOSS_PACK_DIR` pointing at a damaged pack.
+#[test]
+fn a_damaged_pele_pack_in_the_pack_dir_is_read_first_and_refused() {
+    let name = "a_damaged_pele_pack_in_the_pack_dir_is_read_first_and_refused";
+    if std::env::var_os("MOSS_PACK_DIR").is_none() {
+        let packs = tempfile::tempdir().unwrap();
+        std::fs::write(packs.path().join(crate::infra::packs::Pack::Pele.file_name()), b"not the pack").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--nocapture", "--test-threads=1"])
+            .env("MOSS_PACK_DIR", packs.path())
+            .output()
+            .unwrap();
+        let out = format!("{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+        assert!(child.status.success() && out.contains("1 passed"), "{out}");
+        return;
+    }
+    let error = engine::bundle_source().unwrap_err();
+    assert!(matches!(error, EngineError::Pack(crate::infra::packs::PackError::Mismatch { .. })), "{error:?}");
+}
+
 #[test]
 fn every_corpus_type_draws() {
     let valid = corpus("valid");
@@ -78,7 +99,9 @@ fn a_deep_recursion_is_refused_not_a_crash() {
 
 #[test]
 fn an_allocation_past_the_memory_limit_is_refused() {
-    assert!(matches!(engine::eval("const a = []; for (;;) a.push(new Array(1e6).fill(1))"), Err(EngineError::Engine(_))));
+    // One block twice the cap, so the refusal cannot race the time budget on a loaded machine.
+    let result = engine::eval("new ArrayBuffer(512 * 1024 * 1024).byteLength");
+    assert!(matches!(result, Err(EngineError::Engine(_))), "{result:?}");
     assert!(engine::render("pie\n  \"a\" : 1\n", "d0w", 0).is_ok());
 }
 

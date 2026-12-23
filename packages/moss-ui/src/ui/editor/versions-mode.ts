@@ -133,6 +133,7 @@ export function createVersionsMode(host: VersionsModeHost): VersionsMode {
             // Same contract every other restore trigger in the surface uses
             // (run-action.ts): a failed Result or a rejection ends in a toast.
             onClick: () => void runAction({
+              name: 'versions.undo',
               key: 'versions-undo',
               run: () => engine.restoreVersion(restored.undoId!, restored.scope, 'in_place'),
             }),

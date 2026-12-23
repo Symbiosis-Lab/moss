@@ -47,6 +47,9 @@ export interface ProblemInputs {
    *  open page — the file picker's `assetRefForPath`. A host without one gets
    *  no "Use <file>" fixes. */
   refForPath?: (absolutePath: string) => Promise<string | null>;
+  /** Creates the page a missing link names, for the open page, by the same rule
+   *  as every other new page. A host without one gets no "Create page" fix. */
+  createPage?: (title: string) => Promise<unknown>;
   /** Absolute project root, to place an ambiguous candidate's root-relative path. */
   projectRoot: () => string | null;
 }
@@ -78,7 +81,7 @@ function replaceLinkDestination(view: EditorView, at: number, target: string, in
 /** Replace the path, only if it still reads what it read when the card was
  *  built: the reference form is fetched first, and the author may have typed
  *  meanwhile. */
-function replaceImagePath(view: EditorView, path: { from: number; to: number }, target: string, insert: string): void {
+function replacePath(view: EditorView, path: { from: number; to: number }, target: string, insert: string): void {
   if (path.to > view.state.doc.length || view.state.doc.sliceString(path.from, path.to) !== target) return;
   view.dispatch({ changes: { ...path, insert } });
 }
@@ -102,7 +105,7 @@ function imageProblem(env: Envelope, target: string, path: { from: number; to: n
     label: t('problem.fix_use', { ref: root ? toRelative(absolutePath, root) : baseName(absolutePath) }),
     run: async (view) => {
       const ref = await refForPath(absolutePath);
-      if (ref) replaceImagePath(view, path, target, ref);
+      if (ref) replacePath(view, path, target, ref);
     },
   }] : []);
   const useCandidates = (): CardAction[] =>
@@ -121,18 +124,15 @@ function imageProblem(env: Envelope, target: string, path: { from: number; to: n
       fixes: useCandidates(),
     };
   }
-  const provenance = env.resolved?.provenance;
-  if (env.resolved && provenance === 'case-mismatch') {
+  // A path found by search, or from the folder's root, publishes correctly and is no problem.
+  if (env.resolved?.provenance === 'case-mismatch') {
     const name = baseName(env.resolved.absolute_path);
     return { ...base, consequence: 'warns', sentence: t('problem.image_case', { name }), fixes: useFile(env.resolved.absolute_path) };
-  }
-  if (env.resolved && provenance === 'separator-fallback') {
-    return { ...base, consequence: 'warns', sentence: t('problem.image_separator'), fixes: useFile(env.resolved.absolute_path) };
   }
   return null;
 }
 
-function linkProblem(env: Envelope, target: string, from: number, to: number, construct: { from: number; to: number }): Problem | null {
+function linkProblem(env: Envelope, target: string, from: number, to: number, construct: { from: number; to: number }, inputs: ProblemInputs): Problem | null {
   const base = { from, to, construct, title: target };
   const update = (key: 'problem.fix_update' | 'problem.fix_use', url: string): CardAction => ({
     label: t(key, { ref: url }),
@@ -147,7 +147,11 @@ function linkProblem(env: Envelope, target: string, from: number, to: number, co
     return { ...base, consequence: 'warns', sentence: t('problem.link_mismatch', { canonical: env.url }), fixes: [update('problem.fix_use', env.url)] };
   }
   if (env.kind.kind === 'not-found') {
-    return { ...base, consequence: 'draft', sentence: t('problem.link_missing', { target }), fixes: [] };
+    const title = target.replace(/\.md$/i, '');
+    const create: CardAction[] = inputs.createPage && !/[/#]/.test(title)
+      ? [{ label: t('problem.fix_create'), run: async () => { await inputs.createPage?.(title); } }]
+      : [];
+    return { ...base, consequence: 'draft', sentence: t('problem.link_missing', { target }), fixes: create };
   }
   return null;
 }
@@ -157,19 +161,35 @@ function linkProblem(env: Envelope, target: string, from: number, to: number, co
 export function referenceProblems(state: EditorState, inputs: ProblemInputs): { problems: Problem[]; answered: Array<{ from: number; to: number }> } {
   const problems: Problem[] = [];
   const answered: Array<{ from: number; to: number }> = [];
-  for (const { target, from, to, nodeFrom, nodeTo } of extractImageTargets(state)) {
-    const env = target ? inputs.resolvedCache.get(target, true) : undefined;
-    if (!env) continue;
-    answered.push({ from, to });
-    const problem = imageProblem(env, target, { from, to }, { from: nodeFrom, to: nodeTo }, inputs);
-    if (problem) problems.push(problem);
-  }
-  for (const { target, from, to, nodeFrom, nodeTo } of extractLinkTargets(state)) {
-    const env = target ? inputs.resolvedCache.get(target, false) : undefined;
-    if (!env) continue;
-    answered.push({ from, to });
-    const problem = linkProblem(env, target, from, to, { from: nodeFrom, to: nodeTo });
-    if (problem) problems.push(problem);
+  for (const embed of [true, false]) {
+    const targets = embed ? extractImageTargets(state) : extractLinkTargets(state);
+    for (const { target, wiki, from, to, nodeFrom, nodeTo } of targets) {
+      const env = target ? inputs.resolvedCache.get(target, embed, wiki) : undefined;
+      if (!env) continue;
+      const construct = { from: nodeFrom, to: nodeTo };
+      if (env.kind.kind === 'ambiguous-note') {
+        // A wiki alias is display text. Mark and edit the destination the pointer acts on.
+        const site = !embed && referenceSiteAt(state, nodeFrom);
+        const path = site ? { from: site.targetFrom, to: site.targetTo } : { from, to };
+        answered.push(path);
+        const hash = target.indexOf('#');
+        const fragment = hash < 0 ? '' : target.slice(hash);
+        problems.push({
+          ...path, construct, title: target, consequence: 'warns',
+          sentence: t('problem.note_ambiguous'),
+          fixes: env.candidates.map((candidate) => ({
+            label: t('problem.fix_use', { ref: candidate }),
+            run: (view) => replacePath(view, path, target, `/${candidate}${fragment}`),
+          })),
+        });
+        continue;
+      }
+      answered.push({ from, to });
+      const problem = embed
+        ? imageProblem(env, target, { from, to }, construct, inputs)
+        : linkProblem(env, target, from, to, construct, inputs);
+      if (problem) problems.push(problem);
+    }
   }
   return { problems, answered };
 }
@@ -257,9 +277,9 @@ const problemMarks = EditorView.decorations.compute([problemsField, 'selection']
   return builder.finish();
 });
 
-/** The problem covering `pos`, if any. */
-export function problemAt(state: EditorState, pos: number): Problem | null {
-  return state.field(problemsField, false)?.all.find((p) => pos >= p.from && pos <= p.to) ?? null;
+/** The problem covering `pos`, or any part of `pos`..`to`, if any. */
+export function problemAt(state: EditorState, pos: number, to = pos): Problem | null {
+  return state.field(problemsField, false)?.all.find((p) => to >= p.from && pos <= p.to) ?? null;
 }
 
 /** Puts the problem's sentence first in whatever card claims the position, and

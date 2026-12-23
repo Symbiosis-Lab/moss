@@ -31,7 +31,8 @@ pub const CANCELLED: &str = "sign-in cancelled";
 pub const TOO_LONG: &str = "the sign-in took longer than ten minutes";
 
 /// An address moss may hand to the system browser: `https`, or plain `http`
-/// to a loopback literal (a local test server). Anything else — `file:`,
+/// to a loopback literal or the exact name `localhost`, which browsers resolve
+/// to this computer themselves (a local test server). Anything else — `file:`,
 /// `javascript:`, an app's custom scheme — would let a plugin open more than a
 /// web page. The refusal names only the scheme: the address can carry `state`.
 pub fn check_browser_address(address: &str) -> Result<url::Url, String> {
@@ -39,7 +40,8 @@ pub fn check_browser_address(address: &str) -> Result<url::Url, String> {
     let loopback = match url.host() {
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-        _ => false,
+        Some(url::Host::Domain(name)) => name == "localhost",
+        None => false,
     };
     match url.scheme() {
         "https" if url.has_host() => Ok(url),
@@ -281,7 +283,8 @@ pub(crate) mod tests {
         assert!(check_browser_address("https://mastodon.social/oauth/authorize?x=1").is_ok());
         assert!(check_browser_address("http://127.0.0.1:8080/oauth").is_ok());
         assert!(check_browser_address("http://[::1]:8080/oauth").is_ok());
-        for refused in ["file:///etc/passwd", "javascript:alert(1)", "moss://open", "http://example.com/", "http://localhost:80/", "ftp://example.com/", "not a url", "https://"] {
+        assert!(check_browser_address("http://localhost:8080/oauth").is_ok());
+        for refused in ["file:///etc/passwd", "javascript:alert(1)", "moss://open", "http://example.com/", "http://localhost.example.com/", "http://a.localhost:80/", "ftp://example.com/", "not a url", "https://"] {
             assert!(check_browser_address(refused).is_err(), "{refused} must be refused");
         }
     }
@@ -302,7 +305,7 @@ pub(crate) mod tests {
     }
 
     /// Whether the listener at `redirect` is gone, within a second.
-    async fn stops_listening(redirect: &str) -> bool {
+    pub(crate) async fn stops_listening(redirect: &str) -> bool {
         let addr = redirect.trim_start_matches("http://").split('/').next().unwrap().to_string();
         for _ in 0..50 {
             if tokio::net::TcpStream::connect(&addr).await.is_err() {

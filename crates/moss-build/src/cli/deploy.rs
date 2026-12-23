@@ -1,4 +1,4 @@
-//! `moss deploy` — publish a folder from a terminal, in either binary.
+//! `moss publish` — publish a folder from a terminal, in either binary.
 //!
 //! [`run`] is the open binary's whole command; the app enters at [`publish`]
 //! from `startup::headless::intercept`, having already parsed the same
@@ -78,7 +78,7 @@ fn printing() -> Arc<dyn DeploySink> {
     Arc::new(PrintingSink::default())
 }
 
-/// The `moss deploy` flags, parsed once for both binaries.
+/// The `moss publish` flags, parsed once for both binaries.
 ///
 /// Same reason `moss build`'s live in [`crate::ops::BuildFlags`]: two argument
 /// parsers holding one policy drift silently, and the two here are decisions
@@ -121,8 +121,8 @@ pub struct DeployFlags {
     /// `--json`, with `--dry-run`: print the dry run as JSON, every list in
     /// full, for a script or an agent.
     pub json: bool,
-    /// `--retry-copies=<channel>`: send again the copies on that channel whose
-    /// last send stopped before the network answered.
+    /// `--retry-copies=<channel>`: send again the copies on that channel that
+    /// the network refused or whose last send stopped before it answered.
     pub retry_copies: Vec<String>,
     /// `--copies-of=<file>`: send only this page's copies this run; with
     /// `--retry-copies`, a copy handed to the author is handed over again.
@@ -144,9 +144,9 @@ pub struct DeployFlags {
     pub take_over: bool,
 }
 
-/// A parsed `moss deploy` command line.
+/// A parsed `moss publish` command line.
 ///
-/// [`Self::parse`] takes everything after `moss deploy` and is the only place
+/// [`Self::parse`] takes everything after `moss publish` and is the only place
 /// either binary reads a deploy argument. `Err` is the whole text to print on
 /// stderr before exiting 1 — usage for a missing folder, an `error:` line for
 /// anything the command does not accept.
@@ -202,7 +202,7 @@ impl DeployArgs {
                 }
                 a => {
                     if folder.is_some() {
-                        return Err("error: deploy takes one folder".to_string());
+                        return Err("error: publish takes one folder".to_string());
                     }
                     folder = Some(a);
                 }
@@ -215,7 +215,7 @@ impl DeployArgs {
             return Err("error: --connect runs the check itself; it goes alone, or with --to".into());
         }
         if flags.json && !flags.dry_run && !flags.check && !flags.connect {
-            return Err("error: --json goes with --dry-run, --check or --connect; a deploy itself prints the published address".to_string());
+            return Err("error: --json goes with --dry-run, --check or --connect; a publish itself prints the published address".to_string());
         }
         if flags.dry_run && flags.to.is_some() {
             return Err("error: --dry-run doesn't cover your own server yet; --check says whether moss can publish there".into());
@@ -246,7 +246,7 @@ impl DeployArgs {
     }
 }
 
-/// `args` is everything after `moss deploy`.
+/// `args` is everything after `moss publish`.
 pub fn run(args: &[String]) -> i32 {
     let parsed = match DeployArgs::parse(args) {
         Ok(parsed) => parsed,
@@ -257,43 +257,40 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     let root = VaultRoot::resolve(&parsed.folder);
-    let path = std::path::Path::new(root.as_str());
-    if let Err(code) = check_folder(path, &parsed.folder) {
-        return code;
-    }
-
-    let route = DeployRoute::resolve(path, parsed.flags.prebuilt.as_deref());
-    report(
-        publish(path, &route, &crate::cli::host::cli_host_ports, &parsed.flags),
-        &parsed.folder,
-        parsed.flags.json,
-    )
+    let path = root.path();
+    let result = validate_folder(path, &parsed.folder).and_then(|()| {
+        let route = DeployRoute::resolve(path, parsed.flags.prebuilt.as_deref());
+        publish(path, &route, &crate::cli::host::cli_host_ports, &parsed.flags)
+    });
+    report(result, &parsed.folder, parsed.flags.json)
 }
 
-/// The two refusals that precede any route decision, shared so the app binary
-/// cannot answer them differently.
+/// Check the folder before route selection, reporting refusals on stderr.
 ///
 /// `display` is the folder as the user typed it, because a resolved absolute
 /// path in an error about a folder that does not exist names something the
 /// user never wrote.
 pub fn check_folder(path: &std::path::Path, display: &str) -> Result<(), i32> {
+    validate_folder(path, display).map_err(|message| report(Err(message), display, false))
+}
+
+fn validate_folder(path: &std::path::Path, display: &str) -> Result<(), String> {
     if !path.is_dir() {
-        eprintln!("error: folder does not exist: {}", display);
-        return Err(1);
+        return Err(format!("folder does not exist: {display}"));
     }
-    // Refuse a folder that belongs to an existing vault, contains moss sites
-    // below it, or is drive/home-shaped.
-    if let Err(msg) = crate::cli::site_guard::guard_cli_open(&path.to_string_lossy(), "deploy") {
-        eprintln!("error: {}", msg);
-        return Err(1);
-    }
-    Ok(())
+
+    crate::cli::site_guard::guard_cli_open(&path.to_string_lossy(), "publish")
+}
+
+#[test]
+fn check_folder_keeps_the_host_exit_code_contract() {
+    let _: fn(&std::path::Path, &str) -> Result<(), i32> = check_folder;
 }
 
 /// Run a resolved route to completion on its own runtime.
 ///
 /// Both binaries call this, which is the point: since C4g the app's
-/// `moss deploy` is not a second implementation of publish-from-a-terminal but
+/// `moss publish` is not a second implementation of publish-from-a-terminal but
 /// the same one, reached through `startup::headless::intercept`. `host_ports`
 /// is the only thing that differs — the app supplies the real plugin runtime
 /// and its config writers, the open binary a headless store.
@@ -304,7 +301,7 @@ pub fn check_folder(path: &std::path::Path, display: &str) -> Result<(), i32> {
 pub fn publish(
     folder: &std::path::Path,
     route: &DeployRoute,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     flags: &DeployFlags,
 ) -> Result<DeployReport, String> {
     // After the argument and folder checks, and both unconditional.
@@ -369,14 +366,14 @@ pub fn publish(
     }))
 }
 
-/// What `moss deploy` does once its process-wide setup is done: describe the
+/// What `moss publish` does once its process-wide setup is done: describe the
 /// publish for `--dry-run`, otherwise run the route's own send. Apart from
 /// [`publish`] so a test can reach it without installing the headless logger
 /// and plugin admission, which are global to the process.
 async fn dispatch(
     folder: &std::path::Path,
     route: &DeployRoute,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     flags: &DeployFlags,
     sink: &Arc<dyn DeploySink>,
@@ -426,7 +423,7 @@ async fn dispatch(
 async fn send(
     folder: &std::path::Path,
     route: &DeployRoute,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     flags: &DeployFlags,
     sink: &Arc<dyn DeploySink>,
@@ -498,7 +495,7 @@ async fn send(
 /// build and publish.
 async fn server_route(
     folder: &std::path::Path,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     flags: &DeployFlags,
     sink: &Arc<dyn DeploySink>,
@@ -516,8 +513,7 @@ async fn server_route(
         accept_stale_content: flags.accept_stale_content,
         ..Default::default()
     };
-    let (landed, published) = check::build_and_publish(folder, host_ports, plugins, overrides, flags.take_over, &keys, sink).await?;
-    Ok(DeployReport::Push(PushResult::Success { url: landed.url, files_uploaded: published.uploaded, files_removed: published.removed }))
+    check::build_and_publish(folder, host_ports, plugins, overrides, flags.take_over, &keys, sink).await.map(DeployReport::Push)
 }
 
 /// A check as the terminal shows it: the key line to add first (a refused
@@ -526,11 +522,11 @@ fn check_lines(checked: &crate::deploy::direct::check::Checked, folder: &str) ->
     let mut lines: Vec<String> = checked.authorized_key.iter().cloned().collect();
     lines.extend(checked.steps.iter().map(|s| format!("{} {}", if s.passed { "✓" } else { "✗" }, s.text)));
     if let Some(fingerprint) = &checked.trust {
-        lines.push(format!("To trust it: moss deploy {folder} --check --trust {fingerprint}"));
+        lines.push(format!("To trust it: moss publish {folder} --check --trust {fingerprint}"));
     }
     use crate::deploy::direct::sftp::Refusal;
     match checked.steps.last().and_then(|s| s.refusal.as_ref()) {
-        Some(Refusal::KeyRefused { .. }) => lines.push(format!("To add it with your own ssh key: moss deploy {folder} --connect")),
+        Some(Refusal::KeyRefused { .. }) => lines.push(format!("To add it with your own ssh key: moss publish {folder} --connect")),
         Some(Refusal::NeedsPassword { .. } | Refusal::PasswordRefused { .. } | Refusal::KeysOnly { .. }) => {
             lines.push("Add the line above to ~/.ssh/authorized_keys on the server.".into())
         }
@@ -541,7 +537,7 @@ fn check_lines(checked: &crate::deploy::direct::check::Checked, folder: &str) ->
 
 /// Turn a publish outcome into what the terminal sees and the exit code.
 ///
-/// The URL is the only thing on stdout, so `$(moss deploy .)` is the site
+/// The URL is the only thing on stdout, so `$(moss publish .)` is the site
 /// address and nothing else; progress and errors are stderr.
 /// `json` is `--json`: the dry run, or any failure, printed as JSON instead.
 pub fn report(result: Result<DeployReport, String>, folder_display: &str, json: bool) -> i32 {
@@ -551,7 +547,7 @@ pub fn report(result: Result<DeployReport, String>, folder_display: &str, json: 
         return code;
     }
     match result {
-        Ok(DeployReport::Push(PushResult::Success { url, files_uploaded, files_removed })) => {
+        Ok(DeployReport::Push(PushResult::Success { url, files_uploaded, files_removed, .. })) => {
             println!("{}", url);
             eprintln!("{}", published_line(folder_display, &url, files_uploaded, files_removed));
             eprint!("{}", removed_by_author(folder_display));
@@ -651,13 +647,13 @@ fn json_report(result: &Result<DeployReport, String>) -> (String, i32) {
         Ok(DeployReport::Checked(checked)) => {
             (serde_json::to_string_pretty(checked).expect("a check serializes"), if checked.passed() { 0 } else { 1 })
         }
-        Ok(_) => (super::list::json_error("--json describes a dry run, and this was a deploy"), 1),
+        Ok(_) => (super::list::json_error("--json describes a dry run, and this was a publish"), 1),
         Err(e) => (super::list::json_error(e), 1),
     }
 }
 
 fn usage() -> String {
-    super::commands::help_for("deploy").expect("deploy is in the command table")
+    super::commands::help_for("publish").expect("publish is in the command table")
 }
 
 #[cfg(test)]
@@ -843,7 +839,7 @@ mod removal_flag_tests {
     }
 }
 
-/// `moss deploy --dry-run`, through the same `publish` and `report` the
+/// `moss publish --dry-run`, through the same `publish` and `report` the
 /// command runs. The fixture's last publish listed `feed.xml`, which this
 /// build does not produce, so a real deploy of it would be refused.
 #[cfg(test)]
@@ -1150,6 +1146,15 @@ mod dry_run_tests {
         reason
     }
 
+    /// The server was asked and gave no answer, so the check never passes.
+    fn unreached_reason(dry: &crate::deploy::dry_run::DryRun) -> &str {
+        let crate::deploy::dry_run::Owner::Unreached { reason } = &dry.owner else { panic!("{:?}", dry.owner) };
+        let text = dry.render();
+        assert!(text.contains("Publish check: not complete") && !text.contains("passes"), "{text}");
+        assert!(dry.refusal.is_none(), "{dry:?}");
+        reason
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_dry_run_asks_the_server_whether_this_key_may_publish_and_sends_nothing_else() {
         let fx = Fixture::answered_by(false, StandIn::json(200, r#"{"generation_id":"live-gen-0001","deployed_at":1}"#).await);
@@ -1207,30 +1212,28 @@ mod dry_run_tests {
     /// A 401 is a clock or signing fault, not another owner: `--email` would
     /// not fix it, so it refuses nothing and says what the server said.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_rejected_signature_is_unchecked_not_a_refusal() {
+    async fn a_rejected_signature_is_unreached_not_a_refusal() {
         let fx = Fixture::answered_by(false, StandIn::json(401, r#"{"error":"Request timestamp expired"}"#).await);
         let dry = dry_run_against(&fx).await;
-        assert!(unchecked_reason(&dry).contains("Request timestamp expired"), "{dry:?}");
-        assert!(dry.render().contains("and whether another copy published since"), "{}", dry.render());
-        assert!(dry.refusal.is_none(), "{dry:?}");
+        assert!(unreached_reason(&dry).contains("Request timestamp expired"), "{dry:?}");
+        assert!(dry.render().contains("Publishing: not known, because the server could not be asked"), "{}", dry.render());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn an_edge_challenge_is_unchecked_not_a_refusal() {
+    async fn an_edge_challenge_is_unreached_not_a_refusal() {
         let fx = Fixture::answered_by(false, StandIn::new(403, &[("cf-mitigated", "challenge")], |_, _| String::new()).await);
         let dry = dry_run_against(&fx).await;
-        unchecked_reason(&dry);
-        assert!(dry.refusal.is_none(), "{dry:?}");
+        unreached_reason(&dry);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn an_unreachable_server_is_unchecked_and_the_dry_run_still_reports() {
+    async fn an_unreachable_server_is_unreached_and_the_dry_run_still_reports() {
         let fx = Fixture::new(false).await;
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         std::env::set_var("MOSS_SETA_URL", format!("http://{closed}"));
         let dry = dry_run_against(&fx).await;
-        assert!(unchecked_reason(&dry).contains("could not be asked"), "{dry:?}");
-        assert!(dry.refusal.is_none(), "{dry:?}");
+        unreached_reason(&dry);
+        assert_eq!(dry.to_json()["owner"]["state"], "unreached");
     }
 
     /// Loading an identity in the format before the current one rewrites it,
@@ -1290,9 +1293,49 @@ mod dry_run_tests {
         assert!(dry.refusal.is_none(), "{dry:?}");
     }
 
+    /// A server that is not serving this folder's last publish (an older
+    /// build, as when it lost the newest generation) holds files the record
+    /// says it has, so the record's count of nothing to upload is not reported.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_server_serving_an_older_build_is_not_reported_as_nothing_to_upload() {
+        // Deployed before this folder's record was published.
+        let fx = Fixture::answered_by(false, StandIn::json(200, r#"{"generation_id":"older","deployed_at":1789030800}"#).await);
+        let site = fx.dir.path().join("_site");
+        std::fs::create_dir_all(&site).unwrap();
+        std::fs::write(site.join("index.html"), "<p>hi</p>").unwrap();
+        crate::build::manifest::published_record::save(
+            &MossPaths::new(fx.dir.path()),
+            &PublishedSnapshot {
+                generation_id: "ours".into(),
+                target: "moss:dry-test".into(),
+                published_at: "2026-09-20T09:12:30+00:00".into(),
+                files: crate::deploy::prebuilt::build_manifest_from_dir(&site).unwrap(),
+                asset_source_to_output: Some(Default::default()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let dry = prebuilt_dry_run(&fx).await;
+        assert!(dry.refusal.is_none(), "{dry:?}");
+        assert!(
+            matches!(&dry.transfer, crate::deploy::dry_run::Transfer::ServerDiffers { live, .. } if live == "older"),
+            "{:?}",
+            dry.transfer
+        );
+        assert!(!dry.render().contains("would upload 0"), "{}", dry.render());
+
+        let built = dry_run_against(&fx).await;
+        assert!(matches!(&built.transfer, crate::deploy::dry_run::Transfer::ServerDiffers { .. }), "{:?}", built.transfer);
+    }
+
     /// A folder that never published: no `site_id`, and `moss env` run or not.
     async fn unpublished(environment: bool) -> Fixture {
-        let fx = Fixture::new(false).await;
+        unpublished_answered_by(environment, StandIn::json(200, r#"{"available":true}"#).await)
+    }
+
+    fn unpublished_answered_by(environment: bool, seta: StandIn) -> Fixture {
+        let fx = Fixture::answered_by(false, seta);
         std::fs::remove_file(fx.dir.path().join(".moss/state.toml")).unwrap();
         std::fs::remove_dir_all(fx.dir.path().join(".moss/identity")).unwrap();
         if environment {
@@ -1345,7 +1388,7 @@ mod dry_run_tests {
 
         assert!(dry.needs_verification, "{dry:?}");
         assert!(dry.render().contains("--email <address>"), "{}", dry.render());
-        assert!(fx.requests().is_empty(), "a dry run must not contact the server");
+        assert!(fx.requests().iter().all(|r| r.ends_with("/available")), "only the public name check: {:?}", fx.requests());
     }
 
     /// A registered site whose key is gone is not signed in: a new key would be
@@ -1363,7 +1406,7 @@ mod dry_run_tests {
         let name = crate::vault::paths::VaultRoot::resolve(fx.dir.path()).name().to_string();
         let host = crate::deploy::sign_in_host(&fx.dir.path().to_string_lossy(), Some("dry-test"));
         assert!(host.starts_with("dry-test."), "the site's address, not the service: {host}");
-        let expected = format!("{name} isn't signed in to {host}. Sign it in: moss deploy {} --email <address>", fx.dir.path().display());
+        let expected = format!("{name} isn't signed in to {host}. Sign it in: moss publish {} --email <address>", fx.dir.path().display());
         let err = fx.run(false).await.expect_err("a lost key must refuse");
         assert_eq!(err, expected);
         assert_eq!(crate::identity::Identity::read_pubkey(fx.dir.path()), pubkey, "the old key stays named");
@@ -1429,11 +1472,33 @@ mod dry_run_tests {
         let report = fx.run(true).await.expect("a dry run reports");
         let DeployReport::DryRun(dry) = &report else { panic!("expected a dry run, got {report:?}") };
 
-        assert!(dry.would_register.is_some(), "{dry:?}");
+        let name = dry.would_register.clone().expect("a first publish registers a site");
         assert!(dry.render().contains("would register the site"), "{}", dry.render());
+        assert!(dry.render().contains("Publish check: passes."), "{}", dry.render());
         assert!(!fx.dir.path().join(".moss/identity").exists(), "no key may be created");
         assert!(!fx.dir.path().join(".moss/state.toml").exists(), "no site may be registered");
-        assert!(fx.requests().is_empty());
+        assert_eq!(fx.requests(), [format!("GET /api/sites/{name}/available")], "only the name is asked about");
+    }
+
+    /// A first publish under a name another site holds is refused at
+    /// registration, so the dry run asks and says so instead of passing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_publish_dry_run_under_a_taken_name_is_refused() {
+        let fx = unpublished_answered_by(true, StandIn::json(200, r#"{"available":false}"#).await);
+        let dry = dry_run_against(&fx).await;
+        let refusal = dry.refusal.as_ref().expect("a taken name refuses the deploy");
+        assert_eq!(refusal.kind, crate::deploy::RefusalKind::NameTaken);
+        assert!(refusal.text.contains("is taken") && refusal.text.contains("--site-id=<name>"), "{}", refusal.text);
+        assert!(!dry.render().contains("Publish check: passes"), "{}", dry.render());
+    }
+
+    /// A first publish whose name the server could not be asked about may
+    /// still be refused at registration, so the check does not pass.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_publish_dry_run_the_server_did_not_answer_does_not_pass() {
+        let fx = unpublished_answered_by(true, StandIn::json(500, r#"{"error":"boom"}"#).await);
+        let dry = dry_run_against(&fx).await;
+        assert!(unreached_reason(&dry).contains("boom"), "{dry:?}");
     }
 
     /// A prebuilt folder is described from the files on disk, not refused.
@@ -1508,7 +1573,7 @@ mod dry_run_tests {
     }
 }
 
-/// `moss deploy --email` reaches the verification through `dispatch`, the
+/// `moss publish --email` reaches the verification through `dispatch`, the
 /// function every deploy goes through after the flags are parsed.
 #[cfg(test)]
 mod email_wiring_tests {
@@ -1516,16 +1581,16 @@ mod email_wiring_tests {
     use crate::identity::verify_email::verify_email_tests::{Folder, Seta};
 
     async fn deploy(folder: &Folder, email: Option<&str>) -> Result<DeployReport, String> {
+        deploy_with(folder, DeployFlags { email: email.map(str::to_string), ..DeployFlags::default() }).await
+    }
+
+    async fn deploy_with(folder: &Folder, flags: DeployFlags) -> Result<DeployReport, String> {
         std::fs::create_dir_all(folder.dir.path().join(".moss")).unwrap();
         std::fs::write(folder.dir.path().join(".moss/config.toml"), "environment = \"staging\"\n").unwrap();
         let site = folder.dir.path().join("_site");
         std::fs::create_dir_all(&site).unwrap();
         std::fs::write(site.join("index.html"), "<p>hi</p>").unwrap();
-        let flags = DeployFlags {
-            email: email.map(str::to_string),
-            overwrite_newer: true,
-            ..DeployFlags::default()
-        };
+        let flags = DeployFlags { overwrite_newer: true, ..flags };
         dispatch(
             folder.dir.path(),
             &DeployRoute::Prebuilt { dir: site },
@@ -1590,6 +1655,22 @@ mod email_wiring_tests {
         assert_eq!(seta.count("POST /auth/request"), 1, "{result:?}");
         assert_eq!(seta.count_exact("POST /api/sites"), 2, "refused once, registered on the retry: {result:?}");
         assert!(result.is_ok(), "the retry publishes: {result:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_site_id_naming_another_site_than_the_folders_is_refused_not_ignored() {
+        for dry_run in [false, true] {
+            let seta = Seta::start(1, "verified").await;
+            let folder = Folder::new(&seta);
+            std::fs::write(folder.dir.path().join(".moss/state.toml"), "[deployment]\nsite_id = \"my-site\"\n").unwrap();
+
+            let flags = DeployFlags { site_id: Some("my-site-staging".into()), dry_run, ..DeployFlags::default() };
+            let result = deploy_with(&folder, flags).await;
+
+            let refusal = result.as_ref().err().map(String::as_str).unwrap_or_default();
+            assert!(refusal.contains("\"my-site\"") && refusal.contains("\"my-site-staging\""), "dry run {dry_run}: {result:?}");
+            assert_eq!(seta.count("POST"), 0, "dry run {dry_run}: nothing is sent for either site");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

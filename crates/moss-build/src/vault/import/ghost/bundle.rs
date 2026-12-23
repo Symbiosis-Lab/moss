@@ -25,7 +25,7 @@ impl Bundle {
             zip.file_names().map(|n| n.map(|s| s.into_owned())).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
         } else {
             walkdir::WalkDir::new(&root).max_depth(12).into_iter().filter_map(Result::ok)
-                .filter(|e| e.file_type().is_file()).map(|e| e.path().strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/")).collect()
+                .filter(|e| e.file_type().is_file()).map(|e| moss_core::slug::slashed(e.path().strip_prefix(&root).unwrap())).collect()
         };
         if names.len() > 100_000 { return Err("Export has too many entries".into()); }
         for name in &names { safe_path(name)?; }
@@ -70,7 +70,9 @@ impl Bundle {
         } else {
             let path = fs::canonicalize(self.root.join(name)).map_err(|e| e.to_string())?;
             if !path.starts_with(&self.root) { return Err("Export entry leaves its directory".into()); }
-            fs::File::open(path).map_err(|e| e.to_string())?.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?; // allow:raw_read an export the person handed to the import, read once outside any site folder
+            let file = fs::File::open(path).map_err(|e| e.to_string())?; // allow:raw_read the supplied export outside the site folder
+            if file.metadata().map_err(|e| e.to_string())?.len() > MAX_FILE { return Err("Export entry exceeds size limit".into()); }
+            file.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
         }
         if bytes.len() as u64 > MAX_FILE { return Err("Export entry exceeds size limit".into()); }
         Ok(Some(bytes))

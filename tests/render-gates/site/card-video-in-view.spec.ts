@@ -28,7 +28,7 @@ const CARDS = 6;
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <style>body{margin:0;display:flex;flex-wrap:wrap;gap:20px}body::after{content:"";flex-basis:100%;height:1500px}.moss-card{display:block;height:200px}.moss-card-cover{position:relative;height:180px;width:320px}
 .moss-card-cover video,.cover-thumb{position:absolute;inset:0;width:100%;height:100%}.cover-thumb.is-playing{opacity:0}</style></head><body>
-${Array.from({ length: CARDS }, (_, i) => `<a class="moss-card" href="/p${i}"><div class="moss-card-cover">
+${Array.from({ length: CARDS }, (_, i) => `<a class="moss-card" data-shape="grid" href="/p${i}"><div class="moss-card-cover">
 <video muted loop playsinline preload="metadata"><source src="/clip.webm" type="video/webm"><source src="/clip.mp4" type="video/mp4"></video>
 <img class="cover-thumb" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div></a>`).join("\n")}
 </body></html>`;

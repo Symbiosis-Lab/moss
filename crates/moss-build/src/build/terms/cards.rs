@@ -18,9 +18,10 @@ pub fn set_term_cards(documents: &mut [ParsedDocument], index: &TermIndex) {
     }
 }
 
-/// Runs `expand` with a page stood in for every unclaimed term, cards set, so a
-/// listing expanded before the generated pages exist (a kind's root,
-/// `![[/districts/|style:grid]]`) finds them. The stand-ins leave afterwards.
+/// Runs `expand` with a page stood in for every unclaimed term and every kind
+/// root without one, cards set, so a listing expanded before the generated
+/// pages exist (`![[/districts/|style:grid]]`) finds them and the root's
+/// order. The stand-ins leave afterwards.
 pub fn with_term_pages(
     documents: &mut Vec<ParsedDocument>,
     index: &TermIndex,
@@ -28,7 +29,9 @@ pub fn with_term_pages(
     expand: impl FnOnce(&mut [ParsedDocument]),
 ) {
     let page_count = documents.len();
-    documents.extend(index.unclaimed_keys().map(term_page));
+    let claimed: std::collections::HashSet<&str> = documents.iter().filter_map(|d| d.url_path.strip_suffix("/index.html")).collect();
+    let roots: Vec<&str> = index.roots_in_use().filter(|key| !claimed.contains(key)).collect();
+    documents.extend(index.unclaimed_keys().chain(roots).map(term_page));
     set_term_cards(documents, index);
     expand(documents);
     documents.truncate(page_count);

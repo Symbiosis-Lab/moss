@@ -38,7 +38,7 @@ const SETUP_MISSING: &str = "a publish with no credential stored now reaches the
      Restore the call BEFORE the build — what the target declared is knowable at t=0";
 
 const GATES: &[Gate] = &[
-    // The headless moss-hosted publish (moss deploy <folder>). The route
+    // The headless moss-hosted publish (moss publish <folder>). The route
     // builds first, so its gate reads that build's own verdict — which is why
     // the call sits after `run_pipeline` and not at the top of the driver.
     Gate {

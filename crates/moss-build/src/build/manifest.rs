@@ -74,8 +74,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub(crate) mod preview_originals;
+pub(crate) mod public_output;
 pub(crate) mod publish_view;
-pub use publish_view::{last_publish_state, published_article, published_pages, PublishState, PublishedPages};
+pub use publish_view::{last_publish_state, published_article, published_pages, gates, service_files, PublishState, PublishedPages, ServiceFiles};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use publish_view::{hold_back_for_tests, keep_articles_for_tests};
 
@@ -236,6 +237,10 @@ pub struct PendingManifest {
     /// generation carrying any of these is withheld — see
     /// `ship::ShipVerdict`.
     unverified: std::collections::BTreeMap<String, String>,
+    /// Output path → (the entry it was derived as, its derivation key). A key
+    /// describes the bytes it was bound to and goes with them: `seal` keeps it
+    /// only while the path is still registered as that entry.
+    derivations: HashMap<String, (String, String)>,
     /// Outputs the render declared and a background worker writes. One this
     /// build never wrote is unverified at seal: the previous build's entry
     /// would otherwise drop out of the generation, and publishing it would
@@ -244,8 +249,17 @@ pub struct PendingManifest {
     /// See [`RenderOutcome`].
     outcome: RenderOutcome,
     /// The article map this render built, which its generation's publish reads
-    /// (`publish_view::read_articles`).
+    /// (`ArticleMap::from_generation`).
     articles: Option<std::sync::Arc<crate::build::scan::article_map::ArticleMap>>,
+    /// The same bytes as `articles`, already on disk under a name only this
+    /// render holds.
+    articles_link: Option<std::path::PathBuf>,
+    /// What only moss's service is sent, kept beside the generation and never
+    /// in it (`publish_view::service_files`). `None` leaves the record as it is.
+    service: Option<std::sync::Arc<publish_view::ServiceFiles>>,
+    /// The gate of each gated file, kept beside the generation like `service`
+    /// (`publish_view::gates`).
+    gates: crate::build::emit::members::Gates,
     /// Output path → how `ship_phase` should resolve these staged bytes, for
     /// entries where a producer already knows more than "read `stage_dir`".
     /// Every entry inserted here is immutable, a [`ShipSource::Cas`] or a
@@ -389,9 +403,14 @@ impl PendingManifest {
         inner.captured_at = crate::build::stat::recording_clock();
         // Only this build's own record may vouch for what this build read.
         inner.build_inputs = None;
+        inner.held_copies.clear();
         inner.render_id = Some(uuid::Uuid::new_v4().simple().to_string());
         let carried_source_to_output = std::mem::take(&mut inner.source_to_output);
         let carried_page_meta = std::mem::take(&mut inner.page_meta);
+        let derivations = std::mem::take(&mut inner.derivations)
+            .into_iter()
+            .filter_map(|(path, key)| inner.files.get(&path).map(|entry| (path, (entry.clone(), key))))
+            .collect();
         let carried_page_sources: HashMap<String, crate::build::types::SourceMetadata> = inner
             .sources
             .iter()
@@ -418,9 +437,13 @@ impl PendingManifest {
             carried_page_sources,
             page_sources: HashSet::new(),
             unverified: std::collections::BTreeMap::new(),
+            derivations,
             promised: std::collections::BTreeSet::new(),
             outcome: RenderOutcome::Complete,
             articles: None,
+            articles_link: None,
+            service: None,
+            gates: Default::default(),
             ship_sources: HashMap::new(),
             unwritten_pages: std::collections::BTreeMap::new(),
             carried_pages: Default::default(),
@@ -479,8 +502,18 @@ impl PendingManifest {
         self.promised.insert(path.as_str().to_string());
     }
 
-    pub(crate) fn record_articles(&mut self, articles: std::sync::Arc<crate::build::scan::article_map::ArticleMap>) {
+    pub(crate) fn record_articles(&mut self, articles: std::sync::Arc<crate::build::scan::article_map::ArticleMap>, link: Option<std::path::PathBuf>) {
         self.articles = Some(articles);
+        self.articles_link = link;
+    }
+
+    /// Record the gate of each gated file, which a publish declares to the host.
+    pub(crate) fn record_gates(&mut self, gates: crate::build::emit::members::Gates) {
+        self.gates = gates;
+    }
+
+    pub(crate) fn record_service_files(&mut self, files: publish_view::ServiceFiles) {
+        self.service = Some(std::sync::Arc::new(files));
     }
 
     /// Keep a page's already-published HTML alive when this build could not read
@@ -549,20 +582,29 @@ impl PendingManifest {
         } else {
             crate::build::ship::shipped_hash(rel_path.as_str(), &mount, bytes)
         };
-        self.register_with_hash(rel_path.as_str().to_string(), &hash, bucket, None);
+        self.register_hashed(rel_path, &hash, bucket);
     }
 
     /// [`register`][Self::register] a rendered page and leave its stage write to
     /// the slot pass, which takes it with [`take_unwritten_pages`][Self::take_unwritten_pages].
     pub(crate) fn register_unwritten_page(&mut self, rel_path: &crate::build::served_path::ServedPath, html: String) {
         self.register(rel_path, html.as_bytes(), HashBucket::Files);
+        // At the root register already hashed the annotated bytes. A mount
+        // computes the shipped hash instead, which omits source coordinates.
+        let key = rel_path.as_str();
+        let preview = if self.mount().is_root() {
+            self.inner.files[key].clone()
+        } else {
+            file_entry(&compute_binary_hash(html.as_bytes()))
+        };
+        self.inner.preview_pages.insert(key.to_owned(), preview);
         self.unwritten_pages.insert(rel_path.as_str().to_string(), html);
     }
 
-    /// [`register_hashed`][Self::register_hashed] a page the render left in place,
+    /// Keep the source coordinates of a page the render left in place,
     /// remembering what its stage bytes are.
     pub(crate) fn register_carried_page(&mut self, rel_path: &crate::build::served_path::ServedPath, hash: &str, stage: StageBytes) {
-        self.register_hashed(rel_path, hash, HashBucket::Files);
+        self.register_with_hash(rel_path.as_str().to_string(), hash, HashBucket::Files, None);
         self.carried_pages.insert(rel_path.as_str().to_string(), stage);
     }
 
@@ -594,18 +636,17 @@ impl PendingManifest {
         self.late = Some(HashSet::new());
     }
 
-    /// Apply a manifest registration from a pre-computed xxHash3 hex digest.
-    ///
-    /// Coordinator-only escape hatch: the `ManifestCoordinator` owns the
-    /// `PendingManifest` exclusively and receives `EmitMessage`s that already
-    /// carry a pre-computed hash (the background worker computed it before
-    /// sending). This method is NOT part of the public API — use
-    /// [`register`][PendingManifest::register] everywhere else.
+    /// A replacement owns the path even when its published bytes match.
+    /// Page carries and final slot receipts keep the original source map
+    /// by calling `register_with_hash` directly.
     ///
     /// `oid` is `Some` only when the sender already knows the CAS object
     /// backing these exact staged bytes (the deferred-asset walk and the image
     /// and video encodes); see `ship_sources`.
     pub(crate) fn apply_message(&mut self, rel_path: String, hash: &str, bucket: HashBucket, oid: Option<String>) {
+        if let (Some(_), Some(late)) = (self.inner.preview_pages.remove(&rel_path), self.late.as_mut()) {
+            late.insert(rel_path.clone());
+        }
         self.register_with_hash(rel_path, hash, bucket, oid);
     }
 
@@ -683,6 +724,11 @@ impl PendingManifest {
     /// and `carry_forward_deferred_page` for the other writer.
     pub fn register_page_meta(&mut self, source_path: String, meta: crate::types::content::PageMeta) {
         self.inner.page_meta.insert(source_path, meta);
+    }
+
+    /// Record the sources held back as a drive's copy, for the publish gate.
+    pub fn register_held_copies(&mut self, sources: impl IntoIterator<Item = String>) {
+        self.inner.held_copies.extend(sources);
     }
 
     /// Record a page's raw-source-byte hash, keyed identically to
@@ -859,6 +905,7 @@ impl PendingManifest {
         for key in &previous.notebook_outputs {
             let Some(entry) = previous.files.get(key) else { continue };
             self.touched.insert(key.clone());
+            self.inner.preview_pages.remove(key);
             self.inner.files.insert(key.clone(), entry.clone());
             self.inner.notebook_outputs.insert(key.clone());
         }
@@ -873,18 +920,8 @@ impl PendingManifest {
 
     /// Register a path whose hash the caller already holds.
     ///
-    /// Two callers, one shape. A **receipt**: the writer hashed the bytes as it
-    /// wrote them (the notebook bundle's ~440 files, an injected page, a
-    /// rasterized OG card), so re-reading them to recompute a digest moss
-    /// already knows would be waste — and a read that can fail.
-    /// A **carry-forward**: the previous build's manifest entry, verbatim, for
-    /// an artifact this build did not re-emit (an
-    /// incrementally skipped page keeps `index.html` exactly as the previous
-    /// build wrote it, and without re-registration `remove_stale_html` deletes
-    /// it). Same family as
-    /// [`carry_forward_deferred_page`][PendingManifest::carry_forward_deferred_page]:
-    /// an output that is on disk and is this build's responsibility, without
-    /// its bytes being in hand.
+    /// For output receipts and carried assets. A carried page uses
+    /// `register_carried_page` so its source coordinates survive.
     ///
     /// `hash` must be the digest [`register`][PendingManifest::register] would
     /// have produced (or a previous entry, mode prefix and all); a wrong one
@@ -897,7 +934,7 @@ impl PendingManifest {
         hash: &str,
         bucket: HashBucket,
     ) {
-        self.register_with_hash(rel_path.as_str().to_string(), hash, bucket, None);
+        self.apply_message(rel_path.as_str().to_string(), hash, bucket, None);
     }
 
     /// Give a page this build already registered its final bytes: the manifest
@@ -929,6 +966,14 @@ impl PendingManifest {
         }
         self.register_with_hash(rel_path.as_str().to_string(), hash, HashBucket::Files, oid);
         self.inner.files.get(rel_path.as_str()).cloned()
+    }
+
+    /// Bind `key` to the bytes `rel_path` is registered as now; nothing when
+    /// it is not registered.
+    pub(crate) fn bind_derivation(&mut self, rel_path: String, key: String) {
+        if let Some(entry) = self.inner.files.get(&rel_path) {
+            self.derivations.insert(rel_path, (entry.clone(), key));
+        }
     }
 
     /// Ship `rel_path` from `oid` if `entry` is still what it is registered as:
@@ -1000,6 +1045,10 @@ impl PendingManifest {
         // Bucket-specific tracking: stale-cleanup sets and blocking_keys only.
         match bucket {
             HashBucket::Files => {
+                // A card drawn again may have been an image output before.
+                if rel_path.starts_with(crate::build::served_path::OG_CARD_PREFIX) {
+                    self.inner.image_outputs.remove(&rel_path);
+                }
                 self.blocking_keys.insert(rel_path);
             }
             HashBucket::ImageOutputs => {
@@ -1076,6 +1125,7 @@ impl PendingManifest {
             }
         }
         inner.files.retain(|k, _| touched.contains(k));
+        inner.preview_pages.retain(|k, _| touched.contains(k));
         inner.image_outputs.retain(|k| touched.contains(k));
         inner.video_outputs.retain(|k| touched.contains(k));
         inner.notebook_outputs.retain(|k| touched.contains(k));
@@ -1084,6 +1134,12 @@ impl PendingManifest {
         // sealed manifest either — `register_with_hash` unconditionally marks
         // the path `touched` in the same call that records one, so this can
         // only drop entries the output-bucket prune above also dropped.
+        inner.derivations = self
+            .derivations
+            .into_iter()
+            .filter(|(path, (entry, _))| inner.files.get(path) == Some(entry))
+            .map(|(path, (_, key))| (path, key))
+            .collect();
         let mut ship_sources = self.ship_sources;
         ship_sources.retain(|k, _| touched.contains(k));
         let generation_id = compute_manifest_generation_id(&inner.files);
@@ -1104,6 +1160,9 @@ impl PendingManifest {
             unverified,
             outcome: self.outcome,
             articles: self.articles,
+            articles_link: self.articles_link,
+            service: self.service,
+            gates: self.gates,
             removed: HashSet::new(),
             ship_sources,
             late: self.late,
@@ -1145,6 +1204,9 @@ pub struct SealedManifest {
     /// The render's own article map, written beside the generation when it is
     /// materialized; never persisted with the manifest.
     articles: Option<std::sync::Arc<crate::build::scan::article_map::ArticleMap>>,
+    articles_link: Option<std::path::PathBuf>,
+    service: Option<std::sync::Arc<publish_view::ServiceFiles>>,
+    gates: crate::build::emit::members::Gates,
     /// Output path → how `ship_phase` resolves this entry's bytes. An entry
     /// carries a `Cas` source or a `Fingerprint`, never both — that is a
     /// property of the map itself now, rather than two same-keyed maps kept
@@ -1305,13 +1367,12 @@ impl SealedManifest {
         self.inner.site_url.as_deref()
     }
 
-    /// Whether `.moss/state.toml` holds something a page reads that this
-    /// generation was not built with, such as a sign-in or sign-out whose
-    /// account an identity tag comes from, or the file's removal. A publish's own bookkeeping does
-    /// not count. A manifest with no record of it answers `false`.
-    pub fn state_moved(&self, folder: &std::path::Path) -> bool {
-        let Some(sealed) = self.inner.build_inputs.as_ref().and_then(|i| i.state_rest.as_ref()) else { return false };
-        crate::build::inputs::state_rest(folder).map(|(now, _)| now).as_ref() != Some(sealed)
+    /// Whether a `.moss/` file a page reads holds something this generation
+    /// was not built with: a settings edit no build has seen yet, a sign-in or
+    /// sign-out, a removed file. A publish's own bookkeeping does not count. A
+    /// manifest with no record of its inputs answers `false`.
+    pub fn inputs_moved(&self, folder: &std::path::Path) -> bool {
+        self.inner.build_inputs.as_ref().is_some_and(|inputs| crate::build::inputs::moved_since(folder, inputs))
     }
 
     /// See [`SiteHashes::mount`].
@@ -1334,6 +1395,12 @@ impl SealedManifest {
     /// Paths of generated image variants (`.webp`, OG card PNGs, …).
     pub fn image_outputs(&self) -> &HashSet<String> {
         &self.inner.image_outputs
+    }
+
+    /// Output path → derivation key, for each rendition this manifest's bytes
+    /// were derived as.
+    pub fn derivations(&self) -> &HashMap<String, String> {
+        &self.inner.derivations
     }
 
     /// Paths of generated video outputs (`.mp4`, `.thumb.jpg`, …).
@@ -1414,6 +1481,7 @@ impl SealedManifest {
         }
         for key in keys {
             self.inner.files.remove(key);
+            self.inner.preview_pages.remove(key);
             self.inner.image_outputs.remove(key);
             self.inner.video_outputs.remove(key);
             self.inner.notebook_outputs.remove(key);
@@ -1430,6 +1498,11 @@ impl SealedManifest {
         &self.removed
     }
 
+    /// The pictures only preview pages show; see `SiteHashes::preview_media`.
+    pub(crate) fn set_preview_media(&mut self, media: std::collections::BTreeSet<String>) {
+        self.inner.preview_media = media;
+    }
+
     /// See [`BuildInputs::media_settled`](crate::build::inputs::BuildInputs::media_settled).
     pub(crate) fn set_media_settled(&mut self, settled: bool) {
         if let Some(inputs) = self.inner.build_inputs.as_mut() {
@@ -1441,9 +1514,15 @@ impl SealedManifest {
     pub(crate) fn note_problems(&mut self) {
         if let Some(inputs) = self.inner.build_inputs.as_mut() {
             let since = crate::build::cli_output::problems_since(&self.problems_at_entry);
-            inputs.warned = since.is_none();
+            inputs.pack_misses = crate::build::phase::pack_misses();
+            inputs.warned = since.is_none() || !inputs.pack_misses.is_empty();
             inputs.problems = since.unwrap_or_default();
         }
+    }
+
+    /// See [`BuildInputs::pack_misses`](crate::build::inputs::BuildInputs::pack_misses).
+    pub(crate) fn pack_misses(&self) -> Vec<String> {
+        self.inner.build_inputs.as_ref().map(|inputs| inputs.pack_misses.clone()).unwrap_or_default()
     }
 
     /// See [`BuildInputs::evidence`](crate::build::inputs::BuildInputs::evidence).
@@ -1451,8 +1530,9 @@ impl SealedManifest {
     /// added here, and a seal without read evidence keeps none.
     pub(crate) fn set_evidence(&mut self, evidence: Option<crate::build::inputs::SealEvidence>) {
         let (read, root, restricts_pages) = (self.input_evidence.clone(), self.input_root.clone(), self.restricts_pages);
+        let unlinked_folders = Some(self.unlinked_folders.clone());
         if let Some(inputs) = self.inner.build_inputs.as_mut() {
-            inputs.evidence = evidence.zip(read).map(|(evidence, read)| crate::build::inputs::SealEvidence { inputs: read, root, restricts_pages, ..evidence });
+            inputs.evidence = evidence.zip(read).map(|(evidence, read)| crate::build::inputs::SealEvidence { inputs: read, root, restricts_pages, unlinked_folders, ..evidence });
         }
     }
 
@@ -1460,6 +1540,7 @@ impl SealedManifest {
     /// hands it over: `None` unless that seal left its evidence.
     pub(crate) fn kept(inner: SiteHashes) -> Option<Self> {
         let evidence = inner.build_inputs.as_ref()?.evidence.clone()?;
+        let unlinked_folders = evidence.unlinked_folders?;
         let generation_id = compute_manifest_generation_id(&inner.files);
         Some(SealedManifest {
             inner,
@@ -1472,12 +1553,15 @@ impl SealedManifest {
             problems_at_entry: Default::default(),
             page_stubs: Default::default(),
             waiting_link_cards: Default::default(),
-            unlinked_folders: Vec::new(),
+            unlinked_folders,
             blocking_keys: Default::default(),
             generation_id,
             unverified: Default::default(),
             outcome: RenderOutcome::default(),
             articles: None,
+            articles_link: None,
+            service: None,
+            gates: Default::default(),
             removed: HashSet::new(),
             ship_sources: Default::default(),
             late: None,

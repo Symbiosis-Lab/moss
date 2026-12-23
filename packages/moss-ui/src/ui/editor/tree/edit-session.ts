@@ -22,6 +22,7 @@ import {
   siblingPath, childPath, parentDirOf, baseName, fileDisplayParts,
 } from '../path-domain';
 import type { EntryRegistry, EntryId, EntryRecord } from '../entry-registry';
+import type { PendingRenames } from '../session/pending-renames';
 import { remapActivePathForRename, reanchorAfterMove, withAnchor, type TreeView } from './model';
 import type { EditGate, EditSession, CreateSession } from './edit-gate';
 import { createOneFile, type NewFileInput, type TreeRefresh, type CommandResult, type ListedNode } from './refresh';
@@ -29,6 +30,13 @@ import {
   showRenameSummaryToast, performRenameUndo,
   type RenameToastSummary, type RenameUndoHost, type UndoResultShape,
 } from './rename-toast';
+
+/** A different engine call for a move, and what to show once it is done: the
+ *  creation of a page that makes the open page a folder. */
+export interface RenameVia {
+  run(): Promise<CommandResult<RenameToastSummary>>;
+  onDone(summary: RenameToastSummary): void;
+}
 
 /** The commands the two sessions end in, injected by the controller. */
 export interface EditSessionCommands {
@@ -59,8 +67,8 @@ export interface EditSessionHost {
   carriesSelfNamedHome(path: string): boolean;
   /** The open documents: the pending save a rename flushes first, the rename itself, and the open file following its path. */
   readonly documents: Documents;
-  /** Freeze/unfreeze the open buffer for a commit's duration — see `EditorCommitHooks` (controller.ts). */
-  setEditorCommitLock(locked: boolean): void;
+  /** The moves in flight: a commit runs inside `during` — see `EditorCommitHooks` (controller.ts). */
+  moves(): PendingRenames;
   /** Re-parse the active file from disk once a commit (or its undo) completes — see `EditorCommitHooks` (controller.ts). */
   reloadActiveFileFromDisk(): Promise<void>;
 }
@@ -126,10 +134,11 @@ export class TreeEditSession {
   }
 
   /**
-   * Run work that was deferred while an inline edit was open. Called from
-   * the end of startRename's `finish` (via try/finally), from the create
-   * flow's `finish` and `cancelCreate`, and by the controller when the gate
-   * reaps a session or a listing lands.
+   * Run work that was deferred while an inline edit was open or a pointer was
+   * pressed. Called from the end of startRename's `finish` (via try/finally),
+   * from the create flow's `finish` and `cancelCreate`, a task after a press is
+   * released, and by the controller when the gate reaps a session or a listing
+   * lands.
    */
   flushPendingWork(): void {
     switch (this.host.gate.takeDeferred()) {
@@ -137,6 +146,19 @@ export class TreeEditSession {
       case 'render': this.host.render(); break;
       case 'none': break;
     }
+  }
+
+  /**
+   * A render between press and release would lose the click (tree/edit-gate.ts,
+   * `pressedAt`). The click's own handler renders at once; what parked runs a
+   * task after the release.
+   */
+  holdRendersDuringPress(container: HTMLElement, signal: AbortSignal): void {
+    const { gate } = this.host;
+    container.addEventListener('pointerdown', (e) => e.button === 0 && gate.press(), { signal });
+    container.addEventListener('click', () => gate.release(), { capture: true, signal });
+    const released = () => setTimeout(() => { gate.release(); this.flushPendingWork(); });
+    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, released, { capture: true, signal });
   }
 
   // ── Rename lifecycle events ─────────────────────────────────────────
@@ -176,7 +198,7 @@ export class TreeEditSession {
     // EVERY rename or it is worse than no rule: a cross-parent move still
     // dispatches first, so an in-place rename must too, or the next author
     // gets opposite answers from the same handler.
-    if (isActive) this.host.documents.retarget(oldPath, newPath, 'done');
+    if (isActive) this.host.documents.retarget(oldPath, newPath);
     this.host.registry().rename(oldPath, newPath);
     this.host.update(v => withAnchor(v, remapActivePathForRename(v.anchor, oldPath, newPath)));
     this.host.render();
@@ -259,8 +281,8 @@ export class TreeEditSession {
    * `renameThroughTree` (the CM6 heading rename, the tests). Both paths are
    * project-root-relative here. The order is load-bearing:
    *
-   *   1. `dispatchRenameStarting` (active file only) — editor-main registers
-   *      the pending pair so the watcher's file-changed echo is silenced.
+   *   1. The whole flow runs inside `moves.during`, which records the pair so
+   *      the watcher's file-changed echo is silenced and holds the buffer.
    *   2. Predict: an in-place rename is applied and painted before the IPC.
    *   3. `renameEntryWithRefs`, serialized through the gate; a failure rolls
    *      the prediction back against what disk really holds.
@@ -278,21 +300,13 @@ export class TreeEditSession {
    *
    * @throws on refusal or IPC failure — the caller owns the UX
    */
-  private async commitRename(oldPath: string, newPath: string): Promise<void> {
+  private async commitRename(oldPath: string, newPath: string, via?: RenameVia): Promise<void> {
     const { host } = this;
-    // Locked BEFORE the flush below, not after — a keystroke landing while
-    // flushPendingSave's own IPC is still in flight would otherwise arm a
-    // fresh autosave debounce that nothing then cancels, and it can fire
-    // mid-rewrite (or after the reload, over the reloaded content) and
-    // clobber this rename's own rewrite with whatever the buffer held before
-    // the flush. The lock therefore wraps the
-    // WHOLE commit rather than just the backend round trip, so every throw
-    // path below — a name collision, a failed flush, a rejected IPC call —
-    // still reaches the `finally` and unlocks; see EditorCommitHooks
-    // (controller.ts).
-    host.setEditorCommitLock(true);
-    let result: CommandResult<RenameToastSummary>;
-    try {
+    // The span opens BEFORE the flush: a keystroke landing while the flush's
+    // own IPC is in flight would arm an autosave nothing then cancels, and it
+    // could clobber this rename's rewrite. Every throw below, a name
+    // collision, a failed flush or a rejected command, still closes it.
+    const result = await host.moves().during([{ from: oldPath, to: newPath }], async () => {
       // The planner reads the CURRENT bytes on disk (plan_moves/
       // apply_planned_moves); an unflushed edit in the open buffer is
       // invisible to it, and a debounced autosave landing after the rename
@@ -340,8 +354,6 @@ export class TreeEditSession {
         }
       }
 
-      if (isActive) host.documents.retarget(oldPath, newPath, 'starting');
-
       // PREDICT. `rename_entry_with_refs` renames the file in its first line and
       // then spends the rest of its time walking every .md in the vault
       // rewriting links to it. None of that is information this UI needs, so an
@@ -352,18 +364,24 @@ export class TreeEditSession {
       // would make the row jump. Nor is a folder that carries a self-named home
       // file, whose child the backend renames too (see carriesSelfNamedHome).
       const predict = sameParent && !host.carriesSelfNamedHome(oldPath);
-      if (predict) this.applyRenameLocally(oldPath, newPath, isActive);
 
       // Tauri command boundary: registry stores relative, Rust opens via std::fs.
       // Serialized through the gate, which is also what both gesture entry
       // points ask before opening a new inline edit. The gate stays OPEN across
       // this await on purpose: painting the predicted name while the vault-wide
       // link rewrite runs is the wait this path exists to remove.
+      const commit = () => host.gate.duringRenameCommit(() => via ? via.run() : host.documents.rename(
+        toAbsolute(oldPath, host.projectRoot()),
+        toAbsolute(newPath, host.projectRoot()),
+      ));
+      let result: CommandResult<RenameToastSummary>;
       try {
-        result = await host.gate.duringRenameCommit(() => host.documents.rename(
-          toAbsolute(oldPath, host.projectRoot()),
-          toAbsolute(newPath, host.projectRoot()),
-        ));
+        if (predict) this.applyRenameLocally(oldPath, newPath, isActive);
+        result = await commit();
+        if (!predict && result.status === 'ok') {
+          if (isActive) host.documents.retarget(oldPath, newPath);
+          registry.rename(oldPath, newPath);
+        }
       } catch (err) {
         // ROLL BACK. A prediction with no rollback is a lie the user cannot see.
         if (predict) await this.rollbackRename(oldPath, newPath, isActive);
@@ -372,13 +390,6 @@ export class TreeEditSession {
       if (result.status !== 'ok') {
         if (predict) await this.rollbackRename(oldPath, newPath, isActive);
         throw new Error(result.error);
-      }
-
-      // Dispatch BEFORE refreshTree (step 4 above); the predicted path has
-      // already done both in applyRenameLocally.
-      if (!predict) {
-        if (isActive) host.documents.retarget(oldPath, newPath, 'done');
-        registry.rename(oldPath, newPath);
       }
 
       await host.refresh.refreshTree();
@@ -397,16 +408,21 @@ export class TreeEditSession {
       await host.reloadActiveFileFromDisk();
 
       if (isActive) this.broadcastRenameComplete(oldPath, newPath);
-    } finally {
-      host.setEditorCommitLock(false);
-    }
+      return result;
+    }, (r) => r.status === 'ok');
 
     const summary = result.data;
+    if (via) return via.onDone(summary);
     showRenameSummaryToast(
       { kind: 'rename', oldName: baseName(oldPath), newName: baseName(newPath) },
       summary,
-      () => performRenameUndo(this.undoHostAdapter(), summary),
+      () => this.undoThroughTree(summary),
     );
+  }
+
+  /** The toast's Undo for a rename or a creation that moved a page, through the open file's lifecycle. */
+  undoThroughTree(summary: RenameToastSummary): Promise<void> {
+    return performRenameUndo(this.undoHostAdapter(), summary);
   }
 
   /** Adapts this session onto {@link RenameUndoHost} for `performRenameUndo`
@@ -420,7 +436,7 @@ export class TreeEditSession {
       broadcastRenameComplete: (a, b) => this.broadcastRenameComplete(a, b),
       refresh: { refreshTree: () => host.refresh.refreshTree() },
       reanchor: (moved) => host.update(v => reanchorAfterMove(v, moved)),
-      setEditorCommitLock: (locked) => host.setEditorCommitLock(locked),
+      moves: () => host.moves(),
       reloadActiveFileFromDisk: () => host.reloadActiveFileFromDisk(),
       undoRename: (undoId) => host.commands.undoRename(undoId),
     };
@@ -433,10 +449,11 @@ export class TreeEditSession {
    * tests. Absolute or relative paths; `toRelative` is idempotent on the
    * registry domain, which is what `commitRename` and its events speak.
    */
-  async renameThroughTree(oldPath: string, newPath: string): Promise<void> {
+  async renameThroughTree(oldPath: string, newPath: string, via?: RenameVia): Promise<void> {
     return this.commitRename(
       toRelative(oldPath, this.host.projectRoot()),
       toRelative(newPath, this.host.projectRoot()),
+      via,
     );
   }
 

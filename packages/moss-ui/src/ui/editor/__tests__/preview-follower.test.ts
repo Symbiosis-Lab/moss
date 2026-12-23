@@ -33,6 +33,7 @@ function fireFileChanged(): void {
 function mkFollower(
   registry: EntryRegistry,
   describeSourceRole?: ReturnType<typeof vi.fn>,
+  setNote?: ReturnType<typeof vi.fn>,
 ): PreviewFollower {
   return new PreviewFollower({
     registry,
@@ -42,6 +43,7 @@ function mkFollower(
     emit: mockEmit,
     onMossEvent: mockOnMossEvent,
     describeSourceRole,
+    setNote,
   });
 }
 
@@ -112,29 +114,26 @@ describe('PreviewFollower', () => {
     expect(mockResolveUrlForFile).toHaveBeenCalledWith('/tmp/proj/posts/hello.md');
   });
 
-  test("following the file the editor opens for the preview's page is an echo, after a build too; any other open is not", async () => {
+  test("the file the editor opens for the page on screen, or for a point pick, is not followed, after a build neither; any other open is, the same file's too", async () => {
     const registry = new EntryRegistry();
-    const page = registry.upsert('posts/hello.md', false);
-    const draft = registry.upsert('posts/draft.md', false);
+    const shown = registry.upsert('posts/hello.md', false);
     const other = registry.upsert('posts/other.md', false);
-    mockResolveUrlForFile.mockImplementation(async (p: string) => ({ status: 'ok', data: p.endsWith('draft.md') ? null : '/posts/x/' }));
-    const follower = mkFollower(registry);
+    const setNote = vi.fn();
+    const follower = mkFollower(registry, undefined, setNote);
     follower.start();
 
-    await follower.openingPreviewPage('/tmp/proj/posts/hello.md', async () => registry.setActive(page));
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/posts/x/', echo: true }));
+    await follower.opening('/tmp/proj/posts/hello.md', async () => registry.setActive(shown));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockResolveUrlForFile).not.toHaveBeenCalled();
+    expect(fileChangedCallbacks).toHaveLength(0);
+    expect(mockEmit).not.toHaveBeenCalled();
+    expect(setNote).toHaveBeenLastCalledWith(null);
 
-    await follower.openingPreviewPage('/tmp/proj/posts/draft.md', async () => registry.setActive(draft));
-    await vi.waitFor(() => expect(fileChangedCallbacks).toHaveLength(1));
-    mockResolveUrlForFile.mockResolvedValue({ status: 'ok', data: '/posts/draft/' });
-    fireFileChanged();
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/', echo: true }));
-
-    await follower.openingPreviewPage('/tmp/proj/posts/hello.md', async () => registry.setActive(other));
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/' }));
-    registry.setActive(page);
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledTimes(4));
-    expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/' });
+    mockResolveUrlForFile.mockImplementation(async (p: string) => ({ status: 'ok', data: p.endsWith('other.md') ? '/posts/other/' : '/posts/hello/' }));
+    await follower.opening('/tmp/proj/posts/hello.md', async () => registry.setActive(other));
+    await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/other/' }));
+    registry.setActive(shown);
+    await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/hello/' }));
   });
 
   test('start() emits for an already-active entry (initial sync)', async () => {
@@ -489,8 +488,7 @@ describe('PreviewFollower', () => {
   });
 
   test('a CJK/full-width-punctuation draft path is passed through resolveUrlForFile unmangled and still retries+navigates', async () => {
-    // Bug report: opening a `draft: true` file at 文字/信息网络/DWeb
-    // Camp，下次见.md never moved the preview. The frontend emit path (this
+    // A `draft: true` file with a CJK/full-width path: the frontend emit path (this
     // file) has no notion of `draft` at all — that gate lives entirely in
     // the Rust resolver — so the only things this layer could get wrong are
     // (a) mangling the CJK/full-width-punctuation path before handing it to
@@ -499,14 +497,14 @@ describe('PreviewFollower', () => {
     // path travels byte-identical, and the existing retry-until-resolved
     // behavior (see 'keeps retrying on each FileChanged until URL resolves'
     // above) is exercised with this exact filename.
-    const relPath = '文字/信息网络/DWeb Camp，下次见.md';
+    const relPath = '文字/信息网络/Kite Camp，下次见.md';
     const registry = new EntryRegistry();
     const id = registry.upsert(relPath, false);
     mockResolveUrlForFile
       .mockResolvedValueOnce({ status: 'ok', data: null }) // pre-seal: not resolvable yet
       .mockResolvedValueOnce({
         status: 'ok',
-        data: '/文字/信息网络/DWeb Camp，下次见/',
+        data: '/文字/信息网络/Kite Camp，下次见/',
       });
 
     const follower = mkFollower(registry);
@@ -519,7 +517,7 @@ describe('PreviewFollower', () => {
     fireFileChanged();
     await vi.waitFor(() => expect(mockEmit).toHaveBeenCalled());
     expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', {
-      urlPath: '/文字/信息网络/DWeb Camp，下次见/',
+      urlPath: '/文字/信息网络/Kite Camp，下次见/',
     });
   });
 

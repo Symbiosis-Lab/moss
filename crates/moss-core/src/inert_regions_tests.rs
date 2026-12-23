@@ -273,3 +273,52 @@ fn html_and_math_lines_skip_inert_lines() {
     let flags = html_and_math_lines(md, &inert_lines(md));
     assert_eq!(flags, [false, false, false, false]);
 }
+
+#[test]
+fn comment_removal_keeps_what_the_page_shows() {
+    for (text, kept) in [
+        ("Write `<!-- note -->` first. <!-- x -->", "Write `<!-- note -->` first. "),
+        ("Use ``a ` <!-- b -->`` here", "Use ``a ` <!-- b -->`` here"),
+        ("A lone ` then <!-- x -->end", "A lone ` then end"),
+        ("申请人<!-- 注 -->名单", "申请人名单"),
+        ("`a`<!-- x -->`b`<!-- y --> end", "`a``b` end"),
+        ("<!-- one --><!-- two\nthree --> end", " end"),
+        ("```\n<!-- shown -->\n```\n<!-- x -->\nend", "```\n<!-- shown -->\n```\n\nend"),
+        ("Open <!-- to the end", "Open "),
+    ] {
+        assert_eq!(without_comments(text, |_| false), kept, "{text:?}");
+    }
+    assert_eq!(without_comments("a<!--keep--><!-- x -->b", |comment| comment == "<!--keep-->"), "a<!--keep-->b");
+}
+
+#[test]
+fn an_escaped_character_opens_neither_code_nor_a_comment() {
+    for (text, kept) in [
+        (r"An escaped \<!-- note --> stays", r"An escaped \<!-- note --> stays"),
+        (r"An escaped \` then <!-- x -->one `", r"An escaped \` then one `"),
+        (r"In code `a\` it is plain <!-- x -->text", r"In code `a\` it is plain text"),
+    ] {
+        assert_eq!(without_comments(text, |_| false), kept, "{text:?}");
+    }
+}
+
+#[test]
+fn a_fence_on_a_list_item_line_closes_where_the_item_closes_it() {
+    for marker in ["1. ", "- ", "- 2) "] {
+        let pad = " ".repeat(marker.len());
+        let code = format!("{marker}```\n{pad}<!-- shown -->\n{pad}```\n\n");
+        assert_eq!(without_comments(&format!("{code}<!-- x -->end"), |_| false), format!("{code}end"), "{marker:?}");
+    }
+}
+
+#[test]
+fn a_fence_left_open_in_a_list_item_ends_with_the_item() {
+    for (text, kept) in [
+        ("- ```\n  code\n\nAfter <!-- x -->", "- ```\n  code\n\nAfter "),
+        ("- 2) ```\n     code\n  <!-- x -->end", "- 2) ```\n     code\n  end"),
+        ("-\t```\n\t<!-- shown -->\n- <!-- x -->end", "-\t```\n\t<!-- shown -->\n- end"),
+        ("- ```\n\n  <!-- shown -->", "- ```\n\n  <!-- shown -->"),
+    ] {
+        assert_eq!(without_comments(text, |_| false), kept, "{text:?}");
+    }
+}

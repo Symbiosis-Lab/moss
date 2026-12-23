@@ -13,7 +13,7 @@ export function toNameList(value: unknown): string[] {
 
 /**
  * The write half, and the reason `toNameList` cannot stand alone: a file that
- * says `author: 顧玉玲` must still say that after an edit that changed nothing
+ * says `author: 顧汀蘭` must still say that after an edit that changed nothing
  * about it, so a one-name list is written back as a bare string. This is
  * `serialize_name_list`'s contract (frontmatter_typed.rs) on the editor's side
  * of the round trip.

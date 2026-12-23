@@ -1,30 +1,31 @@
 ---
-title: Your records
+title: Your data
 url: records
+translationKey: docs-records
 uid: "ead7128b"
-weight: 21
-description: "What moss keeps in .moss/data/, and how to open it."
+order: 21
+description: "What moss keeps in your folder, and how to open it."
 builds_on:
   - "[[How moss works]]"
 ---
 
-What your readers do on a site published with moss comes back to your folder: the visits, the people on your list, form entries, comments. moss writes them as plain files in `.moss/data/`, which open in a text editor or a spreadsheet, with or without moss.
+On a site published with moss, your readers leave visits, sign-ups, answers to forms and comments. moss copies them all into your folder.
 
-| File in `.moss/data/` | What it holds | Comes in |
-|---|---|---|
-| `events.jsonl` | Every counted visit | When you publish or open **Analytics** |
-| `email/subscribers.csv` | Your readers and their status | When you open **Subscribers** |
-| `email/events.jsonl` | Every sign-up, confirmation and unsubscribe | When you publish[^v] |
-| `forms/<form name>.csv` | One row per form entry | When you publish[^v] |
-| `forms/entries.jsonl` | Every form entry, in full | When you publish[^v] |
-| `comments/comment.jsonl` | Every comment, with the writer's email | When you publish[^v] |
-| `booking/bookings.jsonl` | Every booking, for a site that takes them | When you publish[^v] |
-| `social/` | The comments shown on your pages, and the ones you hid | When you build |
+## When they arrive
 
-A `.jsonl` file has one record per line, each a small piece of JSON; a `.csv` opens in any spreadsheet. `moss data pull <folder>`[^v] brings them all in at any time, and `moss data pull <folder> forms` brings one kind (`newsletter`, `forms`, `comments`, `bookings` or `analytics`).
+moss brings in what's new when you open the folder and each time you publish. Opening **Analytics** or **Subscribers** in settings brings in that list.
 
-These files include your readers' emails. They're never published and are left out of git, but a folder synced with iCloud or Google Drive carries them along.
+## Open them
 
-The records of where each post was sent on other networks live beside it, in `.moss/deploy/copies/`, and travel with the folder (see [[Channels]]).
+In moss
+: Settings (the gear) › Subscribers › Export CSV
 
-[^v]: From moss 0.15.30.
+The file opens as a spreadsheet. The rest is in your folder, in `.moss/data`, and the answers to each form are a spreadsheet in `forms` there. Your computer may hide `.moss`: on a Mac, press ⇧⌘. in Finder to show it. [[Data files]] lists every file.
+
+## Keep the folder private
+
+These files hold your readers' names and email addresses. moss never publishes them and keeps them out of git, but a folder in iCloud or Google Drive carries them along: anyone you share it with can read them.
+
+[[Privacy]] says what moss keeps on its own server.
+
+Details: [[Data files]]

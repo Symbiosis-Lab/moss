@@ -30,6 +30,8 @@ function mount(src: string): void {
   const doc = src.replace('¦', '');
   const parent = document.createElement('div');
   document.body.appendChild(parent);
+  // The first parse stops at 3000 characters or 20 ms: with the clock held, always at the characters.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
   view = new EditorView({
     parent,
     state: EditorState.create({
@@ -38,6 +40,7 @@ function mount(src: string): void {
       extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), history(), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension()],
     }),
   });
+  clock.mockRestore();
 }
 const key = (k: string, mods: { altKey?: boolean } = {}): boolean =>
   runScopeHandlers(view, new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }), 'editor');

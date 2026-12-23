@@ -74,12 +74,10 @@
 //! that does travel is `cache/`, the content-addressed store: the same bytes on
 //! every machine, each blob carrying its checksum, so it syncs as an optional
 //! replica. A cloud-only blob there is a miss, requested and recomputed without
-//! a wait. `build::lifecycle::tree_migration` moves an older moss's output out
-//! of the folder at build start.
+//! a wait. What an older moss built inside the folder stays where it is.
 //!
-//! **Tracked by git, except the rows marked `gitignore`.** Settings, theme and
-//! deploy records travel in a site's repository; identity, keys, caches and
-//! re-fetchable binaries do not (see [`moss_gitignore`]).
+//! Each `gitignore` row contributes a pattern to [`moss_gitignore`]. A more
+//! specific rule for watching a file does not undo its parent's exclusion.
 //!
 //! ## config.toml vs state.toml
 //!
@@ -152,9 +150,6 @@ use std::path::{Path, PathBuf};
 ///
 /// // Theme assets
 /// assert_eq!(paths.theme_dir(), moss.join("theme"));
-///
-/// // Identity
-/// assert_eq!(paths.identity_secret(), moss.join("identity").join("secret-key"));
 /// ```
 #[derive(Clone)]
 pub struct MossPaths {
@@ -278,16 +273,6 @@ impl MossPaths {
         self.root.join("identity")
     }
 
-    /// `.moss/identity/public.json` — public key + email (safe to share).
-    pub fn identity_public(&self) -> PathBuf {
-        self.root.join("identity").join("public.json")
-    }
-
-    /// `.moss/identity/secret-key` — private signing key (never share).
-    pub fn identity_secret(&self) -> PathBuf {
-        self.root.join("identity").join("secret-key")
-    }
-
     // ── Plugins ─────────────────────────────────────────────
 
     /// `.moss/plugins/` — installed plugin bundles.
@@ -375,13 +360,6 @@ impl MossPaths {
         crate::infra::folder_store::try_for_folder(self.project_root())
             .map(|store| store.cache_dir.join("build"))
             .map_err(|e| format!("no place on this computer for the build output of {}: {e}", self.project_root().display()))
-    }
-
-    /// `.moss/build.nosync/`, where an older moss kept the build output inside
-    /// the folder. A build moves or deletes what is there
-    /// (`build::lifecycle::tree_migration::move_output_out`).
-    pub fn legacy_build_dir(&self) -> PathBuf {
-        self.root.join("build.nosync")
     }
 
     /// `build_dir()/cache/` — the PER-MACHINE caches; each path method
@@ -511,6 +489,12 @@ impl MossPaths {
         self.facts_dir().join("verified-asset-blobs.json")
     }
 
+    /// `<facts>/verified-history-blobs.json` — the same record for the kept
+    /// content of published versions.
+    pub fn cache_verified_history_blobs(&self) -> PathBuf {
+        self.facts_dir().join("verified-history-blobs.json")
+    }
+
     /// `build_dir()/cache/dep-cache.json` — per-page facade fingerprints from
     /// the previous build, keyed by source path.
     pub fn cache_dep_graph(&self) -> PathBuf {
@@ -605,6 +589,13 @@ impl MossPaths {
     /// `build_dir()/generations/<gen_id>/` — a single sealed generation.
     pub fn generation_dir(&self, gen_id: &str) -> PathBuf {
         self.generations_dir().join(gen_id)
+    }
+
+    /// `build_dir()/output/` — the folder `moss build` names when the generation
+    /// holds files no other host may serve: a copy without them
+    /// ([`crate::build::manifest::public_output`]).
+    pub fn public_output_dir(&self) -> PathBuf {
+        self.build_dir().join("output")
     }
 
     /// The canonical directory of generation `gen_id`, or `None` unless the id
@@ -748,7 +739,7 @@ impl MossPaths {
 
     /// `build_dir()/article-map.json` — content index.
     ///
-    /// Maps URL paths to article metadata (title, content, frontmatter, tags).
+    /// Maps URL paths to article metadata (title, frontmatter, tags) and where each body is kept.
     /// Used by syndication plugins, RSS generation, and search.
     pub fn article_map(&self) -> PathBuf {
         self.build_dir().join("article-map.json")
@@ -926,7 +917,7 @@ pub struct MossPathRule {
     /// Who may write it. Outside `.moss/`, a path with no rule is the
     /// author's; inside, a path with no rule is moss's.
     pub writer: Writer,
-    /// Must never reach a commit — contributes a line to `.moss/.gitignore`.
+    /// Contributes a line to `.moss/.gitignore`. An ancestor may already cover this path.
     pub gitignore: bool,
     /// What a cloud provider may do with this path.
     ///
@@ -967,8 +958,8 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // — gitignored, in .moss/.gitignore order —
     // Not watched (no edit here rebuilds anything) but materialized: these are
     // the site's cryptographic identity, and publish signs with them.
-    r(".moss/identity/", by("moss deploy"), true, CloudPolicy::Synced, false, true),
-    r(".moss/keys/", by("moss deploy"), true, CloudPolicy::Synced, false, true),
+    r(".moss/identity/", by("moss publish"), true, CloudPolicy::Synced, false, true),
+    r(".moss/keys/", by("moss publish"), true, CloudPolicy::Synced, false, true),
     // `data/` holds non-regenerable user state moss reads and WRITES BACK —
     // reading an evicted one as empty turns a merge into an erase
     // (`feeds::redirects`).
@@ -992,7 +983,7 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // showed the blank costs more, and every reader already treats the record
     // as advisory: unreadable is never "nothing published". The v6
     // gitignore migration prunes the old `deploy/` line from existing projects.
-    r(".moss/deploy/", by("moss deploy"), false, CloudPolicy::Synced, false, true),
+    r(".moss/deploy/", by("moss publish"), false, CloudPolicy::Synced, false, true),
     // Where an older moss kept the build output. This one writes nothing
     // there, but an older moss on another computer sharing the folder still
     // can, so the rows stay (`kept_output_rules_wait_for_the_update_floor`).
@@ -1007,7 +998,7 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // rebuild. Not materialized: an evicted blob already reads as "not kept" —
     // the store's existing honest-about-missing-bytes posture — so nothing here
     // needs to be force-downloaded.
-    r(".moss/history/", by("moss history"), true, CloudPolicy::Synced, false, false),
+    r(".moss/history/", by("moss versions"), true, CloudPolicy::Synced, false, false),
     // Not gitignored: a new folder gets no line for a directory this moss never
     // makes, and an existing folder's line is left alone.
     r(".moss/build.nosync/", REGENERATED, false, CloudPolicy::ExcludedRegenerable, false, false),
@@ -1023,9 +1014,11 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // rebuilds every map page instead of letting a markdown-only batch skip
     // them; gitignored, because it is a binary fetched again by its digest.
     r(".moss/maps/", by("moss map"), true, CloudPolicy::Synced, true, true),
+    // Logs an earlier moss wrote about sending copies. Nothing writes here now.
+    r(".moss/logs/", by("moss publish"), true, CloudPolicy::Synced, false, false),
     // The record of where this site is published. Read as empty, a deployed
     // site looks undeployed and the build bakes localhost into every page.
-    r(".moss/state.toml", by("moss deploy"), false, CloudPolicy::Synced, false, true),
+    r(".moss/state.toml", by("moss publish"), false, CloudPolicy::Synced, false, true),
     r(".moss/redirects.json", by("moss build"), false, CloudPolicy::Synced, false, true),
     // Root agent-instruction files — tooling, not content, whoever wrote them.
     // Kept in step with the app crate's `build::scan::classify::ROOT_AGENT_CONFIG_FILES`
@@ -1057,6 +1050,10 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // materialized (a cloud-evicted gazetteer must never silently read as
     // absent). Modeled directly on `config.toml`'s own identical row above.
     r(".moss/places.toml", Writer::Author, false, CloudPolicy::Synced, true, true),
+    // Who a page is for, by address: watched so an edit publishes like a page
+    // does, and kept out of git like the subscriber list, since a site's
+    // repository may be public.
+    r(".moss/lists/", Writer::Author, true, CloudPolicy::Synced, true, true),
 ];
 
 const fn r(
@@ -1153,7 +1150,34 @@ pub struct Served {
 }
 
 /// The cell a preview server reads per request and the build re-points.
-pub type ServedCell = std::sync::Arc<std::sync::RwLock<Served>>;
+pub type ServedCell = std::sync::Arc<std::sync::RwLock<ServedSlot>>;
+
+/// One server's selection and the immutable page its frame may still be showing.
+#[derive(Debug)]
+pub struct ServedSlot {
+    selected: Served,
+    frame: Option<(String, String)>,
+}
+
+impl std::ops::Deref for ServedSlot {
+    type Target = Served;
+    fn deref(&self) -> &Served { &self.selected }
+}
+
+impl ServedSlot {
+    pub(crate) fn select(&mut self, to: Served) -> bool {
+        if self.selected == to { return false; }
+        if self.folder != to.folder { self.frame = None; }
+        self.selected = to;
+        true
+    }
+
+    pub(crate) fn remember_frame(&mut self, route: String, entry: String) {
+        self.frame = Some((route, entry));
+    }
+
+    pub(crate) fn take_frame(&mut self) -> Option<(String, String)> { self.frame.take() }
+}
 
 impl Served {
     /// `dir` of the folder `mp` belongs to.
@@ -1172,7 +1196,7 @@ impl Served {
     }
 
     pub fn into_cell(self) -> ServedCell {
-        std::sync::Arc::new(std::sync::RwLock::new(self))
+        std::sync::Arc::new(std::sync::RwLock::new(ServedSlot { selected: self, frame: None }))
     }
 }
 
@@ -1310,6 +1334,11 @@ pub fn move_local_facts_out(mp: &MossPaths) {
 /// matching nothing.
 pub fn moss_gitignore() -> String {
     gitignore_rules().map(|(_, line)| format!("{line}\n")).collect()
+}
+
+/// A registered path can inherit an exclusion even when it adds no line of its own.
+fn covering_gitignore_rule(rel: &str) -> Option<&'static MossPathRule> {
+    MOSS_PATH_RULES.iter().find(|rule| rule.gitignore && rel.starts_with(rule.rel))
 }
 
 /// Each gitignored rule paired with the line it contributes.
@@ -1547,7 +1576,7 @@ mod tests {
     fn gitignore_matches_the_shipped_contents() {
         assert_eq!(
             moss_gitignore(),
-            "identity/\nkeys/\ndata/*\nagents/\nhistory/\ncache/\nmaps/\n",
+            "identity/\nkeys/\ndata/*\nagents/\nhistory/\ncache/\nmaps/\nlogs/\nlists/\n",
             "the generated .moss/.gitignore changed — if that is intended, note \
              that it lands in every existing project on its next build"
         );
@@ -1575,6 +1604,34 @@ mod tests {
     /// Listing an entry is not a rubber stamp: each of these is synced because
     /// a second machine legitimately needs it, and each therefore also owes its
     /// reader the "unreadable is not absent" handling.
+    /// The reference's "What travels with the folder" lists every `.moss/` path
+    /// under the way it travels, so the page cannot drift from these rules.
+    #[test]
+    fn the_reference_says_how_each_moss_path_travels() {
+        let page = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/docs/reference/Folders and addresses.md"),
+        )
+        .expect("the reference page");
+        let section = page.split_once("## What travels with the folder\n").expect("the section").1;
+        let section = section.split("\n## ").next().unwrap_or(section);
+        const HEADINGS: [&str; 3] = ["With git and with a synced folder", "Only with a synced folder", "Stays on this computer"];
+        let listed = |heading: &str| -> Vec<&str> {
+            let part = section.split_once(&format!("### {heading}\n")).unwrap_or_else(|| panic!("{heading}")).1;
+            let part = part.split("\n### ").next().unwrap_or(part);
+            part.split('`').skip(1).step_by(2).collect()
+        };
+        for rule in MOSS_PATH_RULES.iter().filter(|r| r.rel.starts_with(".moss/")) {
+            let heading = match (rule.cloud.is_excluded(), covering_gitignore_rule(rule.rel).is_some()) {
+                (true, _) => HEADINGS[2],
+                (false, true) => HEADINGS[1],
+                (false, false) => HEADINGS[0],
+            };
+            assert!(listed(heading).contains(&rule.rel), "{} belongs under \"{heading}\"", rule.rel);
+            let places = HEADINGS.iter().filter(|h| listed(h).contains(&rule.rel)).count();
+            assert_eq!(places, 1, "{} is listed once", rule.rel);
+        }
+    }
+
     #[test]
     fn every_authoritative_synced_path_says_why_it_is_safe() {
         // rel => why sharing it is right, despite the provider owning it.
@@ -1592,6 +1649,7 @@ mod tests {
             (".moss/templates/", "the user's starting pages: a second machine needs the same templates to create content"),
             (".moss/data/social/", "background comment/social sync results, re-fetchable from the server that produced them"),
             (".moss/places.toml", "the user's own gazetteer — content, same reasoning as config.toml"),
+            (".moss/lists/", "the author's own lists of readers: a second machine publishes the same gated pages only with them"),
             (".moss/deploy/", "what is live at each target, which is a fact about the SITE: a second machine needs it to leave a forwarding link for a page this one renamed. Read through `manifest::live_baseline`, whose tri-state keeps unreadable apart from absent"),
         ];
 
@@ -1999,11 +2057,8 @@ mod tests {
         assert_eq!(paths.config(), moss.join("config.toml"));
         assert_eq!(paths.state(), moss.join("state.toml"));
         assert_eq!(paths.theme_dir(), moss.join("theme"));
-        assert_eq!(paths.identity_public(), moss.join("identity").join("public.json"));
-        assert_eq!(paths.identity_secret(), moss.join("identity").join("secret-key"));
         let build = paths.build_dir();
         assert!(!build.starts_with(&base), "the build output is outside the folder");
-        assert_eq!(paths.legacy_build_dir(), moss.join("build.nosync"));
         assert_eq!(paths.generation_dir("abc123"), build.join("generations").join("abc123"));
         assert_eq!(paths.current_ptr(), build.join("current"));
         assert_eq!(paths.staging_dir(), build.join("staging"));
@@ -2133,8 +2188,8 @@ pub(crate) fn note_hidden_moss_files(site_root: &std::path::Path) {
     }
     let tracked: Vec<&str> = MOSS_PATH_RULES
         .iter()
-        .filter(|r| !r.gitignore && !r.cloud.is_excluded() && r.rel.starts_with(".moss/"))
-        .filter(|r| !MOSS_PATH_RULES.iter().any(|o| o.gitignore && r.rel.starts_with(o.rel)))
+        .filter(|r| !r.cloud.is_excluded() && r.rel.starts_with(".moss/"))
+        .filter(|r| covering_gitignore_rule(r.rel).is_none())
         .map(|r| r.rel)
         .collect();
     let reincluded = |rel: &str| {
@@ -2172,6 +2227,9 @@ mod gitignore_writer_tests {
     /// The exact file a real site ships so it can keep `redirects.json` — the
     /// list of old URLs it still answers — in git. `data/*` plus the negation is
     /// the ONLY spelling that works: git will not re-include a file whose parent
+    /// The newer rules the writer appends to each fixture below, in order.
+    const APPENDED: &str = "cache/\nmaps/\nlogs/\nlists/\n";
+
     /// directory is excluded, so a bare `data/` makes the `!` line inert.
     ///
     /// moss used to append `data/` here, below the negation, on every build.
@@ -2205,7 +2263,7 @@ history/
         std::fs::create_dir_all(&moss_root).unwrap();
         ensure_moss_gitignore(&moss_root).unwrap();
 
-        let ignored = |rel: &str| git(&["check-ignore", "-q", rel]).status.success();
+        let ignored = |rel: &str| git(&["check-ignore", "--no-index", "-q", rel]).status.success();
         assert!(!ignored(".moss/redirects.json"), "the redirect history must be trackable");
         assert!(ignored(".moss/data/social/feed.json"), "comments pulled from other platforms stay local");
         assert!(ignored(".moss/data/comment-sync-state.json"));
@@ -2242,7 +2300,7 @@ history/
         // single build.
         assert_eq!(
             after,
-            format!("{SITE_THAT_COMMITS_ITS_REDIRECTS}cache/\nmaps/\n"),
+            format!("{SITE_THAT_COMMITS_ITS_REDIRECTS}{APPENDED}"),
             "only a rule this file is actually missing may be added"
         );
         ensure_moss_gitignore(&moss_root).unwrap();
@@ -2286,7 +2344,7 @@ history/
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            format!("{workaround}cache/\nmaps/\n"),
+            format!("{workaround}{APPENDED}"),
             "a live site's pushed .moss/.gitignore must survive a build byte-for-byte, \
              gaining only the lines the split tree needs"
         );
@@ -2311,7 +2369,7 @@ history/
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            format!("{old}cache/\nmaps/\n"),
+            format!("{old}{APPENDED}"),
             "`data/` already excludes everything `data/*` does; rewriting or \
              duplicating it would edit a file moss promised only to add to"
         );

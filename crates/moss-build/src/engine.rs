@@ -23,7 +23,7 @@
 //! in-hook `setTimeout` makes progress AND a queued `DeliverEvent` is dequeued and
 //! delivered while that hook is still parked.
 //!
-//! Why `drive()` and NOT `idle()` (rquickjs 0.12):
+//! Why `drive()` and NOT `idle()`:
 //! - `AsyncRuntime::idle()` (rquickjs-core `runtime/async.rs`) returns `Poll::Ready`
 //!   ONLY when the schedular is `Empty`; while any spawned future is parked on a
 //!   tokio timer (`SchedularPoll::Pending`) it stays parked HOLDING THE RUNTIME LOCK.
@@ -60,9 +60,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rquickjs::{async_with, AsyncContext, AsyncRuntime, Function, Object, Value};
+use rquickjs::{AsyncContext, AsyncRuntime, Function, Object, Value};
 use self::app_host::SharedAppHost;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use self::host_fns::{DispatchBridge, DispatchRequest};
 
@@ -321,6 +321,12 @@ impl QuickJsEngine {
         let _ = self.jobs.send(Job::PanicForTest);
     }
 
+    /// Resolves once the engine thread takes no more jobs.
+    #[cfg(test)]
+    pub(crate) async fn thread_gone_for_test(&self) {
+        tokio::time::timeout(std::time::Duration::from_secs(30), self.jobs.closed()).await.expect("the engine thread never died");
+    }
+
     /// Test-only: returns true if the OS thread has been spawned (D9 lazy-spawn
     /// regression gate). False = engine constructed but no job sent yet.
     /// Uses the take-once mutex: `pending_spawn` is `None` iff `ensure_thread`
@@ -401,7 +407,8 @@ async fn teardown_one(pr: &PluginRuntime) {
     pr.ended.set(true);
     pr.timers.borrow_mut().cancel_all();
     let ctx = pr.ctx.clone();
-    let _ = async_with!(ctx => |ctx| {
+    ctx.with(|ctx| {
+        JOBS.with(|jobs| jobs.borrow_mut().remove(&ctx.as_raw()));
         self::web_shims::clear_context_timers(&ctx);
     })
     .await;
@@ -594,10 +601,14 @@ async fn engine_loop(
         budgets::paused();
         retire_poisoned(&runtime, &mut plugins, &mut retired, budgets::refused_since(&mut refusals_seen)).await;
         let job = tokio::select! {
-            // `drive()` returns Poll::Pending after each tick (never Ready while the
-            // runtime is alive), releasing the lock so a parked hook task can progress.
-            // It loses the select race against a ready job, then re-arms next iteration.
-            _ = runtime.drive() => continue,
+            result = runtime.drive() => {
+                if let Err(error) = result {
+                    if let Some(pr) = plugins.values().chain(&retired).next() {
+                        route_failure(&pr.ctx, error).await;
+                    }
+                }
+                continue;
+            }
             maybe_job = rx.recv() => match maybe_job {
                 Some(job) => job,
                 None => break, // all job-sender handles dropped
@@ -675,7 +686,13 @@ async fn engine_loop(
                     // later in this arm, so the outer binding must stay alive.
                     let project_path_for_init = project_path.clone();
                     let init_stopped = Cell::new(false);
-                    let init: Result<(), String> = async_with!(ctx => |ctx| {
+                    ctx.with(|ctx| {
+                        JOBS.with(|jobs| jobs.borrow_mut().insert(ctx.as_raw(), Jobs {
+                            poisoned: pr.poisoned.clone(),
+                            fault: watch::channel(None).0,
+                        }));
+                    }).await;
+                    let init = invoke(&ctx, &init_stopped, "onload error: ", |ctx| {
                         // Real bundles + moss-api address globals via `window.`
                         // (sdk-bundles probe R1). A bare alias — the SDK only ever
                         // writes window.mossApi inside panel HTML, never in engine code.
@@ -724,15 +741,9 @@ async fn engine_loop(
                             }
                             return Err(format!("{e}"));
                         }
-                        // Condition 2 (D5): webview parity — onload once, awaited,
-                        // throw = init failure through the cleanup below. Inline
-                        // await is sound: WithFuture::poll pumps the schedular
-                        // (rquickjs context/async/future.rs, verified).
-                        if let Err(e) = self::loader::call_onload(&ctx, &project_path_for_init, &init_stopped).await {
-                            return Err(format!("onload error: {e}"));
-                        }
-                        Ok::<(), String>(())
-                    })
+                        self::loader::call_onload(&ctx, &project_path_for_init, &init_stopped)
+                            .map_err(|e| format!("onload error: {e}"))
+                    }, |_, _| Ok(()))
                     .await
                     .map_err(|e| format!("plugin {plugin} init error: {e}"));
                     if let Err(e) = init {
@@ -785,7 +796,7 @@ async fn engine_loop(
                         // reaches this select — the interrupt handler unwinds it first,
                         // then this arm fires on the next re-poll.
                         _ = cancel.cancelled() => Err(format!("hook {hook_for_task} cancelled by host")),
-                        r = budgets::polled_again_on_trips(hook_fut) => r.unwrap_or_else(|panic| {
+                        r = hook_fut => r.unwrap_or_else(|panic| {
                             let msg = panic_text(&*panic);
                             log::error!(target: "plugin", "hook {hook_for_task} PANICKED: {msg}");
                             Err(format!("hook {hook_for_task} panicked: {msg}"))
@@ -827,7 +838,7 @@ async fn engine_loop(
                     // rethrown by the next failing call, a listener's included;
                     // uncaught here it would end the engine thread.
                     use futures::FutureExt;
-                    let delivered = std::panic::AssertUnwindSafe(async_with!(ctx => |ctx| {
+                    let delivered = std::panic::AssertUnwindSafe(ctx.with(|ctx| {
                         self::tauri_bridge::deliver(&ctx, &hub, &plugin, &name, &payload_json)
                     }))
                     .catch_unwind()
@@ -886,9 +897,111 @@ fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "non-string panic payload".into())
 }
 
-/// Run one hook on its plugin Context and marshal the resolved return value to JSON.
-/// All JS handles stay inside the `async_with!` closure; only an owned `String`
-/// crosses back out.
+// QuickJS identifies the failing context, but not which call in it failed.
+// Keep only its first failure until teardown. New calls use a fresh context.
+struct Jobs {
+    poisoned: Rc<Cell<bool>>,
+    fault: watch::Sender<Option<JobFault>>,
+}
+
+#[derive(Clone, Copy)]
+enum JobFault {
+    Single { uncatchable: bool },
+    Shared(tokio::time::Instant),
+}
+
+thread_local! {
+    static JOBS: RefCell<HashMap<std::ptr::NonNull<rquickjs::qjs::JSContext>, Jobs>> =
+        RefCell::new(HashMap::new());
+}
+
+// A driver can pump any plugin's jobs. JobError retains the exception's
+// original context even when restored through a sibling on the same runtime.
+async fn route_failure(driver: &AsyncContext, error: rquickjs::JobError) {
+    driver.with(|ctx| {
+        let Ok(caught) = error.into_value(&ctx) else {
+            log::warn!(target: "plugin", "queued exception unavailable");
+            return;
+        };
+        JOBS.with(|jobs| {
+            let jobs = jobs.borrow();
+            let Some(owner) = jobs.get(&caught.ctx().as_raw()) else { return };
+            owner.poisoned.set(true);
+            if owner.fault.borrow().is_some() { return; }
+            let fault = if owner.fault.receiver_count() > 1 {
+                JobFault::Shared(tokio::time::Instant::now() + std::time::Duration::from_secs(2))
+            } else {
+                JobFault::Single { uncatchable: budgets::is_interrupt(&caught) }
+            };
+            owner.fault.send_replace(Some(fault));
+        });
+    }).await;
+}
+
+/// Start a lifecycle call once and wait for its result on the engine thread.
+async fn invoke<T: 'static>(
+    context: &AsyncContext,
+    stopped: &Cell<bool>,
+    prefix: &str,
+    start: impl for<'js> FnOnce(rquickjs::Ctx<'js>) -> Result<Value<'js>, String>,
+    finish: impl for<'js> Fn(&rquickjs::Ctx<'js>, Value<'js>) -> Result<T, String>,
+) -> Result<T, String> {
+    // Any driver of this runtime can encounter another plugin's failed job.
+    // Keep the original return value so losing the wait never repeats the call.
+    let (result, mut errors) = context.with(|ctx| {
+        // Dispatch can queue work before a sibling poisons the context.
+        // Check again under the runtime lock before entering plugin code.
+        let errors = JOBS.with(|jobs| {
+            let jobs = jobs.borrow();
+            let owner = jobs.get(&ctx.as_raw())?;
+            if owner.poisoned.get() || owner.fault.borrow().is_some() { return None; }
+            Some(owner.fault.subscribe())
+        }).ok_or("plugin context closed before the call started")?;
+        let value = start(ctx.clone())?;
+        Ok::<_, String>((rquickjs::Persistent::save(&ctx, value), errors))
+    }).await?;
+    loop {
+        let wait = context.async_with(async |ctx| {
+            let value = result.clone().restore(&ctx).map_err(|e| e.to_string())?;
+            let promise = rquickjs::promise::MaybePromise::from_value(value).into_future::<Value>();
+            tokio::pin!(promise);
+            // Give an overlapping call time to settle. Never replay a send
+            // or attribute a sibling's interruption to a still-pending call.
+            let failure = async {
+                let fault = errors.wait_for(Option::is_some).await
+                    .map_err(|_| "plugin context closed")?.ok_or("missing job failure")?;
+                match fault {
+                    JobFault::Shared(deadline) => {
+                        tokio::time::sleep_until(deadline).await;
+                        Err("plugin interrupted during concurrent calls; outcome unknown".to_owned())
+                    }
+                    JobFault::Single { uncatchable } => {
+                        stopped.set(uncatchable);
+                        Err("a queued JavaScript job failed".to_owned())
+                    }
+                }
+            };
+            tokio::select! {
+                biased;
+                value = &mut promise => match value {
+                    Ok(v) => return finish(&ctx, v),
+                    Err(rquickjs::Error::Exception) => {
+                        let caught = ctx.catch();
+                        stopped.set(budgets::is_interrupt(&caught));
+                        return Err(thrown_text(&caught));
+                    }
+                    Err(e) => return Err(e.to_string()),
+                },
+                result = failure => result,
+            }
+        }).await;
+        match wait {
+            Ok(outcome) => return outcome.map_err(|e| format!("{prefix}{e}")),
+            Err(error) => route_failure(context, error).await,
+        }
+    }
+}
+
 async fn run_hook(
     ctx: &AsyncContext,
     plugin: &str,
@@ -898,77 +1011,46 @@ async fn run_hook(
     moss_dir: &str,
     stopped: &Cell<bool>,
 ) -> Result<String, String> {
-    // async_with! returns Result<T, rquickjs::Error>. rquickjs::Error::Exception
-    // renders as the opaque "Exception generated by QuickJS" — unhelpful for plugin
-    // diagnostics. We intercept Exception inside the closure (where ctx is accessible)
-    // via ctx.catch() to extract the actual JS exception message. The closure returns
-    // Result<String, String> (not rquickjs::Error) so the enriched message survives
-    // the outer map_err. Same pattern as bundle eval (engine.rs:351-358).
+    // Catch exceptions inside the context so the hook keeps the thrown message.
     let hook_name = hook.to_string();
     let hook_for_err = hook.to_string();
-    async_with!(ctx => |ctx| {
-        // Inner async block returns Result<String, String> with enriched error messages.
-        let inner: Result<String, String> = async {
-            self::loader::set_internal_context(&ctx, plugin, project_path, moss_dir)
-                .map_err(|e| format!("{e}"))?;
-            let instance: Object = ctx.globals().get("__moss_loaded")
-                .map_err(|e| format!("{e}"))?;
-            // Missing-hook sentinel: fetch the property as a
-            // Value first — an absent hook reads as `undefined` (Ok), and a non-function
-            // would FromJs-fail with an rquickjs message the manager can't match. The
-            // sentinel must stay byte-identical to the webview runtime's: see
-            // `is_missing_export`.
-            let hook_val: Value = instance.get(&hook_name as &str)
-                .map_err(|e| format!("{e}"))?;
-            let hook_fn: Function = hook_val
-                .into_function()
-                .ok_or_else(|| format!("{MISSING_EXPORT}: {hook_name}"))?;
-            let arg: Value = ctx.json_parse(context_json)
-                .map_err(|e| format!("{e}"))?;
-            let ret: Value = match hook_fn.call((arg,)) {
-                Ok(v) => v,
-                Err(e) => {
-                    // Sync-phase throw OR interrupt: same ctx.catch() enrichment as
-                    // the promise branch — without it an interrupt here is opaque
-                    // (engine-kill-respawn probe Facts §1).
-                    if matches!(e, rquickjs::Error::Exception) {
-                        let caught = ctx.catch();
-                        stopped.set(budgets::is_interrupt(&caught));
-                        return Err(thrown_text(&caught));
-                    }
-                    return Err(format!("{e}"));
+    invoke(ctx, stopped, "", |ctx| {
+        self::loader::set_internal_context(&ctx, plugin, project_path, moss_dir)
+            .map_err(|e| format!("{e}"))?;
+        let instance: Object = ctx.globals().get("__moss_loaded")
+            .map_err(|e| format!("{e}"))?;
+        // Missing-hook sentinel: fetch the property as a
+        // Value first — an absent hook reads as `undefined` (Ok), and a non-function
+        // would FromJs-fail with an rquickjs message the manager can't match. The
+        // sentinel must stay byte-identical to the webview runtime's: see
+        // `is_missing_export`.
+        let hook_val: Value = instance.get(&hook_name as &str)
+            .map_err(|e| format!("{e}"))?;
+        let hook_fn: Function = hook_val
+            .into_function()
+            .ok_or_else(|| format!("{MISSING_EXPORT}: {hook_name}"))?;
+        let arg: Value = ctx.json_parse(context_json)
+            .map_err(|e| format!("{e}"))?;
+        let ret: Value = match hook_fn.call((arg,)) {
+            Ok(v) => v,
+            Err(e) => {
+                // Sync-phase throw OR interrupt: same ctx.catch() enrichment as
+                // the promise branch — without it an interrupt here is opaque
+                // (engine-kill-respawn probe Facts §1).
+                if matches!(e, rquickjs::Error::Exception) {
+                    let caught = ctx.catch();
+                    stopped.set(budgets::is_interrupt(&caught));
+                    return Err(thrown_text(&caught));
                 }
-            };
-            // MaybePromise::from_value returns Self (NOT a Result) — no `?`. Awaiting it
-            // drives this Context's WithFuture, which is what fires in-hook timers/fetch.
-            let mp = rquickjs::promise::MaybePromise::from_value(ret);
-            let resolved = match mp.into_future().await {
-                Ok(v) => v,
-                Err(e) => {
-                    // Promise rejection: rquickjs::Error::Exception renders as the opaque
-                    // "Exception generated by QuickJS". ctx.catch() retrieves the actual JS
-                    // exception value (spec §7 parity: browsers surface the rejection
-                    // message; same pattern used at bundle eval time, engine.rs:351-358).
-                    if matches!(e, rquickjs::Error::Exception) {
-                        let caught = ctx.catch();
-                        stopped.set(budgets::is_interrupt(&caught));
-                        return Err(thrown_text(&caught));
-                    }
-                    return Err(format!("{e}"));
-                }
-            };
-            let json = self::marshal::js_to_json(&ctx, resolved)
-                .map_err(|e| format!("{e}"))?;
-            self::loader::clear_internal_context(&ctx)
-                .map_err(|e| format!("{e}"))?;
-            Ok(json.to_string())
-        }
-        .await;
-        Ok::<Result<String, String>, rquickjs::Error>(inner)
+                return Err(format!("{e}"));
+            }
+        };
+        Ok(ret)
+    }, |ctx, resolved| {
+        self::marshal::js_to_json(ctx, resolved).map(|json| json.to_string()).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| format!("hook {hook_for_err} error: {e}"))
-    .and_then(|inner| inner.map_err(|e| format!("hook {hook_for_err} error: {e}")))
 }
 
 /// What a thrown value says, as a browser prints it (`String(e)`, so an

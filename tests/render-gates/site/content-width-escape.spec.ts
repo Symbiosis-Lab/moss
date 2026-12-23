@@ -119,6 +119,19 @@ test.describe('horizontal', () => {
     });
   }
 
+  test('a center fence centres its words and keeps a plain fence\'s measure', async ({ page }) => {
+    await page.goto('/center/');
+    const centred = 'article.container > div[data-text-align="center"]';
+    for (const el of ['h2', 'p']) {
+      const align = await page.locator(`${centred} > ${el}`).evaluate((n) => getComputedStyle(n).textAlign);
+      expect(align).toBe('center');
+    }
+    const plain = await box(page, 'article.container > div.plain-fence');
+    const fence = await box(page, centred);
+    expect(Math.abs(fence.left - plain.left)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(fence.width - plain.width)).toBeLessThanOrEqual(0.5);
+  });
+
   test('a fenced-div band spans the viewport and keeps its text at the reading width, centred', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/band/');

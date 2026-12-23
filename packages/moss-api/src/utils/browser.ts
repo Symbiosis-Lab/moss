@@ -119,7 +119,14 @@ function injectBridgeScript(html: string): string {
  *
  * Returns a BrowserHandle that can be used to detect when the window is closed.
  *
+ * With `reveal: "after-fill"` the page stays out of sight, under the app's
+ * loader, until the next {@link fillEditor} that puts something in has ended
+ * (one with `more` keeps it hidden for the fill after). A sign-in page, a fill
+ * that fails and a deadline show it at once. An app that predates the option
+ * shows the page when it loads.
+ *
  * @param url - The URL to open. Omit it to open the panel in its loading state.
+ * @param options - `reveal: "after-fill"` to show the page only once it is filled.
  * @returns BrowserHandle with a `closed` promise
  *
  * @example
@@ -138,8 +145,9 @@ function injectBridgeScript(html: string): string {
  * ```
  * @category Browser
  */
-export async function openBrowser(url?: string): Promise<BrowserHandle> {
-  await getTauriCore().invoke("open_action_panel", { url: url ?? null, belowTitlebar: true });
+export async function openBrowser(url?: string, options: { reveal?: "after-fill" } = {}): Promise<BrowserHandle> {
+  // An older app requires `belowTitlebar`.
+  await getTauriCore().invoke("open_action_panel", { url: url ?? null, belowTitlebar: true, reveal: options.reveal });
 
   // Create a promise that resolves when the browser-closed event is received
   const closed = new Promise<BrowserCloseReason>((resolve) => {
@@ -485,6 +493,26 @@ export interface EditorFill {
      * `refused`.
      */
     upload?: string;
+    /**
+     * The editor's own control for a picture at the caret, for an editor that
+     * only previews a pasted picture and never uploads it. Each picture goes
+     * in through it where its place in the article is; an app without it
+     * pastes them.
+     */
+    picture?: EditorFillControl;
+    /**
+     * The network keeps pasted pictures at addresses of its own, so one left at
+     * the site's address is answered as `missing`.
+     */
+    rehosts?: boolean;
+    /**
+     * What the editor's addresses begin with, as `https://example.com/write/`:
+     * the new article's and the draft's. On any other page the fill finds no
+     * editor, writes nothing and answers `no-editor`, since a public page's
+     * comment field can match `body`. Without it, every page of the plugin's
+     * domains is taken for the editor's.
+     */
+    at?: string[];
   };
   title?: string;
   parts: EditorFillPart[];
@@ -498,15 +526,45 @@ export interface EditorFill {
   };
   /** How long to wait for the editor. Default 20 s. */
   timeout_ms?: number;
-  /** How long each picture may take to appear. Default 15 s. */
+  /** How long each picture may take to appear once the editor shows it began. Default 15 s. */
   picture_ms?: number;
+  /** Another fill follows, so a panel opened with `reveal: "after-fill"` stays out of sight for it. */
+  more?: boolean;
+  /**
+   * The article's cover, placed before the body through the editor's own
+   * control: moss clicks `open` as the person would, gives `field` (an
+   * `input[type=file]`) the picture, clicks `confirm` if given, and waits for
+   * `done`. A control is a CSS selector or `text:<words>`, a button or link
+   * whose text or label is those words and which a click would reach; an
+   * open dialog's own comes before the page's. A draft that shows `done`
+   * already keeps its cover.
+   */
+  cover?: EditorFillControl & {
+    picture: { url: string; name: string; type: string; base64: string };
+  };
+}
+
+/**
+ * An editor's own control that takes one picture: moss clicks `open` as the
+ * person would, gives `field` (an `input[type=file]`) the picture, clicks
+ * `confirm` if given, and waits for one more `done` than before. Each is a CSS
+ * selector or `text:<words>`, a button or link whose text or label is those
+ * words and which a click would reach; an open dialog's own comes before the page's.
+ * @category Browser
+ */
+export interface EditorFillControl {
+  open: string;
+  field: string;
+  confirm?: string;
+  done: string;
 }
 
 /**
  * How a fill went. `refused`: the editor's content did not change after the
- * first paste. `no-editor`: the editor did not appear in time (its page
- * changed, or the panel shows a sign-in). `missing` names each picture, and
- * the title, that the editor did not take; `url` is where the panel is now.
+ * first paste. `no-editor`: the editor did not appear in time, or the panel
+ * shows a sign-in or a challenge (answered at once). `missing` names each
+ * picture, and the title, that the editor did not take; `url` is where the
+ * panel is now.
  * @category Browser
  */
 export interface EditorFillAnswer {
@@ -514,6 +572,10 @@ export interface EditorFillAnswer {
   placed: number;
   missing: string[];
   url: string;
+  /** Whether the draft shows the fill's `cover`, or one it had; absent when the fill had none or the app predates covers. */
+  cover?: "placed" | "missing";
+  /** The draft showed a cover before moss did anything, and it was left alone. Absent in an app before this field, which answers `placed` alone. */
+  cover_kept?: true;
 }
 
 /**

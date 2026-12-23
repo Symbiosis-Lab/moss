@@ -20,6 +20,7 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { savedWithHash } from './disk-hash';
 
 // As editor.html does: the desktop's host record, then the editor. After a
@@ -34,6 +35,8 @@ async function bootEditorMain() {
   resetTestHost();
   const { host } = await import("../../host");
   host.bus = recordingBus(mockEmit, (name, handler) => listenCallbacks.set(name, handler as Function));
+  const on = host.engine.on.bind(host.engine);
+  host.engine.on = ((name: string, handler: never) => { listenCallbacks.set(name, handler); return on(name, handler); }) as typeof on;
   host.onSaveRequest = (handler) => {
     saveRequest = async (token: string) => {
       const ok = await handler();
@@ -67,6 +70,7 @@ const { mockEmit, mockCommands, listenCallbacks, emittedEvents, MockChipBar, Moc
     copyFilesToProject: vi.fn(),
   };
   const MockChipBar = vi.fn().mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(),
     closeAnyOverlay: vi.fn(),
     render: vi.fn(),
@@ -80,7 +84,7 @@ const { mockEmit, mockCommands, listenCallbacks, emittedEvents, MockChipBar, Moc
   }));
   const MockCmEditor = vi.fn().mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     setContent: vi.fn(),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
     setHeld: vi.fn(),
@@ -100,6 +104,9 @@ const { mockEmit, mockCommands, listenCallbacks, emittedEvents, MockChipBar, Moc
 
 
 vi.mock('../../engine', async () => ({ engine: (await import('./disk-hash')).withContentHash(mockCommands) }));
+
+const toggleEmbed = vi.hoisted(() => vi.fn());
+vi.mock('../cm/embed/popover/embed-popover', async (original) => ({ ...(await original<object>()), toggleEmbedPopover: toggleEmbed }));
 
 vi.mock('../chip-bar', () => ({
   ChipBar: MockChipBar,
@@ -156,6 +163,7 @@ function resetMocks(): void {
   mockCommands.copyFilesToProject.mockReset();
   mockCommands.pageFacts.mockResolvedValue({ status: 'ok', data: { position: null, auto: {} } });
   MockChipBar.mockImplementation(() => ({
+    closeEditOverlay: vi.fn().mockReturnValue(true),
     setPageFacts: vi.fn(),
     closeAnyOverlay: vi.fn(),
     render: vi.fn(),
@@ -169,7 +177,7 @@ function resetMocks(): void {
   }));
   MockCmEditor.mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     setContent: vi.fn(),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
     setHeld: vi.fn(),
@@ -220,7 +228,7 @@ async function boot(view: object = {}): Promise<{ onChange: (gestureEnd?: boolea
 
   MockCmEditor.mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(initialBody),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(initialBody),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, ...view }),
     setHeld: vi.fn(),
     setContent: vi.fn(),
@@ -251,6 +259,8 @@ async function invokeFlush(token = 'tok-1'): Promise<boolean | undefined> {
   return (done!.payload as { ok?: boolean }).ok;
 }
 
+await loadEditorOnce();
+
 describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -272,6 +282,83 @@ describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
 
     expect(mockCommands.saveEditorContent).toHaveBeenCalled();
     expect(ok).toBe(true);
+  });
+
+  test('words typed in a pending insert are saved by the flush', async () => {
+    const { onChange } = await boot();
+    const cm = MockCmEditor.mock.results.at(-1)!.value;
+    cm.cancelPendingInsert.mockImplementation(() => { cm.getContent.mockReturnValue('/ide'); onChange(); });
+
+    expect(await invokeFlush()).toBe(true);
+
+    expect(JSON.stringify(mockCommands.saveEditorContent.mock.calls)).toContain('/ide');
+  });
+
+  test('a link typed in an open field is saved by the flush', async () => {
+    await boot();
+    MockChipBar.mock.results.at(-1)!.value.closeEditOverlay.mockImplementation(() => {
+      MockChipBar.mock.calls.at(-1)![1].setField('link', 'https://example.org/new', { immediate: true });
+      return true;
+    });
+
+    expect(await invokeFlush()).toBe(true);
+    expect(mockCommands.saveEditorContent.mock.calls.at(-1)![1]).toMatchObject({ link: 'https://example.org/new' });
+  });
+
+  test('a typed link that cannot be saved stops the first close, and only that one', async () => {
+    await boot();
+    MockChipBar.mock.results.at(-1)!.value.closeEditOverlay.mockReturnValueOnce(false);
+
+    expect(await invokeFlush()).toBe(false);
+    expect(await invokeFlush()).toBe(true);
+  });
+
+  describe.each([
+    ['hidden', ['hide']],
+    ['hidden after losing focus', ['blur', 'hide']],
+  ])('a window %s with a link in it that cannot be saved', (_how, events) => {
+    test('refuses the close, says what was not saved, and leaves the file its address', async () => {
+      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+      const { ChipBar } = await vi.importActual<typeof import('../chip-bar')>('../chip-bar');
+      const schema = { frontmatter: { fields: { form: { widget: 'text-input', type: 'string', format: 'url' } } } };
+      type Args = ConstructorParameters<typeof ChipBar>;
+      MockChipBar.mockImplementation(((_schema: Args[0], ...rest: unknown[]) =>
+        new ChipBar(schema as unknown as Args[0], ...(rest as [Args[1]]))) as never);
+      mockCommands.pageFacts.mockResolvedValue({ status: 'ok', data: { position: null, auto: {}, unread: [] } } as never);
+      document.body.insertAdjacentHTML('beforeend', '<div id="moss-toast-container"></div>');
+      await boot();
+      const store = MockChipBar.mock.calls.at(-1)![1];
+      store.setField('form', 'https://example.org/apply', { immediate: true });
+      document.querySelector<HTMLElement>('.chip[data-key="form"]')!.click();
+      const input = document.querySelector<HTMLInputElement>('.pop .pop-input')!;
+      input.value = 'https://example.org/my form';
+      input.dispatchEvent(new Event('input'));
+      await new Promise((armed) => setTimeout(armed));
+
+      for (const event of events) {
+        if (event === 'blur') window.dispatchEvent(new Event('blur'));
+        else {
+          vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+      }
+
+      expect(await invokeFlush()).toBe(false);
+      expect(document.querySelector('.moss-toast')?.textContent).toContain('https://example.org/my form');
+      expect(store.getValues().form).toBe('https://example.org/apply');
+      expect(await invokeFlush()).toBe(true);
+    });
+  });
+
+  test('a window blur saves and leaves a pending insert pending', async () => {
+    const { onChange } = await boot();
+    const cm = MockCmEditor.mock.results.at(-1)!.value;
+    onChange();
+
+    window.dispatchEvent(new Event('blur'));
+
+    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenCalled());
+    expect(cm.cancelPendingInsert).not.toHaveBeenCalled();
   });
 
   test('dirty buffer whose save fails → ok:false', async () => {
@@ -355,8 +442,8 @@ describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
  * the lock engaged (or fires later, still within the lock's span) can
  * never land pre-commit content over the commit's own rewrite — only the
  * commit's own explicit `flushPendingSave` (reason: 'forced') may write.
- * `setEditorCommitLock`/`flushPendingSave` are the same functions every
- * commit call site (edit-session.ts, ops.ts, rename-toast.ts) uses; this
+ * `holdCommit` opens the same move span every commit call site
+ * (edit-session.ts, ops.ts, rename-toast.ts) runs inside, and `flushPendingSave` is the same function they use; this
  * exercises them directly via `__moss_debug` rather than booting a real
  * FileTree/rename round trip — that ordering is covered separately in
  * editor-commit-hooks.test.ts.
@@ -376,7 +463,7 @@ describe('saveActiveDocument refuses an autosave while the commit lock is held (
   test('a debounce armed while locked never reaches saveEditorContent; the forced flush still writes', async () => {
     const { onChange } = await boot();
     const debug = (window as unknown as {
-      __moss_debug: { setEditorCommitLock: (locked: boolean) => void; flushPendingSave: () => Promise<boolean> };
+      __moss_debug: { holdCommit: () => () => Promise<void>; flushPendingSave: () => Promise<boolean> };
     }).__moss_debug;
 
     onChange(); // dirty, as if a rename/move/undo commit's own flush is about to run
@@ -385,7 +472,7 @@ describe('saveActiveDocument refuses an autosave while the commit lock is held (
       new Promise((resolve) => { settleFlush = resolve; }),
     );
 
-    debug.setEditorCommitLock(true); // every call site locks BEFORE flushing
+    const release = debug.holdCommit(); // every call site opens its span BEFORE flushing
     const flushDone = debug.flushPendingSave();
     await Promise.resolve(); // let flushPendingSave reach its saveEditorContent await
     expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(1); // the forced flush only
@@ -409,7 +496,7 @@ describe('saveActiveDocument refuses an autosave while the commit lock is held (
     settleFlush(await savedWithHash('', {}, ''));
     expect(await flushDone).toBe(true);
     expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(1);
-    debug.setEditorCommitLock(false);
+    await release();
   });
 });
 
@@ -436,4 +523,21 @@ describe("an instrument's release", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(1);
   });
+});
+
+test("the Edit menu's embed item opens the popover at the caret of the open editor, in the focused webview only", async () => {
+  vi.resetModules();
+  document.body.innerHTML = '';
+  setupEditorDOM();
+  resetMocks();
+  const focus = vi.fn();
+  await boot({ focus });
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  listenCallbacks.get('menu:edit-embed')!();
+  expect(toggleEmbed).not.toHaveBeenCalled();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  listenCallbacks.get('menu:edit-embed')!();
+  expect(focus).toHaveBeenCalled();
+  expect(toggleEmbed.mock.calls.map(([v]) => v.focus)).toEqual([focus]);
+  vi.restoreAllMocks();
 });

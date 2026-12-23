@@ -1,0 +1,35 @@
+# Clippy rule config for the [workspace.lints.clippy] block in Cargo.toml.
+# Every rule is WARN + a ratchet
+# count row until the count hits 0, then flips to deny. `cargo clippy` exits 0.
+#
+# NOT here yet: the `toml::from_str`-outside-vault/config rule — armed once the
+# config owner exists (named allow-list lands with it).
+
+disallowed-methods = [
+    # wry nil-URL crash class: WKWebView.URL is nil on a fresh/mid-navigation
+    # panel and wry `.unwrap()`s it — a single call can take down the whole app.
+    # Track URLs via state instead. The webview_url_invariant_test text scan is
+    # PERMANENT alongside this lint (cfg-projection rule: every historical
+    # `.url()` crash site is cfg(macos) code Linux clippy never analyzes).
+    { path = "tauri::webview::Webview::url", reason = "wry nil-URL crash class - never call .url(); use tracked state (see webview_url_invariant_test)" },
+    { path = "tauri::webview::WebviewWindow::url", reason = "wry nil-URL crash class - never call .url(); use tracked state (see webview_url_invariant_test)" },
+    # A plain close leaves a macOS webview's page and WebContent process alive
+    # while moss runs. The webview_closes_release_their_page text scan stays
+    # alongside for cfg(macos) code, as for `.url()`.
+    { path = "tauri::webview::Webview::close", reason = "leaves the page alive - use crate::platform::close_webview (see webview_closes_release_their_page)" },
+    # Every webview must carry the same browser arguments (one WebView2 environment
+    # per user data folder), so creation goes through window_controller's constructors.
+    { path = "tauri::webview::WebviewBuilder::new", reason = "use crate::system::window_controller::webview_builder - one set of WebView2 arguments" },
+    { path = "tauri::webview::WebviewWindowBuilder::new", reason = "use crate::system::window_controller::webview_window_builder - one set of WebView2 arguments" },
+    # Raw event emission bypasses the typed MossEvent bus. Use the typed bus in
+    # crates/moss-desktop/src/events.rs (multi-subscriber app events) or a
+    # tauri::ipc::Channel<T> (single-consumer domain streams) instead.
+    # When this flips to deny, events.rs's own transport sites get a named
+    # #[allow] (written-exception pattern); until then they count as warns.
+    { path = "tauri::Emitter::emit", reason = "raw emit bypasses the typed MossEvent bus - use events.rs or Channel<T>" },
+    { path = "tauri::Emitter::emit_to", reason = "raw emit bypasses the typed MossEvent bus - use events.rs or Channel<T>" },
+]
+
+# too_many_lines at 150 (warn): clippy cannot scope to "new fns only";
+# existing oversized fns are triaged via the ratchet.
+too-many-lines-threshold = 150

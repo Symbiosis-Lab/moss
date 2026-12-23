@@ -20,6 +20,11 @@ describe("as-of stamp", () => {
     expect(panelStamp()).toBe("As of May 20, 2030");
   });
 
+  test("abbreviates an English month, as the build does", () => {
+    stampToday(figure("en", "As of {date}"), new Date(2030, 10, 13, 12));
+    expect(time().textContent).toBe("As of Nov 13, 2030");
+  });
+
   test("writes the date in the page's language", () => {
     stampToday(figure("de", "Stand: {date}"), DAY);
     expect(time().textContent).toBe("Stand: 20. Mai 2030");

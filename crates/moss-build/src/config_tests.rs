@@ -87,6 +87,29 @@ fn a_malformed_config_is_an_error_not_an_empty_one() {
 }
 
 #[test]
+fn non_ascii_config_parse_errors_keep_the_diagnostic_and_suggest_quotes() {
+    for (line, invalid, valid) in [
+        (3, "[site]\nlang = \"zh-hant\"\n[fields.階段]\ntype = \"text\"", "[site]\nlang = \"zh-hant\"\n[fields.\"階段\"]\ntype = \"text\""),
+        (2, "[fields]\n階段 = \"text\"", "[fields]\n\"階段\" = \"text\""),
+        (2, "[site]\ntitle = 階段", "[site]\ntitle = \"階段\""),
+    ] {
+        let parser_error = toml::from_str::<toml::Table>(invalid).unwrap_err();
+        let error = ConfigFile::parse(invalid).unwrap_err();
+        assert!(error.starts_with(&format!("Failed to parse config.toml: {parser_error}")), "{error}");
+        assert!(error.contains(&format!("line {line},")), "{error}");
+        assert!(error.contains("in quotes, for example [fields.\"階段\"]."), "{error}");
+        assert!(ConfigFile::parse(valid).is_ok(), "{valid}");
+    }
+}
+
+#[test]
+fn ascii_config_parse_errors_keep_the_diagnostic_without_a_quote_hint() {
+    let config = "[site]\ntitle = ]";
+    let parser_error = toml::from_str::<toml::Table>(config).unwrap_err();
+    assert_eq!(ConfigFile::parse(config).unwrap_err(), format!("Failed to parse config.toml: {parser_error}"));
+}
+
+#[test]
 fn a_malformed_build_knob_reads_as_absent_rather_than_failing() {
     // `keep_generations` and `prune_orphaned_images` are knobs, not gates:
     // whatever the user typed, the build has a default and must still run.
@@ -388,8 +411,8 @@ fn field_decls_url_text_is_per_language_and_only_a_url_takes_it() {
 #[test]
 fn core_config_shapes_match_build_and_preserve_written_navigation_order() {
     for text in [
-        "site = { lang = 'de' }\nterms = { zebra = { fields = ['jury'], nav = true, weight = -2 }, people = { fields = ['editor'], nav = true, title = { de = 'Leute' }, count = false, cards = true } }",
-        "site.lang = 'de'\nterms.zebra.fields = ['jury']\nterms.zebra.nav = true\nterms.zebra.weight = -2\nterms.people.fields = ['editor']\nterms.people.nav = true\nterms.people.title.de = 'Leute'\nterms.people.count = false\nterms.people.cards = true",
+        "site = { lang = 'de' }\nterms = { zebra = { fields = ['jury'], nav = true, order = -2 }, people = { fields = ['editor'], nav = true, title = { de = 'Leute' }, count = false, cards = true } }",
+        "site.lang = 'de'\nterms.zebra.fields = ['jury']\nterms.zebra.nav = true\nterms.zebra.order = -2\nterms.people.fields = ['editor']\nterms.people.nav = true\nterms.people.title.de = 'Leute'\nterms.people.count = false\nterms.people.cards = true",
         "[site]\nlang = 'de'\n[terms.zebra]\nfields = ['jury']\nnav = true\nweight = -2\n[terms.people]\nfields = ['editor']\nnav = true\ncount = false\ncards = true\n[terms.people.title]\nde = 'Leute'\n[[plugins]]\nname = 'first'\n[[plugins]]\nname = 'second'",
     ] {
         let cfg = ConfigFile::parse(text).unwrap();
@@ -460,8 +483,8 @@ fn invalid_kind_values_keep_other_kinds_and_are_stored_not_logged() {
 fn a_site_that_turned_heading_anchors_off_stays_off_without_a_warning() {
     let config = ConfigFile::parse("[site]\nheading_anchors = false\n").unwrap();
     assert_eq!(config.site_bool("heading_anchors"), Some(false));
-    assert!(config.unknown_site_keys().is_empty(), "{:?}", config.unknown_site_keys());
-    assert_eq!(crate::config::site_settings::site_settings().iter().filter(|s| s.name == "heading_anchors").count(), 1, "describe lists it");
+    assert!(config.warnings().is_empty() && config.notes().is_empty(), "{:?} {:?}", config.warnings(), config.notes());
+    assert_eq!(crate::config::site_settings::SITE_SETTINGS.iter().filter(|s| s.name == "heading_anchors").count(), 1, "describe lists it");
 }
 
 #[test]
@@ -469,18 +492,55 @@ fn a_site_key_is_known_exactly_when_the_live_key_set_has_it() {
     let config = ConfigFile::parse("[site]\nlang = \"en\"\nlangg = \"en\"\n").unwrap();
     assert!(crate::config::site_settings::config_keys().any(|k| k == "site.lang"));
     assert_eq!(
-        config.unknown_site_keys(),
-        ["[site] has an unknown key \"langg\" in .moss/config.toml; did you mean \"lang\"?"]
+        config.warnings(),
+        ["[site] langg in .moss/config.toml is not a setting; did you mean lang?"]
     );
+    assert!(config.notes().is_empty(), "a typo is a problem, not also a note");
 }
 
 #[test]
 fn a_retired_site_key_gets_one_note_in_its_retired_wording() {
     let config = ConfigFile::parse("[site]\ndomain = \"example.com\"\n").unwrap();
     assert_eq!(
-        config.unknown_site_keys(),
-        ["[site] domain in .moss/config.toml was retired in moss 0.15.21; the site's address, path included, is `url`"]
+        config.notes(),
+        ["[site] domain in .moss/config.toml was renamed `url` in moss 0.15.21; it holds the site's address, path included"]
     );
+}
+
+#[test]
+fn a_renamed_site_key_s_note_names_the_key_that_replaced_it() {
+    let config = ConfigFile::parse("[site]\narchival = true\n").unwrap();
+    assert_eq!(
+        config.notes(),
+        ["[site] archival in .moss/config.toml was renamed `publish_source` in moss 0.15.35; pages no longer show an edition line and a citation"]
+    );
+}
+
+#[test]
+fn a_wrong_typed_site_value_is_one_problem_naming_what_it_takes() {
+    let config = ConfigFile::parse("[site]\nai_answers = \"yes\"\nsharing_cards = 1\nheader = false\nme = \"https://social.example/@ana\"\n").unwrap();
+    assert_eq!(
+        config.warnings(),
+        [
+            "[site] ai_answers in .moss/config.toml is the text \"yes\"; it takes true or false",
+            "[site] header in .moss/config.toml is false; it takes text in quotes",
+            "[site] sharing_cards in .moss/config.toml is the number 1; it takes true or false",
+        ],
+        "a list key takes one string as a list of one"
+    );
+}
+
+#[test]
+fn a_site_value_core_already_checks_is_reported_once() {
+    let config = ConfigFile::parse("[site]\nmath = \"yes\"\n").unwrap();
+    assert_eq!(config.warnings(), ["[site] math must be true or false; ignoring it"]);
+}
+
+#[test]
+fn a_site_key_near_no_setting_stays_a_note() {
+    let config = ConfigFile::parse("[site]\nfizzbuzz = 1\n").unwrap();
+    assert!(config.warnings().is_empty(), "{:?}", config.warnings());
+    assert_eq!(config.notes(), ["[site] fizzbuzz in .moss/config.toml is not a setting; the build does not read it"]);
 }
 
 #[test]
@@ -502,4 +562,90 @@ fn the_email_channel_names_its_newsletter_service() {
     assert!(service("[channels.email]\nprovider = 3\n").unwrap().is_err());
     let err = service("[channels.email]\nprovider = \"a/b\"\n").unwrap().unwrap_err();
     assert!(err.contains("must be a name"), "{err}");
+}
+
+#[test]
+fn a_name_list_a_kind_reads_takes_only_a_label_and_its_label_becomes_the_role() {
+    let kinds = "[terms.gefoerdert]\nfields = [\"foerderer\", \"partner\"]\n";
+    let config = ConfigFile::parse(&format!("{kinds}\n[fields.foerderer]\nlabel = {{ de = \"Gefördert von\" }}\n")).unwrap();
+    let (decls, problems) = config.field_decls();
+    assert!(problems.is_empty() && decls.is_empty(), "a type-less name list is no field declaration and no problem: {decls:?} {problems:?}");
+    let (labels, _, _) = config.field_labels(&config.terms_kinds());
+    assert_eq!(labels["foerderer"], vec![("de".to_string(), "Gefördert von".to_string())]);
+
+    let unlisted = ConfigFile::parse(&format!("{kinds}\n[fields.foerderr]\nlabel = \"x\"\n")).unwrap();
+    let (_, problems) = unlisted.field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.foerderr] has no type")), "a typo stays visible: {problems:?}");
+    assert!(unlisted.field_labels(&unlisted.terms_kinds()).0.is_empty());
+
+    let placed = ConfigFile::parse(&format!("{kinds}\n[fields.foerderer]\nlabel = \"Gefördert von\"\nplace = \"facts\"\n")).unwrap();
+    let (decls, problems) = placed.field_decls();
+    assert!(decls.is_empty(), "the kind draws the names; a place would draw them twice: {decls:?}");
+    assert!(problems.iter().any(|p| p.contains("[fields.foerderer]") && p.contains("takes only label")), "got: {problems:?}");
+}
+
+#[test]
+fn a_refused_tables_label_never_reaches_a_role() {
+    let config = ConfigFile::parse("[terms.people]\nfields = [\"author\", \"editor\"]\n\n[fields.editor]\nlabel = \"Herausgeberin\"\n").unwrap();
+    let (_, problems) = config.field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.editor] is a moss field")), "got: {problems:?}");
+    assert!(config.field_labels(&config.terms_kinds()).0.is_empty());
+    let kinds = crate::build::terms::term_kinds(&config, "en");
+    let people = kinds.iter().find(|k| k.key == "people").unwrap();
+    assert_eq!(moss_core::terms::lines::term_role_label(people, crate::i18n::Language::En, "editor"), "Editor");
+}
+
+#[test]
+fn one_fields_table_reads_the_same_through_the_build_and_the_bundle() {
+    let text = "[fields.kind]\ntype = \"choice\"\nof = [\"Study\", \"Built\"]\ncard = \"kicker\"\nin = [\"Projects\"]\n\n\
+        [fields.ticket]\ntype = \"url\"\ntext = { en = \"Tickets\" }\ncard = true\nuntil = \"closes\"\n\n\
+        [fields.closes]\ntype = \"date\"\n\n[fields.people]\ntype = \"group\"\nof = [\"kind\", \"closes\"]\nplace = \"facts\"\n";
+    let (mut built, built_problems) = ConfigFile::parse(text).unwrap().field_decls();
+    let (config, _) = moss_core::page::site_config::parse_config(text);
+    let kinds = config.terms_kinds();
+    let (labels, _, mut bundled_problems) = config.field_labels(&kinds);
+    let (mut bundled, more) = config.field_decls(&kinds, &labels);
+    bundled_problems.extend(more);
+    built.sort_by(|a, b| a.name.cmp(&b.name));
+    bundled.sort_by(|a, b| a.name.cmp(&b.name));
+    assert!(built_problems.is_empty(), "got: {built_problems:?}");
+    assert_eq!(built_problems, bundled_problems);
+    assert_eq!(built, bundled);
+    let ticket = built.iter().find(|d| d.name == "ticket").unwrap();
+    assert_eq!((ticket.card, ticket.until.as_deref()), (Some(moss_core::fields::CardSlot::Meta), Some("closes")));
+}
+
+#[test]
+fn fields_draw_in_the_order_the_file_writes_them_through_the_build_and_the_bundle() {
+    let text = "[fields.zeta]\ntype = \"text\"\ncard = true\n\n[fields.alpha]\ntype = \"text\"\ncard = true\n\n[fields.mid]\ntype = \"choice\"\nof = { Second = \"2\", First = \"1\" }\n";
+    let names = |decls: &[moss_core::fields::FieldDecl]| decls.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+    let (built, _) = ConfigFile::parse(text).unwrap().field_decls();
+    let (config, _) = moss_core::page::site_config::parse_config(text);
+    let kinds = config.terms_kinds();
+    let (bundled, _) = config.field_decls(&kinds, &config.field_labels(&kinds).0);
+    assert_eq!(names(&built), ["zeta", "alpha", "mid"]);
+    assert_eq!(names(&bundled), ["zeta", "alpha", "mid"]);
+    let values = |decls: &[moss_core::fields::FieldDecl]| decls[2].choices.iter().map(|c| c.value.clone()).collect::<Vec<_>>();
+    assert_eq!(values(&built), ["Second", "First"]);
+    assert_eq!(values(&bundled), ["Second", "First"]);
+}
+
+#[test]
+fn a_mistyped_form_key_is_told_so_the_inbox_is_not_left_published_by_accident() {
+    let config = ConfigFile::parse("[forms.melden]\ninbx = \"Eingang\"\nkey = [\"a\"]\n").unwrap();
+    let notes = config.notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("forms.melden.inbx") && notes[0].contains("did you mean \"inbox\"?"), "{notes:?}");
+    assert!(crate::config::site_settings::config_keys().any(|k| k == "forms.*.inbox"));
+    assert!(ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"H\"\nrejected = \"R\"\ntitle = \"t\"\n").unwrap().notes().is_empty());
+}
+
+#[test]
+fn a_held_or_rejected_folder_that_leaves_the_inbox_is_told_and_not_used() {
+    let config = ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"../Notes\"\nrejected = \"/tmp/out\"\n").unwrap();
+    let notes = config.notes();
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("held = \"../Notes\"")), "{notes:?}");
+    let decl = &config.forms()[0];
+    assert_eq!((decl.held.as_deref(), decl.rejected.as_deref()), (None, None));
 }

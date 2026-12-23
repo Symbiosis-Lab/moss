@@ -1,0 +1,4 @@
+/* Finder 右键“服务”菜单项。键 = Info.plist 中 NSMenuItem 的 default 文本；
+   值 = macOS 显示的本地化标签（Apple QA1605）。中文界面用“预览网站”。
+   键必须与 Info.plist 同步修改：键失配不会报错，只会显示英文原键。 */
+"Preview Website" = "预览网站";

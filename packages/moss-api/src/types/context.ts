@@ -187,14 +187,14 @@ export interface CopyRef {
 export type ArticleBlock = { html: string } | { picture: { url: string; alt: string } };
 
 /**
- * The one copy a channel's `publish_copy`, `update_copy` or `find_copy`
+ * The one copy a channel's `publish_copy`, `update_copy`, `find_copy` or `delete_copy`
  * receives, already shaped to the limits its manifest declares
  * under `contributes.channel.syndication`.
  *
  * @category Copies
  */
 export interface CopyJob {
-  op: "publish" | "update" | "find";
+  op: "publish" | "update" | "find" | "delete";
   channel: string;
   /** The same on every send of this post to this channel, on every computer. */
   idempotency_key: string;
@@ -245,8 +245,8 @@ export interface CopyJob {
  * `find_copy` answers the copy, a hand-off still waiting, or `absent: true`.
  * Any other answer, an empty one included, leaves whether the copy exists
  * unknown, and only `absent` lets moss send it again. `update_copy` may also
- * answer `absent: true`: a deleted draft is made again, a deleted published
- * copy is left until the author presses retry on that post. An edit the
+ * answer `absent: true`: moss forgets the copy, takes its link off the
+ * page and turns the channel off for it. An edit the
  * network will not take (past its edit window or revision limit) is
  * `success: false` with `refused.cause: "locked"`, said only on the network's
  * explicit refusal; the copy then stays as posted.
@@ -254,11 +254,18 @@ export interface CopyJob {
  * @category Copies
  */
 export interface CopyOutcome {
+  /** What the copy is edited by. An id equal to `url` says it can't be: moss leaves such a posted copy as it is. */
   id?: string;
   url?: string;
   /** A thread's later parts, in order. */
   parts?: CopyRef[];
   handoff?: { text: string; open_url?: string; id?: string };
+  /**
+   * `find_copy` only, beside `handoff`: the network was asked for the draft by the id in `previous`, and called it
+   * a draft, neither published nor scheduled. For a copy in an `editor` form, moss calls `update_copy` only after
+   * this answer, from a channel whose manifest declares `finds_drafts`, or where its `signals` can tell.
+   */
+  draft?: boolean;
   /** `find_copy` or `update_copy`: the network says there is no such copy. */
   absent?: boolean;
   /**
@@ -360,7 +367,7 @@ export interface DeployAddress {
 export interface DnsRecord {
   /** Record type: "A", "AAAA", "CNAME", "TXT", etc. */
   record_type: string;
-  /** Record name: "@" for apex, "www", etc. */
+  /** Record name, relative to the connected domain: "@" for the domain itself, "www", etc. */
   name: string;
   /** Record value: IP address or hostname */
   value: string;
@@ -372,7 +379,9 @@ export interface DnsRecord {
  * DNS configuration provided by deploy plugins
  *
  * Plugins are responsible for generating the appropriate DNS records
- * for their platform. moss just passes these through to DNS configuration.
+ * for their platform, written for a whole domain such as `example.com`. For a
+ * name inside one, such as `blog.example.com`, moss uses the target of the
+ * `www` CNAME as the name's own and leaves the "@" rows out.
  *
  * @category Hook contexts
  */

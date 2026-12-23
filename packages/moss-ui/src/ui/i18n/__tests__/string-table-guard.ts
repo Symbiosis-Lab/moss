@@ -22,6 +22,7 @@ const ALLOWLIST = new Set<string>(
   // saw a row of English words among translated ones. They are translated now —
   // the shortcode the label inserts (`:::gallery`) stays English either way.
   [
+    'popover.kind.pdf',
     'subscribers.emails_placeholder', // sample email addresses
     'deployment.email.placeholder', // sample email
     'domain.phone_placeholder', // sample phone number
@@ -29,7 +30,6 @@ const ALLOWLIST = new Set<string>(
     'audience.breakdown_segment', // pure interpolation: "{name} · {count}"
     'pubmgr.lamp.tooltip', // pure interpolation: "{name} — {state} · {hint}"
     'newsletter_service.connected', // pure interpolation: "{service} · {list}"
-    'newsletter_service.seta', // the service's name
     'pubmgr.lamp.tooltip_short', // pure interpolation: "{name} · {state}"
     'upload.size_pair', // pure interpolation: "{done}/{total} {unit}" — kB/MB/GB stay Latin in Chinese technical UI
     'upload.size_one', // pure interpolation: "{n} {unit}" — same reason as the pair
@@ -38,22 +38,22 @@ const ALLOWLIST = new Set<string>(
     'channels.name.matters', // brand name — identical in every locale (email IS localized)
     'channels.name.github', // brand name — identical in every locale
     'channels.name.onionpress', // brand name — identical in every locale
-    'deployment.host.moss', // brand name — the hosting service is seta in every locale
   ].flatMap((key) => [`zh-hans:${key}`, `zh-hant:${key}`]),
 );
 
 // German values legitimately identical to English. Format: `de:${key}`.
 const GERMAN_IDENTICAL = [
   // German uses these English words as they are
+  'csv.view_text', // Text
   'launcher.import.kind_site', // Website
   'launcher.import.kind_file', // Export
   'deployment.label.server', // Server
+  'domain.records.host', // Host, the column name German DNS providers use
   // brand and product names
   'launcher.wordmark',
   'channels.name.matters',
   'channels.name.github',
   'channels.name.onionpress',
-  'deployment.host.moss',
   // loanwords German uses unchanged (Duden-listed, glossary "Loanwords")
   'chip.status.label',
   'subscribers.col_status',
@@ -83,6 +83,8 @@ const GERMAN_IDENTICAL = [
   'publish_receipt.row_website',
   'toolbar.code',
   'toolbar.link',
+  'chip.ui.kind.text', // Text
+  'chip.ui.kind.url', // Link
   // acronyms and abbreviations that are the same word in German
   'chip.url.label',
   'onboard.card_url_title',
@@ -105,6 +107,9 @@ const GERMAN_IDENTICAL = [
   'plugin.version.installed',
   // "Route" is the German word too
   'chip.route.label',
+  'popover.kind.pdf',
+  // "App" is the German word too
+  'popover.kind.app',
   // slash-menu block name, WordPress de_DE keeps "Buttons"
   'slash.buttons.label',
   // the service's name, and a pure interpolation: "{service} · {list}"
@@ -189,6 +194,21 @@ export function guardStringTables(TABLES: StringTables): void {
           expect(
             leaks.map((k) => `${k} = ${JSON.stringify(map[k])}`),
             `Chinese values must call the product 青苔 (or add \`${locale}:<key>\` to BRAND_ALLOWLIST with a reason):`,
+          ).toEqual([]);
+        });
+      }
+    }
+  });
+
+  // "seta" is the hosting service's internal name. A reader meets moss only.
+  describe('the hosting service is never called seta', () => {
+    for (const [table, strings] of Object.entries(TABLES)) {
+      for (const [locale, map] of Object.entries(strings)) {
+        it(`${table}: ${locale} never says "seta"`, () => {
+          const leaks = Object.keys(map).filter((key) => /\bseta\b/i.test(map[key]));
+          expect(
+            leaks.map((k) => `${k} = ${JSON.stringify(map[k])}`),
+            'Say "moss hosting", or "moss" where it reads better:',
           ).toEqual([]);
         });
       }

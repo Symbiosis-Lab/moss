@@ -169,19 +169,14 @@ describe("ChannelIcon", () => {
       expect(badge?.classList.contains("channel-icon-badge--attention")).toBe(false);
     });
 
-    test("morph strokes take no color from the markup", () => {
-      // The lamps above sit on nothing and name their own color; the morph
-      // strokes sit ON a disc, so their color has to follow whichever disc is
-      // under them and belongs in CSS (`--icon-morph-ink`). They were hard-
-      // coded `stroke="white"`, which is 2.54:1 on the light success disc and
-      // 1.92:1 on the dark one — both below the 3:1 WCAG 1.4.11 floor for
-      // non-text graphics, and unfixable from here because the markup cannot
-      // see which pose it is in.
-      const root = createChannelIcon({ iconSvg: null, badge: { kind: "dot" } });
-      for (const cls of [".icon-morph-a", ".icon-morph-b"]) {
-        const line = root.querySelector(cls);
-        expect(line).not.toBeNull();
-        expect(line?.getAttribute("stroke")).toBeNull();
+    test("a lamp's parts take no color from the markup", () => {
+      // The ink follows the disc under it, which the markup cannot see.
+      const root = createChannelIcon({ iconSvg: null, badge: { kind: "bang" } });
+      const parts = [...root.querySelectorAll(".channel-icon-badge svg > *")];
+      expect(parts.map((el) => el.getAttribute("class"))).toEqual(["icon-morph-disc", "icon-morph-cut", "icon-morph-check", "icon-morph-bang"]);
+      for (const el of parts) {
+        expect(el.getAttribute("stroke")).toBeNull();
+        expect(el.getAttribute("fill")).toBeNull();
       }
     });
   });
@@ -205,20 +200,6 @@ describe("ChannelIcon", () => {
       updateChannelIconBadge(root, { kind: "dot" });
       expect(root.querySelector(".channel-icon-badge--spinner")).toBeNull();
       expect(root.querySelector(".channel-icon-badge--dot")).not.toBeNull();
-    });
-
-    test("circle → dot keeps the SAME node (armed → published is a morph)", () => {
-      const root = createChannelIcon({
-        iconSvg: null,
-        badge: { kind: "circle" },
-      });
-      const badge = root.querySelector<HTMLElement>(".channel-icon-badge--circle");
-      expect(badge).not.toBeNull();
-
-      updateChannelIconBadge(root, { kind: "dot" });
-      expect(root.querySelector(".channel-icon-badge--circle")).toBeNull();
-      expect(root.querySelector(".channel-icon-badge--dot")).toBe(badge);
-      expect(badge!.dataset.shape).toBe("dot");
     });
 
     test("same kind keeps the SAME node — replacing restarts the spinner's CSS rotation", () => {
@@ -248,27 +229,16 @@ describe("ChannelIcon", () => {
       expect(el.classList.contains("is-queued")).toBe(false);
     });
 
-    test("the two lamp poses are ONE node, so armed → published is a fill", () => {
-      // The rail's whole legibility rests on this: circle and dot are the same
-      // disc, so publishing reads as
-      // the ring filling in. A node swap anywhere would jump-cut it.
+    test("every lamp pose is the same node, and amber goes with its pose", () => {
       const root = createChannelIcon({ iconSvg: null, badge: { kind: "circle" } });
       const badge = root.querySelector<HTMLElement>(".channel-icon-badge")!;
-      expect(badge.classList.contains("channel-icon-badge--morph")).toBe(true);
-      expect(badge.dataset.shape).toBe("circle");
-      // The shared skeleton: one disc, two stroke lines.
-      expect(badge.querySelector(".icon-morph-disc")).not.toBeNull();
-      expect(badge.querySelector(".icon-morph-a")).not.toBeNull();
-      expect(badge.querySelector(".icon-morph-b")).not.toBeNull();
-
-      updateChannelIconBadge(root, { kind: "dot" });
-      expect(root.querySelector(".channel-icon-badge")).toBe(badge);
-      expect(badge.classList.contains("channel-icon-badge--circle")).toBe(false);
-      expect(badge.dataset.shape).toBe("dot");
-
-      updateChannelIconBadge(root, { kind: "circle" });
-      expect(root.querySelector(".channel-icon-badge")).toBe(badge);
-      expect(badge.dataset.shape).toBe("circle");
+      for (const kind of ["dot", "bang", "check", "circle"] as const) {
+        updateChannelIconBadge(root, { kind });
+        expect(root.querySelector(".channel-icon-badge")).toBe(badge);
+        expect(badge.dataset.shape).toBe(kind);
+        expect([...badge.classList].filter((c) => /--(circle|dot|check|bang)$/.test(c))).toEqual([`channel-icon-badge--${kind}`]);
+        expect(badge.classList.contains("channel-icon-badge--attention")).toBe(kind === "bang");
+      }
     });
 
     test("crossing the family boundary still swaps the node (spinner is not a lamp)", () => {

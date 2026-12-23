@@ -253,3 +253,174 @@ mod lines {
         assert_eq!(shape(&parse_fragment_with_config("Some words.\n![](a.jpg)", &breaks()).blocks), "t");
     }
 }
+
+fn html(md: &str) -> String {
+    let mut doc = parse(md);
+    crate::ast::visit_urls_mut(&mut doc, |url| {
+        if let crate::ast::Url::Unresolved(s) = url {
+            *url = crate::ast::Url::resolved(s.clone(), crate::ast::UrlKind::Asset);
+        }
+    });
+    crate::ast::render_document(&doc, &crate::ast::DefaultHooks::new())
+}
+
+#[test]
+fn a_pixel_size_never_shows_as_alt_or_caption_text() {
+    for md in [
+        "![Org|120](a.png)",
+        "Our partners ![Org|120](a.png) and more.",
+        "[![Org|120](a.png)](https://example.org)",
+        "![[a.png|Org|120]]",
+        "![[a.png|120]]",
+        ":::gallery\n![Org|120](a.png)\n![[b.png|Two|200x150]]\n:::",
+    ] {
+        let out = html(md);
+        for token in ["|120", "|200x150", ">120<", "alt=\"120\"", "alt=\"Org|", "alt=\"Two|", "120</figcaption>"] {
+            assert!(!out.contains(token), "{md:?} shows {token:?}: {out}");
+        }
+    }
+}
+
+#[test]
+fn pictures_that_all_carry_a_pixel_size_stay_a_paragraph_at_those_sizes() {
+    let out = html("![A|120](a.png)\n![B|200x150](b.png)");
+    assert!(matches!(&blocks("![A|120](a.png)\n![B|200x150](b.png)")[..], [Block::Paragraph(_)]), "{out}");
+    assert!(out.starts_with("<p data-pictures=\"sized\""), "{out}");
+    assert!(out.contains("<img src=\"a.png\" width=\"120\" alt=\"A\" />"), "{out}");
+    assert!(out.contains("<img src=\"b.png\" width=\"200\" height=\"150\" alt=\"B\" />"), "{out}");
+    assert!(!out.contains("moss-gallery"), "{out}");
+}
+
+#[test]
+fn linked_sized_pictures_stay_a_paragraph_at_their_sizes() {
+    let out = html("[![A|120](a.png)](https://example.org/a)\n[![B|120](b.png)](https://example.org/b)\n[![C|120](c.png)](https://example.org/c)");
+    assert!(out.starts_with("<p data-pictures=\"sized\""), "{out}");
+    assert_eq!(out.matches("width=\"120\"").count(), 3, "{out}");
+    assert!(out.contains("width=\"120\" alt=\"C\""), "{out}");
+}
+
+#[test]
+fn pictures_without_a_size_are_still_a_gallery() {
+    assert!(matches!(&blocks("![A](a.png)\n![B](b.png)")[..], [Block::Shortcode(crate::ast::Shortcode::Gallery(_))]));
+    assert!(!html("![A](a.png)\n![B](b.png)").contains("data-pictures"));
+}
+
+#[test]
+fn a_paragraph_where_only_some_pictures_are_sized_is_an_ordinary_paragraph() {
+    let out = html("![A|120](a.png)\n![B](b.png)");
+    assert!(matches!(&blocks("![A|120](a.png)\n![B](b.png)")[..], [Block::Paragraph(_)]), "{out}");
+    assert!(out.starts_with("<p>"), "{out}");
+    assert!(!out.contains("data-pictures"), "{out}");
+}
+
+#[test]
+fn percent_sizes_on_pictures_sharing_a_paragraph_are_kept() {
+    let out = html("![A|30%](a.png)\n![B|30%](b.png)");
+    assert!(out.starts_with("<p data-pictures=\"sized\""), "{out}");
+    assert_eq!(out.matches("style=\"width:30%\"").count(), 2, "{out}");
+}
+
+#[test]
+fn a_lone_pixel_sized_picture_with_no_caption_line_stays_in_its_paragraph() {
+    for (md, alt) in [("![Org|120](a.png)", "Org"), ("![[a.png|Org|120]]", "Org"), ("![[a.png|120]]", "")] {
+        let out = html(md);
+        assert!(out.starts_with("<p data-pictures=\"sized\""), "{md}: {out}");
+        assert!(out.contains(&format!("width=\"120\" alt=\"{alt}\"")), "{md}: {out}");
+        assert!(!out.contains("<figure"), "{md}: {out}");
+    }
+}
+
+#[test]
+fn a_lone_pixel_sized_picture_with_a_caption_line_is_a_figure_that_wide() {
+    for md in ["![Org logo|120](a.png)\n*The partner*", "![[a.png|120]]\n*The partner*"] {
+        let out = html(md);
+        assert!(out.starts_with("<figure class=\"moss-image\" style=\"width:120px\""), "{md}: {out}");
+        assert!(out.contains("<img src=\"a.png\" width=\"120\""), "{md}: {out}");
+        assert!(out.contains("<figcaption>The partner</figcaption>"), "{md}: {out}");
+    }
+}
+
+#[test]
+fn a_lone_percent_picture_is_still_a_figure() {
+    let out = html("![A dock|40%](a.png)");
+    assert!(out.starts_with("<figure class=\"moss-image\" style=\"width:40%\""), "{out}");
+}
+
+#[test]
+fn a_pixel_size_of_four_digits_is_named_once_in_the_build_notes() {
+    let note = "'a.png': read 1931 as a width in pixels; a caption goes on the next line in italics";
+    for md in ["![Org|1931](a.png)", "Text ![Org|1931](a.png)", "![Org|1931](a.png)\n*Cap*", "![[a.png|1931]]\n*Cap*"] {
+        let notes = crate::ast::image_word_warnings(&parse(md));
+        assert_eq!(notes.iter().filter(|n| *n == note).count(), 1, "{md}: {notes:?}");
+    }
+    assert!(crate::ast::image_word_warnings(&parse("![Org|999](a.png)")).is_empty());
+}
+
+#[test]
+fn sized_pictures_on_their_own_lines_sit_in_one_row_under_hard_line_breaks() {
+    let breaks = crate::ast::parser::ParseConfig { hard_line_breaks: true, ..Default::default() };
+    let mut doc = crate::ast::parser::parse_with_config("[![A|120](a.png)](https://example.org/a)\n[![B|120](b.png)](https://example.org/b)", &breaks);
+    crate::ast::visit_urls_mut(&mut doc, |url| {
+        if let crate::ast::Url::Unresolved(s) = url {
+            *url = crate::ast::Url::resolved(s.clone(), crate::ast::UrlKind::Asset);
+        }
+    });
+    let out = crate::ast::render_document(&doc, &crate::ast::DefaultHooks::new());
+    assert!(out.starts_with("<p data-pictures=\"sized\""), "{out}");
+    assert!(!out.contains("<br"), "{out}");
+}
+
+#[test]
+fn a_percent_in_running_text_or_beside_an_unsized_picture_is_not_applied() {
+    for md in ["Text ![A|30%](a.png) more.", "![A|30%](a.png)\n![B](b.png)"] {
+        let out = html(md);
+        assert!(!out.contains("width:30%") && !out.contains("data-pictures"), "{md}: {out}");
+    }
+}
+
+#[test]
+fn a_row_can_mix_pixel_and_percent_sizes_in_both_image_forms() {
+    let out = html("![A|120](a.png) ![[b.png|30%]] [![[c.png|80]]](https://example.org)");
+    assert!(out.starts_with("<p data-pictures=\"sized\""), "{out}");
+    assert!(out.contains("<img src=\"a.png\" width=\"120\" alt=\"A\" />"), "{out}");
+    assert!(out.contains("<img src=\"b.png\" alt=\"\" style=\"width:30%\" />"), "{out}");
+    assert!(out.contains("<img src=\"c.png\" width=\"80\""), "{out}");
+}
+
+#[test]
+fn a_sized_picture_with_a_display_word_or_a_placement_is_an_uncaptioned_figure() {
+    for md in ["![Org|cover|200x150](a.png)", "![Org|cover|align-left|200x150](a.png)"] {
+        let out = html(md);
+        assert!(out.starts_with("<figure class=\"moss-image"), "{md}: {out}");
+        assert!(out.contains("width=\"200\" height=\"150\" alt=\"Org\" style=\"object-fit:cover\""), "{md}: {out}");
+        assert!(!out.contains("<figcaption"), "{md}: {out}");
+    }
+}
+
+#[test]
+fn a_figure_with_a_percent_and_a_pixel_size_keeps_both() {
+    let out = html("![Org|40%|120](a.png)\n*The partner*");
+    assert!(out.starts_with("<figure class=\"moss-image\" style=\"width:40%\""), "{out}");
+    assert!(out.contains("<img src=\"a.png\" width=\"120\""), "{out}");
+}
+
+#[test]
+fn percent_pictures_on_the_lines_under_a_sentence_are_a_sized_row() {
+    let breaks = crate::ast::parser::ParseConfig { hard_line_breaks: true, ..Default::default() };
+    let mut doc = crate::ast::parser::parse_with_config("Our partners:\n[![A|30%](a.png)](https://example.org/a)\n![B|30%](b.png)", &breaks);
+    crate::ast::visit_urls_mut(&mut doc, |url| {
+        if let crate::ast::Url::Unresolved(s) = url {
+            *url = crate::ast::Url::resolved(s.clone(), crate::ast::UrlKind::Asset);
+        }
+    });
+    let out = crate::ast::render_document(&doc, &crate::ast::DefaultHooks::new());
+    assert!(out.contains("<p data-pictures=\"sized\""), "{out}");
+    assert_eq!(out.matches("style=\"width:30%\"").count(), 2, "{out}");
+}
+
+#[test]
+fn a_percent_that_is_a_pictures_whole_bracket_text_is_its_size_not_its_alt() {
+    let out = html("![40%](a.png) ![30%](b.png)");
+    assert!(out.starts_with("<p data-pictures=\"sized\""), "{out}");
+    assert!(out.contains("style=\"width:40%\"") && !out.contains("alt=\"40%\""), "{out}");
+}

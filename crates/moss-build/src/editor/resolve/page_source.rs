@@ -71,7 +71,7 @@ pub fn derive_folder_identity(
 /// This is what recovers an EMPTY folder's editor button: `resolve_page_source`
 /// derives no source file and the ArticleMap holds no child, but the directory
 /// exists on disk, so a real `(dir_abs, dir_name)` is returned and the editor
-/// mounts the "Create folder page" CTA.
+/// mounts the "Create home page" CTA.
 ///
 /// Returns `(dir_abs, dir_name)` for a real backing directory, or `(None, None)`
 /// when ANY URL segment has no matching on-disk subdirectory — so a synthesized
@@ -139,7 +139,7 @@ fn derive_folder_identity_from_disk(
 /// Three answers, not two, because a read failure is not a fact about the
 /// folder: under the dataless fail-fast policy a `home: true` marker on an
 /// evicted file cannot be proven, and folding that into "there is no home"
-/// is what put the "Create home file" CTA over a real home.
+/// is what put the "Create home page" CTA over a real home.
 pub enum HomeVerdict {
     /// A home file, named relative to the folder.
     File(String),
@@ -159,7 +159,7 @@ pub enum HomeVerdict {
 /// but it lags a freshly-written home: a Matters import drops a self-named
 /// `<folder>.md` (with `home: true`) into an empty folder *before* the build
 /// registers it in the page map. While the map is behind, the editor's root
-/// resolve would fall to the "Create home file" CTA even though a real home
+/// resolve would fall to the "Create home page" CTA even though a real home
 /// exists — and the editor never re-resolves the root surface, so it stays
 /// stuck. This consults the filesystem (the editor's source of truth) so the
 /// home opens immediately, independent of build timing.

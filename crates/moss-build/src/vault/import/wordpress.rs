@@ -7,10 +7,10 @@
 use std::{collections::{BTreeMap, HashMap}, path::Path, sync::LazyLock};
 use moss_core::frontmatter_typed::FrontMatter;
 use super::items::{base_of, write_items, ImportedPages, Progress};
-use super::page::{ImportedPage, PageStyle, media::MediaWriter};
+use super::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 use super::source::ImportResult;
 use super::scrape::{
-    converter::rewrite_file_links, crawl_state::{AssetMap, HostPacer}, design::{self, norm_url, NavEntry},
+    converter::rewrite_file_links, crawl_state::{AssetMap, HostPacer}, design::{self, NavEntry},
     fetch::{Client, Downloaded, FileProgress, LINKED_FILE_MAX_BYTES},
     run::{scrape_into, ScrapeProgress, ScrapeResult, ASSETS_PREFIX, ASSETS_SUBDIR}, scope::{bare_host, UrlScope},
     service::ScrapeConfig, writer::PendingPage,
@@ -55,7 +55,6 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
             match scrape_into(config, held, &quiet).await {
                 Ok(crawl) if crawl.fetched > 0 => Some(crawl),
                 _ => {
-                    held.remove_stubs_of_this_run(folder);
                     report.push(format!("{} could not be reached; every page was written from the export.", host(site)));
                     None
                 }
@@ -67,7 +66,10 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
         }
     };
     let crawled = crawl.is_some();
-    let (scrape, mut assets, mut pacer) = crawl.map_or_else(Default::default, |c| (c.result, c.assets, c.pacer));
+    let (scrape, mut assets, mut pacer) = match crawl {
+        Some(c) => (c.result, c.assets, c.pacer),
+        None => (Default::default(), AssetMap::beside(folder, site.as_ref().map(url::Url::as_str))?, Default::default()),
+    };
 
     let dir = folder.join(ASSETS_SUBDIR);
     let media = MediaWriter { directory: &dir, prefix: ASSETS_PREFIX, client, referer: Some(base.as_str()) };
@@ -84,6 +86,7 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
     let mut types: BTreeMap<&str, usize> = BTreeMap::new();
     // Pages the folder lacks so far, for the count a person watches.
     let mut added = 0;
+    let mut cover_only = 0;
     for place in &places {
         let item = place.item;
         *types.entry(item.post_type.as_str()).or_default() += 1;
@@ -104,13 +107,15 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
             body: if fresh { convert(&item.content, &base)? } else { String::new() },
         };
         localize(&mut page, &media, &mut assets, &mut pacer, &place.source, &scope).await;
+        // A crawled page keeps the body the site showed, so only an export body counts.
+        cover_only += usize::from(fresh && page.cover_only());
         if place.published {
             let source = &place.source;
             rows.extend(item.meta.iter().filter(|(k, v)| k == "_wp_old_slug" && !v.is_empty()).map(|(_, slug)| (former(source, slug), source.to_string())));
             rows.push((source.path().to_string(), source.to_string()));
         }
-        progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages + added, pages_failed: 0, current_url: Some(place.link.to_string()), complete: false });
-        pages.push(PendingPage::new(place.source.as_str(), &page.render(PageStyle::Html), true)?);
+        progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages + added, pages_failed: 0, pages_broken: 0, current_url: Some(place.link.to_string()), complete: false, ..Default::default() });
+        pages.push(PendingPage::new(place.source.as_str(), &page.render(PageStyle::Html))?);
     }
 
     let kinds: Vec<String> = types.iter().map(|(kind, n)| format!("{kind} {n}")).collect();
@@ -120,11 +125,11 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
     if unplaced > 0 { report.push(format!("Items with no address of their own (a plugin's records), not imported: {unplaced}.")); }
     let comments: usize = export.items.iter().map(|i| i.comments).sum();
     if comments > 0 { report.push(format!("Comments counted, not imported: {comments}.")); }
-    let (result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, scrape, progress)?;
+    report.extend(super::page::cover_only_line("Featured images", cover_only));
+    let (result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, scrape)?;
+    super::items::pages_ready(&result.scrape, progress);
     if !crawled && !menu.is_empty() {
-        let written: HashMap<String, String> = pages.iter()
-            .filter_map(|p| Some((norm_url(&p.source)?, paths.get(&p.source)?.clone())))
-            .filter(|(_, path)| !paths.kept(path)).collect();
+        let written = paths.fresh(&pages);
         design::place_menu(folder, &written, &menu)?;
     }
     Ok(result)
@@ -221,13 +226,13 @@ fn convert(content: &str, base: &url::Url) -> Result<String, String> {
 }
 
 /// Download the media library through the crawl's own record of what it
-/// saved: pictures named by their address's hash like the crawl's, other
+/// saved: pictures named like the crawl's, other
 /// files under their own names, capped like a page's linked files.
 /// Returns how many landed and how many stayed at their addresses.
 async fn fetch_library(items: &[Item], media: &MediaWriter<'_>, assets: &mut AssetMap, pacer: &mut HostPacer) -> (usize, usize) {
     let library: Vec<&Item> = items.iter().filter(|i| i.attachment_url.as_deref().is_some_and(|u| !assets.is_settled(u))).collect();
     let (pictures, files): (Vec<&Item>, Vec<&Item>) = library.into_iter().partition(|i| i.mime.starts_with("image/"));
-    let pictures: Vec<(String, String)> = pictures.iter().filter_map(|i| i.attachment_url.clone()).map(|u| (u.clone(), u)).collect();
+    let pictures: Vec<Picture> = pictures.iter().filter_map(|i| i.attachment_url.as_deref()).map(Picture::at).collect();
     let mut progress = FileProgress::new(pictures.len() + files.len());
     let done = media.download(&pictures, assets, Some((pacer, &mut progress))).await;
     let (mut landed, mut remote) = (done.media_downloaded, done.media_failed);
@@ -244,7 +249,7 @@ async fn fetch_library(items: &[Item], media: &MediaWriter<'_>, assets: &mut Ass
 /// downloading the pictures the library did not hold.
 async fn localize(page: &mut ImportedPage, media: &MediaWriter<'_>, assets: &mut AssetMap, pacer: &mut HostPacer, source: &url::Url, scope: &UrlScope) {
     let mut images = page.images();
-    if let Some(cover) = &page.frontmatter.cover { images.push((cover.clone(), cover.clone())); }
+    if let Some(cover) = &page.frontmatter.cover { images.push(Picture::at(cover)); }
     let mut progress = FileProgress::new(images.len());
     media.download(&images, assets, Some((pacer, &mut progress))).await;
     let local = assets.local_map();

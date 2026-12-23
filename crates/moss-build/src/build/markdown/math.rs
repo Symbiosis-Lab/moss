@@ -130,7 +130,8 @@ const MAX_SVG_BYTES: usize = 512 * 1024;
 const MAX_VIEWBOX_DIM: f64 = 200_000.0;
 
 /// Why a render was refused. Every variant routes the caller to the P1
-/// escaped-source fallback — never blank, never abort. `#[non_exhaustive]`-free
+/// escaped-source fallback — never blank; only a damaged [`Self::Pack`] also
+/// stops the build. `#[non_exhaustive]`-free
 /// on purpose: this is an internal type, matched only within this crate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MathRefusal {
@@ -169,6 +170,11 @@ pub enum MathRefusal {
     /// The emitted SVG failed [`validate_svg`] (engine-drift tripwire, blank
     /// output, or output amplification).
     InvalidOutput { reason: &'static str },
+    /// The `katex-fonts` pack could not be read. A missing one leaves the
+    /// equation as source; a damaged one stops the build.
+    Pack(crate::infra::packs::PackError),
+    /// No folder on this machine could hold the unpacked fonts.
+    FontFolder { error: String },
 }
 
 impl MathRefusal {
@@ -179,7 +185,7 @@ impl MathRefusal {
     pub fn is_unexpected(&self) -> bool {
         matches!(
             self,
-            MathRefusal::ParseError | MathRefusal::RenderFailed | MathRefusal::InvalidOutput { .. }
+            MathRefusal::ParseError | MathRefusal::RenderFailed | MathRefusal::InvalidOutput { .. } | MathRefusal::FontFolder { .. }
         )
     }
 }
@@ -497,7 +503,7 @@ struct RawRender {
 
 /// The four RaTeX calls, isolated so the thread closure is trivial. Runs on the
 /// 16 MiB render thread only.
-fn render_inner(tex: &str) -> Result<RawRender, MathRefusal> {
+fn render_inner(tex: &str, font_dir: &std::path::Path) -> Result<RawRender, MathRefusal> {
     use ratex_layout::{layout, to_display_list, LayoutOptions};
     use ratex_parser::parser::parse;
     use ratex_svg::{render_to_svg, SvgOptions};
@@ -515,7 +521,7 @@ fn render_inner(tex: &str) -> Result<RawRender, MathRefusal> {
         // The pin that makes the output path-only. If a mis-built RaTeX ever
         // flips this, layer B's zero-`<text>` assertion catches it.
         embed_glyphs: true,
-        font_dir: String::new(),
+        font_dir: font_dir.to_string_lossy().into_owned(),
     };
     let svg = render_to_svg(&dl, &opts);
     Ok(RawRender {
@@ -524,6 +530,51 @@ fn render_inner(tex: &str) -> Result<RawRender, MathRefusal> {
         height: dl.height,
         depth: dl.depth,
     })
+}
+
+/// The KaTeX fonts as the folder of `.ttf` files RaTeX reads, unpacked from the
+/// `katex-fonts` pack. Call it on the building thread, where a miss is recorded,
+/// and only for an equation that needs typesetting. The folder is named by the
+/// pack's digest and reused across processes.
+pub(super) fn font_dir() -> Result<&'static std::path::Path, MathRefusal> {
+    use crate::infra::packs::{unpacked, Pack};
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    if let Some(dir) = DIR.get() {
+        return Ok(dir);
+    }
+    // One thread unpacks; the others wait and find the folder done.
+    static UNPACKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(dir) = DIR.get() {
+        return Ok(dir);
+    }
+    let tar = unpacked(Pack::KatexFonts).map_err(MathRefusal::Pack)?;
+    let name = format!("moss-katex-{}", &Pack::KatexFonts.sha256()[..12]);
+    // The cache folder is the person's own; a service account may not have a writable one.
+    let cached = dirs::cache_dir().map(|base| base.join(&name)).filter(|dir| unpack_fonts(tar, dir).is_ok());
+    let dir = cached.map_or_else(
+        || {
+            let dir = std::env::temp_dir().join(&name);
+            unpack_fonts(tar, &dir).map(|()| dir)
+        },
+        Ok,
+    );
+    let dir = dir.map_err(|e| MathRefusal::FontFolder { error: e.to_string() })?;
+    Ok(DIR.get_or_init(|| dir))
+}
+
+fn unpack_fonts(tar: &[u8], dir: &std::path::Path) -> std::io::Result<()> {
+    use std::io::Read;
+    for entry in tar::Archive::new(tar).entries()? {
+        let mut entry = entry?;
+        let path = entry.path()?.into_owned();
+        let name = path.file_name().filter(|name| path.as_os_str() == *name).ok_or(std::io::ErrorKind::InvalidData)?;
+        let mut font = Vec::new();
+        entry.read_to_end(&mut font)?;
+        // Compares the whole file: the folder may be one that others can write to.
+        crate::build::io_utils::write_output_if_changed(&dir.join(name), &font)?;
+    }
+    Ok(())
 }
 
 /// Layer B — validate the emitted SVG before it is allowed near the page.
@@ -645,6 +696,33 @@ fn assemble(raw: &TypesetMath, tex: &str, display: bool) -> String {
 mod tests {
     use super::*;
 
+    fn tar_of(name: &str, body: &[u8]) -> Vec<u8> {
+        let mut header = tar::Header::new_gnu();
+        // Set raw: `set_path` refuses the `..` this has to carry.
+        header.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+        header.set_size(body.len() as u64);
+        header.set_cksum();
+        let mut tar = tar::Builder::new(Vec::new());
+        tar.append(&header, body).unwrap();
+        tar.into_inner().unwrap()
+    }
+
+    #[test]
+    fn a_font_already_in_the_folder_is_kept_only_when_its_bytes_match() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.ttf"), b"evil").unwrap();
+        unpack_fonts(&tar_of("a.ttf", b"good"), dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("a.ttf")).unwrap(), b"good");
+    }
+
+    #[test]
+    fn a_font_named_outside_the_folder_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("fonts");
+        assert!(unpack_fonts(&tar_of("../a.ttf", b"x"), &dir).is_err());
+        assert!(!root.path().join("a.ttf").exists());
+    }
+
     // ---- Layer A: the caps sit below their measured failure thresholds ----
 
     #[test]
@@ -725,7 +803,7 @@ mod tests {
         // path-only SVG (the same guard → 16 MiB thread → validate_svg path);
         // with none, it degrades to NoCjkFont (P1 source). Never blank, never
         // DisallowedCodepoint (that stays for emoji/RTL/control).
-        for src in [r"\text{线性注意力}", r"S_t = \text{状态}"] {
+        for src in [r"\text{环形灯塔群}", r"S_t = \text{状态}"] {
             match render_math(src, false) {
                 Ok(html) => assert!(
                     html.contains("<path"),

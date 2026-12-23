@@ -67,24 +67,9 @@ pub fn download_with_progress(
     timeout_secs: u64,
     on_progress: Option<&DownloadProgress>,
 ) -> Result<Vec<u8>, String> {
-    // Route through the same system proxy the WKWebView (and the plugin HTTP
-    // host-fns) use — resolved per-URL via crate::system::proxy. Without this,
-    // a bare `ureq::get` connects DIRECTLY, which on a GFW/proxied network
-    // crawls (e.g. release-assets.githubusercontent.com throttled to ~20 KB/s)
-    // and the download appears stuck at 0%. Mirrors `proxied_agent` in
-    // plugins/runtime/download.rs.
-    let mut builder = ureq::AgentBuilder::new().timeout(Duration::from_secs(timeout_secs));
-    if let Some(proxy_url) = crate::system::proxy::resolve_proxy_for_url(url) {
-        match ureq::Proxy::new(&proxy_url) {
-            Ok(proxy) => builder = builder.proxy(proxy),
-            Err(e) => log::info!(
-                "download: resolved proxy '{}' is invalid ({}); connecting directly",
-                proxy_url,
-                e
-            ),
-        }
-    }
-    let response = builder
+    let response = crate::system::proxy::builder(url)
+        .0
+        .timeout(Duration::from_secs(timeout_secs))
         .build()
         .get(url)
         .call()

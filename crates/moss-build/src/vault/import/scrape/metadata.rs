@@ -19,6 +19,7 @@ use url::Url;
 use super::converter::{resolve_url, IMG_PATTERN};
 
 mod event;
+pub(crate) mod feature_picture;
 pub use event::{derive_event, EventMetadata};
 
 /// Metadata ready to drop into YAML frontmatter, with keys aligned to
@@ -46,9 +47,8 @@ pub struct ArticleMetadata {
     /// concern of `scrape::run`. `derive()` always returns `None`.
     pub cover: Option<String>,
     /// Raw absolute URL from `og:image`, populated by `derive()` when the tag
-    /// is present. The import pipeline prefers this over the first body image
-    /// when selecting `cover:`. Never written to YAML — only used internally
-    /// by `scrape::run` to select and download the cover asset.
+    /// is present; [`cover_source`] decides whether it becomes `cover:`.
+    /// Never written to YAML.
     pub og_image: Option<String>,
     /// Raw `src` of every image that must never become the fallback cover:
     /// inside `header`/`nav`/`footer`/`aside`, or declared under 64 px. Read
@@ -60,9 +60,15 @@ pub struct ArticleMetadata {
     pub tags: Vec<String>,
     /// Fields read from a schema.org `Event` block; never touches `date`.
     pub event: EventMetadata,
-    /// The page declares itself a listing of other pages (see
-    /// [`declares_listing`]). Never written to YAML.
+    /// The page declares itself a listing of other pages: a listing type in
+    /// its JSON-LD, or a tag archive's class on `<body>`. Never written to YAML.
     pub listing: bool,
+    /// The page is a platform's tag, category or author archive. Never
+    /// written to YAML.
+    pub archive: bool,
+    /// The page is one the platform keeps apart from its posts, dated or not.
+    /// Never written to YAML.
+    pub standing: bool,
 }
 
 const ARTICLE_TYPES: &[&str] = &[
@@ -101,6 +107,7 @@ pub fn derive(html: &str) -> ArticleMetadata {
     let html_lang = html_lang(&doc);
     let lang_from_html_attr = schema_lang.is_none() && html_lang.is_some();
 
+    let tag_archive = body_has_class(&doc, TAG_BODY_CLASSES);
     ArticleMetadata {
         title,
         description: pick_description(&og, article, webpage),
@@ -114,7 +121,9 @@ pub fn derive(html: &str) -> ArticleMetadata {
         chrome_images: chrome_images(&doc),
         tags: article_tags(&doc),
         event: derive_event(&entries),
-        listing: declares_listing(&doc, &entries),
+        listing: tag_archive || entries.iter().any(|e| has_type(e, LISTING_TYPES)),
+        archive: tag_archive || body_has_class(&doc, AUTHOR_BODY_CLASSES),
+        standing: body_has_class(&doc, STANDING_BODY_CLASSES),
     }
 }
 
@@ -123,16 +132,20 @@ const LISTING_TYPES: &[&str] = &["CollectionPage", "Series"];
 
 /// `<body>` class tokens a platform puts on a tag or category archive:
 /// Ghost's `tag-template`, WordPress's `tag` and `category`.
-const ARCHIVE_BODY_CLASSES: &[&str] = &["tag-template", "tag", "category"];
+const TAG_BODY_CLASSES: &[&str] = &["tag-template", "tag", "category"];
 
-/// Whether the page says it lists other pages: a listing type in its JSON-LD,
-/// or an archive class on `<body>`.
-fn declares_listing(doc: &Html, entries: &[Value]) -> bool {
-    entries.iter().any(|e| has_type(e, LISTING_TYPES))
-        || Selector::parse("body")
-            .ok()
-            .and_then(|sel| doc.select(&sel).next())
-            .is_some_and(|body| body.value().classes().any(|c| ARCHIVE_BODY_CLASSES.contains(&c)))
+/// The same for an author archive, on Ghost and on WordPress.
+const AUTHOR_BODY_CLASSES: &[&str] = &["author-template", "author"];
+
+/// And for a page that is no post, on Ghost and on WordPress; `paged` is a
+/// numbered page of a list.
+const STANDING_BODY_CLASSES: &[&str] = &["page-template", "page-template-default", "paged"];
+
+fn body_has_class(doc: &Html, classes: &[&str]) -> bool {
+    Selector::parse("body")
+        .ok()
+        .and_then(|sel| doc.select(&sel).next())
+        .is_some_and(|body| body.value().classes().any(|c| classes.contains(&c)))
 }
 
 /// Read every `<script type="application/ld+json">` block, parse each as JSON,
@@ -633,6 +646,18 @@ fn declared_small(img: &ElementRef) -> bool {
             .and_then(|v| v.trim().trim_end_matches("px").parse::<u32>().ok())
             .is_some_and(|px| px < MIN_COVER_PX)
     })
+}
+
+/// The remote image a page's cover comes from: its `og:image`, else its first
+/// body image. An `og:image` equal to `site_image`, the start page's, is the
+/// site-wide share image a builder fills in for a page with none of its own,
+/// so that page takes no cover.
+pub(crate) fn cover_source(metadata: &ArticleMetadata, markdown: &str, base_url: &str, site_image: Option<&str>) -> Option<String> {
+    match metadata.og_image.as_deref() {
+        Some(og) if Some(og) == site_image => None,
+        Some(og) => Some(og.to_string()),
+        None => fallback_cover(markdown, &metadata.chrome_images, base_url),
+    }
 }
 
 /// The first non-`data:` image of `markdown` that is not in `excluded` (raw

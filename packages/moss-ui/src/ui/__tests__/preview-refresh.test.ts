@@ -22,7 +22,7 @@ const { mockNavigationManager } = vi.hoisted(() => ({
     updateDisplay: vi.fn(),
     // With morphing enabled by default, refresh() morphs in place first, falling back to
     // reload() then cache-busting iframe.src. Mock both rungs of that ladder.
-    morph: vi.fn().mockResolvedValue('applied'),
+    morph: vi.fn().mockResolvedValue({ applied: true }),
     reload: vi.fn().mockResolvedValue(true),
     isNavigationPending: vi.fn().mockReturnValue(false),
     reset: vi.fn(),
@@ -30,9 +30,10 @@ const { mockNavigationManager } = vi.hoisted(() => ({
     isMobilePreview: vi.fn().mockReturnValue(false),
     // PreviewManager wires the rename 404-retry observer in its constructor.
     setNavigationResultListener: vi.fn(),
+    setNavigationSettledListener: vi.fn(),
     setPreviewRequirementListener: vi.fn(),
+    setTrustRequestListener: vi.fn(),
     // PreviewManager wires the device-mode change listener (zoom re-apply).
-    setDeviceModeChangeListener: vi.fn(),
   },
 }));
 
@@ -50,6 +51,7 @@ vi.mock("../preview/preview-hairline", () => ({
   PreviewHairline: vi.fn().mockImplementation(() => ({
     cancelPendingDissolve: vi.fn(),
     handOverToPaint: vi.fn(),
+    paintLeft: vi.fn(),
     dissolveAfter: vi.fn(),
     setBuildProgress: vi.fn(),
     complete: vi.fn((cb?: () => void) => cb?.()),

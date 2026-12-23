@@ -25,19 +25,15 @@
 //! emitted and then fetched on demand by an `import()` in the runtime:
 //! `share-card`, whose 12.4 kb of canvas rendering ran on no page until a
 //! reader selected text and tapped Share, and `hls.js`, which only a browser
-//! with MSE and no native HLS ever needs. Lazy scripts are `format: "esm"` in
+//! with MSE and no native HLS ever needs. [`Load::ThemeApi`] ones are fetched
+//! the same way, when a theme calls for them. Both are `format: "esm"` in
 //! `scripts/build-backend-scripts.mjs`; the rest are `iife`.
 
 use crate::build::assets::paths::{compute_binary_hash, PathResolver};
 use crate::build::render::html::load_js_asset;
 use crate::build::served_path::ServedPath;
-use crate::build::types::SiteAssets;
-use include_flate::flate;
-
-// hls.js is 571 kb of minified JS — the one script whose raw bytes are worth
-// not carrying in .rodata. Stored deflate-compressed, inflated once on first
-// use (path is relative to this crate's manifest dir).
-flate!(static HLS_JS: str from "src/assets/js/video/hls.js");
+use crate::build::types::{PageFeatures, SiteAssets};
+use crate::infra::packs::{Pack, PackError};
 
 /// How a script reaches the browser, and — for the eager ones — who places
 /// its tag.
@@ -56,6 +52,9 @@ pub enum Load {
     /// Fetched by a runtime `import()`. The URL is published to the runtime on
     /// a `data-` attribute, since the source cannot know the content hash.
     Lazy,
+    /// Fetched by an `import()` behind a `mossTheme` function the theme's own
+    /// script calls; the URL is on the `mossTheme` tag.
+    ThemeApi,
     /// Written into the page as an inline `<script>` at the end of `<header>`,
     /// with no file: it runs before the first paint, once the stylesheets in
     /// `<head>` have arrived, and before anything below the masthead is parsed.
@@ -63,21 +62,47 @@ pub enum Load {
     Inline,
 }
 
+impl Load {
+    /// Whether the script is an ES module an `import()` fetches, with no tag of its own.
+    pub fn is_imported(self) -> bool {
+        matches!(self, Load::Lazy | Load::ThemeApi)
+    }
+}
+
 /// One runtime script and the fact that turns it on.
 pub struct SiteScript {
     /// Basename. Becomes `_moss/js/<name>.<hash>.js`, and for a lazy script
     /// also its pointer's attribute, `data-<name>`, which its reader looks up.
     pub name: &'static str,
-    /// Path under this crate for dev hot-reload via [`load_js_asset`].
-    pub dev_path: &'static str,
-    /// Returns the esbuild output embedded at compile time. A fn pointer
-    /// (like `gate`) rather than a `&'static str` so a row may serve its
-    /// bytes from a lazily-inflated static instead of raw `.rodata`.
-    pub source: fn() -> &'static str,
+    pub source: Source,
     /// Reads the site-level fact that gates this script.
     pub gate: fn(&SiteAssets) -> bool,
     pub load: Load,
 }
+
+/// Where a script's bytes come from.
+pub enum Source {
+    /// The esbuild output embedded at compile time, re-read from `dev_path`
+    /// (under this crate) in a dev build for hot reload.
+    Text { dev_path: &'static str, text: fn() -> &'static str },
+    /// A data pack, read only by a build that writes the script; its hash is
+    /// the pack's digest, so the other builds never open it.
+    Pack(Pack),
+}
+
+impl SiteScript {
+    /// The script's release bytes, embedded or unpacked from its pack.
+    pub fn bytes(&self) -> Result<&'static [u8], PackError> {
+        match self.source {
+            Source::Text { text, .. } => Ok(text().as_bytes()),
+            Source::Pack(pack) => crate::infra::packs::unpacked(pack),
+        }
+    }
+}
+
+/// Shell scripts that act only on blocks in a page's own body, linked only
+/// from the pages that have one.
+const ON_ITS_PAGE: &[(&str, fn(&PageFeatures) -> bool)] = &[("scroll-row", |p| p.scroll_rows)];
 
 /// Every script moss emits into `_moss/js/`.
 ///
@@ -87,8 +112,7 @@ pub struct SiteScript {
 pub const SITE_SCRIPTS: &[SiteScript] = &[
     SiteScript {
         name: "theme",
-        dev_path: "src/assets/js/theme.js",
-        source: || include_str!("../../assets/js/theme.js"),
+        source: Source::Text { dev_path: "src/assets/js/theme.js", text: || include_str!("../../assets/js/theme.js") },
         gate: |_| true,
         load: Load::Placed,
     },
@@ -101,116 +125,119 @@ pub const SITE_SCRIPTS: &[SiteScript] = &[
     // layout in site.css can paint under it. theme.js re-reads it on every layout.
     SiteScript {
         name: "nav-owned",
-        dev_path: "src/assets/js/nav-owned.js",
-        source: || include_str!("../../assets/js/nav-owned.js"),
+        source: Source::Text { dev_path: "src/assets/js/nav/nav-owned.js", text: || include_str!("../../assets/js/nav/nav-owned.js") },
         gate: |_| true,
         load: Load::Inline,
     },
     SiteScript {
         name: "preview",
-        dev_path: "src/assets/js/preview.js",
-        source: || include_str!("../../assets/js/preview.js"),
+        source: Source::Text { dev_path: "src/assets/js/preview.js", text: || include_str!("../../assets/js/preview.js") },
         gate: |a| a.link_preview,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "selection",
-        dev_path: "src/assets/js/selection.js",
-        source: || include_str!("../../assets/js/selection.js"),
+        source: Source::Text { dev_path: "src/assets/js/selection.js", text: || include_str!("../../assets/js/selection.js") },
         // Comment on selected text rides the same popover as Share and Copy.
         gate: |a| a.selection_tools || a.selection_comments,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "heading-anchor",
-        dev_path: "src/assets/js/heading-anchor.js",
-        source: || include_str!("../../assets/js/heading-anchor.js"),
+        source: Source::Text { dev_path: "src/assets/js/copy/heading-anchor.js", text: || include_str!("../../assets/js/copy/heading-anchor.js") },
         gate: |a| a.heading_anchors,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "math-copy",
-        dev_path: "src/assets/js/math-copy.js",
-        source: || include_str!("../../assets/js/math-copy.js"),
+        source: Source::Text { dev_path: "src/assets/js/copy/math-copy.js", text: || include_str!("../../assets/js/copy/math-copy.js") },
         gate: |a| a.math,
         load: Load::Shell { defer: false },
     },
     SiteScript {
+        name: "code-copy",
+        source: Source::Text { dev_path: "src/assets/js/copy/code-copy.js", text: || include_str!("../../assets/js/copy/code-copy.js") },
+        gate: |a| a.code,
+        load: Load::Shell { defer: false },
+    },
+    SiteScript {
         name: "scroll-row",
-        dev_path: "src/assets/js/scroll-row.js",
-        source: || include_str!("../../assets/js/scroll-row.js"),
+        source: Source::Text { dev_path: "src/assets/js/scroll-row.js", text: || include_str!("../../assets/js/scroll-row.js") },
         gate: |a| a.scroll_rows,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "marquee",
-        dev_path: "src/assets/js/marquee.js",
-        source: || include_str!("../../assets/js/marquee.js"),
+        source: Source::Text { dev_path: "src/assets/js/marquee.js", text: || include_str!("../../assets/js/marquee.js") },
         gate: |a| a.marquee,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "event-ends",
-        dev_path: "src/assets/js/event-ends.js",
-        source: || include_str!("../../assets/js/event-ends.js"),
+        source: Source::Text { dev_path: "src/assets/js/event-ends.js", text: || include_str!("../../assets/js/event-ends.js") },
         gate: |a| a.event_ends,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "places-explorer",
-        dev_path: "src/assets/js/maps/places-explorer.js",
-        source: || include_str!("../../assets/js/maps/places-explorer.js"),
+        source: Source::Text { dev_path: "src/assets/js/maps/places-explorer.js", text: || include_str!("../../assets/js/maps/places-explorer.js") },
         gate: |a| a.places_explorer,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "country-map",
-        dev_path: "src/assets/js/maps/country-map.js",
-        source: || include_str!("../../assets/js/maps/country-map.js"),
+        source: Source::Text { dev_path: "src/assets/js/maps/country-map.js", text: || include_str!("../../assets/js/maps/country-map.js") },
         gate: |a| a.country_map,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "search",
-        dev_path: "src/assets/js/search.js",
-        source: || include_str!("../../assets/js/search.js"),
+        source: Source::Text { dev_path: "src/assets/js/search.js", text: || include_str!("../../assets/js/search.js") },
         gate: |a| a.search,
         load: Load::Shell { defer: true },
     },
     SiteScript {
         name: "forms",
-        dev_path: "src/assets/js/forms.js",
-        source: || include_str!("../../assets/js/forms.js"),
+        source: Source::Text { dev_path: "src/assets/js/forms.js", text: || include_str!("../../assets/js/forms.js") },
         gate: |a| a.forms || a.subscribe,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "sidenotes",
-        dev_path: "src/assets/js/sidenotes.js",
-        source: || include_str!("../../assets/js/sidenotes.js"),
+        source: Source::Text { dev_path: "src/assets/js/sidenotes.js", text: || include_str!("../../assets/js/sidenotes.js") },
         gate: |a| a.has_footnotes,
         load: Load::Shell { defer: false },
     },
-    // fullscreen loads with the shell (site-wide), not per page: the preview's morph guard reloads when a page's script set differs.
+    // Site-wide: fullscreen acts on any page's media.
     SiteScript {
         name: "fullscreen",
-        dev_path: "src/assets/js/fullscreen.js",
-        source: || include_str!("../../assets/js/fullscreen.js"),
+        source: Source::Text { dev_path: "src/assets/js/fullscreen.js", text: || include_str!("../../assets/js/fullscreen.js") },
         gate: |a| a.media_pages || a.viewer,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "share-card",
-        dev_path: "src/assets/js/share-card/share-card.js",
-        source: || include_str!("../../assets/js/share-card/share-card.js"),
+        source: Source::Text { dev_path: "src/assets/js/share-card/share-card.js", text: || include_str!("../../assets/js/share-card/share-card.js") },
         // Share is the chunk's only caller.
         gate: |a| a.selection_tools,
         load: Load::Lazy,
     },
     SiteScript {
+        name: "header-morph",
+        source: Source::Text { dev_path: "src/assets/js/nav/header-morph.js", text: || include_str!("../../assets/js/nav/header-morph.js") },
+        // The row's turn back into the header; header-row.ts imports it once the row mounts.
+        gate: |a| a.header_row,
+        load: Load::Lazy,
+    },
+    SiteScript {
+        name: "bot-check",
+        source: Source::Text { dev_path: "src/assets/js/subscribe/bot-check.js", text: || include_str!("../../assets/js/subscribe/bot-check.js") },
+        gate: |a| a.theme_script,
+        load: Load::ThemeApi,
+    },
+    SiteScript {
         name: "hls-boot",
-        dev_path: "src/assets/js/video/hls-boot.js",
-        source: || include_str!("../../assets/js/video/hls-boot.js"),
+        source: Source::Text { dev_path: "src/assets/js/video/hls-boot.js", text: || include_str!("../../assets/js/video/hls-boot.js") },
         gate: |a| a.video_ladder,
         load: Load::Shell { defer: false },
     },
@@ -220,8 +247,7 @@ pub const SITE_SCRIPTS: &[SiteScript] = &[
         // an iPhone, the connection this ladder was measured on, downloads
         // none of it.
         name: "hls",
-        dev_path: "src/assets/js/video/hls.js",
-        source: || &HLS_JS,
+        source: Source::Pack(Pack::Hls),
         gate: |a| a.video_ladder,
         load: Load::Lazy,
     },
@@ -233,7 +259,8 @@ pub const SITE_SCRIPTS: &[SiteScript] = &[
 /// `FacadeCache::asset_versions`, whose job is to notice a filename moving.
 /// A gate flipping on must not be the first build that learns the hash.
 pub struct ScriptAssets {
-    resolved: Vec<(&'static SiteScript, Vec<u8>, String)>,
+    /// The bytes are `None` for a pack row until `emit` reads them.
+    resolved: Vec<(&'static SiteScript, Option<Vec<u8>>, String)>,
 }
 
 impl ScriptAssets {
@@ -242,10 +269,13 @@ impl ScriptAssets {
         Self {
             resolved: SITE_SCRIPTS
                 .iter()
-                .map(|s| {
-                    let bytes = load_js_asset(s.dev_path, (s.source)()).into_bytes();
-                    let hash = compute_binary_hash(&bytes);
-                    (s, bytes, hash)
+                .map(|s| match s.source {
+                    Source::Text { dev_path, text } => {
+                        let bytes = load_js_asset(dev_path, text()).into_bytes();
+                        let hash = compute_binary_hash(&bytes);
+                        (s, Some(bytes), hash)
+                    }
+                    Source::Pack(pack) => (s, None, pack.sha256().chars().take(16).collect()),
                 })
                 .collect(),
         }
@@ -273,7 +303,7 @@ impl ScriptAssets {
     ///
     /// # Panics
     /// If `name` is not in [`SITE_SCRIPTS`], like [`ScriptAssets::hash`] — or
-    /// if it is [`Load::Lazy`]. A lazy chunk is an ES module: loaded by a
+    /// if it is [`Load::Lazy`] or [`Load::ThemeApi`]. A lazy chunk is an ES module: loaded by a
     /// classic `<script src>` its `export` is a syntax error that kills the
     /// file, so the tag would ship a broken page rather than a missing one.
     pub fn tag(&self, name: &str, assets: &SiteAssets, resolver: &PathResolver) -> String {
@@ -283,7 +313,7 @@ impl ScriptAssets {
             .find(|(s, _, _)| s.name == name)
             .unwrap_or_else(|| panic!("no script named '{name}' in SITE_SCRIPTS"));
         assert!(
-            row.0.load != Load::Lazy,
+            !row.0.load.is_imported(),
             "'{name}' is a lazy chunk — it reaches the browser through the runtime's \
              import(), never a <script src>"
         );
@@ -298,14 +328,18 @@ impl ScriptAssets {
     /// because with the markup it acts on suppressed it would have nothing to
     /// attach to.
     ///
-    /// **Every gate here is SITE-level, never per-page**, and that is load
-    /// bearing: the preview's morph-guard compares the script set across a
-    /// navigation and forces a full reload when it differs, so a tag that came
-    /// and went per page would turn every such navigation into a reload.
-    pub fn shell_tags(&self, assets: &SiteAssets, resolver: &PathResolver) -> String {
+    /// A script in [`ON_ITS_PAGE`] is linked only from a page with its markup
+    /// (`page` is `None` for a page with no document of its own). Adding the
+    /// first such block to a page costs one preview reload.
+    pub fn shell_tags(
+        &self, assets: &SiteAssets, page: Option<&PageFeatures>, resolver: &PathResolver,
+    ) -> String {
         self.resolved
             .iter()
             .filter(|(script, _, _)| matches!(script.load, Load::Shell { .. }))
+            .filter(|(script, _, _)| ON_ITS_PAGE.iter()
+                .find(|(name, _)| *name == script.name)
+                .is_none_or(|(_, on)| page.is_some_and(on)))
             .map(|(script, _, hash)| tag_for(script, hash, assets, resolver))
             .collect()
     }
@@ -316,7 +350,7 @@ impl ScriptAssets {
         self.resolved
             .iter()
             .filter(|(script, _, _)| script.load == Load::Inline && (script.gate)(assets))
-            .map(|(_, bytes, _)| format!("<script>{}</script>", String::from_utf8_lossy(bytes).trim_end()))
+            .map(|(_, bytes, _)| format!("<script>{}</script>", String::from_utf8_lossy(bytes.as_deref().unwrap_or_default()).trim_end()))
             .collect()
     }
 
@@ -331,9 +365,19 @@ impl ScriptAssets {
     /// that decides the file decides the attribute, so none names a chunk
     /// this build did not emit.
     pub fn lazy_chunk_attrs(&self, assets: &SiteAssets) -> String {
+        self.chunk_attrs(Load::Lazy, assets)
+    }
+
+    /// The same pointers for the [`Load::ThemeApi`] chunks, carried by the
+    /// `mossTheme` tag.
+    pub fn theme_api_attrs(&self, assets: &SiteAssets) -> String {
+        self.chunk_attrs(Load::ThemeApi, assets)
+    }
+
+    fn chunk_attrs(&self, load: Load, assets: &SiteAssets) -> String {
         self.resolved
             .iter()
-            .filter(|(script, _, _)| script.load == Load::Lazy && (script.gate)(assets))
+            .filter(|(script, _, _)| script.load == load && (script.gate)(assets))
             .map(|(script, _, hash)| {
                 let url = ServedPath::for_runtime_js_hashed(script.name, hash)
                     .expect("SITE_SCRIPTS names are valid")
@@ -364,6 +408,15 @@ impl ScriptAssets {
             if script.load == Load::Inline || !(script.gate)(assets) {
                 continue;
             }
+            let bytes = match bytes {
+                Some(bytes) => bytes.as_slice(),
+                None => match script.bytes() {
+                    Ok(bytes) => bytes,
+                    // Left out; the build seals the miss.
+                    Err(e) if e.is_missing() => continue,
+                    Err(e) => return Err(e.to_string()),
+                },
+            };
             BuildContext::for_render(output_dir, pending)
                 .emit(
                     &ServedPath::for_runtime_js_hashed(script.name, hash)

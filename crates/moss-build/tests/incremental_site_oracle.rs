@@ -82,7 +82,7 @@ fn build_in(rt: &tokio::runtime::Runtime, root: &Path, trigger: BuildTrigger, ex
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger, reason: None,
         exits_after_build,
         site_url_override: None,

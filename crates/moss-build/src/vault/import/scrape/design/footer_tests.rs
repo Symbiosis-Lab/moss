@@ -8,6 +8,51 @@ fn footer_of(html: &str, primary_nav: &[&str]) -> Option<String> {
 }
 
 #[test]
+fn a_div_classed_footer_is_the_footer_when_the_page_has_no_footer_element() {
+    let md = footer_of(
+        r#"<body><main><article><div class="footer"><p>Article footnote</p></div></article></main>
+        <div class="footer"><div class="footer__text">A network of builders.</div>
+            <div class="footer__copyright">© Studio</div></div></body>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(md.contains("A network of builders."), "{md}");
+    assert!(md.contains("© Studio"), "{md}");
+    assert!(!md.contains("Article footnote"), "{md}");
+
+    let near_misses = r#"<body><div class="site-footer"><p>Theirs</p></div>
+        <div class="footer__text"><p>Part</p></div>
+        <article><div id="footer"><p>Inside</p></div></article></body>"#;
+    assert_eq!(footer_of(near_misses, &[]), None);
+}
+
+#[test]
+fn nested_classed_footers_give_the_outer_one() {
+    let md = footer_of(
+        r#"<body><div class="footer"><p>Outer note</p><div class="footer"><p>Inner</p></div></div></body>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(md.contains("Outer note") && md.contains("Inner"), "{md}");
+}
+
+#[test]
+fn an_svg_icon_link_is_labelled_by_its_title_or_host_never_its_styles() {
+    let md = footer_of(
+        r#"<footer><p>Join us</p>
+        <a href="https://discord.com/invite/x"><svg><defs><style>.cls-1{fill:#fff;}</style></defs><path class="cls-1"/></svg></a>
+        <a href="https://matrix.to/#/#room:example.org"><svg><title>matrix</title><path/></svg></a>
+        <a href="https://discord.com/invite/x"><svg><style>.cls-1{fill:white;}</style></svg></a></footer>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(!md.contains("cls-1"), "{md}");
+    assert!(md.contains("- [discord.com](https://discord.com/invite/x)"), "{md}");
+    assert!(md.contains("- [matrix](https://matrix.to/#/#room:example.org)"), "{md}");
+    assert_eq!(md.matches("discord.com/invite/x").count(), 1, "{md}");
+}
+
+#[test]
 fn text_links_and_a_list_of_social_links_labelled_by_text_or_host() {
     let md = footer_of(
         r#"<body><footer>
@@ -71,4 +116,31 @@ fn lines_with_only_whitespace_or_zero_width_characters_are_dropped() {
     )
     .unwrap();
     assert_eq!(md, "First\n\nSecond\n");
+}
+
+#[test]
+fn the_old_platforms_credit_is_dropped_and_the_owners_line_kept() {
+    let md = footer_of(
+        r#"<body><footer><div>Studio Example © 2026. <span>Published with <a href="https://builder.example/">Builder</a> &amp; <a href="https://themes.example/plain/">Plain</a></span></div>
+            <p>Made with care in Testville by <a href="/team">our team</a></p></footer></body>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(md.contains("Studio Example © 2026."), "{md}");
+    assert!(!md.contains("Published with") && !md.contains("builder.example"), "{md}");
+    assert!(md.contains("[our team](https://studio.example/team)"), "a credit to the site's own page stays: {md}");
+}
+
+#[test]
+fn a_line_with_words_besides_the_links_is_a_persons_and_stays() {
+    let md = footer_of(
+        r#"<body><footer><p>Made with support from <a href="https://council.example/">the Arts Council</a></p>
+            <p>Made with ♥ by <a href="https://jane.example/">Jane</a></p>
+            <p>Powered by <a href="https://builder.example/">Builder</a>, <a href="https://host.example/">Host</a> and <a href="https://themes.example/">Plain</a></p></footer></body>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(md.contains("[the Arts Council](https://council.example/)"), "{md}");
+    assert!(md.contains("[Jane](https://jane.example/)"), "{md}");
+    assert!(!md.contains("Powered by"), "joiners alone keep it a credit: {md}");
 }

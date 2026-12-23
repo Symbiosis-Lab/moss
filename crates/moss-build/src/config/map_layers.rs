@@ -175,23 +175,12 @@ pub fn resolve_layers(mut layers: Vec<MapLayer>, site_root: &Path, gazetteer: &G
 /// site (the layer warper still reads them); a config that cannot be read or
 /// parsed declares none, and the build reports it where it uses the config.
 pub fn declared_sources(site_root: &Path) -> Vec<String> {
-    let config = crate::moss_paths::MossPaths::new(site_root).config();
-    let Ok(Some(text)) = crate::build::site_config::read_managed_toml_no_wait(&config) else { return Vec::new() };
-    let Ok(parsed) = crate::config::ConfigFile::parse(&text) else { return Vec::new() };
-    let layers = parsed.map_layers().unwrap_or_default();
-    layers
-        .iter()
-        .filter_map(|layer| {
-            let parts: Vec<_> = Path::new(&layer.source)
-                .components()
-                .filter_map(|c| match c {
-                    Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
-                    _ => None,
-                })
-                .collect();
-            (!parts.is_empty()).then(|| crate::build::scan::path_collision::logical_path(parts.join("/")))
-        })
-        .collect()
+    crate::config::read_config(site_root).map(|parsed| sources_in(&parsed)).unwrap_or_default()
+}
+
+/// [`declared_sources`] for a config already parsed.
+pub(crate) fn sources_in(parsed: &crate::config::ConfigFile) -> Vec<String> {
+    parsed.map_layers().unwrap_or_default().iter().filter_map(|layer| crate::config::logical_folder(&layer.source)).collect()
 }
 
 fn check_source(layer: &MapLayer, site_root: &Path) -> Result<(), String> {

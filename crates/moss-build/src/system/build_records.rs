@@ -109,6 +109,7 @@ pub struct BuildRecords {
     /// for zero: a placeholder is not something to put on the web.
     pending_derivations: FolderSlot<usize>,
     unverifiable_moderation: FolderSlot<usize>,
+    pack_misses: FolderSlot<Vec<String>>,
     /// How the newest build ended, with its build generation.
     build_end: FolderSlot<Option<(u64, BuildEnd)>>,
     /// What the last seal found going offline, and what the author accepted
@@ -226,6 +227,7 @@ impl BuildRecords {
             unresolved_inputs: Vec::new(),
             drafts_linked: evidence.drafts_linked.clone(),
             remote_pictures: evidence.remote_pictures.clone(),
+            unlinked_folders: evidence.unlinked_folders.clone().unwrap_or_default(),
         });
         self.record_promised_dead_links(folder_path, PromisedDeadLinks::default());
         self.record_pending_derivations(folder_path, 0);
@@ -276,6 +278,16 @@ impl BuildRecords {
 
     pub fn unverifiable_moderation(&self, folder_path: &str) -> Option<usize> {
         self.unverifiable_moderation.get(&Self::key(folder_path))
+    }
+
+    /// The data files the last seal went without; always recorded at a seal,
+    /// empty included, so a rebuild that finds them clears the refusal.
+    pub fn record_pack_misses(&self, folder_path: &str, files: Vec<String>) {
+        self.pack_misses.record(Self::key(folder_path), files);
+    }
+
+    pub fn pack_misses(&self, folder_path: &str) -> Vec<String> {
+        self.pack_misses.get(&Self::key(folder_path)).unwrap_or_default()
     }
 
     /// `build_generation` orders the answers: a failed build can end after the
@@ -371,7 +383,7 @@ impl BuildRecords {
         crate::build::manifest::change_set::pending_removals(r.removed.as_deref().unwrap_or(&[]), Some(&r.accepted))
     }
 
-    /// Accept every removal pending now: what `moss deploy --accept-removals`
+    /// Accept every removal pending now: what `moss publish --accept-removals`
     /// does, in a single run where nothing can change between the build and
     /// this call. Crate-private: a caller that shows a person a list must
     /// accept that list with [`accept_unexplained_removals`](Self::accept_unexplained_removals).
@@ -413,6 +425,7 @@ impl BuildRecords {
         self.promised_dead_links.forget(&key);
         self.pending_derivations.forget(&key);
         self.unverifiable_moderation.forget(&key);
+        self.pack_misses.forget(&key);
         self.build_end.forget(&key);
         self.removals.forget(&key);
         self.kept.forget(&key);
@@ -455,7 +468,7 @@ mod tests {
             }],
             unresolved_inputs: vec![],
             drafts_linked: vec![],
-            remote_pictures: vec![],
+            remote_pictures: vec![], unlinked_folders: Vec::new(),
         }
     }
 

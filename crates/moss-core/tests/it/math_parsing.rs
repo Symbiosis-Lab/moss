@@ -8,14 +8,19 @@
 //! below is a guard against that, not a test of typesetting (there is no
 //! engine in P1 — math renders as escaped source in `<code class="moss-math">`).
 
-use moss_core::ast::{parse_with_config, render_document, DefaultHooks, ParseConfig};
+use moss_core::ast::{parse_with_config, render_document, visit_urls_mut, DefaultHooks, ParseConfig, Url, UrlKind};
 
-fn render(markdown: &str, math: bool) -> String {
+pub(super) fn render(markdown: &str, math: bool) -> String {
     let config = ParseConfig {
         math,
         ..Default::default()
     };
-    let doc = parse_with_config(markdown, &config);
+    let mut doc = parse_with_config(markdown, &config);
+    visit_urls_mut(&mut doc, |url| {
+        if let Url::Unresolved(href) = url {
+            *url = Url::resolved(href.clone(), UrlKind::Internal);
+        }
+    });
     render_document(&doc, &DefaultHooks::new())
 }
 
@@ -59,22 +64,69 @@ fn inline_math_renders_as_moss_math_code_span() {
 }
 
 /// The reason the delimiters are kept, stated as a test: a `$`-span that is
-/// really prose must survive byte-for-byte. `一个$5，两个$10` parses as math
-/// (a full-width comma is non-whitespace, so it closes the span) and math is
-/// on by default, so this is the common case, not the exotic one.
+/// really prose must survive byte-for-byte. `一个$a，两个$b` parses as math
+/// (a full-width comma is non-whitespace and `b` is not an ASCII digit, so the
+/// second `$` closes the span) and math is on by default.
 #[test]
 fn a_false_positive_math_span_loses_no_characters() {
-    let html = render("一个$5，两个$10", true);
+    let html = render("一个$a，两个$b", true);
     assert!(
-        html.contains("一个") && html.contains("$5，两个$") && html.contains("10"),
-        "currency prose lost characters to the math fallback: {html}"
+        html.contains("一个") && html.contains("$a，两个$") && html.contains("b"),
+        "prose lost characters to the math fallback: {html}"
     );
     let text: String = html
         .replace(r#"<code class="moss-math" data-moss-math="inline">"#, "")
         .replace("</code>", "");
     assert!(
-        text.contains("一个$5，两个$10"),
+        text.contains("一个$a，两个$b"),
         "reader-visible text must equal the author's source: {text}"
+    );
+}
+
+#[test]
+fn prices_followed_by_digits_stay_prose_and_keep_surrounding_markup() {
+    let bold_prices = render("**$10**/**$5**", true);
+    assert!(
+        !bold_prices.contains("moss-math"),
+        "bold prices must not parse as math: {bold_prices}"
+    );
+    assert!(
+        bold_prices.contains("<strong>$10</strong>/<strong>$5</strong>"),
+        "bold markup between prices must render as <strong>, not literal asterisks: {bold_prices}"
+    );
+
+    let linked_prices = render("[$5](a)/[$10](b)", true);
+    assert!(
+        !linked_prices.contains("moss-math"),
+        "linked prices must not parse as math: {linked_prices}"
+    );
+    assert!(
+        linked_prices.contains(r#"<a href="a">$5</a>/<a href="b">$10</a>"#),
+        "link markup between prices must render as <a>, not literal brackets: {linked_prices}"
+    );
+
+    let range = render("$2–$8000", true);
+    assert!(
+        !range.contains("moss-math") && range.contains("$2–$8000"),
+        "price range must stay plain text: {range}"
+    );
+
+    let cjk = render("一个$5，两个$10", true);
+    assert!(
+        !cjk.contains("moss-math") && cjk.contains("一个$5，两个$10"),
+        "unspaced CJK prices must stay plain text: {cjk}"
+    );
+
+    let sq = render("$x^2$", true);
+    assert!(
+        sq.contains(r#"<code class="moss-math" data-moss-math="inline">$x^2$</code>"#),
+        "inline equation $x^2$ must still parse as math: {sq}"
+    );
+
+    let linear = render("$2x + 1$", true);
+    assert!(
+        linear.contains(r#"<code class="moss-math" data-moss-math="inline">$2x + 1$</code>"#),
+        "inline equation starting with a digit $2x + 1$ must still parse as math: {linear}"
     );
 }
 

@@ -1,9 +1,5 @@
 //! Plugin-facing project/site file I/O — the headless bodies behind the
-//! `plugin_config.rs` Tauri commands and the QuickJS engine's
-//! file arms (open-CLI plan slice 1).
-//! Tauri-free by construction; at slice 2 this file moves verbatim into
-//! `crates/moss-build/src/plugins/`, so every `crate::` path below must spell
-//! the same in both crates.
+//! `plugin_config.rs` Tauri commands and the QuickJS engine's file arms.
 
 use std::fs;
 use std::path::Path;
@@ -25,7 +21,7 @@ use crate::vault::fs::PluginPath;
 /// Detection uses `moss_core::home::detect_home_file_in_folder()`.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ProjectFileEntry {
-    /// Relative path from project root (e.g., "文字/无用之旅/无用之旅.md")
+    /// Relative path from project root (e.g., "文字/无名之旅/无名之旅.md")
     pub path: String,
     /// Whether this file is the home/index file for its parent folder
     pub is_home: bool,
@@ -142,7 +138,7 @@ pub fn annotate_home_files_marked(
 /// `notes/a.md` must see `notes/a.md` back when listing) and any
 /// string-keyed lookups built on `/`-shaped paths.
 pub fn portable_rel_path(rel: &Path) -> String {
-    moss_core::slug::normalize_separators(&rel.to_string_lossy())
+    moss_core::slug::slashed(rel)
 }
 
 /// Build a plugin storage file path.
@@ -261,7 +257,6 @@ pub async fn write_plugin_file_impl(
 /// # Returns
 /// * `Ok(bool)` - true if file exists, false otherwise
 /// * `Err(String)` - Error message if check fails
-/// Shared body for plugin_file_exists — called by the Tauri command and the engine arm.
 pub async fn plugin_file_exists_impl(
     project_path: &str,
     plugin_name: &str,
@@ -436,91 +431,38 @@ pub async fn read_site_file_impl(
     Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
 }
 
-/// List all files in a project directory
-///
-/// Recursively finds all files in the project, excluding common
-/// directories that should be ignored (hidden dirs, node_modules, build outputs).
-///
-/// # Arguments
-/// * `project_path` - Absolute path to the project directory
-///
-/// # Returns
-/// * `Ok(Vec<String>)` - List of relative paths to all files
-/// * `Err(String)` - Error message if listing fails
-///
-/// # Security
-/// * Only reads within project directory
-/// * Skips hidden directories and common build/dependency folders
-/// Shared body for list_project_files — called by the Tauri command and the engine arm.
-pub async fn list_project_files_impl(project_path: &str) -> Result<Vec<String>, String> {
-    use walkdir::WalkDir;
-
-    let project = Path::new(project_path);
+/// Every file below the project, relative and with forward slashes, that the
+/// build's one rule keeps (`left_out_of_site`), less dot-files and OS junk.
+/// The root is never judged by its name.
+fn walk_project_files(project: &Path) -> Result<Vec<String>, String> {
+    use crate::build::scan::classify::{is_os_junk_file, left_out_of_site};
     if !project.exists() {
-        return Err(format!("Project path does not exist: {}", project_path));
+        return Err(format!("Project path does not exist: {}", project.display()));
     }
-
-    let mut files = Vec::new();
-
-    for entry in WalkDir::new(project)
+    Ok(walkdir::WalkDir::new(project)
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_str().unwrap_or("");
-            // Skip hidden directories, node_modules, build outputs
-            !name.starts_with('.')
-                && name != "node_modules"
-                && name != "_site"
-                && name != "dist"
-                && name != "target"
-                && name != "build"
+            e.depth() == 0
+                || (left_out_of_site(e).is_none()
+                    && (e.file_type().is_dir() || !(name.starts_with('.') || is_os_junk_file(name))))
         })
         .filter_map(|e| e.ok())
-    {
-        if entry.file_type().is_file() {
-            if let Ok(rel_path) = entry.path().strip_prefix(project) {
-                files.push(portable_rel_path(rel_path));
-            }
-        }
-    }
-
-    Ok(files)
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| e.path().strip_prefix(project).ok().map(portable_rel_path))
+        .collect())
 }
 
-/// List all files in a project directory with home-file annotations.
-///
-/// Like `list_project_files`, but each entry includes `is_home: bool` indicating
-/// whether the file is the detected home/index file for its parent folder.
-/// Uses `moss_core::home::detect_home_file_in_folder()` for consistent detection.
-/// Shared body for list_project_tree — called by the Tauri command and the engine arm.
+/// Shared body for list_project_files — called by the Tauri command and the engine arm.
+pub async fn list_project_files_impl(project_path: &str) -> Result<Vec<String>, String> {
+    walk_project_files(Path::new(project_path))
+}
+
+/// Like `list_project_files_impl`, but each entry says whether it is its
+/// folder's home file, detected as the renderer does.
 pub async fn list_project_tree_impl(project_path: &str) -> Result<Vec<ProjectFileEntry>, String> {
-    use walkdir::WalkDir;
-
     let project = Path::new(project_path);
-    if !project.exists() {
-        return Err(format!("Project path does not exist: {}", project_path));
-    }
-
-    let mut files = Vec::new();
-
-    for entry in WalkDir::new(project)
-        .into_iter()
-        .filter_entry(|e| {
-            let name = e.file_name().to_str().unwrap_or("");
-            !name.starts_with('.')
-                && name != "node_modules"
-                && name != "_site"
-                && name != "dist"
-                && name != "target"
-                && name != "build"
-        })
-        .filter_map(|e| e.ok())
-    {
-        if entry.file_type().is_file() {
-            if let Ok(rel_path) = entry.path().strip_prefix(project) {
-                files.push(portable_rel_path(rel_path));
-            }
-        }
-    }
+    let files = walk_project_files(project)?;
 
     // Files carrying a `home: true` frontmatter marker are recognized as their
     // folder's home even when the filename doesn't match (e.g. after a folder
@@ -599,7 +541,7 @@ pub fn list_site_files_with_sizes_impl(project_path: &std::path::Path) -> Vec<Si
 
 /// A site file's key in the manifest: forward slashes, no leading `./`.
 fn sandboxed_key(relative_path: &str) -> String {
-    relative_path.replace('\\', "/").trim_start_matches("./").to_string()
+    moss_core::slug::normalize_separators(relative_path).trim_start_matches("./").to_string()
 }
 
 #[cfg(test)]
@@ -644,8 +586,8 @@ mod annotate_tests {
     #[test]
     fn test_annotate_home_files_self_named_folder_note() {
         let paths = vec![
-            "\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{65e0}\u{7528}\u{4e4b}\u{65c5}.md".to_string(),
-            "\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{6cf0}\u{56fd}.md".to_string(),
+            "\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{65e0}\u{540d}\u{4e4b}\u{65c5}.md".to_string(),
+            "\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6cf0}\u{56fd}.md".to_string(),
         ];
         let result = annotate_home_files(&paths, "");
         assert!(result[0].is_home, "self-named folder note should be home");
@@ -686,8 +628,8 @@ mod annotate_tests {
     #[test]
     fn test_annotate_home_files_nested_folders() {
         let paths = vec![
-            "\u{6587}\u{5b57}/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{65e0}\u{7528}\u{4e4b}\u{65c5}.md".to_string(),
-            "\u{6587}\u{5b57}/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{6cf0}\u{56fd}.md".to_string(),
+            "\u{6587}\u{5b57}/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{65e0}\u{540d}\u{4e4b}\u{65c5}.md".to_string(),
+            "\u{6587}\u{5b57}/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6cf0}\u{56fd}.md".to_string(),
             "\u{6587}\u{5b57}/\u{65e5}\u{672c}/index.md".to_string(),
             "\u{6587}\u{5b57}/\u{65e5}\u{672c}/\u{4eac}\u{90fd}.md".to_string(),
         ];
@@ -848,5 +790,31 @@ mod site_listing_tests {
         let paths: Vec<&str> = result.iter().map(|f| f.path.as_str()).collect();
         assert!(paths.contains(&"link.html"));
         assert!(paths.contains(&"real.html"));
+    }
+
+    /// A plugin sees what the build publishes: pages in folders named build,
+    /// dist and target, and not what the site walk leaves out.
+    #[tokio::test]
+    async fn plugin_listings_include_pages_in_folders_that_publish() {
+        // A dot-prefixed temp name on macOS: the root itself is never judged.
+        let root = tempfile::TempDir::new().unwrap();
+        let site = root.path();
+        for dir in ["build", "dist", "target", "node_modules", ".git", "other-site", "other-site/.moss"] {
+            std::fs::create_dir_all(site.join(dir)).unwrap();
+            std::fs::write(site.join(dir).join("page.md"), "# page").unwrap();
+        }
+        for left_out in ["CLAUDE.md", "Icon\r", ".DS_Store"] {
+            std::fs::write(site.join(left_out), "").unwrap();
+        }
+        let path = site.to_str().unwrap();
+        let expected = ["build/page.md", "dist/page.md", "target/page.md"];
+
+        let mut files = list_project_files_impl(path).await.unwrap();
+        files.sort();
+        assert_eq!(files, expected);
+
+        let mut tree: Vec<String> = list_project_tree_impl(path).await.unwrap().into_iter().map(|e| e.path).collect();
+        tree.sort();
+        assert_eq!(tree, expected);
     }
 }

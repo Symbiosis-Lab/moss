@@ -25,8 +25,8 @@
 //! one-byte read; Google Drive fetches 4 MiB and leaves the file dataless. So
 //! "moss never has to know which provider" holds only for reads that ask for
 //! the whole file. See [`materialize`], which asks for the file rather than a
-//! range — a one-byte read cost the 河灣·週刊 vault days of a download that
-//! could not progress.
+//! range — a one-byte read can leave a download that never
+//! progresses.
 //!
 //! The provider schedules transfer and retry. Moss orders only its own bounded
 //! read requests: inputs for the visible page move ahead of background files.
@@ -66,8 +66,8 @@
 //! Because a wedged dataless read cannot be abandoned, and moss reads thousands
 //! of files where Preview reads one.
 //!
-//! Opening a real vault (724 dataless files) froze the whole
-//! app permanently. `.moss/identity/secret-key` hit a materialization the OS
+//! Opening a vault of dataless files can freeze the whole app
+//! permanently. `.moss/identity/secret-key` hit a materialization the OS
 //! **cancelled and never retried** (`downloadCancelled(byUser: false)` →
 //! `materializationFailed`) and **that read never returned** — on the main
 //! thread, inside three nested locks. A `read` has no timeout and no interrupt,
@@ -126,8 +126,8 @@ use operations::{structural_reader_loop, finish_operation};
 /// end of it.
 ///
 /// It does also bound throughput, and pretending otherwise would be wrong: only
-/// eight files can be materializing at a time, and at the 13–16 s per-file floor
-/// observed on a real vault that is ~21 minutes for 724 files. The
+/// eight files can be materializing at a time, and at a 13–16 s per-file floor
+/// that is ~20 minutes for 700 files. The
 /// provider batches behind the scenes, so the real figure is better than that —
 /// but the ceiling is moss's, not the provider's.
 ///

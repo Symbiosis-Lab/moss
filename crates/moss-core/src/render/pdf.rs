@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! <object class="moss-embed" data-type="pdf"{data-width?} type="application/pdf"
-//!         data="{src}"{width?}{style?}>
+//!         data="{src}"{width?}{height?}{style?}>
 //!   <a href="{src}">Download {stem}</a>
 //! </object>
 //! ```
@@ -19,7 +19,7 @@
 
 use crate::asset_snapshot::AssetSnapshot;
 use crate::media::Placement;
-use crate::render::placement::{embed_style_attr, placement_attrs};
+use crate::render::placement::{embed_style_attr, pixel_height_attr, placement_attrs};
 use crate::resolve::embed_renderer::{file_stem, html_escape_attr};
 use crate::resolve::title_params::TitleParams;
 
@@ -64,6 +64,7 @@ pub fn synthesize_pdf_html(
         None => String::new(),
     };
 
+    let height_attr = pixel_height_attr(params.get("height"));
     let style_attr = embed_style_attr(placement, params.get("height"));
 
     let name = file_stem(src);
@@ -71,12 +72,13 @@ pub fn synthesize_pdf_html(
     // <object> with inline download fallback for browsers that can't render PDFs.
     // Attribute order is part of the byte shape; keep it stable.
     format!(
-        "<object class=\"{}\" data-type=\"pdf\"{}{} type=\"application/pdf\" data=\"{}\"{}{}><a href=\"{}\">Download {}</a></object>",
+        "<object class=\"{}\" data-type=\"pdf\"{}{} type=\"application/pdf\" data=\"{}\"{}{}{}><a href=\"{}\">Download {}</a></object>",
         class_value,
         place.data_width_attr,
         params.label_attr("aria-label"),
         html_escape_attr(&data_url),
         html_width_attr,
+        height_attr,
         style_attr,
         html_escape_attr(src),
         html_escape_attr(&name),

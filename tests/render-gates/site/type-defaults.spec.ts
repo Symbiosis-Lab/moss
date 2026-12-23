@@ -4,13 +4,15 @@
  * Run via: bash scripts/render-gates.sh type-defaults
  */
 import { test, expect, type Page } from '../../support/browser-test';
+import { atWidths, gotoFramed } from "../../support/framed-page";
 
 const CARD_FIGURE = ".moss-grid-card figure.moss-image";
 
 async function open(page: Page, url: string, width = 1280, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.goto(url);
-  await page.waitForSelector(".moss-nav-island", { state: "attached" });
+  // The site has no header: its row holds only the controls.
+  await page.waitForSelector('body > header[data-header="none"] .nav-icons', { state: "attached" });
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -89,16 +91,20 @@ test.describe("a year range in a heading", () => {
     // The anchor's room is always laid out and only its opacity changes; the
     // room only matters on the width where the last line is just full, so
     // sweep every width a phone-to-tablet heading wraps at.
-    await open(page, "/range/", 390);
-    const heading = page.locator("h2").first();
-    for (let width = 240; width <= 440; width += 2) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.mouse.move(0, 0);
-      const rest = await heading.evaluate((h) => h.getBoundingClientRect().height);
-      await heading.hover();
-      const hovered = await heading.evaluate((h) => h.getBoundingClientRect().height);
-      expect(hovered, `${width}px`).toBe(rest);
-    }
+    const frame = await gotoFramed(page, "/range/");
+    await frame.evaluate(() => document.fonts.ready.then(() => {}));
+    const widths = Array.from({ length: 101 }, (_, i) => 240 + 2 * i);
+    const measure = () => {
+      const h = document.querySelector("h2")!;
+      return { height: h.getBoundingClientRect().height, hovered: h.matches(":hover") };
+    };
+    const rest = await atWidths(frame, widths, measure);
+    await frame.locator("h2").first().hover();
+    const hovered = await atWidths(frame, widths, measure);
+    widths.forEach((width, i) => {
+      expect(rest[i].hovered, `${width}px at rest`).toBe(false);
+      expect(hovered[i], `${width}px`).toEqual({ height: rest[i].height, hovered: true });
+    });
   });
 
   test("the anchor still shows a # on hover", async ({ page }) => {
@@ -107,8 +113,8 @@ test.describe("a year range in a heading", () => {
     await h.hover();
     const anchor = h.locator(".moss-heading-anchor");
     await expect.poll(() => anchor.evaluate((a) => getComputedStyle(a).opacity)).toBe("1");
-    const shown = await anchor.evaluate((a) => ({ glyph: getComputedStyle(a, "::after").content, box: a.getBoundingClientRect().width }));
-    expect(shown.glyph).toBe('"\u2060#"');
+    const shown = await anchor.evaluate((a) => ({ glyph: getComputedStyle(a, "::after").content, box: parseFloat(getComputedStyle(a, "::after").width) }));
+    expect(shown.glyph).toBe('"#"');
     expect(shown.box).toBeGreaterThan(0);
   });
 });
@@ -124,7 +130,8 @@ test.describe("a subtitle beside the title", () => {
       range.selectNodeContents(title);
       const text = range.getBoundingClientRect();
       const controls = document.querySelector(".nav-icons")!.getBoundingClientRect();
-      const lines = [...title.getClientRects(), ...sub.getClientRects(), ...range.getClientRects()];
+      // Line boxes only: an inline-block title's own rect is its whole multi-line block, not a line.
+      const lines = [...sub.getClientRects(), ...range.getClientRects()];
       return {
         gap: sub.getBoundingClientRect().left - text.right,
         sameLine: Math.abs(sub.getBoundingClientRect().top - text.top) < 40,
@@ -152,7 +159,10 @@ test.describe("a subtitle beside the title", () => {
         const g = await geometry(page);
         const c = g.controls;
         for (const r of g.lines) {
-          const sharesRow = r.bottom > c.top && r.top < c.bottom;
+          // The controls' box is taller than one line, so it reaches into the next line's box by
+          // an amount that follows the face's line height; a shared row is a line at least half under it.
+          const overlap = Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top);
+          const sharesRow = overlap > (r.bottom - r.top) / 2;
           if (sharesRow && r.right > 0) expect(r.right, `${shape} at ${width}px, line at y=${r.top}`).toBeLessThanOrEqual(c.left + 0.5);
         }
       }
@@ -207,7 +217,7 @@ test.describe("equal rows", () => {
         display: getComputedStyle(card).display,
         cover: top(card.querySelector(".moss-card-cover")),
         picture: top(prose.querySelector("figure")),
-        content: top(card.querySelector(".moss-card-content")),
+        content: top(card.querySelector(".moss-card-body")),
         title: top(prose.querySelector("h3")) - parseFloat(getComputedStyle(prose.querySelector("h3")!).marginTop),
         heights: [...grid.children].map((c) => Math.round(c.getBoundingClientRect().height)),
       };
@@ -568,6 +578,45 @@ test.describe("a quotation in running text", () => {
       const [quoteLeft, quoteRight] = await edges("article blockquote");
       expect(quoteLeft).toBeCloseTo(left, 0);
       expect(quoteRight).toBeCloseTo(right, 0);
+    });
+  }
+});
+
+test.describe("justified Chinese prose", () => {
+  for (const width of [390, 1280]) {
+    test(`leaves prose holding inline code ragged at ${width}px, and cards as they were`, async ({ page }) => {
+      await open(page, "/quoted/", width);
+      const align = await page.evaluate(() => {
+        document.documentElement.lang = "zh-Hans";
+        const host = document.createElement("div");
+        host.innerHTML = `
+          <p data-t="plain">正文</p><p data-t="code">写 <code>![](photos/a.jpg)</code> 就是</p>
+          <ul><li data-t="item">一项</li><li data-t="code-item">写 <code>a</code></li>
+          <li data-t="block-item">一项<pre><code>a</code></pre></li>
+          <li><p data-t="loose-code-item">写 <code>a</code></p><p data-t="loose-item">其余</p></li></ul>
+          <blockquote><p data-t="quoted-code">写 <code>a</code></p></blockquote>
+          <div class="moss-cards-container"><p data-t="card">卡片</p><p data-t="card-code"><code>a</code></p></div>
+          <div class="moss-grid"><p data-t="cell">格子</p><p data-t="cell-code"><code>a</code></p></div>`;
+        document.querySelector("article")!.append(host);
+        // WebKit gives a list item `match-parent`, which computes to `left`.
+        return Object.fromEntries([...host.querySelectorAll<HTMLElement>("[data-t]")].map((el) => [el.dataset.t, getComputedStyle(el).textAlign.replace("left", "start")]));
+      });
+      expect(align).toEqual({
+        plain: "justify", code: "start", item: "justify", "code-item": "start", "block-item": "justify", "loose-code-item": "start", "loose-item": "justify",
+        "quoted-code": "start", card: "start", "card-code": "start", cell: "start", "cell-code": "start",
+      });
+    });
+  }
+
+  for (const width of [390, 1280]) {
+    test(`leaves an English passage and one with an address ragged at ${width}px`, async ({ page }) => {
+      await open(page, "/passages/", width);
+      const align = await page.$$eval("article :is(p, li)", (els) =>
+        els.map((el) => [el.textContent!.trim().slice(0, 4), getComputedStyle(el).textAlign.replace("left", "start")]));
+      expect(align).toEqual([
+        ["秋季海灣", "justify"], ["The ", "start"], ["參加者可", "justify"], ["Cont", "start"],
+        ["我們期待", "justify"], ["We l", "start"], ["投稿方式", "start"],
+      ]);
     });
   }
 });

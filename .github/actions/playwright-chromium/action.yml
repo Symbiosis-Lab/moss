@@ -1,0 +1,30 @@
+name: Playwright Chromium
+description: Chromium and its system libraries for Playwright, with the browser kept in the Actions cache.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      id: cache
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+    # The system libraries come from apt, and the runner's package mirrors
+    # sometimes stop resolving for a minute ("Temporary failure resolving
+    # 'archive.ubuntu.com'"), which fails the job with nothing wrong in the
+    # tree. Three tries, a minute apart.
+    - name: Install Chromium and its libraries
+      shell: bash
+      env:
+        CACHED: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        for try in 1 2 3; do
+          if [ "$CACHED" = "true" ]; then
+            pnpm exec playwright install-deps chromium && exit 0
+          else
+            npx playwright install --with-deps chromium && exit 0
+          fi
+          echo "playwright install failed (try $try of 3)"
+          [ "$try" = 3 ] || sleep 60
+        done
+        exit 1

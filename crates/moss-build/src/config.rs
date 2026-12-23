@@ -37,6 +37,8 @@
 
 pub mod deployment;
 pub mod environment;
+pub mod forms;
+pub mod lists;
 pub mod map_layers;
 pub mod migrations;
 pub mod plugin_view;
@@ -44,11 +46,9 @@ pub mod services;
 pub mod site_identity;
 pub mod site_settings;
 
-use moss_core::page::site_config::{ConfigValue, CoreConfig};
+use moss_core::page::site_config::{ConfigTable, ConfigValue, CoreConfig};
 use toml::Value;
-
-/// The keys a `[fields.<name>]` table may set.
-pub(crate) const FIELD_KEYS: &[&str] = &["type", "of", "place", "label", "text", "in", "card", "pictures"];
+use crate::config::site_settings::{site_faults, SiteFault};
 
 /// The parsed contents of one `.moss/config.toml`.
 ///
@@ -69,13 +69,39 @@ pub struct ConfigFile {
     root: toml::Table,
     core: CoreConfig,
     warnings: Vec<String>,
-    /// Keys of the tables whose written order matters, in the order the file
-    /// writes them, by dotted path (`terms`, `fields.kind.of`). `root` reads
-    /// tables back sorted by key, so this is the only record of that order.
-    key_orders: std::collections::BTreeMap<String, Vec<String>>,
+    /// The migrated config in core's value shape, tables in the order the file
+    /// writes them; `root` reads tables back sorted by key.
+    written: ConfigValue,
+}
+
+fn newsletter_destination(value: &Value) -> Option<Result<String, String>> {
+    match value.as_str().map(str::trim) {
+        Some("") => None,
+        Some(service) => Some(provider_name(service).map(str::to_string)),
+        None => Some(Err(provider_name_refusal(&value.to_string()))),
+    }
+}
+
+/// Bulk import requires an actual channel table and no other newsletter destination.
+pub fn hosted_email_channel(root: &toml::Table) -> Result<bool, String> {
+    let channel = root.get("channels").and_then(|c| c.get("email"));
+    let legacy = root.get("services").and_then(|s| s.get("email"));
+    if channel.and_then(|c| c.get("provider")).and_then(newsletter_destination).is_some()
+        || legacy.and_then(|s| s.get("provider")).is_some() {
+        return Err("This site already uses another newsletter service.".into());
+    }
+    match channel {
+        Some(Value::Table(_)) => Ok(true),
+        Some(_) => Err("Check [channels.email] in config.toml.".into()),
+        None => Ok(false),
+    }
 }
 
 impl ConfigFile {
+    pub fn hosted_email_channel(&self) -> Result<bool, String> {
+        hosted_email_channel(&self.root)
+    }
+
     /// Parse config text. Returns the parse error verbatim; a malformed config
     /// is never silently treated as an empty one, because "empty" is what the
     /// caller would then act on.
@@ -94,13 +120,22 @@ impl ConfigFile {
     /// migrate still renders with the keys it can read, matching the app's
     /// "corrupt config renders with absent-key defaults" stance.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut table: toml::Table =
-            toml::from_str(text).map_err(|e| format!("Failed to parse config.toml: {}", e))?;
+        let mut table: toml::Table = toml::from_str(text).map_err(|error| {
+            let tail = error.span().and_then(|span| text.get(span.start..)).unwrap_or_default();
+            let token = tail.strip_prefix('.').map_or(tail, |rest| rest.trim_start_matches([' ', '\t']));
+            let hint = if token.chars().next().is_some_and(|c| !c.is_ascii()) {
+                "\nPut non-ASCII keys or text values in quotes, for example [fields.\"階段\"]."
+            } else { "" };
+            format!("Failed to parse config.toml: {error}{hint}")
+        })?;
         if let Err(e) = crate::config::migrations::migrate_to_current(&mut table) {
             log::info!(target: "config", "in-memory config migration failed, reading raw values: {e}");
         }
-        let (core, warnings) = CoreConfig::from_value(&core_table(&table));
-        Ok(Self { root: table, core, warnings, key_orders: written_key_orders(text) })
+        let doc = text.parse::<toml_edit::Document>().ok();
+        let written = ConfigValue::Table(core_table(&table, doc.as_ref().map(|doc| doc.as_table() as &dyn toml_edit::TableLike)));
+        let (core, mut warnings) = CoreConfig::from_value(&written);
+        warnings.extend(Self::site_faults_in(&table).into_iter().filter(SiteFault::is_problem).map(|fault| fault.to_string()));
+        Ok(Self { root: table, core, warnings, written })
     }
 
     /// The config of a project that has none — every lookup answers `None`.
@@ -114,7 +149,7 @@ impl ConfigFile {
             root: toml::Table::new(),
             core: Default::default(),
             warnings: Vec::new(),
-            key_orders: Default::default(),
+            written: ConfigValue::Table(Default::default()),
         }
     }
 
@@ -208,34 +243,12 @@ impl ConfigFile {
     /// What the build says about this config without calling it a problem.
     pub fn notes(&self) -> Vec<String> {
         let analytics = crate::build::site_config::parse_services(self).ok().and_then(|s| s.analytics_note());
-        self.unknown_site_keys().into_iter().chain(analytics.map(String::from)).collect()
+        let site_notes = Self::site_faults_in(&self.root).into_iter().filter(|fault| !fault.is_problem()).map(|fault| fault.to_string());
+        site_notes.chain(forms::notes(self.root.get("forms"))).chain(analytics.map(String::from)).collect()
     }
 
-    /// One note per `[site]` key the build does not read: it names the key and
-    /// the file, and the nearest known key when one is near. A note, not a
-    /// problem, because older moss versions left keys that no code reads now.
-    pub fn unknown_site_keys(&self) -> Vec<String> {
-        use crate::config::site_settings::{nearest_known_key, site_settings};
-        use moss_core::contract::retired::{find, RetiredKind};
-        let Some(site) = self.root.get("site").and_then(|v| v.as_table()) else {
-            return Vec::new();
-        };
-        let known: Vec<&str> = site_settings().iter().map(|s| s.name).collect();
-        site.keys()
-            .filter(|key| !known.contains(&key.as_str()))
-            .map(|key| {
-                if let Some(r) = find(RetiredKind::ConfigKey, &format!("site.{key}")) {
-                    return format!("[site] {key} in .moss/config.toml was retired {}; {}", r.when(), r.note);
-                }
-                if key == "title" {
-                    return "[site] title is not a setting in .moss/config.toml; the site's name is the `title:` of its home page".to_string();
-                }
-                match nearest_known_key(key, &known) {
-                    Some(k) => format!("[site] has an unknown key \"{key}\" in .moss/config.toml; did you mean \"{k}\"?"),
-                    None => format!("[site] has an unknown key \"{key}\" in .moss/config.toml; the build does not read it"),
-                }
-            })
-            .collect()
+    fn site_faults_in(root: &toml::Table) -> Vec<SiteFault> {
+        root.get("site").and_then(Value::as_table).map(site_faults).unwrap_or_default()
     }
 
     /// Per-channel link-back choice, falling back to the global default (on).
@@ -249,12 +262,7 @@ impl ConfigFile {
     /// also go to. `None` when unset or empty, which keeps them with moss alone.
     /// A name is ASCII letters, digits, `-` and `_`, since it is also a plugin's folder.
     pub fn newsletter_service(&self) -> Option<Result<String, String>> {
-        let value = self.section(&["channels", "email", "provider"])?;
-        match value.as_str().map(str::trim) {
-            Some("") => None,
-            Some(service) => Some(provider_name(service).map(str::to_string)),
-            None => Some(Err(provider_name_refusal(&value.to_string()))),
-        }
+        self.section(&["channels", "email", "provider"]).and_then(newsletter_destination)
     }
 
     /// The top-level `environment` key. Top-level rather than under `[site]`
@@ -277,6 +285,11 @@ impl ConfigFile {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// [`CoreConfig::plain_folders`].
+    pub fn plain_folders(&self) -> Result<moss_core::frontmatter::plain_folders::PlainFolders, String> {
+        self.core.plain_folders().cloned().map_err(str::to_string)
     }
 
     /// `[build].keep_generations` — how many generation directories survive
@@ -325,28 +338,44 @@ impl ConfigFile {
         Some(cursor)
     }
 
+    /// `[site] children_count` as language pairs.
+    pub fn children_count(&self) -> &[(String, String)] {
+        self.core.children_count()
+    }
+
     /// Every declared term kind, plus the built-ins no table replaced.
     pub fn terms_kinds(&self) -> Vec<moss_core::terms::config::RawKind> {
         self.core.terms_kinds()
     }
 
+    /// The `[fields.<name>] label`s core reads, and their problems.
+    pub fn field_labels(&self, raw_kinds: &[moss_core::terms::config::RawKind]) -> (moss_core::fields::FieldLabels, moss_core::fields::FieldValues, Vec<String>) {
+        self.core.field_labels(raw_kinds)
+    }
+
     /// The kinds whose `[terms.<key>]` block says `nav = true`, in the order
-    /// the file writes them, each with its `weight` if it set one.
+    /// the file writes them, each with its `order` if it set one.
     /// Whether a kind has a root page to link is decided later, from the terms
     /// the site actually has (`TermIndex::nav_entries`).
     pub fn terms_nav(&self) -> Vec<(String, Option<i32>)> {
-        let mut nav: Vec<_> = self.core.terms_nav().into_iter()
-            .map(|(key, weight)| (self.written_position("terms", &key), key, weight))
-            .collect();
-        nav.sort();
-        nav.into_iter().map(|(_, key, weight)| (key, weight)).collect()
+        self.core.terms_nav()
     }
 
     /// The `[map.layers.<name>]` tables in written order. An error names the
     /// table and key that is wrong; the build stops on it. `source` and a
     /// missing `bbox` are settled later by [`map_layers::resolve_layers`].
     pub fn map_layers(&self) -> Result<Vec<map_layers::MapLayer>, String> {
-        map_layers::parse_layers(self.root.get("map"), |name| self.written_position("map.layers", name))
+        let order: Vec<&String> = match self.written.table().and_then(|root| root.get("map")?.table()?.get("layers")?.table()) {
+            Some(layers) => layers.keys().collect(),
+            None => Vec::new(),
+        };
+        map_layers::parse_layers(self.root.get("map"), |name| order.iter().position(|key| *key == name).unwrap_or(usize::MAX))
+    }
+
+    /// The `[forms.<name>]` tables in written order. A table that is not a
+    /// table, or a key of the wrong type, is skipped.
+    pub fn forms(&self) -> Vec<forms::FormDecl> {
+        forms::parse_forms(self.root.get("forms"))
     }
 
     /// The `[redirects]` table: old address, new address, as the author wrote
@@ -371,307 +400,44 @@ impl ConfigFile {
         pairs
     }
 
-    /// `key` of `sub` as a list of strings; `table` names `sub` in a problem
-    /// (`fields.kind`). A non-list value is one problem and yields nothing; a
-    /// non-string item is one problem and is skipped.
-    fn string_list(sub: &toml::Table, key: &str, table: &str, problems: &mut Vec<String>) -> Vec<String> {
-        match sub.get(key) {
-            None => Vec::new(),
-            Some(Value::Array(items)) => items
-                .iter()
-                .filter_map(|item| match item.as_str() {
-                    Some(s) => Some(s.to_string()),
-                    None => {
-                        problems.push(format!("[{table}] `{key}` must hold strings; skipping {item}"));
-                        None
-                    }
-                })
-                .collect(),
-            Some(_) => {
-                problems.push(format!("[{table}] `{key}` must be a list of strings; ignoring it"));
-                Vec::new()
-            }
-        }
-    }
-
-    /// Where `key` sits among the keys of the table at `path`, as the file
-    /// writes them; keys the file did not order come last.
-    fn written_position(&self, path: &str, key: &str) -> usize {
-        self.key_orders.get(path).and_then(|keys| keys.iter().position(|k| k == key)).unwrap_or(usize::MAX)
-    }
-
     /// The `[fields.<name>]` declarations, and one problem string for each
-    /// table or key the build cannot use. The caller reports the problems once
-    /// per build. A declaration with a bad `place` or an unknown key is kept;
-    /// one with a bad type or a built-in name is dropped.
+    /// table or key the build cannot use, the `label` problems included. The
+    /// caller reports the problems once per build; core's reader says which
+    /// declarations are kept.
     pub fn field_decls(&self) -> (Vec<moss_core::fields::FieldDecl>, Vec<String>) {
-        use moss_core::fields::{Choice, FieldDecl, FieldKind};
-        let mut decls = Vec::new();
-        let mut problems = Vec::new();
-        let Some(value) = self.root.get("fields") else {
-            return (decls, problems);
-        };
-        let Some(table) = value.as_table() else {
-            problems.push("[fields] must be a table of [fields.NAME] tables; ignoring it".to_string());
-            return (decls, problems);
-        };
-        let mut written: Vec<_> = table.iter().collect();
-        written.sort_by_key(|(name, _)| self.written_position("fields", name));
-        for (name, value) in written {
-            let Some(sub) = value.as_table() else {
-                problems.push(format!("[fields.{name}] must be a table; ignoring it"));
-                continue;
-            };
-            if moss_core::schema_fields::builtin_field(name).is_some() {
-                if !moss_core::schema_fields::PLACEABLE_BUILTINS.contains(&name.as_str()) {
-                    problems.push(format!(
-                        "[fields.{name}] is a moss field and cannot be redeclared; of moss's fields only {} can take a place",
-                        moss_core::schema_fields::PLACEABLE_BUILTINS.join(", ")
-                    ));
-                    continue;
-                }
-                for (key, value) in sub {
-                    if !matches!(key.as_str(), "place" | "label")
-                        && !(name == "tagline" && key == "type" && value.as_str() == Some("text"))
-                    {
-                        problems.push(format!(
-                            "[fields.{name}] has \"{key}\"; built-in fields take only place and label"
-                        ));
-                    }
-                }
-                let place = Self::declared_place(sub, name, FieldKind::Text, &mut problems);
-                let label = Self::declared_labels(sub, "label", name, &mut problems);
-                decls.push(FieldDecl { name: name.clone(), place, label, ..Default::default() });
-                continue;
-            }
-            let Some(type_name) = sub.get("type").and_then(|v| v.as_str()) else {
-                problems.push(format!("[fields.{name}] has no type; one of: {}", FieldKind::names().join(", ")));
-                continue;
-            };
-            let Some(kind) = FieldKind::from_name(type_name) else {
-                problems.push(format!(
-                    "[fields.{name}] has an unknown type \"{type_name}\"; one of: {}",
-                    FieldKind::names().join(", ")
-                ));
-                continue;
-            };
-            for key in sub.keys() {
-                if !FIELD_KEYS.contains(&key.as_str()) {
-                    problems.push(format!("[fields.{name}] has an unknown key \"{key}\""));
-                }
-            }
-            let of = if kind == FieldKind::Group { Self::string_list(sub, "of", &format!("fields.{name}"), &mut problems) } else { Vec::new() };
-            let choices = match (kind, sub.get("of")) {
-                (FieldKind::Choice, None) => {
-                    problems.push(format!("[fields.{name}] is a choice and needs `of`, a list or a table of labels"));
-                    continue;
-                }
-                (FieldKind::Choice, Some(Value::Array(_))) => Self::string_list(sub, "of", &format!("fields.{name}"), &mut problems)
-                    .into_iter()
-                    .map(|v| Choice { value: v.clone(), labels: vec![("en".to_string(), v)] })
-                    .collect(),
-                (FieldKind::Choice, Some(Value::Table(values))) => {
-                    let path = format!("fields.{name}.of");
-                    let mut written: Vec<_> = values.iter().collect();
-                    written.sort_by_key(|(v, _)| self.written_position(&path, v));
-                    written
-                        .into_iter()
-                        .filter_map(|(v, label)| match core_value(label).labels() {
-                            Some(labels) => Some(Choice { value: v.clone(), labels }),
-                            None => {
-                                problems.push(format!(
-                                    "[fields.{name}] label for \"{v}\" must be a string or a table of language labels; skipping it"
-                                ));
-                                None
-                            }
-                        })
-                        .collect()
-                }
-                (FieldKind::Choice, Some(_)) => {
-                    problems.push(format!("[fields.{name}] `of` must be a list or a table of labels"));
-                    continue;
-                }
-                (FieldKind::Group, _) => Vec::new(),
-                (_, Some(_)) => {
-                    problems.push(format!("[fields.{name}] has `of`, which only a choice or a group takes; ignoring it"));
-                    Vec::new()
-                }
-                (_, None) => Vec::new(),
-            };
-            let place = Self::declared_place(sub, name, kind, &mut problems);
-            let label = Self::declared_labels(sub, "label", name, &mut problems);
-            let pictures = Self::declared_pictures(sub, name, place, &mut problems);
-            let text = if kind == FieldKind::Url {
-                Self::declared_labels(sub, "text", name, &mut problems)
-            } else {
-                if sub.contains_key("text") {
-                    problems.push(format!("[fields.{name}] has `text`, which only a url field takes; ignoring it"));
-                }
-                Vec::new()
-            };
-            let scope = Self::string_list(sub, "in", &format!("fields.{name}"), &mut problems);
-            let card = Self::declared_card(sub, name, kind, &mut problems);
-            decls.push(FieldDecl { name: name.clone(), kind, choices, place, label, text, scope, of, card, pictures });
-        }
-        let declared: Vec<String> = decls.iter().filter(|d| d.kind != FieldKind::Group).map(|d| d.name.clone()).collect();
-        let groups: Vec<String> = decls.iter().filter(|d| d.kind == FieldKind::Group).map(|d| d.name.clone()).collect();
-        decls.retain(|group| {
-            if group.kind != FieldKind::Group {
-                return true;
-            }
-            if group.place.is_none() {
-                problems.push(format!("[fields.{}] is a group with no `place`, so it draws nowhere; skipping it", group.name));
-                return false;
-            }
-            if group.of.is_empty() {
-                problems.push(format!("[fields.{}] is a group with no `of`; name the fields it draws, in order; skipping it", group.name));
-                return false;
-            }
-            for (at, part) in group.of.iter().enumerate() {
-                if group.of[..at].contains(part) {
-                    problems.push(format!("[fields.{}] `of` names \"{part}\" twice; skipping the group", group.name));
-                    return false;
-                }
-            }
-            for part in &group.of {
-                let reason = if *part == group.name {
-                    "names itself"
-                } else if groups.contains(part) {
-                    "names another group, and a group cannot draw a group"
-                } else if !declared.contains(part) && !moss_core::fields::GROUP_BUILTIN_PARTS.contains(&part.as_str()) {
-                    "is neither a declared field, title nor date"
-                } else {
-                    continue;
-                };
-                problems.push(format!("[fields.{}] `of` names \"{part}\", which {reason}; skipping the group", group.name));
-                return false;
-            }
-            true
-        });
+        let kinds = self.core.terms_kinds();
+        let (labels, _, mut problems) = self.core.field_labels(&kinds);
+        let (decls, more) = self.core.field_decls(&kinds, &labels);
+        problems.extend(more);
         (decls, problems)
     }
-
-    /// A declaration's `place`, when it names one. `none` and an absent key both mean no place.
-    fn declared_place(sub: &toml::Table, name: &str, kind: moss_core::fields::FieldKind, problems: &mut Vec<String>) -> Option<moss_core::fields::Place> {
-        use moss_core::fields::{parse_place, place_names, FieldKind};
-        match sub.get("place").and_then(|v| v.as_str()) {
-            Some("end") if !matches!(kind, FieldKind::Page | FieldKind::Pages) => {
-                problems.push(format!("[fields.{name}] has place \"end\", which draws linked pages and so needs type \"page\" or \"pages\"; it draws nowhere"));
-                None
-            }
-            None | Some("none") => None,
-            Some(v) => match parse_place(v) {
-                Some(place) => Some(place),
-                None => {
-                    problems.push(format!(
-                        "[fields.{name}] has an unknown place \"{v}\"; one of: {}, none",
-                        place_names().join(", ")
-                    ));
-                    None
-                }
-            },
-        }
-    }
-
-    /// A declaration's `pictures`: how many of each linked page's pictures an `end` card draws, 1 to 12. Absent means the cover alone (0).
-    fn declared_pictures(sub: &toml::Table, name: &str, place: Option<moss_core::fields::Place>, problems: &mut Vec<String>) -> usize {
-        let Some(v) = sub.get("pictures") else { return 0 };
-        if place != Some(moss_core::fields::Place::End) {
-            problems.push(format!("[fields.{name}] has `pictures`, which only a field placed at \"end\" takes; ignoring it"));
-            return 0;
-        }
-        match v.as_integer() {
-            Some(1) => 1,
-            Some(n) => match moss_core::resolve::embed_renderer::folder_list::picture_count(&n.to_string()) {
-                Ok(n) => n,
-                Err(why) => {
-                    problems.push(format!("[fields.{name}] pictures: {why}; ignoring it"));
-                    0
-                }
-            },
-            None => {
-                problems.push(format!("[fields.{name}] `pictures` must be a whole number from 1 to 12; ignoring it"));
-                0
-            }
-        }
-    }
-
-    /// A declaration's `card`: whether listing cards draw its value. Absent means no.
-    fn declared_card(sub: &toml::Table, name: &str, kind: moss_core::fields::FieldKind, problems: &mut Vec<String>) -> bool {
-        match sub.get("card") {
-            None => false,
-            Some(Value::Boolean(true)) if kind == moss_core::fields::FieldKind::Group => {
-                problems.push(format!("[fields.{name}] is a group, which holds no value for a card to draw; ignoring `card`"));
-                false
-            }
-            Some(Value::Boolean(b)) => *b,
-            Some(_) => {
-                problems.push(format!("[fields.{name}] `card` must be true or false; ignoring it"));
-                false
-            }
-        }
-    }
-
-    /// A declaration's `label` or `text` key, as `(language tag, string)` pairs; empty when absent or malformed.
-    fn declared_labels(sub: &toml::Table, key: &str, name: &str, problems: &mut Vec<String>) -> Vec<(String, String)> {
-        match sub.get(key) {
-            None => Vec::new(),
-            Some(v) => core_value(v).labels().unwrap_or_else(|| {
-                problems.push(format!("[fields.{name}] `{key}` must be a string or a table of language labels; ignoring it"));
-                Vec::new()
-            }),
-        }
-    }
 }
 
-/// The parsed config in core's value shape: the desktop reads `lang` and
-/// `[terms]` through core's typed reader without re-parsing the text with
-/// core's narrower TOML parser. Converted by hand, not through serde: `toml`'s
-/// `Value` hands a datetime to a deserializer as a string, so `lang = 1979-05-27`
-/// would read as a language instead of a value to warn about.
-fn core_table(table: &toml::Table) -> ConfigValue {
-    ConfigValue::Table(core_entries(table))
+/// A parsed table in core's value shape, keys in the order `written` (the same
+/// table as the file wrote it) gives them and any key it lacks after them.
+/// Converted by hand, not through serde: `toml`'s `Value` hands a datetime to a
+/// deserializer as a string, so `lang = 1979-05-27` would read as a language
+/// instead of a value to warn about.
+pub(crate) fn core_table(table: &toml::Table, written: Option<&dyn toml_edit::TableLike>) -> ConfigTable {
+    let first = written.into_iter().flat_map(|w| w.iter().map(|(key, _)| key)).filter(|key| table.contains_key(*key));
+    let rest = table.keys().map(String::as_str).filter(|key| !written.is_some_and(|w| w.contains_key(key)));
+    first.chain(rest).map(|key| {
+        let below = written.and_then(|w| w.get(key)).and_then(|item| item.as_table_like());
+        (key.to_string(), core_value(&table[key], below))
+    }).collect()
 }
 
-pub(crate) fn core_entries(table: &toml::Table) -> std::collections::BTreeMap<String, ConfigValue> {
-    table.iter().map(|(key, value)| (key.clone(), core_value(value))).collect()
-}
-
-fn core_value(value: &Value) -> ConfigValue {
+fn core_value(value: &Value, written: Option<&dyn toml_edit::TableLike>) -> ConfigValue {
     match value {
         Value::String(text) => ConfigValue::Text(text.clone()),
         Value::Integer(number) => ConfigValue::Integer(*number),
         Value::Float(number) => ConfigValue::Float(*number),
         Value::Boolean(on) => ConfigValue::Bool(*on),
         Value::Datetime(_) => ConfigValue::Datetime,
-        Value::Array(items) => ConfigValue::Array(items.iter().map(core_value).collect()),
-        Value::Table(table) => core_table(table),
+        Value::Array(items) => ConfigValue::Array(items.iter().map(|item| core_value(item, None)).collect()),
+        Value::Table(table) => ConfigValue::Table(core_table(table, written)),
     }
 }
-
-/// The written key order of `[terms]`, of `[fields]`, and of each `[fields.<name>]` table's
-/// `of`, read with `toml_edit`, which keeps the order `toml` discards.
-fn written_key_orders(text: &str) -> std::collections::BTreeMap<String, Vec<String>> {
-    let mut orders = std::collections::BTreeMap::new();
-    let Ok(doc) = text.parse::<toml_edit::Document>() else { return orders };
-    let keys = |t: &dyn toml_edit::TableLike| t.iter().map(|(k, _)| k.to_string()).collect::<Vec<_>>();
-    if let Some(terms) = doc.get("terms").and_then(|v| v.as_table_like()) {
-        orders.insert("terms".to_string(), keys(terms));
-    }
-    if let Some(layers) = doc.get("map").and_then(|v| v.as_table_like()).and_then(|m| m.get("layers")).and_then(|v| v.as_table_like()) {
-        orders.insert("map.layers".to_string(), keys(layers));
-    }
-    if let Some(fields) = doc.get("fields").and_then(|v| v.as_table_like()) {
-        orders.insert("fields".to_string(), keys(fields));
-        for (name, field) in fields.iter() {
-            if let Some(of) = field.as_table_like().and_then(|f| f.get("of")).and_then(|v| v.as_table_like()) {
-                orders.insert(format!("fields.{name}.of"), keys(of));
-            }
-        }
-    }
-    orders
-}
-
 
 /// A `[channels.email] provider` name: ASCII letters, digits, `-` and `_`,
 /// since it is also a plugin's folder. The one check its reader and writer share.
@@ -682,6 +448,36 @@ pub fn provider_name(name: &str) -> Result<&str, String> {
 
 fn provider_name_refusal(shown: &str) -> String {
     format!("[channels.email] provider must be a name such as \"sendgrid\", not {shown}")
+}
+
+/// The site's `.moss/config.toml` parsed, or `None` when it is absent or unreadable.
+pub(crate) fn read_config(site_root: &std::path::Path) -> Option<ConfigFile> {
+    let config = crate::moss_paths::MossPaths::new(site_root).config();
+    let Ok(Some(text)) = crate::build::site_config::read_managed_toml_no_wait(&config) else { return None };
+    ConfigFile::parse(&text).ok()
+}
+
+/// A folder as written in the config, as the scan's logical path; `None` when it names no folder.
+pub(crate) fn logical_folder(written: &str) -> Option<String> {
+    let parts: Vec<_> = std::path::Path::new(written)
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    (!parts.is_empty()).then(|| crate::build::scan::path_collision::logical_path(parts.join("/")))
+}
+
+/// The folders the config keeps out of the published site, as logical paths:
+/// each map layer's `source` and each form's `inbox`. A config that cannot be
+/// read or parsed declares none.
+pub fn unpublished_folders(site_root: &std::path::Path) -> Vec<(String, moss_core::source_edit::policy::LeftOut)> {
+    use moss_core::source_edit::policy::LeftOut;
+    let Some(parsed) = read_config(site_root) else { return Vec::new() };
+    let layers = map_layers::sources_in(&parsed).into_iter().map(|path| (path, LeftOut::LayerSource));
+    let inboxes = parsed.forms().into_iter().filter_map(|form| logical_folder(&form.inbox?)).map(|path| (path, LeftOut::FormInbox));
+    layers.chain(inboxes).collect()
 }
 
 #[cfg(test)]

@@ -4,7 +4,9 @@
    and inline) lives in ../../.moss/theme/style.css, keyed on `article:has(> moss-editor-demo)`;
    this file never places the frame, only what is inside or beside it. */
 
-moss-editor-demo {
+moss-editor-demo,
+moss-composer-demo,
+moss-analytics-demo {
   display: block;
   font: 400 14px/1.5 var(--moss-font-body, system-ui, sans-serif);
   color: var(--moss-color-text);
@@ -86,14 +88,73 @@ moss-editor-demo {
 
 @media (max-width: 600px) {
   .moss-demo__frame-wrap {
-    /* Roughly 60% of the viewport (see docs/reference/docs-demo.md, "Fitting the page") — low enough
-       that a phone reader's first screen still shows some of the prose the frame follows.
-       min-height keeps the editor itself usable on a short viewport instead of tracking 56vh all
-       the way down. */
-    height: 56vh;
-    min-height: 320px;
+    /* Edge to edge, about 60% of the small viewport: the first screen keeps some of the prose the
+       frame follows. svh, so the height does not jump as the browser's toolbar shows and hides. */
+    margin-inline: calc(-1 * var(--moss-container-padding));
+    height: clamp(360px, 62svh, 600px);
+    min-height: 0;
     border-inline: 0;
     border-radius: 0;
+  }
+}
+
+/* The whole moss window, one frame: the editor and the page preview side by side with the app's
+   divider between them, stacked on a narrow screen. Until the frame is live, the page's still of
+   the window lies over it, so the box is the same size before and after. */
+moss-window-demo {
+  position: relative;
+  display: block;
+  font: 400 14px/1.5 var(--moss-font-body, system-ui, sans-serif);
+  color: var(--moss-color-text);
+}
+
+moss-window-demo .moss-demo__frame-wrap {
+  height: min(75vh, 600px);
+}
+
+moss-window-demo .moss-demo__still {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  border-radius: 12px;
+}
+
+moss-window-demo[data-live] .moss-demo__still {
+  display: none;
+}
+
+moss-composer-demo .moss-demo__frame-wrap {
+  height: 480px;
+  min-height: 0;
+}
+
+/* Stacked, both panes fit on a phone's screen together. */
+@media (max-width: 700px) {
+  moss-window-demo .moss-demo__frame-wrap {
+    height: min(84svh, 760px);
+  }
+}
+
+/* The moss window's Settings for the plugin pages: the catalog and the App Settings window over
+   it, at the window's height so the modal and its rail fit. */
+moss-settings-demo {
+  position: relative;
+  display: block;
+  margin-block: var(--docs-gutter, 1.5rem);
+}
+
+moss-settings-demo .moss-demo__frame-wrap {
+  height: min(80vh, 620px);
+}
+
+@media (max-width: 700px) {
+  moss-settings-demo .moss-demo__frame-wrap {
+    height: min(84svh, 700px);
   }
 }
 

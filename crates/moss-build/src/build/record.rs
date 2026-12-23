@@ -142,7 +142,7 @@ pub static BUILD: Kind = Kind {
         always("image_variants_stat_only"), always("image_variants_blob_checks"),
         always("image_transform_records_loaded"), always("files_sealed"),
         always("hash_index_hits_process"), always("hash_index_rehashed_process"),
-        always("proved_from_seal"), always("unchanged_at_entry"), count("cache_publication_failures"),
+        always("proved_from_seal"), always("unchanged_at_entry"), count("since_seal_walks"), count("entry_output_checks"), count("process_hook_tasks"), count("cache_publication_failures"),
         // Reads a build waited on while the files were still in the cloud.
         count("cloud_reads_waiting"), count("cloud_reads_in_flight"), count("cloud_oldest_read_ms"),
         count("cloud_reads_fetched"), count("cloud_reads_still_in_cloud"), count("cloud_reads_failed"),
@@ -257,9 +257,10 @@ pub const REFUSALS: &[&str] = &[
     "unresolved_inputs", "missing_references", "drafts_linked", "links_in_cloud", "links_in_flight",
     "pending_derivations", "build_unfinished", "removals", "stale_content", "output_collision",
     "no_environment", "foreign_inputs", "not_owner", "stale_copy", "not_signed_in", "moderation_unverified",
+    "name_taken", "pack_missing",
     "access", "conflict", "in_progress", "incomplete_generation", "mass_removal", "missing_plugin",
     "needs_setup", "output_collisions", "place_map_pack", "plugin_setup", "site_limit",
-    "size_limit", "stale_generation", "subpath_hosting", "unsealed",
+    "size_limit", "stale_generation", "subpath_hosting", "unsealed", "audience_refused",
 ];
 
 /// Where a deploy sends the site, as `deploy::profile::target` names it.
@@ -292,7 +293,17 @@ pub static DEPLOY: Kind = Kind {
     ],
 };
 
-pub static KINDS: &[&Kind] = &[&BUILD, &DEPLOY];
+/// How the preview answered an edit, as the webview reports it.
+pub const PAINTS: &[&str] = &["morph", "reload", "morph_failed_reload", "none"];
+
+/// From the watcher event that started an edit's rebuild to the preview's
+/// paint. Only the outcome crosses from the webview, never a page or path.
+pub static EDIT_TO_PAINT: Kind = Kind {
+    name: "edit_to_paint",
+    keys: &[key("outcome", Type::Word(Words::Fixed(PAINTS))), key("trigger", Type::Word(Words::Fixed(TRIGGERS))), TOTAL],
+};
+
+pub static KINDS: &[&Kind] = &[&BUILD, &DEPLOY, &EDIT_TO_PAINT];
 
 /// A phase's budget, from whichever kind names it.
 pub fn budget_ms(phase: &str) -> Option<u64> {

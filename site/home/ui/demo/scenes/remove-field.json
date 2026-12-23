@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "context": "properties.date",
+      "reveals": 2
+    },
+    {
+      "click": "properties.removeField",
+      "reveals": 1
+    }
+  ]
+}

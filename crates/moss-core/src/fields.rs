@@ -6,11 +6,16 @@
 
 use crate::date::{parse_edtf, Edtf, EdtfDate};
 use crate::media::{split_pipe, wikilink_inner};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+pub mod card;
+pub mod cascade;
+pub mod config;
+pub mod text;
 use serde_json::Value;
 
 /// The type a declared field holds. Names match the `type` key in config.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum FieldKind {
     #[default]
     Text,
@@ -58,8 +63,18 @@ impl FieldKind {
     }
 }
 
+/// Where a card draws a declared field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CardSlot {
+    /// In the meta, after the date and the term credits (`card = true`).
+    Meta,
+    /// First in the card's title, as an overline a theme can run in (`card = "kicker"`).
+    Kicker,
+}
+
 /// One `[fields.<name>]` declaration.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FieldDecl {
     pub name: String,
     pub kind: FieldKind,
@@ -75,8 +90,10 @@ pub struct FieldDecl {
     pub scope: Vec<String>,
     /// For a group: the fields it draws, in order.
     pub of: Vec<String>,
-    /// Whether every listing card and row draws this field's value for a page (never a link).
-    pub card: bool,
+    /// Where every listing card draws this field's value for a page that has one; see [`Self::card_action`].
+    pub card: Option<CardSlot>,
+    /// For a url card action: the declared `date` field whose day, once past, hides the action.
+    pub until: Option<String>,
     /// For a page field placed at `end`: how many of each linked page's pictures its card draws; 0 or 1 = the cover alone.
     pub pictures: usize,
 }
@@ -91,6 +108,27 @@ impl FieldDecl {
     pub fn text_for(&self, lang: &str) -> Option<&str> {
         label_in(&self.text, lang)
     }
+
+    /// The address a card draws as its own action link: a `card = true` url field with `text`, holding a web address.
+    /// Any other card field is drawn as plain text.
+    pub fn card_action<'v>(&self, value: &'v TypedValue) -> Option<&'v str> {
+        match value {
+            TypedValue::Url(u) if self.card == Some(CardSlot::Meta) && !self.text.is_empty() && crate::event::when::is_web_url(u.trim()) => Some(u),
+            _ => None,
+        }
+    }
+}
+
+/// Field name → its declared `label` as `(language tag, label)` pairs.
+pub type FieldLabels = std::collections::BTreeMap<String, Vec<(String, String)>>;
+
+/// Name list → the values its `[fields.<name>] of` publishes, in the order the file writes them.
+pub type FieldValues = std::collections::BTreeMap<String, Vec<Choice>>;
+
+/// The declared fields a reader sees: placed on the page, drawn on cards, or drawn by a placed group.
+pub fn shown(decls: &[FieldDecl]) -> std::collections::BTreeSet<&str> {
+    let placed = decls.iter().filter(|decl| decl.place.is_some() || decl.card.is_some());
+    placed.flat_map(|decl| std::iter::once(decl.name.as_str()).chain(decl.of.iter().map(String::as_str))).collect()
 }
 
 /// A declared name drawn as a label when it has none: `_` read as a space, first letter capitalised (`angabe_ort` → "Angabe ort").
@@ -100,13 +138,21 @@ pub fn name_label(name: &str) -> String {
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
+/// The field name a person's typed words declare: lower case, each run of anything but letters and digits one `_`
+/// (`Catalogue Number` → `catalogue_number`); empty when nothing is left. [`name_label`] reads it back.
+pub fn field_key(typed: &str) -> String {
+    let lower = typed.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.join("_")
+}
+
 /// The label for `lang` (matched ignoring case), else the `en` one.
 pub fn label_in<'a>(labels: &'a [(String, String)], lang: &str) -> Option<&'a str> {
     let find = |tag: &str| labels.iter().find(|(t, _)| t.eq_ignore_ascii_case(tag)).map(|(_, l)| l.as_str());
     find(lang).or_else(|| find("en"))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Choice {
     pub value: String,
     /// `(language tag, label)` pairs. A plain string in config is stored as the
@@ -136,7 +182,7 @@ pub struct PageFormat<'a> {
     pub decimal: DecimalMark,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Place {
     Eyebrow,
     Subtitle,
@@ -326,7 +372,7 @@ pub fn parse_value(decl: &FieldDecl, value: &Value, page: PageFormat) -> Result<
                 noun: None,
                 text: s.clone(),
             })),
-            _ => Err("expected text like \"1,382 flats\" or a number".to_string()),
+            _ => Err("expected text like \"1,250 flats\" or a number".to_string()),
         },
         FieldKind::Page => match value {
             Value::String(s) => page_target(s)
@@ -392,19 +438,27 @@ pub fn declare_one(
 /// folders of an `in` list. An empty list holds every page, and a page in a
 /// language tree (`de/Housing/x.md`) is also inside `Housing`.
 pub fn in_folders(scope: &[String], source_path: &str) -> bool {
-    let within_tree = crate::home::lang_tree_prefix(source_path).and_then(|_| source_path.split_once('/')).map(|(_, rest)| rest);
-    in_any(scope, source_path) || within_tree.is_some_and(|p| in_any(scope, p))
+    let Some(folders) = scope_folders(scope) else { return true };
+    let within = folders_of(source_path);
+    folders.iter().any(|folder| within.contains(folder))
 }
 
-fn in_any(scope: &[String], source_path: &str) -> bool {
-    if scope.is_empty() {
-        return true;
-    }
+/// The folders an `in` list names, as [`folders_of`] spells them; `None` for the whole site.
+pub fn scope_folders(scope: &[String]) -> Option<Vec<&str>> {
+    let folders: Vec<_> = scope.iter().map(|entry| strip_leading(entry).trim_end_matches('/')).collect();
+    (!folders.is_empty() && !folders.contains(&"")).then_some(folders)
+}
+
+/// Every entry of an `in` list that holds the page: each folder above it, then
+/// its own path, and for a page in a language tree the same without the tree.
+pub fn folders_of(source_path: &str) -> Vec<&str> {
     let path = strip_leading(source_path);
-    scope.iter().any(|entry| {
-        let entry = strip_leading(entry).trim_end_matches('/');
-        entry.is_empty() || path == entry || path.starts_with(&format!("{entry}/"))
-    })
+    let within_tree = crate::home::lang_tree_prefix(path).and_then(|_| path.split_once('/')).map(|(_, rest)| rest);
+    [Some(path), within_tree]
+        .into_iter()
+        .flatten()
+        .flat_map(|p| p.match_indices('/').map(|(at, _)| at).chain([p.len()]).filter_map(move |end| p.get(..end)))
+        .collect()
 }
 
 fn strip_leading(s: &str) -> &str {
@@ -443,7 +497,7 @@ fn date_text(value: &Value) -> Option<String> {
     }
 }
 
-/// `1,382 flats` → `{number: 1382, noun: "flats", text}`. A leading number with
+/// `1,250 flats` → `{number: 1250, noun: "flats", text}`. A leading number with
 /// no noun, or prose such as `about 65 million`, is `None`: the caller keeps the text.
 /// With `Comma`, `.` and spaces group digits and `,` is the decimal; with `Point`, it is the reverse.
 fn parse_count(s: &str, decimal: DecimalMark) -> Option<TypedValue> {

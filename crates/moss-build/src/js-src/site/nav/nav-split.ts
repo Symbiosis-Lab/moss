@@ -6,9 +6,9 @@
  * keep the corner the one-row masthead gives them; only the navigation moves.
  * The markup puts them first, and focus follows the markup on every page:
  * skip link, toggles, name or trail, menu button, links. moss's own masthead
- * with a plain site name needs nothing from here above the hamburger range:
- * site.css floats the toggles and the name wraps beside them from the first
- * paint. A page with a stylesheet of its own carries `data-nav-themed` from
+ * with a plain site name needs nothing from here above the hamburger range,
+ * unless a word of the name is wider than the row (`data-nav-break`): site.css
+ * floats the toggles and the name wraps beside them from the first paint. A page with a stylesheet of its own carries `data-nav-themed` from
  * the build and keeps the flex row instead, measured and split like a trail.
  *
  * A theme that flattens `.nav-right` (`display: contents`) or holds
@@ -26,7 +26,8 @@
  * grid. On a phone (site.css sets `--moss-nav-phone`), before splitting it
  * tries a tighter single row: `data-nav-compact` draws the gaps in, and the
  * masthead splits only if that still overflows. Wider, a near-fit splits at
- * once.
+ * once. A plain name whose longest word does not fit beside the toggles gets
+ * `data-nav-split="stack"`, the toggles on a row between the name and links.
  *
  * In the hamburger range (≤20rem) the links are an overlay and the name stays
  * beside the menu button and toggles while it reasonably can. A plain name
@@ -158,9 +159,9 @@ function nameLines(name: HTMLElement, vertical: boolean): number {
   return lineCount(extents);
 }
 
-function columnGap(el: Element, fallback: number): number {
-  const parsed = parseFloat(getComputedStyle(el).columnGap);
-  return Number.isFinite(parsed) ? parsed : fallback;
+/** `el`'s column gap; `normal` is none in a flex row or grid. */
+function columnGap(el: Element): number {
+  return parseFloat(getComputedStyle(el).columnGap) || 0;
 }
 
 export function initNavSplit(): void {
@@ -185,25 +186,30 @@ export function initNavSplit(): void {
   const trail = navLeft.querySelector(".breadcrumb-segment") !== null;
 
   function layout(): void {
+    // The row (header-row.ts) lays the header out itself; a split measured
+    // in it would outlive it. The header's return to rest re-runs this.
+    if (navContent!.closest("header[data-row]")) return;
     const vertical = isVertical(navContent!);
     const size = (el: HTMLElement) => inlineSize(el, vertical);
-    // Read at each call: tightening the phone gaps changes it.
-    const iconsGap = () => columnGap(icons!.parentElement!, 0);
+    // Read at each call: tightening the phone gaps narrows them.
+    const room = () => contentSize(navContent!, vertical);
+    const gap = () => columnGap(navContent!);
+    const fits = (name: number, linkRow: number) =>
+      oneRowFits({
+        container: room(),
+        name,
+        links: linkRow,
+        icons: size(icons!),
+        gap: gap(),
+        iconsGap: columnGap(icons!.parentElement!),
+      });
     const { owned, flattened } = readOwned(navContent!);
-    const mode = (m: Mode | null) => setMode(navContent!, m, owned);
+    const mode = (m: Mode, value?: string) => setMode(navContent!, m, owned, value);
     // Where the menu button shows (≤20rem, or wider where a theme shows it)
     // the links are its overlay panel, not a row: the button stands in for them.
     if (hamburger && getComputedStyle(hamburger).display !== "none") {
       if (trail) {
-        const beside = oneRowFits({
-          container: contentSize(navContent!, vertical),
-          name: trailSize(navLeft!, size, "folded"),
-          links: size(hamburger),
-          icons: size(icons!),
-          gap: columnGap(navContent!, 0),
-          iconsGap: iconsGap(),
-        });
-        if (beside) mode("split");
+        if (fits(trailSize(navLeft!, size, "folded"), size(hamburger))) mode("split");
       } else if (nameLines(siteName!, vertical) > 2) {
         mode("stack");
       }
@@ -216,19 +222,20 @@ export function initNavSplit(): void {
       return;
     }
     // Otherwise a plain name floats beside the toggles in CSS alone (site.css),
-    // and links that do not fit beside its last line drop below it.
-    if (!trail && !owned && !navContent!.hasAttribute("data-nav-themed")) return;
+    // and links that do not fit beside its last line drop below it. Its words
+    // stay whole there, so one wider than the row is told to break.
+    if (!trail && !owned && !navContent!.hasAttribute("data-nav-themed")) {
+      const widest = room() + 1;
+      if ([...siteName!.getClientRects()].some((r) => (vertical ? r.height : r.width) > widest)) mode("break");
+      return;
+    }
     const fitsOneRow = (): boolean => {
-      const linkGap = columnGap(links!, 0);
+      const linkGap = columnGap(links!);
       const linkWidths = [...links!.children].map((child) => size(child as HTMLElement));
-      return oneRowFits({
-        container: contentSize(navContent!, vertical),
-        name: trail ? trailSize(navLeft!, size, "natural") : size(siteName!),
-        links: linkWidths.reduce((sum, w) => sum + w, 0) + linkGap * Math.max(0, linkWidths.length - 1),
-        icons: size(icons!),
-        gap: columnGap(navContent!, 0),
-        iconsGap: iconsGap(),
-      });
+      return fits(
+        trail ? trailSize(navLeft!, size, "natural") : size(siteName!),
+        linkWidths.reduce((sum, w) => sum + w, 0) + linkGap * (linkWidths.length - 1),
+      );
     };
     // Full spacing, then (on a phone) tight gaps, then two rows.
     if (fitsOneRow()) return;
@@ -238,18 +245,24 @@ export function initNavSplit(): void {
     }
     // A one-row theme has no room for a second: its links scroll in the row.
     mode(owned ? "scroll" : "split");
+    if (trail || owned) return;
+    // The name's column never goes under its longest word, so a word too long
+    // for the room pushes the toggles past the row's end: they take their own
+    // row. The column fills the room exactly otherwise; a pixel covers rounding.
+    if (size(navLeft!) + gap() + size(icons!) > room() + 1) mode("split", "stack");
   }
 
   // The masthead resizes with the window and with the font arriving; the
   // observer catches container changes, `fonts.ready` catches the swap from
   // fallback metrics that the container never feels.
   if (typeof ResizeObserver !== "undefined") {
-    const ro = new ResizeObserver(() => layout());
+    const ro = new ResizeObserver(layout);
     ro.observe(navContent);
     stack.add(() => ro.disconnect());
   }
-  on(window, "resize", () => layout(), { passive: true });
-  document.fonts?.ready.then(() => layout()).catch(() => {});
+  on(window, "resize", layout, { passive: true });
+  on(document, "moss-header-rest", layout);
+  document.fonts?.ready.then(layout).catch(() => {});
 
   layout();
 }

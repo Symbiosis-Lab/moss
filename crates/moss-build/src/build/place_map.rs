@@ -15,6 +15,7 @@ pub(crate) mod layer_warp;
 // not private: `build/pipeline.rs` calls `places_data::emit` directly once
 // per build, the same way it reaches `build::emit::feature_styles::emit`.
 pub(crate) mod places_data;
+pub(crate) mod shapes;
 mod simplify;
 mod svg;
 pub(crate) mod country_map;
@@ -58,7 +59,9 @@ const SCHEMA: u16 = 4;
 // inset's as its land rings stroked. The world tier holds land alone, the
 // only layer the globe draws; every main map reads the fine tier, which
 // holds the other eight.
-const WORLD_LAYERS: std::ops::RangeInclusive<u8> = 2..=2;
+/// The layer holding land, in both tiers.
+pub(crate) const LAND_LAYER: u8 = 2;
+const WORLD_LAYERS: std::ops::RangeInclusive<u8> = LAND_LAYER..=LAND_LAYER;
 const FINE_LAYERS: std::ops::RangeInclusive<u8> = 2..=10;
 const STORED_LAYERS: u16 = 9;
 const EXPECTED_TIERS: u16 = 2;
@@ -73,26 +76,20 @@ const MAX_FEATURES_PER_TIER: u32 = 200_000;
 // hostile length field from being handed further into `labels::decode`.
 const MAX_LABELS_BYTES: usize = 4_000_000;
 
-// The checked-in artifact is the pack brotli-compressed (generate.mjs writes
-// it that way): the ~5.3MB raw MOSSPLM1 bytes would otherwise sit in the
-// moss binary uncompressed, which is exactly the budget this pack is
-// measured against (scripts/place-map/README.md). `raw_pack_bytes` is the
-// only thing that decompresses it, once, behind `embedded`'s cache below.
-const PACK_BROTLI: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/data/place-map/place-map-v1.bin.br"
-));
-
-fn raw_pack_bytes() -> Vec<u8> {
+// The pack is stored brotli-compressed (generate.mjs writes it that way):
+// the ~5.3MB raw MOSSPLM1 bytes are what this pack is measured against
+// (scripts/place-map/README.md). `raw_pack_bytes` is the only thing that
+// decompresses it, once, behind `embedded`'s cache below.
+fn raw_pack_bytes() -> Result<Vec<u8>, DecodeError> {
+    let stored = crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).map_err(DecodeError::Pack)?;
     let mut out = Vec::new();
-    let mut input = std::io::Cursor::new(PACK_BROTLI);
-    brotli::BrotliDecompress(&mut input, &mut out)
-        .expect("embedded place-map pack must be valid brotli");
-    out
+    brotli::BrotliDecompress(&mut std::io::Cursor::new(stored), &mut out).map_err(|_| DecodeError::InvalidHeader("brotli"))?;
+    Ok(out)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecodeError {
+    Pack(crate::infra::packs::PackError),
     Truncated(&'static str),
     InvalidMagic,
     UnknownSchema(u16),
@@ -507,15 +504,23 @@ pub fn decode(bytes: &[u8]) -> Result<Pack, DecodeError> {
     })
 }
 
-/// Decode the checked-in pack once per process and clone the cached result
-/// on every call. Decoding walks millions of delta/zig-zag varints, so
+/// Decode the pack once per process and clone the cached result on every
+/// call. A pack error is not cached, so a pack that arrives later is read. Decoding walks millions of delta/zig-zag varints, so
 /// re-running it per page (as every earlier caller did — `PlaceMapContext`
 /// wraps the `Pack` in an `Arc` but re-decoded on every `embedded()` call
 /// feeding it) cost real build time; the clone below is still a deep copy,
 /// but it skips brotli decompression and varint parsing, which dominate it.
 pub fn embedded() -> Result<Pack, DecodeError> {
     static CACHE: std::sync::OnceLock<Result<Pack, DecodeError>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| decode(&raw_pack_bytes())).clone()
+    if let Some(cached) = CACHE.get() {
+        return cached.clone();
+    }
+    let decoded = raw_pack_bytes().and_then(|bytes| decode(&bytes));
+    // A pack error is not kept: the pack may arrive before the next build.
+    if matches!(decoded, Err(DecodeError::Pack(_))) {
+        return decoded;
+    }
+    CACHE.get_or_init(|| decoded).clone()
 }
 
 /// The place kind's `landscape` value that draws from the pack in `.moss/maps/`.
@@ -528,9 +533,25 @@ const MAPS_DIR_KEY: &str = ".moss/maps";
 // file from inflating without bound before `decode` bounds what it holds.
 const MAX_RAW_PACK_BYTES: u64 = 64 << 20;
 
-/// The place kind's `[terms.<key>] landscape`, from the first place-typed kind.
+/// The first place-typed kind's `[terms.<key>]` table.
+fn place_kind(cfg: &crate::config::ConfigFile) -> Option<moss_core::terms::config::RawKind> {
+    cfg.terms_kinds().into_iter().find(|kind| kind.kind_type.as_deref() == Some("place"))
+}
+
+/// The place kind's `[terms.<key>] landscape`.
 pub fn wanted_landscape(cfg: &crate::config::ConfigFile) -> Option<String> {
-    cfg.terms_kinds().into_iter().find(|kind| kind.kind_type.as_deref() == Some("place")).and_then(|kind| kind.landscape)
+    place_kind(cfg).and_then(|kind| kind.landscape)
+}
+
+/// The place kind's `[terms.<key>] shapes`, read from the site, whose regions
+/// frame its region pages. Each problem is a build problem naming the key.
+pub(crate) fn region_shapes(cfg: &crate::config::ConfigFile, site: &std::path::Path) -> std::sync::Arc<shapes::Shapes> {
+    let Some(kind) = place_kind(cfg).filter(|kind| !kind.shapes.is_empty()) else { return Default::default() };
+    let (shapes, problems) = shapes::load(site, &kind.shapes);
+    for problem in problems {
+        crate::build::cli_output::log_warn_problem!("[terms.{}] shapes: {problem}", kind.key);
+    }
+    shapes
 }
 
 /// What `.moss/maps/` gives a build that asks for `wanted`.
@@ -546,9 +567,9 @@ pub enum Landscape {
 }
 
 /// Pick and check the pack. Only a name of exactly `landscape-<64 hex>.bin.br`
-/// counts (a sync client's conflict copy or a temp file never does), and with
-/// two the first by name wins: the choice reads the folder alone, so two
-/// machines on different moss versions draw the same map from it.
+/// counts (a sync client's conflict copy or a temp file never does), and of
+/// several the first by name that is whole wins. A damaged pack stays in the
+/// folder, and an older moss that takes the first by name may fail on it.
 pub fn find_landscape(maps_dir: &std::path::Path, wanted: Option<&str>) -> Landscape {
     match wanted {
         None => return Landscape::Embedded,
@@ -566,13 +587,25 @@ pub fn find_landscape(maps_dir: &std::path::Path, wanted: Option<&str>) -> Lands
         .filter(|(name, _)| landscape_digest(name).is_some())
         .collect();
     names.sort();
-    let Some((name, stub)) = names.first().cloned() else {
-        return Landscape::Missing(format!(
-            "the place map asks for the {DETAIL_LANDSCAPE} landscape and {} holds no pack: run `moss migrate --apply`", maps_dir.display()
-        ));
-    };
-    let passed_over = names.into_iter().skip(1).map(|(name, _)| name).collect();
-    let path = maps_dir.join(&name);
+    let mut first_problem = None;
+    for (name, stub) in &names {
+        match check_pack(maps_dir, name, *stub) {
+            Landscape::Missing(problem) => _ = first_problem.get_or_insert(problem),
+            mut found => {
+                if let Landscape::Installed { passed_over, .. } = &mut found {
+                    passed_over.extend(names.iter().map(|(other, _)| other.clone()).filter(|other| other != name));
+                }
+                return found;
+            }
+        }
+    }
+    Landscape::Missing(first_problem.unwrap_or_else(|| format!(
+        "the place map asks for the {DETAIL_LANDSCAPE} landscape and {} holds no pack: run `moss migrate --apply`", maps_dir.display()
+    )))
+}
+
+fn check_pack(maps_dir: &std::path::Path, name: &str, stub: bool) -> Landscape {
+    let path = maps_dir.join(name);
     if stub || crate::build::icloud::is_evicted(&path) {
         return Landscape::InCloud(path);
     }
@@ -582,7 +615,7 @@ pub fn find_landscape(maps_dir: &std::path::Path, wanted: Option<&str>) -> Lands
         Err(e) => return Landscape::Missing(format!("{} could not be read: {e}", path.display())),
     };
     let digest = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&stored));
-    if landscape_digest(&name) != Some(digest.as_str()) {
+    if landscape_digest(name) != Some(digest.as_str()) {
         return Landscape::Missing(format!("{} does not match the digest in its name: it is damaged or only partly synced", path.display()));
     }
     let mut raw = Vec::new();
@@ -594,22 +627,17 @@ pub fn find_landscape(maps_dir: &std::path::Path, wanted: Option<&str>) -> Lands
         return Landscape::Missing(format!("{} is larger than any place-map pack", path.display()));
     }
     match decode(&raw) {
-        Ok(pack) => Landscape::Installed { path, stored, pack, passed_over },
+        Ok(pack) => Landscape::Installed { path, stored, pack, passed_over: Vec::new() },
         Err(e) => Landscape::Missing(format!("{} is a place-map pack this moss cannot read ({e:?})", path.display())),
     }
 }
 
-/// moss's own pack as stored, the bytes `install_landscape` copies.
-pub fn embedded_stored() -> &'static [u8] {
-    PACK_BROTLI
-}
-
 /// Install `stored` as the folder's pack, unless a valid one is there (or one
 /// still in the cloud, which may be valid), so two machines on different
-/// moss versions never take turns replacing each other's. The bytes go to an
-/// unwatched temp file under `.moss/` and are renamed into `maps/` before
-/// the older packs are removed, so a watcher sees one batch. `Ok(false)`:
-/// nothing was written.
+/// moss versions never take turns replacing each other's. A pack that is not valid
+/// stays beside it. The bytes go to an unwatched temp file under `.moss/` and
+/// are renamed into `maps/`, so a watcher sees one batch. `Ok(false)`: nothing
+/// was written.
 pub fn install_landscape(paths: &crate::moss_paths::MossPaths, stored: &[u8]) -> std::io::Result<bool> {
     let maps = paths.maps_dir();
     if matches!(find_landscape(&maps, Some(DETAIL_LANDSCAPE)), Landscape::Installed { .. } | Landscape::InCloud(_)) {
@@ -622,13 +650,6 @@ pub fn install_landscape(paths: &crate::moss_paths::MossPaths, stored: &[u8]) ->
     std::fs::create_dir_all(&maps)?;
     // allow:unlink the pack's temp under .moss/ moves into the folder's .moss/maps/, not staging
     std::fs::rename(&temp, maps.join(&name))?;
-    for entry in std::fs::read_dir(&maps)?.flatten() {
-        let old = entry.file_name();
-        if old.to_str().is_some_and(|old| old != name && landscape_digest(old).is_some()) {
-            // allow:unlink an older pack in the folder's .moss/maps/, not staging
-            std::fs::remove_file(entry.path())?;
-        }
-    }
     Ok(true)
 }
 
@@ -655,8 +676,8 @@ mod tests {
     use super::*;
 
     fn pack_named_by_its_digest(dir: &std::path::Path) -> std::path::PathBuf {
-        let path = dir.join(landscape_file_name(PACK_BROTLI));
-        std::fs::write(&path, PACK_BROTLI).unwrap();
+        let path = dir.join(landscape_file_name(crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap()));
+        std::fs::write(&path, crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap()).unwrap();
         path
     }
 
@@ -680,12 +701,13 @@ mod tests {
     }
 
     #[test]
-    fn installing_replaces_only_a_pack_that_is_not_usable() {
+    fn a_pack_that_is_not_usable_stays_and_the_installed_one_is_drawn() {
         let dir = tempfile::tempdir().unwrap();
         let paths = crate::moss_paths::MossPaths::new(dir.path());
         let maps = paths.maps_dir();
         std::fs::create_dir_all(&maps).unwrap();
-        std::fs::write(maps.join(format!("{LANDSCAPE_PREFIX}{}{LANDSCAPE_SUFFIX}", "0".repeat(64))), b"damaged").unwrap();
+        let damaged = format!("{LANDSCAPE_PREFIX}{}{LANDSCAPE_SUFFIX}", "0".repeat(64));
+        std::fs::write(maps.join(&damaged), b"damaged").unwrap();
         let stray = "landscape (conflicted copy).bin.br";
         std::fs::write(maps.join(stray), b"not ours").unwrap();
         let listing = |dir: &std::path::Path| {
@@ -694,12 +716,21 @@ mod tests {
             names
         };
 
-        assert!(install_landscape(&paths, PACK_BROTLI).unwrap());
-        assert_eq!(listing(&maps), [stray.to_string(), landscape_file_name(PACK_BROTLI)]);
+        assert!(matches!(find_landscape(&maps, Some(DETAIL_LANDSCAPE)), Landscape::Missing(text) if text.contains(&damaged)));
+        assert!(install_landscape(&paths, crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap()).unwrap());
+        let all = [stray.to_string(), damaged.clone(), landscape_file_name(crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap())];
+        assert_eq!(listing(&maps), all);
+        match find_landscape(&maps, Some(DETAIL_LANDSCAPE)) {
+            Landscape::Installed { path, passed_over, .. } => {
+                assert_eq!(path, maps.join(landscape_file_name(crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap())));
+                assert_eq!(passed_over, [damaged]);
+            }
+            other => panic!("{other:?}"),
+        }
         assert_eq!(listing(paths.root()), ["maps"], "no temp file is left behind");
-        assert!(!install_landscape(&paths, PACK_BROTLI).unwrap(), "a second run writes nothing");
+        assert!(!install_landscape(&paths, crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap()).unwrap(), "a second run writes nothing");
         assert!(!install_landscape(&paths, b"other bytes").unwrap(), "a valid pack is never replaced");
-        assert_eq!(listing(&maps), [stray.to_string(), landscape_file_name(PACK_BROTLI)]);
+        assert_eq!(listing(&maps), all);
     }
 
     #[test]
@@ -765,7 +796,7 @@ mod tests {
     /// other: the first world-tier layer, relabelled as lakes, is refused.
     #[test]
     fn the_world_tier_holds_land_alone() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[HEADER_LEN + 10] = 3;
         assert_eq!(decode(&bytes).unwrap_err(), DecodeError::UnknownLayer(3));
     }
@@ -773,7 +804,7 @@ mod tests {
     #[test]
     fn fingerprint_is_the_digest_of_the_packs_own_bytes() {
         use sha2::{Digest, Sha256};
-        let bytes = raw_pack_bytes();
+        let bytes = raw_pack_bytes().unwrap();
         let expected: [u8; 32] = Sha256::digest(&bytes).into();
         assert_eq!(decode(&bytes).unwrap().fingerprint, expected);
     }
@@ -792,7 +823,7 @@ mod tests {
 
     #[test]
     fn feature_bands_and_source_masks_are_opaque_to_the_decoder() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[72..74].copy_from_slice(&0xdead_u16.to_le_bytes());
         let pack = decode(&bytes).expect("source masks are not a threshold ladder");
         assert_eq!(pack.header.source_masks[0], 0xdead);
@@ -839,28 +870,28 @@ mod tests {
     #[test]
     fn truncated_header_is_rejected() {
         assert_eq!(
-            decode(&raw_pack_bytes()[..8]).unwrap_err(),
+            decode(&raw_pack_bytes().unwrap()[..8]).unwrap_err(),
             DecodeError::Truncated("schema")
         );
     }
 
     #[test]
     fn unknown_schema_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[8] = 9;
         assert_eq!(decode(&bytes).unwrap_err(), DecodeError::UnknownSchema(9));
     }
 
     #[test]
     fn unknown_layer_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[HEADER_LEN + 10] = 99;
         assert_eq!(decode(&bytes).unwrap_err(), DecodeError::UnknownLayer(99));
     }
 
     #[test]
     fn invalid_length_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         // The first tier starts immediately after the 92-byte header. Its
         // payload length is the u32 after the id, reserved byte, and count.
         let tier_length = HEADER_LEN + 1 + 1 + 4;
@@ -874,7 +905,7 @@ mod tests {
 
     #[test]
     fn out_of_range_coordinate_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         let offset = HEADER_LEN + 10 + 10 + 4;
         bytes[offset..offset + 4].copy_from_slice(&i32::MAX.to_le_bytes());
         assert_eq!(decode(&bytes).unwrap_err(), DecodeError::InvalidCoordinate);
@@ -903,7 +934,7 @@ mod tests {
 
     #[test]
     fn quantisation_extent_multiplication_is_checked() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(
             decode(&bytes).unwrap_err(),
@@ -913,7 +944,7 @@ mod tests {
 
     #[test]
     fn out_of_range_tile_reference_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         let first_tier_length =
             u32::from_le_bytes(bytes[HEADER_LEN + 6..HEADER_LEN + 10].try_into().unwrap())
                 as usize;

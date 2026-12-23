@@ -1,0 +1,23 @@
+{
+  "$comment": "Matters profiles used by the onboarding e2e harness. Cached counts refreshed WEEKLY by a separate job, not per CI run. The canonical default is @sample; the stress-test pool is opt-in via MOSS_MATTERS_HARNESS_POOL=stress. New profiles need a verified-public-URL check before adding.",
+  "schema_version": 1,
+  "last_refreshed_at": "2026-05-28T00:00:00Z",
+  "canonical": {
+    "userName": "sample",
+    "displayLabel": "@sample",
+    "articleCountCached": null,
+    "$note": "Canonical default. Cached article count populated by tools/refresh-matters-profile-counts (TODO — refresh job lands after harness sees first runs)."
+  },
+  "pool": [
+    {
+      "userName": "sample",
+      "displayLabel": "@sample",
+      "articleCountCached": null,
+      "$note": "Canonical default. Always included in the pool so randomized selection in stress mode still hits it."
+    }
+  ],
+  "thresholds": {
+    "totalImportSecondsP90": 90,
+    "$note": "Regression threshold for the canonical @sample profile. Adjust after first runs once we have a real distribution. P90 of total import time, in seconds."
+  }
+}

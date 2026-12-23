@@ -18,13 +18,15 @@ pub(crate) enum Block {
     Quote {
         html: String,
     },
-    /// Image reference; `alt` is raw (emitter sanitizes for markdown).
+    /// Image reference; `alt` is the text the page never showed, `caption`
+    /// the text it showed with the picture. Both raw (emitter sanitizes).
     Image {
         src: String,
         alt: String,
+        caption: String,
     },
     /// A set of pictures shown together — emitted as a `:::gallery` fence,
-    /// one image per line, as `(src, alt)` pairs in source order.
+    /// one image per line, as `(src, caption)` pairs in source order.
     Gallery {
         images: Vec<(String, String)>,
     },

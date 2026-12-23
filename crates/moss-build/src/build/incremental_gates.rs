@@ -51,8 +51,8 @@ impl IncrementalGates {
             ChangeProof::for_build(trigger, folder, builder, seal)
         };
         crate::build::phase::record_value("proved_from_seal", usize::from(matches!(proof, ChangeProof::Manifest | ChangeProof::ImagesSettled)));
-        if let (ChangeProof::Manifest, Some(generation)) = (&proof, seal.generation_id()) {
-            crate::build::parse_cache::note_proven_seal(folder, generation);
+        if let (ChangeProof::Manifest, Some(generation)) = (&proof, seal.generation.as_ref()) {
+            crate::build::parse_cache::note_proven_seal(folder, generation.clone());
         }
         let defer_image_placeholders =
             matches!(trigger, BuildTrigger::ContentOnly(_)) && crate::ops::watch::worker::get(&folder.to_string_lossy()).is_some();
@@ -69,16 +69,20 @@ impl IncrementalGates {
 /// link cards a build fetches before rendering and the comments an exiting
 /// build refreshes before its slots. Each lands after this measurement, so the
 /// next build renders in full once. A blocking process hook's writes are
-/// measured again after it ([`LastSeal::remeasure`]).
+/// measured again after it.
 /// A move the build makes itself and renders from (an older link card taken
 /// into the site folder, the redirect history) is recorded at its seal
 /// instead; see [`crate::build::inputs::restamp`].
 #[derive(Debug, Default)]
 pub struct LastSeal {
     manifest: Option<crate::types::content::SiteHashes>,
+    generation: Option<String>,
     moss: crate::build::inputs::Measured,
     completes: bool,
     problems_at_entry: crate::build::cli_output::ProblemMark,
+    /// The page tree against the manifest, walked once for the entry check
+    /// and the proof. A possible source write invalidates it.
+    since_seal: std::sync::OnceLock<Option<SinceSeal>>,
 }
 
 impl LastSeal {
@@ -88,17 +92,20 @@ impl LastSeal {
     pub fn read(folder: &Path, options: std::collections::BTreeMap<String, String>, completes: bool) -> Self {
         let _trace = crate::build::phase::PhaseTrace::start("seal_read");
         let manifest = crate::ops::watch::sweep::walk::read_baseline_from_disk(folder);
+        let generation = manifest.as_ref().map(|m| crate::build::assets::paths::compute_manifest_generation_id(&m.files));
         let problems_at_entry = crate::build::cli_output::problem_mark();
-        let mut seal = Self { manifest, moss: Default::default(), completes, problems_at_entry };
-        seal.remeasure(folder, options);
+        let mut seal = Self { manifest, generation, moss: Default::default(), completes, problems_at_entry, since_seal: Default::default() };
+        seal.measure_moss(folder, options);
         seal
     }
 
-    /// Measure `.moss/` again, against the same record, after something wrote
-    /// to it; whether it still holds. A build proves from one measurement,
-    /// taken after the last such write.
-    pub(super) fn remeasure(&mut self, folder: &Path, options: std::collections::BTreeMap<String, String>) -> bool {
-        self.moss = crate::build::inputs::measure(folder, self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()), self.generation_id().as_deref(), options);
+    /// A process hook can write page sources as well as its own state.
+    pub(super) fn invalidate_sources(&mut self) {
+        self.since_seal = Default::default();
+    }
+
+    pub(super) fn measure_moss(&mut self, folder: &Path, options: std::collections::BTreeMap<String, String>) -> bool {
+        self.moss = crate::build::inputs::measure(folder, self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()), self.generation.as_deref(), options);
         self.moss.holds
     }
 
@@ -113,17 +120,14 @@ impl LastSeal {
         self.problems_at_entry.clone()
     }
 
-    /// Whether `.moss/config.toml` differs from the seal's only in
-    /// [`FINGERPRINTED_KEYS`](crate::build::inputs::FINGERPRINTED_KEYS).
-    pub(crate) fn config_rest_holds(&self) -> bool {
-        let sealed = self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()).and_then(|r| r.config_rest.as_ref());
-        let now = self.moss.record.as_ref().and_then(|r| r.config_rest.as_ref());
-        sealed.is_some() && sealed == now
-    }
-
     /// See [`BuildInputs::media_settled`](crate::build::inputs::BuildInputs::media_settled).
     fn media_settled(&self) -> bool {
         self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()).is_some_and(|r| r.media_settled)
+    }
+
+    /// See [`BuildInputs::pack_misses`](crate::build::inputs::BuildInputs::pack_misses).
+    fn went_without_packs(&self) -> bool {
+        self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()).is_some_and(|r| !r.pack_misses.is_empty())
     }
 
     /// Whether this build completes what the seal left to later passes, so
@@ -132,25 +136,18 @@ impl LastSeal {
         self.completes && !self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()).is_some_and(|r| r.complete)
     }
 
-    /// Whether the generation this manifest describes is the one `current`
-    /// names, and is on disk. The manifest is written before the generation
-    /// is promoted, so its presence alone proves neither.
-    fn sealed_generation_is_current(&self, folder: &Path) -> bool {
-        let Some(id) = self.generation_id() else { return false };
-        let paths = crate::moss_paths::MossPaths::new(folder);
-        paths.current_generation_id().is_ok_and(|current| current == id) && paths.sealed_generation_dir(&id).is_some()
-    }
-
-    /// Whether a build that ends at its entry can hand this seal over: it left
-    /// its evidence, and every file it names is in the generation on disk.
+    /// The manifest is written before promotion. An unchanged build can hand
+    /// it over only if it is current and every output it names is present.
     fn hands_over(&self, folder: &Path) -> bool {
         let Some(manifest) = self.manifest.as_ref().filter(|m| m.build_inputs.as_ref().is_some_and(|r| r.evidence.is_some())) else { return false };
-        let Some(dir) = self.generation_id().and_then(|id| crate::moss_paths::MossPaths::new(folder).sealed_generation_dir(&id)) else { return false };
+        let Some(id) = self.generation.as_deref() else { return false };
+        let paths = crate::moss_paths::MossPaths::new(folder);
+        if paths.current_generation_id().as_deref().ok() != Some(id) {
+            return false;
+        }
+        let Some(dir) = paths.sealed_generation_dir(id) else { return false };
+        crate::build::phase::record_count("entry_output_checks", 1);
         manifest.files.keys().all(|key| crate::build::io_utils::output_present(&dir.join(key)))
-    }
-
-    fn generation_id(&self) -> Option<String> {
-        self.manifest.as_ref().map(|manifest| crate::build::assets::paths::compute_manifest_generation_id(&manifest.files))
     }
 
     /// The manifest as read, before key migration; `build_inner` migrates its
@@ -166,10 +163,7 @@ impl LastSeal {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ChangeProof {
     /// The watcher's batch, an edit or a create, remove or rename alike.
-    /// `config_held`: the batch also edited `.moss/config.toml`, and only in
-    /// keys each page's fingerprint covers ([`LastSeal::config_rest_holds`]);
-    /// those paths are not in `paths`.
-    Events { paths: Vec<PathBuf>, config_held: bool },
+    Events { paths: Vec<PathBuf> },
     /// The last sealed manifest proves that nothing but markdown pages changed
     /// since; see [`SinceSeal::walk`].
     Manifest,
@@ -184,16 +178,13 @@ pub enum ChangeProof {
 
 impl ChangeProof {
     pub fn for_build(trigger: &BuildTrigger, folder: &Path, builder: &str, seal: &LastSeal) -> Self {
-        if kill_switch() {
+        // Pages drawn without a missing pack are carried only until the pack is there.
+        if kill_switch() || seal.went_without_packs() {
             return Self::None;
         }
         match trigger {
             BuildTrigger::Full | BuildTrigger::VideosSettled => Self::None,
-            BuildTrigger::Structural(paths) | BuildTrigger::ContentOnly(paths) => {
-                let config = crate::moss_paths::MossPaths::new(folder).config();
-                let (held, paths): (Vec<_>, Vec<_>) = paths.iter().cloned().partition(|p| *p == config && seal.config_rest_holds());
-                Self::Events { paths, config_held: !held.is_empty() }
-            }
+            BuildTrigger::Structural(paths) | BuildTrigger::ContentOnly(paths) => Self::Events { paths: paths.clone() },
             // A seal whose media settled after its render leaves pages a later
             // build renders differently; only the re-render those media owe may
             // prove from it.
@@ -225,9 +216,7 @@ impl ChangeProof {
     ///    edit also arrives as a plain modify, but it moves build-globals
     ///    (`css_version`, `site_url`, layout config) that are baked into
     ///    EVERY page's HTML while changing no page's fingerprint — the one
-    ///    way this design could silently serve a stale whole site. The one
-    ///    exception is a `config.toml` edit `config_held` vouches for: it moved
-    ///    only keys each page's own fingerprint covers.
+    ///    way this design could silently serve a stale whole site.
     /// 4. At least one path — an empty batch carries no information.
     ///
     /// Condition 3 stays MARKDOWN-ONLY here even though the parse cache below
@@ -248,7 +237,7 @@ impl ChangeProof {
     /// only markdown changed and that every build-global input held.
     pub fn allows_incremental_skip(&self) -> bool {
         match self {
-            Self::Events { paths, config_held } => (*config_held || !paths.is_empty()) && paths.iter().all(|p| is_markdown_ext(p)),
+            Self::Events { paths } => !paths.is_empty() && paths.iter().all(|p| is_markdown_ext(p)),
             Self::Manifest | Self::ImagesSettled => true,
             Self::None => false,
         }
@@ -282,9 +271,10 @@ impl ChangeProof {
     /// never be — `event_level_image_lookup` bakes dimensions, LQIP and the
     /// `<picture><source>` wrap into parsed HTML, so an image edit replaying a
     /// cached parse would leave the `<picture>` markup stale.
-    /// `.moss/config.toml` is likewise excluded: it moves site scalars that
-    /// `process_markdown_file` reads. A `config_held` edit is admitted, since
-    /// no fingerprinted key is a parse input.
+    /// `.moss/config.toml` is admitted by name: every `[site]` value a parse
+    /// reads is in the parse cache's inputs fingerprint, and a plugin-derived
+    /// fragment is re-asked per page (`Read::Derived`), so a settings switch
+    /// that changes only the page shell keeps every cached parse.
     ///
     /// Unrecognised extensions — and extensionless paths — disable the cache.
     /// The allowlist is the whole safety argument, so it over-approximates by
@@ -292,8 +282,8 @@ impl ChangeProof {
     /// parse-irrelevant and adds it here.
     pub fn allows_parse_cache_reuse(&self) -> bool {
         match self {
-            Self::Events { paths, config_held } => (*config_held || !paths.is_empty())
-                && paths.iter().all(|p| is_markdown_ext(p) || is_parse_irrelevant_ext(p)),
+            Self::Events { paths } => !paths.is_empty()
+                && paths.iter().all(|p| is_markdown_ext(p) || is_parse_irrelevant_ext(p) || p.ends_with(".moss/config.toml")),
             Self::Manifest => true,
             Self::ImagesSettled | Self::None => false,
         }
@@ -332,13 +322,20 @@ impl SinceSeal {
     ///   unchanged here too.
     /// - Anything is still in the cloud, could not be judged, or took longer
     ///   than the sweep's own pass budget.
+    ///
+    /// This verdict covers the tree at the walk, not at seal time. A hook
+    /// invalidates it. The parse cache also checks the media metadata from
+    /// the later scan, which can already see a replacement.
     fn walk(folder: &Path, builder: &str, seal: &LastSeal) -> Option<Self> {
+        let baseline = seal.manifest.as_ref()?;
+        (baseline.builder_fingerprint.as_deref() == Some(builder) && seal.moss.holds && !seal.completes_what_the_seal_left()).then_some(())?;
+        *seal.since_seal.get_or_init(|| Self::walk_tree(folder, baseline))
+    }
+
+    fn walk_tree(folder: &Path, baseline: &crate::types::content::SiteHashes) -> Option<Self> {
         use crate::build::watch::drift;
         use crate::ops::watch::sweep::{walk, WALK_DEADLINE};
-        let baseline = seal.manifest.as_ref()?;
-        if baseline.builder_fingerprint.as_deref() != Some(builder) || !seal.moss.holds || seal.completes_what_the_seal_left() {
-            return None;
-        }
+        crate::build::phase::record_count("since_seal_walks", 1);
         let deadline = std::time::Instant::now() + WALK_DEADLINE;
         let walked = walk::walk_with_error(folder, Some(deadline), None).ok()?;
         if walked.deadline_blown || !walked.dataless.is_empty() {
@@ -357,6 +354,8 @@ impl SinceSeal {
 /// What a one-shot build with no events does at its entry, before it scans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AtEntry {
+    /// The pass was ineligible for the check. Process hooks may still need to run.
+    Bypassed,
     /// Nothing the last seal read has moved, and the generation it sealed is
     /// what `current` names, whole, with the evidence the seal left: that
     /// generation is this build's output.
@@ -381,14 +380,17 @@ impl AtEntry {
         }
         let Ok(_lock) = crate::infra::folder_lock::acquire(folder) else { return Self::Build { comments_refreshed: false } };
         let Some(recorded) = seal.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()) else { return Self::Build { comments_refreshed: false } };
-        if recorded.warned || !recorded.day.as_ref().is_some_and(|d| d.is_today()) || !seal.media_settled() || !seal.sealed_generation_is_current(folder) || !seal.hands_over(folder) || SinceSeal::walk(folder, builder, seal) != Some(SinceSeal::Nothing) {
+        // An edit already requires a build, which checks the files it carries.
+        if recorded.warned || !recorded.day.as_ref().is_some_and(|d| d.is_today()) || !seal.media_settled()
+            || SinceSeal::walk(folder, builder, seal) != Some(SinceSeal::Nothing) || !seal.hands_over(folder) {
             return Self::Build { comments_refreshed: false };
         }
         let fetched = fetch();
-        match (fetched, seal.remeasure(folder, options)) {
+        seal.invalidate_sources();
+        match (fetched, seal.measure_moss(folder, options)) {
             (Some(_), true) => {
-                if let Some(generation) = seal.generation_id() {
-                    crate::build::parse_cache::note_proven_seal(folder, generation);
+                if let Some(generation) = seal.generation.as_ref() {
+                    crate::build::parse_cache::note_proven_seal(folder, generation.clone());
                 }
                 Self::Unchanged
             }
@@ -403,7 +405,7 @@ impl AtEntry {
 /// for a build that renders.
 pub(super) async fn stop_at_entry(config: &PipelineConfig, pass: Pass, seal: &mut LastSeal, options: std::collections::BTreeMap<String, String>, port: Option<u16>) -> Result<PassOutcome, AtEntry> {
     if !config.may_stop_at_entry(pass) {
-        return Err(AtEntry::Build { comments_refreshed: false });
+        return Err(AtEntry::Bypassed);
     }
     let paths = crate::moss_paths::MossPaths::new(config.source());
     let at_entry = AtEntry::check(config.source(), &crate::plugins::fingerprint::builder_fingerprint(), seal, options, || match config.start_server {
@@ -457,6 +459,9 @@ async fn hand_over(config: &PipelineConfig, pass: Pass, seal: &LastSeal, port: O
             crate::build::features::sync::start_background_sync(folder.to_string(), domain, config.host.events.clone(), &*config.host.spawner);
         }
         super::emit_build_complete(&config.progress, port, false, None);
+    }
+    if let Some(note) = crate::build::scan::sort_inference::unlinked_note(sealed.unlinked_folders()) {
+        crate::build::cli_output::log_note!("{note}");
     }
     Some(unchanged_at_entry(config, port, &inputs.problems))
 }
@@ -520,9 +525,9 @@ impl PipelineConfig {
     pub(crate) fn may_stop_at_entry(&self, pass: crate::build::media::promise::Pass) -> bool {
         use crate::build::PluginMode;
         matches!(self.trigger, BuildTrigger::Unobserved)
-            && (self.start_server || (self.exits_after_build && !self.defers_image_placeholders() && !self.host.shell_attached))
+            && (self.start_server || (self.exits_after_build && !self.defers_image_placeholders() && self.host.shell.is_none()))
             && !pass.repeat
-            && (matches!(pass.plugins, PluginMode::Skip | PluginMode::SlotsOnly) || !self.host.plugins.get_or_create(self.root.as_str()).is_ok_and(|m| m.has_process_hooks()))
+            && (matches!(pass.plugins, PluginMode::Skip | PluginMode::SlotsOnly) || self.host.plugins.get_or_create(self.root.as_str()).is_ok_and(|m| !m.has_process_hooks()))
     }
 }
 

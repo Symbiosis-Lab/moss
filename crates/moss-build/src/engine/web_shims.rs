@@ -1,7 +1,7 @@
 //! Web globals the github/matters bundles + moss-api SDK touch:
 //! console, atob/btoa, TextEncoder/TextDecoder. Plus tokio
 //! timers. All sync fns use Func::from; install on
-//! globalThis inside a `with`/`async_with!` closure.
+//! globalThis inside a `with`/`async_with` closure.
 
 use rquickjs::{Ctx, Result, prelude::Func};
 
@@ -63,8 +63,14 @@ fn text_encode<'js>(ctx: Ctx<'js>, s: String) -> rquickjs::Result<rquickjs::Valu
     Ok(ta.into_value())
 }
 
+pub(super) fn copy_bytes(bytes: &rquickjs::TypedArray<'_, u8>) -> rquickjs::Result<Vec<u8>> {
+    // SAFETY: copy on the engine thread before any JS can run or detach the buffer.
+    unsafe { bytes.as_bytes() }.map(<[u8]>::to_vec)
+        .ok_or_else(|| rquickjs::Error::new_from_js("detached Uint8Array", "bytes"))
+}
+
 fn text_decode(bytes: rquickjs::TypedArray<'_, u8>) -> rquickjs::Result<String> {
-    Ok(String::from_utf8_lossy(bytes.as_ref()).into_owned())
+    Ok(String::from_utf8_lossy(&copy_bytes(&bytes)?).into_owned())
 }
 
 fn make_text_encoder<'js>(ctx: Ctx<'js>) -> rquickjs::Result<rquickjs::Object<'js>> {
@@ -284,7 +290,7 @@ pub fn install_timers(ctx: &Ctx<'_>, timers: Rc<RefCell<TimerRegistry>>) -> Resu
 /// the same address. The live timer tokens must already have been canceled
 /// (`TimerRegistry::cancel_all`) — this only drops the bookkeeping Rc.
 ///
-/// Must be called inside an `async_with!`/`with` closure (it needs `&Ctx`).
+/// Must be called inside an `async_with`/`with` closure (it needs `&Ctx`).
 pub fn clear_context_timers(ctx: &Ctx<'_>) {
     TIMERS.with(|t| {
         t.borrow_mut().remove(&ctx_key(ctx));
@@ -294,13 +300,13 @@ pub fn clear_context_timers(ctx: &Ctx<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rquickjs::{async_with, AsyncContext, AsyncRuntime};
+    use rquickjs::{AsyncContext, AsyncRuntime};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn text_encoder_decoder_round_trip() {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        let (enc_len, decoded): (usize, String) = async_with!(ctx => |ctx| {
+        let (enc_len, decoded): (usize, String) = ctx.with(|ctx| {
             install_text_codec(&ctx).unwrap();
             let enc_len: usize = ctx.eval("new TextEncoder().encode('ab').length").unwrap();
             let decoded: String = ctx.eval("new TextDecoder().decode(new Uint8Array([104,105]))").unwrap();
@@ -314,7 +320,7 @@ mod tests {
     async fn base64_and_uuid_work() {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
-        let (b64, uuid_len): (String, usize) = async_with!(ctx => |ctx| {
+        let (b64, uuid_len): (String, usize) = ctx.with(|ctx| {
             install_console(&ctx).unwrap();
             install_base64(&ctx).unwrap();
             crate::engine::subtle::install_crypto(&ctx).unwrap();
@@ -338,14 +344,14 @@ mod tests {
             let rt = AsyncRuntime::new().unwrap();
             let ctx = AsyncContext::full(&rt).await.unwrap();
             let timers = Rc::new(RefCell::new(TimerRegistry::default()));
-            async_with!(ctx => |ctx| {
+            ctx.with(|ctx| {
                 install_timers(&ctx, timers.clone()).unwrap();
                 ctx.eval::<(), _>(
                     "globalThis.fired = false; setTimeout(() => { globalThis.fired = true; }, 5);"
                 ).unwrap();
             }).await;
-            rt.idle().await; // flush the spawned timer to completion
-            let fired: bool = async_with!(ctx => |ctx| { ctx.eval("globalThis.fired").unwrap() }).await;
+            rt.idle().await.unwrap(); // flush the spawned timer to completion
+            let fired: bool = ctx.with(|ctx| { ctx.eval("globalThis.fired").unwrap() }).await;
             assert!(fired);
         }).await;
     }
@@ -365,23 +371,23 @@ mod tests {
             let reg_a = Rc::new(RefCell::new(TimerRegistry::default()));
             let reg_b = Rc::new(RefCell::new(TimerRegistry::default()));
 
-            async_with!(ctx_a => |ctx| {
+            ctx_a.with(|ctx| {
                 install_timers(&ctx, reg_a.clone()).unwrap();
                 ctx.eval::<(), _>(
                     "globalThis.a=false; setTimeout(()=>{globalThis.a=true;},5);"
                 ).unwrap();
             }).await;
-            async_with!(ctx_b => |ctx| {
+            ctx_b.with(|ctx| {
                 install_timers(&ctx, reg_b.clone()).unwrap();
                 ctx.eval::<(), _>(
                     "globalThis.b=false; setTimeout(()=>{globalThis.b=true;},5);"
                 ).unwrap();
             }).await;
 
-            rt.idle().await;
+            rt.idle().await.unwrap();
 
-            let a: bool = async_with!(ctx_a => |ctx| { ctx.eval("globalThis.a").unwrap() }).await;
-            let b: bool = async_with!(ctx_b => |ctx| { ctx.eval("globalThis.b").unwrap() }).await;
+            let a: bool = ctx_a.with(|ctx| { ctx.eval("globalThis.a").unwrap() }).await;
+            let b: bool = ctx_b.with(|ctx| { ctx.eval("globalThis.b").unwrap() }).await;
             assert!(a && b, "both contexts' timers must fire independently");
 
             // Each registry allocated exactly one timer — its OWN. If install_timers

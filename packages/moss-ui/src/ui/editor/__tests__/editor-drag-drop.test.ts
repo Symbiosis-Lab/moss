@@ -6,6 +6,7 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { loadEditorOnce } from '../../__tests__/helpers/load-editor-once';
 import { savedWithHash } from './disk-hash';
 
 // As editor.html does: the desktop's host record, then the editor. After a
@@ -62,7 +63,7 @@ const {
   const MockCmEditor = vi.fn().mockImplementation(() => ({
     destroy: vi.fn(),
     setHeld: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     getView: vi.fn().mockReturnValue({
       scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
       state: { selection: { main: { head: 0 } }, doc: { length: 99 }, field: () => undefined },
@@ -108,7 +109,7 @@ const {
   const mockAssetRefForPath = vi.fn(async (abs: string, _fromPage: string) => {
     const rel = abs.replace('/Users/test/blog/', '');
     const insert = (rel.startsWith('posts/') ? rel.slice(6) : `../${rel}`).replace(/ /g, '%20');
-    return { insert, label: rel, detail: null, kind: 'asset' as const };
+    return { row: { insert, label: rel, detail: null, kind: 'asset' as const }, embed: `![](${insert})` };
   });
   // The host supplies the boot-path OS drag-drop seam. Capture the handler
   // editor-main registers so tests can drive native drops directly.
@@ -221,7 +222,7 @@ function resetMocks(): void {
   MockCmEditor.mockImplementation(() => ({
     destroy: vi.fn(),
     setHeld: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     getView: vi.fn().mockReturnValue({
       scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
       state: { selection: { main: { head: 0 } }, doc: { length: DOC_LEN }, field: () => undefined },
@@ -275,6 +276,8 @@ function setupDropZoneDOM(): void {
     <div id="moss-save-indicator"></div>
   `;
 }
+
+await loadEditorOnce();
 
 // ---------------------------------------------------------------------------
 // Tests: showDropZone
@@ -363,11 +366,9 @@ describe('OS-drop hint pill', () => {
     expect(pill?.textContent).toBe('Drop to embed here');
     expect(cmEl.querySelector('.moss-drop-hint')).toBeNull(); // NOT inside cmEl
 
-    // Verify fixed coordinates derived from getBoundingClientRect():
-    // left = rect.left + rect.width / 2 = 0 + 400/2 = 200
-    // bottom = window.innerHeight - rect.bottom + 16 = 768 - 600 + 16 = 184
+    // Centred on the pane, 16px above its bottom edge.
     expect(pill?.style.left).toBe('200px');
-    expect(pill?.style.bottom).toBe('184px');
+    expect(pill?.style.top).toBe('584px');
   });
 
   test('routeDropIndicator: hint pill is removed from document.body when over nav-body (not editor)', async () => {
@@ -559,13 +560,13 @@ describe('handleEditorFileDrop', () => {
 
   test('while the folder is held, a dropped file is not copied in', async () => {
     const mod = await initWithFile();
-    const debug = (window as unknown as { __moss_debug: { setEditorCommitLock(locked: boolean): void } }).__moss_debug;
-    debug.setEditorCommitLock(true);
+    const debug = (window as unknown as { __moss_debug: { holdCommit(): () => Promise<void> } }).__moss_debug;
+    const release = debug.holdCommit();
 
     await mod.handleEditorFileDrop(['/external/photo.png']);
     expect(mockCopyIn).not.toHaveBeenCalled();
 
-    debug.setEditorCommitLock(false);
+    await release();
   });
 
   test('inserts the standard form, the name encoded as a Markdown destination', async () => {
@@ -751,12 +752,12 @@ describe('handleEditorFileDrop', () => {
   test('a drop onto the editor hands it the lead, so the preview follows the embed', async () => {
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         state: {
           selection: { main: { head: 0 } },
-          doc: { length: DOC_LEN, lineAt: () => ({ number: 5 }), toString: () => '# Hello' },
+          doc: { length: DOC_LEN, lineAt: () => ({ number: 5, text: '# Hello' }), toString: () => '# Hello' },
           field: () => undefined,
         },
         dispatch: mockDispatch,
@@ -835,7 +836,7 @@ describe('handleEditorFileDrop', () => {
     let capturedOnChange: (() => void) | null = null;
     MockCmEditor.mockImplementation((opts: { onChange: () => void }) => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('# Hello'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello'),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         state: { selection: { main: { head: 0 } }, doc: { length: DOC_LEN }, field: () => undefined },
@@ -1057,7 +1058,7 @@ describe('internal tree→editor drop routing (Flow 3)', () => {
     const dispatches: Array<{ changes?: { from?: number; insert?: string } }> = [];
     MockCmEditor.mockImplementation((opts: { onChange: () => void }) => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('# Hello'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello'),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         state: { selection: { main: { head: 0 } }, doc: { length: DOC_LEN }, field: () => undefined },

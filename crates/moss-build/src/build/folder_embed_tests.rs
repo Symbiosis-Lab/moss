@@ -1,7 +1,7 @@
 use super::*;
 
 fn sorted_by(axis: moss_core::sort::SortAxis) -> moss_core::sort::ResolvedSort {
-    moss_core::sort::ResolvedSort { axis, explicit_order: None }
+    moss_core::sort::ResolvedSort::by(axis)
 }
 
 fn make_doc(url_path: &str, label: &str, date: Option<&str>) -> ParsedDocument {
@@ -23,10 +23,7 @@ pub(crate) fn make_folder_doc(url_path: &str, label: &str) -> ParsedDocument {
         title: label.to_string(),
         clean_stem: label.to_lowercase().replace(' ', "-"),
         kind: PageKind::Folder,
-        direct_children_sort: Some(ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: None,
-        }),
+        direct_children_sort: Some(ResolvedSort::by(SortAxis::Date)),
         ..Default::default()
     }
 }
@@ -323,10 +320,7 @@ fn explicit_order_listing_omits_card_dates() {
     // date meta even though the inferred axis is Date. Control below pins
     // the ordinary Date-axis behavior (meta present).
     let mut folder = make_folder_doc("journal/index.html", "Journal");
-    folder.direct_children_sort = Some(ResolvedSort {
-        axis: SortAxis::Date,
-        explicit_order: Some(vec!["b".to_string(), "a".to_string()]),
-    });
+    folder.direct_children_sort = Some(ResolvedSort::with_list(SortAxis::Date, vec!["b".to_string(), "a".to_string()]));
     let a = make_doc("journal/a.html", "A", Some("2025-01-01"));
     let b = make_doc("journal/b.html", "B", Some("2025-03-01"));
     let docs = vec![folder, a, b];
@@ -363,10 +357,7 @@ fn explicit_order_listing_omits_card_dates() {
 
     // Control: same folder without the explicit list keeps the date meta.
     let mut docs_ctl = docs.clone();
-    docs_ctl[0].direct_children_sort = Some(ResolvedSort {
-        axis: SortAxis::Date,
-        explicit_order: None,
-    });
+    docs_ctl[0].direct_children_sort = Some(ResolvedSort::by(SortAxis::Date));
     let out_ctl = resolve_markers(
         &marker,
         "index.md",
@@ -976,11 +967,11 @@ fn test_project_with_html(paths: &[&str]) -> ProjectStructure {
 #[test]
 fn folder_with_source_index_html_renders_iframe() {
     let docs: Vec<ParsedDocument> = vec![];
-    let project = test_project_with_html(&["cities-heat-map-app/index.html"]);
+    let project = test_project_with_html(&["harbor-tide-map-app/index.html"]);
     let dir_overrides = std::collections::HashMap::new();
     let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams::default();
     let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker(
-        "/cities-heat-map-app/",
+        "/harbor-tide-map-app/",
         "index.md",
         &params,
     );
@@ -1006,7 +997,7 @@ fn folder_with_source_index_html_renders_iframe() {
         out
     );
     assert!(
-        out.contains("src=\"cities-heat-map-app/index.html\""),
+        out.contains("src=\"harbor-tide-map-app/index.html\""),
         "wrong src: {}",
         out
     );
@@ -1235,9 +1226,9 @@ fn iframe_src_uses_relative_path_from_nested_page() {
 
 #[test]
 fn iframe_src_is_slugified_lowercase_when_source_lacks_shared_prefix() {
-    // Regression (a real site): ![[/Resources/cities-heat-map-app/]] embedded
+    // Regression (a real site): ![[/Resources/harbor-tide-map-app/]] embedded
     // from a ROOT page. moss slugifies output directories to lowercase
-    // ("resources/cities-heat-map-app/"), but the iframe src was emitted
+    // ("resources/harbor-tide-map-app/"), but the iframe src was emitted
     // from the case-preserving folder_id ("Resources/..."), so it 404'd on
     // case-sensitive (Linux/Caddy) servers while resolving fine on
     // case-insensitive macOS APFS. Because the source page (Research.md) is
@@ -1247,11 +1238,11 @@ fn iframe_src_is_slugified_lowercase_when_source_lacks_shared_prefix() {
     // "Resources/" prefix cancels and masks the bug. The emitted src must be
     // lowercase to match the slugified output directory.
     let docs: Vec<ParsedDocument> = vec![];
-    let project = test_project_with_html(&["Resources/cities-heat-map-app/index.html"]);
+    let project = test_project_with_html(&["Resources/harbor-tide-map-app/index.html"]);
     let dir_overrides = std::collections::HashMap::new();
     let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams::default();
     let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker(
-        "/Resources/cities-heat-map-app/",
+        "/Resources/harbor-tide-map-app/",
         "Research.md",
         &params,
     );
@@ -1269,12 +1260,12 @@ fn iframe_src_is_slugified_lowercase_when_source_lacks_shared_prefix() {
     // Research.md is a non-index root page → wraps to /research/, so the
     // pretty-URL pass adds one "../". The src must be slugified lowercase.
     assert!(
-        out.contains("src=\"../resources/cities-heat-map-app/index.html\""),
+        out.contains("src=\"../resources/harbor-tide-map-app/index.html\""),
         "iframe src must be slugified lowercase to match the output dir; got: {}",
         out
     );
     assert!(
-        !out.contains("Resources/cities-heat-map-app"),
+        !out.contains("Resources/harbor-tide-map-app"),
         "src must not retain the case-preserving 'Resources' segment; got: {}",
         out
     );
@@ -1356,9 +1347,9 @@ fn capitalized_folder_id_slugified_for_content_lookup() {
     // folder_id to find the content-folder doc when source folder names
     // are capitalized. Without this, the listing branch silently misses
     // and falls through to the iframe (or missing) branch.
-    let folder = make_folder_doc("resources/cities-heat-map-app/index.html", "App");
+    let folder = make_folder_doc("resources/harbor-tide-map-app/index.html", "App");
     let a = make_doc(
-        "resources/cities-heat-map-app/a.html",
+        "resources/harbor-tide-map-app/a.html",
         "A",
         Some("2025-01-01"),
     );
@@ -1368,7 +1359,7 @@ fn capitalized_folder_id_slugified_for_content_lookup() {
     let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams::default();
     // The marker carries the capitalized form, as the wikilink would.
     let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker(
-        "/Resources/cities-heat-map-app/",
+        "/Resources/harbor-tide-map-app/",
         "Resources/Resources.md",
         &params,
     );
@@ -1400,20 +1391,20 @@ fn capitalized_folder_with_readme_flips_iframe_to_listing() {
     // markdown file (README.md, notes.md, etc.) is promoted to a content
     // folder and gets the listing form, not the iframe — even when the
     // source folder name is capitalized.
-    let folder = make_folder_doc("resources/cities-heat-map-app/index.html", "App");
+    let folder = make_folder_doc("resources/harbor-tide-map-app/index.html", "App");
     let readme = make_doc(
-        "resources/cities-heat-map-app/readme/index.html",
+        "resources/harbor-tide-map-app/readme/index.html",
         "Readme",
         Some("2025-01-01"),
     );
     let docs = vec![folder, readme];
     let project = test_project_with_html(&[
-        "Resources/cities-heat-map-app/index.html", // source webapp index
+        "Resources/harbor-tide-map-app/index.html", // source webapp index
     ]);
     let dir_overrides = std::collections::HashMap::new();
     let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams::default();
     let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker(
-        "/Resources/cities-heat-map-app/",
+        "/Resources/harbor-tide-map-app/",
         "Resources/Resources.md",
         &params,
     );
@@ -1956,10 +1947,7 @@ fn root_self_embed_resolves_from_a_page_that_is_not_the_home() {
         title: "Garden Path".to_string(),
         clean_stem: "garden-path".to_string(),
         kind: PageKind::Folder,
-        direct_children_sort: Some(ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: None,
-        }),
+        direct_children_sort: Some(ResolvedSort::by(SortAxis::Date)),
         ..Default::default()
     };
     let a = make_doc("writings/a.html", "A", Some("2026-01-01"));
@@ -2048,7 +2036,7 @@ fn children_style_list_always_emits_data_layout_minimal() {
 
 /// BUG 7 — an explicit `children_group: year` must produce year sections
 /// even under a non-Date sort axis (no date resort), which is what the
-/// flattened home infers when section-leaf articles carry `weight:`. The
+/// flattened home infers when section-leaf articles carry `order:`. The
 /// items are NOT pre-sorted by year, so buckets must be stable
 /// (find-or-append, first-appearance order) — one section per year, no
 /// re-sort — and each item must render via `child_list::render` (which
@@ -2077,7 +2065,7 @@ fn year_groups_under_a_non_date_order() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     // Year sections must appear.
@@ -2265,7 +2253,7 @@ fn a_dated_subfolder_sorts_by_its_own_date_and_shows_it_in_its_meta() {
     );
 
     assert!(
-        out.contains(r#"<span class="moss-prefix-link-prefix"><time datetime="1928-10-20">October 1928</time> · Cambridge · 2 articles</span>"#),
+        out.contains(r#"<span class="moss-prefix-link-prefix"><time datetime="1928-10-20">Oct 1928</time> · Cambridge · 2 articles</span>"#),
         "the subfolder's meta must read date · place · count, the same form \
          a page's date and place take; got: {out}"
     );
@@ -2299,7 +2287,7 @@ fn year_groups_under_a_non_date_order_keep_folders_flat_above() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     // Sections exist for the articles.
@@ -2348,7 +2336,7 @@ fn no_group_under_a_non_date_order_stays_flat() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     assert!(
@@ -2370,7 +2358,7 @@ fn no_group_under_a_non_date_order_stays_flat() {
         out
     );
     assert!(
-        out.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="2025-03-01">March 2025</time></span>"#),
+        out.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="2025-03-01">Mar 2025</time></span>"#),
         "flat row must show year and month, not month alone; got: {}",
         out
     );
@@ -2384,11 +2372,11 @@ fn no_group_under_a_non_date_order_stays_flat() {
 
 /// The actual bug this fix exists for (a real site's `Writings/` folder,
 /// 2026-09-14): a `children_style: summary`
-/// folder with an author-chosen `weight:` order (no date resort, axis
-/// Weight, group != "year") interleaved folders and articles before this
+/// folder with an author-chosen `order:` order (no date resort, axis
+/// Order, group != "year") interleaved folders and articles before this
 /// fix, because the folder/article partition was only applied on the
 /// Date-axis branch. It must still separate folders above articles with the
-/// divider, honoring the caller's weight-given order WITHIN each partition
+/// divider, honoring the caller's order-given order WITHIN each partition
 /// (folder-before-folder, article-before-article), even though the two are
 /// interleaved in the input.
 #[test]
@@ -2397,7 +2385,7 @@ fn non_date_summary_still_separates_folders_from_articles() {
     let sub_b = make_folder_doc("illuminated/index.html", "Illuminated");
     let article_a = make_doc("songs.html", "Songs", Some("1794-01-01"));
     let article_b = make_doc("marriage.html", "Marriage", Some("1793-01-01"));
-    // Deliberately interleaved weight order: article, folder, article, folder —
+    // Deliberately interleaved hand order: article, folder, article, folder —
     // the author's chosen sequence, unrelated to date.
     let items = vec![&article_a, &sub_a, &article_b, &sub_b];
     let sub_a_child = make_doc("collected/child.html", "CollectedChild", None);
@@ -2420,11 +2408,11 @@ fn non_date_summary_still_separates_folders_from_articles() {
         "summary",
         "none",
         crate::i18n::Language::En,
-        false, // a weight sort keeps the arrival order on its own
+        false, // an order sort keeps the arrival order on its own
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     // Both folders must precede both articles.
@@ -2434,10 +2422,10 @@ fn non_date_summary_still_separates_folders_from_articles() {
     let pos_marriage = out.find("Marriage").expect("Marriage missing");
     assert!(
         pos_collected.max(pos_illuminated) < pos_songs.min(pos_marriage),
-        "folders must render above articles even under a weight-sorted listing; got: {}",
+        "folders must render above articles even under an order-sorted listing; got: {}",
         out
     );
-    // The caller's weight order survives WITHIN each partition: Collected
+    // The caller's hand order survives WITHIN each partition: Collected
     // before Illuminated (their order in `items`), Songs before Marriage.
     assert!(
         pos_collected < pos_illuminated,
@@ -2457,7 +2445,7 @@ fn non_date_summary_still_separates_folders_from_articles() {
     );
 }
 
-/// `children_style: summary` with `children_group: year` on a weight order
+/// `children_style: summary` with `children_group: year` on a hand order
 /// still draws year sections. Buckets are find-or-append, so an interleaved
 /// input yields one section per year in first-appearance order, not
 /// date-descending.
@@ -2481,16 +2469,16 @@ fn non_date_summary_year_still_groups_by_year() {
         "summary",
         "year",
         crate::i18n::Language::En,
-        false, // a weight sort keeps the arrival order on its own
+        false, // an order sort keeps the arrival order on its own
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     assert!(
         out.contains("moss-cards-minimal-year-group--summary"),
-        "a weight-ordered summary listing that asked for year sections must get them; got: {}",
+        "a hand-ordered summary listing that asked for year sections must get them; got: {}",
         out
     );
     assert_eq!(
@@ -2508,7 +2496,7 @@ fn non_date_summary_year_still_groups_by_year() {
     );
 }
 
-/// The undated grid arm — the one `resolve_children_config` now auto-selects
+/// The undated grid arm — the one `listing_config` now auto-selects
 /// for a listing of bare labels — orders folders ahead of pages and then
 /// case-insensitively. The grid is flat (no `moss-child-section-divider`,
 /// which is summary-only), so ordering is the only thing left carrying the
@@ -2519,13 +2507,13 @@ fn undated_grid_puts_folders_first_then_folds_case() {
     let zebra = make_folder_doc("zebra", "Zebra");
     let zebra_child = make_doc("zebra/one.html", "One", None);
     let alpha = make_doc("alpha.html", "Alpha", None);
-    let mao = make_doc("mao.html", "mao", None);
-    let scarly = make_doc("scarly.html", "Scarly", None);
+    let mio = make_doc("mio.html", "mio", None);
+    let sorrel = make_doc("sorrel.html", "Sorrel", None);
 
     // Ordered as the listing's caller orders them, by the folder's sort.
     let title = sorted_by(moss_core::sort::SortAxis::Title);
-    let items = moss_core::sort::sort_by_resolved(&[&scarly, &mao, &alpha, &zebra], &title);
-    let all: Vec<&ParsedDocument> = vec![&scarly, &mao, &alpha, &zebra, &zebra_child];
+    let items = moss_core::sort::sort_by_resolved(&[&sorrel, &mio, &alpha, &zebra], &title);
+    let all: Vec<&ParsedDocument> = vec![&sorrel, &mio, &alpha, &zebra, &zebra_child];
 
     let project = test_project();
     let out = generate_children(
@@ -2542,16 +2530,16 @@ fn undated_grid_puts_folders_first_then_folds_case() {
         Some(&title), &Default::default(), crate::build::inputs::now()
     );
 
-    let order: Vec<&str> = ["Zebra", "Alpha", "mao", "Scarly"]
+    let order: Vec<&str> = ["Zebra", "Alpha", "mio", "Sorrel"]
         .into_iter()
         .filter(|label| out.contains(label))
         .collect();
-    assert_eq!(order, vec!["Zebra", "Alpha", "mao", "Scarly"], "all four must render; got: {}", out);
+    assert_eq!(order, vec!["Zebra", "Alpha", "mio", "Sorrel"], "all four must render; got: {}", out);
 
     let at = |label: &str| out.find(label).unwrap_or_else(|| panic!("{label} missing from: {out}"));
     assert!(at("Zebra") < at("Alpha"), "folder must precede pages; got: {}", out);
     assert!(
-        at("Alpha") < at("mao") && at("mao") < at("Scarly"),
+        at("Alpha") < at("mio") && at("mio") < at("Sorrel"),
         "labels must sort case-insensitively, not by codepoint; got: {}",
         out
     );
@@ -2634,7 +2622,7 @@ fn children_covers_absent_keeps_default_behavior() {
     assert!(!out.contains("Charlie"), "only the two newest overall are kept; got: {}", out);
 }
 
-/// `resolve_children_config` judges a listing by its bulk, not by its exceptions.
+/// `listing_config` judges a listing by its bulk, not by its exceptions.
 ///
 /// The auto-style arm that matters here is the one a term root lands in: a page
 /// of bare labels (`/authors/`, `/tags/`) picks "grid" and reads as an index.
@@ -2656,7 +2644,7 @@ mod bulk_style_tests {
     }
 
     fn auto_style(docs: &[&ParsedDocument]) -> String {
-        resolve_children_config(docs, None, None).0.value
+        moss_core::page::listing::listing_config(docs, None, None, is_rich_child).0.value
     }
 
     fn one_rich_among(bare_count: usize) -> String {
@@ -2766,7 +2754,8 @@ fn render_place_map_embed(markdown: &str, docs: &[ParsedDocument]) -> String {
         &resolved.content_markdown, "index.md", docs, &test_project(),
         &std::collections::HashMap::new(), crate::i18n::Language::En,
         None, None, Some(&maps),
-        &ListingHost::of(&ParsedDocument { url_path: "index.html".into(), ..Default::default() }),
+        &ListingHost::of(&ParsedDocument { url_path: "index.html".into(), ..Default::default() }, &Default::default()),
+        Default::default(),
         crate::build::inputs::now(),
     )
 }
@@ -2820,12 +2809,11 @@ fn a_caption_with_marker_breaking_characters_reaches_the_page_intact() {
 #[test]
 fn pseudo_folder_place_embed_lists_its_derived_members() {
     let kind = crate::build::terms::TermKind {
-        cards: false,
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
-        parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        is_place: true,
+        ..Default::default()
     };
     let mut docs = vec![
         make_doc("travel/kyoto-temple.html", "Kyoto Temple", Some("2025-01-01")),
@@ -2851,12 +2839,11 @@ fn pseudo_folder_place_embed_lists_its_derived_members() {
 #[test]
 fn place_map_embed_emits_svg_with_placement_and_caption() {
     let kind = crate::build::terms::TermKind {
-        cards: false,
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
-        parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        is_place: true,
+        ..Default::default()
     };
     let mut docs = vec![make_doc("travel/kyoto.html", "Kyoto", Some("2025-01-01"))];
     docs[0].location = vec!["Kyoto".to_string()];
@@ -2890,13 +2877,12 @@ fn place_map_embed_emits_svg_with_placement_and_caption() {
 #[test]
 fn pseudo_folder_rollup_ancestor_embed_lists_its_descendants() {
     let kind = crate::build::terms::TermKind {
-        cards: false,
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
+        is_place: true,
         parents: [("places/kyoto".to_string(), "Japan".to_string())].into_iter().collect(),
-        explorer: None, line: None, slugs: Default::default(),
+        ..Default::default()
     };
     let mut docs = vec![make_doc("travel/kyoto-temple.html", "Kyoto Temple", Some("2025-01-01"))];
     docs[0].location = vec!["Kyoto".to_string()];
@@ -3076,10 +3062,7 @@ fn trips_folder_note() -> ParsedDocument {
         title: "Trips".to_string(),
         clean_stem: "trips".to_string(),
         kind: PageKind::Folder,
-        direct_children_sort: Some(ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: None,
-        }),
+        direct_children_sort: Some(ResolvedSort::by(SortAxis::Date)),
         ..Default::default()
     }
 }
@@ -3331,6 +3314,19 @@ fn children_listing_is_lazy_only_when_the_body_already_claimed_eager() {
     assert!(open_out.contains(r#"loading="eager""#), "{open_out}");
 }
 
+/// A page whose body claimed the eager slot marks every marker `lazy_cards`;
+/// that mark alone does not stop `![[./]]` being the spot its own listing lands.
+#[test]
+fn a_lazy_marked_own_listing_marker_is_still_the_own_listing_spot() {
+    let mut host = make_folder_doc("journal/index.html", "Journal");
+    host.source_path = Some("journal/index.md".to_string());
+    let docs = vec![host.clone()];
+    let spot = |body: &str| is_own_listing_spot(&parse_marker_body(body).unwrap(), Some(&host), "journal/index.md", &docs, None);
+    assert!(spot("path=./|from=journal/index.md"));
+    assert!(spot("path=./|from=journal/index.md|lazy_cards"));
+    assert!(!spot("path=./|from=journal/index.md|limit=1|lazy_cards"));
+}
+
 /// A `stage/` listing with two folder cards: `productions` holds two pages,
 /// `solo` holds one.
 fn count_listing(style: &str, count: Option<moss_core::frontmatter_union::ChildrenCount>) -> String {
@@ -3436,4 +3432,107 @@ fn children_count_with_an_empty_form_hides_just_that_count() {
     let grid = count_listing("grid", Some(ChildrenCount("|{n} items".into())));
     assert!(grid.contains(">2 items<"), "{grid}");
     assert!(!grid.contains("<span class=\"moss-card-meta\"></span>"), "{grid}");
+}
+
+#[test]
+fn upcoming_limits_cut_the_chronology_before_the_pinned_earlier_run() {
+    use moss_core::event::EventTime::Date;
+    let mut folder = make_folder_doc("events/index.html", "Events");
+    folder.direct_children_sort = None;
+    let next = dated_event("events/next.html", "Next Show", Date(2099, 3, 1));
+    let mut later = dated_event("events/later.html", "Later Show", Date(2099, 6, 1));
+    later.order = Some(2);
+    let mut past = dated_event("events/past.html", "Past Show", Date(2020, 1, 1));
+    past.order = Some(1);
+    let recent = dated_event("events/recent.html", "Recent Past", Date(2022, 1, 1));
+    let docs = [folder, later, next, past, recent];
+
+    for style in ["list", "grid"] {
+        for (limit, expected) in [
+            (Some(1), vec!["Next Show"]),
+            (Some(2), vec!["Next Show", "Later Show"]),
+            (Some(3), vec!["Next Show", "Later Show", "Past Show"]),
+            (None, vec!["Next Show", "Later Show", "Past Show", "Recent Past"]),
+        ] {
+            let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams {
+                limit, group: Some("upcoming".into()), style: Some(style.into()), ..Default::default()
+            };
+            let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker("/events/", "index.md", &params);
+            let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
+            let mut shown: Vec<_> = ["Next Show", "Later Show", "Past Show", "Recent Past"].into_iter()
+                .filter_map(|title| html.find(title).map(|at| (at, title))).collect();
+            shown.sort_unstable();
+            assert_eq!(shown.into_iter().map(|(_, title)| title).collect::<Vec<_>>(), expected, "{style}, limit {limit:?}");
+            if style == "list" {
+                let group = html.find("data-group=\"upcoming\"").unwrap();
+                assert!(group < html.find("Next Show").unwrap(), "{html}");
+                if expected.contains(&"Past Show") {
+                    let earlier = html.find("data-group=\"earlier\"").unwrap();
+                    assert!(html.find("Later Show").unwrap() < earlier && earlier < html.find("Past Show").unwrap(), "{html}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn standalone_upcoming_filter_ignores_pins_and_keeps_event_dates() {
+    use moss_core::event::EventTime::Date;
+    let mut folder = make_folder_doc("events/index.html", "Events");
+    folder.direct_children_sort = None;
+    let soon = dated_event("events/soon.html", "Soon Show", Date(2099, 3, 1));
+    let mut later = dated_event("events/later.html", "Later Show", Date(2099, 6, 1));
+    later.order = Some(1);
+    let docs = [folder, later, soon];
+    let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams {
+        when: Some("upcoming".into()), style: Some("list".into()), ..Default::default()
+    };
+    let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker("/events/", "index.md", &params);
+    let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
+    let (soon, later) = (html.find("Soon Show").unwrap(), html.find("Later Show").unwrap());
+    assert!(soon < later, "the standalone upcoming filter is chronological: {html}");
+    assert!(html.contains("data-list-axis=\"date\"") && html.contains("datetime=\"2099-03-01\"")
+        && html.contains("datetime=\"2099-06-01\""), "numbering half must not hide event dates: {html}");
+}
+
+#[test]
+fn grouped_upcoming_keeps_chronology_and_pins_only_the_earlier_run() {
+    use moss_core::event::EventTime::Date;
+    let mut folder = make_folder_doc("events/index.html", "Events");
+    folder.direct_children_sort = None;
+    folder.children_group = Some(moss_core::Resolved::frontmatter("upcoming".to_string()));
+    folder.children_style = Some(moss_core::Resolved::frontmatter("list".to_string()));
+    let soon = dated_event("events/soon.html", "Soon Show", Date(2099, 3, 1));
+    let mut later = dated_event("events/later.html", "Later Show", Date(2099, 6, 1));
+    later.order = Some(1);
+    let mut pin = dated_event("events/pinned.html", "Earlier Pin", Date(2020, 1, 1));
+    pin.order = Some(2);
+    let recent = dated_event("events/recent.html", "Recent Past", Date(2022, 1, 1));
+    let marker = synthesize_children_marker(&folder, "/events/", "index.md");
+    let docs = [folder, later, recent, soon, pin];
+    let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
+    let pos = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} missing: {html}"));
+    let positions = [
+        pos("data-group=\"upcoming\""), pos("Soon Show"), pos("Later Show"),
+        pos("data-group=\"earlier\""), pos("Earlier Pin"), pos("Recent Past"),
+    ];
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "each pin belongs to its own run: {html}");
+}
+
+/// An option-less embed of a folder draws it in the style its home declares,
+/// as it already takes the home's sort; the embed's own `style:` still wins.
+#[test]
+fn an_option_less_embed_takes_the_folder_homes_children_style() {
+    let mut folder = make_folder_doc("voices/index.html", "Voices");
+    folder.children_style = Some(moss_core::Resolved::frontmatter("grid".to_string()));
+    let docs = vec![folder, make_doc("voices/a.html", "A", Some("2025-01-01")), make_doc("voices/b.html", "B", Some("2025-02-01"))];
+    let (project, dir_overrides) = (test_project(), std::collections::HashMap::new());
+    let draw = |params: &moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams| {
+        let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker("/voices/", "index.md", params);
+        resolve_markers(&marker, "index.md", &docs, &project, &dir_overrides, crate::i18n::Language::En, None, None)
+    };
+    let bare = draw(&Default::default());
+    assert!(bare.contains(r#"data-layout="grid""#), "{bare}");
+    let asked = draw(&moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams { style: Some("list".into()), ..Default::default() });
+    assert!(!asked.contains(r#"data-layout="grid""#), "{asked}");
 }

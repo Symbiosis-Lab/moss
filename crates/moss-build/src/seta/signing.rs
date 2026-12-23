@@ -1,4 +1,4 @@
-//! Request signing for moss-seta authentication: BIP-340 Schnorr signatures
+//! Request signing for seta authentication: BIP-340 Schnorr signatures
 //! (Nostr-compatible) over each request.
 //!
 //! It signs with the folder's identity key from `.moss/identity/`, which is not

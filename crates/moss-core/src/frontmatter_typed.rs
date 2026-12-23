@@ -142,13 +142,21 @@ pub struct FrontMatter {
     /// Optional publication date
     #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub date: Option<String>,
-    /// Navigation weight for ordering (lower numbers = higher priority)
-    pub weight: Option<i32>,
+    /// The page's place among its siblings, lower first. Read only through
+    /// [`project_typed`], which also reads the older `weight:` and an
+    /// `order:` list (a `sort:`), so it is never deserialized directly.
+    #[serde(skip_deserializing)]
+    pub order: Option<i32>,
     /// A shorter name for the site's own navigation (nav bar, footer links)
     /// than `title`. Blank counts as unset. Everywhere the page is named as
     /// content (heading, `<title>`, cards, breadcrumbs, feeds) keeps `title`.
     #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub nav_label: Option<String>,
+    /// Draws this page's nav-bar link as a button (a call to action such as
+    /// "Donate"), marked `data-nav-cta` so a theme restyles it without
+    /// matching the link's address.
+    #[serde(default, deserialize_with = "deserialize_bool_lenient")]
+    pub nav_cta: Option<bool>,
     /// Custom URL slug (e.g., "links" -> "/links/"). Pin a stable ASCII slug when
     /// the filename isn't one — moss's convention is to name files after the page
     /// title in their own language, then pin `url:` here (隐私.md + url: privacy -> /privacy).
@@ -401,7 +409,7 @@ pub struct FrontMatter {
     pub sidebar: Option<String>,
     /// How child pages are rendered: "list" (default), "card"
     pub children_style: Option<String>,
-    /// How children are grouped: "year" or "none"
+    /// How children are grouped: a property name, "year", "upcoming" or "none"
     pub children_group: Option<String>,
     /// What children to include: "direct" (default), "all" descendants
     pub children_depth: Option<String>,
@@ -442,8 +450,7 @@ pub struct FrontMatter {
     /// rather than rendering it. Removed alongside the alias itself.
     #[serde(skip_serializing, default)]
     pub _from_sidebar_alias: Option<bool>,
-    /// Listing sort: axis (date/weight/title) or explicit list of child stems.
-    #[serde(alias = "order")]
+    /// Listing sort: axis (date/order/title) or explicit list of child stems.
     pub sort: Option<crate::sort::SortField>,
     /// Series declaration: bool for prev/next chrome. Legacy list form
     /// (SeriesField::Ordered) preserved for back-compat but normalized away
@@ -484,6 +491,12 @@ pub struct FrontMatter {
     pub typesetting: Option<String>,
     /// Content width preset: "wide" or "full"
     pub content_width: Option<String>,
+    /// The width a top-level grid or band takes when it has no width word:
+    /// "body", "wide", "page" or "screen"
+    pub block_width: Option<String>,
+    /// `true` wraps each `##` heading's run of the page in a `<section>`
+    #[serde(default, deserialize_with = "deserialize_bool_lenient")]
+    pub sections: Option<bool>,
     /// Where the title block goes: "after-picture" puts it under the body's leading picture, "beside-picture" next to it
     pub title_block: Option<String>,
     /// `none` draws the page without the site's header, nav island and footer
@@ -509,6 +522,16 @@ pub struct FrontMatter {
 }
 
 impl FrontMatter {
+    /// The page's `nav_label`, trimmed; a blank one names nothing.
+    pub fn nav_label_text(&self) -> Option<String> {
+        self.nav_label.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string)
+    }
+
+    /// Whether the page's nav-bar link is drawn as a button (`nav_cta: true`).
+    pub fn draws_nav_cta(&self) -> bool {
+        self.nav_cta == Some(true)
+    }
+
     /// One-time normalization after deserialize: consume legacy
     /// `series: [list]` (SeriesField::Ordered) into `sort: List + series: Flag(true)`.
     /// Idempotent. If `sort:` is already set explicitly, only the `series` field
@@ -552,13 +575,70 @@ pub struct FieldWarning {
 /// custom-deserializer fields the validation engine can't see (the gap that an
 /// earlier schema-driven attempt missed). Pure; no I/O.
 pub fn project_typed(values: &serde_yaml::Mapping) -> (FrontMatter, Vec<FieldWarning>) {
-    let (mut fm, warnings) = project_fields(values);
+    let mut values = std::borrow::Cow::Borrowed(values);
+    let (order, mut order_warnings) = if values.contains_key("order") || values.contains_key("weight") {
+        take_order(values.to_mut())
+    } else {
+        (None, Vec::new())
+    };
+    let (mut fm, mut warnings) = project_fields(&values);
+    fm.order = order;
+    warnings.append(&mut order_warnings);
     if let Some(children) = values.get("children") {
         let norm = crate::frontmatter_union::normalize_children(children);
         fm.children = Some(norm.children);
         fm.children_source = norm.source;
     }
     (fm, warnings)
+}
+
+/// The place an `order:` or `weight:` value gives a page: a whole number,
+/// written bare or quoted.
+pub fn order_place(v: &serde_yaml::Value) -> Option<i32> {
+    match v {
+        serde_yaml::Value::String(s) => s.trim().parse().ok(),
+        _ => v.as_i64().and_then(|n| i32::try_from(n).ok()),
+    }
+}
+
+/// Whether an `order:` value is the older spelling of `sort:`: a list of
+/// pages, or the name of a sort axis.
+pub fn order_as_sort(v: &serde_yaml::Value) -> bool {
+    match v {
+        serde_yaml::Value::Sequence(_) => true,
+        serde_yaml::Value::String(s) => crate::sort::SortAxis::named(s.trim()).is_some(),
+        _ => false,
+    }
+}
+
+/// Take `order:` and its older spelling `weight:` out of `values`, returning
+/// the page's place. An integer `order:` is the place; an `order:` list or axis
+/// name is the older spelling of `sort:` and moves there. Where a page sets
+/// both, `order:` wins over `weight:`, and an explicit `sort:` over an `order:` list.
+pub fn take_order(values: &mut serde_yaml::Mapping) -> (Option<i32>, Vec<FieldWarning>) {
+    use serde_yaml::Value;
+    let mut warnings = Vec::new();
+    let mut warn = |key: &str, message: String| warnings.push(FieldWarning { key: key.to_string(), message });
+    let mut order = None;
+    if let Some(v) = values.remove("order") {
+        match v {
+            _ if order_place(&v).is_some() => order = order_place(&v),
+            _ if order_as_sort(&v) && !values.contains_key("sort") => {
+                values.insert(Value::String("sort".into()), v);
+            }
+            _ if order_as_sort(&v) => warn("order", "'order' as a list was ignored because 'sort' is set".into()),
+            // Anything else is neither a place nor a sort, which the schema check names.
+            _ => {}
+        }
+    }
+    if let Some(v) = values.remove("weight") {
+        match (order_place(&v), order) {
+            (Some(_), Some(_)) => warn("weight", "'weight' was ignored because 'order' is set; delete it".into()),
+            (Some(n), None) => order = Some(n),
+            (None, _) => warn("weight", "'weight' must be a whole number; this value was ignored".into()),
+        }
+    }
+    (order, warnings)
 }
 
 fn project_fields(values: &serde_yaml::Mapping) -> (FrontMatter, Vec<FieldWarning>) {
@@ -806,7 +886,7 @@ where
 }
 
 /// Lenient deserializer for string fields YAML may have implicitly typed as a
-/// non-string scalar. `uid: 46160604` -> integer, `uid: 753659e7` -> float,
+/// non-string scalar. `uid: 20304050` -> integer, `uid: 753659e7` -> float,
 /// `title: 2024` -> integer. serde struct deserialize is atomic, so without this
 /// one such field fails the WHOLE `FrontMatter` (and the pipeline blanks every
 /// field). Stringify int/float/bool scalars so a numeric value can't poison its
@@ -1052,6 +1132,7 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
         return (frontmatter, content.to_string());
     };
 
+    let mut ordering = serde_yaml::Mapping::new();
     for line in fields.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -1079,7 +1160,7 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
                 "status" => frontmatter.status = Some(value.to_string()),
                 "tickets" => frontmatter.tickets = Some(value.to_string()),
                 "online" => frontmatter.online = Some(value.to_string()),
-                "weight" => frontmatter.weight = value.parse().ok(),
+                "order" | "weight" => _ = ordering.insert(key.into(), serde_yaml::from_str(value).unwrap_or(serde_yaml::Value::Null)),
                 "url" => frontmatter.url = Some(value.to_string()),
                 "cover" => frontmatter.cover = Some(value.to_string()),
                 // D1: children is boolean — "true" → Some(true), "false" → Some(false)
@@ -1201,7 +1282,7 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
                         }
                     };
                 }
-                "nav" | "home" | "draft" | "listed" | "search_engines" | "partial" | "footer" | "comments" => {
+                "nav" | "nav_cta" | "home" | "draft" | "listed" | "search_engines" | "partial" | "footer" | "comments" => {
                     let unquoted = value.trim_matches(|c| c == '\'' || c == '"');
                     // Anything other than "true"/"false" is a likely typo (e.g.
                     // "yes", "Ture"); warn rather than silently defaulting to
@@ -1220,6 +1301,7 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
                     };
                     match key {
                         "nav" => frontmatter.nav = flag,
+                        "nav_cta" => frontmatter.nav_cta = flag,
                         "home" => frontmatter.home = flag,
                         "draft" => frontmatter.draft = flag,
                         "listed" => frontmatter.listed = flag,
@@ -1262,6 +1344,11 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
                 _ => {} // Unknown flag, ignore
             }
         }
+    }
+    let (order, _) = take_order(&mut ordering);
+    frontmatter.order = order;
+    if let Some(sort) = ordering.get("sort").filter(|_| frontmatter.sort.is_none()) {
+        frontmatter.sort = serde_yaml::from_value(sort.clone()).ok();
     }
 
     (frontmatter, body.to_string())
@@ -1406,10 +1493,10 @@ mod project_typed_tests {
         // The canonical parse produced a YAML integer for uid (the real-world bug).
         let m = map_of(&[
             ("title", Value::String("Paper".into())),
-            ("uid", Value::Number(serde_yaml::Number::from(46160604u64))),
+            ("uid", Value::Number(serde_yaml::Number::from(20304050u64))),
         ]);
         let (fm, warnings) = project_typed(&m);
-        assert_eq!(fm.uid.as_deref(), Some("46160604"));
+        assert_eq!(fm.uid.as_deref(), Some("20304050"));
         assert_eq!(fm.title.as_deref(), Some("Paper"));
         assert!(warnings.is_empty());
     }
@@ -1438,7 +1525,7 @@ mod project_typed_tests {
         ]);
         let (fm, warnings) = project_typed(&m);
         assert_eq!(fm.title.as_deref(), Some("Kept"), "good field survives");
-        assert_eq!(fm.weight, None, "bad field defaulted");
+        assert_eq!(fm.order, None, "bad field defaulted");
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].key, "weight");
         assert!(!warnings[0].message.is_empty());
@@ -1469,13 +1556,13 @@ mod project_typed_tests {
         use serde_yaml::Value;
         let m = map_of(&[
             ("title", Value::String("Paper".into())),
-            ("uid", Value::Number(46160604u64.into())),
+            ("uid", Value::Number(20304050u64.into())),
             ("weight", Value::String("high".into())),
         ]);
         let (fm, warnings) = project_typed(&m);
         assert_eq!(fm.title.as_deref(), Some("Paper"));
-        assert_eq!(fm.uid.as_deref(), Some("46160604"), "numeric uid is coerced, NOT dropped");
-        assert_eq!(fm.weight, None);
+        assert_eq!(fm.uid.as_deref(), Some("20304050"), "numeric uid is coerced, NOT dropped");
+        assert_eq!(fm.order, None);
         assert_eq!(warnings.len(), 1, "only weight warns; uid is coerced silently");
         assert_eq!(warnings[0].key, "weight");
     }
@@ -1583,9 +1670,9 @@ mod tests {
 
     #[test]
     fn numeric_uid_coerces_and_preserves_siblings() {
-        let yaml = "title: Kept Title\nuid: 46160604\ndate: 2025-05-28\n";
+        let yaml = "title: Kept Title\nuid: 20304050\ndate: 2025-05-28\n";
         let fm: FrontMatter = serde_yaml::from_str(yaml).expect("must not fail to parse");
-        assert_eq!(fm.uid.as_deref(), Some("46160604"), "integer uid round-trips exactly");
+        assert_eq!(fm.uid.as_deref(), Some("20304050"), "integer uid round-trips exactly");
         assert_eq!(fm.title.as_deref(), Some("Kept Title"), "sibling title must survive");
         assert_eq!(fm.date.as_deref(), Some("2025-05-28"), "sibling date must survive");
     }
@@ -1598,8 +1685,8 @@ mod tests {
     }
     #[test]
     fn string_uid_unchanged() {
-        let fm: FrontMatter = serde_yaml::from_str("title: T\nuid: 54ddc5c0\n").expect("parse");
-        assert_eq!(fm.uid.as_deref(), Some("54ddc5c0"));
+        let fm: FrontMatter = serde_yaml::from_str("title: T\nuid: 3ab4c5d0\n").expect("parse");
+        assert_eq!(fm.uid.as_deref(), Some("3ab4c5d0"));
     }
     #[test]
     fn missing_uid_is_none() {
@@ -1620,9 +1707,9 @@ mod tests {
     // string") and the whole FrontMatter would blank.
     #[test]
     fn numeric_uid_via_json_path_coerces_and_preserves_siblings() {
-        let v = serde_json::json!({ "title": "Kept Title", "uid": 46160604u64, "date": "2025-05-28" });
+        let v = serde_json::json!({ "title": "Kept Title", "uid": 20304050u64, "date": "2025-05-28" });
         let fm: FrontMatter = serde_json::from_value(v).expect("build path must not fail on numeric uid");
-        assert_eq!(fm.uid.as_deref(), Some("46160604"));
+        assert_eq!(fm.uid.as_deref(), Some("20304050"));
         assert_eq!(fm.title.as_deref(), Some("Kept Title"));
         assert_eq!(fm.date.as_deref(), Some("2025-05-28"));
     }
@@ -1889,8 +1976,8 @@ mod url_path_tests {
             "news/2026-04-22-lovelace/index.html"
         );
         assert_eq!(
-            compute_url_path("Projects/giant-planets.md", false, None, "giant-planets"),
-            "projects/giant-planets/index.html"
+            compute_url_path("Projects/paper-lanterns.md", false, None, "paper-lanterns"),
+            "projects/paper-lanterns/index.html"
         );
     }
 

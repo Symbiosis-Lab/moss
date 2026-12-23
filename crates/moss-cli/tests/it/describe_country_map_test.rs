@@ -15,7 +15,7 @@ fn country_map_is_a_frontmatter_key() {
     let key = d["frontmatter"].as_array().unwrap().iter().find(|f| f["name"] == "country_map").expect("country_map listed under .frontmatter");
     assert_eq!(key["type"], "object");
     let description = key["description"].as_str().unwrap();
-    assert!(description.contains("levels"));
+    assert!(description.contains("levels") && description.contains("`shapes`"), "the borders' file is the page's to name");
     assert!(description.contains("`search: false`"), "the search switch is listed with the other keys");
 }
 

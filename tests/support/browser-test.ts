@@ -8,10 +8,16 @@
  * until its timeout. Most stalls hit a browser's first page, and every later
  * page in that browser stalls too; a fresh browser usually opens at once.
  *
- * - `browser` proves one page in a throwaway context when a worker starts, and
- *   relaunches (up to RELAUNCHES times) if that page does not open in time.
- * - `newPage(context)` or `newPage(browser, options)`, which the `page` fixture
- *   uses too, bounds a page open, tries once more (which recovers a browser that
+ * - `holder` owns the worker's browser. It proves one page in a throwaway
+ *   context when the worker starts, relaunching (up to RELAUNCHES times) if that
+ *   page does not open in time. It counts the main-frame navigations in the
+ *   contexts it opens, and before a test starts it replaces the browser once
+ *   the count reaches `relaunchAfter` (default 100, MOSS_PW_RELAUNCH_AFTER
+ *   overrides): WebKit stops loading pages at about its 120th navigation in
+ *   one process, whatever the routing. The `context` fixture comes from it. A
+ *   spec that needs its own context calls `holder.newContext(options)`, never
+ *   `browser.newContext`, which would reach a browser that may be gone.
+ * - `newPage(context)`, which the `page` fixture uses too, bounds a page open, tries once more (which recovers a browser that
  *   had opened pages before), and then fails at once with "newPage stalled"
  *   instead of at the test's timeout. A spec opening its own pages calls it in
  *   place of `.newPage()`.
@@ -30,6 +36,8 @@ const PROOF_MS = 10_000;
 const PAGE_MS = 15_000;
 const CLOSE_MS = 8_000;
 const RELAUNCHES = 2;
+// One WebKit process stops loading pages at about its 120th main-frame navigation.
+const NAVIGATIONS_PER_BROWSER = 100;
 
 const noRecovery = process.env.MOSS_PW_NO_RECOVERY === '1';
 let injected = 0;
@@ -78,17 +86,67 @@ async function opensPage(browser: Browser): Promise<boolean> {
   return ok;
 }
 
-export const test = base.extend<{}, {}>({
-  browser: [async ({ browser, playwright, browserName, launchOptions, headless, channel }, use) => {
-    let current = browser;
-    for (let attempt = 0; !(await opensPage(current)); attempt++) {
-      if (noRecovery || attempt === RELAUNCHES) throw new Error(`${browserName} newPage stalled in a fresh browser (${attempt + 1} tries, ${PROOF_MS} ms each)`);
-      note(`${browserName}: a new browser's first page did not open in ${PROOF_MS} ms; relaunching (${attempt + 1} of ${RELAUNCHES})`);
-      current = await playwright[browserName].launch({ ...launchOptions, headless, channel });
-    }
-    await use(current);
-    if (current !== browser) await within(current.close(), CLOSE_MS);
+/** Where the worker's browser lives, so it can be replaced while the worker runs. */
+export interface BrowserHolder {
+  /** The current browser. Read it again after every test; never keep it across one. */
+  readonly browser: Browser;
+  /** How many times the navigation budget has replaced the browser. */
+  readonly relaunches: number;
+  /** Called by the `renewHolder` fixture before each test; a spec never calls it. */
+  renewIfSpent(): Promise<void>;
+  /** A context in the current browser (Playwright fills in the project's `use` options, as for `browser.newContext`), whose main-frame navigations count toward the budget. */
+  newContext(options?: BrowserContextOptions): Promise<BrowserContext>;
+}
+
+export const test = base.extend<{ renewHolder: void }, { holder: BrowserHolder; relaunchAfter: number }>({
+  relaunchAfter: [Number(process.env.MOSS_PW_RELAUNCH_AFTER) || NAVIGATIONS_PER_BROWSER, { option: true, scope: 'worker' }],
+
+  holder: [async ({ browser: first, playwright, browserName, launchOptions, headless, channel, relaunchAfter }, use) => {
+    /** The one launch path: a browser that opens a page, relaunched up to RELAUNCHES times if it does not. */
+    const open = async (current?: Browser): Promise<Browser> => {
+      for (let attempt = 0; ; attempt++) {
+        current ??= await playwright[browserName].launch({ ...launchOptions, headless, channel });
+        if (await opensPage(current)) return current;
+        if (noRecovery || attempt === RELAUNCHES) throw new Error(`${browserName} newPage stalled in a fresh browser (${attempt + 1} tries, ${PROOF_MS} ms each)`);
+        note(`${browserName}: a new browser's first page did not open in ${PROOF_MS} ms; relaunching (${attempt + 1} of ${RELAUNCHES})`);
+        current = undefined;
+      }
+    };
+    let navigations = 0;
+    const state = { browser: await open(first), relaunches: 0 };
+    const holder: BrowserHolder = {
+      get browser() { return state.browser; },
+      get relaunches() { return state.relaunches; },
+      async newContext(options) {
+        const context = await state.browser.newContext(options);
+        context.on('page', (page) => page.on('framenavigated', (frame) => { if (!frame.parentFrame()) navigations++; }));
+        return context;
+      },
+      /** Replace the browser once it has loaded its budget of pages; a context still open in it is closed with it. */
+      async renewIfSpent() {
+        if (navigations < relaunchAfter) return;
+        note(`${browserName}: ${navigations} navigations in one browser; relaunching`);
+        await within(state.browser.close(), CLOSE_MS);
+        state.browser = await open();
+        state.relaunches++;
+        navigations = 0;
+      },
+    };
+    await use(holder);
+    if (state.browser !== first) await within(state.browser.close(), CLOSE_MS);
   }, { scope: 'worker', timeout: 120_000 }],
+
+  // Before every test, whatever fixtures it asks for: a spec that only calls holder.newContext fills the browser too.
+  renewHolder: [async ({ holder }, use) => {
+    await holder.renewIfSpent();
+    await use();
+  }, { auto: true }],
+
+  context: async ({ holder }, use) => {
+    const context = await holder.newContext();
+    await use(context);
+    await context.close();
+  },
 
   page: async ({ context }, use) => {
     await use(await newPage(context));

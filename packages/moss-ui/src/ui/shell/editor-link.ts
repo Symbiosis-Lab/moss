@@ -22,7 +22,7 @@ import { extractDisplayPath } from '../preview/path-utils';
 import { sameUrlPathname } from '../preview/navigation-manager';
 import { isPreviewCtxMessage, type PreviewCtxPayload, type PreviewSourceTarget } from '../preview/preview-context-menu';
 import type { PreviewManager } from '../preview/preview-manager';
-import { isPointPick } from '../preview/marks/preview-point';
+import { isPointPick, POINT_OPEN } from '../preview/marks/preview-point';
 
 /**
  * How long each direction of the link holds off after it acts, in ms.
@@ -34,6 +34,7 @@ import { isPointPick } from '../preview/marks/preview-point';
  */
 const SETTLE_MS = { pageSwitch: 300, fieldReveal: 600, scrollSync: 400 } as const;
 type Hold = keyof typeof SETTLE_MS;
+type EditorScroll = { line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean; edited?: boolean; deliberate?: boolean };
 
 /** A field name lands in a CSS selector; moss annotates only plain identifiers. */
 const FIELD_NAME = /^[A-Za-z0-9_-]+$/;
@@ -98,11 +99,9 @@ export class EditorLink {
 
     uiHost.bus.on<{ path: string }>('editor:file-ready', (payload) => { this.editorFile = payload.path; });
 
-    uiHost.bus.on<{ urlPath: string; awaitingBuild?: boolean; echo?: boolean }>('editor:navigate-preview', (payload) => {
+    uiHost.bus.on<{ urlPath: string; awaitingBuild?: boolean }>('editor:navigate-preview', (payload) => {
       const preview = this.host.preview();
       this.hold('pageSwitch');
-      // The editor followed the page the preview showed: a load the preview started since stands.
-      if (payload.echo && preview?.isNavigationPending()) return;
       // A page created moments ago has no build yet: cover the 404 before navigating, or it paints first.
       if (payload.awaitingBuild) preview?.armNewPageWait(payload.urlPath);
       // Registered before navigating, so the bridge's bounce-back reads as an acknowledgment.
@@ -154,7 +153,7 @@ export class EditorLink {
       void preview?.flashSource(this.flashedFieldSelector);
     });
 
-    uiHost.bus.on<{ type: string; line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean }>(
+    uiHost.bus.on<EditorScroll>(
       'scroll-sync:editor-to-preview',
       (payload) => this.scrollPreviewToEditor(payload),
     );
@@ -169,12 +168,17 @@ export class EditorLink {
       if (position) uiHost.bus.emit('scroll-sync:preview-to-editor', { type: 'source-line', ...position, answering: payload.sourceFile });
     });
 
+    uiHost.bus.on<PreviewSourceTarget>(POINT_OPEN, (target) => this.open(target));
+
     window.addEventListener('message', (event) => {
       const data = event.data;
       if (data?.type === 'moss-scroll-position') this.scrollEditorToPreview(data);
       else if (data?.type === 'moss-source-target') this.onSourceTarget(data);
-      // The keyboard stays in the preview, where the arrows walk on from the pick.
-      else if (isPointPick(data)) this.open({ ...data.target, focus: false });
+      else if (isPointPick(data)) {
+        this.hold('scrollSync');
+        // The keyboard stays in the preview, where the arrows walk on from the pick.
+        this.open({ ...data.target, focus: false, from: 'point' });
+      }
       // Not gated on the editor: copying a link needs none.
       else if (isPreviewCtxMessage(data)) this.host.openContextMenu(data);
     });
@@ -215,11 +219,21 @@ export class EditorLink {
    * file, so the target opens it instead of landing in the file on screen.
    */
   private located(target: PreviewSourceTarget | null): PreviewSourceTarget | null {
+    if (target?.path || target?.kind === 'none' || target?.kind === 'tree') return target;
+    const path = this.pageElsewhere();
+    return path === null ? target : { ...(target ?? { kind: 'page' }), path };
+  }
+
+  /** The previewed page's file, folder-relative, while the open editor shows another file; else null. */
+  private pageElsewhere(): string | null {
     const page = this.node?.sourcePath;
-    if (target?.path || target?.kind === 'none' || !page || this.editorFile === null || !this.host.editorIsOpen()) return target;
+    if (!page || this.editorFile === null || !this.host.editorIsOpen()) return null;
     const path = toRelative(page, this.host.folderPath() ?? '');
-    if (normalizePath(path) === normalizePath(this.editorFile)) return target;
-    return { ...(target ?? { kind: 'page' }), path };
+    return this.editorShows(path) ? null : path;
+  }
+
+  private editorShows(path: string): boolean {
+    return this.editorFile !== null && normalizePath(path) === normalizePath(this.editorFile);
   }
 
   private hold(kind: Hold): void {
@@ -232,10 +246,14 @@ export class EditorLink {
 
   private onPreviewPage(page: PreviewUrlChangedEvent): void {
     if (!this.host.editorIsOpen() || page.urlPath !== this.liveUrlPath()) return;
-    this.hold('pageSwitch');
     // The page on screen answered again: that need not be the file the editor
-    // has open (a rebuild after the user created and opened a new file).
-    if (page.isReload && this.waitingOn !== page.urlPath) return;
+    // has open (a rebuild after the user created and opened a new file). Its
+    // scroll restore must not move the editor, but a click on it still counts.
+    if (page.isReload && this.waitingOn !== page.urlPath) {
+      this.hold('scrollSync');
+      return;
+    }
+    this.hold('pageSwitch');
     this.forward(page);
   }
 
@@ -274,10 +292,12 @@ export class EditorLink {
     preview.navigateToPage(treeHome);
   }
 
-  private scrollPreviewToEditor(msg: { line: number; anchorId?: string; sourceFile?: string; atTop?: boolean; atBottom?: boolean; onlyIfOffscreen?: boolean }): void {
-    if (this.held('scrollSync') || this.host.editorIsFullWidth()) return;
+  /** `edited`: the request follows a change to the text, which leaves a place the person scrolled to. */
+  private scrollPreviewToEditor(msg: EditorScroll): void {
+    // A click or keyboard move can follow another gesture before its scroll settles.
+    if (this.host.editorIsFullWidth() || (!msg.deliberate && this.held('scrollSync'))) return;
     const preview = this.host.preview();
-    const { line, anchorId, sourceFile, atTop, atBottom, onlyIfOffscreen } = msg;
+    const { line, anchorId, sourceFile, atTop, atBottom, onlyIfOffscreen, edited } = msg;
     // The active page's source resolves after navigation and is null meanwhile;
     // a stamped message is dropped until it can be checked. Unstamped ones apply.
     const active = preview?.getActivePage();
@@ -291,15 +311,16 @@ export class EditorLink {
         return;
       }
     }
+    if (preview && !preview.claimScrollForEditor(edited === true)) return;
     this.hold('scrollSync');
-    preview?.claimScrollForEditor();
     preview?.scrollToSourceLine(line, anchorId ?? null, atTop ?? false, atBottom ?? false, onlyIfOffscreen ?? false);
     preview?.setLastEditorPosition(line, anchorId ?? null, atTop ?? false, atBottom ?? false);
   }
 
-  private scrollEditorToPreview(data: { url?: unknown; line: number; atTop?: unknown; atBottom?: unknown }): void {
-    if (this.held('scrollSync') || this.held('pageSwitch') || this.host.editorIsFullWidth()) return;
-    if (!this.host.editorIsOpen()) return;
+  private scrollEditorToPreview(data: { url?: unknown; line: number; atTop?: unknown; atBottom?: unknown; hand?: unknown }): void {
+    if (this.held('pageSwitch') || this.host.editorIsFullWidth()) return;
+    // The reported line is the page's: another file in the editor has no place for it.
+    if (!this.host.editorIsOpen() || this.pageElsewhere() !== null) return;
     // Pathnames only: a hash or a cache-bust query must not defeat the match.
     const active = this.host.preview()?.getActivePage();
     const msgUrl = typeof data.url === 'string' ? data.url : undefined;
@@ -307,30 +328,44 @@ export class EditorLink {
       debug(`[app] Dropped preview→editor scroll-sync: msg=${msgUrl} active=${active.url}`);
       return;
     }
+    // The page says whose scroll it was; the restore after a load and a smooth scroll we asked for are no one's.
+    // Noted even inside the hold, which keeps the editor still for the echo of its own request, not the person's turn.
+    if (data.hand === true) this.host.preview()?.holdScrollForUser();
+    if (this.held('scrollSync')) return;
     this.hold('scrollSync');
     uiHost.bus.emit('scroll-sync:preview-to-editor', {
       type: 'source-line',
       line: data.line,
       atTop: data.atTop === true,
       atBottom: data.atBottom === true,
+      ...(data.hand === true ? { hand: true } : {}),
     });
   }
 
   /**
-   * A click or selection in the preview:
-   * a single click orients the editor, a double click commits to the target.
+   * A click or selection in the preview: a single click orients the editor, a
+   * double click opens the file the content was written in, at its place.
+   * Content of a file the editor does not show: a click on the page's own
+   * brings the page back; a click on a block embedded in the page, while the
+   * editor shows the page, reveals the line that embeds it.
    */
   private onSourceTarget(data: { target?: PreviewSourceTarget; interaction?: string }): void {
-    if (this.held('pageSwitch')) return;
-    const interaction = data.interaction;
-    const target = this.located(data.target ?? null);
-    if (!target) return;
-    // A target in another file: only a double click commits to it.
-    if (typeof target.path === 'string') {
-      if (interaction === 'dblclick') this.host.openTarget(target);
-      return;
+    const { target, interaction } = data;
+    if (this.held('pageSwitch') || !target || target.kind === 'none') return;
+    const open = this.host.editorIsOpen();
+    const pageElsewhere = this.pageElsewhere();
+    if (open && (target.path === undefined ? pageElsewhere === null : this.editorShows(target.path))) {
+      this.orient(target, interaction);
+    } else if (interaction === 'dblclick') {
+      if (target.path !== undefined || pageElsewhere !== null) this.host.openTarget(this.located(target));
+    } else if (interaction === 'click' && open) {
+      if (target.path === undefined) this.host.openTarget({ ...target, path: pageElsewhere!, focus: false });
+      else if (target.hostLine && pageElsewhere === null) this.orient({ kind: 'body-line', line: target.hostLine }, interaction);
     }
-    if (!this.host.editorIsOpen()) return;
+  }
+
+  /** A gesture on content of the file the editor shows. */
+  private orient(target: PreviewSourceTarget, interaction: string | undefined): void {
     switch (target.kind) {
       case 'body-line':
       case 'body-range': {
@@ -353,7 +388,6 @@ export class EditorLink {
           else uiHost.bus.emit(EDITOR_REVEAL_FIELD, { field: target.field });
         }
         break;
-      // 'none': template chrome, no source.
     }
   }
 }

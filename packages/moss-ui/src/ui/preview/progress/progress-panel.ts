@@ -539,6 +539,14 @@ export class ProgressPanel {
   }
 
   /**
+   * A build changed only what is not on screen: "Updating…" ends on "Updated",
+   * as it does after a paint. A rebuild that never said "Updating…" stays silent.
+   */
+  changedElsewhere(): void {
+    if (this.stageContext.pages) this.showUpdated();
+  }
+
+  /**
    * This folder's site has been served at least once. From then on the
    * person is looking at a preview, and a cloud download is part of it
    * updating, never a line of its own.
@@ -1171,6 +1179,7 @@ export class ProgressPanel {
             state.fraction != null ? Math.round(state.fraction * 100) : null,
           source: "moss",
           ambient,
+          cancellable: wire.kind === "import",
           parentId,
         }, { quiet: wire.kind === "import" });
         break;
@@ -2263,7 +2272,7 @@ export class ProgressPanel {
     // "Updated" would say something false about it.
     const stageLabel = this.activePrimaryLabel();
     if (!this.buildUpdated && stageLabel.text !== "") {
-      return { kind: "running", verb: stageLabel.text };
+      return { kind: "running", verb: stageLabel.text, tooltip: stageLabel.detail };
     }
     const job = this.runningJob();
     if (job !== null) {

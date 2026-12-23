@@ -12,6 +12,7 @@ fn image_para(src: &str, alt: &str) -> Block {
         title: None,
         is_wikilink: false,
         wikilink_pothole: None,
+        size: None,
     }])
 }
 
@@ -26,6 +27,16 @@ fn heading(text: &str) -> Block {
         contents_end: false,
         contents_label: None,
     }
+}
+
+#[test]
+fn a_two_line_heading_is_a_card_title_on_one_line() {
+    let mut title = heading("Almost home");
+    if let Block::Heading { children, .. } = &mut title {
+        children.push(Inline::Other("<br>".to_string()));
+        children.push(Inline::Text("A short film".to_string()));
+    }
+    assert_eq!(blocks_text(&[title]), "Almost home A short film");
 }
 
 #[test]
@@ -47,7 +58,7 @@ fn domain_and_path_drops_query_and_fragment() {
 fn no_authored_content_keeps_the_missing_cover_slot_and_a_domain_path_title() {
     let resolved = resolved("https://example.com/story");
     let html = render_external_link_card(&resolved, &[]);
-    assert!(html.contains(r#"class="moss-card" data-external target="_blank" rel="noopener""#));
+    assert!(html.contains(r#"class="moss-card" data-shape="grid" data-external target="_blank" rel="noopener""#));
     assert!(html.contains(MISSING_COVER));
     assert!(html.contains(r#"<span class="moss-card-title">example.com/story</span>"#));
     assert!(html.contains(r#"<span class="moss-card-kicker">example.com</span>"#));

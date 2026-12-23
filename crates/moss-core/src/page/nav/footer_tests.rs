@@ -27,6 +27,14 @@ fn each_heading_starts_a_section_and_the_lead_is_its_own() {
 }
 
 #[test]
+fn an_empty_heading_starts_no_column() {
+    let md = "Lead\n\n## \n\n- One\n";
+    let out = sectioned_html(md);
+    assert!(!out.contains("<section>") && !out.contains("<h2"), "{out}");
+    assert_eq!(sectioned_html("## Site\n\nA\n\n## \n\nB\n").matches("<section>").count(), 1);
+}
+
+#[test]
 fn a_deeper_heading_stays_in_its_section_and_a_higher_one_closes_it() {
     let out = sectioned_html("## A\n\n### A1\n\nx\n\n## B\n\n# C\n");
     assert_eq!(out.matches("<section>").count(), 3, "{out}");

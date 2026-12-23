@@ -4,14 +4,14 @@ use super::*;
 #[test]
 fn test_render_empty_list() {
     // Empty input renders nothing — moss does not fabricate a placeholder.
-    let html = render(&[], false, crate::i18n::Language::En, None, false);
+    let html = render(&[], false, false, crate::i18n::Language::En, None, false);
     assert_eq!(html, "");
 }
 
 #[test]
 fn test_render_empty_list_chinese() {
     // Empty regardless of language — no placeholder string to localize.
-    let html = render(&[], false, crate::i18n::Language::ZhHans, None, false);
+    let html = render(&[], false, false, crate::i18n::Language::ZhHans, None, false);
     assert_eq!(html, "");
 }
 
@@ -24,7 +24,7 @@ fn test_render_single_article() {
         title: "Test Article".to_string(),
         ..Default::default()
     }];
-    let html = render(&articles, false, crate::i18n::Language::En, None, false);
+    let html = render(&articles, false, false, crate::i18n::Language::En, None, false);
 
     assert!(html.contains(r#"<section class="moss-cards-minimal-year-group">"#));
     assert!(html.contains("<h2>2025</h2>"));
@@ -42,13 +42,13 @@ fn test_render_minimal_mode() {
     }];
 
     // Standard mode - shows "2025 · 11"
-    let html_standard = render(&articles, false, crate::i18n::Language::En, None, false);
+    let html_standard = render(&articles, false, false, crate::i18n::Language::En, None, false);
     assert!(html_standard.contains(r#"<section class="moss-cards-minimal-year-group">"#));
     assert!(!html_standard.contains(r#"class="moss-cards-minimal-year-group minimal">"#));
     assert!(html_standard.contains("2025 · 11")); // Full date format
 
     // Minimal mode - shows only "11" (month only)
-    let html_minimal = render(&articles, true, crate::i18n::Language::En, None, false);
+    let html_minimal = render(&articles, true, false, crate::i18n::Language::En, None, false);
     assert!(html_minimal.contains(r#"<section class="moss-cards-minimal-year-group minimal">"#));
     assert!(html_minimal.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="2025-11-17">11</time></span>"#)); // Month only with shared class
     assert!(!html_minimal.contains("2025 · 11")); // No full date format
@@ -79,7 +79,7 @@ fn test_render_groups_by_year() {
             ..Default::default()
         },
     ];
-    let html = render(&articles, false, crate::i18n::Language::En, None, false);
+    let html = render(&articles, false, false, crate::i18n::Language::En, None, false);
 
     // Should have two year sections
     assert!(html.contains("<h2>2025</h2>"));
@@ -109,7 +109,7 @@ fn test_render_sorts_within_year() {
             ..Default::default()
         },
     ];
-    let html = render(&articles, false, crate::i18n::Language::En, None, false);
+    let html = render(&articles, false, false, crate::i18n::Language::En, None, false);
 
     // November should come before January (newer first)
     let pos_nov = html.find("November").unwrap();
@@ -132,7 +132,7 @@ fn undated_rows_follow_every_dated_row_in_both_directions() {
         row(Some("2025-11-17T00:00:00Z"), "November Gala"),
     ];
     for ascending in [false, true] {
-        let html = render(&articles, false, crate::i18n::Language::En, None, ascending);
+        let html = render(&articles, false, false, crate::i18n::Language::En, None, ascending);
         let pos = |title: &str| html.find(title).unwrap();
         assert!(pos("Loose Note") > pos("March Concert"), "ascending={ascending}: {html}");
         assert!(pos("Loose Note") > pos("November Gala"), "ascending={ascending}: {html}");
@@ -151,7 +151,7 @@ fn undated_rows_with_one_title_order_by_url_path_whatever_the_input_order() {
     };
     let (first, second) = (row("alpha/untitled"), row("beta/untitled"));
     for input in [vec![first.clone(), second.clone()], vec![second.clone(), first.clone()]] {
-        let html = render(&input, false, crate::i18n::Language::En, None, false);
+        let html = render(&input, false, false, crate::i18n::Language::En, None, false);
         let pos = |url: &str| html.find(url).unwrap();
         assert!(pos("alpha/untitled.html") < pos("beta/untitled.html"), "{html}");
     }
@@ -190,7 +190,7 @@ fn test_render_sorts_by_precise_datetime() {
             ..Default::default()
         },
     ];
-    let html = render(&articles, false, crate::i18n::Language::En, None, false);
+    let html = render(&articles, false, false, crate::i18n::Language::En, None, false);
 
     // Should be sorted newest first: Fourth, Third, Second, First
     let pos_fourth = html.find("Fourth").unwrap();
@@ -220,7 +220,7 @@ fn test_render_handles_mixed_parseable_and_unparseable_dates() {
             ..Default::default()
         },
     ];
-    let html = render(&articles, false, crate::i18n::Language::En, None, false);
+    let html = render(&articles, false, false, crate::i18n::Language::En, None, false);
 
     // Both articles should be rendered
     assert!(html.contains("Dated Article"));
@@ -250,7 +250,7 @@ fn vertical_cjk_rows_still_group_by_year() {
         article("一七〇三年", "1703", "蘆雁圖"),
         article("一七〇〇年", "1700", "雙雁圖"),
     ];
-    let html = render(&articles, true, crate::i18n::Language::ZhHant, Some("vertical"), false);
+    let html = render(&articles, true, false, crate::i18n::Language::ZhHant, Some("vertical"), false);
 
     // Two year sections, headed in Chinese numerals — an Arabic 1703 would lie
     // on its side in a vertical column.
@@ -286,7 +286,7 @@ fn horizontal_rows_keep_arabic_headings_and_drop_the_bare_year_prefix() {
             ..Default::default()
         },
     ];
-    let html = render(&articles, true, crate::i18n::Language::En, None, false);
+    let html = render(&articles, true, false, crate::i18n::Language::En, None, false);
     assert!(html.contains("<h2>2025</h2>"), "{html}");
     assert_eq!(html.matches("<section").count(), 1, "{html}");
     assert!(html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="2025-11-17">11</time></span>"#), "{html}");

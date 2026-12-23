@@ -54,6 +54,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::build::manifest::change_set::PublishedSnapshot;
+use crate::build::manifest::published_record;
 use crate::build::scan::article_map::{to_pretty_url, ArticleMap};
 use crate::moss_paths::MossPaths;
 
@@ -251,8 +252,8 @@ fn record_facts(record: &PublishedSnapshot) -> RecordFacts {
 /// last published before this change has its only uid history in one of them,
 /// and ignoring it would miss every rename made since — a missed rename emits
 /// no stub at all, so the old URL 404s for good rather than recovering on the
-/// next build. [`migrate`] imports and removes them; this is what reads them in
-/// the meantime.
+/// next build. [`migrate`] imports them, and [`superseded`] says when they stop
+/// answering; the files stay in the folder, for a computer that has not updated.
 fn legacy_paths(paths: &MossPaths) -> [PathBuf; 2] {
     [
         paths.deployed_article_map(),
@@ -306,7 +307,8 @@ pub fn load(paths: &MossPaths) -> Baseline {
         }
     }
 
-    match read_legacy(paths) {
+    let legacy = if superseded(&records) { Baseline::Absent } else { read_legacy(paths) };
+    match legacy {
         Baseline::Present(legacy) => entries.extend(legacy.entries),
         // A snapshot that is there and unusable is unusable for everyone: the
         // records cannot be shown to cover it, so its pages would silently go
@@ -341,38 +343,16 @@ pub fn load(paths: &MossPaths) -> Baseline {
 /// they mean opposite things. Every target's record is read, because the
 /// redirect stubs go into the one tree they are all served from.
 fn read_records(paths: &MossPaths) -> Result<Vec<PublishedSnapshot>, Unreadable> {
-    let dir = paths.deploy_records_dir();
-    let mut records = Vec::new();
-
-    // The pre-2026-08-17 single-slot record, which `published_record` still
-    // reads for the change set.
-    let single = paths.deploy_dir().join("last-published.json");
-    if let Some(record) = read_record(&single)? {
-        records.push(record);
-    }
-
-    match std::fs::read_dir(&dir) {
-        Ok(entries) => {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().is_some_and(|e| e == "json") {
-                    if let Some(record) = read_record(&path)? {
-                        records.push(record);
-                    }
-                }
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => {
-            log::info!(
-                "the publish records at {} could not be listed ({e}) — treating what is \
-                 live as unknown rather than as nothing",
-                dir.display()
-            );
-            return Err(Unreadable::Withheld);
-        }
-    }
-    Ok(records)
+    let keyed = published_record::keyed_records(paths).map_err(|e| {
+        log::info!(
+            "the publish records at {} could not be listed ({e}) — treating what is \
+             live as unknown rather than as nothing",
+            paths.deploy_records_dir().display()
+        );
+        Unreadable::Withheld
+    })?;
+    let files = published_record::legacy_path(paths).into_iter().chain(keyed);
+    files.filter_map(|path| read_record(&path).transpose()).collect()
 }
 
 /// One record file. `Ok(None)` is reserved for a file the platform can *prove*
@@ -398,10 +378,8 @@ fn read_record(path: &Path) -> Result<Option<PublishedSnapshot>, Unreadable> {
 
 /// The legacy full-`ArticleMap` snapshot, merged across both places it lives.
 ///
-/// Both copies are read, not the first one found: [`migrate`] deletes every
-/// copy it retires, and deleting one on the evidence of another is precisely
-/// the move this module forbids. One unreadable copy therefore makes the whole
-/// answer unreadable — conservative in the direction that keeps files.
+/// Both copies are read, not the first one found: once imported, neither is read
+/// again. One unreadable copy therefore makes the whole answer unreadable.
 fn read_legacy(paths: &MossPaths) -> Baseline {
     let mut entries: Vec<LiveEntry> = Vec::new();
     let mut found = false;
@@ -473,12 +451,11 @@ fn sorted(mut entries: Vec<LiveEntry>) -> LiveBaseline {
 /// - [`backfill_triples`]: freeze a legacy record's `uids` + `source_to_output`
 ///   pair into `triples`, but only when the pair is decidably complete — see
 ///   its own doc for why that is safe and when it is not attempted at all.
-/// - the pre-fix snapshot retirement, below: unrelated to triples, and
-///   unaffected by this change (`load` unions its entries in exactly as
-///   before).
+/// - [`import_legacy_snapshot`]: move the pre-fix snapshot's note IDs into the
+///   records, after which it is not read.
 pub fn migrate(paths: &MossPaths) {
     backfill_triples(paths);
-    retire_legacy_snapshot(paths);
+    import_legacy_snapshot(paths);
 }
 
 /// Freeze a legacy record's `uids` + `source_to_output` pair into `triples`,
@@ -492,8 +469,8 @@ pub fn migrate(paths: &MossPaths) {
 /// [`Unreadable::Inconsistent`] until an actual publish writes real triples via
 /// `deploy::landed::record_landed`. Freezing an incomplete join would persist
 /// a drop as if it were authoritative, which is worse than re-deriving it: a
-/// later, better-informed read (e.g. once the pre-fix snapshot migration
-/// below has run) could still improve on it, and a frozen bad join cannot.
+/// later, better-informed read (e.g. once the pre-fix snapshot import below
+/// has run) could still improve on it, and a frozen bad join cannot.
 fn backfill_triples(paths: &MossPaths) {
     let Ok(records) = read_records(paths) else { return };
     for record in records {
@@ -505,7 +482,7 @@ fn backfill_triples(paths: &MossPaths) {
         }
         let mut updated = record.clone();
         updated.triples = Some(join_legacy_pair(&record));
-        if let Err(e) = crate::build::manifest::published_record::save(paths, &updated) {
+        if let Err(e) = published_record::save(paths, &updated) {
             log::info!(
                 "could not backfill live-page triples into the publish record ({e}) — the \
                  join runs again next build"
@@ -514,121 +491,37 @@ fn backfill_triples(paths: &MossPaths) {
     }
 }
 
-/// Retire the pre-fix snapshot, on every build.
-///
-/// Three arms, and the asymmetry between the first and the last is the point:
-///
-/// - **The records already carry uids** → delete the snapshot *whatever its
-///   state*. It is superseded, not authoritative, so unreadable costs nothing
-///   here — and leaving it means a ~5 MB file keeps syncing, materialized, and
-///   requested from the provider forever. `published_record::save` sets the
-///   precedent: it unconditionally removes the `last-published.json` it
-///   replaced.
-/// - **The records carry none and the snapshot reads** → import the uids into
-///   every record, then delete it — unless the records cannot place every page
-///   the snapshot knows, in which case the import stands and the file stays.
-///   The site keeps its rename baseline across the move either way, because
-///   [`load`] unions the two.
-/// - **The records carry none and the snapshot does not read** → leave it
-///   exactly where it is. It is the only baseline this vault has, and deleting
-///   an unreadable authoritative file destroys the thing this change exists to
-///   protect. The sweep is already asking the provider for it; the next build
-///   imports it if it landed.
-fn retire_legacy_snapshot(paths: &MossPaths) {
-    let present: Vec<PathBuf> =
-        legacy_paths(paths).into_iter().filter(|p| p.exists()).collect();
-    if present.is_empty() {
-        return;
-    }
-
-    let Ok(records) = read_records(paths) else {
-        // Unreadable records: this build cannot tell whether the snapshot is
-        // superseded, so it does not get to delete it.
-        return;
-    };
-    if records.iter().any(|r| !r.uids.is_empty()) {
-        present.iter().for_each(|p| remove_superseded(p));
-        return;
-    }
-    if records.is_empty() {
-        // Nothing to import INTO. The snapshot is still the whole baseline and
-        // `load` reads it directly; the next landed publish writes a record and
-        // the first arm collects it.
-        return;
-    }
-
-    let Baseline::Present(live) = read_legacy(paths) else { return };
-    let uids: HashMap<String, String> = live
-        .entries
-        .iter()
-        .filter(|e| !e.source_path.is_empty())
-        .map(|e| (e.source_path.clone(), e.uid.clone()))
-        .collect();
-    if uids.is_empty() {
-        // A snapshot with no uids in it says nothing, and keeping it costs the
-        // sync it is doing right now.
-        present.iter().for_each(|p| remove_superseded(p));
-        return;
-    }
-
-    // Which of the snapshot's pages the records' `source_to_output` can place —
-    // relevant to `uids` (kept for the one-release fallback) and to whether
-    // the snapshot file is still needed, below. `triples` needs no such check:
-    // the snapshot's own entries already carry `url`, complete, with no join
-    // against `source_to_output` at all — importing them can never produce the
-    // half-updated shape [`Unreadable::Inconsistent`] exists for.
-    let placeable: HashSet<&String> =
-        records.iter().flat_map(|r| r.source_to_output.keys()).collect();
-    let stranded = uids.keys().filter(|src| !placeable.contains(src)).count();
-    let triples: Vec<LiveEntry> =
-        live.entries.iter().filter(|e| !e.source_path.is_empty()).cloned().collect();
-
-    for mut record in records.iter().cloned() {
-        record.uids.clone_from(&uids);
-        record.triples = Some(triples.clone());
-        if let Err(e) = crate::build::manifest::published_record::save(paths, &record) {
-            log::info!(
-                "could not move the note IDs into the publish record ({e}) — leaving the \
-                 pre-fix file where it is; the next build retries"
-            );
-            return;
-        }
-    }
-    if stranded > 0 {
-        // Imported, but not superseded: `load` unions the snapshot in, so the
-        // baseline stays whole while the file stays. The next publish maps
-        // every live page and the first arm collects it.
-        log::info!(
-            "moved the note IDs into the publish record, but {stranded} published page(s) \
-             are not in any record's output map — keeping the pre-fix file until a \
-             publish can place them"
-        );
-        return;
-    }
-    log::info!(
-        "moved the note IDs into the publish record — the pre-fix copy of the \
-         whole article map is retired"
-    );
-    present.iter().for_each(|p| remove_superseded(p));
+/// Whether the records carry note IDs of their own, so the pre-fix snapshot has
+/// nothing left to add: read on, it would keep an address live that a later
+/// publish took down.
+fn superseded(records: &[PublishedSnapshot]) -> bool {
+    records.iter().any(|r| !r.uids.is_empty())
 }
 
-/// The delete that is safe because something else holds the same information.
-fn remove_superseded(legacy: &Path) {
-    // allow:unlink a retired record under .moss/data, not staging
-    match std::fs::remove_file(legacy) {
-        Ok(()) => log::info!(
-            "removed the superseded record at {} — the publish record has the live one",
-            legacy.display()
-        ),
-        // Unreadable does not block the unlink: `remove_file` never opens the
-        // file, so a dataless entry deletes exactly like a materialized one.
-        // A failure here is a real permissions
-        // problem, and costs only that the file keeps syncing.
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => log::info!(
-            "could not remove the superseded record at {} ({e}) — it will keep syncing",
-            legacy.display()
-        ),
-        Err(_) => {}
+/// Import the pre-fix snapshot into every record, once. Until it can be read,
+/// and while there is no record to import into, [`load`] answers from the
+/// snapshot itself.
+fn import_legacy_snapshot(paths: &MossPaths) {
+    if !legacy_paths(paths).iter().any(|p| p.exists()) {
+        return;
+    }
+    let Ok(records) = read_records(paths) else { return };
+    if superseded(&records) {
+        return;
+    }
+    let Baseline::Present(live) = read_legacy(paths) else { return };
+    let triples: Vec<LiveEntry> =
+        live.entries.into_iter().filter(|e| !e.source_path.is_empty()).collect();
+    if triples.is_empty() {
+        return;
+    }
+    for mut record in records {
+        record.uids = triples.iter().map(|e| (e.source_path.clone(), e.uid.clone())).collect();
+        record.triples = Some(triples.clone());
+        if let Err(e) = published_record::save(paths, &record) {
+            log::info!("could not move the note IDs into the publish record ({e}) — the next build retries");
+            return;
+        }
     }
 }
 

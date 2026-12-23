@@ -142,7 +142,7 @@ pub trait DeploySink: Send + Sync {
     }
 }
 
-/// A publish nobody is watching: `moss deploy` under `--quiet`, and every test
+/// A publish nobody is watching: `moss publish` under `--quiet`, and every test
 /// that only cares about the bytes on the wire.
 struct SilentSink;
 

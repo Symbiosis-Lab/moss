@@ -15,8 +15,8 @@ const CSS = fs.readFileSync(
 const TOKENS = `:root{\n${tokenBlock('light')}\n}`;
 
 const grid = () =>
-  '<div class="moss-grid" data-columns="1"><a class="moss-card" href="#">'
-  + '<div class="moss-card-content"><span class="moss-card-title">A</span></div></a></div>';
+  '<div class="moss-grid" data-columns="1"><a class="moss-card" data-shape="grid" href="#">'
+  + '<div class="moss-card-body moss-card-content"><span class="moss-card-title">A</span></div></a></div>';
 
 function page(before) {
   return `<!doctype html><html><head><meta charset="utf-8">

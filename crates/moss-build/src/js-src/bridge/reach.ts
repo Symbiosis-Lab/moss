@@ -19,6 +19,7 @@
  */
 
 import { boxOf, type Box } from "./point";
+import { documentSheets, importsLoaded, styleImport } from "./source-target";
 
 export interface ReachRequest {
   /** The stylesheet's path in the theme folder, as `style.css`. */
@@ -146,6 +147,10 @@ export function isThemeSheet(href: string | null, rel: string): boolean {
   try { return re.test(new URL(href).pathname); } catch { return false; }
 }
 
+function absolute(href: string | null, base: string): string | null {
+  try { return href && new URL(href, base).href; } catch { return null; }
+}
+
 /** The properties a rule sets from one of `tokens`, longhands for a shorthand. */
 function usedProps(decls: [string, string][], tokens: Set<string>, longhands: (p: string) => string[]): string[] {
   return decls.filter(([n, v]) => !n.startsWith("--") && refsOf(v).some((r) => tokens.has(r))).flatMap(([n]) => longhands(n));
@@ -172,6 +177,14 @@ export function installReach(win: Window) {
   // A new document is measured once its stylesheets have loaded.
   const ask = () => win.parent.postMessage({ type: "moss-reach-request" }, "*");
   if (doc.readyState === "complete") ask(); else win.addEventListener("load", ask, { once: true });
+  // A rebuild swaps the stylesheet's owner in place, and the new sheet loads after the page is updated.
+  doc.addEventListener("load", (e) => {
+    const t = e.target;
+    if (doc.readyState === "complete" && (t instanceof HTMLLinkElement || t instanceof HTMLStyleElement) && t.sheet) ask();
+  }, true);
+  const loading = (rel: string) =>
+    Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')).some((l) => !l.disabled && isThemeSheet(l.href, rel) && l.sheet?.href !== l.href) ||
+    Array.from(doc.querySelectorAll("style")).some((s) => isThemeSheet(absolute(styleImport(s), doc.baseURI), rel) && !importsLoaded(s));
 
   const expanded = new Map<string, string[]>();
   const scratch = doc.createElement("div").style;
@@ -216,11 +229,11 @@ export function installReach(win: Window) {
   function lineRule(req: ReachRequest): { sheets: CSSRule[][]; rule: StyleRuleLike | null } {
     const sheets: CSSRule[][] = [];
     const theme: CSSRule[] = [];
-    for (const sheet of Array.from(doc.styleSheets)) {
+    for (const { href, sheet } of documentSheets(doc)) {
       try {
         const rules = Array.from(sheet.cssRules);
         sheets.push(rules);
-        if (isThemeSheet(sheet.href, req.sheet)) theme.push(...rules);
+        if (isThemeSheet(href, req.sheet)) theme.push(...rules);
       } catch { /* another origin's */ }
     }
     return { sheets, rule: findRule(theme, req) };
@@ -243,9 +256,11 @@ export function installReach(win: Window) {
     };
   }
 
-  function probe(req: ReachRequest): ReachAnswer {
+  /** Null where the line's rule is in a stylesheet still loading: its request comes. */
+  function probe(req: ReachRequest): ReachAnswer | null {
     const t0 = win.performance.now();
     const { sheets, rule } = lineRule(req);
+    if (!rule && loading(req.sheet)) return null;
 
     const owned = candidates(sheets, req.token);
     const hosts = Array.from(owned).filter(([el]) => el.getClientRects().length > 0);
@@ -288,11 +303,12 @@ export function installReach(win: Window) {
 
   /** The token as a widget moves it: shown through the line's rule until put back. */
   let live: (() => void) | null = null;
-  /** Show `value` for the line's token, or put the page's own back for null; answers the value the line's rule declares, `via: "root"` where that rule was not found. */
-  function set(req: ReachRequest, value: string | null): { own: string; via: ReachAnswer["via"] } {
+  /** Show `value` for the line's token, or put the page's own back for null; answers the value the line's rule declares, `via: "root"` where that rule was not found, null where that rule is in a stylesheet still loading. */
+  function set(req: ReachRequest, value: string | null): { own: string; via: ReachAnswer["via"] } | null {
     live?.();
     live = null;
     const { rule } = lineRule(req);
+    if (!rule && loading(req.sheet)) return null;
     const own = declared(rule, req.token);
     if (value !== null) live = setToken(rule, req.token, value);
     // A length moves what it sizes: the outlines follow.

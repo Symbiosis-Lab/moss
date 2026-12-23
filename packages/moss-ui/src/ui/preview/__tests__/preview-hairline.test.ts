@@ -161,11 +161,27 @@ describe('PreviewHairline', () => {
     const painted = vi.fn();
     hairline.dissolveAfter(1500, painted);
     hairline.handOverToPaint();
-    hairline.cancelPendingDissolve();
     vi.advanceTimersByTime(5000);
     expect(painted).not.toHaveBeenCalled();
     // The paint completes it, not the timer.
     expect(bar()?.classList.contains('active')).toBe(true);
+  });
+
+  test('a paint that never came gives the bar back to the fallback, once; a pass that took the bar meanwhile ran it already', () => {
+    const settled = vi.fn();
+    const handedOver = () => { settled.mockClear(); hairline.start(); hairline.dissolveAfter(1500, settled); hairline.handOverToPaint(); };
+    handedOver();
+    hairline.paintLeft(1500);
+    vi.advanceTimersByTime(1000);
+    hairline.paintLeft(1500);
+    vi.advanceTimersByTime(500);
+    expect(settled).toHaveBeenCalledTimes(1);
+
+    handedOver();
+    hairline.cancelPendingDissolve();
+    hairline.paintLeft(1500);
+    vi.advanceTimersByTime(5000);
+    expect(settled).toHaveBeenCalledTimes(1);
   });
 
   // The `setBuildProgress() self-starts and never moves backwards` case was

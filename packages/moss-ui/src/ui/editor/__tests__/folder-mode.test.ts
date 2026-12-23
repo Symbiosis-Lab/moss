@@ -43,7 +43,7 @@ describe("FOLDER_CARDS", () => {
 
   it("Start writing description is the home-file CTA", () => {
     // The "Start writing" card creates the site's home file (index.md).
-    expect(t(FOLDER_CARDS[0].descKey)).toBe("Create home file");
+    expect(t(FOLDER_CARDS[0].descKey)).toBe("Create home page");
   });
 });
 

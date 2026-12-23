@@ -123,9 +123,9 @@ async fn a_crawl_writes_the_sites_chrome_beside_its_pages() {
     assert!(logo.starts_with("assets/imported/") && logo.ends_with(".svg"), "{logo}");
     assert_eq!(read(out, logo), SVG);
 
-    for (rel, weight) in [("about.md", 1), ("work.md", 2), ("contact.md", 3)] {
+    for (rel, order) in [("about.md", 1), ("work.md", 2), ("contact.md", 3)] {
         let note = read(out, rel);
-        assert!(note.contains(&format!("\nnav: true\nweight: {weight}\n---\n")), "{rel}:\n{note}");
+        assert!(note.contains(&format!("\nnav: true\norder: {order}\n---\n")), "{rel}:\n{note}");
     }
 
     let footer = read(out, "footer.md");
@@ -166,7 +166,7 @@ async fn what_the_folder_already_has_is_left_as_it_is() {
     assert!(!out.join("assets/favicon.svg").exists());
     assert_eq!(
         res.chrome.line().unwrap(),
-        "site chrome: nav 3 item(s), logo, footer left unchanged, favicon left unchanged"
+        "site chrome: nav 3 item(s), logo, footer left unchanged (this site's differs), favicon left unchanged"
     );
 }
 
@@ -246,8 +246,8 @@ async fn pages_the_menu_does_not_show_are_kept_out_of_the_nav_bar() {
 
     crawl(&site, out).await;
 
-    for (rel, weight) in [("a.md", 1), ("b.md", 2), ("c.md", 3)] {
-        assert!(read(out, rel).contains(&format!("\nnav: true\nweight: {weight}\n")), "{rel}");
+    for (rel, order) in [("a.md", 1), ("b.md", 2), ("c.md", 3)] {
+        assert!(read(out, rel).contains(&format!("\nnav: true\norder: {order}\n")), "{rel}");
     }
     for rel in ["d.md", "e.md", "f.md"] {
         assert!(read(out, rel).contains("\nnav: false\n---\n"), "{rel}");
@@ -280,11 +280,15 @@ const FONTS_CSS: &str = "@font-face { font-family: 'Field Sans'; font-style: nor
 const SCREEN_CSS: &str = "body { font-family: 'Field Sans', sans-serif; color: #202020; background: #fdfcf8 } .prose a { color: #2050c0 }";
 
 async fn design_site() -> Site {
+    design_site_with(SCREEN_CSS).await
+}
+
+async fn design_site_with(screen_css: &str) -> Site {
     let pages = [("/", DESIGN_HOME.replace("{head}", DESIGN_HEAD)), ("/notes", DESIGN_POST.replace("{head}", DESIGN_HEAD))];
     let mut site = site(&pages, &[]).await;
     for (path, body, kind) in [
         ("/fonts.css?family=Field+Sans", FONTS_CSS.as_bytes(), "text/css"),
-        ("/screen.css", SCREEN_CSS.as_bytes(), "text/css"),
+        ("/screen.css", screen_css.as_bytes(), "text/css"),
         ("/static/field-sans-latin.woff2", b"wOF2 field sans".as_slice(), "font/woff2"),
         ("/static/unused.woff2", b"wOF2 unused".as_slice(), "font/woff2"),
         ("/static/field-sans-italic.woff2", b"<html>not found</html>".as_slice(), "text/html"),
@@ -319,6 +323,56 @@ async fn a_crawl_writes_the_sites_look_as_moss_tokens_and_copies_its_font() {
 }
 
 #[tokio::test]
+async fn a_near_black_source_with_light_text_is_written_as_the_dark_scheme() {
+    let site = design_site_with("body { color: #ffffff; background: #000003 }").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path();
+
+    crawl(&site, out).await;
+
+    let css = read(out, ".moss/theme/style.css");
+    assert!(css.contains("--moss-color-bg: #000003;"), "{css}");
+    let config = read(out, ".moss/config.toml");
+    assert!(config.contains("color_scheme = \"dark\""), "{config}");
+}
+
+#[tokio::test]
+async fn a_light_page_under_a_translucent_black_wash_stays_light() {
+    let site = design_site_with("body { color: #333333; background: rgba(0,0,0,.04) }").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path();
+
+    crawl(&site, out).await;
+
+    let config = read(out, ".moss/config.toml");
+    assert!(config.contains("color_scheme = \"light\""), "{config}");
+}
+
+#[tokio::test]
+async fn a_translucent_dark_wash_over_a_light_page_is_not_a_dark_scheme_even_with_light_text() {
+    let site = design_site_with("body { color: #ffffff; background: rgba(0,0,0,.04) }").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path();
+
+    crawl(&site, out).await;
+
+    let config = read(out, ".moss/config.toml");
+    assert!(config.contains("color_scheme = \"light\""), "{config}");
+}
+
+#[tokio::test]
+async fn dark_text_on_a_black_page_is_not_a_dark_scheme() {
+    let site = design_site_with("body { color: #333333; background: #000000 }").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path();
+
+    crawl(&site, out).await;
+
+    let config = read(out, ".moss/config.toml");
+    assert!(config.contains("color_scheme = \"light\""), "{config}");
+}
+
+#[tokio::test]
 async fn a_theme_the_author_already_shaped_stays() {
     let site = design_site().await;
     let tmp = tempfile::tempdir().unwrap();
@@ -335,11 +389,12 @@ async fn a_theme_the_author_already_shaped_stays() {
 
 #[tokio::test]
 async fn a_stylesheet_that_cannot_be_read_or_is_imported_is_reported_and_its_host_slowed() {
+    // A `<style>`'s own import is read, as a moss-built site links its theme.
     let home = "<html><head><title>Studio Example</title>\
         <link rel=\"stylesheet\" href=\"/busy.css\">\
-        <style>@import url(\"/print.css\"); body { color: #202020 }</style></head>\
+        <style>@import url(\"/theme.css\") layer(themes);</style></head>\
         <body><main><article><p>Body text, long enough to be extracted as content by the generic scorer.</p></article></main></body></html>";
-    let mut site = site(&[("/", home.to_string())], &[]).await;
+    let mut site = site(&[("/", home.to_string())], &[("/theme.css", "@import url(\"/print.css\"); body { color: #202020 }")]).await;
     site._mocks.push(site.server.mock("GET", "/busy.css").with_status(429).create_async().await);
     let tmp = tempfile::tempdir().unwrap();
 
@@ -347,7 +402,9 @@ async fn a_stylesheet_that_cannot_be_read_or_is_imported_is_reported_and_its_hos
 
     let busy = format!("{}/busy.css", site.server.url());
     assert!(res.chrome.residuals.iter().any(|r| r.starts_with(&format!("stylesheet {busy} could not be read (429 "))), "{:?}", res.chrome.residuals);
-    assert!(res.chrome.residuals.iter().any(|r| r.ends_with("imports /print.css, which is not read")), "{:?}", res.chrome.residuals);
+    let theme = format!("{}/theme.css", site.server.url());
+    assert!(res.chrome.residuals.iter().any(|r| *r == format!("stylesheet {theme} imports /print.css, which is not read")), "{:?}", res.chrome.residuals);
+    assert!(!res.chrome.residuals.iter().any(|r| r.contains("imports /theme.css")), "{:?}", res.chrome.residuals);
     assert!(!res.rate_limited_hosts.is_empty(), "a 429 on a stylesheet slows its host as on a page");
 }
 
@@ -399,4 +456,123 @@ async fn a_token_named_only_in_a_comment_is_no_override_of_the_author_s() {
 
     let css = read(out, ".moss/theme/style.css");
     assert!(css.starts_with(own.trim_end()) && css.contains("--moss-color-text: #202020;"), "{css}");
+}
+
+#[tokio::test]
+async fn a_menu_item_worded_unlike_its_page_title_keeps_its_words_as_the_nav_label() {
+    let header = "<header><nav><ul><li><a href=\"/about\">about</a></li>\
+        <li><a href=\"/work\">\u{2724} Work \u{2724}</a></li>\
+        <li><a href=\"/contact\">Contact</a></li></ul></nav></header>";
+    let mut pages = full_pages();
+    pages[0].1 = home_html(HEAD_FULL, header, FOOTER_FULL);
+    let site = site(&pages, &[("/logo.svg", SVG), ("/favicon.svg", SVG)]).await;
+    let tmp = tempfile::tempdir().unwrap();
+    crawl(&site, tmp.path()).await;
+
+    let about = read(tmp.path(), "about.md");
+    assert!(about.contains("\nnav: true\norder: 1\nnav_label: \"about\"\n---\n"), "{about}");
+    let work = read(tmp.path(), "work.md");
+    assert!(work.contains("\nnav_label: \"\u{2724} Work \u{2724}\"\n"), "{work}");
+    let contact = read(tmp.path(), "contact.md");
+    assert!(!contact.contains("nav_label"), "a label equal to the title says nothing new: {contact}");
+}
+
+#[tokio::test]
+async fn only_the_dated_feed_sets_the_folders_grid() {
+    let cards = |names: &[&str]| names.iter().map(|name| format!(r#"<article class="post"><h2><a href="/{name}/">{name}</a></h2></article>"#)).collect::<String>();
+    let pages = ["one", "two", "three", "four", "five"].map(|name| format!("/{name}/"));
+    for (grid, placement, expected) in [("picks", "", false), ("feed", "", true), ("feed", ".feed > * {grid-column:2}", false)] {
+        let html = format!(r#"<html><head><title>Journal</title><style>.{grid} {{display:grid;grid-template-columns:repeat(3, 1fr)}}
+            {placement} @media (max-width:600px) {{.{grid} {{grid-template-columns:1fr}}}}</style></head>
+            <body class="home-template"><main><h2>Selected</h2><section class="picks">{}</section>
+            <h2>Latest</h2><section class="feed">{}</section></main></body></html>"#,
+            cards(&["three", "five", "four"]), cards(&["one", "two"]));
+        let mut routes = vec![("/", html)];
+        for (day, path) in (1..=5).rev().zip(&pages) {
+            routes.push((path.as_str(), format!(r#"<html><head><title>{path}</title><meta property="article:published_time" content="2026-01-0{day}T08:00:00Z"></head><body class="post-template">{}</body></html>"#, article(path))));
+        }
+        let site = site(&routes, &[]).await;
+        let out = tempfile::tempdir().unwrap();
+        crawl(&site, out.path()).await;
+        let saved = read(out.path(), "index.md");
+        assert!(saved.contains(":::grid 3"), "{saved}");
+        assert_eq!(saved.contains("children_style: \"grid\""), expected, "{grid} {placement}: {saved}");
+        if expected {
+            std::fs::write(out.path().join("index.md"), saved.replace("children_style: \"grid\"", "children_style: \"summary\"")).unwrap();
+            crawl(&site, out.path()).await;
+            assert!(read(out.path(), "index.md").contains("children_style: \"summary\""));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_hero_needs_a_visible_tagline_and_the_matching_saved_cover() {
+    for (image, words, expected) in [("cover.svg", "Studio stories", true), ("other.svg", "Studio stories", false), ("cover.svg", "", false)] {
+        let html = format!(r#"<html><head><title>Studio</title><meta property="og:image" content="/cover.svg"></head>
+            <body class="home-template"><header class="site-cover"><img class="cover-image" src="/{image}">
+            <div class="cover-description">{words}</div></header><main>{}</main></body></html>"#, article("From the studio."));
+        let site = site(&[("/", html)], &[("/cover.svg", SVG), ("/other.svg", SVG)]).await;
+        let out = tempfile::tempdir().unwrap();
+        crawl(&site, out.path()).await;
+        let saved = read(out.path(), "index.md");
+        assert_eq!(saved.contains(":::hero"), expected, "{saved}");
+        if expected {
+            assert!(saved.contains("# Studio stories\n:::") && saved.contains("From the studio."), "{saved}");
+            std::fs::write(out.path().join("index.md"), saved.replace("Studio stories", "Edited")).unwrap();
+            crawl(&site, out.path()).await;
+            let kept = read(out.path(), "index.md");
+            assert!(kept.contains("# Edited") && kept.matches(":::hero").count() == 1, "{kept}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn fluid_columns_share_the_home_page_width_and_heading_scale() {
+    let html = r#"<html><head><title>Portfolio</title><style>html {font-size:16px} main h1 {letter-spacing:-.125rem}</style></head>
+      <body><main><smp-section data-layout="fluid"><smp-content><h1 data-font-size-xl="5rem" data-font-size-xs="2rem" data-line-height-xl="4rem" data-line-height-xs="2.5rem">Design practice</h1></smp-content>
+      <smp-row id="intro"><smp-column data-xl-width="7"><p>Introduction to our small design practice.</p></smp-column>
+      <smp-column data-xl-width="5"><p>Plans for our next studio show.</p></smp-column></smp-row></smp-section>
+      <smp-section data-force-fullscreen="true"><smp-row id="partial"><smp-column data-xl-width="4">More</smp-column>
+      <smp-column data-xl-width="8">About our work.</smp-column></smp-row></smp-section></main></body></html>"#;
+    let site = site(&[("/", html.into())], &[]).await;
+    let out = tempfile::tempdir().unwrap();
+    crawl(&site, out.path()).await;
+    let saved = read(out.path(), "index.md");
+    assert!(saved.contains("content_width: \"full\"") && saved.contains(":::grid 2 7:5"), "{saved}");
+    let css = read(out.path(), ".moss/theme/style.css");
+    assert!(css.contains("body[data-page=\"home\"]") && css.contains("--moss-read-h1: 5rem") && css.contains("--moss-read-h1: 2rem"), "{css}");
+    assert!(css.contains("article h1:not(.moss-article-title, .moss-card-title)") && css.contains("line-height: 0.8;") && css.contains("line-height: 1.25;"), "{css}");
+    assert!(css.contains("letter-spacing: -0.025em;") && css.contains("letter-spacing: -0.0625em;"), "{css}");
+}
+
+#[tokio::test]
+async fn a_split_intro_keeps_the_picture_on_the_side_the_page_specifies() {
+    for side in ["right", "left", "unknown"] {
+        let html = format!(r#"<html><head><title>Journal</title></head><body><main>
+            <div class="hero-grid is-hero-image-{side}"><figure class="hero-image"><img src="/intro.svg"></figure>
+            <div class="hero-content"><h1>Dispatches</h1><p>Our latest work from the harbour, with a monthly letter.</p></div></div>
+            <h2>Recent news</h2><p>More reports and interviews.</p></main></body></html>"#);
+        let site = site(&[("/", html)], &[("/intro.svg", SVG)]).await;
+        let out = tempfile::tempdir().unwrap();
+        crawl(&site, out.path()).await;
+        let saved = read(out.path(), "index.md");
+        assert_eq!(saved.contains(":::grid 2 {page}"), side != "unknown", "{saved}");
+        if side != "unknown" {
+            assert_eq!(saved.find("# Dispatches").unwrap() < saved.find("![").unwrap(), side == "right", "{saved}");
+            assert!(saved.contains(":::\n\n## Recent news"), "{saved}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_fluid_footer_cannot_widen_a_fixed_homepage() {
+    let html = r#"<html><head><title>Studio</title></head><body><main>
+      <smp-section data-layout="grid"><smp-row id="intro"><smp-column data-xl-width="7"><p>News of our first workshop.</p></smp-column>
+      <smp-column data-xl-width="5"><p>More about our new studio.</p></smp-column></smp-row></smp-section></main>
+      <footer><smp-section data-layout="fluid"><smp-row id="contact"><smp-column>Mail</smp-column><smp-column>Phone</smp-column></smp-row></smp-section></footer></body></html>"#;
+    let site = site(&[("/", html.into())], &[]).await;
+    let out = tempfile::tempdir().unwrap();
+    crawl(&site, out.path()).await;
+    let saved = read(out.path(), "index.md");
+    assert!(saved.contains(":::grid 2 7:5") && !saved.contains("content_width:"), "{saved}");
 }

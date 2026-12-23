@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>LSUIElement</key>
+    <true/>
+
+    <!-- User-visible app name (Dock, Finder, About). English brand is "moss";
+         per-locale overrides live in <lang>.lproj/InfoPlist.strings (青苔 for
+         zh-Hans/zh-Hant; de keeps moss). CFBundleAllowMixedLocalizations lets macOS pick the
+         system-locale override even though the base development region is en. -->
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>moss</string>
+    <key>CFBundleAllowMixedLocalizations</key>
+    <true/>
+
+    <key>CFBundleIconName</key>
+    <string>moss</string>
+
+    <!-- NSServices Configuration for Context Menu Integration -->
+    <!-- Note: NO NSIconName key = appears at TOP LEVEL of context menu -->
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <!-- Menu item name that appears in Finder's context menu.
+                 Names the outcome the user actually gets: the folder is built
+                 and its website opens in a live preview. Publishing it to the
+                 web is a separate, explicit step inside the app. -->
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Preview Website</string>
+            </dict>
+
+            <!-- Objective-C method selector to call in our service handler -->
+            <!-- SHORT form without colons - full selector in Rust code -->
+            <key>NSMessage</key>
+            <string>publishFolder</string>
+
+            <!-- Application that provides this service -->
+            <key>NSPortName</key>
+            <string>moss</string>
+
+            <!-- Restrict service to appear only in Finder -->
+            <key>NSRequiredContext</key>
+            <dict>
+                <key>NSApplicationIdentifier</key>
+                <string>com.apple.finder</string>
+            </dict>
+
+            <!-- Folders only: "Preview Website" has folder semantics. Opening a
+                 single .md file is the document association's job
+                 (bundle.fileAssociations → CFBundleDocumentTypes). -->
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.folder</string>
+            </array>
+        </dict>
+    </array>
+
+    <!-- Declare the Markdown UTI so macOS recognizes it -->
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>net.daringfireball.markdown</string>
+            <key>UTTypeDescription</key>
+            <string>Markdown Document</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>md</string>
+                    <string>markdown</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -73,13 +73,11 @@ fn a_feed_item_shows_the_picture_its_page_shares() {
 fn a_syndicated_copy_shows_the_picture_its_page_shares() {
     use moss_build::syndication::{channel::{ChannelSpec, Form}, shape::{shape_with, ShapeOptions}};
     let site = covered_site();
-    let map_path = moss_build::moss_paths::MossPaths::new(&site.root).article_map();
-    let map: moss_build::build::scan::article_map::ArticleMap =
-        serde_json::from_str(&std::fs::read_to_string(map_path).unwrap()).unwrap();
+    let map = moss_build::build::scan::article_map::ArticleMap::load(&site.root.join(".moss")).unwrap();
     let spec = ChannelSpec { forms: vec![Form::Long], ..Default::default() };
     for title in COVERED {
         let post = map.articles.values().find(|a| a.title == title).unwrap();
-        let shaped = shape_with(post, &spec, "https://example.org", &ShapeOptions::default()).unwrap();
+        let shaped = shape_with(&map.body_of(post).unwrap().of(post), &spec, "https://example.org", &ShapeOptions::default()).unwrap();
         assert_eq!(shaped.article.unwrap().cover.as_deref(), Some("https://example.org/field-notes/one.png"), "{title}");
     }
 }

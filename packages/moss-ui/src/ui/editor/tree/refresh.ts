@@ -124,6 +124,8 @@ export interface RefreshHost {
   /** Folder id → child ids in display order — only the shape. Written here and nowhere else. */
   readonly dirIndex: Map<EntryId, EntryId[]>;
   update(fn: (view: TreeView) => TreeView): void;
+  /** Where a path is being moved from by a command still running, so a listing mid-move keeps the entry's identity. */
+  movingFrom(to: string): string | null;
   /** Drop selected ids that no longer exist and notify if the selection changed. */
   reconcileSelection(validIds: Set<EntryId>): void;
   /** May a refresh run now, or is an inline edit open? */
@@ -138,6 +140,8 @@ export interface RefreshHost {
 }
 
 export class TreeRefresh {
+  // The first accepted listing settles a failed batch, even after a timeout or retry.
+  private pendingRemoval: { id: EntryId; path: string; removed: () => void } | null = null;
   private readonly state: RefreshState = {
     showInternal: false,
     indexWriteEpoch: createGenerationToken(),
@@ -162,6 +166,7 @@ export class TreeRefresh {
   /** Unmount, via the mount signal's abort: drop the event subscriptions,
    *  disarm the retry, and empty the index this module alone writes. */
   private dispose(): void {
+    this.pendingRemoval = null;
     this.state.indexWriteEpoch.bump();
     for (const unlisten of this.unlistenFns.splice(0)) unlisten();
     this.clearRefreshRetry();
@@ -182,8 +187,14 @@ export class TreeRefresh {
    * render that follows would tear the input down) rather than dropping the
    * work; `flushPendingWork` runs it once the edit concludes.
    */
-  public async refreshAndRender(): Promise<void> {
+  public async refreshAndRender(removed?: () => void): Promise<void> {
     const { host } = this;
+    if (removed) {
+      const registry = host.registry();
+      const id = registry.activeEntryId;
+      const path = registry.pathOf(id);
+      if (id !== null && path !== null) this.pendingRemoval = { id, path, removed };
+    }
     if (!host.gate.admit('refresh')) return;
     if (!await this.refreshTree()) return;
     host.render();
@@ -306,6 +317,10 @@ export class TreeRefresh {
     // which is why this clears before flattenTree's walk, but doing so
     // here (not at the top of the function) is exactly what keeps the index
     // intact through a failure/timeout above.
+    const pending = this.pendingRemoval;
+    this.pendingRemoval = null;
+    const registry = host.registry();
+    const watching = pending && pending.id === registry.activeEntryId && pending.path === registry.pathOf(pending.id);
     host.dirIndex.clear();
     this.flattenTree(tree);
     this.clearRefreshRetry();
@@ -320,7 +335,8 @@ export class TreeRefresh {
     // and break subsequent shift+click range computation. Reconcile drops
     // them and falls back anchor/focus to a surviving member if either
     // disappeared (per FileSelection.reconcile contract).
-    host.reconcileSelection(new Set(host.registry().allIds()));
+    host.reconcileSelection(new Set(registry.allIds()));
+    if (watching && registry.activeEntryId === null && !registry.recordAt(pending.path)) pending.removed();
     await host.refreshDerivations();
     return !this.state.indexWriteEpoch.isStale(epoch);
   }
@@ -488,9 +504,10 @@ export class TreeRefresh {
       }
     };
     walk(node);
+    const movingFrom = (to: string) => host.movingFrom(to);
     host.registry().reconcileSnapshot(entries, mainReconcile
-      ? { pathPrefix: PROJECT_ROOT_REL, excludePrefixes: ['.moss'] }
-      : { pathPrefix: '.moss' });
+      ? { pathPrefix: PROJECT_ROOT_REL, excludePrefixes: ['.moss'], movingFrom }
+      : { pathPrefix: '.moss', movingFrom });
     // Every listed path was just reconciled, so each has an id.
     const idOf = (path: string): EntryId => {
       const id = host.registry().getByPath(path);

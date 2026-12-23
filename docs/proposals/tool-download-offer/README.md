@@ -1,7 +1,7 @@
 # Offer missing tools with a Download button
 
-- **Status:** In progress. The build offers the download, and `moss tools download` fetches the tool. The desktop app's Download button is built from a private repository.
-- **Where the work would land:** the binary resolver, the advisory model and the build's advisory output in this repository. The advisory card and its Download button are in the desktop app, which is built from a private repository.
+- **Status:** In progress. The build offers the download, and `moss tools download` fetches the tool. The desktop app's card has the Download button.
+- **Where the work would land:** the binary resolver, the advisory model and the build's advisory output in this repository. The advisory card and its Download button are in the desktop app's preview (`packages/moss-ui/src/ui/preview`).
 
 ## The problem
 

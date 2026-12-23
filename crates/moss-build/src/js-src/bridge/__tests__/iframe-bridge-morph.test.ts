@@ -32,7 +32,22 @@ import {
   resetBodyAttributeMemory,
 } from "../morph-guard";
 
-import { applyMorph } from "./apply-morph";
+import { mergePage, resetBase } from "../scripted/morph-merge";
+import { forceRepaint } from "../morph-guard";
+
+/** The merge the bridge makes of a fetched page, as the handler calls it. */
+function applyMorph(html: string): { added: number; removed: number } {
+  const { added, removed } = mergePage(new DOMParser().parseFromString(html, "text/html"));
+  forceRepaint();
+  return { added, removed };
+}
+
+// jsdom fetches no import, and models every import rule as loaded: a test marks the styles whose import has.
+const importLoaded = vi.hoisted(() => new WeakSet<Element>());
+vi.mock("../source-target", async (original) => ({
+  ...(await original<typeof import("../source-target")>()),
+  importsLoaded: (style: Element) => importLoaded.has(style),
+}));
 
 /** The shipped bridge bundle — the exact bytes Rust injects into every preview
  *  page as `<script id="moss-bridge" data-moss-permanent>`. Read from disk (not
@@ -49,6 +64,7 @@ describe("iframe-bridge morph handler (local harness)", () => {
     document.body.innerHTML = "";
     for (const a of Array.from(document.body.attributes)) document.body.removeAttribute(a.name);
     resetBodyAttributeMemory();
+    resetBase();
   });
 
   test("syncs <body>'s own attributes, which an innerHTML morph never touches", () => {
@@ -183,12 +199,88 @@ describe("iframe-bridge morph handler (local harness)", () => {
     expect(document.getElementById("keep")).not.toBeNull();
   });
 
-  test("morphs <head> content (e.g. a changed stylesheet href) in place", () => {
-    document.head.innerHTML = `<link rel="stylesheet" href="/site.css?v=1">`;
+  test("a changed stylesheet keeps the old sheet applied until the new one has loaded", () => {
+    // Rewriting the href in place drops the old sheet, and with it a token's scrubbed value, before the
+    // new sheet applies: for a frame the page showed the core ink.
+    document.head.innerHTML = `<link rel="stylesheet" href="/_moss/style.c1.css"><link rel="stylesheet" href="/_moss/theme/style.A.css">`;
+    const core = document.head.querySelector('link[href="/_moss/style.c1.css"]');
+    const old = document.head.querySelector('link[href="/_moss/theme/style.A.css"]');
     applyMorph(
-      `<html><head><link rel="stylesheet" href="/site.css?v=2"></head><body></body></html>`,
+      `<html><head><link rel="stylesheet" href="/_moss/style.c1.css"><link rel="stylesheet" href="/_moss/theme/style.B.css"></head><body></body></html>`,
     );
-    expect(document.head.querySelector("link")!.getAttribute("href")).toBe("/site.css?v=2");
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/_moss/style.c1.css", "/_moss/theme/style.A.css", "/_moss/theme/style.B.css"]);
+    expect(document.head.querySelector('link[href="/_moss/style.c1.css"]')).toBe(core);
+    expect(document.head.querySelector('link[href="/_moss/theme/style.A.css"]')).toBe(old);
+    document.head.querySelector('link[href="/_moss/theme/style.B.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toEqual(["/_moss/style.c1.css", "/_moss/theme/style.B.css"]);
+  });
+
+  test("a rebuild that adds a sheet as well as renaming one holds the old sheet for its own successor", () => {
+    document.head.innerHTML = `<link rel="stylesheet" href="/_moss/theme/style.A.css">`;
+    applyMorph(
+      `<html><head><link rel="stylesheet" href="/_moss/extra.X.css"><link rel="stylesheet" href="/_moss/theme/style.B.css"></head><body></body></html>`,
+    );
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/_moss/extra.X.css", "/_moss/theme/style.A.css", "/_moss/theme/style.B.css"]);
+    document.head.querySelector('link[href="/_moss/extra.X.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toContain("/_moss/theme/style.A.css");
+    document.head.querySelector('link[href="/_moss/theme/style.B.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toEqual(["/_moss/extra.X.css", "/_moss/theme/style.B.css"]);
+  });
+
+  test("a rebuild that renames nothing keeps holding the old sheet while the new one loads", () => {
+    document.head.innerHTML = `<link rel="stylesheet" href="/t.A.css">`;
+    const old = document.head.querySelector('link[href="/t.A.css"]');
+    const head = `<html><head><link rel="stylesheet" href="/t.B.css"></head><body></body></html>`;
+    applyMorph(head);
+    applyMorph(head);
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/t.A.css", "/t.B.css"]);
+    expect(document.head.querySelector('link[href="/t.A.css"]')).toBe(old);
+    document.head.querySelector('link[href="/t.B.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toEqual(["/t.B.css"]);
+  });
+
+  test("a sheet that fails to load still lets the old one go, and a rebuild before the load replaces it", () => {
+    document.head.innerHTML = `<link rel="stylesheet" href="/t.A.css">`;
+    applyMorph(`<html><head><link rel="stylesheet" href="/t.B.css"></head><body></body></html>`);
+    applyMorph(`<html><head><link rel="stylesheet" href="/t.C.css"></head><body></body></html>`);
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/t.B.css", "/t.C.css"]);
+    document.head.querySelector('link[href="/t.C.css"]')!.dispatchEvent(new Event("error"));
+    expect(hrefs()).toEqual(["/t.C.css"]);
+  });
+
+  describe("a theme layered with <style>@import", () => {
+    const layered = (name: string) => `<style>@import url("/_moss/theme/${name}.css") layer(themes);</style>`;
+    const imports = () => Array.from(document.head.querySelectorAll("style"), (s) => /theme\/([\w.]+)\.css/.exec(s.textContent!)![1]);
+    test("keeps the old theme applied until the new one has loaded", () => {
+      document.head.innerHTML = `<link rel="stylesheet" href="/_moss/style.c1.css">${layered("style.A")}`;
+      const old = document.head.querySelector("style");
+      applyMorph(`<html><head><link rel="stylesheet" href="/_moss/style.c1.css">${layered("style.B")}</head><body></body></html>`);
+      expect(imports()).toEqual(["style.A", "style.B"]);
+      expect(document.head.querySelector("style")).toBe(old);
+      const incoming = document.head.querySelectorAll("style")[1];
+      importLoaded.add(incoming);
+      incoming.dispatchEvent(new Event("load"));
+      expect(imports()).toEqual(["style.B"]);
+    });
+
+    test("lets the old theme go when the new one fails, and a rebuild before the load replaces it", () => {
+      document.head.innerHTML = layered("style.A");
+      applyMorph(`<html><head>${layered("style.B")}</head><body></body></html>`);
+      applyMorph(`<html><head>${layered("style.C")}</head><body></body></html>`);
+      expect(imports()).toEqual(["style.B", "style.C"]);
+      document.head.querySelectorAll("style")[1].dispatchEvent(new Event("error"));
+      expect(imports()).toEqual(["style.C"]);
+    });
+
+    test("leaves an inline style with no import alone", () => {
+      document.head.innerHTML = `<style>h1{color:red}</style>${layered("style.A")}`;
+      applyMorph(`<html><head><style>h1{color:red}</style>${layered("style.A")}</head><body></body></html>`);
+      expect(document.head.querySelectorAll("style")).toHaveLength(2);
+    });
   });
 
   test("recreated elements keep correct-case localNames in every namespace (createNode uses localName, not tagName)", () => {
@@ -628,6 +720,49 @@ describe.runIf(bundleExists)("shipped bridge finds the shell by its preview fram
 
 // Drive the shipped handler rather than mirroring its acknowledgement logic.
 describe("shipped morph failure correlation", () => {
+  it("a slow response cannot replace a newer edit", async () => {
+    const { w, start, replies } = await framedPage("<html><body>before</body></html>");
+    let finish!: () => void;
+    const fetch = vi.fn().mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ ok: true, text: async () => "<body>older</body>" });
+    })).mockResolvedValue({ ok: true, text: async () => "<body>newer</body>" });
+    w.fetch = fetch;
+    const send = (gen: number) => w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen } }));
+    try {
+      start();
+      send(1);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+      send(2);
+      await vi.waitFor(() => expect(replies).toContainEqual(expect.objectContaining({ gen: 2, type: "moss-morph-applied" })));
+      finish();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(w.document.body.textContent).toBe("newer");
+    } finally { w.close(); }
+  });
+
+  it("ignores morph requests from another frame", async () => {
+    const { w, start } = await framedPage("<html><body></body></html>");
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 });
+    w.fetch = fetch;
+    try {
+      start();
+      w.dispatchEvent(new w.MessageEvent("message", { source: w, data: { type: "moss-morph", gen: 9 } }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fetch).not.toHaveBeenCalled();
+    } finally { w.close(); }
+  });
+
+  it("the hidden copy starts no bridge", async () => {
+    const { w, start } = await framedPage("<html><body></body></html>");
+    const frame = w.document.createElement("iframe");
+    frame.setAttribute("data-moss-scripted-load", "");
+    Object.defineProperty(w, "frameElement", { value: frame });
+    try {
+      start();
+      expect("__bridgeInitCount" in w).toBe(false);
+    } finally { w.close(); }
+  });
+
   it.each(["script-change", "fetch-error"])("echoes the request generation on %s", async (failure) => {
     const { w, replies, start } = await framedPage('<!doctype html><html><head><script src="/_moss/js/old.js"></script></head><body></body></html>');
     (w as any).fetch = async () => failure === "fetch-error"
@@ -635,7 +770,7 @@ describe("shipped morph failure correlation", () => {
       : { ok: true, text: async () => '<html><head><script src="/_moss/js/new.js"></script></head><body></body></html>' };
     try {
       start();
-      w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-morph", gen: 42 } }));
+      w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen: 42 } }));
       for (let i = 0; i < 12; i++) await Promise.resolve();
       expect(replies).toContainEqual(expect.objectContaining({ type: "moss-morph-failed", gen: 42 }));
     } finally { w.close(); }
@@ -645,22 +780,49 @@ describe("shipped morph failure correlation", () => {
 // What a theme's script drew (a map) must not vanish while the frame it hid comes back.
 describe("shipped morph on a page that runs the site's own script", () => {
   const page = (script: string) => `<html><head></head><body><main><div class="frame" hidden></div></main>${script.startsWith("<") ? script : `<script src="${script}"></script>`}</body></html>`;
-  const morph = async (src: string) => {
+  const morph = async (src: string, body = "draw();") => {
     const { w, replies, start } = await framedPage(page(src));
     let fetches = 0;
-    (w as any).fetch = async () => (fetches++, { ok: true, text: async () => page(src) });
+    // The page is fetched for a morph; a script is read to see whether it does anything.
+    (w as any).fetch = async (url: string) => (/\.js$/.test(url) ? { ok: true, text: async () => body } : (fetches++, { ok: true, text: async () => page(src) }));
     start();
     w.document.querySelector("main")!.append(Object.assign(w.document.createElement("figure"), { className: "drawn" }));
-    w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-morph", gen: 9 } }));
+    w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen: 9 } }));
     await vi.waitFor(() => expect(replies.some((r) => r?.gen === 9)).toBe(true));
     return { w, fetches, reply: replies.find((r) => r?.gen === 9) };
   };
+
+  it("an old load timing out during a newer script probe cannot rule out the page", async () => {
+    const { w, replies, start } = await framedPage(page("/theme.js"));
+    Object.assign(w, { __mossWatch: { mutationObservers: 0 } });
+    w.fetch = vi.fn().mockResolvedValueOnce({ ok: true, text: async () => "draw();" })
+      .mockImplementation(() => new Promise(() => {}));
+    const send = (gen: number) => w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen } }));
+    try {
+      start();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      send(1);
+      const copy = () => w.document.querySelector("iframe[data-moss-scripted-load]");
+      await vi.waitFor(() => expect(copy()).not.toBeNull());
+      send(2);
+      await vi.waitFor(() => expect(copy()).toBeNull(), { timeout: 3500 });
+      expect(w.sessionStorage.getItem("moss-morph-ruled:src:/theme.js")).toBeNull();
+      expect(replies.some(r => r.gen === 1)).toBe(false);
+    } finally { w.close(); }
+  });
+
+  it("morphs a page whose theme script is only a comment", async () => {
+    const { w, reply } = await morph("/_moss/theme/script.0a1b.js", "/* This site needs no script. */\n");
+    try {
+      expect(reply?.type).toBe("moss-morph-applied");
+    } finally { w.close(); }
+  });
 
   it.each(["/_moss/theme/script.0a1b.js", "/notes/essay.js"])("reloads rather than erase what %s drew", async (src) => {
     const { w, fetches, reply } = await morph(src);
     try {
       expect(fetches).toBe(0);
-      expect(reply).toEqual(expect.objectContaining({ type: "moss-morph-declined", scripts: [`src:${src}`] }));
+      expect(reply).toEqual(expect.objectContaining({ type: "moss-morph-declined", detail: `not-settled src:${src}` }));
       expect(w.document.querySelector("figure.drawn")).not.toBeNull();
       expect(w.document.querySelector(".frame")!.hasAttribute("hidden")).toBe(true);
     } finally { w.close(); }
@@ -685,7 +847,7 @@ describe("shipped morph color scheme policy", () => {
     const { w, replies, start } = await framedPage(page(fixed), { dark: opposite === "dark" });
     let next = page(fixed);
     (w as any).fetch = async () => ({ ok: true, text: async () => next });
-    const send = (data: unknown) => w.dispatchEvent(new w.MessageEvent("message", { data }));
+    const send = (data: unknown) => w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data }));
     try {
       w.localStorage.setItem("moss-theme", opposite);
       start();
@@ -721,7 +883,7 @@ describe("shipped morph with focus inside the page", () => {
     w.Element.prototype.scrollIntoView = scrolled;
     start();
     focus(w.document);
-    w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-morph", gen: 1 } }));
+    w.dispatchEvent(new w.MessageEvent("message", { source: w.parent, data: { type: "moss-morph", gen: 1 } }));
     await vi.waitFor(() => expect(replies).toContainEqual(expect.objectContaining({ type: "moss-morph-applied", gen: 1 })));
     return { d: w.document, scrolled, close: () => w.close() };
   }
@@ -757,5 +919,35 @@ describe("shipped morph with focus inside the page", () => {
       expect(q.value).toBe("typed");
       expect([q.selectionStart, q.selectionEnd]).toEqual([2, 2]);
     } finally { close(); }
+  });
+});
+
+describe.runIf(bundleExists)("shipped bridge answers in the page's own lines and elements", () => {
+  const PAGE_HTML =
+    '<html><head></head><body><h1 data-source-line="1">Title</h1>' +
+    '<div data-source-file="notes/part.md" data-source-host="4"><p data-source-line="3"><img id="theirs"></p></div>' +
+    '<p data-source-line="6"><img id="ours"></p></body></html>';
+
+  async function ask(method: string, ...args: unknown[]) {
+    const { w, replies, start } = await framedPage(PAGE_HTML);
+    start();
+    w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-rpc-call", id: 1, method, args } }));
+    const reply = replies.find((r) => r?.type === "moss-rpc-result" && r.id === 1);
+    return { w, reply };
+  }
+
+  it("a line of the page is not matched by an embedded block that has the same line in its own file", async () => {
+    const { w, reply } = await ask("scrollToSourceLine", 3, false, false, false);
+    try { expect(reply).toMatchObject({ result: 1, error: undefined }); } finally { w.close(); }
+  });
+
+  it("a selector with the page's file argument finds and restyles only the page's own element", async () => {
+    const found = await ask("document.querySelector", "img", null);
+    try { expect(found.reply.result.attributes.id).toBe("ours"); } finally { found.w.close(); }
+    const styled = await ask("element.setStyle", "img", "object-position", "10% 20%", null);
+    try {
+      expect(styled.w.document.getElementById("ours")!.style.objectPosition).toBe("10% 20%");
+      expect(styled.w.document.getElementById("theirs")!.style.objectPosition).toBe("");
+    } finally { styled.w.close(); }
   });
 });

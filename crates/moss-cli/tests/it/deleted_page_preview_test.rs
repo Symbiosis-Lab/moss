@@ -44,7 +44,9 @@ impl Folder {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_moss-cli"));
         command.arg("build").arg(&self.site).args(["--serve", "--no-plugins"]);
         if watch {
-            command.arg("--watch").env("MOSS_TEST_SWEEP_TICK_MS", "300");
+            command.env("MOSS_TEST_SWEEP_TICK_MS", "300");
+        } else {
+            command.arg("--no-watch");
         }
         let child = spawn_piped(command, &self.home);
         let port = port_from_url_line(&child.wait_for_access_line(Duration::from_secs(60)));

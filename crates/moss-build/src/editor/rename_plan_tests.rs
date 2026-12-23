@@ -470,12 +470,12 @@ fn batch_move_two_files_into_one_folder_keeps_every_link_resolving() {
 
     let x_out = r(root, "merged/x.md");
     let rr = extract_md_references(&x_out).into_iter().next().expect("x's own link");
-    let resolved = resolve_by_route(ref_route(&rr.syntax), &rr.text, "merged/x.md", &ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex }, &idx.graph);
+    let resolved = resolve_by_route(dest_form(&x_out, &rr) == DestForm::Wiki, ref_route(&rr.syntax), &rr.text, "merged/x.md", &ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex }, &idx.graph);
     assert_eq!(resolved.as_deref(), Some("merged/y.md"), "x's link to y must resolve to the moved y, text was {:?}", rr.text);
 
     let hub_out = r(root, "hub.md");
     for rr in extract_md_references(&hub_out) {
-        let resolved = resolve_by_route(ref_route(&rr.syntax), &rr.text, "hub.md", &ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex }, &idx.graph);
+        let resolved = resolve_by_route(dest_form(&hub_out, &rr) == DestForm::Wiki, ref_route(&rr.syntax), &rr.text, "hub.md", &ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex }, &idx.graph);
         let target = resolved.expect("hub's links must still resolve");
         assert!(target == "merged/x.md" || target == "merged/y.md", "unexpected target {target}");
     }
@@ -662,33 +662,30 @@ fn bare_wikilink_matches_an_index_stem_folder_home_unconditionally() {
     let idx = Indexes::build(&post_files);
     let rr = extract_md_references(&out).into_iter().next().expect("the wikilink");
     let ctx = ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &NoUrlIndex };
-    let resolved = resolve_by_route(ref_route(&rr.syntax), &rr.text, "index.md", &ctx, &idx.graph);
+    let resolved = resolve_by_route(true, ref_route(&rr.syntax), &rr.text, "index.md", &ctx, &idx.graph);
     assert_eq!(resolved.as_deref(), Some("articles/index.md"), "must resolve to the moved folder's home, text was {:?}", rr.text);
 }
 
 #[test]
-fn renaming_the_tiebreak_winner_of_two_same_stem_files_rewrites_the_bare_wikilink() {
+fn renaming_the_first_of_two_matching_notes_keeps_the_ambiguous_wikilink() {
     let tmp = tempfile::tempdir().unwrap();
     let root = &fs::canonicalize(tmp.path()).unwrap();
     w(root, "alpha/readme.md", "# Alpha readme\n");
     w(root, "beta/readme.md", "# Beta readme\n");
     w(root, "index.md", "[[readme]] link\n");
 
-    // ContentGraph::resolve_path's tiebreak (no shared lang tree, no common
-    // directory prefix with "index.md", so it falls to the final
-    // alphabetical rule) deterministically picks "alpha/readme.md" here —
-    // pinned so the rest of the test is not guessing which file "wins".
+    // The generic lookup picks alpha. Wiki notes must leave this tie unresolved.
     let post_files = walk_all_files(root);
     let idx = Indexes::build(&post_files);
     assert_eq!(idx.graph.resolve_path("readme", "index.md"), Some("alpha/readme.md".to_string()));
 
     do_move(root, "alpha/readme.md", "alpha/renamed.md");
 
-    assert_eq!(r(root, "index.md"), "[[renamed]] link\n", "the winner's own rename must follow the bare reference");
+    assert_eq!(r(root, "index.md"), "[[readme]] link\n");
 }
 
 #[test]
-fn renaming_the_tiebreak_loser_of_two_same_stem_files_leaves_the_bare_wikilink_untouched() {
+fn renaming_the_second_of_two_matching_notes_keeps_the_ambiguous_wikilink() {
     let tmp = tempfile::tempdir().unwrap();
     let root = &fs::canonicalize(tmp.path()).unwrap();
     w(root, "alpha/readme.md", "# Alpha readme\n");
@@ -697,7 +694,7 @@ fn renaming_the_tiebreak_loser_of_two_same_stem_files_leaves_the_bare_wikilink_u
 
     do_move(root, "beta/readme.md", "beta/renamed.md");
 
-    assert_eq!(r(root, "index.md"), "[[readme]] link\n", "the bare reference still means the untouched winner, alpha/readme.md");
+    assert_eq!(r(root, "index.md"), "[[readme]] link\n");
 }
 
 // ── plan_moves validation ────────────────────────────────────────────────
@@ -836,7 +833,7 @@ fn a_read_only_page_midway_rolls_the_whole_rename_back() {
     let before = snapshot_tree(root);
     fs::set_permissions(root.join("a3.md"), fs::Permissions::from_mode(0o444)).unwrap();
     if fs::OpenOptions::new().write(true).open(root.join("a3.md")).is_ok() {
-        eprintln!("skipped: this user can write a read-only file (running as root), so the failure cannot be staged");
+        crate::skipped::skipped("this user can write a read-only file (running as root), so the failure cannot be staged");
         return;
     }
 
@@ -1379,8 +1376,8 @@ fn escaped_pipe_wikilink_is_read_alike_in_a_paragraph_and_a_table_cell() {
 
         let urls = NoUrlIndex;
         let ctx = ReferenceContext { assets: &idx.graph, folders: &idx.folders, urls: &urls };
-        let build_sees = resolve_by_route(RefRoute::PageGraph, &parsed[0], "index.md", &ctx, &idx.graph);
-        let scanner_sees = resolve_by_route(RefRoute::PageGraph, &scanned[0].text, "index.md", &ctx, &idx.graph);
+        let build_sees = resolve_by_route(true, RefRoute::PageGraph, &parsed[0], "index.md", &ctx, &idx.graph);
+        let scanner_sees = resolve_by_route(true, RefRoute::PageGraph, &scanned[0].text, "index.md", &ctx, &idx.graph);
         assert_eq!(build_sees.as_deref(), Some("notes/alpha.md"), "{src:?}");
         assert_eq!(build_sees, scanner_sees, "{src:?}");
     }
@@ -1471,7 +1468,7 @@ fn page_graph_targets(root: &Path, page: &str) -> Vec<Option<String>> {
     let source = r(root, page);
     extract_md_references(&source)
         .iter()
-        .map(|rr| resolve_by_route(RefRoute::PageGraph, &rr.text, page, &ctx, &idx.graph))
+        .map(|rr| resolve_by_route(dest_form(&source, rr) == DestForm::Wiki, RefRoute::PageGraph, &rr.text, page, &ctx, &idx.graph))
         .collect()
 }
 
@@ -1530,7 +1527,7 @@ fn an_unreadable_page_elsewhere_does_not_stop_a_published_address_from_following
     ]);
     fs::set_permissions(root.join("drafts/locked.md"), fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read(root.join("drafts/locked.md")).is_ok() {
-        eprintln!("skipped: this user can read an unreadable file (running as root), so the failure cannot be staged");
+        crate::skipped::skipped("this user can read an unreadable file (running as root), so the failure cannot be staged");
         return;
     }
 
@@ -1553,10 +1550,11 @@ fn a_link_to_a_translated_home_follows_that_translation() {
         (".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\n"),
         ("docs/index.md", "# Docs\n"),
         ("docs/index.zh-hans.md", "# Docs in Chinese\n"),
-        ("index.md", "[d](/docs/) [z](/zh-hans/docs/)\n"),
+        ("docs/index.fr.md", "# Docs in French\n"),
+        ("index.md", "[d](/docs/) [z](/zh-hans/docs/) [f](/fr/docs/)\n"),
     ]);
     do_move(&root, "docs", "guide");
-    assert_eq!(r(&root, "index.md"), "[d](/guide/) [z](/zh-hans/guide/)\n");
+    assert_eq!(r(&root, "index.md"), "[d](/guide/) [z](/zh-hans/guide/) [f](/fr/guide/)\n");
 }
 
 // A link written as a published address cannot follow a page to a name the
@@ -1569,6 +1567,22 @@ fn moving_a_linked_page_where_it_is_not_served_refuses_and_says_why() {
     let err = plan_moves(&root, &[(abs("notes/beta.md"), abs("footer.md"))]).expect_err("footer.md is not a page");
 
     assert!(err.contains("blog/post.md") && err.contains("would not be served as a page"), "{err}");
+}
+
+// A markdown file the config names in passthrough is published as itself, so
+// a page renamed to that name has no address for its links to follow.
+#[test]
+fn moving_a_linked_page_onto_a_passthrough_markdown_name_refuses() {
+    let (_t, root) = site(&[
+        (".moss/config.toml", "schema_version = 6\n\n[build]\npassthrough = [\"start.md\"]\n"),
+        ("notes/beta.md", "# Beta\n"),
+        ("blog/post.md", "[b](/notes/beta/)\n"),
+    ]);
+    let abs = |rel: &str| root.join(rel).to_string_lossy().into_owned();
+
+    let err = plan_moves(&root, &[(abs("notes/beta.md"), abs("start.md"))]).expect_err("start.md is no page");
+
+    assert!(err.contains("would not be served as a page"), "{err}");
 }
 
 // A `partial: true` page is never served, so it holds no address: a real page
@@ -1629,22 +1643,27 @@ fn moving_a_page_out_of_a_nested_site_is_not_refused() {
     assert_eq!(r(&root, "blog/post.md"), "[b](/inner/beta/)\n");
 }
 
-// Working out where pages are served reads the site; it never asks the cloud
-// provider to download a page that is not on disk.
+// A page still in the cloud cannot be read for its links: the plan names it for
+// the person to check, asks for its download, and moves on without it.
 #[test]
-fn planning_never_asks_for_an_offline_page_to_be_downloaded() {
+fn a_page_in_the_cloud_that_links_the_renamed_one_is_reported_not_skipped() {
     use crate::build::icloud::pretend;
     let (_t, root) = site(&[
         ("notes/beta.md", "# Beta\n"),
         ("blog/post.md", "[b](/notes/beta/)\n"),
-        ("drafts/away.md", "# Away\n"),
+        ("drafts/away.md", "[b](../notes/beta.md)\n"),
     ]);
     let _away = pretend::evicted(&root.join("drafts/away.md"));
+    let abs = |rel: &str| root.join(rel).to_string_lossy().into_owned();
 
-    do_move(&root, "notes/beta.md", "notes/gamma.md");
+    let plan = plan_moves(&root, &[(abs("notes/beta.md"), abs("notes/gamma.md"))]).unwrap();
 
+    assert_eq!(plan.in_cloud, vec!["drafts/away.md".to_string()]);
+    assert!(plan.edits.iter().all(|e| e.file != "drafts/away.md"), "{:?}", plan.edits);
+    assert!(pretend::requests_for(&root.join("drafts/away.md")) > 0);
+    let applied = apply_planned_moves(&root, &plan).unwrap();
+    assert_eq!(applied.in_cloud, vec!["drafts/away.md".to_string()]);
     assert_eq!(r(&root, "blog/post.md"), "[b](/notes/gamma/)\n");
-    assert_eq!(pretend::requests_for(&root.join("drafts/away.md")), 0);
 }
 
 // When the page a published address names is offline, its new address cannot

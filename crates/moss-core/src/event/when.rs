@@ -10,6 +10,7 @@
 use super::{EventSpan, EventTime};
 use crate::i18n::{t, Language};
 use crate::media::html_escape;
+use crate::page::card::CardActionKind;
 
 /// Where an event stands at `now`, as its page meta, card and row publish it.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,7 +56,14 @@ pub fn open_tickets<'a>(tickets: Option<&'a str>, span: EventSpan, now: &str) ->
     tickets.filter(|_| span.is_upcoming(now))
 }
 
-fn is_web_url(u: &str) -> bool {
+/// Whether `day` (`YYYY-MM-DD`, or a shorter `YYYY-MM` / `YYYY`) is over at
+/// `now` (`YYYY-MM-DDTHH:MM`): a last day still holds all of that day.
+pub fn day_has_passed(day: &str, now: &str) -> bool {
+    let day = day.trim();
+    !day.is_empty() && day < now.get(..day.len()).unwrap_or(now)
+}
+
+pub(crate) fn is_web_url(u: &str) -> bool {
     let l = u.to_ascii_lowercase();
     l.starts_with("https://") || l.starts_with("http://")
 }
@@ -65,22 +73,27 @@ fn is_web_url(u: &str) -> bool {
 /// passes the event's title, which is read after the label for assistive
 /// technology.
 pub fn tickets_link(url: &str, lang: Language, label_suffix: Option<&str>) -> Option<String> {
-    action_link(url, lang, label_suffix, "moss-event-tickets", "event_tickets")
+    let kind = CardActionKind::Tickets;
+    action_link(url, kind.class(), &kind.label(lang), label_suffix, lang)
 }
 
 /// The Online link for an event's `online:` address, or `None` when the
 /// address is not http or https. The label suffix works as for
 /// [`tickets_link`].
 pub fn online_link(url: &str, lang: Language, label_suffix: Option<&str>) -> Option<String> {
-    action_link(url, lang, label_suffix, "moss-event-online", "event_online")
+    let kind = CardActionKind::Online;
+    action_link(url, kind.class(), &kind.label(lang), label_suffix, lang)
 }
 
-fn action_link(url: &str, lang: Language, label_suffix: Option<&str>, class: &str, label_key: &str) -> Option<String> {
+/// A link to `url` labelled with `label` (markup), or `None` when the address
+/// is not http or https. `for_title` is read after the label by assistive
+/// technology (" for {title}").
+pub fn action_link(url: &str, class: &str, label: &str, for_title: Option<&str>, lang: Language) -> Option<String> {
     let url = url.trim();
     if !is_web_url(url) {
         return None;
     }
-    let suffix = label_suffix
+    let suffix = for_title
         .map(|title| {
             format!(
                 r#"<span class="visually-hidden">{}</span>"#,
@@ -88,7 +101,7 @@ fn action_link(url: &str, lang: Language, label_suffix: Option<&str>, class: &st
             )
         })
         .unwrap_or_default();
-    Some(format!(r#"<a class="moss-event-link {class}" href="{}">{}{}</a>"#, html_escape(url), t(lang, label_key), suffix))
+    Some(format!(r#"<a class="{class}" href="{}">{label}{suffix}</a>"#, html_escape(url)))
 }
 
 /// A run of the written time. A `Part` is a piece a theme may style on its own
@@ -99,10 +112,10 @@ enum Seg {
     Part(&'static str, String),
 }
 
-/// `Sunday, November 1, 2026` / `Sonntag, 1. November 2026` / `2026年11月1日 星期日`, as runs.
+/// `Sunday, Nov 1, 2026` / `Sonntag, 1. November 2026` / `2026年11月1日 星期日`, as runs.
 fn long_date(at: EventTime, lang: Language) -> Vec<Seg> {
     let (y, m, d) = at.ymd();
-    let month = Seg::Part("month", t(lang, &format!("month_{m}")).to_string());
+    let month = Seg::Part("month", crate::i18n::dates::month_name(u32::from(m), lang).to_string());
     let weekday = crate::date::weekday_from_monday(i64::from(y), u32::from(m), u32::from(d));
     let weekday = Seg::Part("weekday", t(lang, &format!("weekday_{weekday}")).to_string());
     let year = |s: String| Seg::Part("year", s);

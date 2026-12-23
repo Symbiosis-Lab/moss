@@ -155,6 +155,22 @@ describe("installContextMenu", () => {
     return post;
   }
 
+  it("ties a selection to its clicked paragraph, even inside emphasis", () => {
+    document.body.innerHTML = '<p data-source-line="8">🌿 red <strong>red</strong></p><p data-source-line="10">red</p>';
+    const word = document.querySelector('strong')!;
+    const range = document.createRange();
+    range.selectNodeContents(word);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const post = install();
+    rightClick(word);
+    expect(post.mock.calls[0][0].paragraph).toEqual({ block: '🌿 red red', offset: 7 });
+    rightClick(document.querySelectorAll('p')[1]);
+    expect(post.mock.calls[1][0].paragraph).toBeUndefined();
+    selection.removeAllRanges();
+  });
+
   it("suppresses the native menu and posts the payload", () => {
     document.body.innerHTML = "<p id='t'>x</p>";
     const post = install();

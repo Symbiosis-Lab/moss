@@ -882,6 +882,9 @@ pub struct PipelineRunOutput {
     /// tail separately checks complete-generation evidence before changing
     /// the durable manifest or `current` generation.
     pub publishable: bool,
+    /// This build gave way to a fresh walk it queued
+    /// (`ops::watch::worker::gives_way`); its seal is withheld.
+    pub gave_way: bool,
     /// Whether the preview reloads for this build (`watch::RefreshPlan::announce`);
     /// `None` when it was not shown.
     pub reloads: Option<bool>,
@@ -1243,6 +1246,9 @@ fn build_inner(
     let _stage_write_guard = services
         .and_then(|s| s.session.as_ref())
         .map(|s| crate::phase!("lock_wait", { s.blocking_lock_stage_write() }));
+    // After both locks: a one-shot build keeps the folder's until its cards are drawn.
+    let card_queue = crate::build::page::og_card::queue::CardQueue::of(services.and_then(|s| s.session.as_ref()));
+    let painting = card_queue.hold();
     // A complete prior route can stay on immutable `current` while staging is
     // rewritten. Final readiness below decides whether to show the new stage.
     if prior_route {
@@ -1290,7 +1296,7 @@ fn build_inner(
     let cfg = match crate::build::site_config::read_managed_toml_no_wait(&config_path) {
         Ok(Some(text)) => {
             input_evidence.read_bytes(&config_path, text.as_bytes());
-            match crate::config::ConfigFile::parse(&text) {
+            match crate::build::site_config::parse_as_scanned(&text, &project_structure.plain) {
                 Ok(parsed) => Some(parsed),
                 // Fatal, not a fallback to defaults: the withheld generation
                 // would otherwise be reported as shipped.
@@ -1316,6 +1322,15 @@ fn build_inner(
     let site_str =
         |field: &str| cfg.as_ref().and_then(|c| c.site_str(field)).map(str::to_string);
     let site_bool = |field: &str| cfg.as_ref().and_then(|c| c.site_bool(field));
+    let header_scroll = crate::build::components::nav::HeaderScroll::from_config(site_str("header_scroll").as_deref());
+    if header_scroll == crate::build::components::nav::HeaderScroll::Hide {
+        crate::build::cli_output::log_warn_problem!(
+            "[site].header_scroll = \"hide\" is now [site].floating_nav = true; `moss migrate` rewrites it"
+        );
+    }
+    let header = crate::build::components::nav::HeaderMode::from_config(site_str("header").as_deref());
+    let (floating_nav, header_scroll) =
+        crate::build::components::nav::resolve_row(site_bool("floating_nav").unwrap_or(false), header_scroll, header);
 
     // ONE resolve for the whole build, off the ONE config parse above (see
     // `site_comments` just below too) — two ladders that could drift is how
@@ -1397,9 +1412,9 @@ fn build_inner(
         .iter()
         .find(|kind| kind.is_place)
         .map(|kind| (kind.key.clone(), kind.parents.clone(), kind.explorer_enabled()))
-        .and_then(|(namespace, parents, explorer)| {
+        .map(|(namespace, parents, explorer)| {
             match crate::phase!("place_map_decode", { crate::build::place_map::PlaceMapContext::load(&paths, cfg.as_ref().and_then(crate::build::place_map::wanted_landscape).as_deref(), &input_evidence) }) {
-                Ok(maps) => {
+                Ok(maps) => Ok({
                     // Pure function of the pack and the gazetteer (see its
                     // own doc), so known before any document is parsed —
                     // unlike the places-explorer data hash, which needs
@@ -1418,15 +1433,19 @@ fn build_inner(
                         .with_explorer(explorer)
                         .with_layers(map_layers)
                         .with_layer_plans(layer_plans)
+                        .with_region_shapes(cfg.as_ref().map(|c| crate::build::place_map::region_shapes(c, root.path())).unwrap_or_default())
                         .with_map_assets_hash(map_assets_hash),
                     )
-                }
+                }),
+                Err(crate::build::place_map::DecodeError::Pack(error)) if !error.is_missing() => Err(BuildStopped::from(error)),
                 Err(error) => {
-                    log::info!("bundled place-map data could not be decoded ({error:?}); omitting maps");
-                    None
+                    log::info!("place-map data could not be decoded ({error:?}); omitting maps");
+                    Ok(None)
                 }
             }
-        });
+        })
+        .transpose()?
+        .flatten();
     // Cloned before `place_maps` moves into `site_config.place_maps` below:
     // the place-map passes after the blocking render need it, by which point
     // `site_config` is long consumed.
@@ -1450,11 +1469,19 @@ fn build_inner(
     for sentence in withheld {
         crate::build::cli_output::log_warn_problem!(target: "plugin", "{sentence}");
     }
+    // `archival` is the former name of `publish_source`.
+    let publish_source = site_bool("publish_source").or_else(|| site_bool("archival")).unwrap_or(false)
+        .then(|| crate::build::emit::source_copy::site_fields(&listing_field_decls, &cfg.as_ref().map(|c| c.terms_kinds()).unwrap_or_default()));
+    let channels = cfg.as_ref().map(|c| c.channels()).unwrap_or_default();
     let site_config = crate::build::render::SiteConfig {
         lang: site_lang.clone(),
         lang_declared: site_lang_declared,
         typesetting: site_str("typesetting"),
+        date_style: crate::build::render::config::date_style(site_str("date_style").as_deref()),
         content_width: site_str("content_width"),
+        block_width: site_str("block_width"),
+        sections: site_bool("sections"),
+        children_count: cfg.as_ref().map(|c| c.children_count().to_vec()).unwrap_or_default(),
         comments: site_comments,
         // Default-on for everyone — new sites and pre-existing ones alike.
         // The v2→v3 migration is a no-op stamp (does not write the key);
@@ -1483,12 +1510,10 @@ fn build_inner(
         // said" — and the answer is yes, the popup ships. Explicit
         // `[site].link_preview = false` turns it off.
         link_preview: site_bool("link_preview").unwrap_or(true),
-        // Only an explicit `[site].heading_anchors = false` matters; the per-page rule decides otherwise.
         heading_anchors: site_bool("heading_anchors").unwrap_or(true),
-        // Default-OFF by key absence, unlike `math`: extra reading chrome is
-        // asked for, not inherited, so a site that never said anything gets no
-        // floating nav (as amended 2026-08-30).
-        floating_nav: site_bool("floating_nav").unwrap_or(false),
+        // Default-OFF by key absence: extra reading chrome is asked for, not
+        // inherited.
+        floating_nav,
         series_position: site_bool("series_position").unwrap_or(true),
         // Default-OFF, like `floating_nav`.
         selection_tools: site_bool("selection_tools").unwrap_or(false),
@@ -1502,15 +1527,14 @@ fn build_inner(
         colophon,
         color_scheme: crate::build::page::color_scheme::ColorScheme::from_config(site_str("color_scheme").as_deref()),
         colophon_credit: crate::build::render::credits::ColophonCredit::from_site(site_str("credit").as_deref(), colophon),
-        // `[site].header` — "brand" (default), "nav" or "none"; an absent or
-        // unrecognized value resolves to "brand" (`HeaderMode::from_config`
-        // logs a warning on the latter).
-        header: crate::build::components::nav::HeaderMode::from_config(site_str("header").as_deref()),
-        header_scroll: crate::build::components::nav::HeaderScroll::from_config(site_str("header_scroll").as_deref()),
-        share_cover: crate::build::page::cover::ShareCover::from_config(site_str("share_cover").as_deref())?,
+        header,
+        header_scroll,
+        share_cover: crate::build::page::cover::ShareCover::from_config(site_str("share_cover").as_deref(), site_bool("sharing_cards").unwrap_or(true))?,
         site_url_override,
         declared_redirects: cfg.as_ref().map(|c| c.declared_redirects()).unwrap_or_default(),
         ai: crate::build::feeds::robots::AiSettings::from_config(cfg.as_ref()),
+        markdown_copies: crate::build::feeds::robots::AiSettings::publishes_markdown(cfg.as_ref()),
+        publish_source,
         identity: crate::config::site_identity::SiteIdentity::from_config(cfg.as_ref(), &[enabled_plugins.as_slice(), untrusted.as_slice()].concat(), root.path()),
         // One switch: the per-site Services-tab toggle, absent key = off
         // (graduated out of `experimental.preview_features` 2026-08-31).
@@ -1532,7 +1556,8 @@ fn build_inner(
         field_decls,
         forms,
         seta,
-        email_installed: cfg.as_ref().is_some_and(|c| c.channels().is_installed("email")),
+        email_installed: cfg.as_ref().is_some_and(|c| c.hosted_email_channel() == Ok(true)),
+        email_footer: channels.email_footer(),
         blocks: std::sync::Arc::new(crate::plugins::contributions::blocks::BlockPlan::from_plugins(&enabled_plugins)),
         public_data: public_files,
         booking: core_booking(cfg.as_ref(), &enabled_plugins),
@@ -1600,28 +1625,13 @@ fn build_inner(
         None => ResolvedSlots::empty(),
     };
     crate::build::emit::listing_style::apply(&documents, project_structure, &site_result.term_index, &listing_field_decls, &stage_dir, &mut pending, &mut resolved_slots, build_now);
-    // `[site] archival`: off by default; the source copy is written first because the id is a hash of it.
-    let edition = crate::build::emit::archival::from_build(
-        site_bool("archival").unwrap_or(false),
-        crate::build::emit::archival::SiteFacts {
-            structure: project_structure,
-            documents: &documents,
-            site_url: pending.site_url().map(str::to_string),
-            author: site_str("author"),
-            license: site_str("license"),
-            lang: &site_lang,
-            folder_name: root.name_opt(),
-            now: build_now,
-            members_policy: &background_ctx.members_policy,
-        },
+    crate::build::emit::source_copy::from_build(
+        background_ctx.site_files.as_ref().and_then(|files| files.published_source()),
+        crate::build::emit::source_copy::SiteFacts { structure: project_structure, documents: &documents, license: site_str("license") },
         &stage_dir,
         &mut pending,
-        || resolved_slots.link_feature_style("archival"),
     )
-    .map_err(|e| format!("edition source copy: {e}"))?;
-    if let Some(edition) = edition {
-        resolved_slots.set_edition(edition);
-    }
+    .map_err(|e| format!("source copy: {e}"))?;
     // Injects slots (and plugin listings) over the stage, re-registers every page it
     // rewrote, and settles the `MOSS_INCREMENTAL_VERIFY=1` carry check. See `build::emit::slots`.
     let slot_batch = crate::build::emit::slots::apply_to_stage_and_manifest(
@@ -1726,6 +1736,7 @@ fn build_inner(
             // The folder is closed; nothing downstream should promote this
             // build's generation over whatever the user opens next.
             publishable: false,
+            gave_way: false,
             reloads: None,
             render: None,
             unready_derivations: Default::default(),
@@ -1768,7 +1779,9 @@ fn build_inner(
     // This flag describes the preview switch and watcher baseline. The seal
     // tail separately checks the complete generation's input evidence before
     // changing the durable build baseline or promoting `current`.
-    let publishable = !focused_pending;
+    // A build that gave way is withheld at seal too (`WithholdReason::GaveWay`).
+    let gave_way = crate::ops::watch::worker::gives_way(folder_path, input_evidence.lost_a_page());
+    let publishable = !focused_pending && !gave_way;
     if waiting {
         let source_kind = match &request.source {
             crate::system::folder_session::PreviewSource::Unresolved => "unresolved",
@@ -1786,6 +1799,7 @@ fn build_inner(
     }
 
     crate::build::phase::record_value("served_staging", usize::from(publishable));
+    let stale_keys: std::collections::HashSet<String> = stale_html.iter().map(|(key, _)| key.clone()).collect();
     if has_output_changes {
         let stale_html = crate::build::lifecycle::StaleHtml::licence(sweep_permit.as_ref(), publishable, Path::new(folder_path), stale_html);
         remove_stale_html(&stage_dir, &stale_html, pending.blocking_keys());
@@ -1795,6 +1809,7 @@ fn build_inner(
     // sources: showing it is the moment the user sees this build's output.
     let (render, announce) = crate::build::lifecycle::show_render(&paths, publishable);
     drop(served_record);
+    drop(painting);
     let seq = render.seq();
     // A shown render tells the preview at once what it now serves; what the
     // background writes later is the seal tail's to announce.
@@ -1802,7 +1817,8 @@ fn build_inner(
         pending.note_shown();
         // A key the show names must already be bytes in staging: one registered
         // before it is written would be named early here and never by the tail.
-        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, seq)
+        let restored = render.restored_output(&request.url_path, &content_hashes_for_watch);
+        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, super::watch::still_served(&stage_dir, &stale_keys), seq, restored)
     });
     log::debug!(target: "timing", "[build] staging: switch_to_stage: {:?}", build_start.elapsed());
 
@@ -1955,10 +1971,18 @@ fn build_inner(
     let documents = std::sync::Arc::new(documents);
     let bg_handle = {
         // Clone what we need before consuming background_ctx by video dispatch.
-        let og_requests = std::mem::take(&mut background_ctx.og_requests);
+        let cards = crate::build::page::og_card::deferred::CardJob {
+            requests: card_queue.plan(
+                pending.render_id(),
+                &background_ctx.carried_unsealed,
+                std::mem::take(&mut background_ctx.og_requests),
+            ),
+            queue: card_queue,
+            gate: services.map(|s| s.derived_work_gate()).unwrap_or_default(),
+            output: background_ctx.staging_dir.clone(),
+        };
         let site_files = background_ctx.site_files.take().and_then(|files| files.after_paint(&documents, &background_ctx.staging_dir, services.and_then(|s| s.session.clone())));
         let slot_batch = slot_batch.after_paint(services.and_then(|s| s.session.clone()));
-        let og_output = background_ctx.staging_dir.clone();
         let og_session = services.and_then(|s| s.session.clone());
         let video_items_empty = background_ctx.video_items.is_empty();
         // The asset walk reads the same context the image and video workers do;
@@ -2030,13 +2054,10 @@ fn build_inner(
             }
             if let Some(job) = site_files { job.spawn(workers, tx.clone(), render.clone()); }
             if let Some(batch) = slot_batch { batch.spawn(workers, tx.clone()); }
-            if !og_requests.is_empty() {
+            if !cards.requests.is_empty() {
                 let tx_cards = tx.clone();
                 crate::build::background::spawn_traced_worker(workers, move || {
-                    crate::build::page::og_card::deferred::render_requests(
-                        og_requests, &og_output, tx_cards,
-                        || og_session.as_ref().is_some_and(|s| s.cancel.is_cancelled()),
-                    )
+                    cards.run(tx_cards, || og_session.as_ref().is_some_and(|s| s.cancel.is_cancelled()))
                 });
             }
             // Worker 1: Image conversion.
@@ -2157,6 +2178,7 @@ fn build_inner(
         cancelled: false,
         home_ready,
         publishable,
+        gave_way,
         reloads,
         render: Some(render),
         unready_derivations: derived.as_ref().map(|d| d.unready()).unwrap_or_default(),
@@ -2257,11 +2279,11 @@ pub(crate) fn reclaim_staging(
     stage_dir: &Path,
     sealed: &crate::build::manifest::SealedManifest,
     previous: Option<&SiteHashes>,
-    folder: &Path,
+    folder: &Path, entered_swept: bool,
     permit: &crate::build::lifecycle::SweepPermit,
 ) -> usize {
     let view = sealed.site_hashes_view();
-    let whole = permit.claim_whole_sweep(folder);
+    let whole = permit.claim_whole_sweep(folder, entered_swept);
     let Some(previous) = previous.filter(|p| !whole && !p.files.is_empty()) else {
         return sweep_staging(stage_dir, view, Some(permit));
     };
@@ -2305,7 +2327,7 @@ fn normalized_previous(mut hashes: SiteHashes) -> SiteHashes {
 
 /// Normalize all path-typed entries in `hashes` so they match what
 /// post-PR builds emit. Existing sites built with older moss versions
-/// have capital-cased entries (e.g., `Resources/orbit-model.html`)
+/// have capital-cased entries (e.g., `Resources/tide-tables.html`)
 /// that diverge from what the new build pipeline produces.
 ///
 /// Migrated:

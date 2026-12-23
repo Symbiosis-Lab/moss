@@ -1,0 +1,1666 @@
+{
+  "plugin_name": "Booking",
+  "site_settings": {
+    "settings": [
+      {
+        "key": "timezone",
+        "type": "string",
+        "label": "Time zone",
+        "placeholder": "America/Los_Angeles",
+        "format": "timezone"
+      },
+      {
+        "key": "currency",
+        "type": "string",
+        "label": "Currency",
+        "format": "currency",
+        "options": [
+          {
+            "value": "aud",
+            "label": "AUD"
+          },
+          {
+            "value": "brl",
+            "label": "BRL"
+          },
+          {
+            "value": "cad",
+            "label": "CAD"
+          },
+          {
+            "value": "chf",
+            "label": "CHF"
+          },
+          {
+            "value": "cny",
+            "label": "CNY"
+          },
+          {
+            "value": "czk",
+            "label": "CZK"
+          },
+          {
+            "value": "dkk",
+            "label": "DKK"
+          },
+          {
+            "value": "eur",
+            "label": "EUR"
+          },
+          {
+            "value": "gbp",
+            "label": "GBP"
+          },
+          {
+            "value": "hkd",
+            "label": "HKD"
+          },
+          {
+            "value": "ils",
+            "label": "ILS"
+          },
+          {
+            "value": "inr",
+            "label": "INR"
+          },
+          {
+            "value": "jpy",
+            "label": "JPY"
+          },
+          {
+            "value": "krw",
+            "label": "KRW"
+          },
+          {
+            "value": "mxn",
+            "label": "MXN"
+          },
+          {
+            "value": "myr",
+            "label": "MYR"
+          },
+          {
+            "value": "nok",
+            "label": "NOK"
+          },
+          {
+            "value": "nzd",
+            "label": "NZD"
+          },
+          {
+            "value": "php",
+            "label": "PHP"
+          },
+          {
+            "value": "pln",
+            "label": "PLN"
+          },
+          {
+            "value": "ron",
+            "label": "RON"
+          },
+          {
+            "value": "sek",
+            "label": "SEK"
+          },
+          {
+            "value": "sgd",
+            "label": "SGD"
+          },
+          {
+            "value": "thb",
+            "label": "THB"
+          },
+          {
+            "value": "twd",
+            "label": "TWD"
+          },
+          {
+            "value": "usd",
+            "label": "USD"
+          },
+          {
+            "value": "vnd",
+            "label": "VND"
+          },
+          {
+            "value": "zar",
+            "label": "ZAR"
+          }
+        ]
+      },
+      {
+        "key": "services",
+        "type": "map",
+        "label": "Services",
+        "add_label": "Add service",
+        "key_pattern": "^[a-z0-9-]{1,40}$",
+        "items": {
+          "type": "object",
+          "fields": [
+            {
+              "key": "name",
+              "type": "string",
+              "label": "Name"
+            },
+            {
+              "key": "charge",
+              "type": "string",
+              "label": "Charge",
+              "default": "hourly",
+              "options": [
+                {
+                  "value": "hourly",
+                  "label": "Per hour"
+                },
+                {
+                  "value": "fixed",
+                  "label": "Fixed"
+                }
+              ]
+            },
+            {
+              "key": "per_hour",
+              "type": "number",
+              "label": "Rate",
+              "scale": 100,
+              "when": {
+                "charge": "hourly"
+              },
+              "format": "money",
+              "unit": "per hour"
+            },
+            {
+              "key": "hours",
+              "type": "object",
+              "label": "Hours",
+              "when": {
+                "charge": "hourly"
+              },
+              "fields": [
+                {
+                  "key": "min",
+                  "type": "number",
+                  "label": "From",
+                  "unit": "h",
+                  "default": 1
+                },
+                {
+                  "key": "max",
+                  "type": "number",
+                  "label": "To",
+                  "unit": "h",
+                  "default": 4
+                }
+              ]
+            },
+            {
+              "key": "minutes",
+              "type": "number",
+              "label": "Length",
+              "unit": "min",
+              "default": 60,
+              "when": {
+                "charge": "fixed"
+              },
+              "suggest": [
+                15,
+                30,
+                45,
+                60,
+                90,
+                120
+              ]
+            },
+            {
+              "key": "price",
+              "type": "number",
+              "label": "Price",
+              "scale": 100,
+              "default": 0,
+              "when": {
+                "charge": "fixed"
+              },
+              "format": "money"
+            },
+            {
+              "key": "deposit",
+              "type": "object",
+              "label": "Deposit",
+              "optional": true,
+              "fields": [
+                {
+                  "key": "percent",
+                  "type": "number",
+                  "label": "Share",
+                  "unit": "%",
+                  "default": 50,
+                  "suggest": [
+                    25,
+                    50,
+                    75
+                  ]
+                },
+                {
+                  "key": "hold_hours",
+                  "type": "number",
+                  "label": "Hold for",
+                  "unit": "hours",
+                  "default": 12,
+                  "suggest": [
+                    {
+                      "value": 12,
+                      "label": "12 hours"
+                    },
+                    {
+                      "value": 24,
+                      "label": "1 day"
+                    },
+                    {
+                      "value": 48,
+                      "label": "2 days"
+                    },
+                    {
+                      "value": 72,
+                      "label": "3 days"
+                    }
+                  ]
+                },
+                {
+                  "key": "balance_days_before",
+                  "type": "number",
+                  "label": "Balance due",
+                  "unit": "days before",
+                  "default": 7,
+                  "suggest": [
+                    1,
+                    3,
+                    7,
+                    14,
+                    30
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fields",
+              "type": "map",
+              "label": "Questions",
+              "add_label": "Add question",
+              "key_pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "items": {
+                "type": "string",
+                "default": "optional",
+                "options": [
+                  {
+                    "value": "required",
+                    "label": "Required"
+                  },
+                  {
+                    "value": "optional",
+                    "label": "Optional"
+                  }
+                ]
+              },
+              "names_in": "labels"
+            },
+            {
+              "key": "labels",
+              "type": "map",
+              "label": "Question wording",
+              "add_label": "Add wording",
+              "placeholder": "meeting_point",
+              "key_pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "key": "note",
+              "type": "string",
+              "label": "Note",
+              "placeholder": "Meet at the north pier."
+            },
+            {
+              "key": "choice",
+              "type": "object",
+              "label": "Choice",
+              "optional": true,
+              "when": {
+                "charge": "hourly"
+              },
+              "fields": [
+                {
+                  "key": "label",
+                  "type": "string",
+                  "label": "Label",
+                  "placeholder": "Route"
+                },
+                {
+                  "key": "options",
+                  "type": "map",
+                  "label": "Options",
+                  "add_label": "Add option",
+                  "key_pattern": "^[a-z0-9-]{1,40}$",
+                  "items": {
+                    "type": "object",
+                    "fields": [
+                      {
+                        "key": "name",
+                        "type": "string",
+                        "label": "Name"
+                      },
+                      {
+                        "key": "price",
+                        "type": "number",
+                        "label": "Price",
+                        "scale": 100,
+                        "format": "money"
+                      },
+                      {
+                        "key": "per",
+                        "type": "string",
+                        "label": "Charged",
+                        "default": "hour",
+                        "options": [
+                          {
+                            "value": "hour",
+                            "label": "Per hour"
+                          },
+                          {
+                            "value": "booking",
+                            "label": "Once per booking"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "key_from": "name",
+                  "summary": [
+                    "price",
+                    "per"
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "add_ons",
+              "type": "map",
+              "label": "Add-ons",
+              "add_label": "Add add-on",
+              "key_pattern": "^[a-z0-9-]{1,40}$",
+              "when": {
+                "charge": "hourly"
+              },
+              "items": {
+                "type": "object",
+                "fields": [
+                  {
+                    "key": "name",
+                    "type": "string",
+                    "label": "Name"
+                  },
+                  {
+                    "key": "price",
+                    "type": "number",
+                    "label": "Price",
+                    "scale": 100,
+                    "format": "money"
+                  },
+                  {
+                    "key": "per",
+                    "type": "string",
+                    "label": "Charged",
+                    "default": "hour",
+                    "options": [
+                      {
+                        "value": "hour",
+                        "label": "Per hour"
+                      },
+                      {
+                        "value": "booking",
+                        "label": "Once per booking"
+                      }
+                    ]
+                  },
+                  {
+                    "key": "qty",
+                    "type": "object",
+                    "label": "Quantity",
+                    "fields": [
+                      {
+                        "key": "min",
+                        "type": "number",
+                        "label": "Fewest",
+                        "default": 0
+                      },
+                      {
+                        "key": "max",
+                        "type": "number",
+                        "label": "Most",
+                        "default": 1
+                      }
+                    ]
+                  }
+                ]
+              },
+              "key_from": "name",
+              "summary": [
+                "price",
+                "per"
+              ]
+            }
+          ]
+        },
+        "key_from": "name",
+        "order_in": "order",
+        "summary": [
+          "per_hour",
+          "hours",
+          "minutes",
+          "price",
+          "deposit.percent"
+        ]
+      },
+      {
+        "key": "quoted",
+        "type": "map",
+        "label": "Quoted by the desk",
+        "add_label": "Add quoted service",
+        "key_pattern": "^[a-z0-9-]{1,40}$",
+        "items": {
+          "type": "object",
+          "fields": [
+            {
+              "key": "name",
+              "type": "string",
+              "label": "Name"
+            },
+            {
+              "key": "note",
+              "type": "string",
+              "label": "Note"
+            }
+          ]
+        },
+        "key_from": "name",
+        "summary": [
+          "note"
+        ]
+      },
+      {
+        "key": "open",
+        "type": "object",
+        "label": "Opening hours",
+        "fields": [
+          {
+            "key": "mon",
+            "type": "array",
+            "label": "Monday",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d\\d:\\d\\d-\\d\\d:\\d\\d$",
+              "pattern_message": "Write each time as 09:00-17:00.",
+              "format": "time-range"
+            }
+          },
+          {
+            "key": "tue",
+            "type": "array",
+            "label": "Tuesday",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d\\d:\\d\\d-\\d\\d:\\d\\d$",
+              "pattern_message": "Write each time as 09:00-17:00.",
+              "format": "time-range"
+            }
+          },
+          {
+            "key": "wed",
+            "type": "array",
+            "label": "Wednesday",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d\\d:\\d\\d-\\d\\d:\\d\\d$",
+              "pattern_message": "Write each time as 09:00-17:00.",
+              "format": "time-range"
+            }
+          },
+          {
+            "key": "thu",
+            "type": "array",
+            "label": "Thursday",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d\\d:\\d\\d-\\d\\d:\\d\\d$",
+              "pattern_message": "Write each time as 09:00-17:00.",
+              "format": "time-range"
+            }
+          },
+          {
+            "key": "fri",
+            "type": "array",
+            "label": "Friday",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d\\d:\\d\\d-\\d\\d:\\d\\d$",
+              "pattern_message": "Write each time as 09:00-17:00.",
+              "format": "time-range"
+            }
+          },
+          {
+            "key": "sat",
+            "type": "array",
+            "label": "Saturday",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d\\d:\\d\\d-\\d\\d:\\d\\d$",
+              "pattern_message": "Write each time as 09:00-17:00.",
+              "format": "time-range"
+            }
+          },
+          {
+            "key": "sun",
+            "type": "array",
+            "label": "Sunday",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d\\d:\\d\\d-\\d\\d:\\d\\d$",
+              "pattern_message": "Write each time as 09:00-17:00.",
+              "format": "time-range"
+            }
+          }
+        ]
+      },
+      {
+        "key": "start_every",
+        "type": "number",
+        "label": "Start times every",
+        "group": "Booking rules",
+        "unit": "min",
+        "suggest": [
+          15,
+          30,
+          60,
+          120
+        ]
+      },
+      {
+        "key": "notice_hours",
+        "type": "number",
+        "label": "Earliest",
+        "group": "Booking rules",
+        "unit": "hours ahead",
+        "suggest": [
+          1,
+          2,
+          6,
+          12,
+          24,
+          48
+        ]
+      },
+      {
+        "key": "horizon_days",
+        "type": "number",
+        "label": "Latest",
+        "group": "Booking rules",
+        "unit": "days ahead",
+        "suggest": [
+          14,
+          30,
+          60,
+          90,
+          180,
+          365
+        ]
+      },
+      {
+        "key": "cancel",
+        "type": "object",
+        "label": "Cancellation",
+        "fields": [
+          {
+            "key": "full_before_hours",
+            "type": "number",
+            "label": "Full refund until",
+            "unit": "hours before",
+            "suggest": [
+              12,
+              24,
+              48,
+              72
+            ]
+          },
+          {
+            "key": "late_percent",
+            "type": "number",
+            "label": "Late fee",
+            "unit": "%",
+            "suggest": [
+              0,
+              25,
+              50,
+              100
+            ]
+          }
+        ]
+      },
+      {
+        "key": "words",
+        "type": "object",
+        "label": "Visitor wording",
+        "fold": true,
+        "fields": [
+          {
+            "key": "unavailable",
+            "type": "string",
+            "label": "Booking online is unavailable",
+            "placeholder": "Booking online is unavailable"
+          },
+          {
+            "key": "email_desk",
+            "type": "string",
+            "label": "Email the desk at {desk}.",
+            "placeholder": "Email the desk at {desk}."
+          },
+          {
+            "key": "the_desk",
+            "type": "string",
+            "label": "the desk",
+            "placeholder": "the desk"
+          },
+          {
+            "key": "back_to_site",
+            "type": "string",
+            "label": "← Back to the site",
+            "placeholder": "← Back to the site"
+          },
+          {
+            "key": "back",
+            "type": "string",
+            "label": "← Back",
+            "placeholder": "← Back"
+          },
+          {
+            "key": "from_email",
+            "type": "string",
+            "label": "This page opens from the link in your {email}.",
+            "placeholder": "This page opens from the link in your {email}."
+          },
+          {
+            "key": "confirmation_email",
+            "type": "string",
+            "label": "confirmation email",
+            "placeholder": "confirmation email"
+          },
+          {
+            "key": "notification_email",
+            "type": "string",
+            "label": "booking notification email",
+            "placeholder": "booking notification email"
+          },
+          {
+            "key": "manage_title",
+            "type": "string",
+            "label": "Manage your booking",
+            "placeholder": "Manage your booking"
+          },
+          {
+            "key": "desk_title",
+            "type": "string",
+            "label": "Booking desk",
+            "placeholder": "Booking desk"
+          },
+          {
+            "key": "link_dead",
+            "type": "string",
+            "label": "This link no longer works",
+            "placeholder": "This link no longer works"
+          },
+          {
+            "key": "failed",
+            "type": "string",
+            "label": "Something went wrong. Please try again, or email the desk at {desk}.",
+            "placeholder": "Something went wrong. Please try again, or email the desk at {desk}."
+          },
+          {
+            "key": "failed_desk",
+            "type": "string",
+            "label": "Something went wrong. Please try again.",
+            "placeholder": "Something went wrong. Please try again."
+          },
+          {
+            "key": "freed",
+            "type": "string",
+            "label": "Nothing was paid, and the time you chose is free again.",
+            "placeholder": "Nothing was paid, and the time you chose is free again."
+          },
+          {
+            "key": "step_choose",
+            "type": "string",
+            "label": "Choose",
+            "placeholder": "Choose"
+          },
+          {
+            "key": "step_book",
+            "type": "string",
+            "label": "Book",
+            "placeholder": "Book"
+          },
+          {
+            "key": "step_pay",
+            "type": "string",
+            "label": "Pay",
+            "placeholder": "Pay"
+          },
+          {
+            "key": "step_confirmed",
+            "type": "string",
+            "label": "Confirmed",
+            "placeholder": "Confirmed"
+          },
+          {
+            "key": "choose_title",
+            "type": "string",
+            "label": "Choose a service",
+            "placeholder": "Choose a service"
+          },
+          {
+            "key": "continue",
+            "type": "string",
+            "label": "Continue",
+            "placeholder": "Continue"
+          },
+          {
+            "key": "ask_desk",
+            "type": "string",
+            "label": "Ask the desk",
+            "placeholder": "Ask the desk"
+          },
+          {
+            "key": "an_hour",
+            "type": "string",
+            "label": "{amount} an hour",
+            "placeholder": "{amount} an hour"
+          },
+          {
+            "key": "minimum",
+            "type": "string",
+            "label": "{hours}-hour minimum",
+            "placeholder": "{hours}-hour minimum"
+          },
+          {
+            "key": "from",
+            "type": "string",
+            "label": "From {rate}",
+            "placeholder": "From {rate}"
+          },
+          {
+            "key": "minutes_free",
+            "type": "string",
+            "label": "{minutes} minutes · free",
+            "placeholder": "{minutes} minutes · free"
+          },
+          {
+            "key": "minutes",
+            "type": "string",
+            "label": "{minutes} minutes",
+            "placeholder": "{minutes} minutes"
+          },
+          {
+            "key": "when",
+            "type": "string",
+            "label": "When",
+            "placeholder": "When"
+          },
+          {
+            "key": "when_at",
+            "type": "string",
+            "label": "{date}, {time}",
+            "placeholder": "{date}, {time}"
+          },
+          {
+            "key": "hours_short",
+            "type": "string",
+            "label": "{hours} h",
+            "placeholder": "{hours} h"
+          },
+          {
+            "key": "total",
+            "type": "string",
+            "label": "Total",
+            "placeholder": "Total"
+          },
+          {
+            "key": "free",
+            "type": "string",
+            "label": "Free",
+            "placeholder": "Free"
+          },
+          {
+            "key": "deposit",
+            "type": "string",
+            "label": "Deposit",
+            "placeholder": "Deposit"
+          },
+          {
+            "key": "paid",
+            "type": "string",
+            "label": "Paid",
+            "placeholder": "Paid"
+          },
+          {
+            "key": "balance",
+            "type": "string",
+            "label": "Balance",
+            "placeholder": "Balance"
+          },
+          {
+            "key": "held",
+            "type": "string",
+            "label": "{amount} held",
+            "placeholder": "{amount} held"
+          },
+          {
+            "key": "captured",
+            "type": "string",
+            "label": "{amount} paid",
+            "placeholder": "{amount} paid"
+          },
+          {
+            "key": "released",
+            "type": "string",
+            "label": "{amount} hold released",
+            "placeholder": "{amount} hold released"
+          },
+          {
+            "key": "balance_due",
+            "type": "string",
+            "label": "{amount} on {date}",
+            "placeholder": "{amount} on {date}"
+          },
+          {
+            "key": "balance_paid",
+            "type": "string",
+            "label": "{amount} paid",
+            "placeholder": "{amount} paid"
+          },
+          {
+            "key": "balance_failed",
+            "type": "string",
+            "label": "{amount} not yet paid",
+            "placeholder": "{amount} not yet paid"
+          },
+          {
+            "key": "full_only",
+            "type": "string",
+            "label": "Paid in full: the start is less than {days} days away.",
+            "placeholder": "Paid in full: the start is less than {days} days away."
+          },
+          {
+            "key": "how_to_pay",
+            "type": "string",
+            "label": "How to pay",
+            "placeholder": "How to pay"
+          },
+          {
+            "key": "now",
+            "type": "string",
+            "label": "{amount} now",
+            "placeholder": "{amount} now"
+          },
+          {
+            "key": "deposit_detail",
+            "type": "string",
+            "label": "Held on your card for {hours} hours, then kept; {rest} on {date}.",
+            "placeholder": "Held on your card for {hours} hours, then kept; {rest} on {date}."
+          },
+          {
+            "key": "full_detail",
+            "type": "string",
+            "label": "All at once.",
+            "placeholder": "All at once."
+          },
+          {
+            "key": "your_name",
+            "type": "string",
+            "label": "Your name",
+            "placeholder": "Your name"
+          },
+          {
+            "key": "email",
+            "type": "string",
+            "label": "Email",
+            "placeholder": "Email"
+          },
+          {
+            "key": "mobile",
+            "type": "string",
+            "label": "Mobile",
+            "placeholder": "Mobile"
+          },
+          {
+            "key": "optional",
+            "type": "string",
+            "label": "Optional",
+            "placeholder": "Optional"
+          },
+          {
+            "key": "fill_in",
+            "type": "string",
+            "label": "Fill this in.",
+            "placeholder": "Fill this in."
+          },
+          {
+            "key": "check_this",
+            "type": "string",
+            "label": "Check this.",
+            "placeholder": "Check this."
+          },
+          {
+            "key": "pick_time",
+            "type": "string",
+            "label": "Choose a time.",
+            "placeholder": "Choose a time."
+          },
+          {
+            "key": "email_like",
+            "type": "string",
+            "label": "Enter an email address like name@example.com.",
+            "placeholder": "Enter an email address like name@example.com."
+          },
+          {
+            "key": "left",
+            "type": "string",
+            "label": "Still to fill in:",
+            "placeholder": "Still to fill in:"
+          },
+          {
+            "key": "sep",
+            "type": "string",
+            "label": ", ",
+            "placeholder": ", "
+          },
+          {
+            "key": "hours",
+            "type": "string",
+            "label": "Hours",
+            "placeholder": "Hours"
+          },
+          {
+            "key": "one_hour",
+            "type": "string",
+            "label": "One hour",
+            "placeholder": "One hour"
+          },
+          {
+            "key": "one_of",
+            "type": "string",
+            "label": "One {name}",
+            "placeholder": "One {name}"
+          },
+          {
+            "key": "fewer",
+            "type": "string",
+            "label": "{noun} fewer",
+            "placeholder": "{noun} fewer"
+          },
+          {
+            "key": "more",
+            "type": "string",
+            "label": "{noun} more",
+            "placeholder": "{noun} more"
+          },
+          {
+            "key": "date",
+            "type": "string",
+            "label": "Date",
+            "placeholder": "Date"
+          },
+          {
+            "key": "start_zone",
+            "type": "string",
+            "label": "Start · {zone} time",
+            "placeholder": "Start · {zone} time"
+          },
+          {
+            "key": "no_times",
+            "type": "string",
+            "label": "No time is open in the next {days} days. Email the desk at {desk}.",
+            "placeholder": "No time is open in the next {days} days. Email the desk at {desk}."
+          },
+          {
+            "key": "pay",
+            "type": "string",
+            "label": "Pay",
+            "placeholder": "Pay"
+          },
+          {
+            "key": "pay_amount",
+            "type": "string",
+            "label": "Pay {amount}",
+            "placeholder": "Pay {amount}"
+          },
+          {
+            "key": "confirm",
+            "type": "string",
+            "label": "Confirm",
+            "placeholder": "Confirm"
+          },
+          {
+            "key": "price_changed",
+            "type": "string",
+            "label": "The total is now {amount}.",
+            "placeholder": "The total is now {amount}."
+          },
+          {
+            "key": "terms",
+            "type": "string",
+            "label": "Cancelling more than {hours} hours before: full refund. Within {hours} hours: {percent}%. No-show: nothing.",
+            "placeholder": "Cancelling more than {hours} hours before: full refund. Within {hours} hours: {percent}%. No-show: nothing."
+          },
+          {
+            "key": "taken",
+            "type": "string",
+            "label": "That time was just booked by someone else. Please choose another.",
+            "placeholder": "That time was just booked by someone else. Please choose another."
+          },
+          {
+            "key": "move_taken",
+            "type": "string",
+            "label": "That time is no longer open.",
+            "placeholder": "That time is no longer open."
+          },
+          {
+            "key": "full_required",
+            "type": "string",
+            "label": "This time can only be paid in full.",
+            "placeholder": "This time can only be paid in full."
+          },
+          {
+            "key": "check_fields",
+            "type": "string",
+            "label": "Please check the fields marked below.",
+            "placeholder": "Please check the fields marked below."
+          },
+          {
+            "key": "check_choices",
+            "type": "string",
+            "label": "Please check your choices.",
+            "placeholder": "Please check your choices."
+          },
+          {
+            "key": "too_many",
+            "type": "string",
+            "label": "Too many bookings were started from here. Please try again later, or email the desk at {desk}.",
+            "placeholder": "Too many bookings were started from here. Please try again later, or email the desk at {desk}."
+          },
+          {
+            "key": "going_through",
+            "type": "string",
+            "label": "Your payment is going through. Stripe emails your receipt; if none has arrived within the hour, email the desk at {desk} before paying again.",
+            "placeholder": "Your payment is going through. Stripe emails your receipt; if none has arrived within the hour, email the desk at {desk} before paying again."
+          },
+          {
+            "key": "form_failed",
+            "type": "string",
+            "label": "The payment form did not load. Nothing was paid. Please try again, or email the desk at {desk}.",
+            "placeholder": "The payment form did not load. Nothing was paid. Please try again, or email the desk at {desk}."
+          },
+          {
+            "key": "sent_to",
+            "type": "string",
+            "label": "Confirmation sent to {email}.",
+            "placeholder": "Confirmation sent to {email}."
+          },
+          {
+            "key": "confirmed",
+            "type": "string",
+            "label": "Confirmed",
+            "placeholder": "Confirmed"
+          },
+          {
+            "key": "confirming",
+            "type": "string",
+            "label": "Confirming",
+            "placeholder": "Confirming"
+          },
+          {
+            "key": "confirming_title",
+            "type": "string",
+            "label": "Confirming your payment",
+            "placeholder": "Confirming your payment"
+          },
+          {
+            "key": "not_booked",
+            "type": "string",
+            "label": "Not booked",
+            "placeholder": "Not booked"
+          },
+          {
+            "key": "released_title",
+            "type": "string",
+            "label": "The time was released",
+            "placeholder": "The time was released"
+          },
+          {
+            "key": "released_text",
+            "type": "string",
+            "label": "The payment did not finish in time, so nothing was booked.",
+            "placeholder": "The payment did not finish in time, so nothing was booked."
+          },
+          {
+            "key": "book_again",
+            "type": "string",
+            "label": "Book again",
+            "placeholder": "Book again"
+          },
+          {
+            "key": "no_balance_proof",
+            "type": "string",
+            "label": "This page cannot confirm a balance payment.",
+            "placeholder": "This page cannot confirm a balance payment."
+          },
+          {
+            "key": "not_found",
+            "type": "string",
+            "label": "This page cannot find your payment.",
+            "placeholder": "This page cannot find your payment."
+          },
+          {
+            "key": "stripe_silent",
+            "type": "string",
+            "label": "Stripe has not told us about your payment yet.",
+            "placeholder": "Stripe has not told us about your payment yet."
+          },
+          {
+            "key": "not_confirmed",
+            "type": "string",
+            "label": "Not confirmed yet",
+            "placeholder": "Not confirmed yet"
+          },
+          {
+            "key": "not_confirmed_title",
+            "type": "string",
+            "label": "Your payment is not confirmed yet",
+            "placeholder": "Your payment is not confirmed yet"
+          },
+          {
+            "key": "receipt",
+            "type": "string",
+            "label": "If you paid, Stripe emails your receipt. If none has arrived within the hour, email the desk at {desk} before paying again.",
+            "placeholder": "If you paid, Stripe emails your receipt. If none has arrived within the hour, email the desk at {desk} before paying again."
+          },
+          {
+            "key": "refund",
+            "type": "string",
+            "label": "You get back {amount}.",
+            "placeholder": "You get back {amount}."
+          },
+          {
+            "key": "refund_late",
+            "type": "string",
+            "label": "You get back {amount}, because the full refund ended {when}.",
+            "placeholder": "You get back {amount}, because the full refund ended {when}."
+          },
+          {
+            "key": "no_refund",
+            "type": "string",
+            "label": "Nothing is refunded.",
+            "placeholder": "Nothing is refunded."
+          },
+          {
+            "key": "cancelled",
+            "type": "string",
+            "label": "Cancelled",
+            "placeholder": "Cancelled"
+          },
+          {
+            "key": "declined_by_desk",
+            "type": "string",
+            "label": "Declined by the desk",
+            "placeholder": "Declined by the desk"
+          },
+          {
+            "key": "declined",
+            "type": "string",
+            "label": "Declined",
+            "placeholder": "Declined"
+          },
+          {
+            "key": "booked",
+            "type": "string",
+            "label": "Booked",
+            "placeholder": "Booked"
+          },
+          {
+            "key": "move",
+            "type": "string",
+            "label": "Move to another time",
+            "placeholder": "Move to another time"
+          },
+          {
+            "key": "cancel",
+            "type": "string",
+            "label": "Cancel this booking",
+            "placeholder": "Cancel this booking"
+          },
+          {
+            "key": "locked",
+            "type": "string",
+            "label": "This booking can no longer be changed online. Email the desk at {desk}.",
+            "placeholder": "This booking can no longer be changed online. Email the desk at {desk}."
+          },
+          {
+            "key": "cancel_title",
+            "type": "string",
+            "label": "Cancel this booking?",
+            "placeholder": "Cancel this booking?"
+          },
+          {
+            "key": "cancel_yes",
+            "type": "string",
+            "label": "Cancel the booking",
+            "placeholder": "Cancel the booking"
+          },
+          {
+            "key": "cancel_no",
+            "type": "string",
+            "label": "Keep it",
+            "placeholder": "Keep it"
+          },
+          {
+            "key": "cancelled_refund",
+            "type": "string",
+            "label": "Cancelled. {amount} is on its way back.",
+            "placeholder": "Cancelled. {amount} is on its way back."
+          },
+          {
+            "key": "cancelled_none",
+            "type": "string",
+            "label": "Cancelled. Nothing was refunded.",
+            "placeholder": "Cancelled. Nothing was refunded."
+          },
+          {
+            "key": "refund_changed",
+            "type": "string",
+            "label": "The refund changed while this page was open.",
+            "placeholder": "The refund changed while this page was open."
+          },
+          {
+            "key": "no_cancel",
+            "type": "string",
+            "label": "This booking can no longer be cancelled online.",
+            "placeholder": "This booking can no longer be cancelled online."
+          },
+          {
+            "key": "times_unreadable",
+            "type": "string",
+            "label": "Open times cannot be read right now. Please try again later.",
+            "placeholder": "Open times cannot be read right now. Please try again later."
+          },
+          {
+            "key": "now_at",
+            "type": "string",
+            "label": "now {when}",
+            "placeholder": "now {when}"
+          },
+          {
+            "key": "move_title",
+            "type": "string",
+            "label": "Choose a new time",
+            "placeholder": "Choose a new time"
+          },
+          {
+            "key": "moves_free",
+            "type": "string",
+            "label": "Moves are free until {when}.",
+            "placeholder": "Moves are free until {when}."
+          },
+          {
+            "key": "move_go",
+            "type": "string",
+            "label": "Move the booking",
+            "placeholder": "Move the booking"
+          },
+          {
+            "key": "keep_time",
+            "type": "string",
+            "label": "← Keep the time",
+            "placeholder": "← Keep the time"
+          },
+          {
+            "key": "moved",
+            "type": "string",
+            "label": "Moved to {when}.",
+            "placeholder": "Moved to {when}."
+          },
+          {
+            "key": "no_move",
+            "type": "string",
+            "label": "This booking can no longer be moved online.",
+            "placeholder": "This booking can no longer be moved online."
+          },
+          {
+            "key": "client",
+            "type": "string",
+            "label": "Client",
+            "placeholder": "Client"
+          },
+          {
+            "key": "reason",
+            "type": "string",
+            "label": "Reason, sent to the client",
+            "placeholder": "Reason, sent to the client"
+          },
+          {
+            "key": "hold_released",
+            "type": "string",
+            "label": "The {amount} hold is released.",
+            "placeholder": "The {amount} hold is released."
+          },
+          {
+            "key": "refunded",
+            "type": "string",
+            "label": "{amount} is refunded.",
+            "placeholder": "{amount} is refunded."
+          },
+          {
+            "key": "decline_go",
+            "type": "string",
+            "label": "Decline the booking",
+            "placeholder": "Decline the booking"
+          },
+          {
+            "key": "declined_done",
+            "type": "string",
+            "label": "Declined. {amount} goes back to the client.",
+            "placeholder": "Declined. {amount} goes back to the client."
+          },
+          {
+            "key": "started",
+            "type": "string",
+            "label": "The booking has started, so it can no longer be declined here.",
+            "placeholder": "The booking has started, so it can no longer be declined here."
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "stripe",
+        "label": "Connect Stripe",
+        "group": "Payments",
+        "service": "commerce",
+        "method": "POST",
+        "path": "/sites/{site}/stripe/onboarding"
+      }
+    ]
+  },
+  "translations": {
+    "zh": {
+      "Booking": "预约",
+      "Time zone": "时区",
+      "Currency": "币种",
+      "Services": "服务",
+      "Add service": "添加服务",
+      "Name": "名称",
+      "Charge": "计费",
+      "Hours": "时长",
+      "From": "最少",
+      "To": "最多",
+      "Length": "时长",
+      "Price": "价格",
+      "Deposit": "定金",
+      "Hold for": "保留",
+      "Balance due": "尾款期限",
+      "days before": "天前",
+      "Questions": "问题",
+      "Add question": "添加问题",
+      "Required": "必填",
+      "Optional": "选填",
+      "Question wording": "问题措辞",
+      "Opening hours": "营业时间",
+      "Monday": "星期一",
+      "Tuesday": "星期二",
+      "Wednesday": "星期三",
+      "Thursday": "星期四",
+      "Friday": "星期五",
+      "Saturday": "星期六",
+      "Sunday": "星期日",
+      "Write each time as 09:00-17:00.": "时间写成 09:00-17:00。",
+      "Booking rules": "预约规则",
+      "Start times every": "开始时间间隔",
+      "Earliest": "至少提前",
+      "hours ahead": "小时",
+      "Latest": "最多提前",
+      "days ahead": "天",
+      "Cancellation": "取消",
+      "Full refund until": "全额退款截止",
+      "hours before": "小时前",
+      "Payments": "付款",
+      "Connect Stripe": "连接 Stripe",
+      "Note": "备注",
+      "Choice": "选择",
+      "Label": "标签",
+      "Options": "选项",
+      "Add option": "添加选项",
+      "Charged": "计费方式",
+      "Per hour": "每小时",
+      "Once per booking": "每次预约一次",
+      "Add-ons": "附加项",
+      "Add add-on": "添加附加项",
+      "Quantity": "数量",
+      "Fewest": "最少",
+      "Most": "最多",
+      "Route": "路线",
+      "Quoted by the desk": "由前台报价",
+      "Add quoted service": "添加报价服务",
+      "Visitor wording": "访客措辞",
+      "Calendar": "日历",
+      "Paste the calendar's secret address in iCal format.": "粘贴日历的 iCal 格式私密地址。",
+      "iCal address": "iCal 地址",
+      "Fixed": "一口价",
+      "Rate": "费用",
+      "per hour": "每小时",
+      "h": "小时",
+      "min": "分钟",
+      "Share": "比例",
+      "12 hours": "12 小时",
+      "1 day": "1 天",
+      "2 days": "2 天",
+      "3 days": "3 天",
+      "Late fee": "逾期取消费",
+      "Booking online is unavailable": "暂时无法在线预约",
+      "Email the desk at {desk}.": "请发邮件至 {desk}。",
+      "the desk": "前台",
+      "← Back to the site": "← 返回网站",
+      "← Back": "← 返回",
+      "This page opens from the link in your {email}.": "请从{email}中的链接打开此页。",
+      "confirmation email": "确认邮件",
+      "booking notification email": "预约通知邮件",
+      "Manage your booking": "管理预约",
+      "Booking desk": "预约前台",
+      "This link no longer works": "此链接已失效",
+      "Something went wrong. Please try again, or email the desk at {desk}.": "出了点问题。请重试，或发邮件至 {desk}。",
+      "Something went wrong. Please try again.": "出了点问题。请重试。",
+      "Nothing was paid, and the time you chose is free again.": "未付任何款项，你选的时间已重新开放。",
+      "Choose": "选择",
+      "Book": "预约",
+      "Pay": "付款",
+      "Confirmed": "已确认",
+      "Choose a service": "选择服务",
+      "Continue": "继续",
+      "Ask the desk": "联系前台",
+      "{amount} an hour": "每小时 {amount}",
+      "{hours}-hour minimum": "至少 {hours} 小时",
+      "From {rate}": "{rate} 起",
+      "{minutes} minutes · free": "{minutes} 分钟 · 免费",
+      "{minutes} minutes": "{minutes} 分钟",
+      "When": "时间",
+      "{date}, {time}": "{date} {time}",
+      "{hours} h": "{hours} 小时",
+      "Total": "合计",
+      "Free": "免费",
+      "Paid": "已付",
+      "Balance": "尾款",
+      "{amount} held": "已冻结 {amount}",
+      "{amount} paid": "已付 {amount}",
+      "{amount} hold released": "已解冻 {amount}",
+      "{amount} on {date}": "{date} 付 {amount}",
+      "{amount} not yet paid": "{amount} 尚未付清",
+      "Paid in full: the start is less than {days} days away.": "需全额付款：距开始不足 {days} 天。",
+      "How to pay": "付款方式",
+      "{amount} now": "现在付 {amount}",
+      "Held on your card for {hours} hours, then kept; {rest} on {date}.": "在你的卡上冻结 {hours} 小时后扣款；{date} 付余下的 {rest}。",
+      "All at once.": "一次付清。",
+      "Your name": "姓名",
+      "Email": "邮箱",
+      "Mobile": "手机",
+      "Fill this in.": "请填写。",
+      "Check this.": "请检查此项。",
+      "Choose a time.": "请选择时间。",
+      "Enter an email address like name@example.com.": "请输入邮箱地址，例如 name@example.com。",
+      "Still to fill in:": "还要填写：",
+      ", ": "、",
+      "One hour": "一小时",
+      "One {name}": "一位{name}",
+      "{noun} fewer": "减少{noun}",
+      "{noun} more": "增加{noun}",
+      "Date": "日期",
+      "Start · {zone} time": "开始时间 · {zone}",
+      "No time is open in the next {days} days. Email the desk at {desk}.": "未来 {days} 天没有可约时间。请发邮件至 {desk}。",
+      "Pay {amount}": "付款 {amount}",
+      "Confirm": "确认",
+      "The total is now {amount}.": "合计现为 {amount}。",
+      "Cancelling more than {hours} hours before: full refund. Within {hours} hours: {percent}%. No-show: nothing.": "开始前 {hours} 小时以上取消：全额退款。{hours} 小时内取消：退 {percent}%。未到场：不退款。",
+      "That time was just booked by someone else. Please choose another.": "这个时间刚被别人约走了。请另选一个。",
+      "That time is no longer open.": "这个时间已不再开放。",
+      "This time can only be paid in full.": "这个时间只能全额付款。",
+      "Please check the fields marked below.": "请检查下面标出的项。",
+      "Please check your choices.": "请检查你的选择。",
+      "Too many bookings were started from here. Please try again later, or email the desk at {desk}.": "从这里发起的预约过多。请稍后再试，或发邮件至 {desk}。",
+      "Your payment is going through. Stripe emails your receipt; if none has arrived within the hour, email the desk at {desk} before paying again.": "你的付款正在处理。Stripe 会发收据给你；一小时内未收到，请先发邮件至 {desk}，不要重复付款。",
+      "The payment form did not load. Nothing was paid. Please try again, or email the desk at {desk}.": "付款表单未能加载，未付任何款项。请重试，或发邮件至 {desk}。",
+      "Confirmation sent to {email}.": "确认邮件已发至 {email}。",
+      "Confirming": "确认中",
+      "Confirming your payment": "正在确认你的付款",
+      "Not booked": "未预约",
+      "The time was released": "该时间已释放",
+      "The payment did not finish in time, so nothing was booked.": "付款未在时限内完成，因此没有预约。",
+      "Book again": "重新预约",
+      "This page cannot confirm a balance payment.": "此页无法确认尾款付款。",
+      "This page cannot find your payment.": "此页找不到你的付款。",
+      "Stripe has not told us about your payment yet.": "Stripe 尚未通知我们你的付款。",
+      "Not confirmed yet": "尚未确认",
+      "Your payment is not confirmed yet": "你的付款尚未确认",
+      "If you paid, Stripe emails your receipt. If none has arrived within the hour, email the desk at {desk} before paying again.": "如果你已付款，Stripe 会发收据给你。一小时内未收到，请先发邮件至 {desk}，不要重复付款。",
+      "You get back {amount}.": "你将拿回 {amount}。",
+      "You get back {amount}, because the full refund ended {when}.": "你将拿回 {amount}，因为全额退款已于 {when} 截止。",
+      "Nothing is refunded.": "不退款。",
+      "Cancelled": "已取消",
+      "Declined by the desk": "前台已拒绝",
+      "Declined": "已拒绝",
+      "Booked": "已预约",
+      "Move to another time": "改到其他时间",
+      "Cancel this booking": "取消预约",
+      "This booking can no longer be changed online. Email the desk at {desk}.": "此预约已不能在线更改。请发邮件至 {desk}。",
+      "Cancel this booking?": "取消此预约？",
+      "Cancel the booking": "取消预约",
+      "Keep it": "保留",
+      "Cancelled. {amount} is on its way back.": "已取消。{amount} 正在退回。",
+      "Cancelled. Nothing was refunded.": "已取消。未退款。",
+      "The refund changed while this page was open.": "此页打开期间退款金额有变。",
+      "This booking can no longer be cancelled online.": "此预约已不能在线取消。",
+      "Open times cannot be read right now. Please try again later.": "暂时读不到可约时间。请稍后再试。",
+      "now {when}": "现为 {when}",
+      "Choose a new time": "选择新时间",
+      "Moves are free until {when}.": "{when} 前改期免费。",
+      "Move the booking": "改期",
+      "← Keep the time": "← 保留原时间",
+      "Moved to {when}.": "已改到 {when}。",
+      "This booking can no longer be moved online.": "此预约已不能在线改期。",
+      "Client": "客户",
+      "Reason, sent to the client": "原因（会发给客户）",
+      "The {amount} hold is released.": "已解冻 {amount}。",
+      "{amount} is refunded.": "已退款 {amount}。",
+      "Decline the booking": "拒绝预约",
+      "Declined. {amount} goes back to the client.": "已拒绝。{amount} 退回给客户。",
+      "The booking has started, so it can no longer be declined here.": "预约已开始，不能在此拒绝。"
+    }
+  },
+  "values": {
+    "timezone": "Europe/Lisbon",
+    "currency": "usd",
+    "start_every": 30,
+    "notice_hours": 24,
+    "horizon_days": 90,
+    "open": {
+      "mon": [
+        "09:00-17:00"
+      ],
+      "tue": [
+        "09:00-17:00"
+      ],
+      "wed": [
+        "09:00-17:00"
+      ],
+      "thu": [
+        "09:00-17:00"
+      ],
+      "fri": [
+        "09:00-13:00",
+        "14:00-18:00"
+      ],
+      "sat": [
+        "10:00-14:00"
+      ],
+      "sun": []
+    },
+    "cancel": {
+      "full_before_hours": 72,
+      "late_percent": 25
+    },
+    "pages": {
+      "book": "/visit/",
+      "done": "/visit/thanks/",
+      "manage": "/visit/change/",
+      "desk": "/visit/office/"
+    },
+    "services": {
+      "walk": {
+        "name": "Guided walk",
+        "per_hour": 4000,
+        "hours": {
+          "min": 2,
+          "max": 6
+        },
+        "fields": {
+          "meeting_point": "required",
+          "guests": "optional"
+        },
+        "labels": {
+          "meeting_point": "Where to meet",
+          "guests": "How many guests"
+        },
+        "deposit": {
+          "percent": 25,
+          "hold_hours": 48,
+          "balance_days_before": 3
+        }
+      },
+      "intro": {
+        "name": "Welcome chat",
+        "minutes": 15,
+        "price": 0,
+        "fields": {
+          "about": "optional"
+        },
+        "labels": {
+          "about": "Your question"
+        }
+      }
+    }
+  }
+}

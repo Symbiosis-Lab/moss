@@ -231,12 +231,11 @@ mod tests {
         // this also pins that `derive_terms` runs the inheritance pass
         // before its own membership derivation.
         let kinds = vec![super::super::TermKind {
-            cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
             title: "Places".to_string(),
-            titles: Vec::new(), counts: Vec::new(), is_place: true,
-            parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            is_place: true,
+            ..Default::default()
         }];
         let mut docs = vec![
             home("works/kyoto-walk/kyoto-walk.md", &["Kyoto"]),

@@ -63,8 +63,8 @@ function card(title, covered, described) {
   const cover = covered
     ? `<div class="moss-card-cover"><img src="${PIXEL}" alt=""></div>`
     : `<div class="moss-card-cover moss-card-no-cover"></div>`;
-  return `<a href="#" class="moss-card">${cover}`
-    + `<div class="moss-card-content">`
+  return `<a href="#" class="moss-card" data-shape="grid">${cover}`
+    + `<div class="moss-card-body moss-card-content">`
     + `<span class="moss-card-meta"></span>`
     + `<span class="moss-card-title">${title}</span>`
     + (described ? `<p class="moss-card-description">A sentence of prose.</p>` : '')
@@ -188,7 +188,7 @@ test.describe('subgrid path', () => {
     const cards = [...document.querySelectorAll('.moss-cards[data-layout="grid"] .moss-card')];
     return cards.map((c) => {
       const cover = c.querySelector('.moss-card-cover').getBoundingClientRect();
-      const content = c.querySelector('.moss-card-content').getBoundingClientRect();
+      const content = c.querySelector('.moss-card-body').getBoundingClientRect();
       return Math.round(content.top - cover.bottom);
     });
   });
@@ -292,9 +292,9 @@ test('a :::grid of cards with no picture has no cover boxes; one cover brings th
   const grid = (covered) => `<!doctype html><html><head><meta charset="utf-8">
 <style>${TOKENS}</style><style>${CSS}</style></head><body>
 <div class="moss-grid" data-columns="3">${[covered, false, false].map((c) =>
-    `<a href="#" class="moss-card" data-external>${c
+    `<a href="#" class="moss-card" data-shape="grid" data-external>${c
       ? '<div class="moss-card-cover"><img src="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'4\' height=\'3\'/%3E" alt=""></div>'
-      : '<div class="moss-card-cover moss-card-no-cover"></div>'}<div class="moss-card-content"><span class="moss-card-title">Episode</span></div></a>`).join('')}
+      : '<div class="moss-card-cover moss-card-no-cover"></div>'}<div class="moss-card-body moss-card-content"><span class="moss-card-title">Episode</span></div></a>`).join('')}
 </div></body></html>`;
   const tiles = () => page.locator('.moss-card-no-cover')
     .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));

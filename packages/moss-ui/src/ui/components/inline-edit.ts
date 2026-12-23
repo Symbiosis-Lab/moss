@@ -5,7 +5,9 @@
  * appearance via data-state. Select-all on activation. Enter commits,
  * Esc reverts to the focus-time snapshot. Blur behaviour depends on
  * validationMode: 'blur-autosave' commits immediately; 'explicit-save'
- * runs validateSync → validateAsync, then gates Save.
+ * runs validateSync → validateAsync, then gates Save. An explicit-save
+ * field also re-validates once typing pauses, so its status never speaks
+ * for text that is no longer in the field.
  */
 
 import { t } from '../i18n';
@@ -24,6 +26,9 @@ export interface InlineEditOptions {
 
 type State = 'idle' | 'active' | 'validating' | 'error';
 
+/** Typing pause before an explicit-save field re-validates. */
+export const REVALIDATE_AFTER_MS = 400;
+
 export class InlineEdit {
   readonly el: HTMLElement;
   readonly input: HTMLInputElement;
@@ -38,10 +43,13 @@ export class InlineEdit {
   /** Whether listeners have been torn down. */
   private _destroyed = false;
 
+  private _revalidateTimer: ReturnType<typeof setTimeout> | undefined;
+
   // Bound handler references kept so we can removeEventListener exactly.
   private _onKeydown: (e: KeyboardEvent) => void;
   private _onBlur: (e: FocusEvent) => void;
   private _onFocus: (e: FocusEvent) => void;
+  private _onInput: (e: Event) => void;
 
   constructor(options: InlineEditOptions) {
     this._options = options;
@@ -126,10 +134,13 @@ export class InlineEdit {
     this._onFocus = () => this._handleFocus();
     this._onKeydown = (e) => this._handleKeydown(e);
     this._onBlur = () => this._handleBlur();
+    this._onInput = (e) => this._handleInput(e);
 
     this.input.addEventListener('focus', this._onFocus);
     this.input.addEventListener('keydown', this._onKeydown);
     this.input.addEventListener('blur', this._onBlur);
+    this.input.addEventListener('input', this._onInput);
+    this.input.addEventListener('compositionend', this._onInput);
   }
 
   // ── Public API ────────────────────────────────────────────────────────────
@@ -150,11 +161,80 @@ export class InlineEdit {
     this.input.select();
   }
 
+  /**
+   * Validate the current text now and show the result in the status slot.
+   * Resolves true only when the text passed every validator and is still the
+   * field's text.
+   */
+  validate(): Promise<boolean> {
+    clearTimeout(this._revalidateTimer);
+    const value = this.input.value;
+    this._clearStatus();
+    this._enableSave(false);
+
+    // 1. Sync validation
+    if (this._options.validateSync) {
+      const syncError = this._options.validateSync(value);
+      if (syncError !== null) {
+        this._setState('error');
+        this._setStatus(syncError, 'error');
+        // validateAsync NOT called on sync error
+        return Promise.resolve(false);
+      }
+    }
+
+    // 2. Async validation
+    if (this._options.validateAsync) {
+      this._setState('validating');
+      // Say so — a cleared slot here left the wait visually silent (the
+      // subdomain claim's dead air). The dots trail this sentence via the
+      // `[data-state="validating"]` reveal; every exit path below writes or
+      // clears the status.
+      this._setStatus(t('inline.checking'));
+      return this._options.validateAsync(value).then((result) => {
+        // Ignore stale results — destroyed or user typed a new value.
+        if (this._destroyed) return false;
+        if (this.input.value !== value) return false;
+        if (result === 'available') {
+          this._setState('active');
+          this._clearStatus();
+          this._enableSave(true);
+          return true;
+        } else if (result === 'taken') {
+          this._setState('error');
+          this._setStatus(t('inline.id_taken'), 'error');
+          this._enableSave(false);
+        } else {
+          // Other error string
+          this._setState('error');
+          this._setStatus(result, 'error');
+          this._enableSave(false);
+        }
+        return false;
+      }).catch((err) => {
+        // A rejection leaves the user in a recoverable error state.
+        if (this._destroyed) return false;
+        if (this.input.value !== value) return false;
+        this._setState('error');
+        this._setStatus(err instanceof Error ? err.message : t('inline.validation_failed'), 'error');
+        this._enableSave(false);
+        return false;
+      });
+    }
+    // No async validator — value is valid; show Save
+    this._setState('active');
+    this._enableSave(true);
+    return Promise.resolve(true);
+  }
+
   destroy(): void {
     this._destroyed = true;
+    clearTimeout(this._revalidateTimer);
     this.input.removeEventListener('focus', this._onFocus);
     this.input.removeEventListener('keydown', this._onKeydown);
     this.input.removeEventListener('blur', this._onBlur);
+    this.input.removeEventListener('input', this._onInput);
+    this.input.removeEventListener('compositionend', this._onInput);
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────
@@ -226,7 +306,7 @@ export class InlineEdit {
           this._commit();
         } else if (this._getState() !== 'validating') {
           // Treat like a blur to trigger validation
-          this._runValidation();
+          void this.validate();
         }
       }
     } else if (e.key === 'Escape') {
@@ -249,64 +329,18 @@ export class InlineEdit {
       this._commit();
     } else {
       // explicit-save: run validation on blur
-      this._runValidation();
+      void this.validate();
     }
   }
 
-  private _runValidation(): void {
-    const value = this.input.value;
+  private _handleInput(e: Event): void {
+    if (this._destroyed || (e as InputEvent).isComposing) return;
+    if (this._options.validationMode !== 'explicit-save') return;
+    if (!this._options.validateSync && !this._options.validateAsync) return;
+    clearTimeout(this._revalidateTimer);
+    this._setState('active');
     this._clearStatus();
     this._enableSave(false);
-
-    // 1. Sync validation
-    if (this._options.validateSync) {
-      const syncError = this._options.validateSync(value);
-      if (syncError !== null) {
-        this._setState('error');
-        this._setStatus(syncError, 'error');
-        // validateAsync NOT called on sync error
-        return;
-      }
-    }
-
-    // 2. Async validation
-    if (this._options.validateAsync) {
-      this._setState('validating');
-      // Say so — a cleared slot here left the wait visually silent (the
-      // subdomain claim's dead air). The dots trail this sentence via the
-      // `[data-state="validating"]` reveal; every exit path below writes or
-      // clears the status.
-      this._setStatus(t('inline.checking'));
-      this._options.validateAsync(value).then((result) => {
-        // FIX 1: Ignore stale results — destroyed or user typed a new value.
-        if (this._destroyed) return;
-        if (this.input.value !== value) return;
-        if (result === 'available') {
-          this._setState('active');
-          this._clearStatus();
-          this._enableSave(true);
-        } else if (result === 'taken') {
-          this._setState('error');
-          this._setStatus(t('inline.id_taken'), 'error');
-          this._enableSave(false);
-        } else {
-          // Other error string
-          this._setState('error');
-          this._setStatus(result, 'error');
-          this._enableSave(false);
-        }
-      }).catch((err) => {
-        // FIX 2: Handle validateAsync rejection — leave user in recoverable error state.
-        if (this._destroyed) return;
-        if (this.input.value !== value) return;
-        this._setState('error');
-        this._setStatus(err instanceof Error ? err.message : t('inline.validation_failed'), 'error');
-        this._enableSave(false);
-      });
-    } else {
-      // No async validator — value is valid; show Save
-      this._setState('active');
-      this._enableSave(true);
-    }
+    this._revalidateTimer = setTimeout(() => void this.validate(), REVALIDATE_AFTER_MS);
   }
 }

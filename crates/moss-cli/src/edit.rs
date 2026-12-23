@@ -93,11 +93,12 @@ fn execute(args: &[String]) -> Result<i32, String> {
         },
         host_ports: Arc::new(moss_build::cli::host::cli_host_ports),
         serve,
-        start_watch: Box::new(|folder, plugins| {
+        start_watch: Box::new(|session, plugins| {
             Box::pin(async move {
                 moss_build::ops::watch::headless::start(
                     moss_build::ops::watch::headless::HeadlessWatchConfig {
-                        folder_path: folder,
+                        folder_path: session.folder.to_string_lossy().into_owned(),
+                        session,
                         host_ports: Arc::new(moss_build::cli::host::cli_host_ports),
                         plugins,
                     },

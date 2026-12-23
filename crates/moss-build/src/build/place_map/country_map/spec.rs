@@ -29,9 +29,12 @@ pub(crate) struct Spec {
     /// into half-open bins, the last open at the top.
     #[serde(default)]
     pub binned: Option<Vec<u64>>,
-    /// `within: Germany`: the country whose first-level regions the first column names.
+    /// `within: Germany`: draw only the features whose parent this names.
     #[serde(default)]
     pub within: Option<String>,
+    /// The site's GeoJSON or TopoJSON files of the borders to draw, site-root relative.
+    #[serde(default)]
+    pub shapes: Vec<String>,
     pub unrated: Option<String>,
     pub action: Option<Action>,
     /// The search field above the map; on unless the author sets `search: false`.
@@ -44,9 +47,11 @@ pub(crate) struct Spec {
 
 impl Default for Spec {
     fn default() -> Self {
-        Spec { by: String::new(), levels: Vec::new(), binned: None, within: None, unrated: None, action: None, search: true, as_of_today: false }
+        Spec { by: String::new(), levels: Vec::new(), binned: None, within: None, shapes: Vec::new(), unrated: None, action: None, search: true, as_of_today: false }
     }
 }
+
+const SHAPES_IS: &str = "country_map's `shapes` is the path of a GeoJSON or TopoJSON file in the site, or a list of them";
 
 fn text_of(value: &Value) -> Option<String> {
     match value {
@@ -95,9 +100,17 @@ pub(crate) fn parse(value: &Value) -> Result<Spec, String> {
     };
     let within = match get("within") {
         None | Some(Value::Null) => None,
-        Some(v) => Some(text_of(v).filter(|s| !s.is_empty()).ok_or("country_map's `within` is the name or alpha-3 code of a country")?),
+        Some(v) => Some(text_of(v).filter(|s| !s.is_empty()).ok_or("country_map's `within` is the name or code of a feature in the `shapes:` files")?),
     };
-    Ok(Spec { by, levels, binned, within, unrated: get("unrated").and_then(text_of).filter(|s| !s.is_empty()), action, search, as_of_today })
+    if get("regions").is_some() {
+        return Err("country_map's `regions:` is now `shapes:`, which names every file of borders the map draws".into());
+    }
+    let shapes = match get("shapes") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Sequence(list)) => list.iter().map(|v| text_of(v).filter(|s| !s.is_empty())).collect::<Option<_>>().ok_or(SHAPES_IS)?,
+        Some(v) => vec![text_of(v).filter(|s| !s.is_empty()).ok_or(SHAPES_IS)?],
+    };
+    Ok(Spec { by, levels, binned, within, shapes, unrated: get("unrated").and_then(text_of).filter(|s| !s.is_empty()), action, search, as_of_today })
 }
 
 fn parse_levels(list: Option<&Value>) -> Result<Vec<Level>, String> {
@@ -207,6 +220,17 @@ mod tests {
         assert!(parse_yaml("by: x").unwrap_err().contains("`levels`"));
         assert!(parse_yaml("by: x\nlevels: [a]\nwithin: ''").unwrap_err().contains("`within`"));
         assert!(parse_yaml("by: x\nlevels: [a]\naction: {label: Go}").unwrap_err().contains("`link`"));
+    }
+
+    #[test]
+    fn shapes_is_one_path_or_a_list_and_regions_is_refused_by_name() {
+        assert_eq!(parse_yaml("by: x\nlevels: [a]\nshapes: maps/world.geojson").unwrap().shapes, ["maps/world.geojson"]);
+        assert_eq!(parse_yaml("by: x\nlevels: [a]\nshapes: [a.topojson, b.geojson]").unwrap().shapes, ["a.topojson", "b.geojson"]);
+        assert!(parse_yaml("by: x\nlevels: [a]").unwrap().shapes.is_empty());
+        for bad in ["''", "[a.geojson, '']", "{a: b}"] {
+            assert!(parse_yaml(&format!("by: x\nlevels: [a]\nshapes: {bad}")).unwrap_err().contains("`shapes`"), "{bad}");
+        }
+        assert!(parse_yaml("by: x\nlevels: [a]\nregions: p.geojson").unwrap_err().contains("`regions:` is now `shapes:`"));
     }
 
     #[test]

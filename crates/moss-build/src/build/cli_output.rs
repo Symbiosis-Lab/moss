@@ -187,12 +187,15 @@ fn quiet_now() -> bool {
     QUIET.with(|q| q.load(Ordering::Relaxed))
 }
 
-/// Holds the CLI's status lines and problem count silent until dropped.
-pub struct Quiet(());
+/// Holds the CLI's status lines and problem count silent until dropped, then
+/// restores what it replaced, so an inner guard leaves an outer one in force.
+pub struct Quiet {
+    was: bool,
+}
 
 impl Drop for Quiet {
     fn drop(&mut self) {
-        set_quiet(false);
+        set_quiet(self.was);
     }
 }
 
@@ -205,8 +208,9 @@ impl Drop for Quiet {
 /// never printed (its log level filtered out) is not counted under `quiet`.
 pub fn quiet() -> Quiet {
     PENDING_PROBLEM.with(|p| p.set(false));
+    let was = quiet_now();
     set_quiet(true);
-    Quiet(())
+    Quiet { was }
 }
 
 /// Drop-in for `eprintln!` in CLI status/progress output that must not abort
@@ -391,6 +395,15 @@ pub(crate) fn problems_since(mark: &ProblemMark) -> Option<Vec<String>> {
     let b = &collector.lock().unwrap_or_else(std::sync::PoisonError::into_inner).problems;
     let clean = b.counted - counted == b.lines.len() - printed && UNATTRIBUTED.load(Ordering::Relaxed) == *unattributed;
     clean.then(|| b.lines[*printed..].to_vec())
+}
+
+/// The problem lines printed since the last take, oldest first: what `build
+/// --json` lists. At most the last [`PRINTED_KEPT`].
+pub(crate) fn printed_since_take() -> Vec<String> {
+    with_printed(|p| {
+        let since = (p.total - p.taken).min(p.lines.len());
+        p.lines.iter().skip(p.lines.len() - since).cloned().collect()
+    })
 }
 
 /// The problems counted since the last take, which moves the mark: each build
@@ -739,8 +752,8 @@ pub fn finish_cli_build(message: &str, folder: &str, strict: bool, unwritten: bo
 /// says when they are done. A process about to exit or publish awaits it; a
 /// serving process runs it beside the watcher, which must see an edit while
 /// the batch still runs.
-pub async fn wait_for_background_tasks(folder: &str) {
-    if let Some(session) = crate::system::folder_session::registry().get(folder) {
+pub async fn wait_for_background_tasks(session: Option<&std::sync::Arc<crate::system::folder_session::FolderSession>>) {
+    if let Some(session) = session {
         if session.has_ui_bound() {
             cli_eprintln!("Waiting for background tasks...");
             while session.has_ui_bound() {

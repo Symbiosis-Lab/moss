@@ -17,6 +17,9 @@ export const HERO_FRAME = 'instrument:hero-frame';
  */
 export const HERO_IMAGE_FOCUS = 'instrument:hero-image-focus';
 
+/** The editor can have keyboard focus while Alt is held over the preview. */
+export const POINT_RELEASE = 'instrument:point-release';
+
 /** editor → shell: the caret is on this hero's opening line (`null`: it is not, or the editor is gone). */
 export const HERO_WORDS = 'instrument:hero-words';
 /** shell → editor: the hero's words were dropped at start, centre or end; rewrite its opening line. */
@@ -51,3 +54,7 @@ export type TokenAt = { path: string; line: null } | ({ path: string; line: numb
  */
 export const TOKEN_SCRUB = 'instrument:token-scrub';
 export type TokenScrubAt = { path: string; line: number; value: string | null; written?: true } & TokenLine;
+
+/** editor → shell: the caret is on this line of this file (`line: null`: it is nowhere, or the editor is gone); the preview flashes the element that line produced. */
+export const CARET_LINE = 'instrument:caret-line';
+export interface CaretLine { path: string; line: number | null; text?: string; pending?: 'editing' | 'saved' }

@@ -147,3 +147,26 @@ async fn cancel_withdraws_the_transfer() {
     assert_eq!(transfer(folder.args(&["--cancel"])).await, 0);
     assert_eq!(seta.count("DELETE /api/sites/my-site/transfer"), 1);
 }
+
+#[test]
+fn the_service_decides_whether_the_folder_keeps_publishing() {
+    let plan = |granted: bool| {
+        let mut v: serde_json::Value = serde_json::from_str(SENT).unwrap();
+        v["plan"]["keep_publishing"] = granted.into();
+        serde_json::from_value::<crate::seta::transfer::TransferResponse>(v).unwrap().plan
+    };
+    assert!(after_accept(true, &plan(true)).starts_with("If they also let this folder keep publishing, its key becomes new@example.com's"));
+    assert!(after_accept(true, &plan(false)).starts_with("The service can't hand this folder's key"));
+    assert_eq!(after_accept(false, &plan(false)), "Once accepted, this folder can no longer publish the site.\n");
+}
+
+#[test]
+fn the_flags_take_a_value_either_way_and_are_checked() {
+    let p = |a: &[&str]| parse_sign_in(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    let all = p(&["blog", "--email", "a@b.co", "--name=my-site", "--json"]).unwrap();
+    assert_eq!(all, SignInArgs { folder: Some("blog".into()), email: Some("a@b.co".into()), name: Some("my-site".into()), json: true });
+    assert_eq!(p(&[]).unwrap(), SignInArgs::default());
+    for bad in [&["--email"][..], &["--email", "nope"], &["--name", "No Such"], &["a", "b"], &["--to", "a@b.co"]] {
+        assert!(p(bad).is_err(), "{bad:?}");
+    }
+}

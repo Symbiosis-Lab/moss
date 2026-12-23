@@ -81,7 +81,7 @@ fn store_bytes(
 ) -> Result<(), String> {
     let transforms = TransformCache::for_site(site);
     let oid = transforms.objects().store_bytes(bytes)?;
-    let record = TransformEntry { kept_for: None, validation: None, oid, size: bytes.len() as u64, params: params(entry) };
+    let record = TransformEntry { validation: None, oid, size: bytes.len() as u64, params: params(entry) };
     transforms
         .merge(source_oid, source_size, RecordMode::Request, |rec| {
             rec.transforms.insert(transform, record);
@@ -96,28 +96,22 @@ fn store_bytes(
 /// [`derive_remembering`] writes it — the background reads of a preview — and
 /// only a preview's placeholder decision reads it ([`remembered`]): a build
 /// that waits for text always runs the deriver itself.
-type Memo = std::collections::HashMap<String, Result<DeriveOutcome, DeriveFailure>>;
-
-fn memo() -> &'static std::sync::Mutex<Memo> {
-    static MEMO: std::sync::OnceLock<std::sync::Mutex<Memo>> = std::sync::OnceLock::new();
-    MEMO.get_or_init(Default::default)
-}
+static MEMO: crate::build::cache::KeyedMemo<String, Result<DeriveOutcome, DeriveFailure>> =
+    crate::build::cache::KeyedMemo::new();
 
 fn memo_key(entry: &DerivationEntry, source_oid: &str) -> String {
     format!("{source_oid}\u{0}{}\u{0}{}", transform_name(entry), params(entry))
 }
 
 fn remember(entry: &DerivationEntry, source_oid: &str, result: Result<DeriveOutcome, DeriveFailure>) {
-    if let Ok(mut memo) = memo().lock() {
-        memo.insert(memo_key(entry, source_oid), result);
-    }
+    MEMO.put(memo_key(entry, source_oid), result);
 }
 
 /// What a background read of exactly this file content ended in, when the
 /// cache cannot say.
 pub fn remembered(entry: &DerivationEntry, input: &Path) -> Option<Result<DeriveOutcome, DeriveFailure>> {
     let oid = binary::content_hash(input).ok()?;
-    memo().lock().ok()?.get(&memo_key(entry, &oid)).cloned()
+    MEMO.get(&memo_key(entry, &oid))
 }
 
 /// Remember that `entry` could not even be started for `input` (its binary

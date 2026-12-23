@@ -1,0 +1,4 @@
+/* German display name for the app (Dock, Finder, About dialog).
+   German keeps the brand "moss" unchanged. */
+"CFBundleDisplayName" = "moss";
+"CFBundleName" = "moss";

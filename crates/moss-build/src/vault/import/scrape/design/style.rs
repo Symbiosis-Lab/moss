@@ -10,18 +10,21 @@
 //! that states them, `var()` resolves through the custom properties the
 //! element inherits, and `rem`, `em` and `%` resolve against the sizes the
 //! stylesheets set. `@media (prefers-color-scheme: dark)` is the dark variant;
-//! a rule under any other condition is skipped. Three limits are deliberate:
-//! document order decides (no specificity, no `!important`), and the only
+//! a rule under a px `min-width`/`max-width` query applies only where the
+//! cascade is given a width (the title is read at two widths), and a rule under any
+//! other condition is kept apart, as opaque, and never applies. Three limits are deliberate:
+//! document order decides within each priority (no specificity), and the only
 //! shorthands read are `font` and a single-colour `background`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use scraper::{ElementRef, Html, Selector};
 use url::Url;
 
 use super::facts::sel;
 use crate::build::components::color_extract::{colour, Rgba};
-use crate::build::theme_lint::{declarations, split_top_level, strip_comments, style_rules, weight_of, ROOT_PX};
+use moss_core::css::{declarations_with_priority, split_top_level, strip_comments, style_rules};
+use crate::build::theme_lint::{weight_of, ROOT_PX};
 
 /// The browser's own defaults that change a fact when a site leaves them alone.
 const USER_AGENT_SHEET: &str =
@@ -71,6 +74,8 @@ pub(crate) struct StyleFacts {
     pub body_family: Option<Family>,
     pub heading_family: Option<Family>,
     pub mono_family: Option<Family>,
+    /// The reading paragraph's family, only when it is not the body's.
+    pub reading_family: Option<Family>,
     pub light: Colours,
     /// `None` when the source has no dark scheme.
     pub dark: Option<Colours>,
@@ -81,19 +86,45 @@ pub(crate) struct StyleFacts {
     pub heading_weight: Option<u16>,
     /// The nearest `max-width` around the section heading.
     pub content_width_px: Option<f32>,
+    pub unknown_track: bool,
+    pub grid_feed: bool,
+    /// Post title styles at phone and desktop widths.
+    pub title: [Title; 2],
+    pub home_heading: [Title; 2],
     pub font_faces: Vec<FontFace>,
 }
 
-struct Rule {
-    selectors: Vec<Selector>,
-    declarations: Vec<(String, String)>,
-    dark_only: bool,
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Title {
+    pub size: Option<f32>,
+    pub leading: Option<f32>,
+    pub tracking: Option<f32>,
+    pub align: Option<&'static str>,
+}
+
+pub(super) struct Rule {
+    pub(super) selectors: Vec<Selector>,
+    pub(super) declarations: Vec<(String, String, bool)>,
+    pub(super) gate: Gate,
+}
+
+/// What a rule's `@media` and `@layer` conditions let it apply to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Gate {
+    Always,
+    /// Only the dark scheme.
+    Dark,
+    /// Viewports from `min` to `max` px wide, both ends included.
+    Width { min: f32, max: f32 },
+    /// A condition the reader does not evaluate.
+    Opaque,
 }
 
 /// `post` is a page of the same site whose text holds a link, where a theme's
 /// reading styles (the measure, link colour, headings in the text) show.
-pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFacts {
-    let (author, font_faces) = collect(sheets.iter());
+pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet], listed: Option<(&str, &HashSet<String>)>) -> StyleFacts {
+    let (mut author, font_faces) = collect(sheets.iter());
+    author.retain(|r| !matches!(r.gate, Gate::Opaque));
     // A page with no stylesheet of its own shows the browser's look, not a design.
     if author.is_empty() {
         return StyleFacts::default();
@@ -112,14 +143,38 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
     let code = first(text, "code").or_else(|| first(&doc, "code"));
     let date = first(text, "time");
 
-    let light = Cascade { rules: &rules, dark: false };
+    let light = Cascade { rules: &rules, dark: false, width: None };
+    let home_heading = first(&doc, "main smp-section[data-layout=fluid] smp-content h1[data-font-size-xl]");
+    let heading = title.or(home_heading).map(|t| light.style(t));
+    let home_heading = std::array::from_fn(|i| {
+        let Some(h) = home_heading else { return Title::default() };
+        let style = Cascade { width: Some(super::headings::WIDTHS[i]), ..light }.style(h);
+        let suffix = ["xs", "xl"][i];
+        let length = |name| length_px(h.value().attr(&format!("data-{name}-{suffix}"))?, None, style.root_px);
+        let size = length("font-size").filter(|px| (10.0..=200.0).contains(px));
+        let leading = size.and_then(|px| Some(length("line-height")? / px)).filter(|n| (0.8..=2.0).contains(n));
+        Title { size, leading, tracking: style.tracking(size), align: None }
+    });
     let body_chain = light.chain(body);
     let body_style = body_chain.last().expect("a chain ends at its element");
-    let heading = title.map(|t| light.style(t));
+    let titles = super::headings::WIDTHS.map(|width| {
+        let Some(h) = title.filter(|t| t.value().name() == "h1" && post.is_some()) else { return Title::default() };
+        let style = Cascade { width: Some(width), ..light }.style(h);
+        let size = style.own.get("font-size").and_then(|v| style.font_px.or_else(|| fluid_size(v, style.root_px, width)))
+            .filter(|px| (10.0..=200.0).contains(px));
+        let relative = |v: &str| Some(length_px(v, size, style.root_px)? / size?);
+        let leading = style.own.get("line-height").and_then(|v| v.parse().ok().or_else(|| relative(v)))
+            .filter(|n| (0.8..=2.0).contains(n));
+        let align = ["center", "left", "right", "start", "end"].into_iter()
+            .find(|a| style.inherited.get("text-align").map(String::as_str) == Some(*a));
+        Title { size, leading, tracking: style.tracking(size), align }
+    });
     // The reading size and leading are those of the paragraph holding the text
     // link, else the body's: a home page's card blurbs and tags are no reading text.
     let paragraph = link.and_then(|a| a.ancestors().filter_map(ElementRef::wrap).find(|e| matches!(e.value().name(), "p" | "li")));
-    let reading = paragraph.map_or_else(|| body_style.clone(), |p| light.style(p));
+    let reading_path = paragraph.or(section).map(|el| light.chain(el)).unwrap_or_default();
+    let reading = paragraph.and_then(|_| reading_path.last()).unwrap_or(body_style);
+    let measure = reading_width(&reading_path, paragraph.is_some());
     let line_height = reading.inherited.get("line-height").and_then(|v| match v.strip_suffix("px") {
         Some(px) => px.parse::<f32>().ok().zip(reading.font_px).map(|(px, size)| px / size),
         None => v.parse().ok(),
@@ -131,7 +186,7 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
         let text = body.inherited.get("color").and_then(|c| colour(c));
         let background = [body, root].into_iter().find_map(|s| s.own.get("background-color").and_then(|c| colour(c)).filter(|c| c.alpha > 0.0));
         // Of the root properties a site names its accent, the one its rules use most.
-        let uses = |name: &str| rules.iter().flat_map(|r| &r.declarations).filter(|(_, v)| v.contains(&format!("var({name}"))).count();
+        let uses = |name: &str| rules.iter().flat_map(|r| &r.declarations).filter(|(_, v, _)| v.contains(&format!("var({name}"))).count();
         let mut names: Vec<(usize, &String)> = root.inherited.keys().filter(|k| k.starts_with("--") && k.contains("accent")).map(|k| (uses(k), k)).collect();
         names.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
         let accent = names.into_iter().find_map(|(_, k)| colour(&root.inherited[k]));
@@ -139,19 +194,121 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
         Colours { text, background, link: colour_of(link), accent, muted }
     };
     let light_colours = colours(&light);
-    let dark_colours = colours(&Cascade { rules: &rules, dark: true });
+    let dark_colours = colours(&Cascade { rules: &rules, dark: true, width: None });
+    let body_family = body_style.inherited.get("font-family").and_then(|f| family(f));
+    let reading_family = paragraph
+        .and_then(|_| reading.inherited.get("font-family"))
+        .and_then(|f| family(f))
+        .filter(|r| body_family.as_ref().is_none_or(|b| !b.name.eq_ignore_ascii_case(&r.name)));
     StyleFacts {
-        body_family: body_style.inherited.get("font-family").and_then(|f| family(f)),
+        body_family,
+        reading_family,
         heading_family: heading.as_ref().and_then(|h| h.inherited.get("font-family")).and_then(|f| family(f)),
         mono_family: code.map(|c| light.style(c)).and_then(|c| c.inherited.get("font-family").and_then(|f| family(f))),
         base_size_px: reading.font_px,
         line_height,
         heading_weight: heading.as_ref().and_then(|h| h.inherited.get("font-weight")).and_then(|w| weight_of(w)),
-        content_width_px: section.and_then(|s| light.chain(s).iter().rev().find_map(|c| c.own.get("max-width").and_then(|w| length_px(w, c.font_px, c.root_px)))),
+        title: titles,
+        home_heading,
+        grid_feed: listed.is_some_and(|(url, links)| grid_feed(&doc, &Cascade { width: Some(super::headings::WIDTHS[1]), ..light }, url, links)),
+        content_width_px: measure.unwrap_or_default(),
+        unknown_track: measure.is_err(),
         dark: (dark_colours != light_colours).then_some(dark_colours),
         light: light_colours,
         font_faces,
     }
+}
+
+/// Follow the cards selected for the list. Another section can have its
+/// own layout, and a multi-track canvas can stack every post in one track.
+fn grid_feed(doc: &Html, desktop: &Cascade, url: &str, links: &HashSet<String>) -> bool {
+    use super::super::extractor::post_groups::{card_links, POST_CARD};
+    let Ok(base) = Url::parse(url) else { return false };
+    let mut feed = None;
+    let mut narrowest = usize::MAX;
+    let mut found = HashSet::new();
+    for card in doc.select(&POST_CARD) {
+        let Some(link) = card_links(card, &base).into_iter().find(|link| links.contains(link)) else { continue };
+        let Some(parent) = card.parent().and_then(ElementRef::wrap) else { return false };
+        if feed.is_some_and(|other| other != parent) { return false; }
+        // A full-width lead can precede narrower cards. A named track,
+        // unlike a span, fixes the card in one column.
+        let span = match desktop.style(card).own.get("grid-column").map(|v| v.trim()) {
+            None | Some("auto") => Some(1),
+            Some(value) => value.strip_prefix("span ").and_then(|n| n.trim().parse().ok()),
+        };
+        if let Some(n) = span.filter(|n| *n > 0) { narrowest = narrowest.min(n); }
+        feed = Some(parent);
+        found.insert(link);
+    }
+    let Some(feed) = feed.filter(|_| found.len() == links.len()) else { return false };
+    let style = desktop.style(feed);
+    matches!(style.own.get("display").map(String::as_str), Some("grid" | "inline-grid"))
+        && style.own.get("grid-template-columns").is_some_and(|columns| track_count(columns) > narrowest)
+}
+
+fn track_count(columns: &str) -> usize {
+    split_top_level(columns, ' ').into_iter()
+        .filter(|word| !word.is_empty() && !word.starts_with('['))
+        .map(|word| match word.strip_prefix("repeat(").and_then(|r| r.split_once(',')) {
+            Some((n, _)) if matches!(n.trim(), "auto-fill" | "auto-fit") => usize::MAX,
+            Some((n, _)) => n.trim().parse().unwrap_or(1),
+            None => 1,
+        })
+        .fold(0, usize::saturating_add)
+}
+
+/// A grid's outer maximum can include sidebars. Only the track bounded by
+/// the reading element's own lines gives its measure.
+fn reading_width(path: &[Computed], has_paragraph: bool) -> Result<Option<f32>, ()> {
+    for (at, parent) in path.iter().enumerate().rev() {
+        let px = |v: &str| length_px(v, parent.font_px, parent.root_px).filter(|n| n.is_finite() && *n > 0.0);
+        if let Some(columns) = parent.own.get("grid-template-columns").filter(|columns| has_paragraph && at + 1 < path.len() && track_count(columns) > 1) {
+            let column = path[at + 1].own.get("grid-column").ok_or(())?.trim();
+            let (start, end) = match column.split_once('/') {
+                Some((a, b)) => (format!("[{}]", a.trim()), format!("[{}]", b.trim())),
+                None => (format!("[{column}-start]"), format!("[{column}-end]")),
+            };
+            let (_, rest) = columns.split_once(&start).ok_or(())?;
+            let (track, _) = rest.split_once(&end).ok_or(())?;
+            let track = track.trim();
+            let width = if let Some(inner) = track.strip_prefix("min(").and_then(|v| v.strip_suffix(')')) {
+                let parts = split_top_level(inner, ',');
+                match parts.as_slice() {
+                    [a, b] if b.trim().starts_with("100%") => px(a),
+                    [a, b] if a.trim().starts_with("100%") => px(b),
+                    _ => None,
+                }
+            } else { px(track) };
+            return width.map(Some).ok_or(());
+        }
+        if let Some(width) = parent.own.get("max-width").and_then(|w| px(w)) {
+            return Ok(Some(width));
+        }
+    }
+    Ok(None)
+}
+
+fn fluid_size(size: &str, root: Option<f32>, width: f32) -> Option<f32> {
+    let (size, factor) = match size.strip_prefix("calc(").and_then(|v| v.strip_suffix(')')) {
+        Some(expr) => match expr.rsplit_once('*') {
+            Some((value, scale)) => (value.trim(), scale.trim().parse::<f32>().ok()?),
+            None => (expr.trim(), 1.0),
+        },
+        None => (size, 1.0),
+    };
+    let px = |v: &str| {
+        let v = v.trim();
+        length_px(v, None, root).or_else(|| Some(v.strip_suffix("vw")?.parse::<f32>().ok()? * width / 100.0))
+    };
+    let Some(args) = size.strip_prefix("clamp(").and_then(|v| v.strip_suffix(')')) else { return Some(px(size)? * factor) };
+    let parts = split_top_level(args, ',');
+    let [low, value, high] = parts.as_slice() else { return None };
+    let preferred = match value.split_once('+') {
+        Some((a, b)) => px(a)? + px(b)?,
+        None => px(value)?,
+    };
+    Some(preferred.min(px(high)?).max(px(low)?) * factor)
 }
 
 /// A link inside a paragraph or list item: one in a page's running text.
@@ -173,41 +330,73 @@ fn first<'a>(doc: &'a Html, css: &str) -> Option<ElementRef<'a>> {
     doc.select(&sel(css)).next()
 }
 
-fn collect<'s>(sheets: impl Iterator<Item = &'s Sheet>) -> (Vec<Rule>, Vec<FontFace>) {
+pub(super) fn collect<'s>(sheets: impl Iterator<Item = &'s Sheet>) -> (Vec<Rule>, Vec<FontFace>) {
     let (mut rules, mut faces) = (Vec::new(), Vec::new());
     for sheet in sheets {
         let css = strip_comments(&sheet.css);
         for rule in style_rules(&css) {
-            let declarations = rule.declarations();
             if rule.prelude.eq_ignore_ascii_case("@font-face") {
-                faces.extend(font_face(&declarations, &sheet.base));
+                faces.extend(font_face(&rule.declarations(), &sheet.base));
                 continue;
             }
-            let Some(dark_only) = scheme_of(&rule.conditions) else { continue };
-            let selectors: Vec<Selector> = split_top_level(rule.prelude, ',').into_iter().filter_map(|s| Selector::parse(s).ok()).collect();
+            let Some(gate) = gate_of(&rule.conditions) else { continue };
+            let selectors: Vec<Selector> = split_top_level(&rule.prelude, ',').into_iter().filter_map(|s| Selector::parse(s).ok()).collect();
             if !selectors.is_empty() {
-                rules.push(Rule { selectors, declarations, dark_only });
+                let declarations = declarations_with_priority(&rule.declaration_block()).collect();
+                rules.push(Rule { selectors, declarations, gate });
             }
         }
     }
     (rules, faces)
 }
 
-/// `Some(true)` for a rule only the dark scheme applies, `Some(false)` for one
-/// both apply, `None` for a rule under any other condition.
-fn scheme_of(conditions: &[&str]) -> Option<bool> {
-    let mut dark = false;
+/// The gate of a rule under `conditions`; `None` for one under `@media print`,
+/// which no reader of a page on screen wants.
+fn gate_of(conditions: &[&str]) -> Option<Gate> {
+    let (mut dark, mut opaque, mut min, mut max) = (false, false, 0.0_f32, f32::INFINITY);
     for condition in conditions {
         let c: String = condition.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
-        match c.as_str() {
-            _ if c.starts_with("@layer") => {}
-            "@mediascreen" | "@mediaall" => {}
-            "@media(prefers-color-scheme:dark)" | "@mediascreenand(prefers-color-scheme:dark)" => dark = true,
-            _ => return None,
+        if c.starts_with("@layer") {
+            continue;
+        }
+        let Some(query) = c.strip_prefix("@media") else {
+            opaque = true;
+            continue;
+        };
+        for part in query.split("and") {
+            match part.strip_prefix("only").unwrap_or(part) {
+                "" | "screen" | "all" => {}
+                "print" => return None,
+                "(prefers-color-scheme:dark)" => dark = true,
+                feature => match width_feature(feature) {
+                    Some((true, px)) => min = min.max(px),
+                    Some((false, px)) => max = max.min(px),
+                    None => opaque = true,
+                },
+            }
         }
     }
-    Some(dark)
+    let ranged = min > 0.0 || max.is_finite();
+    Some(match (opaque || (dark && ranged), dark, ranged) {
+        (true, ..) => Gate::Opaque,
+        (_, true, _) => Gate::Dark,
+        (_, _, true) => Gate::Width { min, max },
+        _ => Gate::Always,
+    })
 }
+
+/// `(min-width:992px)` as `(true, 992.0)`; `(max-width:…px)` as `(false, …)`.
+fn width_feature(feature: &str) -> Option<(bool, f32)> {
+    let (name, value) = feature.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
+    let px = value.strip_suffix("px")?.parse().ok()?;
+    match name {
+        "min-width" => Some((true, px)),
+        "max-width" => Some((false, px)),
+        _ => None,
+    }
+}
+
+pub(super) const FONT_FORMATS: &[(&str, &str)] = &[("woff2", "woff2"), ("woff", "woff"), ("truetype", "ttf"), ("opentype", "otf")];
 
 fn font_face(declarations: &[(String, String)], base: &Url) -> Option<FontFace> {
     let (mut family, mut chosen, mut descriptors) = (None, None, Vec::new());
@@ -215,18 +404,23 @@ fn font_face(declarations: &[(String, String)], base: &Url) -> Option<FontFace> 
         match p.as_str() {
             "font-family" => family = Some(unquote(v)),
             "src" => {
-                let sources: Vec<(String, Option<String>)> = split_top_level(v, ',')
-                    .into_iter()
-                    .filter_map(|part| Some((base.join(&function_arg(part, "url(")?).ok()?.to_string(), function_arg(part, "format("))))
-                    .collect();
-                let woff2 = |(url, format): &&(String, Option<String>)| format.as_deref() == Some("woff2") || Url::parse(url).is_ok_and(|u| u.path().ends_with(".woff2"));
-                chosen = sources.iter().find(woff2).or(sources.first()).cloned();
+                // Legacy formats can precede the browser fonts. Request just one file.
+                chosen = split_top_level(v, ',').into_iter()
+                    .filter_map(|part| Some((base.join(&function_arg(part, "url(")?).ok()?, function_arg(part, "format("))))
+                    .min_by_key(|(url, format)| {
+                        let ext = url.path().rsplit_once('.').map(|(_, ext)| ext);
+                        match FONT_FORMATS.iter().find(|(name, suffix)| format.as_deref() == Some(*name) || ext == Some(*suffix)) {
+                            Some(("woff2", _)) => 0,
+                            Some(_) => 1,
+                            None => 2,
+                        }
+                    });
             }
             _ => descriptors.push((p.clone(), v.clone())),
         }
     }
     let (source, format) = chosen?;
-    Some(FontFace { family: family?, descriptors, source, format })
+    Some(FontFace { family: family?, descriptors, source: source.into(), format })
 }
 
 /// The unquoted argument of the first `name(` call in `s`.
@@ -248,7 +442,7 @@ fn family(stack: &str) -> Option<Family> {
 /// A length in px: `px`, `rem` against the root size, `em` and `%` against
 /// `em_px`. `None` for anything else (`calc()`, `clamp()`, viewport units) and
 /// for a relative length against a size that is itself unknown.
-fn length_px(value: &str, em_px: Option<f32>, root_px: Option<f32>) -> Option<f32> {
+pub(super) fn length_px(value: &str, em_px: Option<f32>, root_px: Option<f32>) -> Option<f32> {
     let v = value.trim();
     let num = |suffix: &str| v.strip_suffix(suffix).and_then(|n| n.trim().parse::<f32>().ok());
     num("px")
@@ -259,21 +453,43 @@ fn length_px(value: &str, em_px: Option<f32>, root_px: Option<f32>) -> Option<f3
 
 /// One element's values: the inherited ones (custom properties included) and its own.
 #[derive(Clone)]
-struct Computed {
+pub(super) struct Computed {
     inherited: HashMap<String, String>,
     own: HashMap<String, String>,
     /// `None` once a size on the way down is one the reader cannot resolve.
-    font_px: Option<f32>,
+    pub(super) font_px: Option<f32>,
     root_px: Option<f32>,
 }
 
-struct Cascade<'r> {
-    rules: &'r [Rule],
-    dark: bool,
+pub(super) struct Cascade<'r> {
+    pub(super) rules: &'r [Rule],
+    pub(super) dark: bool,
+    /// The viewport width the rules under a width query are read at; `None`
+    /// applies none of them.
+    pub(super) width: Option<f32>,
+}
+
+impl Computed {
+    fn tracking(&self, size: Option<f32>) -> Option<f32> {
+        match self.own.get("letter-spacing")?.as_str() {
+            "normal" | "0" => Some(0.0),
+            v if !v.ends_with('%') => Some(length_px(v, size, self.root_px)? / size?),
+            _ => None,
+        }.filter(|n| (-0.1..=0.3).contains(n))
+    }
 }
 
 impl Cascade<'_> {
-    fn style(&self, el: ElementRef) -> Computed {
+    fn applies(&self, gate: Gate) -> bool {
+        match gate {
+            Gate::Always => true,
+            Gate::Dark => self.dark,
+            Gate::Width { min, max } => self.width.is_some_and(|w| (min..=max).contains(&w)),
+            Gate::Opaque => false,
+        }
+    }
+
+    pub(super) fn style(&self, el: ElementRef) -> Computed {
         self.chain(el).pop().expect("a chain ends at its element")
     }
 
@@ -294,13 +510,14 @@ impl Cascade<'_> {
         out
     }
 
-    /// The declarations matching `el`, the last of each property winning, with
-    /// `font` and `background` expanded.
-    fn declared(&self, el: ElementRef) -> HashMap<String, String> {
-        let mut out = HashMap::new();
-        let style = el.value().attr("style").map(declarations).unwrap_or_default();
-        let matching = self.rules.iter().filter(|r| (self.dark || !r.dark_only) && r.selectors.iter().any(|s| s.matches(&el)));
-        for (p, v) in matching.flat_map(|r| r.declarations.iter()).chain(style.iter()) {
+    /// Expand shorthands before merging priorities so a later normal shorthand
+    /// cannot erase an important longhand.
+    pub(super) fn declared(&self, el: ElementRef) -> HashMap<String, String> {
+        let (mut normal, mut important) = (HashMap::new(), HashMap::new());
+        let style: Vec<_> = el.value().attr("style").into_iter().flat_map(declarations_with_priority).collect();
+        let matching = self.rules.iter().filter(|r| self.applies(r.gate) && r.selectors.iter().any(|s| s.matches(&el)));
+        for (p, v, priority) in matching.flat_map(|r| r.declarations.iter()).chain(&style) {
+            let out = if *priority { &mut important } else { &mut normal };
             match p.as_str() {
                 "font" => out.extend(font_shorthand(v)),
                 "background" => {
@@ -311,7 +528,8 @@ impl Cascade<'_> {
                 }
             }
         }
-        out
+        normal.extend(important);
+        normal
     }
 
     fn step(&self, parent: &Computed, el: ElementRef) -> Computed {
@@ -340,13 +558,16 @@ impl Cascade<'_> {
             None => parent.font_px,
         };
         let mut own = HashMap::new();
-        for (p, v) in values.into_iter().filter(|(p, _)| p != "font-size") {
+        for (p, v) in values {
             match p.as_str() {
-                "line-height" => match length_px(&v, font_px, parent.root_px) {
-                    Some(px) if v.parse::<f32>().is_err() => inherited.insert(p, format!("{px}px")),
-                    _ => inherited.insert(p, v),
-                },
-                "color" | "font-family" | "font-weight" => inherited.insert(p, v),
+                "line-height" => {
+                    own.insert(p.clone(), v.clone());
+                    match length_px(&v, font_px, parent.root_px) {
+                        Some(px) => inherited.insert(p, format!("{px}px")),
+                        None => inherited.insert(p, v),
+                    }
+                }
+                "text-align" | "color" | "font-family" | "font-weight" => inherited.insert(p, v),
                 _ => own.insert(p, v),
             };
         }
@@ -382,7 +603,7 @@ fn substitute(value: &str, vars: &HashMap<String, String>, depth: usize) -> Opti
 
 /// `font: [style] [weight] size[/line-height] family` as its longhands; a
 /// keyword (`inherit`) sets all four.
-fn font_shorthand(value: &str) -> Vec<(String, String)> {
+pub(super) fn font_shorthand(value: &str) -> Vec<(String, String)> {
     let longhands = ["font-family", "font-size", "font-weight", "line-height"];
     if !value.contains(' ') {
         return longhands.iter().map(|p| (p.to_string(), value.to_string())).collect();

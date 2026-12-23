@@ -1,6 +1,5 @@
 //! The search button, language toggle and theme toggle: the cluster the
-//! masthead shows at its end, and the one the nav island takes over when the
-//! site has `[site].header = "none"`. A child module of `nav` because it reads
+//! header shows at its end. A child module of `nav` because it reads
 //! the builder's private state.
 
 use super::NavigationBuilder;
@@ -15,6 +14,11 @@ impl<'a> NavigationBuilder<'a> {
         // content you read, theme is pure presentation and keeps its
         // established right-most anchor.
         let mut icon_items: Vec<String> = Vec::new();
+        // The contents button leads, so that search stands between it and the
+        // menu button in the row.
+        if self.row {
+            icon_items.extend(self.sections_button_html());
+        }
 
         // Search icon — only when this build actually shipped an index
         // (`_moss/pagefind/`).
@@ -75,5 +79,21 @@ impl<'a> NavigationBuilder<'a> {
             ));
         }
         format!(r#"<div class="nav-icons">{}{}</div>"#, lead, icon_items.join(""))
+    }
+
+    /// The sections button: a ruler glyph the script wires to the sections
+    /// panel. None on a page whose sections are too short to list.
+    pub(super) fn sections_button_html(&self) -> Option<String> {
+        if !self.island_sections {
+            return None;
+        }
+        let sections_label =
+            crate::build::page::meta::escape_html_attr(crate::i18n::t(self.current_lang, "nav_sections"));
+        // The glyph is a ruler: dashes of one length with one longer, the mark
+        // the contents ruler and the panel's rows use for the current section.
+        // `aria-label` only, no `data-tooltip`: toggles carry no hover hints.
+        Some(format!(
+            r#"<button type="button" class="moss-nav-island-sections" aria-expanded="false" aria-label="{sections_label}"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h6M5 10h6M5 14h13M5 18h6"/></svg></button>"#
+        ))
     }
 }

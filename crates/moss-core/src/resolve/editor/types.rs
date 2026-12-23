@@ -14,25 +14,9 @@ use crate::resolve::reference::ReferenceKind;
 pub struct RefTarget {
     pub text: String,
     pub is_embed: bool,
-}
-
-/// What the LAST BUILD listed under a folder, read from the build's URL map.
-/// Attached to `FolderListing` embeds so the editor's card can state what will
-/// be listed and how, without reimplementing the build's selection.
-///
-/// The fidelity limits of the underlying derivation are documented on
-/// [`super::urls::FolderFacts`]; the editor renders these
-/// counts as a bare number and makes no prose claim about build output.
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
-pub struct FolderEmbedInfo {
-    /// Title of the folder's index page. None when there is no index source or
-    /// it cannot be read.
-    pub title: Option<String>,
-    /// Pages listed at `depth:direct` (articles + sub-folder index pages).
-    pub direct_child_count: u32,
-    /// Pages listed at `depth:all` (articles only, at any depth).
-    pub descendant_count: u32,
+    #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
+    pub is_wiki: bool,
 }
 
 /// Always-filled envelope for one resolved reference: never a bare Option, so
@@ -75,9 +59,6 @@ pub struct EditorReferenceResolution {
     pub message: Option<String>,
     /// For Ambiguous: all candidate paths.
     pub candidates: Vec<String>,
-    /// For FolderListing embeds: what the last build listed. None for every
-    /// other kind, and for a folder the article map does not know.
-    pub folder: Option<FolderEmbedInfo>,
 }
 
 #[cfg_attr(feature = "specta", derive(specta::Type))]

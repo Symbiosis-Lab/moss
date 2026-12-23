@@ -948,3 +948,66 @@ fn an_article_lists_its_citations_and_a_page_without_any_has_no_key() {
     );
     assert!(ld(&[]).get("citation").is_none());
 }
+
+#[test]
+fn an_article_names_its_authors_in_json_ld_without_type() {
+    let parse_ld = |html: &str| {
+        let inner = html
+            .strip_prefix(r#"<script type="application/ld+json">"#)
+            .and_then(|b| b.strip_suffix("</script>"))
+            .unwrap();
+        serde_json::from_str::<serde_json::Value>(inner).expect("valid JSON")
+    };
+
+    let site_url = test_site_url();
+    let mut doc = crate::build::types::ParsedDocument {
+        title: "Field Note".into(),
+        label: "Field Note".into(),
+        url_path: "notes/field-note/index.html".into(),
+        author: vec!["Editorial Team".into()],
+        ..Default::default()
+    };
+
+    // Without an author page in the term index: name only, no @type, no url.
+    let html = page_json_ld(
+        Some(&doc), true, false, "Desc", "Site", None, &site_url, "https://example.com/", "en",
+    ).unwrap().unwrap();
+    let v = parse_ld(&html);
+    assert_eq!(v["author"], serde_json::json!({"name": "Editorial Team"}));
+
+    // With a term index that generates an author page: name + absolute author page URL, still no @type.
+    let mut docs = vec![doc.clone()];
+    let term_index = crate::build::terms::derive_terms(
+        &mut docs,
+        crate::build::terms::term_kinds(&crate::config::ConfigFile::empty(), "en"),
+    );
+    crate::build::terms::set_term_lines(&mut docs, &term_index, crate::i18n::Language::En);
+    let html = page_json_ld(
+        Some(&docs[0]), true, false, "Desc", "Site", None, &site_url, "https://example.com/", "en",
+    ).unwrap().unwrap();
+    let v = parse_ld(&html);
+    assert_eq!(
+        v["author"],
+        serde_json::json!({"name": "Editorial Team", "url": "https://example.com/authors/editorial-team/"}),
+    );
+
+    // Multiple authors emit an array; an article with no author omits the key.
+    doc.author = vec!["Ada".into(), "Grace".into()];
+    let multi = parse_ld(
+        &page_json_ld(
+            Some(&doc), true, false, "Desc", "Site", None, &site_url, "https://example.com/", "en",
+        ).unwrap().unwrap(),
+    );
+    assert_eq!(
+        multi["author"],
+        serde_json::json!([{"name": "Ada"}, {"name": "Grace"}]),
+    );
+
+    doc.author.clear();
+    let none = parse_ld(
+        &page_json_ld(
+            Some(&doc), true, false, "Desc", "Site", None, &site_url, "https://example.com/", "en",
+        ).unwrap().unwrap(),
+    );
+    assert!(none.get("author").is_none());
+}

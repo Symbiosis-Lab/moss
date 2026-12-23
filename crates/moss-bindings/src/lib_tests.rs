@@ -176,7 +176,7 @@ fn sources_json_round_trip_into_a_site() {
 #[test]
 fn preview_draws_the_series_navigation_at_the_folder_s_own_address() {
     let texts = json!({
-        "guide/index.md": "---\ntitle: Guide\nurl: handbook\nsort: weight\nseries: true\n---\n",
+        "guide/index.md": "---\ntitle: Guide\nurl: handbook\nsort: order\nseries: true\n---\n",
         "guide/one.md": "---\nweight: 1\n---\n# One\n",
         "guide/two.md": "---\nweight: 2\n---\n# Two\n",
     });
@@ -195,7 +195,7 @@ fn preview_draws_the_series_navigation_at_the_folder_s_own_address() {
 #[test]
 fn preview_leaves_out_the_series_position_when_the_site_turns_it_off() {
     let texts = json!({
-        "guide/index.md": "---\ntitle: Guide\nsort: weight\nseries: true\n---\n",
+        "guide/index.md": "---\ntitle: Guide\nsort: order\nseries: true\n---\n",
         "guide/one.md": "---\nweight: 1\n---\n# One\n",
         "guide/two.md": "---\nweight: 2\n---\n# Two\n",
     });
@@ -240,7 +240,9 @@ fn preview_draws_the_site_footer_without_the_footer_file_s_source_lines() {
     let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
     site.set_texts(&texts.to_string(), "site").unwrap();
     let html = json_value(&site.preview("index.md", texts["index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
-    let footer = &html[html.find(r#"<footer class="container">"#).expect(&html)..];
+    let at = html.find(r#"<footer class="container">"#).expect(&html);
+    assert!(html[..at].contains(r#"<p data-source-line="2">Welcome.</p>"#), "the page's own blocks follow the editor: {html}");
+    let footer = &html[at..];
     assert!(footer.contains("<section>\n<h2>Visit</h2>"), "{footer}");
     // The editor's scroll sync reads every `data-source-*` in the page as the edited file's.
     assert!(!footer.contains("data-source-"), "{footer}");
@@ -338,6 +340,101 @@ fn preview_cards_carry_credits_and_a_term_s_count() {
     assert!(people.contains(r#"<span class="moss-credit" data-term="people" data-value="ada-lin">Ada Lin</span>"#), "{people}");
     let ada = &people[people.find(r#"href="people/ada/""#).unwrap_or_else(|| panic!("{people}"))..];
     assert!(ada[..ada.find("</article>").unwrap_or(ada.len())].contains(">2 articles<"), "the claimed term's card counts its pages: {ada}");
+}
+
+#[test]
+fn preview_cards_draw_the_declared_kicker_and_meta_fields() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "projects/index.md": "---\ntitle: Projects\n---\n",
+        "projects/a.md": "---\ntitle: Bridge\ndate: 2026-01-02\nkind: Study\nholder: Example Archive\n---\nBody.\n",
+        "projects/b.md": "---\ntitle: Plain\ndate: 2026-01-01\n---\nBody.\n",
+    });
+    let files = json!(["index.md", "projects/index.md", "projects/a.md", "projects/b.md"]);
+    let config = "[fields.kind]\ntype = \"choice\"\ncard = \"kicker\"\nof = { Study = \"A study\" }\n\n[fields.holder]\ntype = \"text\"\ncard = true\n";
+    let sources = json!({"files": files, "texts": texts, "config_toml": config});
+    let bundle = json_value(&crate::site_bundle(&sources.to_string()).unwrap())["bundle"].to_string();
+    let mut site = Site::from_json(&bundle).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let html = json_value(&site.preview("projects/index.md", texts["projects/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    assert!(html.contains(r#"<span class="moss-card-field" data-field="kind" data-value="study">A study</span>"#), "kicker missing: {html}");
+    assert!(html.contains(r#"<span class="moss-card-field" data-field="holder" data-value="Example Archive">Example Archive</span>"#), "holder missing: {html}");
+}
+
+/// The text of the folder home's preview, after `set_texts` took `texts`.
+fn projects_preview(texts: &serde_json::Value, config: &str) -> String {
+    let files: Vec<&String> = texts.as_object().unwrap().keys().collect();
+    let sources = json!({"files": files, "texts": texts, "config_toml": config});
+    let bundle = json_value(&crate::site_bundle(&sources.to_string()).unwrap())["bundle"].to_string();
+    let mut site = Site::from_json(&bundle).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    json_value(&site.preview("projects/index.md", texts["projects/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string()
+}
+
+const KIND_CARD_CONFIG: &str = "[fields.kind]\ntype = \"choice\"\ncard = \"kicker\"\nof = { Study = \"A study\", Essay = \"An essay\" }\n";
+
+/// `projects/a.md` writes `child` in its frontmatter; `projects/b.md` writes no `kind`.
+fn kind_cascade_texts(cascaded: &str, child: &str) -> serde_json::Value {
+    json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "projects/index.md": format!("---\ntitle: Projects\ncascade:\n  kind: {cascaded}\n---\n"),
+        "projects/a.md": format!("---\ntitle: Bridge\ndate: 2026-01-02\n{child}---\nBody.\n"),
+        "projects/b.md": "---\ntitle: Plain\ndate: 2026-01-01\n---\nBody.\n",
+    })
+}
+
+#[test]
+fn preview_cards_take_a_declared_field_the_folder_cascades() {
+    let html = projects_preview(&kind_cascade_texts("Study", ""), KIND_CARD_CONFIG);
+    assert_eq!(html.matches(r#"data-field="kind" data-value="study">A study</span>"#).count(), 2, "both cards take the cascaded kicker: {html}");
+    // Editing the folder's cascade and sending the texts again redraws the cards.
+    let html = projects_preview(&kind_cascade_texts("Essay", ""), KIND_CARD_CONFIG);
+    assert_eq!(html.matches(r#"data-value="essay">An essay</span>"#).count(), 2, "the edited cascade did not reach the cards: {html}");
+    assert!(!html.contains("A study"), "{html}");
+}
+
+#[test]
+fn a_page_keeps_its_own_value_and_its_blank_over_the_cascade() {
+    let own = projects_preview(&kind_cascade_texts("Study", "kind: Essay\n"), KIND_CARD_CONFIG);
+    assert_eq!((own.matches("An essay").count(), own.matches("A study").count()), (1, 1), "{own}");
+    let blank = projects_preview(&kind_cascade_texts("Study", "kind:\n"), KIND_CARD_CONFIG);
+    assert_eq!(blank.matches("A study").count(), 1, "the page that wrote `kind:` blank takes no cascaded kicker: {blank}");
+}
+
+#[test]
+fn the_bundle_json_keeps_each_declaration_whole() {
+    let config = "[fields.kind]\ntype = \"choice\"\ncard = \"kicker\"\nof = { Study = \"A study\" }\nin = [\"projects\"]\n\n[fields.ticket]\ntype = \"url\"\ntext = \"Tickets\"\ncard = true\nuntil = \"closes\"\n\n[fields.closes]\ntype = \"date\"\n";
+    let sources = json!({"files": ["index.md"], "texts": {"index.md": "Hi.\n"}, "config_toml": config});
+    let bundle = json_value(&crate::site_bundle(&sources.to_string()).unwrap())["bundle"].clone();
+    let parsed: moss_core::page::SiteBundle = serde_json::from_value(bundle.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap()["declared_fields"], bundle["declared_fields"]);
+    let kind = parsed.declared_fields.iter().find(|d| d.name == "kind").unwrap();
+    assert_eq!((kind.card, kind.scope.as_slice()), (Some(moss_core::fields::CardSlot::Kicker), ["projects".to_string()].as_slice()));
+    let ticket = parsed.declared_fields.iter().find(|d| d.name == "ticket").unwrap();
+    assert_eq!(ticket.until.as_deref(), Some("closes"));
+}
+
+#[test]
+fn preview_cards_count_in_the_site_s_children_count_unless_the_page_sets_one() {
+    let preview_of_stage = |stage: &str| {
+        let texts = json!({
+            "index.md": "---\ntitle: Harbor Notes\n---\n",
+            "stage/index.md": stage,
+            "stage/plays/index.md": "---\ntitle: Plays\n---\n",
+            "stage/plays/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+            "stage/plays/b.md": "---\ntitle: B\ndate: 2026-01-03\n---\nBody.\n",
+        });
+        let files = json!(["index.md", "stage/index.md", "stage/plays/index.md", "stage/plays/a.md", "stage/plays/b.md"]);
+        let sources = json!({"files": files, "texts": texts, "config_toml": "[site]\nchildren_count = \"{n} production|{n} productions\""});
+        let bundle = json_value(&crate::site_bundle(&sources.to_string()).unwrap())["bundle"].to_string();
+        let mut site = Site::from_json(&bundle).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        json_value(&site.preview("stage/index.md", stage, "/"))["html"].as_str().unwrap().to_string()
+    };
+    let site_wording = preview_of_stage("---\ntitle: Stage\n---\n");
+    assert!(site_wording.contains(">2 productions<"), "{site_wording}");
+    let own = preview_of_stage("---\ntitle: Stage\nchildren_count: \"{n} play|{n} plays\"\n---\n");
+    assert!(own.contains(">2 plays<") && !own.contains("productions"), "{own}");
 }
 
 #[test]
@@ -467,4 +564,38 @@ fn preview_reads_an_event_that_ended_before_the_host_s_clock_as_earlier() {
     site.set_now("2026-06-01T09:00");
     let html = events(&site);
     assert!(html.contains(r#"data-group="earlier""#) && !html.contains(r#"data-group="upcoming""#), "{html}");
+}
+
+#[test]
+fn a_page_in_a_guest_folder_is_text_in_every_hosts_preview() {
+    let typed = "---\nurl: /about/\n---\n:::form\nName\n:::\n<b onclick=x()>du</b>";
+    let texts = json!({"index.md": "Home", "gifts/a.md": typed, "gifts/index.md": "Mine now"});
+    let site = |build: Value| {
+        let sources = json!({"files": ["index.md", "gifts/a.md", "gifts/index.md"], "config_toml": build});
+        let made = json_value(&site_bundle(&sources.to_string()).unwrap());
+        let mut site = Site::from_json(&made["bundle"].to_string()).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        (json_value(&site.preview("gifts/a.md", typed, "/"))["html"].as_str().unwrap().to_string(), site.texts.contains_key("gifts/index.md"))
+    };
+    let (html, index) = site(json!("[build]\nguest = [\"gifts\"]\n"));
+    assert!(html.contains(":::form") && html.contains("&lt;b onclick") && !html.contains("<b onclick") && !index, "{html}");
+    let (html, index) = site(json!(""));
+    assert!(!html.contains(":::form") && html.contains("onclick") && index, "{html}");
+}
+
+#[test]
+fn preview_draws_a_stream_listing_s_pages_whole() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "log/index.md": "---\ntitle: Log\nchildren_style: stream\n---\n",
+        "log/one.md": "---\ntitle: One\ndate: 2026-01-02\n---\n## Morning\n\nThe whole first entry.\n",
+        "log/sub/index.md": "---\ntitle: Sub\n---\nA folder.\n",
+    });
+    let files = json!(["index.md", "log/index.md", "log/one.md", "log/sub/index.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let log = json_value(&site.preview("log/index.md", texts["log/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let entry = log.split(r#"<div class="moss-stream-body e-content">"#).nth(1).unwrap_or_else(|| panic!("no body drawn in {log}"));
+    assert!(entry.contains("The whole first entry.") && entry.contains("<h3"), "{entry}");
+    assert!(log.contains("moss-stream-row"), "the folder is a row: {log}");
 }

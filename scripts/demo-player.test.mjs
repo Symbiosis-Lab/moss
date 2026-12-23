@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { play, playChain, resolveLocale } from '../site/home/ui/demo/player.js';
-import { travelDurationMs, holdAfterResultMs } from '../site/home/ui/demo/driver.js';
+import { travelDurationMs, holdAfterResultMs, waitForTarget } from '../site/home/ui/demo/driver.js';
 
 // A driver whose animated verbs resolve true on the next microtask, as if each finished instantly.
 function fastDriver() {
@@ -36,6 +36,13 @@ function fastDriver() {
     },
     dblclickInstant(name) {
       calls.push(['dblclickInstant', name]);
+    },
+    async drag(from, to, { signal } = {}) {
+      calls.push(['drag', from, to]);
+      return !signal?.aborted;
+    },
+    dragInstant(from, to) {
+      calls.push(['dragInstant', from, to]);
     },
   };
 }
@@ -99,17 +106,28 @@ test('play runs a context (right-click) step like click, animated and instant', 
   assert.deepEqual(instantDriver.calls, [['contextInstant', 'versions.currentFile']]);
 });
 
+test('play runs a drag step from one target to another, animated and instant', async () => {
+  const scene = { steps: [{ drag: { from: 'tree.pageRow', to: 'tree.openFolder' }, reveals: 2 }] };
+  const driver = fastDriver();
+  assert.equal(await play(scene, driver), 'done');
+  assert.deepEqual(driver.calls, [['drag', 'tree.pageRow', 'tree.openFolder']]);
+
+  const instantDriver = fastDriver();
+  assert.equal(await play(scene, instantDriver, { instant: true }), 'done');
+  assert.deepEqual(instantDriver.calls, [['dragInstant', 'tree.pageRow', 'tree.openFolder']]);
+});
+
 test('play runs a dblclick step like click, animated and instant', async () => {
   const driver = fastDriver();
-  const scene = { steps: [{ dblclick: 'tree.divider' }] };
+  const scene = { steps: [{ dblclick: 'text.word' }] };
   const outcome = await play(scene, driver, { locale: 'en' });
   assert.equal(outcome, 'done');
-  assert.deepEqual(driver.calls, [['dblclick', 'tree.divider']]);
+  assert.deepEqual(driver.calls, [['dblclick', 'text.word']]);
 
   const instantDriver = fastDriver();
   const instantOutcome = await play(scene, instantDriver, { locale: 'en', instant: true });
   assert.equal(instantOutcome, 'done');
-  assert.deepEqual(instantDriver.calls, [['dblclickInstant', 'tree.divider']]);
+  assert.deepEqual(instantDriver.calls, [['dblclickInstant', 'text.word']]);
 });
 
 test('playChain runs every prerequisite instant and only the target animated', async () => {
@@ -226,4 +244,28 @@ test('holdAfterResultMs caps reveals at 5 and defaults to 2 when omitted', () =>
   assert.equal(holdAfterResultMs(6), 1400, 'past the cap holds no longer than exactly at it');
   assert.equal(holdAfterResultMs(19), 1400, 'a real count far past the cap (properties.add) is still just the cap');
   assert.equal(holdAfterResultMs(undefined), holdAfterResultMs(2), 'omitted reveals defaults to 2');
+});
+
+// The composer's text end is only a target once its scroller has reached the bottom. When every line
+// is already drawn, that scroll changes no DOM, so a wait that re-checks only on mutations never
+// sees it land.
+test('waitForTarget re-checks when a scroll lands, with no DOM mutation', async () => {
+  const listeners = new Map();
+  const doc = {
+    documentElement: {},
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type),
+  };
+  const real = globalThis.MutationObserver;
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  try {
+    let atBottom = false;
+    const found = waitForTarget(() => (atBottom ? 'text end' : null), doc, 'composer.bodyEnd');
+    atBottom = true;
+    listeners.get('scroll')?.();
+    assert.equal(await found, 'text end');
+    assert.equal(listeners.size, 0, 'the scroll listener is removed once the target is found');
+  } finally {
+    globalThis.MutationObserver = real;
+  }
 });

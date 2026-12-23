@@ -1,15 +1,7 @@
 /**
- * Tests for the awaiting pure helpers.
- *
- * The DOM-mutating awaiting renderer was deleted;
- * its behaviour (amber dot, directive, escape action) is now exercised via
- * progress-panel-narration.test.ts. The pure formatting functions
- * (formatAwaitingCopy, escapeLabel, escapeCommand, escapeKind, dispatchEscape)
- * that remain useful are kept here, importing from narration-format.ts.
- *
- * dispatchEscape (Tauri invoke routing) is kept in narration-format.ts and
- * tested here for completeness. The panel itself invokes escape commands via
- * the task's `action` field passed to the renderer.
+ * Tests for the awaiting pure helpers (formatAwaitingCopy, escapeLabel,
+ * escapeKind) in narration-format.ts; the panel's escape behaviour is in
+ * progress-panel-narration.test.ts.
  *
  * The Awaiting affordance is driven by the typed `Action`
  * (`None` = bare cancel, `InApp{RecheckDns}` = recheck, any other `InApp`
@@ -24,7 +16,6 @@ import {
 
 import type { Action } from '@symbiosis-lab/moss-ui';
 import {
-  escapeCommand,
   escapeKind,
   escapeLabel,
   formatAwaitingCopy,
@@ -92,14 +83,6 @@ describe("escapeLabel", () => {
   });
   it("returns the action's label for a recheck InApp", () => {
     expect(escapeLabel(RECHECK)).toBe("Recheck DNS");
-  });
-});
-
-describe("escapeCommand", () => {
-  it("maps each action to its Tauri command name", () => {
-    expect(escapeCommand(CANCEL)).toBe("cancel_task");
-    expect(escapeCommand(RESEND)).toBe("task_resend");
-    expect(escapeCommand(RECHECK)).toBe("task_recheck");
   });
 });
 

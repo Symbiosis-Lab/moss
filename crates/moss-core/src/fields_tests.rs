@@ -217,8 +217,8 @@ fn pages_takes_a_list_or_one_link_and_names_the_bad_item() {
 #[test]
 fn count_splits_a_number_from_its_noun() {
     assert_eq!(
-        ok(FieldKind::Count, json!("1,382 flats")),
-        json!({"number": 1382, "noun": "flats", "text": "1,382 flats"})
+        ok(FieldKind::Count, json!("1,250 flats")),
+        json!({"number": 1250, "noun": "flats", "text": "1,250 flats"})
     );
     assert_eq!(ok(FieldKind::Count, json!("48.1 km")), json!({"number": 48.1, "noun": "km", "text": "48.1 km"}));
     assert_eq!(ok(FieldKind::Count, json!(12)), json!({"number": 12, "text": "12"}));
@@ -232,9 +232,9 @@ fn count_reads_the_pages_decimal_mark() {
         TypedValue::Count { number: Some(n), .. } => n.as_f64().expect("a number"),
         other => panic!("no number: {other:?}"),
     };
-    assert_eq!(number(count("1.382 Wohnungen", DE)), 1382.0, "a point groups digits on a comma page");
+    assert_eq!(number(count("1.250 Wohnungen", DE)), 1250.0, "a point groups digits on a comma page");
     assert_eq!(number(count("48,1 km", DE)), 48.1, "a comma is the decimal on a comma page");
-    assert_eq!(number(count("1,382 flats", EN)), 1382.0, "a comma groups digits on a point page");
+    assert_eq!(number(count("1,250 flats", EN)), 1250.0, "a comma groups digits on a point page");
     assert_eq!(number(count("48.1 km", EN)), 48.1, "a point is the decimal on a point page");
 }
 
@@ -325,4 +325,14 @@ fn a_bad_in_reply_to_is_reported_though_its_schema_row_is_a_plain_string() {
     let reply = &moss_decls()[0];
     let bad = serde_yaml::Value::String("ftp://example.org/a".into());
     assert!(matches!(declare_one(reply, "notes/a.md", Some(&bad), EN), Some(Err(_))));
+}
+
+#[test]
+fn field_key_lowers_and_joins_words_and_name_label_reads_it_back() {
+    assert_eq!(field_key("Catalogue Number"), "catalogue_number");
+    assert_eq!(field_key("  venue / hall "), "venue_hall");
+    assert_eq!(field_key("Ort der Aufführung"), "ort_der_aufführung");
+    assert_eq!(field_key("场地"), "场地");
+    assert_eq!(field_key("!?"), "");
+    assert_eq!(name_label(&field_key("catalogue number")), "Catalogue number");
 }

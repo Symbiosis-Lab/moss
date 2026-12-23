@@ -12,13 +12,15 @@
  * page navigations within the iframe.
  */
 
-import { Idiomorph } from "idiomorph";
 import { pickThemeFromMessage, startPageColor } from "./iframe-bridge-theme";
-import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter } from "./morph-guard";
+import { activeAuthorScriptKeys, authorScriptKeys, describeScriptChange, captureServerBody, forceRepaint, swapStylesheet } from "./morph-guard";
+import { mergePage, takeBase, type Scripted } from "./scripted/morph-merge";
+import { disposeScripted, loadScripted, whenQuiet, CAP_MS, QUIET_MS, SCRIPTED_ATTR, type Loaded } from "./scripted/scripted-load";
+import type { Watch } from "./scripted/morph-watcher";
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
-import { FOCUS_FRACTION, getSourceLine, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "./scroll-interpolate";
-import { installBlueprintFallback } from "./blueprint-fallback";
+import { readScrollPosition, scrollToSourceLine, trackReaderInput } from "./scroll-interpolate";
+import { installBlueprintFallback, installStyleOffNotice } from "./blueprint-fallback";
 import { installSwipeNavigation } from "./swipe-gesture";
 import { startChromeAmbient } from "./chrome-ambient";
 import { startSiteAccent } from "./site-accent";
@@ -28,11 +30,17 @@ import { installContextMenu } from "./context-menu";
 import { installPoint } from "./point";
 import { installReach, type ReachRequest } from "./reach";
 import { installPlainTabReload } from "./plain-tab-reload";
-import { installSelectionSync, resolveSourceTarget } from "./source-target";
+import { installSelectionSync, queryIn, resolveSourceTarget } from "./source-target";
 import { installCaptureResponder } from "./capture/responder";
+
+const RULED_UNSETTLED = "never-settled";
+const RULED_OBSERVER = "mutation-observer";
 
 (function () {
   "use strict";
+
+  // The hidden copy of a page being merged (scripted-load.ts) runs the site's script and nothing of the shell's.
+  if (window.frameElement?.hasAttribute(SCRIPTED_ATTR)) return;
 
   // G3 probe (morph keystone): the bridge IIFE must run EXACTLY ONCE per loaded
   // document. A morph must NOT re-execute this <script> — idiomorph reuses the
@@ -174,6 +182,12 @@ import { installCaptureResponder } from "./capture/responder";
   // programmatic scrolls) and the scroll observer (which reads it to avoid echo).
   let _scrollSyncLock = false;
 
+  // Until when a load leaving this page may still be under way. A reload asked
+  // before the shell heard of it would cancel that load, so it is dropped. The
+  // bound frees a page whose load never left it (a 204, a download).
+  let leavingUntil = 0;
+  window.addEventListener("pageshow", () => { leavingUntil = 0; });
+
   // ============================================================
   // Helper Functions
   // ============================================================
@@ -211,9 +225,36 @@ import { installCaptureResponder } from "./capture/responder";
   // Uses explicit method dispatch to prevent arbitrary code execution.
 
   const reach = installReach(window);
+  let heldFollow: (() => void) | null = null;
+
+  const find = (selector: string, file: unknown): Element | null =>
+    file === undefined ? document.querySelector(selector) : queryIn(document, selector, typeof file === "string" ? file : null);
 
   window.addEventListener("message", (e: MessageEvent) => {
     if (e.data?.type !== "moss-rpc-call") return;
+
+    // One held request at most: a newer follow replaces it.
+    if (e.data.method === "scrollToSourceLine") heldFollow?.();
+    // The restore after a reload (args[4]) is judged once the browser has put
+    // the page back where it was, which it does as the load finishes; judged
+    // earlier, the page is still at the top and the reader's place is scrolled
+    // away. The reader's own scroll or key, or a load that never ends, drops it.
+    if (e.data.method === "scrollToSourceLine" && e.data.args?.[4] === true && document.readyState !== "complete") {
+      const data = e.data;
+      const drop = () => {
+        heldFollow = null;
+        clearTimeout(giveUp);
+        for (const type of ["load", "wheel", "pointerdown", "keydown"]) window.removeEventListener(type, onEvent, true);
+      };
+      const onEvent = (ev: Event) => {
+        drop();
+        if (ev.type === "load") requestAnimationFrame(() => window.dispatchEvent(new MessageEvent("message", { data })));
+      };
+      const giveUp = setTimeout(drop, 8_000);
+      heldFollow = drop;
+      for (const type of ["load", "wheel", "pointerdown", "keydown"]) window.addEventListener(type, onEvent, { capture: true, passive: true });
+      return;
+    }
 
     const { id, method, args = [] } = e.data;
     let result: unknown;
@@ -239,7 +280,7 @@ import { installCaptureResponder } from "./capture/responder";
           result = location.href;
           break;
         case "location.reload":
-          location.reload();
+          if (performance.now() >= leavingUntil) location.reload();
           result = undefined;
           break;
 
@@ -248,8 +289,9 @@ import { installCaptureResponder } from "./capture/responder";
           result = document.title;
           break;
 
+        // A trailing file argument (null: the page's own) limits the match to what was written in that file.
         case "document.querySelector":
-          const qsEl = document.querySelector(args[0] as string);
+          const qsEl = find(args[0] as string, args[1]);
           result = qsEl ? serializeElement(qsEl) : null;
           break;
 
@@ -286,7 +328,7 @@ import { installCaptureResponder } from "./capture/responder";
 
         case "element.setStyle":
           const [styleSelector, styleProp, styleValue] = args as [string, string, string];
-          const styleEl = document.querySelector(styleSelector) as HTMLElement;
+          const styleEl = find(styleSelector, args[3]) as HTMLElement;
           if (!styleEl) throw new Error(`Element not found: ${styleSelector}`);
           styleEl.style.setProperty(styleProp, styleValue);
           result = true;
@@ -339,103 +381,19 @@ import { installCaptureResponder } from "./capture/responder";
           break;
 
         case "scrollToSourceLine": {
-          const targetLine = args[0] as number;
-          // Strict === true (not truthy). Coercing 1/"true"/{} to "go to
-          // top" would silently honor buggy callers; ignoring them keeps
-          // the RPC honest to its typed wire contract.
-          const atTop = args[1] === true;
-          const atBottom = args[2] === true;
-          // Caret-driven request: the caret moved, rather than the editor
-          // being scrolled. Honour it only when the target is NOT already on
-          // screen — see the check further down, and QUIET_BAND.
-          const onlyIfOffscreen = args[3] === true;
-
-          // Named signal: caller said "go to literal top." This is now
-          // the ONLY path to scrollTop=0 — the previous PR's
-          // `targetLine <= 1` backstop is removed because every sender
-          // sets atTop explicitly in this binary. atTop is checked FIRST so a
-          // document too short to scroll (both flags true) resolves to top.
-          if (atTop) {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+          // Strict === true (not truthy): coercing 1/"true"/{} would honour
+          // buggy callers; ignoring them keeps the RPC to its typed contract.
+          const moved = scrollToSourceLine(window, args[0] as number, {
+            atTop: args[1] === true,
+            atBottom: args[2] === true,
+            onlyIfOffscreen: args[3] === true,
+          });
+          if (moved.scrolled) {
             _scrollSyncLock = true;
-            setTimeout(() => { _scrollSyncLock = false; }, 400);
-            result = 0;
-            break;
-          }
-
-          // Symmetric signal: caller said "editor is at its bottom." Park the
-          // preview at its own max scroll, so reaching the end of the file in
-          // the editor reaches the end of the page in the preview (a line-based
-          // sync would stop short — the top-visible line is before the last).
-          if (atBottom) {
-            const maxTop = document.documentElement.scrollHeight - window.innerHeight;
-            window.scrollTo({ top: Math.max(0, maxTop), behavior: 'smooth' });
-            _scrollSyncLock = true;
-            setTimeout(() => { _scrollSyncLock = false; }, 400);
-            result = -1; // sentinel: edge short-circuit, no line matched
-            break;
-          }
-
-          // Search both data-source-line and data-source-range elements
-          const els = document.querySelectorAll('[data-source-line], [data-source-range]');
-          let best: Element | null = null;
-          let bestLine = 0;
-          let next: Element | null = null;
-          let nextLine = Infinity;
-          for (const el of els) {
-            const l = getSourceLine(el);
-            if (l <= targetLine && l > bestLine) {
-              bestLine = l;
-              best = el;
-            }
-            if (l > targetLine && l < nextLine) {
-              nextLine = l;
-              next = el;
-            }
-          }
-          if (best) {
-            // ── "Do not move if you do not have to" ────────────────────────
-            //
-            // A caret-driven request is fired on every keystroke, so centring
-            // the line each time would twitch the page continuously while the
-            // author typed — worse than a preview that does not follow at all.
-            // The editor cannot make this call: it has no idea what is visible
-            // over here. So it asks, and this decides.
-            //
-            // The band itself, and why it is as wide as it is, live with the
-            // rest of this sync's geometry in scroll-interpolate.ts.
-            if (onlyIfOffscreen
-                && isAlreadyShowing(best.getBoundingClientRect().top, window.innerHeight)) {
-              result = bestLine;
-              break;
-            }
-
-            // Align the target line at the FOCUS line — FOCUS_FRACTION of the
-            // viewport down — so it lands at the same fraction the editor uses
-            // (block:'center' for 0.5). Both branches use the helper, never
-            // scrollIntoView({block:'center'}) — that centres inside the
-            // scrollport MINUS root scroll-padding (island clearance, site.css).
-            const focusOffset = window.innerHeight * FOCUS_FRACTION;
-            const scrollToFocusLine = (t: number): void => window.scrollTo({ top: Math.max(0, t - focusOffset), behavior: 'smooth' });
-            if (next && targetLine > bestLine && nextLine > bestLine) {
-              // Proportional interpolation between two annotated elements. The
-              // span is the distance to the NEXT anchor (nextRect.top -
-              // bestRect.top), which correctly includes any UNannotated tall
-              // block sitting in the gap (e.g. a folder-to-site.html iframe
-              // embed) — using best.offsetHeight instead would undershoot and
-              // never cross the embed, driving a top↔bottom scroll oscillation.
-              const fraction = (targetLine - bestLine) / (nextLine - bestLine);
-              const bestRect = best.getBoundingClientRect();
-              const nextRect = (next as HTMLElement).getBoundingClientRect();
-              scrollToFocusLine(interpolatedScrollTop(window.scrollY, bestRect.top, nextRect.top, fraction));
-            } else {
-              // Exact / no-next match: the element's own top.
-              scrollToFocusLine(best.getBoundingClientRect().top + window.scrollY);
-            }
-            _scrollSyncLock = true;
+            _lockedAt = Date.now();
             setTimeout(() => { _scrollSyncLock = false; }, 400);
           }
-          result = bestLine;
+          result = moved.line;
           break;
         }
 
@@ -520,6 +478,8 @@ import { installCaptureResponder } from "./capture/responder";
   // Both exist only in pages the preview server serves. See
   // ./blueprint-fallback.ts.
   installBlueprintFallback();
+  // A plugin listing that waits on the folder's trust says so where it would be.
+  installStyleOffNotice();
 
   // Handle popstate (back/forward navigation). Wrapped: the listener must
   // not leak the Event object into notifyNavigation's navType parameter.
@@ -537,7 +497,10 @@ import { installCaptureResponder } from "./capture/responder";
   // #fragment) loads nothing, so announcing it would hold off the next refresh.
   type NavigateEvent = Event & { navigationType: string; downloadRequest: string | null; destination: { url: string; sameDocument: boolean } };
   const navigation = (window as unknown as { navigation?: EventTarget }).navigation;
-  const announceLeaving = (url: string) => window.parent.postMessage({ type: "moss-navigation-start", url }, "*");
+  const announceLeaving = (url: string) => {
+    leavingUntil = performance.now() + 10_000;
+    window.parent.postMessage({ type: "moss-navigation-start", url }, "*");
+  };
   if (isShellMounted && navigation) {
     navigation.addEventListener("navigate", (event) => {
       const e = event as NavigateEvent;
@@ -786,6 +749,8 @@ import { installCaptureResponder } from "./capture/responder";
             matched++;
           }
         });
+    } else if (assetType === "stylesheet") {
+      matched += swapStylesheet(eventAbsPath, Date.now());
     } else if (assetType === "image") {
       // 2026-05-20: matching is by URL against <img src> and <source srcset>,
       // not the legacy data-placeholder-src attribute. Mutating a srcset
@@ -891,22 +856,27 @@ import { installCaptureResponder } from "./capture/responder";
 
   let _scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null;
 
+  const readerInput = trackReaderInput(window);
+  // The lock hides the echo of a scroll the editor asked for; the reader acting since it began is no echo.
+  let _lockedAt = 0;
+  const lockedOut = () => _scrollSyncLock && !readerInput.since(_lockedAt);
+
   function reportScrollPosition(): void {
-    if (_scrollSyncLock) return;
+    if (lockedOut()) return;
     const { line, atTop, atBottom } = readScrollPosition(window);
     // Send when there's a line to report OR an edge flag — atBottom must post
     // even when no annotated element sits near the focus line (line stays 0;
     // the receiver's atBottom branch ignores the line).
     if (line > 0 || atBottom) {
       window.parent.postMessage(
-        { type: 'moss-scroll-position', url: location.href, line, atTop, atBottom },
+        { type: 'moss-scroll-position', url: location.href, line, atTop, atBottom, hand: readerInput.isHand() },
         '*'
       );
     }
   }
 
   window.addEventListener('scroll', () => {
-    if (_scrollSyncLock || _scrollThrottleTimer) return;
+    if (lockedOut() || _scrollThrottleTimer) return;
     _scrollThrottleTimer = setTimeout(() => {
       _scrollThrottleTimer = null;
       reportScrollPosition();
@@ -985,6 +955,8 @@ import { installCaptureResponder } from "./capture/responder";
     if (e.data?.type !== "moss-iframe-scroll-to") return;
     const top = Number(e.data.scrollTop);
     if (!Number.isFinite(top)) return;
+    // The shell's scrollbar and the wheel over its chrome are the reader's hand.
+    readerInput.touch();
     window.scrollTo(0, top);
   });
 
@@ -1011,237 +983,107 @@ import { installCaptureResponder } from "./capture/responder";
   // `fetch`es its own `location.href` and idiomorphs the live document
   // (full <head>+<body>, restore focus). Scope is REFRESH only (same
   // URL), not morph-driven navigation.
+  // The live page waits to be quiet before its base is taken (morph-merge.ts): an edit before that has
+  // nothing to keep the reader's changes against.
+  const watch = (window as unknown as { __mossWatch?: Watch }).__mossWatch ?? null;
+  let baseScroll: number | null = null;
+  if (authorScriptKeys(document).length > 0) {
+    const settle = () => void whenQuiet(document, QUIET_MS, CAP_MS).then((quiet) => {
+      if (quiet) { takeBase(); baseScroll = window.scrollY; } else rule(RULED_UNSETTLED);
+    });
+    if (document.readyState === "complete") settle(); else window.addEventListener("load", settle, { once: true });
+  }
+  // A page that cannot be merged is tried again each edit, and only a reload says so; the session
+  // remembers it by its scripts' addresses (content-hashed, so a changed script is tried again).
+  const ruledKey = () => `moss-morph-ruled:${authorScriptKeys(document).join(",")}`;
+  const ruled = (): string | null => { try { return sessionStorage.getItem(ruledKey()); } catch { return null; } };
+  function rule(cause: string): void { try { sessionStorage.setItem(ruledKey(), cause); } catch { /* storage refused */ } }
+
+  let latestMorph: number | undefined;
   window.addEventListener("message", (e: MessageEvent) => {
-    if (e.data?.type !== "moss-morph") return;
+    if (e.data?.type !== "moss-morph" || e.source !== window.parent) return;
     const { gen } = e.data as { gen?: number };
+    latestMorph = gen;
     const url = location.href; // same-origin; carries ?__moss_shell=1
-    // What the author's own scripts built would not survive a morph: decline, and the shell reloads.
-    const scripts = authorScriptKeys(document);
-    if (scripts.length > 0) {
-      window.parent.postMessage({ type: "moss-morph-declined", gen, url, scripts }, "*");
-      return;
-    }
-    // `cache: "reload"` forces a fresh fetch of the just-rebuilt page.
-    fetch(url, { cache: "reload" })
-      .then((r) => {
+    const initCount = (window as unknown as { __bridgeInitCount?: number }).__bridgeInitCount;
+    const tell = (message: Record<string, unknown>) => window.parent.postMessage({ gen, url, initCount, ...message }, "*");
+    // The page cannot be merged: the shell reloads it, and the log says why.
+    const decline = (cause: string, scripts: string[]) => tell({ type: "moss-morph-declined", detail: [cause, ...scripts].join(" ") });
+
+    const rebuilt = async (): Promise<{ doc: Document; scripted: Scripted | null; loaded: Loaded | null } | null> => {
+      const scripts = await activeAuthorScriptKeys(document);
+      if (latestMorph !== gen) return null;
+      if (scripts.length === 0) {
+        // `cache: "reload"` forces a fresh fetch of the just-rebuilt page.
+        const r = await fetch(url, { cache: "reload" });
         if (!r.ok) throw new Error(`morph fetch ${r.status}`);
-        return r.text();
-      })
-      .then((html) => {
-        const doc = new DOMParser().parseFromString(html, "text/html");
-        // A morph REUSES matched <script> nodes and never re-executes them (the
-        // keystone above). So if the rebuild changed a site script — the author
-        // edited the theme/custom JS, so its content-hashed src changed, or a
-        // script was added/removed — a morph would silently NOT pick it up.
-        // Bail to a full reload (via the same failed→reload path as a real
-        // error) so every script re-runs. Permanent scripts (the bridge) are
-        // excluded, so this never false-fires on the injected bridge itself.
-        const changedScripts = describeScriptChange(document, doc);
-        if (changedScripts) {
-          window.parent.postMessage(
-            {
-              type: "moss-morph-failed",
-              gen,
-              url,
-              error: "script-changed",
-              changedScripts,
-              initCount: (window as unknown as { __bridgeInitCount?: number })
-                .__bridgeInitCount,
-            },
-            "*"
-          );
-          return;
-        }
-        // NOTE: the morph calls below (veto + head/body innerHTML) are mirrored
-        // by a jsdom local harness in
-        // __tests__/iframe-bridge-morph.test.ts — keep that
-        // `applyMorph()` in sync if you change this block (the shipped bundle is
-        // also embedded and morphed there).
-        // Escape hatch: never reconcile a JS-managed / third-party subtree
-        // (anything under [data-moss-permanent]).
-        const beforeNodeMorphed = (oldNode: Node) =>
-          !(
-            oldNode instanceof Element &&
-            oldNode.closest("[data-moss-permanent]")
-          );
-        // Same escape hatch for REMOVAL. beforeNodeMorphed only guards nodes
-        // that MATCH a served counterpart; a JS-appended [data-moss-permanent]
-        // node (e.g. a theme's sunlight leaf overlay) has no counterpart in the
-        // served bytes, so idiomorph treats it as surplus and removes it —
-        // removal is gated ONLY here. Without this veto such overlays vanish on
-        // the first content morph while data-theme survives on <html>, leaving
-        // "theme on, effect gone."
-        // `querySelector` as well as `closest`: idiomorph fires this only on the
-        // OUTERMOST surplus node, then removeChild()s its whole subtree without
-        // per-descendant callbacks — so a permanent node wrapped in an unmarked
-        // surplus container is only protected if we also look downward.
-        const beforeNodeRemoved = (node: Node) =>
-          !(
-            node instanceof Element &&
-            (node.closest("[data-moss-permanent]") ||
-              node.querySelector("[data-moss-permanent]"))
-          );
-        // Preserve user-toggled attributes that the baked HTML never carries.
-        // idiomorph 0.7.4's morphAttributes removes any attribute absent from
-        // the served bytes (it treats the served snapshot as ground truth).
-        // `<details open>` is the canonical case: the baked page never has the
-        // `open` attr, so idiomorph would remove it on every watch-rebuild
-        // morph — slamming the user-opened comments panel shut the moment new
-        // comments arrived. Veto the remove so user state survives morphs.
-        const beforeAttributeUpdated = (
-          name: string,
-          node: Node,
-          _type: "update" | "remove",
-        ) => !(name === "open" && (node as Element).tagName === "DETAILS");
-        // Morph <head> and <body> SEPARATELY — NOT an outerHTML morph of
-        // `document.documentElement`, which makes idiomorph manage `document`'s
-        // own child list and WebKit forbids (`NotSupportedError`). Per-region
-        // keeps every mutation inside <head>/<body>. Unchanged nodes — the
-        // injected bridge <script>, every <link>/<style> — are matched and
-        // REUSED (no script re-exec, no CSS reflash). See idiomorph's
-        // morphOuterHTML + normalizeParent.
-        //
-        // Hand over a DocumentFragment, NOT an innerHTML STRING.
-        // idiomorph sniffs a string for a literal `</html>|</head>|</body>` and
-        // on a hit parses it as a WHOLE DOCUMENT. `doc.body` always hit: Rust
-        // injects this bundle inline before `</body>` and the bundle contains
-        // idiomorph, whose fallback parse path holds `"</template></body>"` as
-        // a string literal. Every morph therefore re-wrapped the page as
-        // `<body><head></head><body>…`, falsifying every `body[...]` descendant
-        // rule — loudest the one hiding `[data-moss-
-        // pending]`. A fragment has no text to sniff and, unlike `doc.body`
-        // itself, no element for `normalizeParent` to wrap. Import into the
-        // template's own INERT contents document, not `document`: the live
-        // registry would upgrade every matching custom element on a detached
-        // clone that is then discarded — a constructor run per morph with no
-        // matching `disconnectedCallback` — and it saves one full-tree adoption.
-        const fragmentOf = (source: HTMLElement): DocumentFragment => {
-          const holder = document.createElement("template");
-          const inert = holder.content.ownerDocument;
-          for (const node of Array.from(source.childNodes)) {
-            holder.content.appendChild(inert.importNode(node, true));
+        return { doc: new DOMParser().parseFromString(await r.text(), "text/html"), scripted: null, loaded: null };
+      }
+      const cause = ruled() ?? (baseScroll === null ? "not-settled" : (watch?.mutationObservers ?? 0) > 0 ? RULED_OBSERVER : !watch ? "not-watched" : null);
+      if (cause) {
+        if (cause === RULED_OBSERVER) rule(cause);
+        decline(cause, scripts);
+        return null;
+      }
+      const loaded = await loadScripted(url, baseScroll!);
+      if (latestMorph !== gen) {
+        if (typeof loaded !== "string") disposeScripted(loaded);
+        return null;
+      }
+      if (loaded === "superseded") return null;
+      if (loaded === "never-settled") { rule(RULED_UNSETTLED); decline(RULED_UNSETTLED, scripts); return null; }
+      const next = (loaded.frame.contentWindow as unknown as { __mossWatch?: Watch }).__mossWatch ?? null;
+      if (!next) { disposeScripted(loaded); decline("not-watched", scripts); return null; }
+      if (next.mutationObservers > 0) { disposeScripted(loaded); rule(RULED_OBSERVER); decline(RULED_OBSERVER, scripts); return null; }
+      next.releaseInert?.();
+      return { doc: loaded.doc, scripted: { next, live: watch }, loaded };
+    };
+
+    rebuilt()
+      .then((page) => {
+        if (!page) return;
+        const { doc, scripted, loaded } = page;
+        try {
+          if (latestMorph !== gen) return;
+          // A morph REUSES matched <script> nodes and never re-executes them, so a rebuild that changed a site
+          // script (the theme author edited it, its content-hashed src changed) would silently not take
+          // effect: bail to a full reload so every script re-runs. Permanent scripts (the bridge) are excluded.
+          const changedScripts = describeScriptChange(document, doc);
+          if (changedScripts) return tell({ type: "moss-morph-failed", error: "script-changed", changedScripts });
+          const merged = mergePage(doc, scripted);
+          if (merged.risk) return decline(merged.risk, []);
+          // Re-assert the shell-driven theme (the fetched HTML may carry another; fixed sites keep their own
+          // policy), the shell chrome class and the device mode, none of which the served bytes carry. Only on a
+          // real difference, since a same-value write still queues a mutation record (reporters re-fire).
+          if (currentShellTheme && !document.documentElement.hasAttribute("data-moss-color-scheme") && document.documentElement.getAttribute("data-theme") !== currentShellTheme) {
+            document.documentElement.setAttribute("data-theme", currentShellTheme);
           }
-          return holder.content;
-        };
-        const tally = morphCounter();
-        const callbacks = { beforeNodeMorphed, beforeNodeRemoved, beforeAttributeUpdated, ...tally.callbacks };
-        Idiomorph.morph(document.head, fragmentOf(doc.head), {
-          morphStyle: "innerHTML",
-          ignoreActiveValue: true,
-          callbacks,
-        });
-        // idiomorph leaves the focused element's children unmorphed under
-        // ignoreActiveValue; a click focuses <main tabindex="-1">, so keep it for typing only.
-        const active = document.activeElement as HTMLElement | null;
-        Idiomorph.morph(document.body, fragmentOf(doc.body), {
-          morphStyle: "innerHTML",
-          ignoreActiveValue: !!active && (active.matches("input, textarea, select") || active.isContentEditable),
-          callbacks,
-        });
-        // Sync <body>'s OWN attributes: `morphStyle: "innerHTML"` reconciles a
-        // target's children and never its attributes, so the body attribute set
-        // was frozen at page load. shell.html emits `data-content-width` /
-        // `data-typesetting` there from frontmatter (the editor's Width and
-        // Typesetting chips), so a chip changed the content and not the layout
-        // until a manual reload.
-        syncBodyAttributes(doc.body);
-        // Sync <html> attributes (lang, data-theme, class) — the separate
-        // head/body morphs don't touch the root element itself.
-        const newRoot = doc.documentElement;
-        // A rebuild can return a fixed site to auto. Remove only the policy's
-        // own attributes; unrelated runtime root styles still belong to the page.
-        if (document.documentElement.hasAttribute("data-moss-color-scheme") && !newRoot.hasAttribute("data-moss-color-scheme")) {
-          document.documentElement.removeAttribute("data-moss-color-scheme");
-          document.documentElement.style.removeProperty("color-scheme");
-        }
-        for (const attr of Array.from(newRoot.attributes)) {
-          if (document.documentElement.getAttribute(attr.name) !== attr.value) document.documentElement.setAttribute(attr.name, attr.value);
-        }
-        // Re-assert the shell-driven theme: the fetched HTML may carry a
-        // different (or no) data-theme; fixed sites keep their own policy.
-        // No-op when not shell-mounted; only on a real difference, since a
-        // same-value write still queues a mutation record (reporters re-fire).
-        if (currentShellTheme && !document.documentElement.hasAttribute("data-moss-color-scheme") && document.documentElement.getAttribute("data-theme") !== currentShellTheme) {
-          document.documentElement.setAttribute("data-theme", currentShellTheme);
-        }
-        // Re-assert shell chrome. The fetched HTML carries `moss-shell-frame`
-        // via the ?__moss_shell=1 marker, but re-apply defensively (case 2a).
-        if (isShellMounted) document.documentElement.classList.add("moss-shell-frame");
-        // Re-assert device mode: the fetched HTML never carries
-        // `moss-mobile-frame` (it's runtime-only), and the root-attribute sync
-        // above clobbered it from the fetched <html class>. No-op (removes the
-        // class) when not in mobile / not shell-mounted.
-        applyDeviceMode(currentDeviceMobile);
-        // Announce to SITE SCRIPTS (theme.ts et al.) — running in this same
-        // iframe document — that the DOM was just patched, so anything that
-        // binds listeners once at script-init time can re-scan for elements
-        // that only now exist. This closes a real gap: an id-bearing subtree
-        // with no prior counterpart (e.g. `.font-anchor`/`.font-trigger`/
-        // `#fontPill` appearing for the first time because `date:`
-        // frontmatter was just added) is CREATED fresh by idiomorph above —
-        // these nodes have never been seen by any init routine, so they
-        // start with zero listeners bound. `moss-morph-patched` is a plain
-        // in-document CustomEvent (distinct from the cross-frame
-        // `moss-morph`/`moss-morph-applied`/`moss-morph-failed` postMessage
-        // protocol below, which talks to the PARENT shell, not to sibling
-        // site scripts). Listeners are expected to be idempotent per-element
-        // (see theme.ts's `initFontPanel`) since this can fire on every morph.
-        document.dispatchEvent(new CustomEvent("moss-morph-patched"));
-        // A morph is a PURE in-place content update: idiomorph reconciles the
-        // DOM without destroying the Window, so scroll, focus and undo survive
-        // on their own. Emit NO navigation or scroll signal — a morph is not a
-        // navigation and must not move the editor or the preview. Re-emitting
-        // notifyNavigation()/reportScrollPosition() here made the shell treat a
-        // same-URL re-notify as a reload, run scroll-restore, and yank the
-        // editor. The ResizeObserver above refreshes the scrollbar thumb if the
-        // height changed. _scrollGen is NOT bumped: same page version/URL.
-        //
-        // A morph swaps content in place: the page repaints, but `data-theme`
-        // is untouched, so the reporters' observer never fires. This is the
-        // one path that must ask for a re-read explicitly.
-        pageColor?.fire();
-        chromeAmbient?.fire();
-        forceRepaint();
-        window.parent.postMessage(
-          {
+          if (isShellMounted) document.documentElement.classList.add("moss-shell-frame");
+          applyDeviceMode(currentDeviceMobile);
+          // Tell site scripts (theme.ts et al.) the DOM was patched, so what binds once at script-init time can
+          // re-scan for elements that only now exist; listeners are expected to be idempotent per element.
+          document.dispatchEvent(new CustomEvent("moss-morph-patched"));
+          // A merge is a pure in-place update: no navigation or scroll signal (a same-URL re-notify made the
+          // shell run scroll-restore and yank the editor). `data-theme` is untouched, so the reporters'
+          // observer never fires; this path asks for a re-read explicitly.
+          pageColor?.fire();
+          chromeAmbient?.fire();
+          forceRepaint();
+          tell({
             type: "moss-morph-applied",
-            url,
-            gen,
-            // Post-morph title so the shell's nav pill can recover when a morph
-            // changed it. A morph is deliberately NOT a navigation (no
-            // moss-navigation event), so without this the pill keeps whatever
-            // title the last real navigation captured — e.g. it stays stuck on
-            // "Not Found" after a refresh heals a transient 404. The shell
-            // applies this to the pill only (no scroll/history side effects).
+            // The title, so the shell's nav pill recovers when a merge changed it (a merge is not a navigation).
             title: document.title,
-            // G3 keystone: the IIFE run-count (must stay 1). Cross-origin, so
-            // this ack is the only way to read it from outside — diagnostic
-            // only; navigation-manager receives and drops it.
-            initCount: (window as unknown as { __bridgeInitCount?: number })
-              .__bridgeInitCount,
-            added: tally.counts.added,
-            removed: tally.counts.removed,
-          },
-          "*"
-        );
+            added: merged.added,
+            removed: merged.removed,
+          });
+        } finally {
+          if (loaded) disposeScripted(loaded);
+        }
       })
       .catch((err: unknown) => {
         // Bridge stays alive; parent falls back to location.reload().
         const eo = err as { name?: string; message?: string };
-        const detail = eo?.name
-          ? `${eo.name}: ${eo.message ?? ""}`
-          : String(err);
-        window.parent.postMessage(
-          {
-            type: "moss-morph-failed",
-            gen,
-            url,
-            error: detail,
-            initCount: (window as unknown as { __bridgeInitCount?: number })
-              .__bridgeInitCount,
-          },
-          "*"
-        );
+        tell({ type: "moss-morph-failed", error: eo?.name ? `${eo.name}: ${eo.message ?? ""}` : String(err) });
       });
   });
 })();

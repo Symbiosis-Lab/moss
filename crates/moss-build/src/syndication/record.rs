@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::job::Op;
+use crate::build::scan::article_bodies::{digest, BodiedArticle};
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 use crate::moss_paths::MossPaths;
 
@@ -22,16 +23,21 @@ pub enum State {
     /// mark instead of an empty slot.
     Sending,
     Posted,
-    /// The network refused before anything was posted; tried again next run.
+    /// The network refused before anything was posted. Sent again when the author
+    /// retries its channel, or once its page changes.
     Refused,
     /// The latest published page cannot be copied; a fitting edit can resume it.
     Unavailable,
-    /// The author was given the copy to post themselves; a lookup adopts it
-    /// once it is published.
-    HandedOff,
-    /// A send stopped mid-call on a network that cannot retry safely. Not
-    /// retried until the author says so.
+    /// The author set the network to publish the copy later, by itself. Written
+    /// as `handed_off`, which an older moss reads with `scheduled: true`.
+    #[serde(rename = "handed_off")]
+    Scheduled,
+    /// A send stopped mid-call, or ended with no answer to read, on a copy that
+    /// may be out. Not retried until the author says so; an API copy is looked up.
     Unconfirmed,
+    /// The author asked to delete the posted copy. Saved before the network
+    /// is called; the next send that reaches it deletes it and forgets it.
+    Removing,
 }
 
 /// A copy's id and address on its network.
@@ -41,9 +47,9 @@ pub struct RemoteRef {
     pub url: String,
 }
 
-/// A copy the author posts by hand: the text to paste and where, or a draft
-/// the network holds for the author to finish there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+/// A copy the author posts by hand: the text to paste and where, or the
+/// editor's page for the author to finish it there.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Handoff {
     /// Empty for a draft on the network, which already holds the copy.
     pub text: String,
@@ -53,6 +59,13 @@ pub struct Handoff {
     /// `find_copy` whether the author has published it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// What the network's editor did not take: picture addresses, and "title".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
+    /// The plugin's word that the network publishes it later. Read only at
+    /// the file's edge: in the code the state says it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scheduled: bool,
 }
 
 /// A copy hook's answer, carried in `HookResult.copy`.
@@ -68,6 +81,10 @@ pub struct CopyOutcome {
     pub parts: Vec<RemoteRef>,
     #[serde(default)]
     pub handoff: Option<Handoff>,
+    /// `find_copy` only: whether the network called the waiting draft still a draft.
+    /// It is used to learn that the author published or scheduled it, never to write into it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
     /// `find_copy` or `update_copy`: the network says there is no such copy.
     /// The one answer that lets moss post it again; any other answer without
     /// the copy leaves whether it exists unknown.
@@ -94,6 +111,13 @@ pub struct CopyOutcome {
     /// What the site should carry so the network can tie the copy back to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify: Option<Verification>,
+}
+
+impl CopyOutcome {
+    /// A copy known only by its address: see [`CopyRecord::stays`].
+    pub(super) fn listed(url: &str) -> Self {
+        Self { id: Some(url.into()), url: Some(url.into()), ..Default::default() }
+    }
 }
 
 /// A channel's ask of the site: a link in the head of the copied page and a
@@ -149,6 +173,10 @@ pub struct CopyRefusal {
     pub message: Option<String>,
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CopyRecord {
     /// The post's note id; with `channel`, the record's identity.
@@ -169,11 +197,11 @@ pub struct CopyRecord {
     /// links to; absent, the address the publish reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_url: Option<String>,
-    /// The post as the publish that made this copy due (or due for an
-    /// update) published it, which is what the copy sends: a later build, a
-    /// landing on another target or a send from another computer cannot change
-    /// its text. Kept while the copy has work left. A record from before these
-    /// were kept has none and sends the latest build's post.
+    /// The post as a publish published it: the one that made this copy due, then
+    /// the one the network was last given. An attempt that may have reached the
+    /// network is finished with it, and a computer without that publish sends
+    /// it; everywhere else a copy carries the live page (`page.rs`). Kept while
+    /// the copy has work left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post: Option<Box<PublishedPost>>,
     /// The copy on the network (a thread's first part).
@@ -188,14 +216,14 @@ pub struct CopyRecord {
     /// The post's source changed in a landed publish after this copy was sent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub update_due: bool,
-    /// A new draft was made for a handed-off copy that had no draft id, once.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub redrafted: bool,
     /// Why the posted copy stays as it is, from the network's own answer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "known_stays")]
     pub stays: Option<Stays>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// What kind of refusal the last one was; read only while `Refused`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<Cause>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<Handoff>,
     /// The account the copy was sent from, for a channel that says which
@@ -210,6 +238,13 @@ pub struct CopyRecord {
     /// What the channel asked the site to carry; read on every build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify: Option<Verification>,
+    /// How many times it was started over; part of the copy's key, or a network
+    /// that remembers keys would answer with the post before.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub again: u32,
+    /// The copy it was started over from, kept until the new one is out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Box<CopyRecord>>,
     pub updated_at: String,
 }
 
@@ -220,8 +255,12 @@ pub struct CopyRecord {
 pub enum Stays {
     /// The network refused the edit (`Cause::Locked`).
     Locked,
-    /// The network says the copy is gone.
-    Deleted,
+}
+
+/// A record that once said its copy was deleted reads as posted: the next
+/// check of its page finds the copy gone and forgets it.
+fn known_stays<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Stays>, D::Error> {
+    Ok(match Option::<String>::deserialize(d)?.as_deref() { Some("locked") => Some(Stays::Locked), _ => None })
 }
 
 /// Whether a copy follows its page: see [`CopyRecord::edit`].
@@ -236,11 +275,19 @@ pub enum Edit {
 }
 
 impl CopyRecord {
+    /// Why a posted copy is left as it is: the network's own answer, or that
+    /// moss knows it only by its address, which is then its id too and gives a
+    /// plugin nothing to edit it by.
+    pub fn stays(&self) -> Option<Stays> {
+        let by_address = self.state == State::Posted && self.remote.as_ref().is_some_and(|r| r.id == r.url);
+        self.stays.or(by_address.then_some(Stays::Locked))
+    }
+
     /// The one reader of a copy's standing. `can_update` is whether the
     /// channel exports `update_copy` now; it is read each run and never
     /// stored, so a channel that gains it updates copies it could not edit.
     pub fn edit(&self, can_update: bool) -> Edit {
-        match (self.state, self.stays) {
+        match (self.state, self.stays()) {
             (State::Posted, Some(why)) => Edit::Stays(why),
             (State::Posted, None) if !can_update => Edit::Stays(Stays::Locked),
             (State::Posted, None) if self.update_due => Edit::Due,
@@ -255,23 +302,52 @@ impl CopyRecord {
             // An interrupted send goes again where the key makes that safe,
             // and is looked up first everywhere else.
             State::Sending if !idempotent => Some(Op::Find),
-            State::Due | State::Refused | State::Sending => Some(Op::Publish),
+            State::Due | State::Sending => Some(Op::Publish),
             State::Posted => (self.edit(can_update) == Edit::Due).then_some(Op::Update),
-            State::HandedOff => Some(Op::Find),
-            State::Unavailable => None,
+            State::Scheduled | State::Refused | State::Unavailable => None,
+            State::Removing => Some(Op::Delete),
         }
     }
 
-    /// Forget the copy on the network so the next send posts a new one.
+    /// Handed over as text or to a composer, outside an editor, and waiting for the author.
+    pub(super) fn rests_handed_over(&self, spec: &super::channel::ChannelSpec) -> bool {
+        self.state == State::Unconfirmed && self.handoff.is_some() && !spec.waits_in_editor(self.form)
+    }
+
+    /// Leave the copy on the network, so the next send posts a new one.
     pub(super) fn start_over(&mut self) {
+        let first = self.before.take().unwrap_or_else(|| Box::new(self.clone()));
+        (self.before, self.again) = (Some(first), self.again + 1);
         self.state = State::Due;
         self.remote = None;
         self.handoff = None;
         self.update_due = false;
-        self.redrafted = false;
         self.stays = None;
         self.reason = None;
         self.discard_attempt();
+    }
+
+    /// A copy nothing of which was posted goes again: the next send makes it from the start.
+    pub(super) fn retry(&mut self) {
+        self.state = State::Due;
+        self.reason = None;
+        self.discard_attempt();
+    }
+
+    /// Whether the next send posts a second copy, which can still be taken back.
+    pub(super) fn second(&self) -> bool {
+        self.before.is_some() && self.definite_first()
+    }
+
+    /// Go back to the copy it was started over from.
+    pub(super) fn take_back(mut self) -> Self {
+        if !self.second() { return self; }
+        self.before.take().map_or(self, |b| *b)
+    }
+
+    /// Whether an id or address is the copy's it was started over from.
+    pub(super) fn was(&self, named: &str) -> bool {
+        self.before.as_ref().is_some_and(|b| b.remote.iter().chain(&b.draft()).any(|r| r.id == named || r.url == named))
     }
 
     /// No network copy or uncertain attempt exists, so a newer publish may replace this work.
@@ -298,9 +374,9 @@ impl CopyRecord {
     }
 
     /// A definitive refusal or absent lookup leaves no submitted copy to
-    /// preserve, unless the network holds one by id (a copy or a draft).
+    /// preserve, unless the network holds one by id.
     pub(super) fn discard_attempt(&mut self) {
-        if self.remote.is_none() && self.draft().is_none() {
+        if self.remote.is_none() {
             self.form = None;
             self.part_count = None;
             self.hash = None;
@@ -335,13 +411,15 @@ impl CopyRecord {
             parts: Vec::new(),
             hash: None,
             update_due: false,
-            redrafted: false,
             stays: None,
             reason: None,
             handoff: None,
+            cause: None,
             account: None,
             held_for_account: false,
             verify: None,
+            again: 0,
+            before: None,
             updated_at: now(),
         }
     }
@@ -355,19 +433,122 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
-/// A post as one publish published it, with the language it was published in.
+/// A post as one publish published it, with the language it was published in
+/// and its own copy of the text: a record syncs between computers and the
+/// object store the article map's bodies live in does not.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "PostOnDisk", into = "PostOnDisk")]
 pub struct PublishedPost {
+    /// Without a `body`: the text is in `content` and `html_content`.
     pub article: ArticleInfo,
+    pub content: String,
+    pub html_content: Option<String>,
     /// Its rendered language, with authored/edition fallbacks for older maps.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
 }
 
+/// The shape a record has always had on disk: the text beside the article's
+/// other fields.
+#[derive(Serialize, Deserialize)]
+struct PostOnDisk {
+    article: ArticleOnDisk,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lang: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ArticleOnDisk {
+    #[serde(flatten)]
+    info: ArticleInfo,
+    #[serde(default)]
+    content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    html_content: Option<String>,
+}
+
+impl From<PostOnDisk> for PublishedPost {
+    fn from(d: PostOnDisk) -> Self {
+        Self { article: d.article.info, content: d.article.content, html_content: d.article.html_content, lang: d.lang }
+    }
+}
+
+impl From<PublishedPost> for PostOnDisk {
+    fn from(p: PublishedPost) -> Self {
+        Self { article: ArticleOnDisk { info: p.article, content: p.content, html_content: p.html_content }, lang: p.lang }
+    }
+}
+
+impl std::ops::Deref for PublishedPost {
+    type Target = ArticleInfo;
+    fn deref(&self) -> &ArticleInfo {
+        &self.article
+    }
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
 impl PublishedPost {
-    /// `article` as `map`, the build it is in, publishes it.
-    pub fn new(article: &ArticleInfo, map: &ArticleMap) -> Self {
-        Self { article: article.clone(), lang: effective_language(article, Some(map), None).map(|l| l.into_owned()) }
+    /// An article as a test writes it in JSON, `content` and `html_content` beside its other fields.
+    pub(crate) fn fixture(json: serde_json::Value) -> Self {
+        serde_json::from_value::<ArticleOnDisk>(json).map(|d| Self::from(PostOnDisk { article: d, lang: None })).unwrap()
+    }
+
+    /// This post's page and its text, in `map`, its text stored in `folder` as a build stores it.
+    pub(crate) fn put_in(self, folder: &std::path::Path, map: &mut ArticleMap) {
+        Self::put_all(folder, map, [self]);
+    }
+
+    /// These posts' pages and their text, in `map`: stored together, since a second store replaces the first.
+    pub(crate) fn put_all(folder: &std::path::Path, map: &mut ArticleMap, posts: impl IntoIterator<Item = Self>) {
+        let posts: Vec<Self> = posts.into_iter().collect();
+        let texts: Vec<(&str, &str, Option<&str>)> = posts.iter().map(|p| (p.article.url_path.as_str(), p.content.as_str(), p.html_content.as_deref())).collect();
+        for p in &posts {
+            map.articles.insert(p.article.url_path.clone(), p.article.clone());
+        }
+        crate::build::scan::article_bodies::give_bodies(folder, map, &texts).unwrap();
+    }
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
+impl std::ops::DerefMut for PublishedPost {
+    fn deref_mut(&mut self) -> &mut ArticleInfo {
+        &mut self.article
+    }
+}
+
+impl PublishedPost {
+    /// `article` as `map`, the build it is in, publishes it; its body is read
+    /// through `map`, and an error says why it cannot be.
+    pub fn new(article: &ArticleInfo, map: &ArticleMap) -> Result<Self, String> {
+        let body = map.body_of(article)?;
+        let mut info = article.clone();
+        info.body = None;
+        Ok(Self { article: info, content: body.content, html_content: body.html_content, lang: effective_language(article, Some(map), None).map(|l| l.into_owned()) })
+    }
+
+    /// The post with its text, as shaping a copy reads it.
+    pub fn bodied(&self) -> BodiedArticle<'_> {
+        BodiedArticle::new(&self.article, &self.content, self.html_content.as_deref())
+    }
+
+    /// Whether a copy shaped from the page `now` of `map` would be this one's:
+    /// the markdown is compared, not its rendering, and its text by digest, so no shard is read when the
+    /// map records one.
+    pub(crate) fn is_copy_of_now(&self, now: &ArticleInfo, map: &ArticleMap) -> Result<bool, String> {
+        let lang = effective_language(now, Some(map), None);
+        if !self.same_but_text(now, lang.as_deref()) { return Ok(false); }
+        let now_digest = match &now.body {
+            Some(body) => body.content_sha.clone(),
+            None => digest(&map.body_of(now)?.content),
+        };
+        Ok(digest(&self.content) == now_digest)
+    }
+
+    fn same_but_text(&self, b: &ArticleInfo, lang: Option<&str>) -> bool {
+        let a = &self.article;
+        let authored = ["title", "description", "cover", "date"];
+        self.lang.as_deref() == lang
+            && (&a.title, a.untitled, &a.url_path, &a.tags) == (&b.title, b.untitled, &b.url_path, &b.tags)
+            && authored.iter().all(|key| a.frontmatter.get(*key) == b.frontmatter.get(*key))
     }
 }
 
@@ -499,13 +680,55 @@ impl Records {
     /// Settled copies need neither a publication snapshot nor an attempted count.
     pub fn save(&self, record: &CopyRecord) -> Result<(), String> {
         let mut saved = record.clone();
-        if saved.next_op(false, true).is_none() { saved.post = None; }
+        if saved.state == State::Scheduled { saved.handoff.get_or_insert_default().scheduled = true; }
+        if saved.state != State::Refused && saved.next_op(false, true).is_none() { saved.post = None; }
         if saved.remote.is_some() { saved.part_count = None; }
+        if saved.state == State::Posted { saved.before = None; }
         let record = &saved;
         let path = self.path(&record.uid, &record.channel)?;
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("create {}: {e}", self.dir.display()))?;
         let json = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
         crate::infra::atomic_write::write_atomic(&path, &json)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "at", rename_all = "kebab-case")]
+pub enum Rest {
+    /// The next publish sends it. `second`: as a second post, which can still be
+    /// taken back.
+    Goes { second: bool },
+    /// On the network, with nothing to send. `since`: when moss last heard of it.
+    /// `scheduled`: the network publishes it later.
+    Out { url: Option<String>, since: Option<String>, scheduled: bool },
+    /// No publish sends it; the author decides. `failed`: nothing was posted.
+    /// Otherwise it may be out, and moss can't tell.
+    Needs { failed: bool, url: Option<String>, reason: Option<String>, cause: Option<Cause> },
+    /// Waiting to be deleted from its network; the author can still keep it.
+    Removing { url: String },
+}
+
+impl CopyRecord {
+    /// How the copy stands while nothing is being sent, the one answer a
+    /// channel's mark is drawn from. `edited`: the page changed since its last publish.
+    pub fn rest(&self, channel: &super::channel::ChannelSpec, edited: bool) -> Rest {
+        let open_url = self.handoff.as_ref().and_then(|h| h.open_url.clone());
+        let needs = |failed| Rest::Needs { failed, url: open_url.clone(), reason: self.reason.clone(), cause: self.cause.filter(|_| self.state == State::Refused) };
+        let goes = Rest::Goes { second: self.second() };
+        match self.state {
+            State::Due => goes,
+            State::Sending if channel.idempotent => goes,
+            State::Sending | State::Unconfirmed => needs(false),
+            State::Refused | State::Unavailable if edited && self.definite_first() => goes,
+            State::Refused | State::Unavailable => needs(true),
+            State::Posted => {
+                let stays = self.stays().is_some() || self.reason.as_deref() == Some(super::send::CANNOT_EDIT);
+                if !stays && (self.update_due || edited) { return goes; }
+                Rest::Out { url: self.remote.as_ref().map(|r| r.url.clone()), since: Some(self.updated_at.clone()), scheduled: false }
+            }
+            State::Scheduled => Rest::Out { url: open_url, since: Some(self.updated_at.clone()), scheduled: true },
+            State::Removing => Rest::Removing { url: self.remote.as_ref().map(|r| r.url.clone()).unwrap_or_default() },
+        }
     }
 }
 
@@ -527,8 +750,23 @@ fn lock(path: &Path) -> Result<SendTurn, std::fs::TryLockError> {
 
 fn read(path: &Path) -> Option<CopyRecord> {
     let text = std::fs::read_to_string(path).ok()?;
-    match serde_json::from_str(&text) {
-        Ok(r) => Some(r),
+    match serde_json::from_str::<CopyRecord>(&text) {
+        // A hand-off moss no longer watches may have been published by hand. One kept over a posted copy
+        // (an older update's answer) is that copy still. A text or composer address handed over with no
+        // draft behind it rests, looked up, until its page is named; a draft in an editor is made anew.
+        Ok(mut r) => {
+            if r.state == State::Scheduled && !r.handoff.as_ref().is_some_and(|h| h.scheduled) {
+                if r.remote.is_some() {
+                    (r.state, r.handoff) = (State::Posted, None);
+                } else if r.handoff.as_ref().is_some_and(|h| h.id.is_none()) {
+                    r.state = State::Unconfirmed;
+                } else {
+                    r.state = State::Due;
+                    r.discard_attempt();
+                }
+            }
+            Some(r)
+        }
         Err(e) => {
             log::warn!(target: "syndication", "copy record {} is unreadable ({e}); its post is not sent again until it is fixed or removed", path.display());
             None
@@ -545,6 +783,41 @@ mod tests {
         let cause: Cause = serde_json::from_str("\"some_future_cause\"").unwrap();
         assert_eq!(cause, Cause::Unknown);
         assert_eq!(serde_json::from_str::<Cause>("\"locked\"").unwrap(), Cause::Locked);
+    }
+
+    /// Saved by a moss that kept a deleted copy's link: it still loads, as posted.
+    #[test]
+    fn a_record_saved_as_deleted_reads_as_posted() {
+        let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
+        r.stays = Some(Stays::Locked);
+        let saved = serde_json::to_string(&r).unwrap();
+        assert!(saved.contains("\"stays\":\"locked\""), "{saved}");
+        let read = |stays: &str| serde_json::from_str::<CopyRecord>(&saved.replace("\"locked\"", stays)).unwrap().stays;
+        assert_eq!(read("\"locked\""), Some(Stays::Locked));
+        assert_eq!(read("\"deleted\""), None);
+    }
+
+    /// As the previous release wrote them, field for field: a copy handed over as text or to a composer,
+    /// with no draft id, loads as resting; one with a draft id loads as due and gets a new draft.
+    #[test]
+    fn a_record_saved_as_handed_off_reads_as_resting_unless_a_draft_stands_behind_it() {
+        let saved = |handoff: serde_json::Value| serde_json::json!({
+            "uid": "ab12cd34", "channel": "social", "state": "handed_off", "form": "short", "source_path": "a.md", "url_path": "a/",
+            "site_url": "https://example.org", "hash": "h1", "update_due": false, "redrafted": false, "handoff": handoff,
+            "held_for_account": false, "updated_at": "2026-01-01T00:00:00+00:00"
+        });
+        let read = |v: serde_json::Value| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("copy.json");
+            std::fs::write(&path, v.to_string()).unwrap();
+            read(&path).expect("a record the previous release wrote still loads")
+        };
+        let pasted = read(saved(serde_json::json!({ "text": "paste me", "open_url": "https://social.example/new" })));
+        assert_eq!((pasted.state, pasted.handoff.is_some(), pasted.next_op(false, true)), (State::Unconfirmed, true, Some(Op::Find)));
+        let composer = read(saved(serde_json::json!({ "text": "", "open_url": "https://social.example/compose?text=hi" })));
+        assert_eq!(composer.state, State::Unconfirmed, "text empty is no sign of a draft: a composer address carries the words");
+        let draft = read(saved(serde_json::json!({ "text": "", "open_url": "https://social.example/edit/7", "id": "7" })));
+        assert_eq!(draft.state, State::Due, "a draft in an editor is made anew");
     }
 
     /// A child forked while the turn is held (an encoder, a plugin host)
@@ -572,10 +845,10 @@ mod tests {
         assert_eq!(at(State::Sending, false, true), Some(Op::Publish), "the same key makes a second copy impossible");
         assert_eq!(at(State::Sending, false, false), Some(Op::Find));
         assert_eq!(at(State::Unconfirmed, false, true), Some(Op::Find));
-        assert_eq!(at(State::Refused, false, false), Some(Op::Publish));
+        assert_eq!(at(State::Refused, false, false), None, "only a retry sends it");
         assert_eq!(at(State::Posted, true, false), Some(Op::Update));
         assert_eq!(at(State::Posted, false, false), None);
-        assert_eq!(at(State::HandedOff, false, false), Some(Op::Find), "a handed-off copy is looked up, draft id or not");
+        assert_eq!(at(State::Scheduled, false, false), None, "a scheduled copy is left to its network");
     }
 
     /// Planning the same unavailable copy again leaves its record, and its
@@ -602,6 +875,16 @@ mod tests {
         assert_eq!(records.get("ab12cd34", "bluesky"), Some(r.clone()));
         assert!(dir.path().join("copies/ab12cd34.bluesky.json").exists());
         assert_eq!(records.all(), vec![r]);
+    }
+
+    #[test]
+    fn a_record_is_never_named_like_a_sync_copy() {
+        let records = Records::at("copies".into());
+        for (uid, channel) in [("Letter 2", "bluesky"), ("ab12", "bluesky 2"), (" 2", "bluesky"), ("ab12.x 2", "bluesky")] {
+            assert!(records.path(uid, channel).is_err(), "{uid:?} / {channel:?}");
+            let mp = MossPaths::new(std::path::Path::new("site"));
+            assert!(super::super::choose::record_choice(&mp, uid, channel, None).is_err(), "{uid:?} / {channel:?}");
+        }
     }
 
     #[test]
@@ -638,6 +921,9 @@ mod tests {
         assert_eq!(posted(true, Some(Stays::Locked)).next_op(false, true), None, "refused before: left as posted");
         assert_eq!(posted(true, Some(Stays::Locked)).edit(true), Edit::Stays(Stays::Locked));
         assert_eq!(posted(false, None).edit(true), Edit::Current);
+        let mut listed = posted(true, None);
+        listed.remote = Some(RemoteRef { id: "https://x.example/1".into(), url: "https://x.example/1".into() });
+        assert_eq!((listed.edit(true), listed.next_op(false, true)), (Edit::Stays(Stays::Locked), None), "known only by its address");
     }
 
     #[test]
@@ -648,14 +934,14 @@ mod tests {
     }
 
     #[test]
-    fn an_attempt_holding_an_id_is_never_discarded() {
+    fn an_attempt_holding_a_remote_is_never_discarded() {
         let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
-        r.state = State::HandedOff;
-        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()) });
+        r.hash = Some("h".into());
         r.discard_attempt();
-        assert!(r.draft().is_some());
-        r.handoff.as_mut().unwrap().id = None;
+        assert!(r.hash.is_none());
+        r.remote = Some(RemoteRef { id: "1".into(), url: "u".into() });
+        r.hash = Some("h".into());
         r.discard_attempt();
-        assert!(r.handoff.is_none());
+        assert!(r.hash.is_some());
     }
 }

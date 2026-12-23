@@ -47,11 +47,11 @@ describe("hover label", () => {
     expect(panel().hidden).toBe(true);
     expect(document.querySelector(".is-chosen")).toBeNull();
   });
-  test("disputed land gives no label", async () => {
+  test("the land under the countries gives no label", async () => {
     media({ [HOVER]: true });
     await boot();
     move("mexico");
-    move("disputed");
+    move("land");
     expect(tip()!.hidden).toBe(true);
   });
   test("a device that cannot hover gets no label", async () => {

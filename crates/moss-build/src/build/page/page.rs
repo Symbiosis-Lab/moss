@@ -56,7 +56,7 @@ pub fn generate_year_grouped_article_list(
 
     // This flattened, site-wide list has no single folder whose `sort:` could
     // apply — always newest-first.
-    components::render_year_grouped_list(&articles, minimal, lang, cards.typesetting(), false)
+    components::render_year_grouped_list(&articles, minimal, false, lang, cards.typesetting(), false)
 }
 
 #[cfg(test)]

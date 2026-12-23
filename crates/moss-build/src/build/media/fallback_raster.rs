@@ -16,10 +16,9 @@
 //!
 //! ## Why it is worth attacking
 //!
-//! Measured on the 河灣 corpus (2026-08-04): a build was 4,156 files / 592.8
-//! MB, of which the raster originals were 1,086 files / 328.2 MB — 55% of the
-//! bytes, and 327.7 MB of that had a `.webp` sibling that ~96% of installs
-//! fetch instead. The fallback was also the build's HIGHEST-resolution asset
+//! On a large image-heavy site the raster originals are over half the bytes
+//! of a build, and nearly all of them have a `.webp` sibling that ~96% of
+//! installs fetch instead. The fallback was also the build's HIGHEST-resolution asset
 //! (2400px vs the ladder's 1600px top rung).
 
 use std::fs;
@@ -47,8 +46,8 @@ pub(crate) const SIZED_JPEG_QUALITY: u8 = 82;
 /// negotiation (it carries no width descriptor; `render/image.rs::render_img_tag`
 /// takes `width`/`height` from the SOURCE's natural dimensions, so shrinking the
 /// deployed pixels changes no HTML). Sizing it at 2400 made the fallback the
-/// build's HIGHEST-resolution asset: on the 河灣 corpus the raster originals
-/// were 328 MB of a 593 MB build — 55% of the bytes.
+/// build's HIGHEST-resolution asset: on a large image-heavy site the raster
+/// originals were over half of a build's bytes.
 ///
 /// **It is not only a web fallback.** `infra/newsletter.rs`'s
 /// `ImageContext::EmailBody` emits a BARE `<img src>` at this URL — no
@@ -151,8 +150,8 @@ const PHOTOGRAPHIC_COLOR_RATIO: f32 = 0.02;
 ///
 /// The discriminator is colour complexity — distinct RGB triples per pixel,
 /// measured after the downscale, since resampling is what reintroduces colours
-/// into an image that was already palettized. Measured on the 河灣 corpus
-/// (469 PNGs, 608 JPEGs, sampled 40 each, resized to `FALLBACK_MAX_EDGE`):
+/// into an image that was already palettized. Measured on a large site
+/// (PNGs and JPEGs, sampled 40 each, resized to `FALLBACK_MAX_EDGE`):
 ///
 /// | class                          | p10    | p50    | p90    |
 /// |--------------------------------|--------|--------|--------|
@@ -214,6 +213,16 @@ fn is_photographic(rgba: &image::RgbaImage) -> bool {
 /// gradient (sky, skin, out-of-focus background).
 struct NeuQuantMap {
     nq: color_quant::NeuQuant,
+    /// `color_map_rgba()` allocates a fresh Vec per call; dither asks per pixel.
+    rgba: Vec<u8>,
+}
+
+impl NeuQuantMap {
+    fn train(pixels: &[u8]) -> Self {
+        let nq = color_quant::NeuQuant::new(PNG_QUANT_SAMPLE_FACTOR, PNG_PALETTE_COLORS, pixels);
+        let rgba = nq.color_map_rgba();
+        NeuQuantMap { nq, rgba }
+    }
 }
 
 impl image::imageops::colorops::ColorMap for NeuQuantMap {
@@ -224,13 +233,13 @@ impl image::imageops::colorops::ColorMap for NeuQuantMap {
     }
 
     fn map_color(&self, color: &mut Self::Color) {
-        let cm = self.nq.color_map_rgba();
+        let cm = &self.rgba;
         let i = self.nq.index_of(&color.0);
         color.0 = [cm[i * 4], cm[i * 4 + 1], cm[i * 4 + 2], cm[i * 4 + 3]];
     }
 
     fn lookup(&self, index: usize) -> Option<Self::Color> {
-        let cm = self.nq.color_map_rgba();
+        let cm = &self.rgba;
         cm.get(index * 4 + 3)?;
         Some(image::Rgba([
             cm[index * 4],
@@ -265,8 +274,8 @@ fn is_fully_opaque(rgba: &image::RgbaImage) -> bool {
 /// truecolour re-encode of a photograph is essentially always LARGER than the
 /// author's already-optimized original, so `sized_raster_oid_for_original`'s
 /// keep-smaller guard used to lose every time and ship the original verbatim.
-/// A lost size comparison, not a deliberate policy — measured on the 河灣
-/// corpus, PNG originals shipped at 100.0% of source bytes.
+/// A lost size comparison, not a deliberate policy — measured on a
+/// large site, PNG originals shipped at 100.0% of source bytes.
 ///
 /// Caller must have checked [`is_fully_opaque`]: the palette is written without
 /// a `tRNS` chunk, so any alpha in the input would be silently dropped.
@@ -280,13 +289,7 @@ fn encode_png_quantized(rgba: &image::RgbaImage) -> Result<Vec<u8>, String> {
         return Err("cannot quantize a zero-sized image".to_string());
     }
 
-    let map = NeuQuantMap {
-        nq: color_quant::NeuQuant::new(
-            PNG_QUANT_SAMPLE_FACTOR,
-            PNG_PALETTE_COLORS,
-            rgba.as_raw(),
-        ),
-    };
+    let map = NeuQuantMap::train(rgba.as_raw());
 
     // Dither into a scratch copy — `dither` rewrites pixels in place, and the
     // caller's `DynamicImage` must stay intact for the lossless fallback.
@@ -299,9 +302,8 @@ fn encode_png_quantized(rgba: &image::RgbaImage) -> Result<Vec<u8>, String> {
     }
 
     // The palette is RGB-only: the caller guaranteed opacity, so no `tRNS`.
-    let cm = map.nq.color_map_rgba();
-    let mut palette = Vec::with_capacity(cm.len() / 4 * 3);
-    for entry in cm.chunks_exact(4) {
+    let mut palette = Vec::with_capacity(map.rgba.len() / 4 * 3);
+    for entry in map.rgba.chunks_exact(4) {
         palette.extend_from_slice(&entry[..3]);
     }
 
@@ -396,7 +398,8 @@ pub(crate) fn encode_sized_raster(
 
     let (w, h) = (img.width(), img.height());
     let resized = if w.max(h) > max_edge {
-        img.resize(max_edge, max_edge, image::imageops::FilterType::Lanczos3)
+        let (tw, th) = super::scale::fit_within(w, h, max_edge);
+        super::scale::scale_exact(&img, tw, th)
     } else {
         img
     };
@@ -470,7 +473,7 @@ pub(crate) fn sized_raster_oid_for_original(
     // cap — see `FALLBACK_MAX_EDGE`. `.min` keeps a caller that lowered the
     // global cap authoritative. A kept fallback of another size is re-made.
     let fallback_edge = config.max_edge.min(FALLBACK_MAX_EDGE);
-    let params = serde_json::json!({
+    let mut params = serde_json::json!({
         "quality": quality,
         "max_edge": fallback_edge,
         "flatten_alpha": !is_png,
@@ -479,6 +482,11 @@ pub(crate) fn sized_raster_oid_for_original(
         // re-measured, not trusted.
         "over_cap": "resized",
     });
+    if is_png {
+        // Scaled with colour weighted by alpha. A PNG kept without this key
+        // has grey edges on its transparency, so it is made again.
+        params["alpha"] = "weighted".into();
+    }
     let job = SizedRasterJob { source_file, source_oid, ext: &ext, fallback_edge, quality, params: &params };
 
     if source_oid.is_empty() {
@@ -497,7 +505,10 @@ pub(crate) fn sized_raster_oid_for_original(
     let today = || Some(crate::build::cache::Need::Scaled { source: super::rungs::sniffed_oriented_dims(source_file)?, bound: fallback_edge });
     let cached = || {
         let fit = crate::build::cache::Fit::Kept(&today);
-        transforms.find_kept_entry(source_oid, SIZED_RASTER_TRANSFORM, &params, crate::build::cache::RecordMode::Request, fit).map(|e| e.oid)
+        transforms
+            .find_kept_entry(source_oid, SIZED_RASTER_TRANSFORM, &params, crate::build::cache::RecordMode::Request, fit)
+            .filter(|e| !is_png || e.params.get("alpha").is_some())
+            .map(|e| e.oid)
     };
     if let Some(hit) = cached() {
         return Some(hit);
@@ -656,7 +667,7 @@ fn produce_sized_raster(
             record.transforms.insert(
                 SIZED_RASTER_TRANSFORM.to_string(),
                 TransformEntry {
-                    kept_for: None, validation: None,
+                    validation: None,
                     oid: out_oid.clone(),
                     size: out_size,
                     params: params.clone(),

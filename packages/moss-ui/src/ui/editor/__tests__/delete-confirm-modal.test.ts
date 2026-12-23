@@ -7,17 +7,19 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DeleteConfirmModal } from '../delete-confirm-modal';
-import type { FileReferenceHit } from '@symbiosis-lab/moss-ui';
-import { setLocale } from "../../i18n/index";
+import type { FileReferenceHit, ReferenceScan } from '@symbiosis-lab/moss-ui';
+import { setLocale, t } from "../../i18n/index";
+import { UI_STRINGS, type AppLocale } from "../../i18n/ui-strings";
 
 function hit(file: string, text: string, line = 1): FileReferenceHit {
   return { referencing_file: file, ref_text: text, line };
 }
 
-/** A scan the test settles by hand. */
+/** A scan the test settles by hand, with its hits and the pages still in the cloud. */
 function heldScan() {
-  let resolve!: (hits: FileReferenceHit[]) => void;
-  const promise = new Promise<FileReferenceHit[]>(r => { resolve = r; });
+  let settle!: (scan: ReferenceScan) => void;
+  const promise = new Promise<ReferenceScan>(r => { settle = r; });
+  const resolve = (hits: FileReferenceHit[], in_cloud: string[] = []) => settle({ hits, in_cloud });
   return { promise, resolve };
 }
 
@@ -34,6 +36,11 @@ function button(action: string): HTMLButtonElement {
   return btn;
 }
 
+/** What the scan found: the line under the question once there is something to disclose. */
+function finding(): string | null {
+  return modal().querySelector('.moss-modal-body')!.textContent;
+}
+
 function status(): HTMLElement {
   return modal().querySelector<HTMLElement>('.moss-inline-status')!;
 }
@@ -48,7 +55,7 @@ function open(overrides: Partial<ConstructorParameters<typeof DeleteConfirmModal
   const onCleanAndTrash = vi.fn().mockResolvedValue(undefined);
   const m = new DeleteConfirmModal({
     question: { title: 'Move "a.md" to Trash?', detail: 'It contains 2 items.' },
-    hits: scan.promise,
+    scan: scan.promise,
     onTrash,
     onCleanAndTrash,
     ...overrides,
@@ -112,7 +119,9 @@ describe('DeleteConfirmModal', () => {
     await drain();
 
     const title = modal().querySelector('.moss-modal-title')!;
-    expect(title.textContent).toBe('Deleting this breaks 2 links');
+    expect(title.textContent).toBe('Move "a.md" to Trash?');
+    expect(finding()).toBe('Deleting this breaks 2 links');
+    expect(document.getElementById(modal().getAttribute('aria-describedby')!)?.textContent).toBe(finding());
     expect(modal().getAttribute('aria-labelledby')).toBe(title.id);
     expect(modal().querySelectorAll('.moss-modal-ref-item').length).toBe(2);
     expect(document.activeElement).toBe(button('cancel'));
@@ -156,7 +165,7 @@ describe('DeleteConfirmModal', () => {
     const first = open();
     first.scan.resolve([hit('/proj/b.md', '[[a]]')]);
     await drain();
-    expect(modal().querySelector('.moss-modal-title')?.textContent).toBe('Deleting this breaks 1 link');
+    expect(finding()).toBe('Deleting this breaks 1 link');
     button('trash-anyway').click();
     await drain();
     expect(first.onTrash).toHaveBeenCalledTimes(1);
@@ -219,6 +228,27 @@ describe('DeleteConfirmModal', () => {
     expect(item.querySelector('.moss-modal-ref-text')!.textContent).toContain('<img');
   });
 
+  it('names a page still in the cloud as not checked', async () => {
+    const { scan } = open();
+    scan.resolve([], ['/proj/away.md']);
+    await drain();
+
+    expect(finding()).toBe('Some pages could not be checked');
+    const item = modal().querySelector('.moss-modal-ref-item')!;
+    expect(item.querySelector('.moss-modal-ref-file')!.textContent).toBe('away.md');
+    expect(item.querySelector('.moss-modal-ref-text')!.textContent).toBe('in the cloud, not checked');
+  });
+
+  it('counts only real breaks and lists pages in the cloud after them', async () => {
+    const { scan } = open();
+    scan.resolve([hit('/proj/here.md', 'a')], ['/proj/away.md']);
+    await drain();
+
+    expect(finding()).toBe('Deleting this breaks 1 link');
+    const files = [...modal().querySelectorAll('.moss-modal-ref-file')].map((f) => f.textContent);
+    expect(files).toEqual(['here.md', 'away.md']);
+  });
+
   it('caps the list at 5 and shows a "+N more" row', async () => {
     const { scan } = open();
     scan.resolve(Array.from({ length: 8 }, (_, i) => hit(`/proj/f${i}.md`, 'note')));
@@ -226,5 +256,20 @@ describe('DeleteConfirmModal', () => {
 
     expect(modal().querySelectorAll('.moss-modal-ref-item').length).toBe(6);
     expect(modal().querySelector('.moss-modal-ref-more')?.textContent).toContain('3');
+  });
+
+  it.each(Object.keys(UI_STRINGS) as AppLocale[])('keeps the page\'s name in the title whatever the scan finds (%s)', async (locale) => {
+    setLocale(locale);
+    const title = t('tree.trash_one', { name: 'a.md' });
+    expect(title).toContain('a.md');
+    const link = hit('/proj/b.md', '[[a]]');
+    for (const [hits, inCloud] of [[[], []], [[link], []], [[link, link], []], [[], ['/proj/away.md']]] as const) {
+      const { scan, done } = open({ question: { title } });
+      scan.resolve([...hits], [...inCloud]);
+      await drain();
+      expect(modal().querySelector('.moss-modal-title')!.textContent).toBe(title);
+      button('cancel').click();
+      await done;
+    }
   });
 });

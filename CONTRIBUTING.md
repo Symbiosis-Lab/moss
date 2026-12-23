@@ -4,7 +4,7 @@ All work lands on `develop`, the default branch. Open pull requests against it.
 
 ## Ways to help
 
-- **Report a bug** in the CLI, the build engine, the shared UI (`packages/moss-ui`), a package or the desktop app. The desktop app's platform-specific source is maintained separately, and its bug reports belong here all the same.
+- **Report a bug** in the CLI, the build engine, the shared UI (`packages/moss-ui`), a package or the desktop app.
 - **Comment on a proposal.** Designs for things moss does not do yet are in [docs/proposals](docs/proposals/), those opened for public discussion link to an issue.
 - **Fix something.** Issues labelled `good first issue` are sized for a first contribution. Say in a comment that you are taking one, so two people do not do the same work.
 
@@ -15,10 +15,15 @@ For anything larger than a fix, open an issue before you write code. A feature t
 ```sh
 cargo build -p moss-cli      # the CLI, at target/debug/moss-cli
 pnpm install                 # JS tooling, and the git hooks (needs pnpm)
-cargo test --workspace       # from the repo root, never from inside one crate
+cargo test                   # the engine and the CLI, from the repo root, never from inside one crate
 node scripts/ratchet.mjs check
 pnpm --filter @symbiosis-lab/moss-ui typecheck   # when you change shared UI
 pnpm --filter @symbiosis-lab/moss-ui test
+
+pnpm --filter moss-desktop dev             # run the desktop app (needs Tauri's system packages: https://tauri.app/start/prerequisites/)
+cargo test -p moss-desktop                 # when you change the app's native side
+pnpm --filter moss-desktop typecheck       # when you change its windows
+pnpm --filter moss-desktop test:frontend
 ```
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before adding or moving a file. Do not run `cargo fmt` on an existing file: the tree is not fmt-clean, and the reformatting would bury your change.
@@ -27,7 +32,7 @@ Anything that changes a published page's CSS is also checked by the render gates
 
 ## Baseline acceptance metadata
 
-A deliberate size-budget increase requires the `Ratchet-Accept:` trailer printed by `node scripts/ratchet.mjs accept`. Audit a branch with `node scripts/ratchet.mjs verify-accepts --range <base>..HEAD`. The audit requires trailers once the tracked commit-message hook and verifier existed; removing them later does not undo that requirement.
+A deliberate size-budget increase requires the `Ratchet-Accept:` trailer printed by `node scripts/ratchet.mjs accept`. For structural rows (`prod_lines_per_file`, `direct_deps_per_crate`, `children_per_dir`, `seam_surface`), the reason must include `[offset: ...]` or `[consolidation: M-nnn]`. Audit a branch with `node scripts/ratchet.mjs verify-accepts --range <base>..HEAD`. The audit requires trailers once the tracked commit-message hook and verifier existed; removing them later does not undo that requirement.
 
 If an already-shared commit missed its acceptance metadata, review the original increase and record its reason in a new descendant commit, without rewriting history:
 

@@ -40,7 +40,7 @@ fn run(root: &Path, trigger: BuildTrigger, plugins: moss_build::build::PluginMod
         plugins,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger, reason: None,
         exits_after_build: true,
         site_url_override: site_url.map(str::to_string),
@@ -134,6 +134,7 @@ fn a_stop_needs_the_sealed_generation_current_and_its_media_settled() {
     }
     let moves: &[(&str, Move)] = &[
         ("current names another generation", |s| s.write(MossPaths::new(s.root()).current_generation_marker(), "0123456789abcdef")),
+        ("one output is missing", |s| fs::remove_file(generation(s).join("about/index.html")).unwrap()),
         ("the generation is gone", |s| fs::remove_dir_all(generation(s)).unwrap()),
         ("the seal left work to later passes", |s| rewrite_manifest(s, |m| m["build_inputs"]["complete"] = false.into())),
         ("media settled after the render", |s| rewrite_manifest(s, |m| m["build_inputs"]["media_settled"] = false.into())),
@@ -205,6 +206,47 @@ fn a_build_that_reused_a_serving_seal_does_not_let_the_next_one_stop() {
     assert_publishes_a_full_render(&site);
 }
 
+/// Swap the picture after the source walk, without racing a timer or adding a production hook.
+#[test]
+fn an_edit_uses_the_picture_dimensions_seen_by_the_scan() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    struct OnScan(Mutex<Option<(PathBuf, u8)>>);
+    impl log::Log for OnScan {
+        fn enabled(&self, meta: &log::Metadata) -> bool { meta.target() == "phase" }
+        fn log(&self, record: &log::Record) {
+            if self.enabled(record.metadata()) && record.args().to_string() == "scan started" {
+                if let Some((path, shade)) = self.0.lock().unwrap().take() {
+                    image::RgbImage::from_pixel(713, 451, image::Rgb([shade, 60, 90])).save(path).unwrap();
+                }
+            }
+        }
+        fn flush(&self) {}
+    }
+    static SWAP: OnScan = OnScan(Mutex::new(None));
+    let site = Site::new();
+    site.write("notes/alpha.md", "---\ntitle: Alpha\ndate: 2026-01-02\n---\n\n![A field](field.png)\n");
+    let path = site.root().join("notes/field.png");
+    image::RgbImage::new(640, 480).save(&path).unwrap();
+    let build_once = || build_with(site.root(), BuildTrigger::Unobserved, moss_build::build::PluginMode::Blocking, None);
+    build_once();
+    build_once();
+    log::set_logger(&SWAP).unwrap();
+    for shade in [20, 210] {
+        site.write("about.md", &format!("# About\n\nEdit {shade}.\n"));
+        *SWAP.0.lock().unwrap() = Some((path.clone(), shade));
+        let prior = log::max_level();
+        log::set_max_level(log::LevelFilter::Debug);
+        let record = build_once();
+        log::set_max_level(prior);
+        assert!(SWAP.0.lock().unwrap().is_none());
+        assert_eq!(count(&record, "since_seal_walks"), 1);
+        let pages = published(site.root());
+        let html = String::from_utf8_lossy(&pages["notes/alpha/index.html"]);
+        assert!(html.contains(r#"width="713" height="451""#), "stale picture dimensions");
+        assert_publishes_a_full_render(&site);
+    }
+}
+
 /// A first build's sharing cards land at its seal, but no page reads one, so
 /// the seal is settled and the build after it, with nothing changed, ends at
 /// its entry.
@@ -215,6 +257,7 @@ fn a_build_after_a_cold_build_with_nothing_changed_ends_at_its_entry() {
     build(site.root(), BuildTrigger::Unobserved);
     let record = build(site.root(), BuildTrigger::Unobserved);
     assert!(unchanged(&record), "{record}");
+    assert_eq!(count(&record, "entry_output_checks"), 1, "{record}");
 }
 
 /// A first one-shot build's pictures are new against no seal, but its render
@@ -263,13 +306,21 @@ fn a_full_trigger_still_renders_everything() {
 #[test]
 fn one_markdown_edit_renders_that_page_and_not_the_site() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let site = Site::new();
-    site.sealed();
-    site.write("about.md", "---\ntitle: About\n---\n\nAbout us, at length.\n");
-    let record = build(site.root(), BuildTrigger::Unobserved);
-    assert_eq!(count(&record, "proved_from_seal"), 1, "{record}");
-    assert!(count(&record, "pages_rendered") >= 1, "{record}");
-    assert!(count(&record, "pages_carried") > 0, "{record}");
+    use moss_build::build::PluginMode::{Blocking, NonBlocking, Skip};
+    for mode in [Skip, NonBlocking, Blocking] {
+        let site = Site::new();
+        let build_once = || build_with(site.root(), BuildTrigger::Unobserved, mode, None);
+        build_once();
+        build_once();
+        site.write("about.md", "---\ntitle: About\n---\n\nAbout us, at length.\n");
+        let record = build_once();
+        assert_eq!(count(&record, "proved_from_seal"), 1, "{record}");
+        assert!(record["counts"]["entry_output_checks"].is_null(), "an edit cannot stop at entry: {record}");
+        assert!(record["counts"]["process_hook_tasks"].is_null(), "{mode:?} spawned an empty task: {record}");
+        assert_eq!(count(&record, "since_seal_walks"), 1, "{mode:?} should share the entry walk: {record}");
+        assert!(count(&record, "pages_rendered") >= 1, "{record}");
+        assert!(count(&record, "pages_carried") > 0, "{record}");
+    }
 }
 
 /// A first build's sharing cards are new beside an empty last seal, but a page
@@ -391,6 +442,7 @@ fn a_process_hook_that_rewrites_its_state_every_build_keeps_the_build_full() {
     let first = fs::read_to_string(site.root().join(STATE)).expect("the hook ran");
     assert!(recorded_moss_input(&site, STATE).is_some(), "the first build measured after its hook wrote");
     let record = build_with(site.root(), BuildTrigger::Unobserved, PluginMode::Blocking, None);
+    assert_eq!(count(&record, "process_hook_tasks"), 1, "{record}");
     let second = fs::read_to_string(site.root().join(STATE)).unwrap();
     assert_ne!(first, second, "the hook writes new bytes every build");
     let recorded = recorded_moss_input(&site, STATE);
@@ -517,6 +569,28 @@ fn a_later_build_day_renders_every_page_again() {
         }
     }
     assert!(carried.is_empty(), "carried pages into a new day:\n{}", carried.join("\n"));
+}
+
+/// A card's action link with an `until` date shows through that day and is
+/// gone from the listing on a build the next day, though no file changed.
+#[test]
+fn a_card_action_past_its_until_day_leaves_the_listing_on_the_next_build() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let site = Site::new();
+    site.write(
+        ".moss/config.toml",
+        "[site]\ndomain = \"example.com\"\n\n[fields.signup]\ntype = \"url\"\ncard = true\ntext = \"Sign up\"\nuntil = \"deadline\"\n\n[fields.deadline]\ntype = \"date\"\n",
+    );
+    site.write("calls/index.md", "---\ntitle: Calls\n---\n");
+    site.write("calls/prize.md", "---\ntitle: Prize\nsignup: https://example.org/signup\ndeadline: 2026-03-14\n---\n\nOpen.\n");
+    let listing = |root: &Path| String::from_utf8(published(root)["calls/index.html"].clone()).unwrap();
+    std::env::set_var("SOURCE_DATE_EPOCH", "1773446400"); // 2026-03-14 UTC
+    site.sealed();
+    assert!(listing(site.root()).contains("https://example.org/signup"), "the deadline day still shows it");
+    std::env::set_var("SOURCE_DATE_EPOCH", "1773532800"); // 2026-03-15 UTC
+    build(site.root(), BuildTrigger::Unobserved);
+    std::env::remove_var("SOURCE_DATE_EPOCH");
+    assert!(!listing(site.root()).contains("https://example.org/signup"), "the day after drops it");
 }
 
 /// A carried page's bytes come from the last generation, not from staging, so
@@ -670,6 +744,7 @@ fn inputs_a_build_moves_itself_still_let_the_next_build_prove() {
 #[derive(Default)]
 struct Heard {
     change_sets: Mutex<Vec<Option<moss_build::build::manifest::change_set::ChangeSet>>>,
+    unadopted: Mutex<Vec<String>>,
     stage_ready: std::sync::atomic::AtomicUsize,
     completed_on: Mutex<Vec<Option<u16>>>,
     page_ticks: std::sync::atomic::AtomicUsize,
@@ -703,6 +778,9 @@ impl moss_build::build::ports::announcer::SealAnnouncer for Ear {
     async fn publish_change_set(&self, _project_root: &Path, change_set: Option<moss_build::build::manifest::change_set::ChangeSet>) {
         self.0.change_sets.lock().unwrap().push(change_set);
     }
+    async fn note_unadopted_seal(&self, _project_root: &Path, generation_id: &str) {
+        self.0.unadopted.lock().unwrap().push(generation_id.to_string());
+    }
 }
 
 const PREVIEW_PORT: u16 = 47_311;
@@ -722,7 +800,7 @@ fn serve_with(root: &Path, cell: &moss_build::moss_paths::ServedCell, trigger: B
     use moss_build::build::{run_pipeline, PipelineConfig};
     let heard = std::sync::Arc::new(Heard::default());
     let folder = root.to_string_lossy().into_owned();
-    let mut host = moss_build::cli::host::cli_host_ports(&folder);
+    let mut host = moss_build::cli::host::cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder)));
     host.site_dir = Some(cell.clone());
     host.launch_server = Some(std::sync::Arc::new(|_, _| Box::pin(async { Ok(PREVIEW_PORT) })));
     host.services.reporter = std::sync::Arc::new(Ear(heard.clone()));
@@ -820,6 +898,19 @@ fn a_settle_render_counts_no_pages_to_the_host_where_a_full_render_does() {
     assert_eq!(settle.stage_ready.load(std::sync::atomic::Ordering::SeqCst), full.stage_ready.load(std::sync::atomic::Ordering::SeqCst), "the settle still hands its stage to the server");
 }
 
+/// A seal tells the host about its generation before the debounced tail
+/// classifies it, so a change set standing from the last publish can be marked
+/// stale in the window between an edit and that tail.
+#[test]
+fn a_seal_names_its_generation_to_the_host_before_its_tail_speaks() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (site, cell) = served_site();
+    let (_, heard) = serve_as(site.root(), &cell, BuildTrigger::Full);
+    let named = heard.unadopted.lock().unwrap().clone();
+    assert_eq!(named.len(), 1, "one seal, one notice: {named:?}");
+    assert!(!named[0].is_empty());
+}
+
 /// The stopped open publishes the change set a proved open would: the same
 /// verdict, from the persisted manifest rather than a fresh seal.
 #[test]
@@ -884,7 +975,7 @@ fn a_build_that_neither_serves_nor_exits_does_not_stop() {
         plugins: moss_build::build::PluginMode::SlotsOnly,
         watch: false,
         start_server: false,
-        host: moss_build::cli::host::cli_host_ports(&folder),
+        host: moss_build::cli::host::cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger: BuildTrigger::Unobserved, reason: None,
         exits_after_build: false,
         site_url_override: None,
@@ -971,14 +1062,18 @@ fn long_page(title: &str) -> String {
     format!("---\ntitle: {title}\n---\n\n## Morning\n\n{words}\n\n## Evening\n\n{words}\n")
 }
 
-/// `[site].floating_nav` changes only the pages that can show the island, so a
-/// watch save of `config.toml` that flips it renders those and carries the
-/// rest; any other change to the file still renders everything.
+/// `[site].floating_nav` reaches every page with a header, so a watch save of
+/// `config.toml` that flips it renders every page and serves what a full build
+/// does. `header_scroll = "hide"` is the same key: the two build the same
+/// pages, byte for byte.
 #[test]
-fn a_floating_nav_toggle_renders_only_the_pages_it_changes() {
+fn a_floating_nav_toggle_renders_everything_and_hide_is_the_same_key() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let site = Site::new();
+    site.write("index.md", "---\ntitle: Home\nbreadcrumb: true\n---\n\nWelcome.\n");
+    site.write("about.md", "---\ntitle: About\nbreadcrumb: false\n---\n\nAbout us.\n");
     site.write("notes/long.md", &long_page("Long"));
+    site.write("notes/pictures.md", &long_page("Pictures").replacen("---\n\n", "contents: pictures\n---\n\n", 1));
     site.sealed();
     let config = site.root().join(".moss/config.toml");
     let save = |text: &str| {
@@ -988,13 +1083,38 @@ fn a_floating_nav_toggle_renders_only_the_pages_it_changes() {
 
     for flag in ["true", "false"] {
         let record = save(&format!("[site]\ndomain = \"example.com\"\nfloating_nav = {flag}\n"));
-        assert_eq!(count(&record, "pages_rendered"), 1, "floating_nav = {flag}: {record}");
-        assert!(count(&record, "pages_carried") > 0, "floating_nav = {flag}: {record}");
+        assert!(rendered_everything(&record), "floating_nav = {flag}: {record}");
         assert_publishes_a_full_render(&site);
     }
 
-    let record = save("[site]\ndomain = \"example.org\"\nfloating_nav = false\n");
-    assert!(rendered_everything(&record), "{record}");
+    save("[site]\ndomain = \"example.com\"\nfloating_nav = true\n");
+    let keyed = published(site.root());
+    save("[site]\ndomain = \"example.com\"\nheader_scroll = \"hide\"\n");
+    assert_publishes_a_full_render(&site);
+    let hide = published(site.root());
+    assert_eq!(keyed.keys().collect::<Vec<_>>(), hide.keys().collect::<Vec<_>>());
+    for (path, bytes) in &keyed {
+        assert!(hide[path] == *bytes, "{path} differs between floating_nav = true and header_scroll = \"hide\"");
+    }
+}
+
+/// The folders' listings are one file every page's path reads, so a new page
+/// changes that file and not the pages of other folders.
+#[test]
+fn a_new_page_under_floating_nav_leaves_other_folders_pages_carried() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let site = Site::new();
+    site.write(".moss/config.toml", "[site]\nfloating_nav = true\n");
+    site.write("index.md", "---\ntitle: Home\nbreadcrumb: true\n---\n\nWelcome.\n");
+    site.write("tools/hammer.md", "---\ntitle: Hammer\n---\n\nA hammer.\n");
+    site.write("tools/saw.md", "---\ntitle: Saw\n---\n\nA saw.\n");
+    site.sealed();
+
+    site.write("notes/gamma.md", "---\ntitle: Gamma\n---\n\nA third note.\n");
+    let record = build(site.root(), BuildTrigger::ContentOnly(vec![site.root().join("notes/gamma.md")]));
+    assert!(count(&record, "pages_carried") >= 2, "{record}");
+    let index = fs::read_to_string(MossPaths::new(site.root()).current_ptr().join("_moss/folders.json")).unwrap();
+    assert!(index.contains("Gamma"), "{index}");
     assert_publishes_a_full_render(&site);
 }
 
@@ -1061,21 +1181,29 @@ fn a_publish_of_the_sealed_generation_leaves_the_last_seal_standing() {
     assert_publishes_a_full_render(&site);
 }
 
-/// The app opening a folder runs its plugins' import as the person's run; any
-/// other build's run is a build's, which reaches no network.
+/// Opening a folder lets its plugins reach their hosts as the person's run does,
+/// and tells them nobody pressed anything, so a channel signed out opens no sign-in. Any
+/// other build's run is a build's.
 #[test]
-fn the_folder_opening_runs_the_import_as_the_person_s_and_a_build_as_a_build_s() {
+fn opening_a_folder_gives_plugins_the_person_s_reach_and_no_person_to_sign_in() {
     let site = Site::new();
+    let mut server = mockito::Server::new();
+    server.mock("GET", "/comments").with_body("[]").create();
     site.write(
         ".moss/plugins/importer/manifest.json",
-        r#"{"name":"importer","version":"1.0.0","entry":"main.js","global_name":"Importer","capabilities":["process"]}"#,
+        &format!(r#"{{"name":"importer","version":"1.0.0","entry":"main.js","global_name":"Importer","capabilities":["process"],"network":{{"hosts":["{}"]}}}}"#, server.host_with_port()),
     );
     site.write(
         ".moss/plugins/importer/main.js",
-        r#"var Importer = (() => ({ async process(ctx) { await globalThis.__TAURI__.core.invoke("write_plugin_file", { relativePath: "trigger", content: ctx.trigger }); return { success: true }; } }))();"#,
+        &r#"var Importer = (() => ({ async process(ctx) {
+            const invoke = globalThis.__TAURI__.core.invoke;
+            const host = await invoke("http_get", { url: "URL" }).then(() => "reached", () => "refused");
+            await invoke("write_plugin_file", { relativePath: "run", content: ctx.trigger + " " + host });
+            return { success: true };
+        } }))();"#.replace("URL", &format!("{}/comments", server.url())),
     );
-    let heard = site.root().join(".moss/plugins/importer/trigger");
-    let trigger_of_the_run = || {
+    let heard = site.root().join(".moss/plugins/importer/run");
+    let the_run = || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while !heard.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -1084,9 +1212,9 @@ fn the_folder_opening_runs_the_import_as_the_person_s_and_a_build_as_a_build_s()
     };
 
     serve_with(site.root(), &new_cell(), BuildTrigger::Full, moss_build::build::PluginMode::NonBlocking);
-    assert_eq!(trigger_of_the_run(), "settings_manual");
+    assert_eq!(the_run(), "background reached");
 
     fs::remove_file(&heard).unwrap();
     build_with(site.root(), BuildTrigger::Full, moss_build::build::PluginMode::Blocking, None);
-    assert_eq!(trigger_of_the_run(), "background");
+    assert_eq!(the_run(), "background refused");
 }

@@ -240,7 +240,7 @@ fn write_kept(
 ) -> Result<String, String> {
     let dst = stage_dir.join(from);
     if from.ends_with(".html") {
-        let html = super::redirects::generate_redirect_html(&served_address(to));
+        let html = super::redirects::generate_redirect_html(&served_address(to), super::redirects::site_language(mp));
         crate::build::io_utils::write_output_if_changed(&dst, html.as_bytes()).map_err(|e| e.to_string())?;
         return Ok(crate::build::ship::shipped_hash(from, mount, html.as_bytes()));
     }

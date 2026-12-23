@@ -8,7 +8,8 @@
     "A position is a name, `{\"focus\": [x, y]}` (integers 0-100), or null for not-a-position.",
     "`embed_writes`: an editor that sets a picture's position writes `written` for `embed`. Where a row has `src` and `object_position`, the build must give the written picture that address and that crop, and the `alt` text when the row names one.",
     "A mirror of this grammar elsewhere loads this file and requires the same answers.",
-    "This file is the gate: when the grammar changes, add or change a vector."
+    "This file is the gate: when the grammar changes, add or change a vector.",
+    "`frame_views`: a picture of `image` (width, height in px) placed in `frame` (hero_desktop = 1/0.42, hero_phone = the picture's ratio but at most 390/288, listing_card = 4/3, grid_cell = 1) with `area` [x, y, w, h] in whole percentages kept in view under cover: `object_position` is the [x, y] percentages rounded to two places. The position on an axis the frame does not crop is 50."
   ],
   "position_words": [
     {
@@ -250,6 +251,94 @@
       "input": "align-left",
       "position": null,
       "note": "an align word is not a position"
+    },
+    {
+      "input": "focus:10%,20%,30%,40%",
+      "position": {
+        "area": [
+          10,
+          20,
+          30,
+          40
+        ]
+      },
+      "note": "an area: x, y, width, height"
+    },
+    {
+      "input": "focus:0%,0%,100%,100%",
+      "position": {
+        "area": [
+          0,
+          0,
+          100,
+          100
+        ]
+      },
+      "note": "the whole picture is an area"
+    },
+    {
+      "input": "FOCUS:5%,5%,10%,10%",
+      "position": {
+        "area": [
+          5,
+          5,
+          10,
+          10
+        ]
+      },
+      "note": "area prefix is case-insensitive"
+    },
+    {
+      "input": "focus:70%,70%,30%,30%",
+      "position": {
+        "area": [
+          70,
+          70,
+          30,
+          30
+        ]
+      },
+      "note": "an area may end on the picture's edge"
+    },
+    {
+      "input": "focus:10%,20%,0%,40%",
+      "position": null,
+      "note": "an area has width"
+    },
+    {
+      "input": "focus:10%,20%,30%,0%",
+      "position": null,
+      "note": "an area has height"
+    },
+    {
+      "input": "focus:80%,0%,30%,10%",
+      "position": null,
+      "note": "an area stays inside the picture on x"
+    },
+    {
+      "input": "focus:0%,95%,10%,10%",
+      "position": null,
+      "note": "an area stays inside the picture on y"
+    },
+    {
+      "input": "focus:10%,20%,30%",
+      "position": null,
+      "note": "three numbers are neither a point nor an area"
+    },
+    {
+      "input": "focus:10%,20%,30%,40%,50%",
+      "position": null,
+      "note": "five numbers are neither a point nor an area"
+    },
+    {
+      "input": "focus:10%,20%,30%,40",
+      "position": null,
+      "note": "each number needs its percent sign"
+    },
+    {
+      "input": "focus:10%,20%,30%,101%",
+      "position": null,
+      "note": "a number above 100"
     }
   ],
   "frame_segments": [
@@ -425,6 +514,41 @@
       "position": null,
       "align": null,
       "note": "an unknown word sets nothing"
+    },
+    {
+      "input": "whole",
+      "fit": "contain",
+      "position": null,
+      "align": null,
+      "note": "`whole` is another word for contain"
+    },
+    {
+      "input": "whole focus:10%,20%,30%,40%",
+      "fit": "contain",
+      "position": {
+        "area": [
+          10,
+          20,
+          30,
+          40
+        ]
+      },
+      "align": null,
+      "note": "whole and an area"
+    },
+    {
+      "input": "cover focus:10%,20%,30%,40%",
+      "fit": "cover",
+      "position": {
+        "area": [
+          10,
+          20,
+          30,
+          40
+        ]
+      },
+      "align": null,
+      "note": "fit and area"
     }
   ],
   "embed_writes": [
@@ -470,6 +594,217 @@
       "src": "photo.jpg",
       "object_position": "left",
       "note": "a markdown image keeps its other options"
+    }
+  ],
+  "frame_views": [
+    {
+      "frame": "hero_desktop",
+      "image": [
+        658,
+        900
+      ],
+      "area": [
+        35,
+        30,
+        30,
+        40
+      ],
+      "object_position": [
+        50.0,
+        50.0
+      ],
+      "cut": true,
+      "note": "a portrait in the wide hero: a centred area is cut, the window sits on its middle"
+    },
+    {
+      "frame": "hero_desktop",
+      "image": [
+        658,
+        900
+      ],
+      "area": [
+        30,
+        2,
+        40,
+        10
+      ],
+      "object_position": [
+        50.0,
+        0.0
+      ],
+      "cut": false,
+      "note": "an area near the top keeps the window at the top and is not cut"
+    },
+    {
+      "frame": "hero_desktop",
+      "image": [
+        658,
+        900
+      ],
+      "area": [
+        20,
+        70,
+        60,
+        25
+      ],
+      "object_position": [
+        50.0,
+        96.9
+      ],
+      "cut": false,
+      "note": "an area at the foot keeps the window at the foot"
+    },
+    {
+      "frame": "hero_desktop",
+      "image": [
+        1200,
+        800
+      ],
+      "area": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "object_position": [
+        50.0,
+        50.0
+      ],
+      "cut": true,
+      "note": "the whole picture as the area is cut by any frame of another shape"
+    },
+    {
+      "frame": "hero_phone",
+      "image": [
+        1600,
+        900
+      ],
+      "area": [
+        60,
+        10,
+        20,
+        80
+      ],
+      "object_position": [
+        100.0,
+        50.0
+      ],
+      "cut": false,
+      "note": "a wide picture on a phone is cropped to the phone's ratio; the window moves right to the area"
+    },
+    {
+      "frame": "hero_phone",
+      "image": [
+        658,
+        900
+      ],
+      "area": [
+        35,
+        30,
+        30,
+        40
+      ],
+      "object_position": [
+        50.0,
+        50.0
+      ],
+      "cut": false,
+      "note": "a portrait on a phone is shown whole: nothing to place, nothing cut"
+    },
+    {
+      "frame": "listing_card",
+      "image": [
+        1500,
+        1000
+      ],
+      "area": [
+        0,
+        40,
+        20,
+        20
+      ],
+      "object_position": [
+        0.0,
+        50.0
+      ],
+      "cut": false,
+      "note": "an area at the left edge of a landscape card"
+    },
+    {
+      "frame": "listing_card",
+      "image": [
+        1000,
+        1500
+      ],
+      "area": [
+        10,
+        5,
+        30,
+        20
+      ],
+      "object_position": [
+        50.0,
+        0.0
+      ],
+      "cut": false,
+      "note": "an area near the top of a portrait in the 4:3 card"
+    },
+    {
+      "frame": "grid_cell",
+      "image": [
+        1500,
+        1000
+      ],
+      "area": [
+        70,
+        40,
+        30,
+        20
+      ],
+      "object_position": [
+        100.0,
+        50.0
+      ],
+      "cut": false,
+      "note": "an area on the right edge of a landscape thumbnail keeps the right edge"
+    },
+    {
+      "frame": "grid_cell",
+      "image": [
+        1500,
+        1000
+      ],
+      "area": [
+        10,
+        10,
+        80,
+        80
+      ],
+      "object_position": [
+        50.0,
+        50.0
+      ],
+      "cut": true,
+      "note": "an area wider than the square thumbnail is cut, the window on its middle"
+    },
+    {
+      "frame": "grid_cell",
+      "image": [
+        1000,
+        1000
+      ],
+      "area": [
+        20,
+        10,
+        60,
+        80
+      ],
+      "object_position": [
+        50.0,
+        50.0
+      ],
+      "cut": false,
+      "note": "a square picture in a square thumbnail: nothing to place"
     }
   ]
 }

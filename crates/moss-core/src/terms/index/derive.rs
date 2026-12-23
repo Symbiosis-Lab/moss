@@ -1,5 +1,5 @@
 //! The passes that build a [`TermIndex`] from a site's pages.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::{TermIndex, TermKey, TermRoot, TermSite};
 use crate::page::site_page::SitePage;
@@ -29,40 +29,16 @@ pub fn derive_index<P: SitePage>(pages: &[P], kinds: Vec<TermKind>) -> Derived {
     let authored: Vec<usize> = also_in.iter().map(Vec::len).collect();
     let mut term_listing: Vec<Option<String>> = vec![None; pages.len()];
 
-    // Pass 1: claims. Resolve every *_page claim to its term key so pass 2
-    // can exclude the claiming page from its own listing.
-    for doc in pages {
-        for kind in &kinds {
-            for field in &kind.fields {
-                let Some(claim) = doc.term_claim(field) else { continue };
-                let name = claim.trim();
-                let Some(key) = resolved_key(kind, doc.edition(), name, &mut problems) else { continue };
-                let site = index.sites.entry(key.clone()).or_insert_with(|| TermSite {
-                    display: name.to_string(),
-                    claimed_by: None,
-                    parent: None,
-                });
-                // First URL wins, so the result is scan-order independent.
-                let claim = to_pretty_url(doc.url_path());
-                match &site.claimed_by {
-                    None => site.claimed_by = Some(claim),
-                    Some(existing) if *existing <= claim => {
-                        problems.push(format!(
-                            "duplicate term claim: '{}' is already claimed by /{}; ignoring the claim on /{}",
-                            name, existing, claim
-                        ));
-                    }
-                    Some(existing) => {
-                        problems.push(format!(
-                            "duplicate term claim: '{}' is already claimed by /{}; ignoring the claim on /{}",
-                            name, claim, existing
-                        ));
-                        site.claimed_by = Some(claim);
-                    }
-                }
-            }
-        }
-    }
+    // Every term each page joins, once: pass 1 reads which names anyone
+    // gives, pass 2 records the memberships.
+    let joined: Vec<Vec<Joined>> = pages.iter()
+        .map(|doc| if joins_terms(doc) { joined_terms(doc, &kinds, &mut problems) } else { Vec::new() })
+        .collect();
+
+    // Pass 1: claims. Resolve every claim to its term key so pass 2 can
+    // exclude the claiming page from its own listing.
+    let named: HashSet<&str> = joined.iter().flatten().map(|j| j.key.as_str()).collect();
+    resolve_claims(pages, &kinds, &named, &mut index, &mut problems);
 
     // The winning claimer hosts the term's member listing. Deliberately NOT
     // lowered onto `children_source`: that field is a wikilink reference that
@@ -88,93 +64,34 @@ pub fn derive_index<P: SitePage>(pages: &[P], kinds: Vec<TermKind>) -> Derived {
         term_listing[i] = Some(key);
     }
 
-    // Pass 2: memberships. Every field value of every kind claims membership
-    // in its pseudo-folder, beside any authored `also_in` — and records which
-    // field it came through, in `members_by_field`. A place-typed kind's
-    // resolved key also walks `kind.parents` upward (the roll-up: a page in
-    // a city also lists on its region and country), pushing each ancestor
-    // through the same steps as the immediate key.
+    // Pass 2: memberships, beside any authored `also_in`, each recorded with
+    // the field it came through in `members_by_field`.
     for (i, doc) in pages.iter().enumerate() {
-        // A page reached only by its link joins no term: the term's page
-        // would name the page, or the term, to the whole site.
-        if doc.search_engines() == Some(false) || doc.hidden_home().is_some() {
+        if !joins_terms(doc) {
             continue;
         }
         let own_claim = claimed_key(doc, &kinds, &index, &mut problems);
-        let doc_edition = doc.edition().to_string();
         let doc_url = to_pretty_url(doc.url_path());
-        // Dedup `also_in`: a page naming the same term through more than one
-        // field of one kind (`author:` and `editor:` both crediting the same
-        // person) must still occupy that pseudo-folder's membership list only
-        // once — the per-field split still records each field's own
-        // contribution in `members_by_field` below, which is a different
-        // question ("which field did this member come through") that the
-        // dedup here doesn't touch.
-        let mut also_in_pushed: std::collections::HashSet<String> = std::collections::HashSet::new();
-        // Gates the `members_by_field` push, for the immediate key AND every
-        // ancestor alike — keyed on `(key, field)`, not on `also_in_pushed`
-        // (which only remembers keys already pushed into `also_in`, so it
-        // neither stops an ancestor reached twice through two fields of one
-        // document, nor a key reached both directly and as an ancestor).
-        let mut members_pushed: std::collections::HashSet<(String, String)> =
-            std::collections::HashSet::new();
-        for kind in &kinds {
-            for field in &kind.fields {
-                let names = doc.term_values(field);
-                for name in &names {
-                    let name = name.trim();
-                    let Some(key) = resolved_key(kind, &doc_edition, name, &mut problems) else { continue };
-                    // First-seen original case is the display form; later
-                    // case variants merge into the same key by construction.
-                    index.sites.entry(key.clone()).or_insert_with(|| TermSite {
-                        display: name.to_string(),
-                        claimed_by: None,
-                        parent: None,
-                    });
-                    if own_claim.as_deref() != Some(key.as_str()) {
-                        // a term page never lists itself
-                        if also_in_pushed.insert(key.clone()) {
-                            also_in[i].push(key.clone());
-                        }
-                        if members_pushed.insert((key.clone(), field.clone())) {
-                            index
-                                .members_by_field
-                                .entry((key.clone(), field.clone()))
-                                .or_default()
-                                .push(doc_url.clone());
-                        }
-                    }
-                    // The roll-up: walk `kind.parents` upward from `key`
-                    // (empty for every non-place kind). `seen` guards a
-                    // hand-built kind whose parents form a cycle.
-                    let mut current = key.clone();
-                    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-                    seen.insert(current.clone());
-                    while let Some(parent_display) = kind.parents.get(&current) {
-                        let anc = kind.key_in("", parent_display);
-                        index.sites.entry(anc.clone()).or_insert_with(|| TermSite {
-                            display: parent_display.clone(),
-                            claimed_by: None,
-                            parent: None,
-                        });
-                        if own_claim.as_deref() != Some(anc.as_str()) {
-                            if also_in_pushed.insert(anc.clone()) {
-                                also_in[i].push(anc.clone());
-                            }
-                            if members_pushed.insert((anc.clone(), field.clone())) {
-                                index
-                                    .members_by_field
-                                    .entry((anc.clone(), field.clone()))
-                                    .or_default()
-                                    .push(doc_url.clone());
-                            }
-                        }
-                        if !seen.insert(anc.clone()) {
-                            break;
-                        }
-                        current = anc;
-                    }
-                }
+        // A page naming one term through two fields, or directly and as an
+        // ancestor, joins it once but is recorded under each field once.
+        let mut also_in_pushed: HashSet<&str> = HashSet::new();
+        let mut members_pushed: HashSet<(&str, &str)> = HashSet::new();
+        for Joined { key, display, field } in &joined[i] {
+            // First-seen original case is the display form; later case
+            // variants merge into the same key by construction.
+            index.sites.entry(key.clone()).or_insert_with(|| TermSite {
+                display: display.clone(),
+                claimed_by: None,
+                parent: None,
+            });
+            if own_claim.as_deref() == Some(key.as_str()) {
+                continue; // a term page never lists itself
+            }
+            if also_in_pushed.insert(key) {
+                also_in[i].push(key.clone());
+            }
+            if members_pushed.insert((key, field)) {
+                index.members_by_field.entry((key.clone(), field.clone())).or_default().push(doc_url.clone());
             }
         }
     }
@@ -204,12 +121,12 @@ pub fn derive_index<P: SitePage>(pages: &[P], kinds: Vec<TermKind>) -> Derived {
     // the render layer builds after this pass. Both readers take the same
     // value — the claiming page through its own `term_sections` below, the
     // generated page through `TermIndex::sections`.
-    let mut sections_by_term: BTreeMap<String, Vec<(Option<String>, Vec<String>)>> = BTreeMap::new();
+    let mut sections_by_term: BTreeMap<String, Vec<crate::terms::lines::TermSection>> = BTreeMap::new();
     for term_key in index.sites.keys() {
         let Some(term) = TermKey::parse(term_key) else { continue };
         let Some(kind) = kinds.iter().find(|k| k.key == term.ns) else { continue };
         let mut claimed_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut sections: Vec<(Option<String>, Vec<String>)> = kind
+        let mut sections: Vec<crate::terms::lines::TermSection> = kind
             .fields
             .iter()
             .map(|field| {
@@ -219,7 +136,8 @@ pub fn derive_index<P: SitePage>(pages: &[P], kinds: Vec<TermKind>) -> Derived {
                     .cloned()
                     .unwrap_or_default();
                 claimed_urls.extend(urls.iter().cloned());
-                (Some(field.clone()), urls)
+                let labels = kind.roles.get(field).cloned().unwrap_or_default();
+                (Some(crate::terms::lines::TermRole { field: field.clone(), labels }), urls)
             })
             .collect();
         let trailing: Vec<String> = all_members_by_term
@@ -273,8 +191,18 @@ pub fn derive_index<P: SitePage>(pages: &[P], kinds: Vec<TermKind>) -> Derived {
     Derived { index, pages, problems }
 }
 
+/// A page reached only by its link joins no term: the term's page would name
+/// the page, or the term, to the whole site.
+fn joins_terms<P: SitePage>(doc: &P) -> bool {
+    doc.search_engines() != Some(false) && doc.hidden_home().is_none()
+}
+
+fn sluggable(name: &str) -> bool {
+    name.chars().any(char::is_alphanumeric)
+}
+
 fn resolved_key(kind: &TermKind, edition: &str, name: &str, problems: &mut Vec<String>) -> Option<String> {
-    if !name.chars().any(char::is_alphanumeric) {
+    if !sluggable(name) {
         if !name.is_empty() {
             problems.push(format!(
                 "term name '{}' has no sluggable characters; skipping", name
@@ -285,15 +213,115 @@ fn resolved_key(kind: &TermKind, edition: &str, name: &str, problems: &mut Vec<S
     Some(kind.key_in(edition, name))
 }
 
+/// A term a page joins through `field`.
+struct Joined {
+    key: String,
+    display: String,
+    field: String,
+}
+
+/// Every term `doc` joins: each value's own term, then the places above it
+/// (`kind.parents`, empty for every non-place kind).
+fn joined_terms<P: SitePage>(doc: &P, kinds: &[TermKind], problems: &mut Vec<String>) -> Vec<Joined> {
+    let mut joined = Vec::new();
+    for kind in kinds {
+        for field in &kind.fields {
+            for name in doc.term_values(field) {
+                let name = name.trim();
+                let Some(key) = resolved_key(kind, doc.edition(), name, problems) else { continue };
+                let display = match kind.published(field, doc.edition(), name) {
+                    Some(Ok(label)) => label.to_string(),
+                    Some(Err(allowed)) => {
+                        let file = doc.source_path().unwrap_or(doc.url_path());
+                        problems.push(format!("[{file}] frontmatter: field '{field}': \"{name}\" is not one of: {allowed}"));
+                        name.to_string()
+                    }
+                    None => name.to_string(),
+                };
+                joined.push(Joined { key: key.clone(), display, field: field.clone() });
+                // `seen` guards a hand-built kind whose parents form a cycle.
+                let mut seen = HashSet::from([key.clone()]);
+                let mut current = key;
+                while let Some(parent) = kind.parents.get(&current) {
+                    let anc = kind.key_in("", parent);
+                    joined.push(Joined { key: anc.clone(), display: parent.clone(), field: field.clone() });
+                    if !seen.insert(anc.clone()) {
+                        break;
+                    }
+                    current = anc;
+                }
+            }
+        }
+    }
+    joined
+}
+
+/// A name a page stands for, and whether its author wrote the claim or the
+/// page's place in the kind's folder implies it.
+struct Claim {
+    name: String,
+    key: String,
+    written: bool,
+}
+
+/// Who stands for each claimed term. A page in a kind's folder stands only
+/// for a name some listed page gives, so a folder of people nobody credits
+/// keeps its plain pages.
+fn resolve_claims<P: SitePage>(pages: &[P], kinds: &[TermKind], named: &HashSet<&str>, index: &mut TermIndex, problems: &mut Vec<String>) {
+    let mut claims: Vec<(Claim, String, String)> = Vec::new();
+    for doc in pages {
+        let url = to_pretty_url(doc.url_path());
+        for kind in kinds {
+            for claim in claims_in(doc, kind, kinds, problems) {
+                if claim.written || named.contains(claim.key.as_str()) {
+                    claims.push((claim, url.clone(), kind.folder_in(doc.edition())));
+                }
+            }
+        }
+    }
+    // What somebody wrote beats what the folder implies; between equals the
+    // first URL wins.
+    claims.sort_by(|(a, a_url, _), (b, b_url, _)| (&a.key, !a.written, a_url).cmp(&(&b.key, !b.written, b_url)));
+    let mut winner: Option<(&Claim, &String)> = None;
+    for (claim, url, folder) in &claims {
+        let Claim { name, key, written } = claim;
+        match winner {
+            Some((first, first_url)) if first.key == *key => problems.push(if *written == first.written {
+                format!("duplicate term claim: '{name}' is already claimed by /{first_url}; ignoring the claim on /{url}")
+            } else {
+                format!("/{first_url} claims '{name}', so /{url} in the folder /{folder}/ is not its page: remove the claim to use the folder's page")
+            }),
+            _ => {
+                index.sites.insert(key.clone(), TermSite { display: name.clone(), claimed_by: Some(url.clone()), parent: None });
+                winner = Some((claim, url));
+            }
+        }
+    }
+}
+
+/// The names `doc` claims in `kind`. A page with no written claim of any kind
+/// that is served directly from the kind's folder claims its title.
+fn claims_in<P: SitePage>(doc: &P, kind: &TermKind, kinds: &[TermKind], problems: &mut Vec<String>) -> Vec<Claim> {
+    if kinds.iter().any(|k| k.fields.iter().any(|field| doc.term_claim(field).is_some())) {
+        return kind.fields.iter().filter_map(|field| doc.term_claim(field)).filter_map(|name| {
+            let name = name.trim().to_string();
+            resolved_key(kind, doc.edition(), &name, problems).map(|key| Claim { name, key, written: true })
+        }).collect();
+    }
+    let url = to_pretty_url(doc.url_path());
+    let folder = url.trim_end_matches('/').rsplit_once('/').map(|(dir, _)| dir);
+    let name = doc.title().trim();
+    if folder == Some(kind.folder_in(doc.edition()).as_str()) && sluggable(name) {
+        vec![Claim { name: name.to_string(), key: kind.key_in(doc.edition(), name), written: false }]
+    } else {
+        Vec::new()
+    }
+}
+
 fn claimed_key<P: SitePage>(doc: &P, kinds: &[TermKind], index: &TermIndex, problems: &mut Vec<String>) -> Option<String> {
     let mut found: Option<String> = None;
     for kind in kinds {
-        for field in &kind.fields {
-            let Some(claim) = doc.term_claim(field) else { continue };
-            let name = claim.trim();
-            let Some(key) = resolved_key(kind, doc.edition(), name, problems) else {
-                continue;
-            };
+        for Claim { key, .. } in claims_in(doc, kind, kinds, problems) {
             // Only the winning claimer acts as the term page.
             if index.sites.get(&key).and_then(|s| s.claimed_by.as_deref())
                 != Some(to_pretty_url(doc.url_path()).as_str())

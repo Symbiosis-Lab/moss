@@ -8,8 +8,10 @@
  */
 
 import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { EditorState } from '@codemirror/state';
+import { markdown } from '@codemirror/lang-markdown';
 import { EditorView } from '@codemirror/view';
-import { findNearestHeading, headingToAnchor, gotoLine, findRuleLine, selectTextNearLine, mapStrippedToOriginal, scrollEditorToLine, scrollEditorToTop, scrollEditorToBottom, computeContentOffset, getFocusLine, revealLine, lastLineInView, REVEAL_FRACTION } from '../cm-scroll-sync';
+import { findNearestHeading, headingToAnchor, gotoLine, findRuleLine, findTokenLine, selectTextNearLine, mapStrippedToOriginal, scrollEditorToLine, scrollEditorToTop, scrollEditorToBottom, computeContentOffset, getFocusLine, revealLine, lastLineInView, titleMargin, REVEAL_FRACTION } from '../cm-scroll-sync';
 
 /** A 600px editor whose every line sits at `lineTop`, inside the upper band unless moved. */
 const layout = (lineTop = 100) => ({
@@ -290,6 +292,28 @@ describe('mapStrippedToOriginal', () => {
 
 // ── selectTextNearLine ────────────────────────────────────────────────
 
+test('Edit paragraph selects the rendered occurrence, excluding surrounding markup and link destinations', () => {
+  const span = { block: '🌿 red red', offset: 7, text: 'red', endLine: 3 };
+  const jump = (body: string, selected = span) => {
+    const state = EditorState.create({ doc: 'red\n\n' + body, extensions: [markdown()] });
+    const dispatch = vi.fn();
+    gotoLine({ ...layout(), state, dispatch, focus: vi.fn() } as any, 3, true, selected);
+    return dispatch.mock.calls[0][0].selection;
+  };
+  expect(jump('🌿 [red](red) **red**')).toEqual({ anchor: 21, head: 24 });
+  expect(jump('🌿 red red')).toEqual({ anchor: 12, head: 15 });
+  expect(jump('🌿 red red', { ...span, offset: 3 })).toEqual({ anchor: 8, head: 11 });
+  expect(jump('🌿 red red', { ...span, offset: 4 })).toEqual({ anchor: 5 });
+  expect(jump('🌿 red\nred', { ...span, block: '🌿 red\nred', endLine: 4 })).toEqual({ anchor: 12, head: 15 });
+  const across = { block: 'red blue', offset: 0, text: 'red blue', endLine: 3 };
+  expect(jump('[red](url) blue', across)).toEqual({ anchor: 5 });
+  expect(jump('**red** blue', across)).toEqual({ anchor: 5 });
+  expect(jump('[red](url) blue', { ...across, text: 'red' })).toEqual({ anchor: 6, head: 9 });
+  for (const stale of ['🌿 blue red', '🌿 red red now', '# 🌿 red red', '🌿 red red\n---', '~~~\n🌿 red red\n~~~', '🌿 red red\nmore']) {
+    expect(jump(stale)).toEqual({ anchor: 5 });
+  }
+});
+
 describe('selectTextNearLine', () => {
   // Helper to create a mock CM6 view with given content
   function createMockView(content: string) {
@@ -299,7 +323,7 @@ describe('selectTextNearLine', () => {
       view: {
         ...layout(),
         dispatch(spec: any) { dispatched.push(spec); },
-        focus() {},
+        focus: vi.fn(),
         state: {
           doc: {
             lines: lines.length,
@@ -323,9 +347,10 @@ describe('selectTextNearLine', () => {
     };
   }
 
-  test('exact match — selects text', () => {
+  test('selects matching source without taking focus from the preview menu', () => {
     const { view, dispatched } = createMockView('Hello world\nfoo bar baz\nend');
     selectTextNearLine(view as any, 2, 2, 'bar');
+    expect(view.focus).not.toHaveBeenCalled();
     expect(dispatched).toHaveLength(1);
     // "foo bar baz" starts at offset 12, "bar" is at offset 16
     expect(dispatched[0].selection.anchor).toBe(16);
@@ -360,6 +385,7 @@ describe('selectTextNearLine', () => {
   test('no match — falls back to goto line', () => {
     const { view, dispatched } = createMockView('Hello\nfoo bar\nend');
     selectTextNearLine(view as any, 2, 2, 'nonexistent');
+    expect(view.focus).not.toHaveBeenCalled();
     expect(dispatched).toHaveLength(1);
     // Falls back to line 2 start (offset 6)
     expect(dispatched[0].selection.anchor).toBe(6);
@@ -437,6 +463,14 @@ describe('revealLine', () => {
   });
 });
 
+describe('titleMargin', () => {
+  const at = (clientHeight: number, offsetTop: number) => titleMargin({ scrollDOM: { clientHeight }, contentDOM: { offsetTop } } as unknown as EditorView);
+
+  test('is the title\'s height, and in a short pane leaves half the room to the text', () => {
+    expect([at(800, 150), at(155, 150), at(40, 150)]).toEqual([150, 45.5, 0]);
+  });
+});
+
 describe('scrollEditorToLine', () => {
   // CM6 places the line (it can render one that is off screen; coordsAtPos
   // cannot see it). What is ours is what we ask for: which line, and a margin
@@ -463,7 +497,7 @@ describe('scrollEditorToLine', () => {
     const into = vi.spyOn(EditorView, 'scrollIntoView');
     scrollEditorToLine(mockView(10, 800, 0), 999);
     expect(into).toHaveBeenLastCalledWith(90, { y: 'start', yMargin: 400 });
-    scrollEditorToLine(mockView(10, 200, 300), 0);
+    scrollEditorToLine(mockView(10, 200, 300), 0, 0.1);
     expect(into).toHaveBeenLastCalledWith(0, { y: 'start', yMargin: 0 });
   });
 });
@@ -547,6 +581,17 @@ describe('computeContentOffset', () => {
       contentDOM: { getBoundingClientRect: () => mkRect(-60) } as unknown as HTMLElement,
     };
     expect(computeContentOffset(view)).toBe(40);
+  });
+});
+
+describe('findTokenLine', () => {
+  test('finds the first declaration of a custom property, not a read of it', () => {
+    const css = 'h1 { color: var(--moss-color-text); }\n:root {\n  --moss-color-text: #222;\n}\n.dark { --moss-color-text: #eee }';
+    expect(findTokenLine(css, '--moss-color-text')).toBe(3);
+  });
+
+  test('does not take a longer name for the token, and is null when undeclared', () => {
+    expect(findTokenLine(':root {\n  --moss-color-text-secondary: #555;\n}', '--moss-color-text')).toBeNull();
   });
 });
 

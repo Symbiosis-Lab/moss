@@ -4,6 +4,7 @@ import {
   type OpenSettingsModalEvent,
 } from "../context/event-bus";
 import type { AppOp } from "@symbiosis-lab/moss-ui";
+import { engine } from "../engine";
 import { host } from "../host";
 import { t } from "../i18n/index";
 import {
@@ -48,7 +49,11 @@ export function dispatchAppOp(op: AppOp, args: unknown): void {
       if (typeof tool === "string" && download) void downloadTool(download, tool);
       break;
     }
-    case "MoveFile":
+    case "PublishCopyAsPage": {
+      const { copy, original } = (args ?? {}) as { copy?: unknown; original?: unknown };
+      if (typeof copy === "string" && typeof original === "string") void publishCopyAsPage(copy, original);
+      break;
+    }
     case "RecheckDns":
       // No producer emits these into the panel yet.
       // Kept as explicit arms so adding a producer is a deliberate edit here.
@@ -79,4 +84,10 @@ async function downloadTool(download: NonNullable<typeof host.downloadTool>, too
   showAck(t("download_tool.done", { name }));
   // The GitHub plugin's own poll picks git up, so only other tools need a rebuild.
   if (tool !== "git") eventBus.emit(Events.REBUILD_OPEN_FOLDER, {});
+}
+
+/** Give a page held back as a drive's copy a uid of its own; the save rebuilds and publishes it. */
+async function publishCopyAsPage(copy: string, original: string): Promise<void> {
+  const result = await engine.publishCopyAsPage(copy, original);
+  if (result.status === "error") showToast({ what: result.error, severity: "Blocking" });
 }

@@ -78,6 +78,19 @@ pub(crate) fn sniff_decode_oriented(path: &Path) -> image::ImageResult<image::Dy
     Ok(apply_exif_orientation(sniff_decode(path)?, orientation))
 }
 
+/// [`sniff_decode_oriented`] for bytes already in memory.
+pub(crate) fn sniff_decode_oriented_bytes(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    use super::image::{apply_exif_orientation, exif_orientation};
+    if super::sniff::is_heif_head(bytes) {
+        #[cfg(target_vendor = "apple")]
+        return image_io::decode_bytes(bytes, DECODE_ALLOC_CEILING).map(|(img, orientation)| apply_exif_orientation(img, orientation));
+        #[cfg(not(target_vendor = "apple"))]
+        return Err(no_heif());
+    }
+    let orientation = exif_orientation(std::io::Cursor::new(bytes));
+    Ok(apply_exif_orientation(sniff_decode_bytes(bytes)?, orientation))
+}
+
 /// Whether this computer can turn the HEIF picture at `path` into pixels:
 /// ImageIO on Apple platforms, nothing elsewhere. Tests switch it off per path
 /// ([`no_heif_decoder`]) to build as a computer without one.
@@ -95,11 +108,15 @@ fn decode_heif(path: &Path) -> image::ImageResult<(image::DynamicImage, u32)> {
         #[cfg(target_vendor = "apple")]
         return image_io::decode(path, DECODE_ALLOC_CEILING);
     }
+    Err(no_heif())
+}
+
+fn no_heif() -> image::ImageError {
     let heif = || image::error::ImageFormatHint::Name("HEIF".into());
-    Err(image::ImageError::Unsupported(image::error::UnsupportedError::from_format_and_kind(
+    image::ImageError::Unsupported(image::error::UnsupportedError::from_format_and_kind(
         heif(),
         image::error::UnsupportedErrorKind::Format(heif()),
-    )))
+    ))
 }
 
 /// Paths a test builds as a computer with no HEIF decoder would.

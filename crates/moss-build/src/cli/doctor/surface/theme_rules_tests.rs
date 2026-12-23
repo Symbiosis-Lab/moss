@@ -68,6 +68,20 @@ fn a_class_a_script_adds_is_reported_as_possibly_scripted() {
     assert_eq!(found[0].scripted, vec!["is-open".to_string()]);
 }
 
+/// A theme's open-menu rules, keyed on the states moss's own menu script sets,
+/// against moss's nav markup and the site script moss ships.
+#[test]
+fn the_open_menu_states_moss_sets_do_not_hide_a_live_rule() {
+    let nav = "<html><body><nav><button class=\"mobile-menu-button\" onclick=\"toggleMobileMenu()\" aria-label=\"Menu\" aria-expanded=\"false\" aria-controls=\"nav-links\"></button><div class=\"nav-links\" id=\"nav-links\"><a href=\"/\">Home</a></div></nav></body></html>";
+    let dir = site(&[("index.html", nav)], None);
+    std::fs::create_dir_all(dir.path().join("_moss/js")).unwrap();
+    std::fs::write(dir.path().join("_moss/js/theme.js"), include_str!("../../../assets/js/theme.js")).unwrap();
+    let css = ".nav-links.mobile-open { x: 1 }\n.mobile-menu-button[aria-expanded=\"true\"] .bar { x: 1 }\n.mobile-menu-button[aria-expanded='true'] { x: 1 }\n.gone.mobile-open { x: 1 }\n";
+    let ThemeRules::Checked { unmatched, .. } = check(&[("style.css".to_string(), css.to_string())], dir.path()) else { panic!("pages were built") };
+    let selectors: Vec<&str> = unmatched.iter().map(|r| r.selector.as_str()).collect();
+    assert_eq!(selectors, vec![".mobile-menu-button[aria-expanded=\"true\"] .bar", ".gone.mobile-open"]);
+}
+
 #[test]
 fn a_selector_the_matcher_cannot_parse_is_never_reported() {
     assert!(unmatched(".x:unknown-thing(1) { x: 1 }", &[("index.html", PAGE)], None).is_empty());
@@ -89,6 +103,10 @@ fn static_form_strips_what_a_static_page_cannot_show() {
     assert_eq!(form("[title=\"a:hover\"]").as_deref(), Some("[title=\"a:hover\"]"));
     assert_eq!(form("p:first-child").as_deref(), Some("p:first-child"));
     assert_eq!(form(".peer\\:checked").as_deref(), Some(".peer\\:checked"));
+    assert_eq!(form("button[aria-expanded=\"true\"] > span").as_deref(), Some("button > span"));
+    assert_eq!(form("[aria-pressed=true]").as_deref(), Some("*"));
+    assert_eq!(form("a[aria-current=\"page\"]").as_deref(), Some("a[aria-current=\"page\"]"));
+    assert_eq!(form("li:not([aria-selected=\"true\"])"), None);
 }
 
 #[test]
@@ -124,7 +142,7 @@ fn redirect_stubs_and_moss_fragments_are_not_pages() {
     let stub = "<html><head><meta http-equiv=\"refresh\" content=\"0; url=/b/\"></head><body><p class=\"only-here\">x</p></body></html>";
     let fragment = "<div class=\"only-there\"></div>";
     let dir = site(&[("index.html", PAGE), ("old/index.html", stub), ("_moss/part.html", fragment)], None);
-    let ThemeRules::Checked { pages, unmatched } = check(&[("s.css".into(), ".only-here {}\n.only-there {}\n".into())], dir.path()) else { panic!() };
+    let ThemeRules::Checked { pages, unmatched, .. } = check(&[("s.css".into(), ".only-here {}\n.only-there {}\n".into())], dir.path()) else { panic!() };
     assert_eq!((pages, unmatched.len()), (1, 2));
 }
 
@@ -139,6 +157,13 @@ fn a_broad_listing_prefix_does_not_hide_a_dead_rule() {
     let found = unmatched(css, &[("index.html", PAGE)], None);
     assert_eq!(found.len(), 3);
     assert!(found.iter().all(|r| r.listing.is_empty()), "{found:?}");
+}
+
+#[test]
+fn a_preview_host_selector_is_dead_even_on_a_listing() {
+    let found = unmatched(".moss-cards-container[data-source-host] { x: 1 }", &[("index.html", PAGE)], None);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].is_dead());
 }
 
 #[test]
@@ -188,4 +213,50 @@ fn a_listing_looking_name_in_a_plain_not_does_not_rescue_a_dead_rule() {
     let page = "<html><body><div class=\"sidebar\"></div></body></html>";
     let found = unmatched(".sidebar h2:not(.title) { x: 1 }\n", &[("index.html", page)], None);
     assert!(found[0].listing.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_nested_rule_is_matched_as_its_parent_reads_it() {
+    let css = ".moss-eyebrow {\n  color: red;\n  & span { x: 1 }\n  & .gone { x: 1 }\n}\n";
+    let found = unmatched(css, &[("index.html", PAGE)], None);
+    assert_eq!(found.iter().map(|r| (r.line, r.selector.as_str())).collect::<Vec<_>>(), vec![(4, ":is(.moss-eyebrow) .gone")]);
+}
+
+#[test]
+fn a_rule_for_a_folder_no_listing_lists_any_more_is_dead() {
+    let listing = "<html><body data-path=\"/\"><div class=\"moss-cards-container\"><div class=\"moss-cards\" data-layout=\"list\" data-list-axis=\"date\" data-list-holds=\"entries\" data-list-folder=\"/reading/\"></div></div></body></html>";
+    let css = ".moss-cards[data-list-folder=\"/reading/\"] { gap: 0; }\n.moss-cards[data-list-folder^=\"/gone/\"] { gap: 2rem; }\n";
+    let found = unmatched(css, &[("index.html", listing)], None);
+    assert_eq!(found.iter().map(|r| r.selector.as_str()).collect::<Vec<_>>(), [".moss-cards[data-list-folder^=\"/gone/\"]"]);
+    assert!(found[0].is_dead(), "a renamed folder leaves its rule used nowhere: {found:?}");
+}
+
+fn partial(css: &str) -> Vec<PartialReach> {
+    let card = "<article class=\"moss-card\" data-shape=\"list\"><h3 class=\"moss-card-title\">x</h3></article>";
+    let listing = format!("<html><body><main><div class=\"moss-cards\" data-layout=\"list\">{card}{card}</div></main></body></html>");
+    let embed = format!("<html><body><main><div class=\"moss-grid\">{card}</div></main></body></html>");
+    let dir = site(&[("index.html", &listing), ("embed/index.html", &embed)], None);
+    let ThemeRules::Checked { partial, .. } = check(&[("style.css".into(), css.into())], dir.path()) else { panic!("pages were built") };
+    partial
+}
+
+#[test]
+fn a_card_rule_scoped_to_its_container_is_reported_with_its_reach() {
+    let found = partial(".a { x: 1 }\n.moss-cards[data-layout=\"list\"] .moss-card-title,\n.moss-grid .moss-card:hover { x: 1 }\n");
+    let reach: Vec<_> = found.iter().map(|r| (r.line, r.selector.as_str(), r.reached, r.carried, r.first_missed.as_str())).collect();
+    assert_eq!(
+        reach,
+        vec![
+            (2, ".moss-cards[data-layout=\"list\"] .moss-card-title", 2, 3, "embed/index.html"),
+            (2, ".moss-grid .moss-card:hover", 1, 3, "index.html"),
+        ]
+    );
+}
+
+#[test]
+fn a_card_rule_on_the_card_itself_reaches_every_route() {
+    let css = ".moss-card[data-shape=list] .moss-card-title { x: 1 }\n.moss-card[data-shape=list]:hover .moss-card-title { x: 1 }\n\
+               main .moss-card-title { x: 1 }\n.x:has(.moss-card) { x: 1 }\n.moss-cards .moss-card-cover { x: 1 }\n\
+               .moss-card[data-when=past] .moss-card-title { x: 1 }\n";
+    assert!(partial(css).is_empty(), "{:?}", partial(css));
 }

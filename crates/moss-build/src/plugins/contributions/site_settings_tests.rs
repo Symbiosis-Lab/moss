@@ -38,7 +38,7 @@ fn each_rule_names_what_is_wrong() {
         (json!([{"key":"o","type":"object"}]), "lists its `fields`"),
         (json!([{"key":"m","type":"map"}]), "`items`"),
         (json!([{"key":"l","type":"array","items":{"type":"object","fields":[{"key":"x","type":"string"}]}}]), "of an `array`, a scalar"),
-        (json!([{"key":"n","type":"string","scale":100}]), "belong to a `number`"),
+        (json!([{"key":"n","type":"string","scale":100}]), "belongs to a `number`"),
         (json!([{"key":"n","type":"number","scale":30}]), "power of ten"),
         (json!([{"key":"s","type":"string","optional":true}]), "belongs to an `object`"),
         (json!([{"key":"s","type":"string","key_pattern":"^a$"}]), "belong to a `map`"),
@@ -157,4 +157,40 @@ fn a_written_value_carries_only_declared_keys_of_the_declared_kinds() {
     ] {
         assert!(ok(path, value.clone()).is_err(), "{path:?} = {value}");
     }
+}
+
+#[test]
+fn the_keys_that_shape_a_map_are_checked_when_the_manifest_is_read() {
+    let parse = |settings: serde_json::Value| {
+        crate::plugins::types::PluginManifest::parse(&serde_json::json!({"name":"trips","version":"1.0.0","contributes":{"site_settings":{"settings":settings}}}).to_string())
+    };
+    let map = |extra: serde_json::Value| {
+        let mut field = serde_json::json!({"key":"services","type":"map","items":{"type":"object","fields":[
+            {"key":"name","type":"string"},
+            {"key":"hours","type":"object","fields":[{"key":"min","type":"number","unit":"h","suggest":[1, {"value":2,"label":"two"}]}]}]}});
+        field.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        parse(serde_json::json!([field]))
+    };
+    let ok = map(serde_json::json!({"key_from":"name","order_in":"order","summary":["hours","hours.min"],"fold":true,"later_key":1}));
+    assert!(ok.is_ok(), "{:?}", ok.err());
+    for bad in [
+        serde_json::json!({"key_from":"title"}),
+        serde_json::json!({"key_from":"hours"}),
+        serde_json::json!({"key_from":"name","key_pattern":"^[0-9]+$"}),
+        serde_json::json!({"summary":["hours.max"]}),
+        serde_json::json!({"order_in":"services"}),
+        serde_json::json!({"names_in":"labels"}),
+    ] {
+        assert!(map(bad.clone()).is_err(), "{bad}");
+    }
+    assert!(parse(serde_json::json!([{"key":"order","type":"string"},{"key":"a","type":"map","order_in":"order","items":{"type":"string"}}])).is_err());
+    assert!(parse(serde_json::json!([{"key":"a","type":"string","suggest":[1]}])).is_err());
+    assert!(parse(serde_json::json!([{"key":"a","type":"string","format":"a-later-one"}])).is_ok());
+}
+
+#[test]
+fn format_suggest_and_unit_are_legal_in_flat_settings_and_the_site_keys_are_not() {
+    let flat = |field: serde_json::Value| super::super::settings::validate_declared_fields(&[serde_json::from_value(field).unwrap()]);
+    assert!(flat(serde_json::json!({"key":"limit","type":"number","unit":"MB","suggest":[25, 50],"format":"money"})).is_ok());
+    assert!(flat(serde_json::json!({"key":"limit","type":"number","fold":true})).is_err());
 }
