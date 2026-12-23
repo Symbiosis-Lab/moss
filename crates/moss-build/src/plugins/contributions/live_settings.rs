@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::site_action::{declared, manifest_of, resolve_call, NOT_PUBLISHED};
-use super::site_settings::{service_path, LiveSettings};
+use super::site_settings::{service_path, LiveSettings, SiteSettingsContribution};
 use crate::build::manifest::SealedManifest;
 use crate::build::served_path::ServedPath;
 use crate::identity::Identity;
@@ -146,12 +146,36 @@ impl<S: Service> Site<S> {
         LiveStatus::Live
     }
 
+    /// What the folder holds once it takes `theirs`. A key of the folder's that `theirs` lacks was
+    /// removed elsewhere when this computer had agreed on it, and otherwise never reached the service.
+    fn taking(&self, theirs: &Value, folder: &Value) -> Value {
+        let mut taken = theirs.clone();
+        let agreed = |key: &str| self.record.sent.as_ref().is_some_and(|sent| sent.get(key).is_some());
+        if let (Some(taken), Some(folder)) = (taken.as_object_mut(), folder.as_object()) {
+            for (key, value) in folder.iter().filter(|(key, _)| !agreed(key)) {
+                taken.entry(key.as_str()).or_insert_with(|| value.clone());
+            }
+        }
+        taken
+    }
+
+    fn conflict(&self, folder: &Value, body: &Value) -> LiveStatus {
+        LiveStatus::Conflict { folder: folder.clone(), service: self.taking(&body["settings"], folder), hash: body["hash"].as_str().unwrap_or_default().to_string() }
+    }
+
     async fn send(&mut self, folder: &Value, base: Option<String>) -> LiveStatus {
         let path = self.path.clone();
-        let answer = self.call(Method::PUT, &path, Some(&json!({ "settings": folder, "base": base }))).await;
+        let put = |base: Option<String>| json!({ "settings": folder, "base": base });
+        let mut answer = self.call(Method::PUT, &path, Some(&put(base))).await;
+        if let Ok((409, body)) = &answer {
+            // Either side of the choice would be this folder's copy, so there is none to make.
+            if self.taking(&body["settings"], folder) == *folder {
+                answer = self.call(Method::PUT, &path, Some(&put(body["hash"].as_str().map(str::to_string)))).await;
+            }
+        }
         match &answer {
             Ok((200, body)) => self.agreed(&body["hash"], folder),
-            Ok((409, body)) => conflict(folder, body),
+            Ok((409, body)) => self.conflict(folder, body),
             Ok((422, body)) if body["error"] != UNSUPPORTED_ADDRESS => LiveStatus::Refused {
                 field: body["field"].as_str().map(str::to_string),
                 detail: body["detail"].as_str().unwrap_or_default().to_string(),
@@ -179,6 +203,22 @@ impl<S: Service> Site<S> {
             Err(SetaError::Http(_)) => LiveStatus::Live,
             answer => waiting(&answer),
         }
+    }
+
+    /// Put the service's copy in the folder, if it is still the one the person was shown, and
+    /// send back what the folder keeps beside it.
+    async fn take(&mut self, project_path: &str, plugin: &str, declared: &SiteSettingsContribution, live: &LiveSettings, hash: &str) -> Result<LiveStatus, String> {
+        let folder = in_folder(project_path, plugin, live)?.unwrap_or_default();
+        let body = match self.call(Method::GET, &self.path, None).await {
+            Ok((200, body)) if body["hash"].as_str() == Some(hash) => body,
+            Ok((200, body)) if !body["hash"].is_null() => return Ok(self.conflict(&folder, &body)),
+            answer => return Ok(waiting(&answer)),
+        };
+        let theirs = &body["settings"];
+        crate::vault::config::adopt_live_settings(project_path, plugin, declared, &live.keys, &self.taking(theirs, &folder))?;
+        self.agreed(&body["hash"], theirs);
+        let folder = in_folder(project_path, plugin, live)?.unwrap_or_default();
+        Ok(self.sync(&folder, false).await)
     }
 
     /// Tell the service which published file to read; `false` when it should be asked again.
@@ -212,10 +252,6 @@ fn state_of(status: &LiveStatus) -> &str {
         LiveStatus::Refused { .. } => "refused",
         LiveStatus::Conflict { .. } => "conflict",
     }
-}
-
-fn conflict(folder: &Value, body: &Value) -> LiveStatus {
-    LiveStatus::Conflict { folder: folder.clone(), service: body["settings"].clone(), hash: body["hash"].as_str().unwrap_or_default().to_string() }
 }
 
 /// The declared keys as the folder has them, or `None` when it has none.
@@ -284,28 +320,9 @@ pub async fn status(
     let answer = match keep {
         None => site.sync(&folder, true).await,
         Some(Keep { keep: KeepSide::Folder, hash }) => site.send(&folder, Some(hash)).await,
-        Some(Keep { keep: KeepSide::Service, hash }) => {
-            let theirs = match site.take(&folder, &hash).await {
-                Ok(theirs) => theirs,
-                Err(status) => return Ok(Some(status)),
-            };
-            crate::vault::config::adopt_live_settings(project_path, plugin, site_settings, &live.keys, &theirs)?;
-            let folder = in_folder(project_path, plugin, live)?.unwrap_or_default();
-            site.agreed(&Value::String(hash), &folder)
-        }
+        Some(Keep { keep: KeepSide::Service, hash }) => site.take(project_path, plugin, site_settings, live, &hash).await?,
     };
     Ok(Some(answer))
-}
-
-impl<S: Service> Site<S> {
-    /// The service's copy, if it is still the one the person was shown.
-    async fn take(&self, folder: &Value, hash: &str) -> Result<Value, LiveStatus> {
-        match self.call(Method::GET, &self.path, None).await {
-            Ok((200, body)) if body["hash"].as_str() == Some(hash) => Ok(body["settings"].clone()),
-            Ok((200, body)) if !body["hash"].is_null() => Err(conflict(folder, &body)),
-            answer => Err(waiting(&answer)),
-        }
-    }
 }
 
 /// Send whatever the folder's plugins have unsent. Answers whether to try

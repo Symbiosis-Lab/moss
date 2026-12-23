@@ -121,6 +121,10 @@ impl Mac {
     async fn sync(&self, shop: &RefCell<Shop>) -> LiveStatus {
         self.site(shop).sync(&self.values(), false).await
     }
+    async fn take(&self, shop: &RefCell<Shop>, hash: &str) -> Result<LiveStatus, String> {
+        let declared = manifest_of(self.folder(), PLUGIN)?.0.contributes.unwrap().site_settings.unwrap();
+        self.site(shop).take(self.folder(), PLUGIN, &declared, &self.live(), hash).await
+    }
     async fn look(&self, shop: &RefCell<Shop>) -> LiveStatus {
         self.site(shop).sync(&self.values(), true).await
     }
@@ -194,13 +198,12 @@ async fn a_first_sync_with_different_hours_there_asks_and_can_take_them() {
     a.sync(&shop).await;
     let b = Mac::new(&format!("{NEW_YORK}\ndesk_email = \"old@her-site.example\"\nprice = 5"));
     let LiveStatus::Conflict { hash, .. } = b.sync(&shop).await else { panic!("the service holds other hours") };
-    let mut site = b.site(&shop);
-    assert!(matches!(site.take(&b.values(), "another").await, Err(LiveStatus::Conflict { .. })), "it changed again since it was shown");
-    let theirs = site.take(&b.values(), &hash).await.unwrap();
     let declared = manifest_of(b.folder(), PLUGIN).unwrap().0.contributes.unwrap().site_settings.unwrap();
-    crate::vault::config::adopt_live_settings(b.folder(), PLUGIN, &declared, &b.live().keys, &theirs).unwrap();
-    site.agreed(&hash.into(), &b.values());
-    assert_eq!(b.values(), a.values());
+    assert!(matches!(b.take(&shop, "another").await, Ok(LiveStatus::Conflict { .. })), "it changed again since it was shown");
+    assert_eq!(b.take(&shop, &hash).await, Ok(LiveStatus::Live));
+    for key in ["enabled", "timezone", "open"] {
+        assert_eq!(b.values()[key], a.values()[key]);
+    }
     assert_eq!(crate::vault::config::plugin_settings(b.folder(), PLUGIN).unwrap()["price"], 5, "other settings stay");
     let calls = shop.borrow().calls.len();
     assert_eq!(b.sync(&shop).await, LiveStatus::Live);
@@ -208,6 +211,39 @@ async fn a_first_sync_with_different_hours_there_asks_and_can_take_them() {
 
     let strange = json!({"enabled": {"a": 1}, "timezone": "Europe/Berlin"});
     assert!(crate::vault::config::adopt_live_settings(b.folder(), PLUGIN, &declared, &b.live().keys, &strange).is_err());
+}
+
+#[tokio::test]
+async fn taking_the_services_copy_keeps_what_it_never_had_and_drops_what_was_removed_there() {
+    let (a, shop) = (Mac::new(BERLIN), RefCell::new(Shop::default()));
+    a.sync(&shop).await;
+    let desk = "desk_email = \"desk@her-site.example\"";
+    let b = Mac::new(&format!("{NEW_YORK}\n{desk}"));
+    let LiveStatus::Conflict { service, hash, .. } = b.sync(&shop).await else { panic!("the service holds other hours") };
+    assert_eq!(service["desk_email"], "desk@her-site.example", "the choice does not show it as lost");
+    assert_eq!(b.take(&shop, &hash).await, Ok(LiveStatus::Live));
+    assert_eq!((&b.values()["timezone"], &b.values()["desk_email"]), (&json!("Europe/Berlin"), &json!("desk@her-site.example")));
+    assert_eq!(shop.borrow().saved.as_ref().unwrap().1, b.values(), "and the service has it now");
+
+    // Both have it; the other computer removes it while this one changes its hours.
+    a.edit(&format!("{BERLIN}\n{desk}"));
+    a.sync(&shop).await;
+    a.edit(NEW_YORK);
+    assert_eq!(a.sync(&shop).await, LiveStatus::Live);
+    b.edit(&format!("timezone = \"Asia/Tokyo\"\n{desk}"));
+    let LiveStatus::Conflict { service, hash, .. } = b.sync(&shop).await else { panic!("both changed") };
+    assert_eq!(service.get("desk_email"), None, "the choice shows it as removed");
+    assert_eq!(b.take(&shop, &hash).await, Ok(LiveStatus::Live));
+    assert_eq!(b.values(), a.values());
+}
+
+#[tokio::test]
+async fn a_folder_that_only_adds_to_the_services_copy_is_sent_without_asking() {
+    let (a, shop) = (Mac::new(BERLIN), RefCell::new(Shop::default()));
+    a.sync(&shop).await;
+    let b = Mac::new(&format!("{BERLIN}\ndesk_email = \"desk@her-site.example\""));
+    assert_eq!(b.sync(&shop).await, LiveStatus::Live);
+    assert_eq!(shop.borrow().saved.as_ref().unwrap().1, b.values());
 }
 
 #[tokio::test]
@@ -293,7 +329,7 @@ async fn a_silent_service_does_not_hold_up_a_finished_publish() {
 #[test]
 fn the_log_names_the_state_and_no_value() {
     let private = json!({"desk_email": "desk@her-site.example"});
-    let said = [conflict(&private, &json!({"hash": "h", "settings": private})), LiveStatus::Refused { field: Some("desk_email".into()), detail: private.to_string() }];
+    let said = [LiveStatus::Conflict { folder: private.clone(), service: private.clone(), hash: "h".into() }, LiveStatus::Refused { field: Some("desk_email".into()), detail: private.to_string() }];
     assert_eq!(said.each_ref().map(state_of), ["conflict", "refused"]);
 }
 
