@@ -43,3 +43,78 @@ fn an_inbox_capitalised_differently_on_disk_reaches_no_built_file() {
         .collect();
     assert!(named.is_empty(), "{named:?}");
 }
+
+#[test]
+fn moving_a_filed_page_cannot_publish_a_private_answer_even_in_source_exports() {
+    use moss_build::vault::read_back::{pull, request_forms, Part, Sources};
+    use std::fs;
+
+    let site = Site::unbuilt("en", r#"
+publish_source = true
+[forms.suggest]
+inbox = "Inbox"
+publish_fields = ["details", "topics"]
+title = "contact"
+key = ["contact"]
+"#, &[("index.md", r#"---
+title: Suggest
+---
+
+:::form {#suggest next=/thanks/}
+- Contact
+- New question
+- Updated description {name=details type=textarea}
+- Topics {type=checkbox}
+  - Arts
+  - Science
+:::
+"#)]);
+    let record = serde_json::json!({
+        "seq": 7, "receivedAt": 1700000000, "form": "suggest",
+        "fields": [
+            {"name":"contact","type":"text"}, {"name":"new_question","type":"text"},
+            {"name":"details","label":"Old description","type":"textarea"},
+            {"name":"topics","type":"checkbox"},
+            {"name":"topics_other","type":"text","other_of":"topics"}
+        ],
+        "answers": {
+            "contact":"privatetitle4821", "new_question":"privatequestion8271",
+            "details":"SharedAnswer7432\nSecond line\n![[secret]]\n[click](javascript:alert(1))",
+            "topics":["Arts","Science"], "topics_other":"privateother3951"
+        }
+    });
+    site.write(".moss/data/forms/filed", "0");
+    site.write(".moss/data/forms/entries.jsonl", &format!("{record}\n"));
+    // Both streams are current. Exercise the same local filing retry as a pull with no new records.
+    let seta = moss_build::seta::client::MossSetaClient::with_url("http://127.0.0.1:1");
+    let sources = Sources { seta: &seta, commerce: None, site_id: "example",
+        newest: Some([("forms".into(), 7), ("newsletter".into(), 0)].into()) };
+    let retry = || {
+        let result = tokio::runtime::Runtime::new().unwrap().block_on(pull(&sources, &site.root, &[Part::Forms]));
+        assert_eq!(result[0].1.as_ref().unwrap(), &0);
+    };
+    retry();
+    let archive = request_forms(&site.root).unwrap();
+    assert_eq!(archive[0].entries[0].answers["contact"], ["privatetitle4821"]);
+    let filed = site.root.join("Inbox/2023-11-14-entry-7.md");
+    let page = fs::read_to_string(&filed).unwrap();
+    assert!(page.contains("SharedAnswer7432\nSecond line") && page.contains(r#"topics: ["Arts","Science"]"#), "{page}");
+    assert!(!page.contains("private") && !page.contains("![[") && !page.contains("](javascript:"));
+    fs::rename(&filed, site.root.join("shared.md")).unwrap();
+    retry();
+    assert!(!filed.exists());
+    site.rebuild();
+    let paths = moss_build::moss_paths::MossPaths::new(&site.root);
+    let public = paths.generation_dir(&paths.current_generation_id().unwrap());
+    assert!(fs::read_to_string(public.join("shared/index.html")).unwrap().contains("SharedAnswer7432"));
+    assert!(public.join("_moss/source").is_dir());
+    for entry in walkdir::WalkDir::new(public).follow_links(true) {
+        let entry = entry.unwrap();
+        if !entry.file_type().is_file() { continue; }
+        let bytes = fs::read(entry.path()).unwrap();
+        for secret in ["privatetitle4821", "privatequestion8271", "privateother3951"] {
+            assert!(!entry.path().to_string_lossy().contains(secret));
+            assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "{}", entry.path().display());
+        }
+    }
+}

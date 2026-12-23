@@ -463,6 +463,16 @@ fn config_tables() -> Vec<ConfigTableInfo> {
         rules: moss_core::terms::config::KIND_KEY_RULES.to_vec(),
     },
     ConfigTableInfo {
+        name: "forms.melden",
+        entry: "publish_fields = [\"organisation\", \"description\"]\ninbox = \"Inbox\"\ntitle = \"organisation\"",
+        description: "Replace `melden` with the form ID. Only the listed answers can enter new Markdown pages. The complete response stays in the private archive.",
+        rules: vec![
+            "Use stable field IDs. Never reuse an ID for a different question.",
+            "An absent, empty or invalid list creates no page. Missing or changed field types keep the response in the archive. Email, telephone and Other text boxes stay private.",
+            "The inbox stays unpublished. Review each page before moving it out. Changing the selection leaves existing pages untouched.",
+        ],
+    },
+    ConfigTableInfo {
         name: "services.forms",
         entry: "endpoint = \"https://forms.example/f\"",
         description: "Where the site's `:::form` blocks post: a form named `booking` posts to `<endpoint>/booking`. With no endpoint the build notes it (a note, so `--strict` still passes), published pages do not show the forms, and the preview shows them with sending simulated.",

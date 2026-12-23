@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
+use moss_core::ast::{FieldKind, FormField, FormShortcode};
+
 /// The keys a `[forms.<name>]` table may set.
-pub(super) const KEYS: &[&str] = &["inbox", "held", "rejected", "key", "title"];
+pub(super) const KEYS: &[&str] = &["inbox", "held", "rejected", "key", "title", "publish_fields"];
 
 /// One `[forms.<name>]` table; every key is optional.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -14,6 +16,36 @@ pub struct FormDecl {
     pub rejected: Option<String>,
     pub key: Vec<String>,
     pub title: Option<String>,
+    pub publish_fields: Vec<String>,
+}
+
+impl FormDecl {
+    /// Resolve the entire list by wire ID. Label matching and historical aliases
+    /// belong to private review, where a guess cannot publish a different answer.
+    pub fn selected_fields<'a>(&self, form: &'a FormShortcode) -> Option<Vec<&'a FormField>> {
+        if !form.valid_for_filing || self.publish_fields.is_empty() || form.entry_name() != Some(self.name.as_str()) {
+            return None;
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        self.publish_fields.iter().map(|id| {
+            let mut matches = form.fields.iter().filter(|f| f.name == *id);
+            let field = matches.next()?;
+            if matches.next().is_some() || !seen.insert(id)
+                || matches!(field.kind, FieldKind::Email | FieldKind::Tel)
+                || matches!(id.as_str(), "entry" | "reason" | "source_url" | "also" | "weight")
+                || id.ends_with("_other")
+                || !id.chars().all(|c| c.is_alphanumeric() || c == '_')
+                || (!matches!(id.as_str(), "title" | "description") && moss_core::schema_fields::builtin_field(id).is_some())
+            {
+                return None;
+            }
+            Some(field)
+        }).collect()
+    }
+}
+
+fn selection(value: &toml::Value) -> Option<Vec<String>> {
+    value.as_array()?.iter().map(|v| v.as_str().map(String::from)).collect()
 }
 
 pub(super) fn parse_forms(forms: Option<&toml::Value>) -> Vec<FormDecl> {
@@ -32,14 +64,21 @@ pub(super) fn parse_forms(forms: Option<&toml::Value>) -> Vec<FormDecl> {
                 rejected: folder("rejected"),
                 key,
                 title: text("title"),
+                publish_fields: t.get("publish_fields").and_then(selection).unwrap_or_default(),
             })
         })
         .collect()
 }
 
-/// The `[forms.<name>]` tables of the site's config; none when it cannot be read.
-pub fn declared(site_root: &Path) -> Vec<FormDecl> {
-    super::read_config(site_root).map(|parsed| parsed.forms()).unwrap_or_default()
+/// Filing must retry an unreadable config instead of consuming the entries.
+pub(crate) fn declared(site_root: &Path) -> Result<Vec<FormDecl>, String> {
+    let path = crate::moss_paths::MossPaths::new(site_root).config();
+    let Some(text) = crate::build::site_config::read_managed_toml(&path)? else { return Ok(Vec::new()) };
+    let parsed = super::ConfigFile::parse(&text)?;
+    if let Some(version) = parsed.schema_version_ahead() {
+        return Err(format!("Cannot file form entries with newer config version {version}"));
+    }
+    Ok(parsed.forms())
 }
 
 /// `held` and `rejected` live inside the inbox, so each is one folder name:
@@ -62,6 +101,9 @@ pub(super) fn notes(forms: Option<&toml::Value>) -> Vec<String> {
                 if !KEYS.contains(&key.as_str()) {
                     let near = crate::config::site_settings::nearest_known_key(key, KEYS).map_or(String::new(), |k| format!("; did you mean \"{k}\"?"));
                     return Some(format!("[forms.{name}] has an unknown key \"{key}\" (forms.{name}.{key}) in .moss/config.toml{near}"));
+                }
+                if key == "publish_fields" && selection(value).is_none() {
+                    return Some(format!("[forms.{name}] publish_fields must be a list of field names. Entries stay in the archive."));
                 }
                 let folder = value.as_str().filter(|_| ["held", "rejected"].contains(&key.as_str()))?;
                 (!is_plain_folder(folder)).then(|| format!("[forms.{name}] {key} = \"{folder}\" in .moss/config.toml must be one folder name inside the inbox; the default is used"))

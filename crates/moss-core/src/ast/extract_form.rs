@@ -60,6 +60,10 @@ pub struct FormShortcode {
     pub action: FormAction,
     pub button: Option<String>,
     pub fields: Vec<FormField>,
+    /// Parsing recovers usable controls even from ambiguous input. Only an
+    /// error-free source declaration can authorize filing a response.
+    #[serde(skip)]
+    pub valid_for_filing: bool,
 }
 
 /// What sending the form does.
@@ -96,14 +100,14 @@ impl Door {
 
 impl Default for FormShortcode {
     fn default() -> Self {
-        Self { action: FormAction::Entry { name: None, next: None }, button: None, fields: Vec::new() }
+        Self { action: FormAction::Entry { name: None, next: None }, button: None, fields: Vec::new(), valid_for_filing: false }
     }
 }
 
 impl FormShortcode {
     /// A subscribe form with no overrides and no questions.
     pub fn subscribe() -> Self {
-        Self { action: FormAction::Subscribe { placeholder: None, members: None, door: Door::Subscribe }, button: None, fields: Vec::new() }
+        Self { action: FormAction::Subscribe { placeholder: None, members: None, door: Door::Subscribe }, button: None, fields: Vec::new(), valid_for_filing: false }
     }
 
     /// A subscribe form's placeholder override.
@@ -341,7 +345,7 @@ pub fn parse_form(subscribe: bool, args: &str, body: &str) -> (FormShortcode, Ve
             door: if block.get("door") == Some("list") { Door::SignIn } else { Door::Subscribe },
         };
         let fields = parse_fields("`:::subscribe`", &["scope", "lang", "return", "_hp"], body, &mut problems);
-        return (FormShortcode { action, button, fields }, problems);
+        return (FormShortcode { action, button, fields, valid_for_filing: false }, problems);
     }
     let name = block.id.clone();
     let next = block.get("next").map(str::to_string);
@@ -361,7 +365,7 @@ pub fn parse_form(subscribe: bool, args: &str, body: &str) -> (FormShortcode, Ve
         Some(_) => {}
     }
     let fields = parse_fields(&format!("`:::form` {who}"), &["_next", "_hp"], body, &mut problems);
-    (FormShortcode { action: FormAction::Entry { name, next }, button, fields }, problems)
+    (FormShortcode { action: FormAction::Entry { name, next }, button, fields, valid_for_filing: problems.is_empty() }, problems)
 }
 
 /// The fields of a form's list. `at` names the block in a problem's sentence;

@@ -1000,16 +1000,29 @@ endpoint = "https://forms.example/f"
 
 `enabled = false` under `[services.forms]` turns the site's forms off.
 
-Entries arrive as pages. The first pull that brings an entry of a form writes `[forms.<name>]` into `.moss/config.toml` with `inbox`, `held` and `rejected` (an `Inbox` folder with `On hold` and `Rejected` inside it, named in the site's language), and creates the folders. The inbox is never published, whatever its pages say. Each entry becomes one page there, named `<date>-<title>.md`, with each field as a quoted frontmatter value, `entry: <number>` tying it to its line in `entries.jsonl`, and the form's one `textarea` as the body. Email and phone fields are left out of the page, so moving it can never publish them. Visitor text is written as text: markup in an answer is escaped. An entry the form service held as spam goes to `On hold` with a `reason`. Moving a page out of the inbox into a normal folder publishes it on the next build; moving it into `Rejected` keeps it unpublished. A file is written once and never overwritten, so edit pages freely.
+Only compatible clients enforce `publish_fields`. Older clients can still write unselected answers to pages during a pull or publish. Upgrade every client that pulls responses before relying on this setting, and review previously filed pages before moving them.
+
+Request forms keep complete responses in `.moss/data/forms/entries.jsonl`. Restrict access to the archive and keep it out of shared repositories. To create a page from selected answers, set `publish_fields` under the form name in `.moss/config.toml`. Give each question a stable ID such as `- Organisation * {name=organisation}`. Keep the ID when rewording a question. Never reuse it for a different question.
 
 ```toml
 [forms.melden]
-inbox = "Eingang"                 # written by the first pull, editable
-key = ["organisation", "quelle"]  # a second entry with the same values gets no page
-title = "organisation"            # the field a page's file name comes from
+publish_fields = ["organisation", "description"]
+inbox = "Eingang"
+key = ["organisation", "quelle"]
+title = "organisation"
 ```
 
-`key` names the fields that say what an entry is about, each by its name or by its question as the form writes it (`Quelle *`); write the source field of such a form as required (`Quelle *`) so every entry has one. Values are compared trimmed and lowercase, a link without its scheme, `www.` and trailing slash, and an entry whose key equals any earlier entry's of the same form gets no page, wherever the earlier page went. The log is never rewritten.
+Here `quelle` helps detect duplicates and stays private. Use exact field IDs for the page. A new question stays private until you add it. An omitted, empty or invalid list leaves the entry in the archive, as do older records missing the selected fields' types. Every selected ID must occur once and keep its recorded type. Email, telephone, Other text boxes and page control fields cannot be selected. Check free text for personal details before moving a page.
+
+The first eligible pull creates the inbox and its `On hold` and `Rejected` folders in the site's language if needed. The inbox stays unpublished. Held entries go to `On hold`. Review each page before moving it into a published folder. Changing the list affects future filing only. Existing pages keep their contents, and a moved or deleted page stays moved or deleted.
+
+Pull from one computer at a time and let folder sync finish before switching computers. Filing requires an inbox on the same filesystem as the archive with hard links enabled.
+
+If moss reports interrupted filing, stop other pulls, let sync finish and back up the folder. Check the sequence in `.moss/data/forms/pending` against `entries.jsonl`, `filed` and file history. A missing page may have been moved or deleted. If you can confirm the page was created, record that entry’s sequence in `filed` and pull again. If you can confirm filing never created the page and `filed` still matches `previous`, remove only `pending` and retry with the current settings. Leave the records untouched if you cannot confirm the outcome.
+
+One selected long answer becomes the body. Other selected answers appear in frontmatter, with checkbox picks as a list. The page's `entry` number identifies the archived response. A selected `title` source names the file. Without a title setting, selected key IDs can name it. Otherwise moss uses the entry number.
+
+`key` accepts field IDs or question labels. Matching ignores surrounding spaces, letter case, link schemes, `www.` and trailing slashes. A repeated nonempty key gets no second page, wherever the first page went.
 
 The post is `application/x-www-form-urlencoded`, with the fields plus `_next` (the `next=` path). With no script the browser checks `required` and each type, and the service answers with a redirect to `next`; with script the form stays on the page, goes to `next` when the post is accepted, marks each refused field and moves focus to the first, and keeps everything typed. A link can fill visible fields from the address (`/booking/?session=Family` selects that choice); it never sets `_next` or any hidden field. Off mosspub.com, with no endpoint the build prints a note naming `[services.forms] endpoint` (a note, so `--strict` still passes), published pages do not show the form, and the preview shows it with sending simulated. The build also writes `/_moss/commerce.json`, the site's forms (names, types, required, choices, `next`) for the service to read; labels and help text stay in the page, and who receives a form is set in the service, never in the folder.
 

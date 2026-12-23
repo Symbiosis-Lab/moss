@@ -649,3 +649,11 @@ fn a_held_or_rejected_folder_that_leaves_the_inbox_is_told_and_not_used() {
     let decl = &config.forms()[0];
     assert_eq!((decl.held.as_deref(), decl.rejected.as_deref()), (None, None));
 }
+
+#[test]
+fn a_mixed_publish_fields_list_selects_nothing_and_reports_the_setting() {
+    let config = ConfigFile::parse("[forms.melden]\npublish_fields = [\"public_name\", 2]\n").unwrap();
+    assert!(crate::config::site_settings::config_keys().any(|key| key == "forms.*.publish_fields"));
+    assert!(config.forms()[0].publish_fields.is_empty());
+    assert!(config.notes().iter().any(|note| note.contains("publish_fields")));
+}
