@@ -88,8 +88,6 @@ export function hasSettings(config: PluginConfigInfo): boolean {
 
 export class PluginSection implements SettingsSection {
   readonly id: string;
-  /** The rail row's text: the plugin's own name, in any locale. */
-  readonly tabLabel: string;
 
   private pluginConfig: PluginConfigInfo;
   private mode: PluginBodyMode;
@@ -102,7 +100,11 @@ export class PluginSection implements SettingsSection {
     this.pluginConfig = pluginConfig;
     this.mode = mode;
     this.id = pluginConfig.plugin_id;
-    this.tabLabel = manifestWords(pluginConfig.translations, getLocale())(pluginConfig.plugin_name);
+  }
+
+  /** The rail row's text: the plugin's own name, in the language shown now. */
+  get tabLabel(): string {
+    return manifestWords(this.pluginConfig.translations, getLocale())(this.pluginConfig.plugin_name);
   }
 
   async mount(container: HTMLElement): Promise<void> {

@@ -39,7 +39,7 @@ describe("the live settings row", () => {
     await r.refresh();
     expect(r.said()).toBe("Saved, not live yet. because unavailable");
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(r.said()).toBe("These settings are live: Time zone, Opening hours, Booking rules.");
+    expect(r.said()).toBe("These settings are live: Time zone, Opening hours, and Booking rules.");
     await vi.advanceTimersByTimeAsync(300_000);
     expect(r.asked).toHaveLength(2);
   });
@@ -57,6 +57,13 @@ describe("the live settings row", () => {
     answer({ state: "live" });
     await saved;
     expect(said()).toBe("These settings are live: Time zone.");
+  });
+
+  it("lists what is live as the reader's language does", async () => {
+    setLocale("zh-hans");
+    const r = row([{ state: "live" }]);
+    await r.refresh();
+    expect(r.said()).toBe("已生效的设置：Time zone、Opening hours和Booking rules。");
   });
 
   it("does not keep asking about a reason only the person can settle", async () => {
@@ -104,7 +111,7 @@ describe("the live settings row", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(r.asked.at(-1)).toEqual({ keep: "service", hash: "h2" });
     expect(r.adopted).toHaveBeenCalledOnce();
-    expect(r.said()).toBe("These settings are live: Time zone, Opening hours, Booking rules.");
+    expect(r.said()).toBe("These settings are live: Time zone, Opening hours, and Booking rules.");
     expect(r.element.querySelector("button")).toBeNull();
   });
 });

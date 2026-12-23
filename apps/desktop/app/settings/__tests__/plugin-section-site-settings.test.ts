@@ -108,6 +108,12 @@ describe("plugin tab: site settings", () => {
     expect(JSON.stringify(showToast.mock.lastCall)).toContain(said());
   });
 
+  it("names its tab in the language shown now, not the one it was made in", () => {
+    const section = new PluginSection(config());
+    setLocale("zh-hans");
+    expect(section.tabLabel).toBe("商店");
+  });
+
   it("opens the address the host hands back for an action, and nothing when there is none", async () => {
     const host = await mount();
     const button = host.querySelector<HTMLButtonElement>('[data-action="connect"]')!;

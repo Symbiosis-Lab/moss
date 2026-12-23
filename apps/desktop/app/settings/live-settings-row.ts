@@ -64,7 +64,7 @@ function liveNames(fields: NamedField[], keys: string[]): string {
   const live = (f: NamedField) => keys.includes(f.key);
   const whole = (group: string) => fields.every((f) => f.group !== group || live(f));
   const names = new Set(fields.filter(live).map((f) => (f.group && whole(f.group) ? f.group : labelOf(f))));
-  return new Intl.ListFormat(getLocale(), { type: "unit" }).format(names);
+  return new Intl.ListFormat(getLocale()).format(names);
 }
 
 function refusal(fields: NamedField[], path: string | null, detail: string): string {
