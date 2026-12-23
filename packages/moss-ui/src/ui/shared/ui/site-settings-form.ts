@@ -247,7 +247,8 @@ function asTable(v: SettingValue | undefined): SettingTable | null {
 /**
  * The table as `when` reads it. A closed select with no stored value is read
  * from the fields it reveals: the one option whose fields hold values, else
- * the first. A table written before the select existed draws as what it is.
+ * its default, else the first. A table written before the select existed
+ * draws as what it is.
  */
 function effective(fields: SettingField[], table: SettingTable): SettingTable {
   const out: SettingTable = { ...table };
@@ -255,7 +256,7 @@ function effective(fields: SettingField[], table: SettingTable): SettingTable {
     const choices = select.options ?? [];
     if (choices.length === 0 || filled(table[select.key])) continue;
     const revealing = choices.filter((o) => fields.some((f) => f.when?.[select.key] === o.value && filled(table[f.key])));
-    out[select.key] = (revealing.length === 1 ? revealing[0] : choices[0])!.value;
+    out[select.key] = revealing.length === 1 ? revealing[0]!.value : (select.default ?? choices[0]!.value);
   }
   return out;
 }

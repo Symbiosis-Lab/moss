@@ -15,6 +15,7 @@ All notable changes to moss will be documented here.
 - A linked page that never answers no longer holds up every `moss build` by ten seconds. After one timeout, builds go on without its preview for an hour; publishing still asks for it.
 - `moss build` no longer reads every finished video again when none of them changed, so a small edit on a site with many videos builds faster.
 - When two video files in a folder are identical, each one's page gets the current video. Before, the second could keep an older version if two builds overlapped.
+- A plugin setting you have not set now shows its default in the plugin's settings tab instead of appearing blank or switched off.
 
 ### New
 

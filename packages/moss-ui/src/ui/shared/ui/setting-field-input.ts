@@ -261,7 +261,7 @@ function buildWidget(
   const ariaLabel = field.label ?? field.key;
   const onCommit = () => options.onCommit?.();
   if (field.type === "boolean") {
-    let checked = typeof initial === "boolean" ? initial : !!initial;
+    let checked = !!(initial ?? field.default);
     // No visible label here: the row's own .moss-label (createFieldRow)
     // carries it. ariaLabel gives the switch itself an accessible name.
     const toggle = createToggle({
@@ -275,7 +275,9 @@ function buildWidget(
     return { el: toggle, value: () => checked, raw: () => String(checked) };
   }
 
-  const current = initial === undefined || initial === null ? "" : String(initial);
+  // While the key is absent the declared default applies: a switch or a choice
+  // shows it chosen, a typed input only hints it, so leaving the box writes nothing.
+  const current = String(initial ?? field.default ?? "");
   const declared = field.options ?? [];
   if (field.type === "string" && (declared.length > 0 || field.format === "currency" || field.format === "timezone")) {
     return buildChoice(field, current, ariaLabel, options);
@@ -286,10 +288,12 @@ function buildWidget(
   const currency = field.type === "number" && field.format === "money" ? (currencyAmong(options.among ?? [], options.values ?? {}) ?? options.currency ?? null) : null;
   const decimals = currency ? (currencyDecimals(currency) ?? 0) : field.type === "number" && field.scale ? Math.round(Math.log10(field.scale)) : 0;
   const scale = 10 ** decimals;
+  const inUnits = (v: SettingValue | undefined) =>
+    scale > 1 && typeof v === "number" ? (v / scale).toFixed(decimals) : String(v ?? "");
   const input = createPillInput({
     type: field.type === "secret" ? "password" : field.type === "number" ? "number" : "text",
-    value: scale > 1 && typeof initial === "number" ? (initial / scale).toFixed(decimals) : current,
-    placeholder: field.placeholder ?? undefined,
+    value: inUnits(initial),
+    placeholder: inUnits(field.default) || (field.placeholder ?? undefined),
     ariaLabel,
   });
   if (scale > 1) input.step = String(1 / scale);

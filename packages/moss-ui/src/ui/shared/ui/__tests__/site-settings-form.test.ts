@@ -108,6 +108,34 @@ describe("site settings form", () => {
     document.body.replaceChildren();
   });
 
+  it("shows a declared default for an absent key and writes only what the person changes", async () => {
+    const choices = [{ value: "off", label: "Off" }, { value: "required", label: "Required" }];
+    draw({}, [
+      { key: "mobile", type: "string", label: "Mobile number", default: "required", options: choices },
+      { key: "mode", type: "string", label: "Mode", default: "required", options: choices },
+      { key: "why", type: "string", label: "Why", when: { mode: "off" } },
+      { key: "remind", type: "boolean", label: "Remind", default: true },
+      { key: "notice", type: "number", label: "Notice", default: 24, suggest: [{ value: 12 }, { value: 24 }] },
+      { key: "price", type: "number", label: "Price", scale: 100, default: 500 },
+    ]);
+
+    expect(select(container, "mobile").value).toBe("required");
+    expect(select(container, "mode").value).toBe("required");
+    expect(row(container, "why").hidden).toBe(true);
+    expect(row(container, "remind").querySelector('[role="switch"]')!.getAttribute("aria-checked")).toBe("true");
+    expect(select(container, "notice").value).toBe("24");
+    // A typed input hints the default; leaving it untouched records nothing.
+    const price = input(container, "price");
+    expect([price.value, price.placeholder]).toEqual(["", "5.00"]);
+    await commit(price, "");
+    expect(writes).toEqual([]);
+
+    select(container, "mobile").value = "off";
+    select(container, "mobile").dispatchEvent(new Event("change"));
+    await flush();
+    expect(writes).toEqual([[["mobile"], "off"]]);
+  });
+
   it("does not draw a setting sign-in fills", () => {
     draw({}, [{ key: "account", type: "acct", label: "Account", from: "account" }, { key: "name", type: "string", label: "Name" }]);
     expect(container.querySelector('[data-field="account"]')).toBeNull();
