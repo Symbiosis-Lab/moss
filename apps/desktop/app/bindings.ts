@@ -8165,7 +8165,12 @@ export type RemovalCause =
 /**
  * The address was for members only and would be open to everyone.
  */
-{ kind: "opened" }
+{ kind: "opened" } | 
+/**
+ * The page is public, and its source is in a form's inbox, which is
+ * private. It may be a form's entry or a page of the author's own.
+ */
+{ kind: "in_inbox"; source: string }
 /**
  * Why a public address that was live is not in this build.
  */
@@ -8194,7 +8199,12 @@ export type RemovalReason =
  * The last publish served the address to members only and this build
  * serves it to everyone.
  */
-"opened"
+"opened" | 
+/**
+ * The page's source is in a form's inbox, which is private, and the last
+ * publish served the page.
+ */
+"in_inbox"
 /**
  * A page the author wrote that the last publish served and this build will
  * not, or an address that was for members and would be open to everyone.

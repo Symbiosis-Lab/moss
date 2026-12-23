@@ -9,6 +9,7 @@ All notable changes to moss will be documented here.
 - `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.
 - A form's inbox and a map layer's source folder stay out of the published site when their capitals on disk differ from the ones in `.moss/config.toml`. Before, their pages were published. If such pages are already online, they stay there until you accept their removal at the next publish.
 - Keep the last paragraph in view when editing a page with a long list of child pages below it.
+- When a page in a form's inbox is already online, moss says so and gives both ways out: publish to take it offline, or move it out of the inbox to keep it public. A refused publish that lists several kinds of change now names `--accept-removals` once, for everything listed.
 
 ## [0.15.35] - 2026-12-22
 

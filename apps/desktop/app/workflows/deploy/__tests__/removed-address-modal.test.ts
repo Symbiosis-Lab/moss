@@ -7,6 +7,7 @@ const generated: PendingRemoval = { path: 'essay/index.html', address: '/essay/'
 const moved: PendingRemoval = { path: 'old/index.html', address: '/old/', cause: { kind: 'moved', to: '/new/' } };
 const kept: PendingRemoval = { path: 'notes.html', address: '/notes.html', cause: { kind: 'still_in_folder', source: 'notes.md' } };
 const opened: PendingRemoval = { path: 'letters/index.html', address: '/letters/', cause: { kind: 'opened' } };
+const inInbox: PendingRemoval = { path: 'essays/on-rivers/index.html', address: '/essays/on-rivers/', cause: { kind: 'in_inbox', source: 'essays/on-rivers.md' } };
 
 /** The engine's answer for `removals`: one redirect per moved page unless `redirects` groups them. */
 function pendingOf(removals: PendingRemoval[], redirects?: ProposedRedirect[]): PendingRemovals {
@@ -125,6 +126,37 @@ describe('RemovedAddressModal', () => {
       .toBe('Addresses that will be open to everyone · Pages that will go offline');
     document.querySelector<HTMLButtonElement>('[data-action="publish-anyway"]')!.click();
     await vi.waitFor(() => expect(onAccept).toHaveBeenCalledWith(['essay/index.html', 'letters/index.html', 'old/index.html']));
+  });
+
+  it("says a page in a form's inbox is public, and gives both ways out", async () => {
+    const onAccept = vi.fn(async () => true);
+    open([inInbox], 'www.example.com', onAccept);
+    expect(document.querySelector('.moss-modal-title')?.textContent).toBe("1 page in a form's inbox is public on your site");
+    expect(document.querySelector('.moss-modal-body')?.textContent).toBe('An inbox is private. Publish to take this page offline, or move its file out of the inbox to keep it public.');
+    expect(text(rows()[0]!, 'code')).toBe('www.example.com/essays/on-rivers/');
+    expect(rows()[0]!.textContent).toContain('essays/on-rivers.md');
+    expect(document.body.textContent).not.toContain('Still in your folder');
+    const accept = document.querySelector<HTMLButtonElement>('[data-action="publish-anyway"]')!;
+    expect(accept.textContent).toBe('Publish');
+    accept.click();
+    await vi.waitFor(() => expect(onAccept).toHaveBeenCalledWith(['essays/on-rivers/index.html']));
+  });
+
+  it('leads with the inbox, and drops each lower heading once its section is empty', async () => {
+    open([moved, opened, inInbox], 'www.example.com', undefined, async () => pendingOf([opened, inInbox]));
+    const visible = () => [...document.querySelectorAll<HTMLElement>('.moss-publish-preflight-rows > li')]
+      .filter((li) => !li.hidden).map((li) => li.querySelector('code')?.textContent ?? li.textContent);
+    expect(visible()).toEqual([
+      'www.example.com/essays/on-rivers/',
+      'After this publish, 1 address for members only will be open to everyone.',
+      'www.example.com/letters/',
+      '1 page will go offline',
+      'www.example.com/old/',
+    ]);
+    expect(document.querySelector('[data-action="publish-anyway"]')?.textContent).toBe('Publish anyway');
+    document.querySelector<HTMLButtonElement>('[data-action="redirect"]')!.click();
+    await vi.waitFor(() => expect(visible()).not.toContain('1 page will go offline'));
+    expect(visible()).toContain('After this publish, 1 address for members only will be open to everyone.');
   });
 
   it('words the opened case in Chinese', () => {

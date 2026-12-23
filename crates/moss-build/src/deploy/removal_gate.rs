@@ -55,6 +55,7 @@ pub(crate) fn pending_line(p: &PendingRemoval) -> String {
         }
         RemovalCause::Generated => format!("{at} is no longer published."),
         RemovalCause::Opened => format!("{at} was for members only and would be open to everyone."),
+        RemovalCause::InInbox { source } => format!("{at} is public, and its file is in a form's inbox ({source})."),
     }
 }
 
@@ -194,33 +195,53 @@ pub(crate) fn capped_lines_cut<T>(
 /// The refusal, which has to stand on its own: a caller with no accept button
 /// shows only this text.
 pub(crate) fn refusal_text(pending: &[PendingRemoval]) -> String {
+    let (inbox, rest): (Vec<PendingRemoval>, Vec<PendingRemoval>) =
+        pending.iter().cloned().partition(|p| matches!(p.cause, RemovalCause::InInbox { .. }));
     let (opened, lost): (Vec<PendingRemoval>, Vec<PendingRemoval>) =
-        pending.iter().cloned().partition(|p| p.cause == RemovalCause::Opened);
-    if opened.is_empty() {
-        return lost_refusal_text(&lost);
-    }
-    let text = format!(
-        "Nothing published — {}:\n{}Either keep {} for members (`members:` on the page, or `cascade:` on its folder's home), \
-         or accept that and publish with `moss publish --accept-removals`.",
-        if opened.len() == 1 { "1 address that was for members only would be open to everyone".to_string() }
-        else { format!("{} addresses that were for members only would be open to everyone", opened.len()) },
-        capped_lines_cut(&opened, pending_line, more_in_json),
-        if opened.len() == 1 { "it" } else { "them" },
-    );
-    if lost.is_empty() { text } else { format!("{text}\n{}", lost_refusal_text(&lost)) }
+        rest.into_iter().partition(|p| p.cause == RemovalCause::Opened);
+    // The inbox leads: its pages are public until a publish takes them down.
+    let sections = [(inbox, inbox_section as fn(&[PendingRemoval]) -> String), (opened, opened_section), (lost, lost_section)]
+        .iter()
+        .filter(|(section, _)| !section.is_empty())
+        .map(|(section, text)| text(section))
+        .collect::<String>();
+    // One flag accepts every section, so it is named once, after all of them.
+    format!("Nothing published — {sections}To accept everything listed, publish with `moss publish --accept-removals`.")
 }
 
-fn lost_refusal_text(pending: &[PendingRemoval]) -> String {
-    let (head, them) = if pending.len() == 1 {
-        ("1 page would go offline, and you did not remove it".to_string(), "it")
+fn inbox_section(pending: &[PendingRemoval]) -> String {
+    let (head, them, files) = if pending.len() == 1 {
+        ("1 page in a form's inbox is public on your site".to_string(), "it", "its file")
     } else {
-        (format!("{} pages would go offline, and you did not remove them", pending.len()), "them")
+        (format!("{} pages in a form's inbox are public on your site", pending.len()), "them", "their files")
     };
     format!(
-        "Nothing published — {head}:\n{}Either keep {} working (for a moved page, add the redirect shown), \
-         or accept losing {them} and publish with `moss publish --accept-removals`.",
+        "{head}:\n{}An inbox is private. Accept this to take {them} offline, or move {files} out of the inbox to keep {them} public.\n",
+        capped_lines_cut(pending, pending_line, more_in_json),
+    )
+}
+
+fn opened_section(pending: &[PendingRemoval]) -> String {
+    let (head, them) = if pending.len() == 1 {
+        ("1 address that was for members only would be open to everyone".to_string(), "it")
+    } else {
+        (format!("{} addresses that were for members only would be open to everyone", pending.len()), "them")
+    };
+    format!(
+        "{head}:\n{}Either keep {them} for members (`members:` on the page, or `cascade:` on its folder's home), or accept that.\n",
+        capped_lines_cut(pending, pending_line, more_in_json),
+    )
+}
+
+fn lost_section(pending: &[PendingRemoval]) -> String {
+    let (head, pages, them) = if pending.len() == 1 {
+        ("1 page would go offline, and you did not remove it".to_string(), "the page", "it")
+    } else {
+        (format!("{} pages would go offline, and you did not remove them", pending.len()), "the pages", "them")
+    };
+    format!(
+        "{head}:\n{}Either keep {pages} working (for a moved page, add the redirect shown), or accept losing {them}.\n",
         capped_lines_cut(&grouped_lines(pending), String::clone, more_in_json),
-        if pending.len() == 1 { "the page" } else { "the pages" },
     )
 }
 
@@ -364,8 +385,8 @@ mod tests {
             "Nothing published — 2 addresses that were for members only would be open to everyone:\n  \
              /map/rows.csv was for members only and would be open to everyone.\n  \
              /post/ was for members only and would be open to everyone.\n\
-             Either keep them for members (`members:` on the page, or `cascade:` on its folder's home), \
-             or accept that and publish with `moss publish --accept-removals`."
+             Either keep them for members (`members:` on the page, or `cascade:` on its folder's home), or accept that.\n\
+             To accept everything listed, publish with `moss publish --accept-removals`."
         );
         let accepted = opened.into_iter().collect();
         let removed = [RemovedAddress { path: "post/index.html".into(), reason: RemovalReason::Opened, moved_to: None, source: None }];

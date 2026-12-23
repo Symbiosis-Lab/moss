@@ -378,12 +378,15 @@ pub enum RemovalReason {
     /// The last publish served the address to members only and this build
     /// serves it to everyone.
     Opened,
+    /// The page's source is in a form's inbox, which is private, and the last
+    /// publish served the page.
+    InInbox,
 }
 
 impl RemovalReason {
     /// Whether a publish is refused until the author accepts this change.
     pub fn refuses(self) -> bool {
-        matches!(self, Self::Unexplained | Self::Opened)
+        matches!(self, Self::Unexplained | Self::Opened | Self::InInbox)
     }
 }
 
@@ -422,6 +425,9 @@ pub enum RemovalCause {
     StillInFolder { source: String },
     /// The address was for members only and would be open to everyone.
     Opened,
+    /// The page is public, and its source is in a form's inbox, which is
+    /// private. It may be a form's entry or a page of the author's own.
+    InInbox { source: String },
 }
 
 /// A removal that would refuse a publish: unexplained and not accepted.
@@ -440,6 +446,9 @@ impl RemovedAddress {
     pub fn cause(&self) -> RemovalCause {
         if self.reason == RemovalReason::Opened {
             return RemovalCause::Opened;
+        }
+        if self.reason == RemovalReason::InInbox {
+            return RemovalCause::InInbox { source: self.source.clone().unwrap_or_else(|| self.path.clone()) };
         }
         match (&self.moved_to, &self.source) {
             (Some(to), _) => RemovalCause::Moved { to: crate::build::served_path::served_address(to) },

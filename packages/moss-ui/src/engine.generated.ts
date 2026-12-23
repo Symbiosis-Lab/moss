@@ -2554,7 +2554,12 @@ export type RemovalReason =
  * The last publish served the address to members only and this build
  * serves it to everyone.
  */
-"opened"
+"opened" | 
+/**
+ * The page's source is in a form's inbox, which is private, and the last
+ * publish served the page.
+ */
+"in_inbox"
 
 /**
  * A page the author wrote that the last publish served and this build will
