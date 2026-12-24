@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "moss-cli"
-version = "0.15.35"
+version = "0.15.36-dev"
 dependencies = [
  "base64 0.21.7",
  "dotenvy",
@@ -4813,7 +4813,7 @@ dependencies = [
 
 [[package]]
 name = "moss-desktop"
-version = "0.15.35"
+version = "0.15.36-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4896,7 +4896,7 @@ dependencies = [
 
 [[package]]
 name = "moss-server"
-version = "0.15.35"
+version = "0.15.36-dev"
 dependencies = [
  "axum",
  "moss-build",
