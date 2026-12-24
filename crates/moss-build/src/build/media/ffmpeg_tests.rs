@@ -936,9 +936,10 @@ fn a_simple_picture_is_encoded_far_under_its_rungs_rate() {
     let dir = tempfile::tempdir().unwrap();
     // Slowly drifting colour gradients: easy to encode well, and smooth
     // enough that an encoder told to spend more always can.
+    // Colours and position are random unless named, so all are.
     let source = dir.path().join("drift.mov");
     make_source(std::process::Command::new(&bin)
-        .args(["-y", "-f", "lavfi", "-i", "gradients=size=1280x720:rate=30:speed=0.01"])
+        .args(["-y", "-f", "lavfi", "-i", "gradients=size=1280x720:rate=30:speed=0.01:c0=0x3060a0:c1=0xd09040:seed=13"])
         .args(["-t", &SECONDS.to_string(), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12"])
         .arg(&source));
 
