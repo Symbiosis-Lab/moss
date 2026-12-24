@@ -323,6 +323,10 @@ fn a_shared_note_name_warns_only_when_the_page_does_not_settle_it() {
     assert_eq!(found.as_deref(), Some("a/x.md"));
     let warning = warning.unwrap();
     assert!(warning.contains("not b/x.md") && warning.contains("[[/a/x.md]]"), "{warning}");
+    // A file beside the page that is not the written path does not hide the ones that are.
+    let (found, warning) = ask(&["x/a/plan.md", "y/a/plan.md", "z/p.md", "z/plan.md"], "a/plan", "z/p.md");
+    assert_eq!(found.as_deref(), Some("x/a/plan.md"));
+    assert!(warning.unwrap().contains("not y/a/plan.md"));
     // A bare name means a note before a folder's own page.
     assert_eq!(ask(&["a/p.md", "a/plan/index.md", "b/plan.md"], "plan", "a/p.md").0.as_deref(), Some("b/plan.md"));
 }
