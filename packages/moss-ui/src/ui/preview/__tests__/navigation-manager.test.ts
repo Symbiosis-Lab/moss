@@ -23,6 +23,7 @@ vi.mock("../../context/event-bus", () => ({
 }));
 
 import { NavigationManager, sameUrlPathname } from "../navigation-manager";
+import { withShellMarker } from "../shell-marker";
 import { eventBus, Events } from "../../context/event-bus";
 import { info } from "../../log";
 import { host } from "../../host";
@@ -2729,6 +2730,29 @@ describe("NavigationManager request intent", () => {
     expect(manager.getActivePage()?.url).toBe("http://localhost:8080/posts/index.html");
     manager.destroy();
   });
+  test("a reload of the page being left that lands over the request sends the preview on to it", () => {
+    const iframe = document.createElement("iframe");
+    const manager = new NavigationManager(iframe);
+    (manager as any).handleNavigationUpdate({ url: "http://localhost:8080/", navType: "navigate" });
+    manager.beginNavigation("http://localhost:8080/posts/");
+    (manager as any).handleNavigationUpdate({ url: "http://localhost:8080/", navType: "reload" });
+    expect(iframe.src).toBe(withShellMarker("http://localhost:8080/posts/"));
+    expect(manager.isNavigationPending()).toBe(true);
+    manager.destroy();
+  });
+
+  test("a report of the page being left that is no reload, or one during a traversal, starts no load", () => {
+    const iframe = document.createElement("iframe");
+    const manager = new NavigationManager(iframe);
+    manager.beginNavigation("http://localhost:8080/posts/");
+    (manager as any).handleNavigationUpdate({ url: "http://localhost:8080/" });
+    expect(iframe.src).toBe("");
+    (manager as any).pendingNavType = "back";
+    (manager as any).handleNavigationUpdate({ url: "http://localhost:8080/", navType: "reload" });
+    expect(iframe.src).toBe("");
+    manager.destroy();
+  });
+
   test("an expected missing-page echo shows its route instead of an error title in chrome", () => {
     document.body.innerHTML = '<span id="moss-url-text"></span>';
     const manager = new NavigationManager(document.createElement("iframe"));

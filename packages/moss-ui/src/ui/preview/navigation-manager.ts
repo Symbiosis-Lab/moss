@@ -822,8 +822,14 @@ export class NavigationManager {
     // PREVIEW_URL_CHANGED payload: the marker is a private shell↔server
     // side-channel (shell-marker.ts), and a forced reload is still the page it reloads.
     const currentUrl = withoutPreviewParams(data.url);
-    // A replaced document can still echo while its successor is loading.
-    if (this.requestedUrl && !this.sameRoute(currentUrl, this.requestedUrl)) return;
+    // A replaced document can still echo while its successor is loading. A reload that landed instead
+    // took the requested load with it (WebKit), so ask again; a traversal has its own watchdog.
+    if (this.requestedUrl && !this.sameRoute(currentUrl, this.requestedUrl)) {
+      if (data.navType === "reload" && !this.pendingNavType && this.iframe) {
+        this.iframe.src = withShellMarker(this.requestedUrl);
+      }
+      return;
+    }
     // Confirmed. A mismatched echo (above) changes nothing and leaves the deadline armed.
     clearTimeout(this.navDeadline);
     clearTimeout(this.navigationTimeout);

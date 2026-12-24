@@ -380,6 +380,13 @@ function holds(dir: string, name: RegExp): boolean {
 /** Sign in, wait for the home page in the preview, and open the editor beside it. */
 const openEditor = (page: Page) => openEditorFrames(page, serve, 'Hello garden');
 
+/** Leaves for `path` once, as a site script does, and waits for that page to load and hold `shows`. */
+async function visit(preview: Frame, path: string, shows = 'body') {
+  // A build's reload can replace the page before the call runs or answers; waitForFunction then makes it again in the new page.
+  await preview.waitForFunction((to) => { if (location.pathname !== to) location.assign(to); return true; }, path);
+  await preview.waitForFunction(([at, sel]) => location.pathname === at && document.readyState === 'complete' && document.querySelector(sel) !== null, [path, shows], { timeout: 30_000 });
+}
+
 test('Back and Forward keep both panes together across a page link and an editor-opened image', async ({ page }) => {
   const { shell, editor, preview } = await openEditor(page);
   const about = async () => {
@@ -2084,6 +2091,33 @@ test('a link clicked as a build reloads the page still opens the linked page', a
   await expect(preview.locator('body')).toContainText('About the garden', { timeout: 15_000 });
 });
 
+// Red only in WebKit without the fix: there a reload already under way takes the load that follows it, and the shell
+// has to ask for the page again. Chromium keeps the load.
+test('one link followed while the editor opens is where the preview stays', async ({ page }) => {
+  const { shell, preview } = await openShell(page, serve, 'Hello garden');
+  await shell.click('#moss-edit-button');
+  // The first build's reload is under way, and the busy page follows the link before the reload lands. A click in the
+  // reload's own task would only replace it. Where the reload lands first, waitForFunction starts over in the new page;
+  // the mark keeps it from following the link twice.
+  await preview.waitForFunction(() => sessionStorage.getItem('followed') ?? new Promise((followed) => {
+    const about = [...document.querySelectorAll('a')].find((a) => a.textContent!.includes('About'))!;
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'moss-rpc-call', id: 'first-build', method: 'location.reload' } }));
+    setTimeout(() => {
+      const start = performance.now();
+      while (performance.now() - start < 80);
+      sessionStorage.setItem('followed', 'yes');
+      about.click();
+      followed(true);
+    });
+  }));
+  const editor = await frameOf(page, 'moss-editor-frame');
+  await expect(preview.locator('body')).toContainText('About the garden', { timeout: 15_000 });
+  await expect(editor.locator('.cm-content')).toContainText('About the garden', { timeout: 15_000 });
+  await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
+  await page.waitForTimeout(1_000); // a page sent back would have started loading
+  expect(new URL(preview.url()).pathname).toBe('/about/');
+});
+
 test('a page renamed in the folder while it is shown is followed to its folder address', async ({ page }) => {
   const { preview } = await openEditor(page);
   // The first build's pictures rebuild the site until it is promoted.
@@ -2103,9 +2137,7 @@ test('an edit to a page in the feed updates it in place, not by a reload', async
   // The first build is promoted about 20 s after the server starts, and the
   // preview refreshes for that too: the marker below is set after it.
   await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
-  await preview.evaluate(() => location.assign('/notes/first-frost/'));
-  // The home page lists the note's text too: wait for the note's own address.
-  await preview.waitForFunction(() => location.pathname === '/notes/first-frost/' && document.readyState === 'complete' && document.body.innerText.includes('The beds are covered'), null, { timeout: 30_000 });
+  await visit(preview, '/notes/first-frost/');
   await expect(preview.locator('link[rel="alternate"][href="/rss.xml"]')).toHaveCount(1);
   // A reload makes a new window; an update in place keeps this one.
   await preview.evaluate(() => ((window as unknown as { kept: boolean }).kept = true));
@@ -2119,8 +2151,7 @@ test('an edit to a page in the feed updates it in place, not by a reload', async
 test("an external edit keeps the scripted page, its drawing and its scroll in place", async ({ page }) => {
   const { preview } = await openEditor(page);
   await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
-  await preview.evaluate(() => location.assign('/notes/drawn/'));
-  await preview.waitForFunction(() => location.pathname === '/notes/drawn/' && document.readyState === 'complete' && document.querySelector('figure.drawn'), null, { timeout: 30_000 });
+  await visit(preview, '/notes/drawn/', 'figure.drawn');
   // The bridge takes its baseline after the page script has gone quiet.
   await preview.waitForTimeout(500);
   await preview.evaluate(() => { window.scrollTo(0, 900); Object.assign(window, { kept: true }); });
@@ -2273,7 +2304,7 @@ test('a set field the last build did not read is dimmed, and an unset one is not
   await expect(chip('title')).toHaveCSS('opacity', '1');
 
   // A folder that lists no cards: its order can matter, its card count cannot.
-  await preview.evaluate(() => location.assign('/workshops/'));
+  await visit(preview, '/workshops/');
   await opened('Workshops/index.md');
   await editor.click('.chip-unified-btn');
   const labels = editor.locator('.omenu .orow-add-label');
@@ -2437,23 +2468,7 @@ test.describe(PICTURE_MENU, () => {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void w.__copied.push(text) } });
       window.open = (url) => (w.__opened.push(String(url)), null);
     });
-    // This test went red twice in full runs, also without this editor: once the preview was not on /pictures/, once its menu
-    // was not found. Not reproduced since, cause not found. So go again from wherever the preview lands, leaving after the
-    // call returns so the unload cannot destroy it. The first trip is the intended one; each later trip, and each destroyed
-    // context the loop catches, is noted on the run.
-    let trips = 0;
-    const went = (found: string) => test.info().annotations.push({ type: 'went again', description: found });
-    const onPage = () => frames.preview.evaluate(() => {
-      const w = window as { going?: true };
-      const found = location.pathname;
-      const leaving = found !== '/pictures/' && !w.going;
-      if (leaving) { w.going = true; setTimeout(() => location.assign('/pictures/')); }
-      return { leaving, found, there: found === '/pictures/' && document.querySelector('section.moss-hero img') !== null };
-    }).then((r) => {
-      if (r.leaving && ++trips > 1) went(r.found);
-      return r.there;
-    }, () => (went('destroyed context'), false));
-    await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
+    await visit(frames.preview, '/pictures/', 'section.moss-hero img');
     await expect(frames.editor.locator('.cm-content')).toContainText('![A room](room.png)', { timeout: 15_000 });
     return frames;
   }
@@ -2581,14 +2596,7 @@ test.describe(POINT, () => {
   async function onPoint(page: Page, width: number) {
     const viewport = { width, height: 900 };
     const frames = width > 760 ? await openEditorFrames(page, serve, 'Hello garden', viewport) : { ...(await openShell(page, serve, 'Hello garden', viewport)), editor: await frameOf(page, 'moss-editor-frame') };
-    // The editor opening on the home page can still send the preview back there, as a new
-    // document without the mark: go again from it. The home page has a grid too: wait for this page's.
-    const onPage = () => frames.preview.evaluate(() => {
-      const w = window as { pointing?: true };
-      if (location.pathname !== '/point/' && !w.pointing) { w.pointing = true; location.assign('/point/'); }
-      return location.pathname === '/point/' && document.querySelector('.moss-grid') !== null;
-    }).catch(() => false);
-    await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
+    await visit(frames.preview, '/point/', '.moss-grid');
     if (width > 760) {
       // The editor follows the preview; when a loaded machine loses that race, open the page's file as a person would.
       const shows = () => frames.editor.locator('.cm-content').textContent().then((text) => text?.includes('Intro words') ?? false);
@@ -2640,8 +2648,7 @@ test.describe(POINT, () => {
 
   test('a click below an embed puts the caret on the paragraph\'s own line', async ({ page }) => {
     const { editor, preview } = await onPoint(page, 1280);
-    await preview.evaluate(() => location.assign('/below-embed/'));
-    await preview.waitForFunction(() => location.pathname === '/below-embed/', null, { timeout: 15_000 });
+    await visit(preview, '/below-embed/');
     await expect(editor.locator('.cm-content')).toContainText('After the embed', { timeout: 15_000 });
     await page.keyboard.down('Alt');
     const at = await center(preview, 'p:has-text("After the embed")');
@@ -2984,12 +2991,7 @@ test.describe(REACH, () => {
   /** The reach page in the preview and the theme stylesheet in the editor, opened from the heading's style row. */
   async function onReach(page: Page, width: number) {
     const frames = await openEditorFrames(page, serve, 'Hello garden', { width, height: 900 });
-    const onPage = () => frames.preview.evaluate(() => {
-      const w = window as { reaching?: true };
-      if (location.pathname !== '/reach/' && !w.reaching) { w.reaching = true; location.assign('/reach/'); }
-      return location.pathname === '/reach/' && document.querySelector('blockquote') !== null;
-    }).catch(() => false);
-    await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
+    await visit(frames.preview, '/reach/', 'blockquote');
     // A build landing as the page settles can close the menu under the click: open it again until the stylesheet is in the editor.
     await expect(async () => {
       await frames.preview.locator('h2').first().click({ button: 'right', position: { x: 6, y: 6 } });
@@ -3339,10 +3341,7 @@ test('the Create row on a page that is not its folder\'s own page makes it a fol
 test(PROVENANCE, async ({ page }) => {
   const { editor, preview } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
-  await expect.poll(() => preview.evaluate(() => {
-    if (location.pathname !== '/provenance/' && !(window as { going?: true }).going) { (window as { going?: true }).going = true; location.assign('/provenance/'); }
-    return location.pathname === '/provenance/' && document.querySelector('[data-source-file="prov-top.md"]') !== null;
-  }).catch(() => false), { timeout: 30_000, intervals: [250] }).toBe(true);
+  await visit(preview, '/provenance/', '[data-source-file="prov-top.md"]');
   await expect(editor.locator('.cm-content')).toContainText('Own paragraph', { timeout: 15_000 });
   await page.waitForTimeout(700);
 
