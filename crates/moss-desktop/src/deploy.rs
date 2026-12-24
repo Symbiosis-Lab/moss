@@ -699,17 +699,26 @@ pub async fn check_site_id_available(
     state: tauri::State<'_, crate::state::AppState>,
     site_id: String,
 ) -> Result<bool, String> {
-    moss_build::deploy::validate_site_id(&site_id)?;
-    let env = state.active_environment();
     let session = crate::system::folder_session::registry().current();
-    let identity = session.and_then(|s| state.publish_identity(&s.folder, None).ok());
+    name_is_usable(&state, session.as_ref().map(|s| s.folder.as_path()), &site_id).await
+}
+
+/// Asks as the folder's own account when it has a key, else anonymously. Naming
+/// the site keeps a folder without a key from being given one by the question.
+async fn name_is_usable(
+    state: &crate::state::AppState,
+    folder: Option<&Path>,
+    site_id: &str,
+) -> Result<bool, String> {
+    moss_build::deploy::validate_site_id(site_id)?;
+    let env = state.active_environment();
+    let identity = folder.and_then(|f| state.publish_identity(f, Some(site_id)).ok());
     let client = match &identity {
         Some(identity) => crate::domain::seta::client::MossSetaClient::for_environment(identity, &env),
         None => crate::domain::seta::client::MossSetaClient::new_for_environment(&env),
     };
-    client.can_use_site_id(&site_id).await.map_err(|e| e.to_string())
+    client.can_use_site_id(site_id).await.map_err(|e| e.to_string())
 }
-
 
 /// What registering a site came to.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq)]

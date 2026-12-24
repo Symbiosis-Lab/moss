@@ -528,6 +528,26 @@ describe("DeployHandler", () => {
       expect(commands.deploySite).not.toHaveBeenCalled();
     });
 
+    test("after a refused first upload, Publish goes on at the chosen address without asking", async () => {
+      (commands.getDeployConfig as any).mockResolvedValue({ status: "ok", data: { site_id: "her-blog", deploy_method: "moss" } });
+      (commands.getDeploymentStatus as any).mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: false, url: null, deployed_at: null, dns_target: null, metadata: null },
+      });
+      (commands.pushSite as any).mockResolvedValue({ status: "error", error: "The upload was refused." });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton();
+
+      for (const presses of [1, 2]) {
+        mockButton.click();
+        await vi.waitFor(() => expect(commands.pushSite).toHaveBeenCalledTimes(presses));
+        await vi.waitFor(() => expect(mockButton.classList.contains("loading")).toBe(false));
+      }
+
+      expect(FirstPublishModal).not.toHaveBeenCalled();
+      expect(commands.deploySite).not.toHaveBeenCalled();
+    });
+
     test("a folder signed in only for subscribers is still asked where to publish", async () => {
       (commands.getDeployConfig as any).mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: null } });
       (commands.deploySite as any).mockResolvedValue({ status: "ok", data: { result: { status: "no_plugin", message: "none" }, receipt: null } });
