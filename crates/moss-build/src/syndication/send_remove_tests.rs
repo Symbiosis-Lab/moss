@@ -58,6 +58,23 @@ async fn a_copy_deleted_on_its_network_leaves_the_page_and_turns_its_channel_off
     assert!(run(root, &unnamed(articles), false, None).await.is_empty(), "nothing is posted again by itself");
 }
 
+/// Signed in to another account, the network has no such post there, though the copy is still up.
+#[tokio::test]
+async fn a_copy_missing_from_another_account_keeps_its_link() {
+    for (signed_in, forgotten) in [("account: 'account-b'", false), ("signed_out: true", false), ("account: 'account-a'", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (records, _) = page(root, &[URL]);
+        let mut record = records.get(UID, "social").unwrap();
+        record.account = Some("account-a".into());
+        records.save(&record).unwrap();
+        channel(root, &format!("{ABSENT}, copy_account: async function () {{ return {{ success: true, copy: {{ {signed_in} }} }}; }}, publish_copy: {NEVER}"));
+        assert_eq!(!check(root).await.is_empty(), forgotten, "{signed_in}");
+        assert_eq!(front(root, "syndicated").is_empty(), forgotten, "{signed_in}");
+        assert_eq!(named(root), !forgotten, "{signed_in}");
+    }
+}
+
 #[tokio::test]
 async fn a_failed_lookup_leaves_the_copy_and_its_link() {
     let refused = "find_copy: async function () { return { success: false, message: 'Internal Server Error', copy: { refused: { cause: 'network' } } }; }";

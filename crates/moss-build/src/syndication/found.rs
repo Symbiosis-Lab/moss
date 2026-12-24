@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::job::Op;
 use super::record::{CopyOutcome, CopyRecord, Records, State};
-use super::send::{build_job, Outcome, Sent, INTERRUPTED};
+use super::send::{build_job, Accounts, Outcome, Sent, INTERRUPTED};
 use super::shape::ShapeOptions;
 use super::signals::Standing;
 use crate::build::scan::article_bodies::BodiedArticle;
@@ -50,7 +50,8 @@ async fn answer(manager: &PluginManager, record: &CopyRecord, job: &super::job::
 
 /// Whether each posted copy of the page at `source` is still on its network,
 /// asked when the page opens and before it is published. Only a definite
-/// "not found" forgets a copy; any other answer leaves it and its link. A link
+/// "not found" forgets a copy, and only from the account that posted it, since
+/// another account never had it; any other answer leaves it and its link. A link
 /// the author took off the page forgets its copy without asking the network.
 pub async fn check_copies(folder: &Path, manager: &PluginManager, source: &str, site_url: &str) -> Vec<Sent> {
     let records = Records::in_vault(&crate::moss_paths::MossPaths::new(folder));
@@ -60,8 +61,8 @@ pub async fn check_copies(folder: &Path, manager: &PluginManager, source: &str, 
     let listed = crate::build::types::syndicated_urls(listed.as_ref());
     let channels = manager.copy_channels();
     // Looked up without the turn: a send started meanwhile must not be turned away.
-    let mut gone = Vec::new();
-    for record in records.all().into_iter().filter(|r| r.source_path == source && r.state == State::Posted) {
+    let (mut gone, mut accounts) = (Vec::new(), Accounts::default());
+    for mut record in records.all().into_iter().filter(|r| r.source_path == source && r.state == State::Posted) {
         let Some(remote) = record.remote.clone() else { continue };
         if !listed.contains(&remote.url) {
             gone.push((record.uid, record.channel, remote));
@@ -69,7 +70,8 @@ pub async fn check_copies(folder: &Path, manager: &PluginManager, source: &str, 
         }
         // Known only by its address, a copy has no id to be looked up by.
         if !channels.contains_key(&record.channel) || remote.id == remote.url { continue }
-        if let Found::Absent = answer(manager, &record, &bare_job(&record, Op::Find, site_url)).await {
+        let found = answer(manager, &record, &bare_job(&record, Op::Find, site_url)).await;
+        if matches!(found, Found::Absent) && accounts.check(manager, &mut record).await.is_ok() {
             gone.push((record.uid, record.channel, remote));
         }
     }

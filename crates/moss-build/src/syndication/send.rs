@@ -70,13 +70,13 @@ const OTHER_ACCOUNT: &str = "posted from another account. Sign in to that accoun
 /// The account each channel is signed in to, asked once per run and only of
 /// a channel with a copy to work on.
 #[derive(Default)]
-struct Accounts {
+pub(super) struct Accounts {
     seen: HashMap<String, Account>,
 }
 
 impl Accounts {
     /// `record` tied to its channel's account, or why it waits; see [`bind`].
-    async fn check(&mut self, manager: &PluginManager, record: &mut CopyRecord) -> Result<(), Outcome> {
+    pub(super) async fn check(&mut self, manager: &PluginManager, record: &mut CopyRecord) -> Result<(), Outcome> {
         if !self.seen.contains_key(&record.channel) {
             let account = manager.copy_account(&record.channel).await;
             self.seen.insert(record.channel.clone(), account);
