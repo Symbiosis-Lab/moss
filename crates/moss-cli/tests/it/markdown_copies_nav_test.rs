@@ -195,7 +195,14 @@ fn a_site_without_a_menu_keeps_its_languages_and_the_nav_header_has_its_home_ent
     assert_eq!(expected.len(), 3, "{expected:?}");
     assert_eq!(names(&built, "关于/index.md"), expected);
     assert_eq!(names(&built, "index.md"), html_languages(&built.read("index.html")));
-    assert_eq!(names(&built, "bare/index.md"), ["林舟"], "a page with no chrome has no toggle");
+    // So does a page with no chrome: its toggle stands alone at the top.
+    let html = built.read("bare/index.html");
+    let mut chunks: Vec<&str> = html.split(r#"" class="nav-lang-link""#).collect();
+    chunks.pop();
+    let toggle: Vec<String> = chunks.iter().map(|at| format!("{}index.md", at.rsplit_once(r#"href="/"#).unwrap().1)).collect();
+    assert_eq!(toggle, ["de/index.md", "en/index.md"]);
+    let linked: Vec<String> = parts(&built, "bare/index.md").into_iter().skip(1).filter_map(|(_, to)| to).collect();
+    assert_eq!(linked, toggle);
     let alone = site(&[("index.md", page("title: Alone", "Only page."))]);
     assert_eq!(line(&alone.read("index.md")), None, "nothing to link to");
 

@@ -69,8 +69,7 @@ impl<'a> Lines<'a> {
         let home = home_path(url, &doc.edition, doc.lang, site_lang);
         let is_home = super::key(&home) == super::key(&doc.url_path);
         let link = |name: &str, href: &str| format!("[{}]({})", text_to_markdown(name), super::destination(&address(href)));
-        // Without a header band there is no menu; only a page with no chrome
-        // at all also lacks the language links.
+        // A page without a header band has no menu; its language links stay.
         let no_menu = site.header == HeaderMode::None || doc.bare;
 
         let mut parts: Vec<(bool, String)> = Vec::new();
@@ -85,18 +84,16 @@ impl<'a> Lines<'a> {
                 parts.push((!here, if here { text_to_markdown(name) } else { link(name, href) }));
             }
         }
-        if !doc.bare {
-            let tag = doc.lang_tag.as_deref().unwrap_or(&site.lang_tag);
-            for other in crate::i18n::site_languages::other_language_links(tag, &doc.translations, &self.roots, self.multilingual) {
-                let mut name = moss_core::home::endonym(&other.lang_tag).unwrap_or(other.display_name).to_string();
-                // No translation of this page: the link is to that language's home.
-                if !is_home && !doc.translations.iter().any(|t| t.lang_tag == other.lang_tag) {
-                    let ui = Language::from_code(&other.lang_tag).unwrap_or(Language::En);
-                    name = format!("{name} ({})", crate::i18n::t(ui, "nav_home"));
-                }
-                let href = format!("/{}", crate::build::scan::article_map::to_pretty_url(&other.url_path).trim_start_matches('/')); // allow:served-path-url-construct (a page's permalink)
-                parts.push((true, link(&name, &href)));
+        let tag = doc.lang_tag.as_deref().unwrap_or(&site.lang_tag);
+        for other in crate::i18n::site_languages::other_language_links(tag, &doc.translations, &self.roots, self.multilingual) {
+            let mut name = moss_core::home::endonym(&other.lang_tag).unwrap_or(other.display_name).to_string();
+            // No translation of this page: the link is to that language's home.
+            if !is_home && !doc.translations.iter().any(|t| t.lang_tag == other.lang_tag) {
+                let ui = Language::from_code(&other.lang_tag).unwrap_or(Language::En);
+                name = format!("{name} ({})", crate::i18n::t(ui, "nav_home"));
             }
+            let href = format!("/{}", crate::build::scan::article_map::to_pretty_url(&other.url_path).trim_start_matches('/')); // allow:served-path-url-construct (a page's permalink)
+            parts.push((true, link(&name, &href)));
         }
         parts.iter().any(|(linked, _)| *linked)
             .then(|| parts.into_iter().map(|(_, part)| part).collect::<Vec<_>>().join(" · "))

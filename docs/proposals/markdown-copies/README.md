@@ -59,7 +59,7 @@ Every copy opens with one line of plain links, above the title:
 | Languages | The nav bar's language links, each in its own language's name. When only that language's home page exists, the link says so: `简体中文 (首页)` |
 | A destination without a copy | Links to its HTML page |
 | `header = "none"` | The site name and the languages, as the header keeps its language toggle but has no menu. On a home page, the languages alone |
-| A page with `chrome: none` | The site name alone, as the page has no header. On a home page, no line |
+| A page with `chrome: none` | As under `header = "none"`, since the language toggle stays at the top of the page |
 | Nothing to link to | No line |
 
 The line is made from the same list the nav bar is drawn from, so the two can't disagree. It belongs to the copy alone and never enters a feed, an email or a post sent elsewhere.
