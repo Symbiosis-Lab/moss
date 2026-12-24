@@ -341,4 +341,7 @@ fn a_path_from_a_vault_above_the_site_drops_only_folders_the_site_lacks() {
     let (_, reads) = recorded(|| resolve_wikilink("vault/work/x", &site, "index.md"));
     let grown = ContentGraph::from_paths(&["index.md", "vault/other.md", "work/x.md", "zh-hans/index.md"]);
     assert!(reads.iter().any(|r| !r.holds(&grown)), "a new top folder asks again");
+    let (found, reads) = recorded(|| resolve_wikilink("vault/work/x", &grown, "index.md"));
+    assert_eq!(found, ResolvedRef::Unresolved);
+    assert!(reads.iter().any(|r| !r.holds(&site)), "a top folder that goes away asks again");
 }

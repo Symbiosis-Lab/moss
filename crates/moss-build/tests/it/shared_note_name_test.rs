@@ -15,12 +15,13 @@ fn an_embed_and_a_link_show_the_nearest_note_of_a_shared_name() {
     ]);
     for (year, own, other) in [("a/2025", "FIRSTPLAN", "SECONDPLAN"), ("b/2026", "SECONDPLAN", "FIRSTPLAN")] {
         let html = site.html(&format!("talks/{year}/index.html"));
-        assert!(html.contains(own) && !html.contains(other), "{year}: {html}");
-        assert!(html.contains("plan/\""), "{year}: the link is kept: {html}");
+        // The page's list of its own notes repeats their text, so match the embed's paragraph.
+        assert!(html.contains(&format!("<p>{own}</p>")) && !html.contains(other), "{year}: {html}");
+        assert!(html.contains("href=\"plan/\">plan</a>"), "{year}: the link is kept: {html}");
     }
     let html = site.html("talks/c/index.html");
     let article = html.split_once("<article").unwrap().1;
-    assert_eq!(article.matches("FIRSTPLAN").count(), 1, "a wrong folder shows nothing: {article}");
+    assert_eq!(article.matches("<p>FIRSTPLAN</p>").count(), 1, "a wrong folder shows nothing: {article}");
 }
 
 #[test]
@@ -30,5 +31,5 @@ fn a_wiki_link_to_an_address_a_page_sets_is_kept() {
         ("awards/launch.md", "---\ntitle: Launch\nurl: prizes/launch\n---\n\nText.\n"),
     ]);
     let html = site.html("index.html");
-    assert!(html.contains("prizes/launch/\""), "{html}");
+    assert!(html.contains("prizes/launch/\">the launch</a>"), "{html}");
 }
