@@ -504,6 +504,15 @@ impl ContentGraph {
         }
     }
 
+    /// The one of these pages nearest to `from`, by the ranking a name search uses.
+    pub(crate) fn nearest_page(&self, pages: &[String], from: &str) -> Option<String> {
+        let candidates: Vec<usize> =
+            pages.iter().filter_map(|page| self.path_index.get(&normalize_path(page)).copied()).collect();
+        let norm_from = normalize_path(from);
+        let from_lang = crate::home::lang_tree_prefix(&norm_from);
+        self.nearest(&candidates, None, &norm_from, from_lang, &mut Vec::new()).map(|i| self.files[i].clone())
+    }
+
     /// The nearest of several same-named files to the page `norm_from`: a file
     /// outside the plain folders, a page over a same-stem asset for a bare reference, then the same language tree, then the longest shared
     /// directory prefix, then `.md` over the other page extensions, then alphabetical by path. Pushes every other

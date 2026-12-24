@@ -149,7 +149,8 @@ pub fn wiki_note(reference: &str, graph: &ContentGraph, from: &str) -> Option<Wi
             file: Some(found), matches, doubt: Some(WikiDoubt::FolderIgnored(folders)),
         }));
     }
-    let Some(file) = found.filter(|found| matches.contains(found)) else {
+    // The graph may prefer a file beside the page that has only the last name.
+    let Some(file) = found.filter(|found| matches.contains(found)).or_else(|| graph.nearest_page(&matches, from)) else {
         return Some(WikiNote { matches, ..WikiNote::default() });
     };
     let norm_from = normalize_path(from);
