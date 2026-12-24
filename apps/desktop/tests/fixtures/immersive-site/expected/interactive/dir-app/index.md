@@ -3,6 +3,8 @@ title: Directory App
 pubDate: 16 Jan 2025 00:00:00 +0000
 ---
 
+[[TEST_DIR]](../../index.md)
+
 # Directory App
 
 Jan 16, 2025

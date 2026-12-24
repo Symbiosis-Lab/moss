@@ -2,6 +2,8 @@
 title: Blog
 ---
 
+[[TEST_DIR]](../index.md) · [about](../about/index.md)
+
 # Blog
 
 Welcome to my blog.

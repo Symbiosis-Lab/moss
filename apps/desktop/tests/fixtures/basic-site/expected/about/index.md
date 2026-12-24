@@ -2,6 +2,8 @@
 title: about
 ---
 
+[Basic Site Homepage](../index.md) · about
+
 # About
 
 This is the about page.

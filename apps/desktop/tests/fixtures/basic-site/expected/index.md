@@ -2,6 +2,8 @@
 title: Basic Site Homepage
 ---
 
+[about](about/index.md)
+
 # Basic Site Homepage
 
 Welcome to the basic test site for snapshot testing.

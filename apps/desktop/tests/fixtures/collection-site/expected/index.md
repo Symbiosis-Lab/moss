@@ -2,6 +2,8 @@
 title: [TEST_DIR]
 ---
 
+[about](about/index.md)
+
 # Collection Test Site
 
 A site with a blog collection to test folder handling.

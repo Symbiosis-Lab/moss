@@ -2,6 +2,8 @@
 title: life
 ---
 
+[[TEST_DIR]](../../index.md) · [about](../../about/index.md)
+
 # life
 
 - [weekend cooking](weekend-cooking/index.md) · Apr 1, 2025

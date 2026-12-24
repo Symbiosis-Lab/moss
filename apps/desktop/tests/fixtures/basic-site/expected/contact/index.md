@@ -2,6 +2,8 @@
 title: contact
 ---
 
+[Basic Site Homepage](../index.md) · [about](../about/index.md)
+
 # Contact
 
 Get in touch with us.

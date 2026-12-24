@@ -2,6 +2,8 @@
 title: interactive
 ---
 
+[[TEST_DIR]](../index.md)
+
 # interactive
 
 - [Directory App](dir-app/index.md) · Jan 16, 2025
