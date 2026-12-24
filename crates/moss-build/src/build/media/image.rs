@@ -2428,7 +2428,7 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
             "Image conversion cancelled ({} converted before cancel)",
             converted_count
         );
-        emit_image_outputs_via_channel(project_root, &ctx.tx, &produced_webp_paths, &ctx.staging_dir, &objects, suppressed, services.assets.as_deref());
+        emit_image_outputs_via_channel(project_root, &ctx.tx, &produced_webp_paths, &ctx.staging_dir, &objects, suppressed, services.assets.as_deref(), &moss_paths.cache_image_output_hash_memo());
         return true;
     }
 
@@ -2459,7 +2459,7 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
     // Register .webp output paths in the manifest coordinator. Without
     // registration, generated WebP files get deleted on the next rebuild
     // because they have no entry in `image_outputs`.
-    emit_image_outputs_via_channel(project_root, &ctx.tx, &produced_webp_paths, &ctx.staging_dir, &objects, suppressed, services.assets.as_deref());
+    emit_image_outputs_via_channel(project_root, &ctx.tx, &produced_webp_paths, &ctx.staging_dir, &objects, suppressed, services.assets.as_deref(), &moss_paths.cache_image_output_hash_memo());
 
     // Dual-emit: legacy BackgroundProgress + a media child Job
     // under the Build parent. Gated on REAL work.
@@ -2502,8 +2502,9 @@ fn emit_image_outputs_via_channel(
     objects: &crate::build::cache::ObjectStore,
     suppressed: &std::collections::HashSet<String>,
     registry: Option<&crate::types::assets::AssetRegistry>,
+    hash_memo: &Path,
 ) -> Vec<String> {
-    super::output_emit::OutputEmit { kind: &IMAGE_OUTPUTS, root, tx, staging_dir, objects, suppressed, registry }.run(paths)
+    super::output_emit::OutputEmit { kind: &IMAGE_OUTPUTS, root, tx, staging_dir, objects, suppressed, registry }.run(paths, hash_memo)
 }
 
 static IMAGE_OUTPUTS: super::output_emit::OutputKind = super::output_emit::OutputKind {
@@ -2878,7 +2879,7 @@ pub(crate) fn dispatch_image_conversions_at(
         // variant on a synced vault.
         if !skip_paths.is_empty() {
             super::output_emit::OutputEmit { kind: &IMAGE_OUTPUTS, root: Path::new(&ctx.source_path), tx: &tx, staging_dir: &ctx.staging_dir,
-                objects: &heal_objects, suppressed: &heal_suppressed, registry: None }.run_remembering(&skip_paths, &heal_paths.cache_image_output_hash_memo());
+                objects: &heal_objects, suppressed: &heal_suppressed, registry: None }.run(&skip_paths, &heal_paths.cache_image_output_hash_memo());
         }
 
         let joined = joined_marks.len();
@@ -3037,7 +3038,7 @@ fn register_joined_images(svc: &BuildServices, ctx: &BackgroundContext, joined: 
     let staged: Vec<(String, Option<String>)> =
         joined.keys.iter().filter(|key| crate::build::io_utils::output_present(&ctx.staging_dir.join(key))).map(|key| (key.clone(), None)).collect();
     super::output_emit::OutputEmit { kind: &IMAGE_OUTPUTS, root: Path::new(&ctx.source_path), tx, staging_dir: &ctx.staging_dir,
-        objects, suppressed: &Default::default(), registry: None }.run(&staged);
+        objects, suppressed: &Default::default(), registry: None }.run(&staged, &MossPaths::from_moss_dir(ctx.moss_dir.clone()).cache_image_output_hash_memo());
     if let Some(registry) = svc.assets.as_deref() {
         for (key, _) in staged {
             if registry.set_ready(key.clone()) {

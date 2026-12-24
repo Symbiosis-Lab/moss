@@ -58,29 +58,16 @@ impl OutputEmit<'_> {
     /// Never registers a path whose bytes are not on disk, nor without a real
     /// content hash: a missing hash fails the integrity check on a first deploy
     /// and hides a re-encode behind an unchanged filename.
-    pub(super) fn run(&self, paths: &[(String, Option<String>)]) -> Vec<String> {
-        self.run_with(paths, None)
-    }
-
-    /// [`run`](Self::run), taking each hash already read from the memo at
-    /// `memo_path` by oid: a blob's bytes are fixed by its oid, so a path sent
-    /// with its verified oid is not read again.
-    pub(super) fn run_remembering(&self, paths: &[(String, Option<String>)], memo_path: &Path) -> Vec<String> {
-        let hashes = HashMemo::load(memo_path);
-        let lines = self.run_with(paths, Some(&hashes));
-        if hashes.stats().1 > 0 {
-            if let Err(e) = hashes.save(memo_path) {
-                log::info!("[{}] could not save the output hash memo: {e}", self.kind.label);
-            }
-        }
-        lines
-    }
-
-    fn run_with(&self, paths: &[(String, Option<String>)], hashes: Option<&HashMemo>) -> Vec<String> {
+    ///
+    /// The memo at `memo_path` remembers hashes by oid: a blob's bytes are fixed
+    /// by its oid, so a path sent with one already remembered is not read. Send
+    /// an oid only for a path known to hold that blob.
+    pub(super) fn run(&self, paths: &[(String, Option<String>)], memo_path: &Path) -> Vec<String> {
         let Some(tx) = self.tx else { return Vec::new() };
         if paths.is_empty() {
             return Vec::new();
         }
+        let hashes = HashMemo::load(memo_path);
         let kind = self.kind;
         let mut missing: Vec<String> = Vec::new();
         let mut suppressed_absent_count: usize = 0;
@@ -119,13 +106,12 @@ impl OutputEmit<'_> {
                     }
                 }
             }
-            let memo = oid.as_deref().zip(hashes);
             // Streaming hash: a kept original can be a multi-GB film.
-            let hashed = match memo.and_then(|(oid, hashes)| hashes.get(oid)) {
+            let hashed = match oid.as_deref().and_then(|oid| hashes.get(oid)) {
                 Some(hash) => Ok(hash),
                 None => std::fs::File::open(&abs)
                     .and_then(|mut file| crate::build::assets::paths::hash_reader(&mut file, &|| {}))
-                    .inspect(|hash| if let Some((oid, hashes)) = memo { hashes.record(oid, hash.clone()) }),
+                    .inspect(|hash| if let Some(oid) = oid { hashes.record(oid, hash.clone()) }),
             };
             let hash = match hashed {
                 Ok(h) => h,
@@ -152,6 +138,11 @@ impl OutputEmit<'_> {
             // still on disk and the coordinator's own failure is propagated elsewhere.
             if let Err(e) = tx.blocking_send(msg) {
                 log::info!("[{}] Failed to register output in coordinator: {}", kind.label, e);
+            }
+        }
+        if hashes.stats().1 > 0 {
+            if let Err(e) = hashes.save(memo_path) {
+                log::info!("[{}] could not save the output hash memo: {e}", kind.label);
             }
         }
         if suppressed_absent_count > 0 {

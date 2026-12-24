@@ -4857,7 +4857,7 @@ async fn emit_image_outputs_skips_missing_staged_files() {
             &staging_path,
             &objects,
             &std::collections::HashSet::new(),
-            Some(reg.as_ref()),
+            Some(reg.as_ref()), &staging_path.join(".hash-memo")
         );
     })
     .await
@@ -4912,7 +4912,7 @@ async fn emit_image_outputs_suppressed_absent_produces_no_violation() {
     let objects = crate::build::cache::ObjectStore::new(staging.path().join("cache"));
 
     let lines = tokio::task::spawn_blocking(move || {
-        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None)
+        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None, &staging_path.join(".hash-memo"))
     })
     .await
     .unwrap();
@@ -4939,7 +4939,7 @@ async fn emit_image_outputs_unsuppressed_absent_still_violates() {
     let objects = crate::build::cache::ObjectStore::new(staging.path().join("cache"));
 
     let lines = tokio::task::spawn_blocking(move || {
-        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None)
+        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None, &staging_path.join(".hash-memo"))
     })
     .await
     .unwrap();
@@ -4979,7 +4979,7 @@ async fn emit_image_outputs_registers_suppressed_path_that_exists() {
     let objects = crate::build::cache::ObjectStore::new(staging.path().join("cache"));
 
     tokio::task::spawn_blocking(move || {
-        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None);
+        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None, &staging_path.join(".hash-memo"));
     })
     .await
     .unwrap();
@@ -6338,7 +6338,7 @@ fn self_heal_then_emit_registers_relinked_webp() {
             &h.staging,
             &h.objects,
             &std::collections::HashSet::new(),
-            None,
+            None, &h.staging.join(".hash-memo")
         );
         assert!(
             rx.try_recv().is_err(),
@@ -6370,7 +6370,7 @@ fn self_heal_then_emit_registers_relinked_webp() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        None,
+        None, &h.staging.join(".hash-memo")
     );
     match rx.try_recv() {
         Ok(EmitMessage::File {
@@ -6496,7 +6496,7 @@ fn emit_image_outputs_heals_an_evicted_staged_webp_when_the_oid_is_known() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        None,
+        None, &h.staging.join(".hash-memo")
     );
     assert!(
         fs::metadata(&staged).unwrap().len() > 0,
@@ -6561,7 +6561,7 @@ fn emit_image_outputs_heals_a_removed_staged_webp_when_the_oid_is_known() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        None,
+        None, &h.staging.join(".hash-memo")
     );
     assert!(staged.exists(), "staged webp must be restored");
     match rx.try_recv() {
@@ -6598,7 +6598,7 @@ fn emit_image_outputs_does_not_fabricate_a_file_without_a_recoverable_oid() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        None,
+        None, &h.staging.join(".hash-memo")
     );
     assert!(
         rx.try_recv().is_err(),
@@ -6954,6 +6954,62 @@ async fn skip_path_takes_a_carried_variants_hash_from_the_memo_by_oid() {
     memo.save(&paths.cache_image_output_hash_memo()).unwrap();
     let second = dispatch(ctx).await;
     assert_eq!(second.files()["kept.webp"], crate::types::content::file_entry("0123456789abcdef"));
+}
+
+/// The worker takes the hash of an output it linked from the memo by oid.
+#[tokio::test]
+async fn the_worker_takes_a_linked_outputs_hash_from_the_memo_by_oid() {
+    use crate::build::cache::{ObjectStore, TransformCache};
+    use crate::build::coordinator::test_utils;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    make_big_jpeg(&root.join("photo.jpg"), 400, 300);
+    let moss_dir = root.join(".moss");
+    let paths = MossPaths::from_moss_dir(moss_dir.clone());
+    let staging = paths.staging_dir();
+    fs::create_dir_all(&staging).unwrap();
+    fs::create_dir_all(paths.cache_tmp()).unwrap();
+    let source_oid = ObjectStore::hash_file(&root.join("photo.jpg")).unwrap();
+    let config = ImageCompressionConfig::default();
+    let oid = prime_cached_transform(&ObjectStore::for_site(&paths), &TransformCache::for_site(&paths),
+        &source_oid, "image/webp", &config.to_params(), b"cached picture");
+    let run = || async {
+        let (tx, rx) = test_utils::build_test_coordinator();
+        let run_ctx = ImageRunContext {
+            items: vec![ImageConversionItem {
+                source_path: PathBuf::from("photo.jpg"),
+                source_oid: source_oid.clone(),
+                ext: "jpg".to_string(),
+                dimensions: None,
+                skip: None,
+                fingerprint: None, scanned_without_colour: false,
+            }],
+            source_path: root.to_string_lossy().to_string(),
+            staging_dir: staging.clone(),
+            moss_dir: moss_dir.clone(),
+            config: config.clone(),
+            dir_overrides: Default::default(),
+            tx: Some(tx),
+            rung_plan: Default::default(),
+            carried_advisories: Vec::new(),
+            suppressed: Default::default(),
+            source_oids: Default::default(),
+        };
+        tokio::task::spawn_blocking(move || run_image_conversion(&BuildServices::headless(), &run_ctx)).await.unwrap();
+        test_utils::drain_into_sealed(rx, SiteHashes::default()).await
+    };
+
+    let first = run().await;
+    let memo = crate::build::media::manifest_hash_memo::ManifestHashMemo::load(&paths.cache_image_output_hash_memo());
+    let real = crate::build::assets::paths::compute_binary_hash(b"cached picture");
+    assert_eq!(first.files()["photo.webp"], crate::types::content::file_entry(&real));
+    assert_eq!(memo.get(&oid), Some(real), "the first read is remembered by oid");
+
+    // A remembered hash the file does not have shows the file was not read.
+    memo.record(&oid, "0123456789abcdef".to_string());
+    memo.save(&paths.cache_image_output_hash_memo()).unwrap();
+    assert_eq!(run().await.files()["photo.webp"], crate::types::content::file_entry("0123456789abcdef"));
 }
 
 /// The exact end-to-end bug a synthetic sentinel fixture (like the test
@@ -7352,7 +7408,7 @@ fn registration_over_an_unreadable_variant_reports_it_and_never_fails_it() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        Some(&registry),
+        Some(&registry), &h.staging.join(".hash-memo")
     );
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).unwrap();
 

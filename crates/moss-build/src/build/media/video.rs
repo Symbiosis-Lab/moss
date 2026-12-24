@@ -1618,7 +1618,7 @@ fn emit_video_outputs_via_channel(
         suppressed: &std::collections::HashSet::new(),
         registry,
     }
-    .run_remembering(paths, hash_memo);
+    .run(paths, hash_memo);
 }
 
 /// A SHA-256 over one video's `(path, size, mtime)` plus the compression
