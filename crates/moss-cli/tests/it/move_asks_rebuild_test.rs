@@ -99,9 +99,22 @@ fn a_new_page_is_served_with_the_watcher_blind() {
 
 /// The server answers the editor while the first build still runs, before the
 /// watch starts: a rename made then has a worker to ask and is built once, by
-/// its own request.
+/// its own request. A first build that ended before the rename was asked for
+/// proves nothing, so that alone is tried again.
 #[test]
 fn a_rename_made_during_the_first_build_is_built_once_by_its_own_request() {
+    let mut log = String::new();
+    for _ in 0..3 {
+        match rename_during_the_first_build() {
+            Ok(()) => return,
+            Err(missed) => log = missed,
+        }
+    }
+    panic!("premise: the first build ended before the rename was asked for, three times over; the last:\n{log}");
+}
+
+/// `Err` with the log when the first build ended before the rename was asked for.
+fn rename_during_the_first_build() -> Result<(), String> {
     let notes: Vec<(String, String)> = (0..300).map(|i| (format!("notes/note-{i}.md"), format!("Note {i}.\n"))).collect();
     let mut pages = vec![HOME, ("untitled.md", "")];
     pages.extend(notes.iter().map(|(name, text)| (name.as_str(), text.as_str())));
@@ -122,7 +135,10 @@ fn a_rename_made_during_the_first_build_is_built_once_by_its_own_request() {
     let at = |needle: &str| lines.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("no {needle:?} line:\n{}", lines.join("\n")));
     let asked = at("Rebuild asked by move");
     let first_built = at("build.summary");
-    assert!(asked < first_built, "premise: the rename was made during the first build:\n{}", lines.join("\n"));
-    let starts: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.contains("build.root ")).map(|(i, _)| i).collect();
-    assert_eq!(starts.len(), 2, "the first build and the rename's:\n{}", lines.join("\n"));
+    if first_built < asked {
+        return Err(lines.join("\n"));
+    }
+    let builds = lines.iter().filter(|l| l.contains("build.root ")).count();
+    assert_eq!(builds, 2, "the first build and the rename's:\n{}", lines.join("\n"));
+    Ok(())
 }
