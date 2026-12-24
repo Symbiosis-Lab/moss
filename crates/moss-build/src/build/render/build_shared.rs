@@ -127,14 +127,25 @@ impl FolderIndexPlan {
         // list. A listed partial counts: it is a row in its folder's listing.
         // The row of a folder's own `index.html` does not: an app deep in a
         // folder of files would publish a page for every folder above it.
+        // Drafts alone give no page either: it would publish their folder's
+        // name over an empty listing. One a published page is cross-listed in
+        // has that page to list.
         let is_folder_row = |doc: &ParsedDocument| {
             doc.slot_only && doc.url_path.strip_suffix("/index.html").is_some_and(|dir| verbatim.contains(dir))
         };
         let mut candidates: BTreeSet<String> = BTreeSet::new();
+        let mut drafted: BTreeSet<String> = BTreeSet::new();
         for doc in documents.iter().filter(|d| (!d.slot_only || (d.is_pageless_entry() && !is_folder_row(d))) && d.url_path != "index.html") {
             let parts: Vec<&str> = doc.url_path.split('/').collect();
-            for depth in 1..parts.len().saturating_sub(1) {
-                candidates.insert(parts[..depth].join("/"));
+            let folders = if doc.is_draft() { &mut drafted } else { &mut candidates };
+            folders.extend((1..parts.len().saturating_sub(1)).map(|depth| parts[..depth].join("/")));
+        }
+        for doc in documents.iter() {
+            for entry in doc.also_in.iter().flatten() {
+                let folder = moss_core::page::listing::also_in_folder(entry, &doc.url_path, doc.kind == moss_core::PageKind::Folder);
+                if drafted.contains(folder.as_ref()) && doc.is_listable_in(&format!("{folder}/")) {
+                    candidates.extend(std::iter::successors(Some(folder.as_ref()), |f| f.rsplit_once('/').map(|(parent, _)| parent)).map(str::to_string));
+                }
             }
         }
         let term_pages: HashSet<String> = terms.synthetic_folder_keys().into_iter().collect();
@@ -166,8 +177,9 @@ impl FolderIndexPlan {
                 // with no page of their own are something to show. A page that
                 // says `search_engines: false`, or one in a hidden folder this
                 // folder is outside of, is not: an index would lead to it.
+                // Drafts beside such pages do not change that.
                 let folder = format!("{key}/");
-                let mut under = documents.iter().filter(|doc| doc.source_path.as_ref().is_some_and(|path| path.starts_with(&prefix)));
+                let mut under = documents.iter().filter(|doc| !doc.is_draft() && doc.source_path.as_ref().is_some_and(|path| path.starts_with(&prefix)));
                 let nothing_to_show = under.clone().next().is_some() && under.all(|doc| {
                     (doc.slot_only && !doc.is_pageless_entry()) || doc.search_engines == Some(false) || !doc.reaches(&folder)
                 });

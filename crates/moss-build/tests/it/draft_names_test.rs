@@ -1,5 +1,5 @@
-//! A name only a draft gives (its tag, its author) is
-//! the draft's: no published file carries it.
+//! A name only a draft gives (its tag, its author, its folder) is the
+//! draft's: no published file carries it.
 
 use crate::site;
 
@@ -96,4 +96,68 @@ fn a_name_only_drafts_give_is_still_suggested_in_the_editor() {
     let terms = list_vault_terms_in(&map);
     assert_eq!(terms.kinds["tags"].names, ["qzsecret", "qzshared"]);
     assert_eq!(terms.kinds["authors"].names, ["Qzghost", "Qzopen"]);
+}
+
+#[test]
+fn a_folder_holding_only_drafts_is_in_no_published_file() {
+    let site = Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "# Home\n"),
+        ("open.md", "# Open\n"),
+        ("qzplans/deep/one.md", "---\ndraft: true\n---\n\n# One\n"),
+        ("moved.md", "---\ndraft: true\nurl: /qzaddress/moved/\n---\n\n# Moved\n"),
+        ("qzmixed/draft.md", "---\ndraft: true\n---\n\n# Draft\n"),
+        ("qzmixed/quiet.md", "---\nsearch_engines: false\n---\n\n# Quiet\n"),
+    ]);
+    for name in ["qzplans", "qzaddress"] {
+        assert_eq!(published_with(&site, name), Vec::<String>::new(), "{name}");
+    }
+    assert!(!site::build_sealed(&site.root).files().contains_key("qzmixed/index.html"), "a draft gives a folder of unlisted pages no page");
+    let preview = MossPaths::new(&site.root).current_ptr();
+    for draft in ["qzplans/deep/one/index.html", "qzaddress/moved/index.html"] {
+        let page = std::fs::read_to_string(preview.join(draft)).unwrap();
+        for folder in ["/qzplans/\"", "/qzplans/deep/\"", "/qzaddress/\""] {
+            assert!(!page.contains(folder), "{draft} links to a folder with no page: {page}");
+        }
+    }
+}
+
+#[test]
+fn a_folder_of_drafts_keeps_its_page_when_it_has_something_published_to_list() {
+    let site = Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "# Home\n"),
+        ("open.md", "---\nalso_in: [crossed/inner]\n---\n\n# Open\n"),
+        ("crossed/inner/draft.md", "---\ndraft: true\n---\n\n# Qzone\n"),
+        ("deeper/draft.md", "---\ndraft: true\n---\n\n# Qztwo\n"),
+        ("deeper/below/page.md", "# Page\n"),
+        ("rows/draft.md", "---\ndraft: true\n---\n\n# Qzthree\n"),
+        ("rows/link.md", "---\ntitle: Link\npartial: true\nlisted: true\nexternal_url: https://example.org/link\n---\n"),
+    ]);
+    let sealed = site::build_sealed(&site.root);
+    for page in ["crossed/index.html", "crossed/inner/index.html", "deeper/index.html", "rows/index.html"] {
+        assert!(sealed.files().contains_key(page), "{page}");
+    }
+    let page = std::fs::read_to_string(MossPaths::new(&site.root).current_ptr().join("crossed/inner/index.html")).unwrap();
+    assert!(page.contains("/open/"), "{page}");
+}
+
+/// A site published while a folder of drafts still had a page.
+#[test]
+fn the_page_of_a_folder_left_with_only_drafts_goes_without_a_refusal() {
+    let site = Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "# Home\n"),
+        ("qzplans/one.md", "# One\n"),
+        ("qzplans/two.md", "---\ndraft: true\n---\n\n# Two\n"),
+    ]);
+    let first = site::build_sealed(&site.root);
+    assert!(first.files().contains_key("qzplans/index.html"));
+    let last = PublishedSnapshot::from_sealed(&first, "moss:example-hall", "2026-11-01T00:00:00+00:00".into());
+    published_record::save(&MossPaths::new(&site.root), &last).unwrap();
+    std::fs::remove_file(site.root.join("qzplans/one.md")).unwrap();
+    site.rebuild();
+    let refused: Vec<String> = records().pending_removals(&site.root.to_string_lossy()).into_iter().map(|r| format!("{r:?}")).collect();
+    assert!(!refused.iter().any(|r| r.contains("qzplans/index.html") || r.contains("\"qzplans/\"")), "{refused:?}");
+    assert_eq!(published_with(&site, "qzplans"), Vec::<String>::new());
 }

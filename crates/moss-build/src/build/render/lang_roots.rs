@@ -70,7 +70,8 @@ pub(crate) fn fill_missing_lang_tags(docs: &mut [ParsedDocument], site_lang: &st
 /// parameter) would mislabel the root. Dedup by language — first occurrence
 /// wins. `site_lang` only orders the result (the site-default homepage first).
 /// A synthesized edition root requires a public source descendant with the
-/// same declared tag; an emitted draft-only index is not a published edition.
+/// same declared tag: an index over pages kept out of search, or of another
+/// language, is not a published edition.
 pub(crate) fn site_lang_roots(
     all_docs: &[ParsedDocument],
     site_lang: Language,
@@ -88,7 +89,8 @@ pub(crate) fn site_lang_roots(
         // tag-keyed, advertised all three editions (the other half of that bug).
         if !is_language_root(&d.url_path) { continue; }
         // Generated indexes represent an edition's front door, but cannot
-        // publish an edition by themselves (their descendants may all be drafts).
+        // publish an edition by themselves: their descendants may all be out of
+        // search or of another language.
         let published_root = d.source_path.is_some() || d.url_path == "index.html"
             || d.url_path.strip_suffix("index.html").is_some_and(|prefix| {
                 all_docs.iter().any(|page| page.source_path.is_some() && page.is_public_page()

@@ -869,7 +869,9 @@ pub fn removed_addresses(
     // the forward home), never a page. Read only where the record names no
     // source for it: a prebuilt record's HTML files, and forwards filed to the home page.
     let triple_pages: std::collections::HashSet<&str> = baseline.triples.iter().flatten().map(|t| t.url.as_str()).collect();
-    let pages_now: Vec<&str> = current.source_to_output.keys().map(String::as_str).collect();
+    // A draft gives its folder no page, so it does not make the folder more than storage.
+    let published = current.published_source_to_output();
+    let pages_now: Vec<&str> = published.keys().map(String::as_str).collect();
     let moss_made = |out: &str| {
         let Some(dir) = out.strip_suffix("/index.html") else { return false };
         crate::build::scan::classify::holds_only_storage(dir, &pages_now)

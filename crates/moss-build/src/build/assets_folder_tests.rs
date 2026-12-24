@@ -142,6 +142,24 @@ fn after_a_prebuilt_publish_only_pages_are_named_not_the_assets_forwards() {
     assert!(removed_paths(&prebuilt(vec![imported]), &dir, &now).contains(&"assets/imported/notes/index.html".to_string()));
 }
 
+/// Neither note gives `assets/` a page, so its old listing is no page going offline.
+#[test]
+fn after_a_prebuilt_publish_a_note_nobody_can_read_yet_does_not_hold_the_assets_listing() {
+    use crate::build::manifest::change_set::PublishedSnapshot;
+    let named = [("draft", "---\ntitle: Plan\ndraft: true\n---\n\nSoon.\n"), ("empty", "")].map(|(kind, note)| {
+        let (dir, _cleanup, now) = attachment_site(&[("assets/plan.md", note)]);
+        assert!(!now.files().contains_key("assets/index.html"), "premise, {kind}: assets/ has no page");
+        let prebuilt = PublishedSnapshot {
+            target: "test".into(),
+            files: ["index.html", "assets/index.html"].iter().map(|f| (f.to_string(), format!("100644:{f}"))).collect(),
+            triples: Some(Vec::new()),
+            ..Default::default()
+        };
+        (kind, removed_paths(&prebuilt, &dir, &now))
+    });
+    assert_eq!(named, [("draft", Vec::new()), ("empty", Vec::new())]);
+}
+
 #[test]
 fn a_recorded_forward_from_an_assets_folder_is_not_a_page_going_offline() {
     use crate::build::manifest::change_set::PublishedSnapshot;
