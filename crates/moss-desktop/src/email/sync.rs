@@ -157,6 +157,11 @@ pub async fn sync_subscribers(client: &EmailClient, data_dir: &Path) -> Result<b
     let subs = client
         .list_subscribers()
         .await
+        .inspect_err(|_e| {
+            // The message leaves out why a connection failed; a failing test prints it.
+            #[cfg(test)]
+            eprintln!("list_subscribers: {_e:?}");
+        })
         .map_err(|e| anyhow::anyhow!("list_subscribers failed: {e}"))?;
     let _guard = storage::subscriber_mutation();
     if !storage::outbox_read(&data_dir.join("outbox.jsonl"))?.is_empty() { return Ok(false); }

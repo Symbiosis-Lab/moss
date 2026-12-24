@@ -44,6 +44,32 @@ impl Mac {
         let dir = moss_build::moss_paths::MossPaths::new(&self.folder).data_dir().join("email");
         fs::read_to_string(dir.join("sent.jsonl")).unwrap_or_default()
     }
+
+    /// The service's side of a connection that failed: whether it answers now, and its open sockets.
+    fn connections(&self) -> String {
+        let at = self.server.socket_address();
+        let again: Vec<_> = (0..3).map(|_| std::net::TcpStream::connect_timeout(&at, Duration::from_secs(5)).map(drop)).collect();
+        let sockets = std::process::Command::new("lsof")
+            .args(["-nP", "-a", "-p", &std::process::id().to_string(), &format!("-iTCP:{}", at.port())]).output();
+        format!("{at} answers {again:?}\n{}", sockets.map_or_else(|e| e.to_string(), |o| String::from_utf8_lossy(&o.stdout).into_owned()))
+    }
+
+    /// Drops the next connection to the service and lets every later one through.
+    async fn drop_next_connection(&self) {
+        let front = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        *self.open.session.extension::<Api>().0.lock().unwrap() = format!("http://{}", front.local_addr().unwrap());
+        let service = self.server.socket_address();
+        tokio::spawn(async move {
+            drop(front.accept().await.unwrap());
+            loop {
+                let (mut near, _) = front.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let mut far = tokio::net::TcpStream::connect(service).await.unwrap();
+                    let _ = tokio::io::copy_bidirectional(&mut near, &mut far).await;
+                });
+            }
+        });
+    }
 }
 
 #[tokio::test]
@@ -80,12 +106,25 @@ async fn without_an_answer_in_time_nothing_is_sent_and_the_author_can_try_again(
         service.takes = if silent { 0 } else { usize::MAX };
         service.unsure = if silent { vec![] } else { vec![(OUTAGE, Some(3600))] };
         drop(service);
+        let began = std::time::Instant::now();
         let error = mac.send(Audience::All, Duration::from_secs(3)).await.unwrap_err();
-        assert_eq!(error, "readers_uploading");
+        assert_eq!(error, "readers_uploading", "silent {silent}, after {:?}, {}", began.elapsed(), mac.connections());
         assert_eq!((mac.letters(), mac.sent_records()), (vec![], String::new()));
     }
     mac.next_day(1, usize::MAX);
     assert_eq!(mac.send(Audience::All, LONG).await.unwrap().recipient_count, 99);
+}
+
+#[tokio::test]
+async fn a_send_whose_first_request_fails_sends_nothing_and_the_next_press_reaches_all_99() {
+    let mac = Mac::with_99().await;
+    mac.drop_next_connection().await;
+    let sent = mac.send(Audience::All, LONG).await;
+    assert_eq!((mac.letters(), mac.sent_records()), (vec![], String::new()));
+    let error = sent.unwrap_err();
+    assert!(error.contains("error sending request"), "{error}");
+    assert_eq!(mac.send(Audience::All, LONG).await.unwrap().recipient_count, 99);
+    assert_eq!(mac.letters(), [99]);
 }
 
 #[tokio::test]

@@ -161,8 +161,19 @@ jobs:
             echo "next_key_id=$(key_id "$NEXT")"
           } | tee -a "$GITHUB_OUTPUT"
 
+      # The file says what must first be true outside this repository.
+      - name: Nothing holds this release
+        if: steps.kind.outputs.dry_run != 'true'
+        run: |
+          if [ -f scripts/release-hold.md ]; then
+            cat scripts/release-hold.md
+            echo "::error::scripts/release-hold.md holds this release"
+            exit 1
+          fi
+
       # Every route this release newly calls must already answer on production.
       - name: Production has every route this release uses
+        if: steps.kind.outputs.dry_run != 'true'
         run: node scripts/check-seta-routes.mjs
 
   # The command-line binaries a coding agent installs: static musl, cross-linked

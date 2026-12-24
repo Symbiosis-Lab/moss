@@ -11,9 +11,11 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::Manager;
 
-// Enable only after owner authorization, receipts and suppression history
-// have been verified on the serving deployment.
-pub(crate) const TRANSFER_ENABLED: bool = false;
+// On before the service is in production. `scripts/release-hold.md` keeps this from being
+// released until imports, receipts and suppression history are verified there.
+pub(crate) const TRANSFER_ENABLED: bool = true;
+/// Pasted and CSV lists join the transfer only with this one too.
+const LISTS_ENABLED: bool = false;
 const CHANGED: &str = "The subscriber list or site changed. Open Subscribers again.";
 const WAIT: &str = "Could not verify the newsletter service. The list is saved locally.";
 
@@ -60,12 +62,15 @@ pub async fn readers_to_add(app: tauri::AppHandle, folder: String) -> Result<Rea
     let Some(session) = session_for(Path::new(&folder)) else { return Ok(ReadersToAdd::default()); };
     if !reference(&session.folder)?.exists() { return Ok(ReadersToAdd::default()); }
     let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
-    Open { session, data }.readers_to_add(takes_lists(Path::new(&folder)))
+    Open { session, data }.readers_to_add(takes_ghost_readers(Path::new(&folder)))
 }
+
+/// Whether the readers of a signed-in Ghost import go up by themselves here.
+pub(crate) fn takes_ghost_readers(folder: &Path) -> bool { TRANSFER_ENABLED && moss_newsletter(folder) }
 
 /// Whether pasted and CSV lists join the transfer here. Otherwise they use the older request, which takes
 /// neither a statement nor withdrawals, so neither is offered.
-pub(crate) fn takes_lists(folder: &Path) -> bool { TRANSFER_ENABLED && moss_newsletter(folder) }
+pub(crate) fn takes_lists(folder: &Path) -> bool { LISTS_ENABLED && takes_ghost_readers(folder) }
 
 fn moss_newsletter(folder: &Path) -> bool {
     crate::domain::config::read_managed_toml(&folder.join(".moss/config.toml"))

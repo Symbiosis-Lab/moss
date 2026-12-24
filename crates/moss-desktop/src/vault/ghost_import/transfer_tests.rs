@@ -489,16 +489,19 @@ fn ghost_unsent_withdrawal_outlives_an_export_that_no_longer_names_the_reader() 
 
 // The CSV and the pasted import, the consent statement and the withdrawals line all ask here.
 #[test]
-fn a_site_on_another_newsletter_service_keeps_the_older_request() {
+fn only_ghost_readers_join_the_transfer_and_csv_and_pasted_lists_keep_the_older_request() {
     let site = tempfile::tempdir().unwrap();
     assert!(moss_newsletter(site.path()));
     fs::create_dir(site.path().join(".moss")).unwrap();
     for (config, moss) in [("[channels.email]\n", true), ("[channels.email]\nprovider = \"sendgrid\"\n", false)] {
         fs::write(site.path().join(".moss/config.toml"), config).unwrap();
         assert_eq!(moss_newsletter(site.path()), moss, "{config}");
-    }
-    for webview in ["preview", "main"] {
-        assert!(manual_session(webview, site.path()).unwrap().is_none(), "{webview}");
+        assert_eq!(takes_ghost_readers(site.path()), moss, "{config}");
+        // No session sends both commands down the older request, on moss's own newsletter too.
+        assert!(!subscriber_statement_available(site.path().to_string_lossy().into()), "{config}");
+        for webview in ["preview", "main"] {
+            assert!(manual_session(webview, site.path()).unwrap().is_none(), "{webview} {config}");
+        }
     }
 }
 

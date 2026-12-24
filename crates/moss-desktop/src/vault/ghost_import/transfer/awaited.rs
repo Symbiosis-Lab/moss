@@ -116,13 +116,13 @@ pub fn email_awaited_readers(app: tauri::AppHandle, folder: String) -> Result<Ve
 }
 
 pub(crate) fn uploading(app: &tauri::AppHandle, folder: &Path, added: bool) -> Result<Vec<String>, String> {
-    if !takes_lists(folder) { return Ok(Vec::new()); }
+    if !takes_ghost_readers(folder) { return Ok(Vec::new()); }
     Open::of(app, folder)?.uploading(added)
 }
 
 /// Waits until everything a letter from `folder` waits for has an answer. `readers`: it goes to imported readers.
 pub(crate) async fn readers_uploaded(app: &tauri::AppHandle, folder: &Path, readers: bool) -> Result<(), String> {
-    if !takes_lists(folder) { return Ok(()); }
+    if !takes_ghost_readers(folder) { return Ok(()); }
     let at = Open::of(app, folder)?;
     let outcome = at.settle(LIMIT, readers).await;
     // Rows for later days keep their timer.

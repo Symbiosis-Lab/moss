@@ -108,7 +108,7 @@ struct Mac {
     service: Arc<Mutex<Service>>,
     imports: u64,
     open: Open,
-    _server: mockito::ServerGuard,
+    server: mockito::ServerGuard,
     /// One folder is open at a time, in the hosting environment other tests change.
     _alone: std::sync::MutexGuard<'static, ()>,
 }
@@ -179,7 +179,7 @@ impl Mac {
         let verdict = PublishVerdict { url, ..tests::verdict(&folder, None, "first") };
         session.extension::<DesktopFolderState>().set_latest_moss_verdict(Some(verdict));
         *session.extension::<Api>().0.lock().unwrap() = server.url();
-        Self { _root: root, folder, service, imports: 0, open: Open { data, session }, _server: server, _alone: alone }
+        Self { _root: root, folder, service, imports: 0, open: Open { data, session }, server, _alone: alone }
     }
 
     fn save(&mut self, update: Update, entries: impl FnOnce(&str) -> BTreeMap<String, Entry>) {
