@@ -181,10 +181,21 @@ fn the_line_links_what_the_bar_shows_and_a_page_without_a_copy_as_html() {
 }
 
 #[test]
-fn a_site_without_a_menu_names_itself_alone_and_the_nav_header_has_its_home_entry() {
-    let built = site(&files("header = 'none'\n"));
-    assert_eq!(names(&built, "关于/index.md"), ["林舟"]);
-    assert_eq!(line(&built.read("index.md")), None);
+fn a_site_without_a_menu_keeps_its_languages_and_the_nav_header_has_its_home_entry() {
+    let mut none = files("header = 'none'\n");
+    none.push(("bare.md", page("title: Bare\nchrome: none\nnav: false", "x")));
+    let built = site(&none);
+    // The header still has its language toggle.
+    let html = built.read("关于/index.html");
+    let mut expected = vec!["林舟".to_string()];
+    expected.extend(html_languages(&html).into_iter().map(|name| match name.as_str() {
+        "English" => "English (Home)".to_string(),
+        _ => format!("{name} (Startseite)"),
+    }));
+    assert_eq!(expected.len(), 3, "{expected:?}");
+    assert_eq!(names(&built, "关于/index.md"), expected);
+    assert_eq!(names(&built, "index.md"), html_languages(&built.read("index.html")));
+    assert_eq!(names(&built, "bare/index.md"), ["林舟"], "a page with no chrome has no toggle");
     let alone = site(&[("index.md", page("title: Alone", "Only page."))]);
     assert_eq!(line(&alone.read("index.md")), None, "nothing to link to");
 

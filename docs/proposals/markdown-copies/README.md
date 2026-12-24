@@ -46,7 +46,7 @@ The copies together are the whole site in markdown. A reader who lands on any co
 Every copy opens with one line of plain links, above the title:
 
 ```markdown
-[Liu Guo](../../index.md) · [Writing](../../writing/index.md) · Interactive · [中文](../../../interactive/living-space/index.md)
+[Liu Guo](../../index.md) · [Writing](../../writing/index.md) · Interactive · [简体中文](../../../interactive/living-space/index.md)
 
 # Space that is alive
 ```
@@ -56,9 +56,10 @@ Every copy opens with one line of plain links, above the title:
 | Site name | Links to the home copy in the page's language. Left out on the home page, whose title says it, and under `header = "nav"`, whose menu has its own Home entry |
 | Menu | The top-level entries of the page's nav bar, with the same names and order. An entry with a submenu links to its own page, which lists what is below it |
 | The page you are on | Its name, without a link |
-| Languages | The nav bar's language links, each in its own language's name. When only that language's home page exists, the link says so: `中文 (首页)` |
+| Languages | The nav bar's language links, each in its own language's name. When only that language's home page exists, the link says so: `简体中文 (首页)` |
 | A destination without a copy | Links to its HTML page |
-| `header = "none"` | The site name alone, as the page has no menu |
+| `header = "none"` | The site name and the languages, as the header keeps its language toggle but has no menu. On a home page, the languages alone |
+| A page with `chrome: none` | The site name alone, as the page has no header. On a home page, no line |
 | Nothing to link to | No line |
 
 The line is made from the same list the nav bar is drawn from, so the two can't disagree. It belongs to the copy alone and never enters a feed, an email or a post sent elsewhere.
