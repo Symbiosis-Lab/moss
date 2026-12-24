@@ -6,6 +6,8 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- The import card of an empty site brings in the whole site. For a Ghost site it opens the sign-in and brings the posts and readers too, as File > Import from URL does.
+- Signing in to a Ghost site during an import no longer stops with "browser-panel closed while opening". If you cancel the sign-in, the empty site gets its editor back.
 - `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.
 - A form's inbox and a map layer's source folder stay out of the published site when their capitals on disk differ from the ones in `.moss/config.toml`. Before, their pages were published. If such pages are already online, they stay there until you accept their removal at the next publish.
 - Keep the last paragraph in view when editing a page with a long list of child pages below it.

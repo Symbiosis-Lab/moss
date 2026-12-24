@@ -157,6 +157,19 @@ pub async fn recognise_import_source(source: String, typed: bool) -> Result<Impo
     Ok(ImportSource { kind: found.kind, host: found.host, title: found.title, admin, local: found.local })
 }
 
+/// Whether `folder` is the open site itself and holds nothing of the author's
+/// yet. A listing that fails is never taken for an empty site.
+#[tauri::command]
+#[specta::specta]
+pub fn open_site_is_empty(state: tauri::State<'_, crate::state::AppState>, folder: String) -> bool {
+    state.project_path().is_some_and(|site| is_empty_site(std::path::Path::new(&folder), &site))
+}
+
+pub(crate) fn is_empty_site(folder: &std::path::Path, site: &std::path::Path) -> bool {
+    matches!((folder.canonicalize(), site.canonicalize()), (Ok(a), Ok(b)) if a == b)
+        && crate::editor::resolve::takeover::folder_empty(site, site) == Some(true)
+}
+
 /// Prepare a destination and finish opening its window before import begins.
 /// A source the engine cannot import is refused before creating anything.
 #[tauri::command]
@@ -198,7 +211,7 @@ fn prepare_new_import_folder(
 
 /// Imports `source` into a folder of the open site, its progress drawn as a
 /// row in the preview's progress panel. `recursive` is the whole site, which
-/// only a new site folder asks for; an open folder takes the one page.
+/// a new site folder or a still empty site asks for; any other takes the one page.
 #[tauri::command]
 #[specta::specta]
 pub async fn start_native_import_task(

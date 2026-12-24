@@ -473,7 +473,7 @@ async function importFromUrl(url: string, deps: CardHandlerDeps): Promise<void> 
   // The host's import task draws its progress, and a failure it reports, in
   // the progress panel; this card speaks only for what came before the task.
   if (!host.importSite) throw new Error("this host cannot import a site");
-  const result = await host.importSite(url, deps.folderPath);
+  const result = await host.importSite(url, deps.folderPath, true);
   if (result.status === "error") throw result.error;
   if (!result.data.success) {
     throw { message: result.data.error ?? t('onboard.flow.url_invalid'), reported: false } satisfies ImportError;

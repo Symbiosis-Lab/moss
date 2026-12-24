@@ -235,8 +235,15 @@ async launcherPickImportTarget() : Promise<Result<string | null, string>> {
 async launcherDragAddress() : Promise<string | null> {
     return await TAURI_INVOKE("launcher_drag_address");
 },
-async takePendingImport() : Promise<string | null> {
+async takePendingImport() : Promise<PendingImport | null> {
     return await TAURI_INVOKE("take_pending_import");
+},
+/**
+ * Opens File > Import from URL with `source` filled in, for a door that
+ * cannot ask what that import asks.
+ */
+async offerImport(source: string, typed: boolean) : Promise<void> {
+    await TAURI_INVOKE("offer_import", { source, typed });
 },
 /**
  * Asked by the editor when it shows an empty folder: should the starter
@@ -2534,7 +2541,7 @@ async getArticleEmailDefaults(folderPath: string, sourcePath: string) : Promise<
 /**
  * Imports `source` into a folder of the open site, its progress drawn as a
  * row in the preview's progress panel. `recursive` is the whole site, which
- * only a new site folder asks for; an open folder takes the one page.
+ * a new site folder or a still empty site asks for; any other takes the one page.
  */
 async startNativeImportTask(source: string, target: ImportTarget, recursive: boolean, typed: boolean) : Promise<Result<ScrapeResult, ImportError>> {
     try {
@@ -2556,6 +2563,13 @@ async recogniseImportSource(source: string, typed: boolean) : Promise<Result<Imp
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * Whether `folder` is the open site itself and holds nothing of the author's
+ * yet. A listing that fails is never taken for an empty site.
+ */
+async openSiteIsEmpty(folder: string) : Promise<boolean> {
+    return await TAURI_INVOKE("open_site_is_empty", { folder });
 },
 /**
  * Prepare a destination and finish opening its window before import begins.
@@ -7235,6 +7249,11 @@ country_hint?: string | null }
  * Payment method type
  */
 export type PaymentMethod = "card" | "erc20" | "bitcoin"
+/**
+ * An import the launcher is asked to show. `typed` is false when a link gave
+ * the address.
+ */
+export type PendingImport = { source: string; typed: boolean }
 /**
  * A removal that would refuse a publish: unexplained and not accepted.
  */

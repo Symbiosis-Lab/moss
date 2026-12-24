@@ -107,6 +107,8 @@ test.describe("Onboarding: URL import card", () => {
     // The native entry receives the source and typed destination.
     expect((importCall as { args: unknown[] }).args[0]).toBe("https://example.com/post");
     expect((importCall as { args: unknown[] }).args[1]).toEqual({ kind: "folder", path: "/Users/test/my-blog" });
+    // The site is still empty, so it takes the whole source.
+    expect((importCall as { args: unknown[] }).args[2]).toBe(true);
     // The person typed it, so it is their own site.
     expect((importCall as { args: unknown[] }).args[3]).toBe(true);
     const recognised = await page.evaluate(() => (window as unknown as { __onbHarness: { invokes: { command: string; args: unknown[] }[] } }).__onbHarness.invokes.find((i) => i.command === "recogniseImportSource"));

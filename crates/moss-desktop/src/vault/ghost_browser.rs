@@ -34,6 +34,12 @@ fn active() -> Option<Arc<Active>> {
     ACTIVE.lock().unwrap().clone()
 }
 
+/// Whether an import holds the panel's slot, which the editor an empty site
+/// opens by itself must leave alone: closing the slot cancels the import.
+pub(crate) fn holds_slot() -> bool {
+    active().is_some()
+}
+
 pub fn allow_navigation(url: &url::Url) -> bool {
     active().is_none_or(|active| active.signal() != Signal::Continue || active.origin == url.origin())
 }
@@ -126,8 +132,12 @@ impl Drop for Lease {
     fn drop(&mut self) { *ACTIVE.lock().unwrap() = None; }
 }
 
+#[cfg(test)]
+static LEASE_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn ghost_cancellation_holds_the_cookie_jar_until_cleanup_even_for_the_same_site() {
+    let _one_at_a_time = LEASE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let owner = || Arc::new(Active {
         origin: url::Url::parse("https://writer.example/").unwrap().origin(),
         cancel: Default::default(), signal: AtomicU8::new(Signal::Continue as u8),
@@ -138,6 +148,34 @@ fn ghost_cancellation_holds_the_cookie_jar_until_cleanup_even_for_the_same_site(
     assert!(Lease::acquire(owner()).is_err());
     drop(lease);
     assert!(Lease::acquire(owner()).is_ok());
+}
+
+#[test]
+fn a_ghost_import_holds_the_slot_until_it_ends() {
+    let _one_at_a_time = LEASE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(!holds_slot());
+    let lease = Lease::acquire(Arc::new(Active {
+        origin: url::Url::parse("https://writer.example/").unwrap().origin(),
+        cancel: Default::default(), signal: AtomicU8::new(Signal::Continue as u8),
+    })).unwrap();
+    assert!(holds_slot());
+    drop(lease);
+    assert!(!holds_slot());
+}
+
+#[test]
+fn a_cancelled_or_failed_sign_in_gives_an_empty_site_its_editor_back() {
+    let site = tempfile::tempdir().unwrap();
+    assert!(owes_editor(false, site.path(), true));
+    assert!(!owes_editor(true, site.path(), true), "the import brought the content");
+    assert!(!owes_editor(false, site.path(), false), "another site is open now");
+    std::fs::write(site.path().join("mine.md"), "Mine").unwrap();
+    assert!(!owes_editor(false, site.path(), true), "a site with files opens no editor unasked");
+    // Asked once the import has ended, whichever way it ended.
+    let source = include_str!("ghost_browser.rs");
+    let body = &source[source.find("\npub async fn start_ghost_import(").unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert!(body.find("task.track(").unwrap() < body.find("if owes_editor(").expect("the end of an import asks"));
 }
 
 #[tokio::test]
@@ -204,7 +242,13 @@ pub async fn start_ghost_import(
         let mut panel = NativePanel {
             app: app.clone(), active, opened: false.into(), transfer: Default::default(), task: &task,
         };
-        let exported = ghost_import::export(&panel, &source, &cache, admin_url).await?;
+        let exported = match ghost_import::export(&panel, &source, &cache, admin_url).await {
+            Ok(exported) => exported,
+            Err(error) => {
+                if let Some(page) = panel.transfer.take() { browser::close_ghost_slot(&app, page).await; }
+                return Err(error.into());
+            }
+        };
         let signed_in = matches!(&exported, ghost_import::Export::Bundle(_));
         let own_site = crate::scrape::own_site(&source, typed);
         let job = &task;
@@ -237,7 +281,16 @@ pub async fn start_ghost_import(
         result
     };
     let result = task.track(Box::pin(run)).await;
+    if owes_editor(result.is_ok(), &project, current(&session)) {
+        let _ = crate::onboarding::return_to_editor(app.clone());
+    }
     task.finish(result)
+}
+
+/// An import that ended without content leaves its empty site the editor that
+/// the sign-in hid or kept from opening.
+fn owes_editor(imported: bool, site: &std::path::Path, open: bool) -> bool {
+    !imported && open && crate::scrape::is_empty_site(site, site)
 }
 
 // A restart may resume a transfer, never an installation the publisher undid.

@@ -133,6 +133,9 @@
       async recogniseImportSource(source) {
         return okResult({ kind: "site", host: new URL(source).host, title: null, admin: null, local: false });
       },
+      async openSiteIsEmpty(folder) {
+        return ![...fs.keys()].some((path) => path.startsWith(`${folder}/`));
+      },
       async startNativeImportTask(url, target, recursive) {
         const folderPath = target.path;
         if (scrapeBehavior.result_status === "error") {

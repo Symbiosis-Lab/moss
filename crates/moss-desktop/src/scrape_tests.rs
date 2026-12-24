@@ -539,3 +539,19 @@ mod stopping {
         assert_eq!(receipt, Some(crate::infra::app_advisory::fmt("import_capped", &[("count", &scrape.total_pages.to_string())])));
     }
 }
+
+#[test]
+fn only_the_open_site_with_no_files_of_the_author_is_an_empty_site() {
+    let site = tempfile::tempdir().unwrap();
+    let sub = site.path().join("notes");
+    std::fs::create_dir(site.path().join(".moss")).unwrap();
+    assert!(is_empty_site(site.path(), site.path()), "moss's own folder is not the author's");
+    let other = tempfile::tempdir().unwrap();
+    assert!(!is_empty_site(other.path(), site.path()), "an empty folder that is not the open site");
+    std::fs::create_dir(&sub).unwrap();
+    assert!(!is_empty_site(&sub, site.path()), "an empty folder in a site is not the site");
+    std::fs::remove_dir(&sub).unwrap();
+    std::fs::write(site.path().join("mine.md"), "Mine").unwrap();
+    assert!(!is_empty_site(site.path(), site.path()));
+    assert!(!is_empty_site(&site.path().join("gone"), &site.path().join("gone")));
+}

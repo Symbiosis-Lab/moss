@@ -6,7 +6,7 @@ const { reportsAnswer, saveReportsAnswer, listeners, showAppSettings, handleLaun
   listeners: new Map<string, () => void>(),
   showAppSettings: vi.fn(),
   handleLauncherKeydown: vi.fn(),
-  takePendingImport: vi.fn(async () => null),
+  takePendingImport: vi.fn(async (): Promise<{ source: string; typed: boolean } | null> => null),
 }));
 vi.mock("../../platform/invoke", () => ({ invoke: async () => null }));
 vi.mock("../../platform/launcher-window", async (original) => ({
@@ -121,7 +121,8 @@ describe("the first-open question", () => {
 });
 
 test("the launcher asks, and Settings and a waiting import come after the answer", async () => {
-  document.body.insertAdjacentHTML("beforeend", '<button id="launcher-pick-button"></button>');
+  document.body.insertAdjacentHTML("beforeend", '<button id="launcher-pick-button"></button><div id="launcher-import"></div>');
+  takePendingImport.mockResolvedValueOnce({ source: "https://writer.example/", typed: true });
   await import("../launcher");
   await flush();
   expect(sheet()).not.toBeNull();
@@ -135,5 +136,5 @@ test("the launcher asks, and Settings and a waiting import come after the answer
   press("first_open.no");
   await flush();
   expect(showAppSettings).toHaveBeenCalledOnce();
-  expect(takePendingImport).toHaveBeenCalled();
+  expect(document.querySelector<HTMLInputElement>("#launcher-import input")!.value).toBe("https://writer.example/");
 });
