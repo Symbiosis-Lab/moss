@@ -413,6 +413,6 @@ fn wiki_headings_come_from_the_note_the_page_shows() {
     assert_eq!(inserts(&lookup("one/page")), ["a/one/page.md"]);
     assert_eq!(inserts(&lookup("")), ["a/current.md"]);
     assert_eq!(inserts(&lookup("intro")), ["intro.md"]);
-    assert_eq!(inserts(&lookup("n/intro")), ["n/intro.md"]);
+    assert_eq!(inserts(&lookup("n/intro")), ["a/n/intro.md"]);
     assert!(lookup("../../intro").is_empty());
 }
