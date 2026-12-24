@@ -1,6 +1,6 @@
 //! A markdown copy is a way around the site: the nav bar's entries and the
-//! language links stand above its title, and a shortened list ends with the link
-//! to the rest.
+//! language links stand above its title, a shortened list ends with the link to
+//! the rest, and an embedded web page has a readable name.
 
 use super::markdown_copies_private_test::{copies, page, site, Built};
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
@@ -250,4 +250,18 @@ fn a_shortened_list_ends_with_the_link_its_page_ends_with() {
 
     assert!(more("全部/index.html").is_none());
     assert!(!built.read("全部/index.md").contains('→'));
+}
+
+#[test]
+fn an_embedded_web_page_is_named_by_its_caption_or_title_and_is_no_image() {
+    let mut files = files("");
+    files.push(("cover.md", page("title: Cover\nnav: false\ncover: \"[[p.jpg]]\"", "x")));
+    files.push(("p.jpg", "not really a picture".to_string()));
+    let built = site(&files);
+    let article = built.read("交互/活的空间/index.md");
+    assert!(article.contains("[粒子宇宙 & 光](../particle-universe.html)"), "{article}");
+    assert!(!article.contains("\nimage:"), "{article}");
+    let section = built.read("交互/index.md");
+    assert!(section.contains("[会动的星空](particle-universe.html)"), "{section}");
+    assert!(built.read("cover/index.md").contains("\nimage:"));
 }
