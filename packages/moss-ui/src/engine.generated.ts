@@ -2474,7 +2474,7 @@ export type ReferenceKind = { kind: "link"; data: { anchor: string | null } } | 
  * lives at `canonical` (a claimed term's generated URL). `url` on the
  * resolved reference carries `canonical` so following it lands there.
  */
-{ kind: "moved"; data: { canonical: string } } | { kind: "ambiguous-note" }
+{ kind: "moved"; data: { canonical: string } }
 
 /**
  * Physical-source evidence for one authored reference: a missing asset, or a

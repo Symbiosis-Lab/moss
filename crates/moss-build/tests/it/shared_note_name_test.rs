@@ -25,10 +25,10 @@ fn an_embed_and_a_link_show_the_nearest_note_of_a_shared_name() {
 }
 
 #[test]
-fn a_wiki_link_to_an_address_a_page_sets_is_kept() {
+fn a_wiki_link_to_an_address_a_folder_page_sets_is_kept() {
     let site = Site::new(&[
         ("index.md", "# Home\n\nSee [[/prizes/launch/|the launch]].\n"),
-        ("awards/launch.md", "---\ntitle: Launch\nurl: prizes/launch\n---\n\nText.\n"),
+        ("awards/launch/index.md", "---\ntitle: Launch\nurl: prizes/launch\n---\n\nText.\n"),
     ]);
     let html = site.html("index.html");
     assert!(html.contains("prizes/launch/\">the launch</a>"), "{html}");
