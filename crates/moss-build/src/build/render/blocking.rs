@@ -2451,7 +2451,7 @@ pub fn generate_blocking_content_for_build(
     // The feeds, llms.txt and sitemap.xml are written after the preview paints.
     let mut site_files = crate::build::feeds::site_files::SiteFiles::new(Path::new(source_path), site_url.as_str(), site_lang, &dir_overrides);
     site_files.theme_font_slices(theme_css.as_mut().map(|themed| std::mem::take(&mut themed.slices)).unwrap_or_default());
-    site_files.markdown_copies(&documents, site_config.publish_source.clone().map(|fields| std::sync::Arc::new(crate::build::emit::source_copy::PublishedSource::read(project_structure, &documents, source_policy, fields))));
+    site_files.markdown_copies(&documents, crate::build::markdown::copy::SiteBar::of(&layout_config, project_structure, site_lang), site_config.publish_source.clone().map(|fields| std::sync::Arc::new(crate::build::emit::source_copy::PublishedSource::read(project_structure, &documents, source_policy, fields))));
     // Only with a real https URL.
     if has_rss {
         let url = site_url.as_str();

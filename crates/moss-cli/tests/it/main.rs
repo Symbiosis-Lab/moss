@@ -56,6 +56,7 @@ mod locator_placement_test;
 mod logging_test;
 mod map_layers_build_test;
 mod map_layers_tiles_test;
+mod markdown_copies_nav_test;
 mod markdown_copies_private_test;
 mod markdown_copies_test;
 mod migrate_cli_test;

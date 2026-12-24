@@ -18,6 +18,9 @@ use moss_core::resolve::Diagnostic;
 use moss_core::render::markdown::{blocks_to_markdown, text_to_markdown, MarkdownHost};
 use serde::{Deserialize, Serialize};
 
+mod bar;
+pub(crate) use bar::SiteBar;
+
 use crate::build::markdown::html_post;
 use crate::build::served_path::ServedPath;
 use crate::build::types::ParsedDocument;
@@ -278,10 +281,15 @@ impl PageMarkdown {
     fn with_addresses(&self, title: &str, page: &str, address: impl Fn(&Place) -> String) -> String {
         filled(&self.text, |i| match self.places.get(i) {
             Some(Place::Elsewhere) => format!("[{}]({page})", text_to_markdown(title)),
-            Some(place) => address(place).replace(' ', "%20").replace('(', "%28").replace(')', "%29"),
+            Some(place) => destination(&address(place)),
             None => String::new(),
         })
     }
+}
+
+/// `address` as a markdown link may hold it.
+fn destination(address: &str) -> String {
+    address.replace(' ', "%20").replace('(', "%28").replace(')', "%29")
 }
 
 /// A page's address from the site's root: `/posts/hello/`.
@@ -307,6 +315,8 @@ pub(crate) struct Copies<'a> {
     dir_overrides: &'a HashMap<String, String>,
     /// Set when the source files are published: each copy ends with a link to its own.
     sources: Option<&'a crate::build::emit::source_copy::PublishedSource>,
+    /// The line each copy opens with.
+    bar: bar::Lines<'a>,
 }
 
 fn key(path: &str) -> String {
@@ -324,7 +334,7 @@ fn inside(path: &str) -> Option<url::Url> {
 }
 
 impl<'a> Copies<'a> {
-    pub(crate) fn of(documents: &'a [ParsedDocument], site_url: Option<&'a str>, dir_overrides: &'a HashMap<String, String>, sources: Option<&'a crate::build::emit::source_copy::PublishedSource>) -> Self {
+    pub(crate) fn of(documents: &'a [ParsedDocument], site: &'a SiteBar, site_url: Option<&'a str>, dir_overrides: &'a HashMap<String, String>, sources: Option<&'a crate::build::emit::source_copy::PublishedSource>) -> Self {
         let pages = documents.iter().filter(|d| d.markdown_copy.is_some()).map(|d| (key(&d.url_path), d)).collect();
         let mut neighbours = HashMap::new();
         for home in documents.iter().filter(|d| d.kind == moss_core::PageKind::Folder && series::chrome_on(*d)) {
@@ -336,7 +346,7 @@ impl<'a> Copies<'a> {
                 }
             }
         }
-        Self { pages, neighbours, site_url, dir_overrides, sources }
+        Self { pages, neighbours, site_url, dir_overrides, sources, bar: bar::Lines::of(documents, site) }
     }
 
     /// The copy of the page at `url_path`, for the file at `at`: its own
@@ -371,6 +381,9 @@ impl<'a> Copies<'a> {
         });
 
         let mut out = self.front_matter(doc, &to_page);
+        if let Some(line) = self.bar.line(doc, &to_page) {
+            out.push_str(&format!("\n{line}\n"));
+        }
         if !copy.titled && !doc.untitled && !doc.title.trim().is_empty() {
             out.push_str(&format!("\n# {}\n", text_to_markdown(&doc.title)));
         }

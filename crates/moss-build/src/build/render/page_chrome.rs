@@ -80,20 +80,34 @@ fn contents_lane(doc: Option<&ParsedDocument>) -> (bool, bool) {
     (pictures, pictures || doc.is_some_and(|d| d.contents_list))
 }
 
+/// The name the page's nav bar gives the site: the configured one, else the
+/// home's title, each as `doc`'s language has it.
+pub(crate) fn site_title(
+    documents: &[ParsedDocument],
+    site_name: &str,
+    has_homepage: bool,
+    site_lang: crate::i18n::Language,
+    doc: Option<&ParsedDocument>,
+) -> String {
+    let fallback = if site_name.is_empty() {
+        has_homepage
+            .then(|| documents.iter().find(|d| d.url_path == "index.html"))
+            .flatten()
+            .map(|d| d.title.clone())
+            .filter(|t| !moss_core::home::is_index_stem(t))
+            .unwrap_or_else(|| crate::i18n::t(site_lang, "site").to_string())
+    } else {
+        site_name.to_string()
+    };
+    doc.map_or(fallback.clone(), |d| {
+        moss_core::page::site_page::localized_site_title(documents, d.lang, site_lang, &fallback, |d| &d.title)
+    })
+}
+
 impl PageChromeContext<'_, '_> {
     pub fn site_title(&self, doc: Option<&ParsedDocument>) -> String {
-        let fallback = if self.layout.site_name.is_empty() {
-            self.project.homepage_file.as_ref()
-                .and_then(|_| self.documents.iter().find(|d| d.url_path == "index.html"))
-                .map(|d| d.title.clone())
-                .filter(|t| !moss_core::home::is_index_stem(t))
-                .unwrap_or_else(|| crate::i18n::t(self.site_lang, "site").to_string())
-        } else {
-            self.layout.site_name.clone()
-        };
-        doc.map_or(fallback.clone(), |d| {
-            moss_core::page::site_page::localized_site_title(self.documents, d.lang, self.site_lang, &fallback, |d| &d.title)
-        })
+        let has_homepage = self.project.homepage_file.is_some();
+        site_title(self.documents, &self.layout.site_name, has_homepage, self.site_lang, doc)
     }
 
     /// Page-specific body and metadata are filled by the caller. The generated

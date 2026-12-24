@@ -7,7 +7,7 @@ pub mod config;
 pub mod blocking;
 mod page_chrome;
 pub(crate) use page_chrome::css_import_urls;
-pub(crate) use page_chrome::asks_for_pictures;
+pub(crate) use page_chrome::{asks_for_pictures, site_title};
 pub mod build_shared;
 pub mod credits;
 pub mod empty_home;

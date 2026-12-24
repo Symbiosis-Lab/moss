@@ -51,7 +51,7 @@ impl Built {
     }
 
     /// The feed, which carries no markdown copy, so no word of a copy reaches it.
-    fn feed(&self) -> String {
+    pub(crate) fn feed(&self) -> String {
         let xml = self.read("rss.xml");
         assert!(!xml.contains("source:markdown"), "{xml}");
         xml
