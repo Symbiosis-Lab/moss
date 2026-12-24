@@ -87,7 +87,7 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     /// A message about one reference, logged and never blocking.
-    fn about(message: String, source_path: &str, reference: &str) -> Self {
+    pub(crate) fn about(message: String, source_path: &str, reference: &str) -> Self {
         Self { message, source_path: source_path.to_string(), reference: reference.to_string(), kind: DiagnosticKind::Other }
     }
 }

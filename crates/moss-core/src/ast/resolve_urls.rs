@@ -554,9 +554,7 @@ fn resolve_link_urls(
         let target = match rooted_page {
             _ if is_wikilink => {
                 let (target, warning) = crate::resolve::fuzzy_path::resolve_wikilink_warned(path_part, graph, source_path);
-                found.diagnostics.extend(warning.map(|message| Diagnostic {
-                    message, source_path: source_path.to_string(), reference: raw.clone(), kind: DiagnosticKind::Other,
-                }));
+                found.diagnostics.extend(warning.map(|message| Diagnostic::about(message, source_path, &raw)));
                 target
             }
             // The root address names this one file; no search, no language-tree
@@ -586,12 +584,7 @@ fn resolve_link_urls(
             ResolvedRef::Unresolved => {
                 // A wiki name is not a browser address. Leaving it clickable
                 // could navigate to a different page with the same slug.
-                found.diagnostics.push(Diagnostic {
-                    message: format!("Unresolved link target: {raw}"),
-                    source_path: source_path.to_string(),
-                    reference: raw.clone(),
-                    kind: DiagnosticKind::Other,
-                });
+                found.diagnostics.push(Diagnostic::about(format!("Unresolved link target: {raw}"), source_path, &raw));
                 let href = if is_wikilink { String::new() } else { raw };
                 *link_url = Url::Resolved(ResolvedUrl::new(href, UrlKind::Internal));
             }
