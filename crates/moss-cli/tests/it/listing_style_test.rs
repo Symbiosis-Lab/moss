@@ -89,8 +89,7 @@ fn the_plugins_html_replaces_the_listing_and_its_head_and_files_ship() {
     assert!(page.contains(r#"<ul class="boardview"><li>"#), "{page}");
     assert!(!page.contains("moss-card"), "the default listing is still drawn: {page}");
     assert!(!page.contains("moss:listing"), "a marker is left: {page}");
-    assert!(page.contains(r#"<style>@import url("board.css") layer(plugins);</style>"#), "a theme must be able to restyle it: {page}");
-    assert!(page.contains(r#"<script src="board.js" defer>"#), "{page}");
+    assert!(page.contains(r#"<link rel="stylesheet" href="board.css">"#) && page.contains(r#"<script src="board.js" defer>"#), "{page}");
     assert_eq!(s.out("board/board.css").as_deref(), Some(".boardview{}"));
     assert_eq!(s.out("board/board.js").as_deref(), Some("void 0;"));
     assert!(s.manifest_lists("board/board.css") && s.manifest_lists("board/index.html"));

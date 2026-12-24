@@ -252,7 +252,7 @@ impl PageChromeContext<'_, '_> {
             user_css_link: Some(format!(
                 "{}{}",
                 self.assets.has_user_css.then(|| format!(
-                    "{}{}", if generated { "\n    " } else { "" }, layer_import(&paths.user_css_path(), "themes"),
+                    "{}{}", if generated { "\n    " } else { "" }, themes_layer_import(&paths.user_css_path()),
                 )).unwrap_or_default(),
                 page_css_link,
             )).filter(|tags| !tags.is_empty()),
@@ -343,7 +343,7 @@ impl PageOwnedAssets {
     pub fn link(&self, page_source: Option<&str>, paths: &PathResolver) -> String {
         page_source.and_then(|p| self.by_page.get(p)).and_then(|pair| pair.css.as_ref()).map_or_else(
             String::new,
-            |css| format!("\n    {}", layer_import(&Self::href(css, paths), "themes")),
+            |css| format!("\n    {}", themes_layer_import(&Self::href(css, paths))),
         )
     }
 
@@ -356,12 +356,12 @@ impl PageOwnedAssets {
     }
 }
 
-/// A stylesheet imported into one of moss's cascade layers. Browsers ignore a
+/// A stylesheet imported into the `themes` cascade layer. Browsers ignore a
 /// `layer` attribute on `<link>`; `@import … layer()` is the standard form.
 /// `<style>` is raw text, so the URL is a CSS string and `<` is escaped so
 /// it can never close the element. It needs no `style-src` beyond the inline
 /// `<style>` moss already ships.
-pub(crate) fn layer_import(href: &str, layer: &str) -> String {
+pub(crate) fn themes_layer_import(href: &str) -> String {
     let mut url = String::with_capacity(href.len());
     for c in href.chars() {
         match c {
@@ -371,7 +371,7 @@ pub(crate) fn layer_import(href: &str, layer: &str) -> String {
             c => url.push(c),
         }
     }
-    format!(r#"<style>@import url("{url}") layer({layer});</style>"#)
+    format!(r#"<style>@import url("{url}") layer(themes);</style>"#)
 }
 
 /// The URL of every top-level `@import` in `css`, as written.
@@ -430,12 +430,12 @@ pub(crate) fn header_none_attr(headerless: bool) -> &'static str {
 
 #[cfg(test)]
 mod theme_import_tests {
-    use super::{css_import_urls, layer_import};
+    use super::{css_import_urls, themes_layer_import};
 
     #[test]
     fn the_import_reads_back_the_url_it_was_given() {
         let href = r#"/a "b"\c</style>.css"#;
-        let tag = layer_import(href, "themes");
+        let tag = themes_layer_import(href);
         assert!(!tag.trim_end_matches("</style>").contains("</style"), "{tag}");
         let css = tag.strip_prefix("<style>").and_then(|t| t.strip_suffix("</style>")).unwrap();
         assert!(css.ends_with(" layer(themes);"), "{css}");

@@ -45,7 +45,6 @@ All notable changes to moss will be documented here.
 ### Changed
 
 - Choose which form answers can become page text. List their field IDs in `publish_fields` under `[forms.<name>]` in `.moss/config.toml`. Every other answer stays in the private archive. A form without the list no longer creates inbox pages. `title` now takes a field ID, not a question's wording.
-- A site's theme now overrides a plugin's stylesheet, both a block's and a listing style's. moss imports it into the `plugins` cascade layer, so even a plain `h1` or `button` rule in the theme reaches inside the plugin's part of the page. If a block looks different, scope that theme rule to your prose, or add a theme rule for the block's element.
 
 ## [0.15.35] - 2026-12-22
 
