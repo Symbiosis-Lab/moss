@@ -327,15 +327,15 @@ fn run_pipeline_only_through_site_run() {
         .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     bypass.sort();
-    assert!(bypass.is_empty(), "these log outside a turn, so their warnings land in another test's capture: {bypass:?} (use site::build_full, site::build_sealed, site::run or site::rename_with_refs, or hold a site::turn() around process_markdown_file or scan_folder)");
+    assert!(bypass.is_empty(), "these log outside a turn, so their warnings land in another test's capture: {bypass:?} (use site::build_full, site::build_sealed, site::run or site::rename_with_refs, or hold a site::turn() around process_markdown_file, scan_folder or start_server)");
 }
 
-/// A file that builds or renames without `site`, or renders a page or scans a
-/// folder without taking a turn.
+/// A file that builds or renames without `site`, or renders a page, scans a
+/// folder or starts a server without taking a turn.
 fn bypasses_a_turn(text: &str) -> bool {
     let calls = |names: &[&str]| names.iter().any(|n| text.contains(n));
     calls(&["run_pipeline(", "build_sealed_now(", "rename_entry_with_refs_core("])
-        || (calls(&["process_markdown_file(", "scan_folder("]) && !text.contains("site::turn()"))
+        || (calls(&["process_markdown_file(", "scan_folder(", "start_server("]) && !text.contains("site::turn()"))
 }
 
 #[test]
@@ -345,5 +345,6 @@ fn a_file_rendering_without_a_turn_is_caught() {
     assert!(bypasses_a_turn("run_pipeline(config)"));
     assert!(bypasses_a_turn("build_sealed_now(&root)"));
     assert!(bypasses_a_turn("let ps = scan_folder(&root);"));
+    assert!(bypasses_a_turn("rt.block_on(start_server(config))"));
     assert!(bypasses_a_turn("let _turn = crate::site::turn();\nrename_entry_with_refs_core(root, old, new)"));
 }

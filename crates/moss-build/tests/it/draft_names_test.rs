@@ -164,6 +164,7 @@ fn the_page_of_a_folder_left_with_only_drafts_goes_without_a_refusal() {
 
 /// The preview's answer at each address, from the folder's last build.
 fn previewed(site: &Site, addresses: &[&str]) -> Vec<String> {
+    let _turn = site::turn();
     use moss_build::ops::serve::{start_server, ServeConfig};
     let rt = tokio::runtime::Runtime::new().unwrap();
     let cell = moss_build::moss_paths::Served::initial(&MossPaths::new(&site.root)).into_cell();
