@@ -13,6 +13,8 @@ All notable changes to moss will be documented here.
 - A dialog no longer opens with a blue line under its title.
 - Saving a page on a site with many pictures updates the preview sooner: moss no longer searches all the site's pictures again for every page to find its cover.
 - A linked page that never answers no longer holds up every `moss build` by ten seconds. After one timeout, builds go on without its preview for an hour; publishing still asks for it.
+- `moss build` no longer reads every finished video again when none of them changed, so a small edit on a site with many videos builds faster.
+- When two video files in a folder are identical, each one's page gets the current video. Before, the second could keep an older version if two builds overlapped.
 
 ### New
 

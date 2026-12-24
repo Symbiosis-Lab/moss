@@ -1335,6 +1335,12 @@ impl<V: Clone + Send + Sync + 'static> Singleflight<V> {
         }
     }
 
+    /// How many callers wait on `key`, besides the map and the one doing the work.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self, key: &str) -> usize {
+        self.in_flight.lock().unwrap().get(key).map_or(0, |slot| std::sync::Arc::strong_count(slot).saturating_sub(2))
+    }
+
     /// Execute `work_fn` for `key`, or wait for an existing execution.
     ///
     /// Convenience wrapper around `try_start`/`complete`/`abort` for sync

@@ -1004,7 +1004,8 @@ fn finish_run(
     converted_count: u32,
 ) {
     let total = ctx.video_items.len() as u32;
-    emit_video_outputs_via_channel(Path::new(&ctx.source_path), tx, produced_video_paths, &ctx.staging_dir, objects, services.assets.as_deref());
+    emit_video_outputs_via_channel(Path::new(&ctx.source_path), tx, produced_video_paths, &ctx.staging_dir, objects, services.assets.as_deref(),
+        &MossPaths::from_moss_dir(ctx.moss_dir.clone()).cache_video_output_hash_memo());
     super::output_emit::send_derivations(tx, derived_paths);
 
     // CLI stderr summary (headless only)
@@ -1368,50 +1369,44 @@ pub(crate) fn run_video_conversion(
             let relative_thumb = asset_paths::to_thumb(&mapped_source);
             let output_mp4 = ctx.staging_dir.join(&relative_mp4);
 
+            // Build progress callback closure for fine-grained encoding updates.
+            // Fires in both modes; a headless build's reporter discards.
+            let reporter = services.reporter.as_ref();
+            let progress_callback = |fraction: f64| {
+                let overall_fraction = (finished as f64 + fraction) / total as f64;
+                reporter.report(&PipelineEvent::VideoProgress {
+                    filename: filename.clone(),
+                    current_video: current,
+                    total_videos: total,
+                    phase: "encoding".to_string(),
+                    video_fraction: fraction,
+                    overall_fraction,
+                });
+            };
+            // Process registry and cancel flag: always passed. Harmless in
+            // headless (registry is empty, cancel_flag stays false).
+            let convert = || convert_single_video(
+                &ffmpeg, &source_file, &source_oid, &relative_mp4, &relative_thumb,
+                &temp_dir, &ctx.staging_dir, &objects, &transforms,
+                &item_config, &mp4_params, &thumb_params,
+                Some(&*services.processes), Some(&*local_cancel), Some(&progress_callback),
+            );
+
             // Singleflight dedup: if another task is already converting this source_oid,
-            // block until it finishes and reuse its result. Only the first caller runs
-            // FFmpeg — all others block until the first completes.
+            // block until it finishes. Only the first caller runs FFmpeg.
             //
             // The error is carried inside VideoConversionOutcome.error so all waiters
             // (shared callers) receive the full error message, not just a silent sentinel.
-            let (sf_result, was_shared) = {
-                services.in_flight_videos.do_work(&source_oid, || {
-                    // Build progress callback closure for fine-grained encoding updates.
-                    // Fires in both modes; a headless build's reporter discards.
-                    let reporter = services.reporter.as_ref();
-                    let progress_callback = |fraction: f64| {
-                        let overall_fraction = (finished as f64 + fraction) / total as f64;
-                        reporter.report(&PipelineEvent::VideoProgress {
-                            filename: filename.clone(),
-                            current_video: current,
-                            total_videos: total,
-                            phase: "encoding".to_string(),
-                            video_fraction: fraction,
-                            overall_fraction,
-                        });
-                    };
+            let (mut sf_result, was_shared) = services.in_flight_videos.do_work(&source_oid, &convert);
 
-                    // Process registry and cancel flag: always passed. Harmless in
-                    // headless (registry is empty, cancel_flag stays false).
-                    convert_single_video(
-                        &ffmpeg,
-                        &source_file,
-                        &source_oid,
-                        &relative_mp4,
-                        &relative_thumb,
-                        &temp_dir,
-                        &ctx.staging_dir,
-                        &objects,
-                        &transforms,
-                        &item_config,
-                        &mp4_params,
-                        &thumb_params,
-                        Some(&*services.processes),
-                        Some(&*local_cancel),
-                        Some(&progress_callback),
-                    )
-                })
-            };
+            // The first caller linked its own paths, and another file with the same
+            // bytes has other ones: a cache hit now links this item's.
+            if was_shared && sf_result.as_ref().is_some_and(|o| o.error.is_none()) {
+                if superseded_or_cancelled() {
+                    break 'item abandonment(is_cancelled());
+                }
+                sf_result = Some(convert());
+            }
 
             // Release the encode slot before the fallback-copy / event-emission
             // tail — only the singleflight block needs to hold it.
@@ -1524,7 +1519,7 @@ pub(crate) fn run_video_conversion(
                     ))
                     .into_iter()
                     .collect(),
-                encoded: outcome.mp4_from == Mp4From::Encoded && !was_shared,
+                encoded: outcome.mp4_from == Mp4From::Encoded,
                 derived: Some(rendition_key(&source_oid, &compression_config)),
             }
         };
@@ -1612,6 +1607,7 @@ fn emit_video_outputs_via_channel(
     staging_dir: &Path,
     objects: &crate::build::cache::ObjectStore,
     registry: Option<&crate::types::assets::AssetRegistry>,
+    hash_memo: &Path,
 ) {
     super::output_emit::OutputEmit {
         kind: &VIDEO_OUTPUTS,
@@ -1622,7 +1618,7 @@ fn emit_video_outputs_via_channel(
         suppressed: &std::collections::HashSet::new(),
         registry,
     }
-    .run(paths);
+    .run_remembering(paths, hash_memo);
 }
 
 /// A SHA-256 over one video's `(path, size, mtime)` plus the compression
@@ -2125,8 +2121,9 @@ pub(crate) fn dispatch_video_conversions(
             let dropped_advisory = svc.cancellation.retain_item_fingerprints(&current_paths);
 
             let root = Path::new(&background_ctx.source_path);
+            let hash_memo = MossPaths::from_moss_dir(background_ctx.moss_dir.clone()).cache_video_output_hash_memo();
             for paths in [&skip_paths, &carry_forward_paths] {
-                emit_video_outputs_via_channel(root, &tx, paths, &background_ctx.staging_dir, &store.objects, svc.assets.as_deref());
+                emit_video_outputs_via_channel(root, &tx, paths, &background_ctx.staging_dir, &store.objects, svc.assets.as_deref(), &hash_memo);
             }
             super::output_emit::send_derivations(&tx, skip_derived);
             svc.cancellation.forget_landed(
@@ -3363,6 +3360,7 @@ pub(crate) mod tests {
             &staging,
             &crate::build::cache::ObjectStore::new(tmp.path().join("cache")),
             None,
+            &tmp.path().join("memo.json"),
         );
         let mut registered = 0;
         while let Ok(msg) = rx.try_recv() {
@@ -4408,7 +4406,7 @@ pub(crate) mod tests {
         let paths = vec![(mp4_key.clone(), None), (thumb_key.clone(), None)];
         // blocking_send requires a non-async thread.
         tokio::task::spawn_blocking(move || {
-            emit_video_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging, &crate::build::cache::ObjectStore::new(staging.join("cache")), None);
+            emit_video_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging, &crate::build::cache::ObjectStore::new(staging.join("cache")), None, &staging.join("memo.json"));
         })
         .await
         .unwrap();
@@ -4453,7 +4451,7 @@ pub(crate) mod tests {
         let paths = vec![("a.mp4".to_string(), None), ("b.mp4".to_string(), Some(oid))];
         let staging_c = staging.clone();
         tokio::task::spawn_blocking(move || {
-            emit_video_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_c, &objects, None);
+            emit_video_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_c, &objects, None, &staging_c.join("memo.json"));
         })
         .await
         .unwrap();
@@ -4484,7 +4482,7 @@ pub(crate) mod tests {
         let paths = vec![("here.mp4".to_string(), None), ("gone.mp4".to_string(), None)];
         let reg = registry.clone();
         tokio::task::spawn_blocking(move || {
-            emit_video_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging, &objects, Some(reg.as_ref()));
+            emit_video_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging, &objects, Some(reg.as_ref()), &staging.join("memo.json"));
         })
         .await
         .unwrap();
@@ -4524,7 +4522,7 @@ pub(crate) mod tests {
         let paths = vec![(mp4_key.clone(), None), (thumb_key.clone(), None)];
         let staging_a_clone = staging_a.clone();
         tokio::task::spawn_blocking(move || {
-            emit_video_outputs_via_channel(Path::new(""), &Some(tx_a), &paths, &staging_a_clone, &crate::build::cache::ObjectStore::new(staging_a_clone.join("cache")), None);
+            emit_video_outputs_via_channel(Path::new(""), &Some(tx_a), &paths, &staging_a_clone, &crate::build::cache::ObjectStore::new(staging_a_clone.join("cache")), None, &staging_a_clone.join("memo.json"));
         })
         .await
         .unwrap();
@@ -4565,7 +4563,7 @@ pub(crate) mod tests {
         let paths_b = vec![(mp4_key.clone(), None), (thumb_key.clone(), None)];
         let staging_b_clone = staging_b.clone();
         tokio::task::spawn_blocking(move || {
-            emit_video_outputs_via_channel(Path::new(""), &Some(tx_b), &paths_b, &staging_b_clone, &crate::build::cache::ObjectStore::new(staging_b_clone.join("cache")), None);
+            emit_video_outputs_via_channel(Path::new(""), &Some(tx_b), &paths_b, &staging_b_clone, &crate::build::cache::ObjectStore::new(staging_b_clone.join("cache")), None, &staging_b_clone.join("memo.json"));
         })
         .await
         .unwrap();
@@ -5042,12 +5040,131 @@ pub(crate) mod tests {
         assert!(crate::build::media::decode::sniff_decode(&staged_thumb).is_ok());
     }
 
+    /// One worker run over `items`, registered through a coordinator.
+    async fn convert_and_seal(svc: &BuildServices, ctx: &crate::types::services::BackgroundContext) -> crate::build::manifest::SealedManifest {
+        use crate::build::coordinator::test_utils;
+        let (tx, rx) = test_utils::build_test_coordinator();
+        let (svc, ctx) = (svc.clone(), ctx.clone());
+        let run = tokio::task::spawn_blocking(move || {
+            run_video_conversion(&svc, &ctx, 0, Some(tx));
+        });
+        let sealed = test_utils::drain_into_sealed(rx, crate::types::content::SiteHashes::default()).await;
+        run.await.unwrap();
+        sealed
+    }
+
+    /// Unchanged outputs are hashed once: the next run takes each hash from the
+    /// memo by oid and reads no staged file.
+    #[tokio::test]
+    async fn an_unchanged_video_output_is_not_read_again_to_register_it() {
+        use crate::build::media::manifest_hash_memo::ManifestHashMemo;
+        use crate::types::content::file_entry;
+        let Some(bin) = crate::build::media::ffmpeg::ffmpeg_or_skip() else { return };
+        let tmp = portable_tmpdir();
+        let (vault, staging, moss_dir) = (tmp.path().join("vault"), tmp.path().join("stage"), tmp.path().join(".moss"));
+        std::fs::create_dir_all(&staging).unwrap();
+        let item = "videos/clip.mov";
+        seed_cached_video_entries(&vault, &moss_dir, item, b"the mp4", b"the thumb", Some(b"the poster"));
+        mark_cached_video_valid(&vault, &moss_dir, item);
+        let ctx = BackgroundContext {
+            video_items: vec![item.to_string()],
+            source_path: vault.display().to_string(),
+            staging_dir: staging.clone(),
+            moss_dir: moss_dir.clone(),
+            ffmpeg_bin_path: Some(bin),
+            ..BackgroundContext::for_test()
+        };
+        let svc = BuildServices::headless();
+        let memo_path = MossPaths::from_moss_dir(moss_dir).cache_video_output_hash_memo();
+        let real = crate::build::assets::paths::compute_binary_hash(b"the mp4");
+
+        let first = convert_and_seal(&svc, &ctx).await;
+        let oid = first.staged_oid("videos/clip.mp4").expect("a cached mp4 is sent with its oid").to_string();
+        assert_eq!(first.files()["videos/clip.mp4"], file_entry(&real));
+        let memo = ManifestHashMemo::load(&memo_path);
+        assert_eq!(memo.get(&oid), Some(real), "the first read is remembered by oid");
+
+        // A remembered hash the file does not have shows the file was not read.
+        memo.record(&oid, "0123456789abcdef".to_string());
+        memo.save(&memo_path).unwrap();
+        let second = convert_and_seal(&svc, &ctx).await;
+        assert_eq!(second.files()["videos/clip.mp4"], file_entry("0123456789abcdef"));
+    }
+
+    /// Two files with the same bytes share one conversion, but each has its own
+    /// outputs: the run that waited must replace what an earlier build left at
+    /// its path, not register the shared oid over it.
+    #[tokio::test]
+    async fn a_run_that_waited_for_a_shared_conversion_links_its_own_outputs() {
+        let Some(bin) = crate::build::media::ffmpeg::ffmpeg_or_skip() else { return };
+        let tmp = portable_tmpdir();
+        let (vault, staging, moss_dir) = (tmp.path().join("vault"), tmp.path().join("stage"), tmp.path().join(".moss"));
+        let item = "videos/second.mov";
+        seed_cached_video_entries(&vault, &moss_dir, item, b"new mp4", b"new thumb", Some(b"new poster"));
+        mark_cached_video_valid(&vault, &moss_dir, item);
+        std::fs::create_dir_all(staging.join("videos")).unwrap();
+        std::fs::write(staging.join("videos/second.mp4"), b"old mp4").unwrap();
+        let ctx = BackgroundContext {
+            video_items: vec![item.to_string()],
+            source_path: vault.display().to_string(),
+            staging_dir: staging.clone(),
+            moss_dir: moss_dir.clone(),
+            ffmpeg_bin_path: Some(bin),
+            ..BackgroundContext::for_test()
+        };
+        let svc = BuildServices::headless();
+        let objects = crate::build::cache::ObjectStore::for_site(&MossPaths::from_moss_dir(moss_dir));
+        // What the other run answers with: its own copies, linked at its own path.
+        let theirs = VideoConversionOutcome {
+            mp4_from: Mp4From::Cache,
+            error: None,
+            thumb_linked: true,
+            mp4_oid: Some(objects.store_bytes(b"new mp4").unwrap()),
+            thumb_oid: Some(objects.store_bytes(b"new thumb").unwrap()),
+            hero_poster_oid: Some(objects.store_bytes(b"new poster").unwrap()),
+            hls_entries: Vec::new(),
+        };
+        let source_oid = crate::build::cache::ObjectStore::hash_file(&vault.join(item)).unwrap();
+        let (started, has_started) = std::sync::mpsc::channel();
+        let flights = svc.in_flight_videos.clone();
+        let leader = std::thread::spawn(move || {
+            flights.do_work(&source_oid, || {
+                started.send(()).unwrap();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                while flights.waiting(&source_oid) == 0 {
+                    assert!(std::time::Instant::now() < deadline, "the second run never waited");
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                theirs
+            });
+        });
+        has_started.recv().unwrap();
+        let sealed = convert_and_seal(&svc, &ctx).await;
+        leader.join().expect("the second run waited for the first");
+
+        assert_eq!(std::fs::read(staging.join("videos/second.mp4")).unwrap(), b"new mp4");
+        let hash = crate::build::assets::paths::compute_binary_hash(b"new mp4");
+        assert_eq!(sealed.files()["videos/second.mp4"], crate::types::content::file_entry(&hash));
+    }
+
+    /// Stamp a seeded video's cached outputs as validated, so a run takes them
+    /// as they are instead of probing bytes no encoder made.
+    fn mark_cached_video_valid(vault: &Path, moss_dir: &Path, item: &str) {
+        use crate::build::cache::{BlobValidation, ObjectStore, RecordMode, TransformCache};
+        let transforms = TransformCache::for_site(&MossPaths::from_moss_dir(moss_dir.to_path_buf()));
+        let mut record = transforms.get_with(&ObjectStore::hash_file(&vault.join(item)).unwrap(), RecordMode::Request).unwrap();
+        for entry in record.transforms.values_mut() {
+            entry.validation = Some(BlobValidation { version: VALIDATOR_VERSION, size: entry.size });
+        }
+        transforms.put(&record, RecordMode::Request).unwrap();
+    }
+
     /// A video another machine encoded, its MP4 still in the cloud here, is
     /// downloaded rather than encoded again, so the published file keeps its
     /// bytes, and a local video listed after it is not kept waiting for it.
     #[test]
     fn a_cloud_held_video_encode_is_fetched_after_the_local_ones_not_made_again() {
-        use crate::build::cache::{BlobValidation, ObjectStore, RecordMode, TransformCache};
+        use crate::build::cache::{ObjectStore, RecordMode, TransformCache};
         use crate::build::ports::reporter::BuildReporter;
         #[derive(Default)]
         struct Ready(std::sync::Mutex<Vec<String>>);
@@ -5068,12 +5185,9 @@ pub(crate) mod tests {
         let mut held_mp4 = std::path::PathBuf::new();
         for (item, mp4) in [(held, b"published mp4".as_slice()), (local, b"local mp4".as_slice())] {
             seed_cached_video_entries(&vault, &moss_dir, item, mp4, b"published thumb", Some(b"published poster"));
-            let mut record = transforms.get_with(&ObjectStore::hash_file(&vault.join(item)).unwrap(), RecordMode::Request).unwrap();
-            for entry in record.transforms.values_mut() {
-                entry.validation = Some(BlobValidation { version: VALIDATOR_VERSION, size: entry.size });
-            }
-            transforms.put(&record, RecordMode::Request).unwrap();
+            mark_cached_video_valid(&vault, &moss_dir, item);
             if item == held {
+                let record = transforms.get_with(&ObjectStore::hash_file(&vault.join(item)).unwrap(), RecordMode::Request).unwrap();
                 held_mp4 = ObjectStore::for_site(&paths).blob_path(&record.transforms["video/mp4"].oid);
             }
         }

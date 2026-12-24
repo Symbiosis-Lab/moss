@@ -543,6 +543,12 @@ impl MossPaths {
         self.cache_dir().join("image-output-hash-memo.json")
     }
 
+    /// `build_dir()/cache/video-output-hash-memo.json` — the same memo for
+    /// video outputs, its own file for the same reason.
+    pub fn cache_video_output_hash_memo(&self) -> PathBuf {
+        self.cache_dir().join("video-output-hash-memo.json")
+    }
+
     /// `build_dir()/index/` — holding area for the search bundle.
     ///
     /// Deliberately NOT under `staging/` or a generation: the index is built
