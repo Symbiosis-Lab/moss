@@ -167,7 +167,10 @@ export function referenceProblems(state: EditorState, inputs: ProblemInputs): { 
       const env = target ? inputs.resolvedCache.get(target, embed, wiki) : undefined;
       if (!env) continue;
       const construct = { from: nodeFrom, to: nodeTo };
-      if (env.kind.kind === 'ambiguous-note') {
+      // Other files, found or missing, carry candidates too and are reported below.
+      const note = wiki && !env.resolved && (env.kind.kind === 'transclusion' || env.kind.kind === 'link');
+      const shown = note ? env.candidates[0] : undefined;
+      if (shown) {
         // A wiki alias is display text. Mark and edit the destination the pointer acts on.
         const site = !embed && referenceSiteAt(state, nodeFrom);
         const path = site ? { from: site.targetFrom, to: site.targetTo } : { from, to };
@@ -176,7 +179,7 @@ export function referenceProblems(state: EditorState, inputs: ProblemInputs): { 
         const fragment = hash < 0 ? '' : target.slice(hash);
         problems.push({
           ...path, construct, title: target, consequence: 'warns',
-          sentence: t('problem.note_ambiguous'),
+          sentence: t(env.candidates.length > 1 ? 'problem.note_ambiguous' : 'problem.note_folder', { winner: shown }),
           fixes: env.candidates.map((candidate) => ({
             label: t('problem.fix_use', { ref: candidate }),
             run: (view) => replacePath(view, path, target, `/${candidate}${fragment}`),

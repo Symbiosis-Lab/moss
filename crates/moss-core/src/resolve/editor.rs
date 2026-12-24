@@ -46,18 +46,18 @@ pub fn resolve_references(input: &ResolveInput) -> Vec<EditorReferenceResolution
         if target.is_wiki {
             let written = norm.split('|').next().unwrap_or(&norm).trim();
             let (file, suffix) = super::fuzzy_path::split_url_path(written);
-            if let Some(mut notes) = super::fuzzy_path::wiki_notes(file, assets, &input.from_source) {
+            // A rooted link that names no source is an address, looked up below as any other.
+            let note = super::fuzzy_path::wiki_note(file, assets, &input.from_source)
+                .filter(|note| note.file.is_some() || target.is_embed || !file.starts_with('/'));
+            if let Some(note) = note {
                 let suffix = crate::ast::resolve_urls::slug_wikilink_suffix(suffix);
                 let anchor = suffix.split_once('#').map(|(_, fragment)| fragment.to_owned());
                 let mut out = EditorReferenceResolution {
                     target: target.text.clone(), is_embed: target.is_embed, kind: ReferenceKind::NotFound,
                     resolved: None, url: None, anchor: anchor.clone(), resolved_path: None,
-                    message: None, candidates: Vec::new(),
+                    message: None, candidates: note.choices(),
                 };
-                if notes.len() > 1 {
-                    out.kind = ReferenceKind::AmbiguousNote;
-                    out.candidates = notes;
-                } else if let Some(path) = notes.pop() {
+                if let Some(path) = note.file {
                     out.kind = if target.is_embed { ReferenceKind::Transclusion } else {
                         out.url = article_index.as_ref().and_then(|idx| idx.by_source.get(&path)).map(|url| format!("{url}{suffix}"));
                         ReferenceKind::Link { anchor }

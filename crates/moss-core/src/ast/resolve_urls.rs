@@ -552,7 +552,13 @@ fn resolve_link_urls(
         // visitor must NOT collapse it to a final `Url::Resolved` or
         // page_map decoding silently breaks.
         let target = match rooted_page {
-            _ if is_wikilink => crate::resolve::fuzzy_path::resolve_wikilink(path_part, graph, source_path),
+            _ if is_wikilink => {
+                let (target, warning) = crate::resolve::fuzzy_path::resolve_wikilink_warned(path_part, graph, source_path);
+                found.diagnostics.extend(warning.map(|message| Diagnostic {
+                    message, source_path: source_path.to_string(), reference: raw.clone(), kind: DiagnosticKind::Other,
+                }));
+                target
+            }
             // The root address names this one file; no search, no language-tree
             // scoping from the referencing page.
             Some(rel) => ResolvedRef::Found(rel.to_string()),
@@ -571,6 +577,11 @@ fn resolve_link_urls(
                 // keep their suffix raw — a literal author-supplied URL.
                 let suffix = if is_wikilink { slug_wikilink_suffix(suffix) } else { suffix.to_string() };
                 *link_url = Url::Unresolved(format!("moss-resolved:{resolved}{suffix}"));
+            }
+            // No source has this path, so it is an address, such as one a
+            // page's `url:` sets. The link audit reports one nothing is served at.
+            ResolvedRef::Unresolved if raw.starts_with('/') => {
+                *link_url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::Internal));
             }
             ResolvedRef::Unresolved => {
                 // A wiki name is not a browser address. Leaving it clickable

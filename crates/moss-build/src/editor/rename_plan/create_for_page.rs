@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use moss_core::resolve::fuzzy_path::{resolve_wikilink, ResolvedRef};
+use moss_core::resolve::fuzzy_path::{resolve_reference, wiki_note, ResolvedRef};
 use moss_core::resolve::reference::{classify_reference, ReferenceContext};
 
 use super::apply::missing_parents;
@@ -109,7 +109,10 @@ fn shortest_spelling(files: &[String], from: &str, target: &str, folder: bool) -
             let hit = classify_reference(&format!("{spelling}/"), from, true, &ctx).target_path;
             hit.is_some_and(|t| t == bare || t == target)
         } else {
-            matches!(resolve_wikilink(&spelling, &idx.graph, from), ResolvedRef::Found(p) if p == target)
+            match wiki_note(&spelling, &idx.graph, from) {
+                Some(note) => note.only() == Some(target),
+                None => matches!(resolve_reference(&spelling, &idx.graph, from), ResolvedRef::Found(p) if p == target),
+            }
         };
         reaches.then(|| if folder { format!("{spelling}/") } else { spelling })
     }).or_else(|| (!folder).then(|| format!("/{target}")))

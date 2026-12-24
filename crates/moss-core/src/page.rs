@@ -166,19 +166,19 @@ pub fn check_page(source_path: &str, text: &str, site: &SiteInputs) -> Vec<Diagn
         if !is_local_target(target) {
             continue;
         }
+        let mut doubt = None;
         let missing = match reference.syntax {
             RefSyntax::MarkdownLink { .. } | RefSyntax::Definition { .. } =>
                 crate::source_edit::policy::is_page_path(std::path::Path::new(target)) && graph.resolve_path(target, source_path).is_none(),
             RefSyntax::MarkdownImage { .. } | RefSyntax::StructuralAsset => false,
-            _ => matches!(crate::resolve::fuzzy_path::resolve_wikilink(target, &graph, source_path),
-                crate::resolve::fuzzy_path::ResolvedRef::Unresolved),
+            _ => {
+                let (found, warning) = crate::resolve::fuzzy_path::resolve_wikilink_warned(target, &graph, source_path);
+                doubt = warning;
+                found == crate::resolve::fuzzy_path::ResolvedRef::Unresolved
+            }
         };
-        if missing {
-            diagnostics.push(diagnostic(
-                Severity::Warning,
-                format!("unresolved link `{}`", reference.text),
-                Some(offset + line_at(body, reference.byte_from)),
-            ));
+        if let Some(message) = missing.then(|| format!("unresolved link `{}`", reference.text)).or(doubt) {
+            diagnostics.push(diagnostic(Severity::Warning, message, Some(offset + line_at(body, reference.byte_from))));
         }
     }
     diagnostics

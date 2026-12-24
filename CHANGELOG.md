@@ -4,6 +4,10 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A page keeps the text and links it had when several notes share a name. `![[plan]]` shows the nearest one again, as before 0.15.35, instead of nothing. When the page does not settle which note is meant, the build and the editor say which one is shown and how to choose another. A `[[/address/]]` link to an address a page sets with `url:` works again too.
+
 ## [0.15.35] - 2026-12-22
 
 ### New

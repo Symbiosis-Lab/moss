@@ -249,8 +249,8 @@ pub fn insert_for(t: &Target, ctx: &InsertCtx<'_>) -> String {
                 // A stem can itself end in .md. Even a unique stem may
                 // therefore spell a different note's full filename.
                 let selects = |names| matches!(
-                    crate::resolve::fuzzy_path::wiki_notes(short, names, ctx.from_rel).as_deref(),
-                    Some([only]) if *only == rel
+                    crate::resolve::fuzzy_path::wiki_note(short, names, ctx.from_rel),
+                    Some(note) if note.only() == Some(rel.as_str())
                 );
                 if !ctx.prefix.starts_with('/') && ctx.names.is_none_or(selects) {
                     short.to_owned()

@@ -397,7 +397,7 @@ export function assetCardProvider(
     for (const target of extractImageTargets(state)) {
       if (pos < target.from || pos > target.to) continue;
       const env = resolvedCache.get(target.target, true, target.wiki);
-      if (env?.kind.kind === 'anchor' || env?.kind.kind === 'ambiguous-note') return null;
+      if (env?.kind.kind === 'anchor') return null;
       const body = buildHoverDom(env);
       const embed = embedAt(state, pos);
       if (!opts || !embed) return { title: target.target, body };

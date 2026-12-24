@@ -862,7 +862,7 @@ describe('hitSiteAt: the pointer is on a reference only over its destination', (
   test.each(['[[note]]', '![[note]]'])('following %s cannot borrow a matching Markdown destination', (doc) => {
     const cache: ReferenceCacheRead = {
       get: (_, embed, wiki) => ({
-        kind: { kind: wiki ? 'ambiguous-note' : 'link' },
+        kind: { kind: wiki ? 'not-found' : 'link' },
         resolved_path: wiki && embed === doc.startsWith('!') ? null : '/other/note.md',
         resolved: null, url: null,
       } as EditorReferenceResolution),

@@ -94,16 +94,16 @@ pub fn heading_completions(
     scope: EditorScope,
 ) -> Result<Vec<WikilinkCompletion>, String> {
     let from = rel_to_root(Path::new(from_file), Path::new(project_path));
-    let notes;
+    let note;
     let relative_page = if !matches!(syntax, LinkSyntax::Wikilink | LinkSyntax::Embed) {
         page
     } else if page.is_empty() {
         &from
     } else {
         let names = names_of(&scoped_targets(project_path, scope));
-        notes = moss_core::resolve::fuzzy_path::wiki_notes(page, &names, &from);
-        let Some([only]) = notes.as_deref() else { return Ok(Vec::new()) };
-        only.as_str()
+        note = moss_core::resolve::fuzzy_path::wiki_note(page, &names, &from).and_then(|note| note.file);
+        let Some(file) = note.as_deref() else { return Ok(Vec::new()) };
+        file
     };
     let targets = heading_targets(project_path, relative_page)?;
     let ctx = InsertCtx { syntax, prefix, from_rel: relative_page, names: None };

@@ -34,12 +34,55 @@ pub fn resolve_reference(reference: &str, graph: &ContentGraph, from_path: &str)
     }
 }
 
-/// A wiki note is either an address or a complete trailing path. Keep the
-/// whole candidate set, including a miss, so the editor can explain ties and
-/// incremental builds notice a second note arriving at a different depth.
-/// None delegates non-note forms to the existing asset and folder rules.
-pub fn wiki_notes(reference: &str, graph: &ContentGraph, from: &str) -> Option<Vec<String>> {
-    use crate::content_graph::{join_written, normalize_path};
+/// What a wiki target names among the site's notes.
+#[derive(Debug, Default, PartialEq, Clone)]
+pub struct WikiNote {
+    /// The note the page shows, or none when no note has the written path.
+    pub file: Option<String>,
+    /// Every note whose path ends in the whole written path, sorted.
+    pub matches: Vec<String>,
+    /// Why the author may have meant another note.
+    pub doubt: Option<WikiDoubt>,
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum WikiDoubt {
+    /// Several notes match and nothing about the page settles which.
+    SeveralMatch,
+    /// The path starts with folders this site does not have.
+    FolderIgnored(String),
+}
+
+impl WikiNote {
+    /// The note, when no other matches. Text written for the author uses only
+    /// these, so a later file cannot make it unclear.
+    pub fn only(&self) -> Option<&str> {
+        match self.matches.as_slice() { [only] => Some(only), _ => None }
+    }
+
+    /// The matches with the note shown first, when the author has a choice to make.
+    pub fn choices(&self) -> Vec<String> {
+        let (Some(file), Some(_)) = (&self.file, &self.doubt) else { return Vec::new() };
+        std::iter::once(file).chain(self.matches.iter().filter(|m| *m != file)).cloned().collect()
+    }
+
+    fn warning(&self, reference: &str) -> Option<String> {
+        let file = self.file.as_deref()?;
+        Some(match self.doubt.as_ref()? {
+            WikiDoubt::SeveralMatch => format!(
+                "Several pages match [[{reference}]]: showing {file}, not {}. To choose one, write its full path, as in [[/{file}]]",
+                self.choices()[1..].join(", ")),
+            WikiDoubt::FolderIgnored(folder) => format!(
+                "[[{reference}]] shows {file}: the site has no folder {folder}. Write [[/{file}]]"),
+        })
+    }
+}
+
+/// The note a wiki target names: an address, or a complete trailing path.
+/// Among several, the graph's ranking picks. None delegates non-note forms to
+/// the existing asset and folder rules.
+pub fn wiki_note(reference: &str, graph: &ContentGraph, from: &str) -> Option<WikiNote> {
+    use crate::content_graph::{join_written, lang_tree_match, normalize_path};
     use crate::page_kind::PAGE_EXTENSIONS;
     use super::ext_kind::{reference_kind_for_ext, ExtKind};
 
@@ -55,33 +98,40 @@ pub fn wiki_notes(reference: &str, graph: &ContentGraph, from: &str) -> Option<V
     let rooted = reference.starts_with('/');
     let explicit = rooted || reference.split('/').any(|part| matches!(part, "." | ".."));
     let base = if explicit && !rooted { parent_dir(from) } else { "" };
-    let Some(path) = join_written(base, &reference) else { return Some(Vec::new()) };
+    let Some(path) = join_written(base, &reference) else { return Some(WikiNote::default()) };
     // Follow the stem index's trimming even when the filename has
     // spaces immediately before its extension.
-    let normalized = normalize_path(&path);
-    let wanted = if named_ext { normalized.rsplit_once('.').map_or(normalized.as_str(), |(stem, _)| stem.trim_end()) }
-        else { normalized.as_str() };
-    let suffix = format!("/{wanted}");
-    let mut notes = if named_ext { graph.files_with_stem_of(&path) }
-        else { graph.files_with_stem_of(&format!("{path}.md")) };
-    notes.retain(|file| {
+    let without_ext = |path: &str| {
+        let normalized = normalize_path(path);
+        if named_ext { normalized.rsplit_once('.').map_or(normalized.clone(), |(stem, _)| stem.trim_end().to_owned()) }
+        else { normalized }
+    };
+    let page_stem = |file: &str| {
         let normalized = normalize_path(file);
-        let Some((stem, file_ext)) = normalized.rsplit_once('.') else { return false };
-        if !PAGE_EXTENSIONS.contains(&file_ext) || (named_ext && ext != file_ext) { return false }
-        let candidate = stem.trim_end();
-        candidate == wanted || (!explicit && candidate.ends_with(&suffix))
-    });
-    if explicit && notes.len() > 1 {
-        let exact: Vec<_> = notes.iter().filter(|file| {
+        let (stem, file_ext) = normalized.rsplit_once('.')?;
+        (PAGE_EXTENSIONS.contains(&file_ext) && (!named_ext || ext == file_ext)).then(|| stem.trim_end().to_owned())
+    };
+    let wanted = without_ext(&path);
+    let suffix = format!("/{wanted}");
+    let mut matches = if named_ext { graph.files_with_stem_of(&path) }
+        else { graph.files_with_stem_of(&format!("{path}.md")) };
+    matches.retain(|file| page_stem(file).is_some_and(|stem| stem == wanted || (!explicit && stem.ends_with(&suffix))));
+    if explicit && matches.len() > 1 {
+        let exact: Vec<_> = matches.iter().filter(|file| {
             let written = if named_ext { file.as_str() } else { file.rsplit_once('.').map_or(file.as_str(), |(p, _)| p) };
             written == path
         }).cloned().collect();
-        if !exact.is_empty() { return Some(exact) }
+        if !exact.is_empty() { matches = exact }
     }
-    if notes.is_empty() && !named_ext {
-        // A folder can have an implicit home. Only delegate if the old
-        // lookup really names the requested folder or a non-page asset.
-        if let Some(found) = graph.resolve_path(&reference, from) {
+    if let [only] = matches.as_slice() {
+        return Some(WikiNote { file: Some(only.clone()), matches, doubt: None });
+    }
+    let found = graph.resolve_path(&reference, from);
+    if matches.is_empty() {
+        let Some(found) = found else { return Some(WikiNote::default()) };
+        // A folder can have an implicit home. Only delegate if the graph's
+        // answer really is the requested folder or a non-page asset.
+        if !named_ext {
             let normalized = normalize_path(&found);
             let dir = parent_dir(&normalized);
             if !crate::source_edit::policy::is_page_path(std::path::Path::new(&found))
@@ -89,19 +139,44 @@ pub fn wiki_notes(reference: &str, graph: &ContentGraph, from: &str) -> Option<V
                 return None;
             }
         }
+        // A folder above the site, written by an editor whose vault holds it.
+        // What is left must be a whole path from the site root. A first folder
+        // the site does have makes this a broken path, not a longer one.
+        let ignored = page_stem(&found).filter(|stem| !explicit && stem.contains('/'))
+            .and_then(|stem| Some(wanted.strip_suffix(&stem)?.strip_suffix('/')?.to_owned()))
+            .filter(|folders| !graph.has_top_dir(folders.split('/').next().unwrap_or(folders)));
+        return Some(ignored.map_or_else(WikiNote::default, |folders| WikiNote {
+            file: Some(found), matches, doubt: Some(WikiDoubt::FolderIgnored(folders)),
+        }));
     }
-    Some(notes)
+    let Some(file) = found.filter(|found| matches.contains(found)) else {
+        return Some(WikiNote { matches, ..WikiNote::default() });
+    };
+    let norm_from = normalize_path(from);
+    let from_lang = crate::home::lang_tree_prefix(&norm_from);
+    let beside = join_written(parent_dir(from), &reference).map(|path| without_ext(&path));
+    let sole = |settles: &dyn Fn(&str) -> bool| {
+        settles(&file) && matches.iter().filter(|m| settles(m)).count() == 1
+    };
+    let settled = sole(&|m| page_stem(m) == beside)
+        || sole(&|m| lang_tree_match(&normalize_path(m), from_lang) == 1);
+    Some(WikiNote { file: Some(file), matches, doubt: (!settled).then_some(WikiDoubt::SeveralMatch) })
+}
+
+/// [`resolve_wikilink`], with a warning when the author may have meant another note.
+pub fn resolve_wikilink_warned(reference: &str, graph: &ContentGraph, from: &str) -> (ResolvedRef, Option<String>) {
+    match wiki_note(reference, graph, from) {
+        None => (resolve_reference(reference, graph, from), None),
+        Some(note) => {
+            let warning = note.warning(reference);
+            // Record the winning page's URL dependency as well as its name set.
+            (note.file.map_or(ResolvedRef::Unresolved, |file| resolve_reference(&format!("/{file}"), graph, "")), warning)
+        }
+    }
 }
 
 pub fn resolve_wikilink(reference: &str, graph: &ContentGraph, from: &str) -> ResolvedRef {
-    match wiki_notes(reference, graph, from) {
-        None => resolve_reference(reference, graph, from),
-        // Record the winning page's URL dependency as well as its name set.
-        Some(notes) => match notes.as_slice() {
-            [only] => resolve_reference(&format!("/{only}"), graph, ""),
-            _ => ResolvedRef::Unresolved,
-        },
-    }
+    resolve_wikilink_warned(reference, graph, from).0
 }
 
 /// Compute the relative URL from one file to another using pretty URL format.

@@ -229,7 +229,7 @@ fn the_single_asset_lookup_opens_the_file_the_build_links_for_an_ambiguous_name(
 }
 
 #[test]
-fn wiki_notes_require_the_entire_suffix_or_a_literal_address() {
+fn a_wiki_note_needs_the_entire_suffix_and_the_nearest_match_is_shown() {
     let files = ["a/group/Status.md", "b/group/Status.md", "c/group/Status.md", "d/group/Status.md",
         "a/pages/post.md", "a/group/Owner.md", "a/group/screen.png"];
     let from = "a/pages/post.md";
@@ -242,9 +242,8 @@ fn wiki_notes_require_the_entire_suffix_or_a_literal_address() {
         };
         for text in ["Status", "group/Status.md", "group/Status#News|label"] {
             let r = run(text);
-            assert_eq!(r.kind, ReferenceKind::AmbiguousNote);
             assert_eq!(r.candidates, files[..4]);
-            assert!(r.resolved_path.is_none() && r.url.is_none());
+            assert_eq!(r.resolved_path.as_deref(), Some(files[0]));
         }
         for text in ["other/Status", "./Status.md", "../wrong/Status", "/group/Status", "../../../a/group/Status.md"] {
             assert_eq!(run(text).kind, ReferenceKind::NotFound, "{text}");
@@ -258,8 +257,9 @@ fn wiki_notes_require_the_entire_suffix_or_a_literal_address() {
     }
     let g = files::graph(&i.files);
     let render = |body: &str| crate::resolve::resolve_content(from, body, &g, &|file| Some(format!("READ {file}"))).content_markdown;
-    for text in ["group/Status", "../wrong/Status.md", "Status"] {
-        assert!(!render(&format!("![[{text}]]")).contains("READ"));
+    assert!(!render("![[../wrong/Status.md]]").contains("READ"));
+    for text in ["group/Status", "Status"] {
+        assert!(render(&format!("![[{text}]]")).contains("READ a/group/Status.md"));
     }
     assert!(render("![[../group/Status.md]]").contains("READ a/group/Status.md"));
     assert!(render("![[/d/group/Status]]").contains("READ d/group/Status.md"));
@@ -285,7 +285,7 @@ fn wiki_notes_preserve_case_twins_and_invalidate_a_formerly_unique_name() {
     let (_, reads) = recorded(|| resolve_wikilink("Note", &first, "index.md"));
     assert!(reads.iter().any(|r| r.resolved_path() == Some("docs/Note.md")));
     assert!(reads.iter().any(|r| !r.holds(&twins)));
-    assert_eq!(resolve_wikilink("Note", &twins, "index.md"), ResolvedRef::Unresolved);
+    assert_eq!(resolve_wikilink("Note", &twins, "index.md"), ResolvedRef::Found("docs/Note.md".into()));
     assert_eq!(resolve_wikilink("/docs/note.md", &twins, "index.md"), ResolvedRef::Found("docs/note.md".into()));
 }
 
@@ -296,10 +296,49 @@ fn wiki_notes_keep_outer_space_matching_without_losing_the_folder() {
     for target in &mut i.targets { target.is_wiki = true; }
     let out = resolve_references(&i);
     assert_eq!(out[0].resolved_path.as_deref(), Some(files[0]));
-    assert_eq!(out[1].kind, ReferenceKind::AmbiguousNote);
-    assert_eq!(out[1].candidates, [files[0], files[2]]);
+    assert_eq!(out[1].resolved_path.as_deref(), Some(files[2]));
+    assert_eq!(out[1].candidates, [files[2], files[0]]);
     assert_eq!(out[2].kind, ReferenceKind::NotFound);
     i.files.pop();
     let out = resolve_references(&i);
     assert_eq!(out[1].resolved_path.as_deref(), Some(files[0]));
+}
+
+#[test]
+fn a_shared_note_name_warns_only_when_the_page_does_not_settle_it() {
+    use crate::content_graph::ContentGraph;
+    use crate::resolve::fuzzy_path::{resolve_wikilink_warned, ResolvedRef};
+    let ask = |files: &[&str], reference: &str, from: &str| {
+        let (found, warning) = resolve_wikilink_warned(reference, &ContentGraph::from_paths(files), from);
+        (match found { ResolvedRef::Found(path) => Some(path), ResolvedRef::Unresolved => None }, warning)
+    };
+    // One file per language: each page shows its own, with nothing to say.
+    let langs = ["index.md", "work/x.md", "zh-hans/index.md", "zh-hans/work/x.md"];
+    assert_eq!(ask(&langs, "x", "index.md"), (Some("work/x.md".into()), None));
+    assert_eq!(ask(&langs, "x", "zh-hans/index.md"), (Some("zh-hans/work/x.md".into()), None));
+    // Beside the page is settled too; two elsewhere are not.
+    let two = ["a/p.md", "a/x.md", "b/x.md", "c/p.md"];
+    assert_eq!(ask(&two, "x", "a/p.md"), (Some("a/x.md".into()), None));
+    let (found, warning) = ask(&two, "x", "c/p.md");
+    assert_eq!(found.as_deref(), Some("a/x.md"));
+    let warning = warning.unwrap();
+    assert!(warning.contains("not b/x.md") && warning.contains("[[/a/x.md]]"), "{warning}");
+    // A bare name means a note before a folder's own page.
+    assert_eq!(ask(&["a/p.md", "a/plan/index.md", "b/plan.md"], "plan", "a/p.md").0.as_deref(), Some("b/plan.md"));
+}
+
+#[test]
+fn a_path_from_a_vault_above_the_site_drops_only_folders_the_site_lacks() {
+    use crate::content_graph::{recorded, ContentGraph};
+    use crate::resolve::fuzzy_path::{resolve_wikilink, resolve_wikilink_warned, ResolvedRef};
+    let site = ContentGraph::from_paths(&["index.md", "work/x.md", "zh-hans/index.md"]);
+    let (found, warning) = resolve_wikilink_warned("vault/work/x", &site, "index.md");
+    assert_eq!(found, ResolvedRef::Found("work/x.md".into()));
+    assert!(warning.unwrap().contains("no folder vault"));
+    for broken in ["zh-hans/work/x", "/vault/work/x", "vault/x", "./vault/work/x"] {
+        assert_eq!(resolve_wikilink(broken, &site, "index.md"), ResolvedRef::Unresolved, "{broken}");
+    }
+    let (_, reads) = recorded(|| resolve_wikilink("vault/work/x", &site, "index.md"));
+    let grown = ContentGraph::from_paths(&["index.md", "vault/other.md", "work/x.md", "zh-hans/index.md"]);
+    assert!(reads.iter().any(|r| !r.holds(&grown)), "a new top folder asks again");
 }

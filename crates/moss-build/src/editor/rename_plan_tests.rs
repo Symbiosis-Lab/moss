@@ -667,25 +667,20 @@ fn bare_wikilink_matches_an_index_stem_folder_home_unconditionally() {
 }
 
 #[test]
-fn renaming_the_first_of_two_matching_notes_keeps_the_ambiguous_wikilink() {
+fn renaming_the_note_a_shared_name_shows_keeps_showing_it() {
     let tmp = tempfile::tempdir().unwrap();
     let root = &fs::canonicalize(tmp.path()).unwrap();
     w(root, "alpha/readme.md", "# Alpha readme\n");
     w(root, "beta/readme.md", "# Beta readme\n");
     w(root, "index.md", "[[readme]] link\n");
 
-    // The generic lookup picks alpha. Wiki notes must leave this tie unresolved.
-    let post_files = walk_all_files(root);
-    let idx = Indexes::build(&post_files);
-    assert_eq!(idx.graph.resolve_path("readme", "index.md"), Some("alpha/readme.md".to_string()));
-
     do_move(root, "alpha/readme.md", "alpha/renamed.md");
 
-    assert_eq!(r(root, "index.md"), "[[readme]] link\n");
+    assert_eq!(r(root, "index.md"), "[[renamed]] link\n");
 }
 
 #[test]
-fn renaming_the_second_of_two_matching_notes_keeps_the_ambiguous_wikilink() {
+fn renaming_the_other_note_of_a_shared_name_changes_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let root = &fs::canonicalize(tmp.path()).unwrap();
     w(root, "alpha/readme.md", "# Alpha readme\n");
@@ -695,6 +690,35 @@ fn renaming_the_second_of_two_matching_notes_keeps_the_ambiguous_wikilink() {
     do_move(root, "beta/readme.md", "beta/renamed.md");
 
     assert_eq!(r(root, "index.md"), "[[readme]] link\n");
+}
+
+#[test]
+fn a_note_moved_nearer_does_not_take_over_a_shared_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &fs::canonicalize(tmp.path()).unwrap();
+    w(root, "b/note.md", "# B\n");
+    w(root, "c/note.md", "# C\n");
+    w(root, "a/page.md", "![[note]]\n");
+
+    do_move(root, "c/note.md", "a/note.md");
+
+    assert_eq!(r(root, "a/page.md"), "![[../b/note.md]]\n");
+}
+
+#[test]
+fn renaming_a_note_written_from_a_vault_above_the_site_keeps_the_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &fs::canonicalize(tmp.path()).unwrap();
+    w(root, "texts/a/note.md", "# A\n");
+    w(root, "index.md", "[[vault/texts/a/note]]\n");
+
+    do_move(root, "texts/a/note.md", "texts/a/renamed.md");
+
+    let text = r(root, "index.md");
+    let idx = Indexes::build(&walk_all_files(root));
+    let target = text.trim().trim_start_matches("[[").trim_end_matches("]]");
+    let note = moss_core::resolve::fuzzy_path::wiki_note(target, &idx.graph, "index.md").unwrap();
+    assert_eq!(note.file.as_deref(), Some("texts/a/renamed.md"), "{text}");
 }
 
 // ── plan_moves validation ────────────────────────────────────────────────
