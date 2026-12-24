@@ -29,12 +29,12 @@ fn private_source(doc: &ParsedDocument) -> bool {
 }
 
 /// A page's source as a visitor may read it: no members-only text, private comment or deleted text.
-fn public_text(source_policy: &SourcePolicy, path: &str, source: &str) -> String {
+fn public_text(source_policy: &SourcePolicy, path: &str, source: &str, math: bool) -> String {
     let public = source_policy.public_source(path, source);
     let body = moss_core::frontmatter::body(&public);
     let head = public.strip_suffix(body).unwrap_or_default();
     let body = moss_core::resolve::prepare_markdown_source(body, 0).0;
-    format!("{head}{}", moss_core::inert_regions::without_comments(&body, |comment| comment == moss_core::frontmatter::members::MARKER))
+    format!("{head}{}", moss_core::inert_regions::without_comments(&body, math, |comment| comment == moss_core::frontmatter::members::MARKER))
 }
 
 /// The site's own front matter fields a reader sees: those a page places or
@@ -93,7 +93,7 @@ impl std::fmt::Debug for PublishedSource {
 }
 
 impl PublishedSource {
-    pub fn read(structure: &ProjectStructure, documents: &[ParsedDocument], source_policy: &SourcePolicy, site_fields: BTreeSet<String>) -> Self {
+    pub fn read(structure: &ProjectStructure, documents: &[ParsedDocument], source_policy: &SourcePolicy, site_fields: BTreeSet<String>, math: bool) -> Self {
         let root = Path::new(&structure.root_path);
         let mut out = Self { site_fields, ..Self::default() };
         for rel in source_files(structure, source_policy, documents) {
@@ -104,7 +104,7 @@ impl PublishedSource {
                 continue;
             }
             let bytes = if moss_core::source_edit::policy::is_page_path(Path::new(&rel)) {
-                let text = public_text(source_policy, &rel, &String::from_utf8_lossy(&bytes));
+                let text = public_text(source_policy, &rel, &String::from_utf8_lossy(&bytes), math);
                 let Some(kept) = moss_core::frontmatter::kept::kept_fields(&text, |field| out.keeps(field)) else {
                     out.unread.push(rel);
                     continue;

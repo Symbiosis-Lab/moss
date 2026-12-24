@@ -488,7 +488,7 @@ fn select_excerpt(
         (None, []) => vec![],
     };
     let excerpt = picked.iter().map(|&i| strip_markdown_inline(&paragraphs[i].text).trim().to_string()).collect::<Vec<_>>().join(" ");
-    let excerpt_markdown = picked.iter().map(|&i| crate::inert_regions::without_comments(paragraphs[i].text.trim(), |_| false).trim().to_string()).collect::<Vec<_>>().join(" ");
+    let excerpt_markdown = picked.iter().map(|&i| crate::inert_regions::without_comments(paragraphs[i].text.trim(), math, |_| false).trim().to_string()).collect::<Vec<_>>().join(" ");
     (
         ExcerptText {
             plain: excerpt,
