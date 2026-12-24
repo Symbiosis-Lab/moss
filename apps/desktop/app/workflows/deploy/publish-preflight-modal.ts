@@ -100,6 +100,30 @@ abstract class PreflightReportModal extends BaseModal {
     return button;
   }
 
+  /** Saves a row's answer with its `buttons` off. When it fails, or `took` finds
+   *  the row still asking, they come back with the row saying so. A failure may be
+   *  the write or the build after it, so the words claim neither. */
+  protected async answer<T>(
+    row: HTMLLIElement,
+    buttons: HTMLButtonElement[],
+    pressed: HTMLButtonElement,
+    save: () => Promise<T | null>,
+    took: (saved: T) => boolean,
+  ): Promise<void> {
+    row.querySelector('[role="alert"]')?.remove();
+    for (const button of buttons) button.disabled = true;
+    pressed.setAttribute('aria-busy', 'true');
+    const saved = await save().catch(() => null);
+    pressed.removeAttribute('aria-busy');
+    if (saved !== null && took(saved)) return;
+    for (const button of buttons) button.disabled = false;
+    const failed = document.createElement('div');
+    failed.className = 'moss-publish-preflight-source moss-publish-preflight-cause';
+    failed.setAttribute('role', 'alert');
+    failed.textContent = t('publish_check.answer_failed');
+    row.append(failed);
+  }
+
   /** The title of a section below the first. */
   protected heading(text: string): HTMLLIElement {
     const item = document.createElement('li');
@@ -417,17 +441,12 @@ export class RemovedAddressModal extends PreflightReportModal {
         : t('removed_addresses.cause_moved', { to: redirect.to }),
     );
     const button = this.button('moss-link--subtle moss-publish-preflight-open', 'redirect', t('removed_addresses.redirect'), () => {
-      button.disabled = true;
-      button.setAttribute('aria-busy', 'true');
-      void this.options.onRedirect(redirect.from, redirect.to).then((fresh) => {
-        button.removeAttribute('aria-busy');
-        if (fresh) answered(fresh);
-        if (!fresh || redirect.paths.some((path) => this.stillPending.has(path))) {
-          button.disabled = false;
-          return;
-        }
+      void this.answer(row, [button], button, () => this.options.onRedirect(redirect.from, redirect.to), (fresh) => {
+        answered(fresh);
+        if (redirect.paths.some((path) => this.stillPending.has(path))) return false;
         if (cause) cause.textContent = t('removed_addresses.redirects_to', { to: redirect.to });
         button.remove();
+        return true;
       });
     });
     row.appendChild(button);
@@ -509,28 +528,24 @@ export class UnlinkedFoldersModal extends PreflightReportModal {
 
     const answers = document.createElement('div');
     answers.className = 'moss-publish-preflight-answers';
-    const answer = (action: string, label: string, links: boolean, done: string) =>
+    const choice = (action: string, label: string, links: boolean, done: string) =>
       this.button('moss-link--subtle moss-publish-preflight-open', action, label, (pressed) => {
-        for (const button of buttons) button.disabled = true;
-        pressed.setAttribute('aria-busy', 'true');
-        void this.options.onAnswer(home, links).then((left) => {
-          pressed.removeAttribute('aria-busy');
-          if (!left || left.some((f) => f.home === home)) {
-            for (const button of buttons) button.disabled = false;
-            return;
-          }
+        void this.answer(row, buttons, pressed, () => this.options.onAnswer(home, links), (left) => {
+          if (left.some((f) => f.home === home)) return false;
           // Publish or Cancel may have been pressed while the answer was built.
-          if (!this.isOpen()) return;
-          if (!left.length) return this.publish();
-          this.retitle(this.heads(left));
-          note.textContent = done;
-          answers.remove();
-          this.initialFocus()?.focus();
+          if (!this.isOpen()) return true;
+          if (left.length) {
+            this.retitle(this.heads(left));
+            note.textContent = done;
+            answers.remove();
+            this.initialFocus()?.focus();
+          } else this.publish();
+          return true;
         });
       });
     const buttons = [
-      answer('show-links', t('unlinked_folders.show_links'), true, t('unlinked_folders.links_shown')),
-      answer('no-links', t('unlinked_folders.no_links'), false, t('unlinked_folders.no_links')),
+      choice('show-links', t('unlinked_folders.show_links'), true, t('unlinked_folders.links_shown')),
+      choice('no-links', t('unlinked_folders.no_links'), false, t('unlinked_folders.no_links')),
     ];
     answers.append(...buttons);
     row.append(answers);

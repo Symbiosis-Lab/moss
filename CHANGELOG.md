@@ -18,6 +18,7 @@ All notable changes to moss will be documented here.
 - A plugin setting you have not set now shows its default in the plugin's settings tab instead of appearing blank or switched off.
 - A tag or author that only drafts name no longer appears on the published site. Before, it got a public page of its own and was named in the tag or author list, the sitemap, `llms.txt` and the site's search; the draft's own title and text were never published. The next publish removes those pages. A draft with `tag_page:` or `author_page:` stands for its tag or author once it is published; until then the generated page stays.
 - After a save, the line that opens the publish panel stays for the same two and a half seconds every time. Before, it could vanish almost at once.
+- When a redirect, or a folder's answer about previous and next links, doesn't go through in the check before publishing, the dialog now says so. Before, the buttons came back with no word.
 
 ### New
 

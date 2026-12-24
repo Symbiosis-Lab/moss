@@ -320,18 +320,23 @@ describe('RemovedAddressModal', () => {
     });
 
     it.each([
-      ['still pending', pendingOf([moved])],
-      ['not written', null],
-    ])('stays open and offers the button again when the redirect was %s', async (_, answer) => {
+      ['still pending', async () => pendingOf([moved])],
+      ['not written', async () => null],
+      ['refused with an error', async () => { throw new Error('refused'); }],
+    ])('stays open, says so and offers the button again when the redirect was %s', async (_, onRedirect: Redirect) => {
       const onCleared = vi.fn();
-      const modal = open([moved], 'www.example.com', async () => true, async () => answer, onCleared);
+      const modal = open([moved], 'www.example.com', async () => true, onRedirect, onCleared);
       const button = redirectButtons()[0]!;
       button.click();
       await vi.waitFor(() => expect(button.disabled).toBe(false));
       expect(button.isConnected).toBe(true);
       expect(text(rows()[0]!, '.moss-publish-preflight-cause')).toBe('Moved to /new/, and the old link has no redirect');
+      expect(text(rows()[0]!, '[role="alert"]')).toBe("That didn't go through. Try again.");
       expect(modal.isOpen()).toBe(true);
       expect(onCleared).not.toHaveBeenCalled();
+
+      button.click();
+      expect(rows()[0]!.querySelector('[role="alert"]')).toBeNull();
     });
   });
 });
