@@ -81,6 +81,8 @@ export class SubscribersSection implements SettingsSection {
   private readonly removing = new Set<string>();
   private readonly removed = new Set<string>();
   private readEpoch = 0;
+  /** Until the first question about waiting readers, which also has the site asked again. */
+  private opened = true;
   private stopPointerWatch: (() => void) | null = null;
   /** `[members] reply_to`; empty means replies reach the login email. */
   private replyTo = '';
@@ -248,6 +250,7 @@ export class SubscribersSection implements SettingsSection {
   }
 
   unmount(): void {
+    this.opened = true;
     ++this.readEpoch;
     this.stopPointerWatch?.();
     this.stopPointerWatch = null;
@@ -491,17 +494,19 @@ export class SubscribersSection implements SettingsSection {
 
   private async showReadersToAdd(): Promise<void> {
     const epoch = this.readEpoch;
-    const result = await commands.readersToAdd(this.projectPath);
+    const opened = this.opened;
+    this.opened = false;
+    const result = await commands.readersToAdd(this.projectPath, opened);
     const slot = this.container?.querySelector<HTMLElement>('[data-slot="readers-to-add"]');
     if (!slot || epoch !== this.readEpoch) return;
     if (result.status === 'error') return console.error('[subscribers] readersToAdd failed:', result.error);
-    const { count, at_publish, not_added } = result.data;
+    const { count, when, not_added } = result.data;
     // The import's record does not hear of a reader added by hand, by paste or from a CSV.
     const listed = new Set(this.subscribers.map((s) => s.email.toLowerCase()));
     this.showNotAdded(not_added.filter((r) => !listed.has(r.email.toLowerCase())));
     slot.hidden = count === 0;
     if (slot.hidden) return;
-    const words = at_publish ? 'subscribers.at_publish' as const : 'subscribers.daily_limit' as const;
+    const words = `subscribers.${when}` as const;
     slot.querySelector('p')!.textContent = t(count === 1 ? `${words}_one` : `${words}_other`, { count: formatNumber(count) });
   }
 

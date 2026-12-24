@@ -320,3 +320,18 @@ async fn the_days_a_letter_takes_include_the_readers_still_uploading() {
     assert_eq!(asked[0]["audience"], serde_json::json!({ "type": "all" }));
     assert_eq!(asked[1]["audience"]["type"], "except");
 }
+
+#[tokio::test]
+async fn a_letter_waits_for_the_site_and_is_refused_by_name_while_it_does_not_answer() {
+    let mac = Mac::with_99().await;
+    mac.site_is(PublishVerdictState::UnreachableHere);
+    let sent = mac.send(Audience::All, Duration::from_secs(1)).await;
+    assert_eq!((sent.unwrap_err().as_str(), mac.letters()), ("readers_not_online", vec![]));
+
+    let answers = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        mac.site_is(PublishVerdictState::Live);
+    };
+    let (sent, ()) = tokio::join!(mac.send(Audience::All, LONG), answers);
+    assert_eq!((sent.unwrap().recipient_count, mac.letters()), (99, vec![99]));
+}

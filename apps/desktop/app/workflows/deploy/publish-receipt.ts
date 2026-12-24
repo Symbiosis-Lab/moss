@@ -190,6 +190,7 @@ export function uploadedDetail(u: PublishReceiptUploaded): string {
  * a jump cut but the text still swaps at the same 100ms mark either way.
  */
 function fadeSwapText(el: HTMLElement, text: string): void {
+  if (el.textContent === text && !el.classList.contains('fading')) return;
   el.classList.add('fading');
   setTimeout(() => {
     el.textContent = text;
@@ -825,7 +826,8 @@ export function applyPublishVerdictToReceipt(verdict: {
   generation: string;
 }): void {
   if (verdict.state === 'unreachable') return;
-  if (verdict.origin === 'publish') {
+  // A later check of the same publish answers for its receipt too.
+  if (verdict.origin === 'publish' || lastVerdict?.generation === verdict.generation) {
     // An empty page list (the probe never confirmed the generation) keeps the last one's pages.
     const pages = verdict.pages.length > 0 || lastVerdict?.generation !== verdict.generation ? verdict.pages : lastVerdict.pages;
     lastVerdict = { generation: verdict.generation, state: verdict.state, pages };

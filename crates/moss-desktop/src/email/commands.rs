@@ -719,7 +719,7 @@ pub(crate) async fn deliver(
         // The send history is the service's own, read just now: without a record there, nothing was sent.
         return Err(match newest {
             Some(_) => audience::not_accepted(aud),
-            None if e == transfer::awaited::UPLOADING => e,
+            None if [transfer::awaited::UPLOADING, transfer::awaited::NOT_ONLINE].contains(&e.as_str()) => e,
             None => transfer::awaited::UNCHECKED.into(),
         });
     }

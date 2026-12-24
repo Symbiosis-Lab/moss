@@ -4,6 +4,7 @@ use crate::email::sync::sync_subscribers;
 use crate::domain::seta::client::BATCH_CONFLICT;
 use crate::identity::Identity;
 use std::sync::Mutex;
+use std::time::Duration;
 
 const IMPORTS: &str = "/api/sites/press/subscribers/imports";
 const GHOST: &str = "https://press.example/";
@@ -326,7 +327,7 @@ async fn before_the_first_publish_the_readers_it_will_add_are_counted() {
     let published = fs::read(&state).unwrap();
     fs::remove_file(&state).unwrap();
     mac.import_ghost(&["one@example.test", "two@example.test", "three@example.test"]);
-    let waiting = |count| Ok(ReadersToAdd { count, at_publish: true, not_added: Vec::new() });
+    let waiting = |count| Ok(ReadersToAdd { count, when: ReadersWait::AtPublish, not_added: Vec::new() });
     let nothing = || Ok(ReadersToAdd::default());
     assert_eq!(mac.open.readers_to_add(true), waiting(3));
     assert_eq!(mac.open.readers_to_add(false), nothing(), "lists are not uploaded here");
@@ -364,18 +365,18 @@ async fn readers_over_the_daily_limit_are_counted_until_they_are_added() {
         mac.import_ghost(&emails.iter().map(String::as_str).collect::<Vec<_>>());
         let takes = std::mem::replace(&mut mac.service.lock().unwrap().takes, 0);
         assert!(mac.open.drain().await.is_err());
-        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false, not_added: Vec::new() }), "{size} readers, nothing answered yet");
+        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, when: ReadersWait::DailyLimit, not_added: Vec::new() }), "{size} readers, nothing answered yet");
         mac.service.lock().unwrap().takes = takes;
         mac.open.drain().await.unwrap();
-        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: waiting, at_publish: false, not_added: Vec::new() }), "{size} readers");
+        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: waiting, when: ReadersWait::DailyLimit, not_added: Vec::new() }), "{size} readers");
         mac.next_day(1, 100);
         mac.service.lock().unwrap().takes = 0;
         assert!(mac.open.drain().await.is_err());
-        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: waiting, at_publish: false, not_added: Vec::new() }), "{size} readers, retry unanswered");
+        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: waiting, when: ReadersWait::DailyLimit, not_added: Vec::new() }), "{size} readers, retry unanswered");
         mac.service.lock().unwrap().takes = takes;
         mac.open.drain().await.unwrap();
         assert_eq!(mac.uploaded().len(), size);
-        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false, not_added: Vec::new() }));
+        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, when: ReadersWait::DailyLimit, not_added: Vec::new() }));
     }
 }
 
@@ -412,11 +413,11 @@ async fn a_reader_left_out_of_a_batch_that_is_tried_again_stays_listed() {
     mac.service.lock().unwrap().today = 0;
     mac.open.drain().await.unwrap();
     let left_out = || vec![NotAdded { email: "bounced@example.test".into(), reason: NotAddedReason::Undeliverable }];
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 1, at_publish: false, not_added: left_out() }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 1, when: ReadersWait::DailyLimit, not_added: left_out() }));
     mac.next_day(1, 10);
     mac.open.drain().await.unwrap();
     assert_eq!(mac.uploaded(), ["later@example.test"]);
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false, not_added: left_out() }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, when: ReadersWait::DailyLimit, not_added: left_out() }));
 }
 
 #[tokio::test]
@@ -427,11 +428,11 @@ async fn a_reader_waiting_in_two_lists_is_counted_once_and_whoever_left_is_not()
     mac.open.drain().await.unwrap();
     mac.import_csv(&["b@example.test", "c@example.test", "d@example.test"]);
     mac.open.drain().await.unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 4, at_publish: false, not_added: Vec::new() }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 4, when: ReadersWait::DailyLimit, not_added: Vec::new() }));
     mac.open.change(|list, _| Ok(((), list.removed.insert("a@example.test".into())))).unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 3, at_publish: false, not_added: Vec::new() }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 3, when: ReadersWait::DailyLimit, not_added: Vec::new() }));
     mac.save(Update::Csv, |id| csv_entries(b"email,subscribed_to_emails\nd@example.test,false\n", id).unwrap());
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, at_publish: false, not_added: Vec::new() }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, when: ReadersWait::DailyLimit, not_added: Vec::new() }));
 }
 
 #[tokio::test]
@@ -448,7 +449,7 @@ async fn readers_over_the_daily_limit_still_wait_while_the_service_puts_off_thei
         }
         Ok(((), true))
     }).unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, at_publish: false, not_added: Vec::new() }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, when: ReadersWait::DailyLimit, not_added: Vec::new() }));
 }
 
 #[tokio::test]
@@ -461,7 +462,7 @@ async fn a_reader_another_list_already_added_is_not_waiting() {
     mac.import_csv(&["a@example.test"]);
     mac.open.drain().await.unwrap();
     assert_eq!(mac.uploaded(), ["a@example.test"]);
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 1, at_publish: false, not_added: Vec::new() }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 1, when: ReadersWait::DailyLimit, not_added: Vec::new() }));
 }
 
 #[tokio::test]
@@ -470,7 +471,7 @@ async fn readers_only_a_replaced_ghost_list_left_waiting_are_not_counted() {
     mac.service.lock().unwrap().today = 0;
     mac.import_ghost(&["a@example.test", "b@example.test"]);
     mac.open.drain().await.unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, at_publish: false, not_added: Vec::new() }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, when: ReadersWait::DailyLimit, not_added: Vec::new() }));
     mac.import_ghost(&["a@example.test", "b@example.test"]);
     mac.open.drain().await.unwrap();
     mac.open.change(|list, _| {
@@ -479,7 +480,7 @@ async fn readers_only_a_replaced_ghost_list_left_waiting_are_not_counted() {
         }
         Ok(((), true))
     }).unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false, not_added: Vec::new() }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, when: ReadersWait::DailyLimit, not_added: Vec::new() }));
 }
 
 #[tokio::test]
@@ -504,4 +505,89 @@ async fn a_batch_the_site_refuses_for_good_is_sent_once_and_the_others_go_now() 
         assert_eq!(mac.open.drain().await, Ok(None));
         assert_eq!(mac.uploaded(), ["b@example.test"]);
     }
+}
+
+impl Mac {
+    /// What the last check of the site found.
+    fn site_is(&self, state: PublishVerdictState) { site_is(&self.open.session, state) }
+}
+
+fn site_is(session: &FolderSession, state: PublishVerdictState) {
+    let at = session.extension::<DesktopFolderState>();
+    let verdict = PublishVerdict { state, ..at.latest_moss_verdict().unwrap() };
+    at.set_latest_moss_verdict(Some(verdict));
+}
+
+/// The app around the transfer, with a site that is live when it is asked again.
+#[derive(Clone)]
+struct LiveWhenAsked { data: PathBuf, asked: Arc<std::sync::atomic::AtomicUsize> }
+
+impl online::TransferPorts for LiveWhenAsked {
+    fn private_data(&self) -> Option<PathBuf> { Some(self.data.clone()) }
+    async fn check_site(&self, session: &Arc<FolderSession>) {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        site_is(session, PublishVerdictState::Live);
+        online::answered(self, session, PublishVerdictState::Live, true);
+    }
+    fn readers_changed(&self) {}
+}
+
+/// From the answer to a publish until the service has the readers, with nothing pressed or opened. It waits
+/// the first pause for real, because the app runs the questions on its own runtime.
+#[tokio::test]
+async fn a_publish_the_site_answers_late_starts_the_upload_without_reopening_the_folder() {
+    let mut mac = Mac::new(&[]).await;
+    let emails: Vec<String> = (0..12).map(|n| format!("reader{n:02}@example.test")).collect();
+    mac.import_ghost(&emails.iter().map(String::as_str).collect::<Vec<_>>());
+    let app = LiveWhenAsked { data: mac.open.data.clone(), asked: Default::default() };
+    let session = &mac.open.session;
+    mac.site_is(PublishVerdictState::UnreachableHere);
+    online::answered(&app, session, PublishVerdictState::UnreachableHere, true);
+    assert_eq!(mac.uploaded().len(), 0);
+    let _ = tokio::time::timeout(Duration::from_secs(20), async {
+        while mac.uploaded().len() < 12 { tokio::time::sleep(Duration::from_millis(100)).await; }
+    }).await;
+    assert_eq!((app.asked.load(std::sync::atomic::Ordering::SeqCst), mac.uploaded().len()), (1, 12));
+}
+
+#[tokio::test]
+async fn a_site_that_does_not_open_and_a_computer_offline_are_named_and_every_other_answer_is_asked_again() {
+    let mut mac = Mac::new(&[]).await;
+    assert_eq!(mac.open.held_by_site(), Ok(None));
+    mac.site_is(PublishVerdictState::UnreachableHere);
+    assert_eq!(mac.open.held_by_site(), Ok(None), "nobody waits");
+    mac.import_ghost(&["one@example.test"]);
+    for (state, count, when) in [
+        (PublishVerdictState::UnreachableHere, 1, ReadersWait::WhenOnline),
+        (PublishVerdictState::Offline, 1, ReadersWait::WhenBackOnline),
+        (PublishVerdictState::Incomplete, 0, ReadersWait::DailyLimit),
+        (PublishVerdictState::Outdated, 0, ReadersWait::DailyLimit),
+    ] {
+        mac.site_is(state);
+        assert_eq!(mac.open.held_by_site(), Ok(Some(state)));
+        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count, when, not_added: Vec::new() }));
+    }
+    mac.site_is(PublishVerdictState::Live);
+    assert_eq!(mac.open.held_by_site(), Ok(None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_site_is_asked_soon_at_first_then_less_often_for_an_hour() {
+    let start = tokio::time::Instant::now();
+    let times = std::cell::RefCell::new(Vec::new());
+    let times = &times;
+    let ask = |now| online::ask_while(|| true, now, move || async move { times.borrow_mut().push(start.elapsed().as_secs()) });
+    ask(false).await;
+    assert_eq!(times.borrow()[..8], [5, 15, 35, 75, 135, 195, 315, 615]);
+    let last = *times.borrow().last().unwrap();
+    assert!((3300..=3600).contains(&last), "{last}");
+
+    times.borrow_mut().clear();
+    let pressed = start.elapsed().as_secs();
+    ask(true).await;
+    assert_eq!(times.borrow()[..2], [pressed, pressed + 5], "a press asks at once and starts the pauses again");
+
+    times.borrow_mut().clear();
+    online::ask_while(|| times.borrow().len() < 4, false, || async { times.borrow_mut().push(0) }).await;
+    assert_eq!(times.borrow().len(), 4, "no question after the site answered");
 }

@@ -25,7 +25,7 @@ const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymen
   pendingImportMembers: vi.fn().mockResolvedValue({ status: 'ok', data: null }),
   addImportMembers: vi.fn(),
   discardImportMembers: vi.fn(),
-  readersToAdd: vi.fn().mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false, not_added: [] } }),
+  readersToAdd: vi.fn().mockResolvedValue({ status: 'ok', data: { count: 0, when: 'daily_limit', not_added: [] } }),
 }));
 
 vi.mock('../../../bindings', () => ({
@@ -45,7 +45,7 @@ vi.mock("@symbiosis-lab/moss-ui/ui/context/event-bus", () => ({
 // t() returns the key so assertions can key off stable substrings; interpolation
 // is irrelevant to these tests.
 vi.mock('@symbiosis-lab/moss-ui/ui/i18n/index', () => ({
-  t: (k: string, vars?: { count?: unknown }) => vars?.count !== undefined && /daily_limit|at_publish|not_added_o/.test(k) ? `${k} ${vars.count}` : k,
+  t: (k: string, vars?: { count?: unknown }) => vars?.count !== undefined && /daily_limit|at_publish|when_online|when_back_online|not_added_o/.test(k) ? `${k} ${vars.count}` : k,
   getLocale: () => 'en', formatNumber: (n: number) => n.toLocaleString('en'),
 }));
 vi.mock('@symbiosis-lab/moss-ui/ui/components/tooltip', () => ({ initTooltips: vi.fn() }));
@@ -337,27 +337,48 @@ describe('SubscribersSection readers an import left waiting', () => {
 
 describe('readers added without another step', () => {
   it.each([
-    [1, false, 'subscribers.daily_limit_one 1'], [10000, false, 'subscribers.daily_limit_other 10,000'],
-    [1, true, 'subscribers.at_publish_one 1'], [10000, true, 'subscribers.at_publish_other 10,000'],
-  ])('are counted above the list until they are added: %i, at publish %s', async (count, at_publish, words) => {
+    [1, 'daily_limit', 'subscribers.daily_limit_one 1'], [10000, 'daily_limit', 'subscribers.daily_limit_other 10,000'],
+    [1, 'at_publish', 'subscribers.at_publish_one 1'], [10000, 'at_publish', 'subscribers.at_publish_other 10,000'],
+    [1, 'when_online', 'subscribers.when_online_one 1'], [12, 'when_online', 'subscribers.when_online_other 12'],
+    [1, 'when_back_online', 'subscribers.when_back_online_one 1'], [12, 'when_back_online', 'subscribers.when_back_online_other 12'],
+  ])('are counted above the list until they are added: %i, %s', async (count, when, words) => {
     emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });
-    readersToAdd.mockResolvedValue({ status: 'ok', data: { count, at_publish, not_added: [] } });
+    readersToAdd.mockResolvedValue({ status: 'ok', data: { count, when, not_added: [] } });
     const container = document.createElement('div');
     const section = new SubscribersSection({ projectPath: '/gate/folder' });
     await section.mount(container);
     await flushPromises();
     const slot = container.querySelector<HTMLElement>('[data-slot="readers-to-add"]')!;
     expect([slot.hidden, slot.textContent]).toEqual([false, words]);
-    readersToAdd.mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false, not_added: [] } });
+    readersToAdd.mockResolvedValue({ status: 'ok', data: { count: 0, when: 'daily_limit', not_added: [] } });
     await section.refresh();
     await flushPromises();
     expect(slot.hidden).toBe(true);
+  });
+
+  it('have the site asked again when the author opens the list, not when it is drawn again', async () => {
+    emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });
+    readersToAdd.mockReset().mockResolvedValue({ status: 'ok', data: { count: 12, when: 'when_online', not_added: [] } });
+    const section = new SubscribersSection({ projectPath: '/gate/folder' });
+    await section.mount(document.createElement('div'));
+    await flushPromises();
+    await section.refresh();
+    await flushPromises();
+    const opened = () => readersToAdd.mock.calls.map((call: unknown[]) => call[1]);
+    expect(opened()[0]).toBe(true);
+    expect(opened().length).toBeGreaterThan(1);
+    expect(opened().slice(1)).not.toContain(true);
+    const before = opened().length;
+    section.unmount();
+    await section.mount(document.createElement('div'));
+    await flushPromises();
+    expect(opened()[before]).toBe(true);
   });
 });
 
 describe('readers the newsletter service left out', () => {
   const readers = [{ email: 'bounced@example.test', reason: 'undeliverable' }, { email: '<b>odd', reason: 'malformed' }];
-  const answer = (not_added: typeof readers) => readersToAdd.mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false, not_added } });
+  const answer = (not_added: typeof readers) => readersToAdd.mockResolvedValue({ status: 'ok', data: { count: 0, when: 'daily_limit', not_added } });
 
   it('are one line that opens to each address and its reason, and stays open after a refresh', async () => {
     emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });

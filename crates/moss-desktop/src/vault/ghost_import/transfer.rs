@@ -28,9 +28,23 @@ pub fn subscriber_statement_available(folder: String) -> bool { takes_lists(Path
 pub struct ReadersToAdd {
     /// Readers added without another step by the author.
     count: usize,
-    /// The first publish adds them. Otherwise the service does on a later day, because the account has used today's share.
-    at_publish: bool,
+    when: ReadersWait,
     not_added: Vec<NotAdded>,
+}
+
+/// What the readers not on the site yet are waiting for.
+#[derive(Debug, Default, PartialEq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadersWait {
+    /// The first publish.
+    AtPublish,
+    /// The published site to answer.
+    WhenOnline,
+    /// This computer's own connection.
+    WhenBackOnline,
+    /// A later day: the account has used today's share.
+    #[default]
+    DailyLimit,
 }
 
 /// An address the service left out, and does not try again.
@@ -56,12 +70,14 @@ impl NotAddedReason {
     }
 }
 
+/// `opened`: the author just opened the list, so a site that keeps readers waiting is asked again at once.
 #[tauri::command]
 #[specta::specta]
-pub async fn readers_to_add(app: tauri::AppHandle, folder: String) -> Result<ReadersToAdd, String> {
+pub async fn readers_to_add(app: tauri::AppHandle, folder: String, opened: bool) -> Result<ReadersToAdd, String> {
     let Some(session) = session_for(Path::new(&folder)) else { return Ok(ReadersToAdd::default()); };
     if !reference(&session.folder)?.exists() { return Ok(ReadersToAdd::default()); }
     let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
+    if opened { online::ask_now(&app, &session); }
     Open { session, data }.readers_to_add(takes_ghost_readers(Path::new(&folder)))
 }
 
@@ -482,8 +498,16 @@ impl Open {
 
     fn readers_to_add(&self, uploads: bool) -> Result<ReadersToAdd, String> {
         let at_publish = uploads && awaits_first_publish(self.current()?)?;
-        let count = if at_publish { self.unsent_readers() } else { self.over_daily_limit() }?;
-        Ok(ReadersToAdd { count, at_publish, not_added: self.not_added()? })
+        let connect = if uploads && !at_publish { self.waits_to_connect()? } else { None };
+        let held = if connect.is_some() { self.awaited()?.readers.len() } else { 0 };
+        let (count, when) = if at_publish {
+            (self.unsent_readers()?, ReadersWait::AtPublish)
+        } else if let Some(when) = connect.filter(|_| held > 0) {
+            (held, when)
+        } else {
+            (self.over_daily_limit()?, ReadersWait::DailyLimit)
+        };
+        Ok(ReadersToAdd { count, when, not_added: self.not_added()? })
     }
 
     fn not_added(&self) -> Result<Vec<NotAdded>, String> {
@@ -585,9 +609,9 @@ struct Runner {
     timer: std::sync::Mutex<Option<moss_build::vault::import::CancellationToken>>,
 }
 
-pub(crate) fn resume(app: &tauri::AppHandle, session: &Arc<FolderSession>) {
+pub(crate) fn resume<A: online::TransferPorts>(app: &A, session: &Arc<FolderSession>) {
     if !TRANSFER_ENABLED { return; }
-    let Ok(data) = app.path().app_data_dir() else { return; };
+    let Some(data) = app.private_data() else { return; };
     let app = app.clone();
     let at = Open { data, session: session.clone() };
     let session = session.clone();
@@ -600,6 +624,11 @@ pub(crate) fn resume(app: &tauri::AppHandle, session: &Arc<FolderSession>) {
             if at.change(|list, _| Ok((list.transfer.is_some() || pending(list), false))).unwrap_or(false) {
                 let retry = match at.drain().await {
                     Ok(next) => next,
+                    // Another try would read the same answer. The site's next one starts the upload.
+                    Err(_) if at.held_by_site().is_ok_and(|state| state.is_some()) => {
+                        online::keep_asking(&app, &at.session);
+                        None
+                    }
                     Err(_) => Some(chrono::Utc::now().timestamp() + 300),
                 };
                 if let Some(when) = retry {
@@ -616,9 +645,7 @@ pub(crate) fn resume(app: &tauri::AppHandle, session: &Arc<FolderSession>) {
                     });
                 }
             }
-            if at.current().is_ok() {
-                crate::events::emit_moss_event(&app, crate::events::MossEvent::LocalSubscribersChanged);
-            }
+            if at.current().is_ok() { app.readers_changed(); }
         }).await;
     });
 }
@@ -818,6 +845,8 @@ fn deferred(list: &List, excluded: &HashSet<String>, now: i64) -> Result<(Option
 
 #[path = "transfer/awaited.rs"]
 pub(crate) mod awaited;
+#[path = "transfer/online.rs"]
+pub(crate) mod online;
 pub(crate) use awaited::readers_uploaded;
 
 #[cfg(test)]

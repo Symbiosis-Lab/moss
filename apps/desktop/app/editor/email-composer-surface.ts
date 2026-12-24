@@ -1037,6 +1037,13 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
     .then((days) => { duration.textContent = daysText("composer.recapDays", days); })
     .catch(() => { /* an estimate only: say nothing */ });
 
+  // In the page from the start, so that a screen reader announces the words when they come.
+  const wait = document.createElement("p");
+  wait.className = "moss-composer__recap-duration";
+  wait.setAttribute("role", "status");
+  wait.setAttribute("data-role", "recap-wait");
+  recap.appendChild(wait);
+
   // Button row. Footer contract: Cancel/Back leading, the default/primary
   // trailing — DOM order is left-to-right in this plain flex row, so Back is
   // appended first. `.moss-btn`/`.moss-btn-primary`/`.moss-btn-secondary`
@@ -1087,6 +1094,7 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
  * main send-now button.
  */
 function closeRecap(state: ComposerState): void {
+  if (state.recapEl?.contains(state.banner)) clearBanner(state);
   state.recapEl?.remove();
   state.recapEl = null;
   state.recapOpen = false;
@@ -1116,6 +1124,15 @@ async function confirmSend(
     clearTimeout(state.saveTimer);
     state.saveTimer = null;
   }
+  const recap = state.recapEl;
+  const buttons = Array.from(recap?.querySelectorAll<HTMLButtonElement>(".moss-composer__recap-btns button") ?? []);
+  for (const button of buttons) button.disabled = true;
+  const wait = recap?.querySelector<HTMLElement>('[data-role="recap-wait"]');
+  void commands.emailAwaitedReaders(state.ctx.projectPath)
+    .then((r) => {
+      if (wait && state.sending && r.status === "ok" && r.data.length > 0) wait.textContent = t("composer.readersWaiting");
+    })
+    .catch(() => { /* the send itself reports a failure */ });
 
   try {
     // The real send carries the list that applies to the locked audience;
@@ -1170,6 +1187,9 @@ async function confirmSend(
     handleSendError(state, String(err), deps);
   } finally {
     state.sending = false;
+    if (wait) wait.textContent = "";
+    for (const button of buttons) button.disabled = false;
+    if (recap?.isConnected) buttons.at(-1)?.focus(); // a disabled button lets go of the focus
     state.sendBtn.disabled = state.resolved;
     state.bodyEditor?.setHeld(false); // a no-op once closed on success
   }
@@ -1186,6 +1206,7 @@ function handleSendError(state: ComposerState, msg: string, deps: ComposerDeps):
     return;
   }
   showBanner(state, msg === "readers_uploading" ? t("composer.readersUploading")
+    : msg === "readers_not_online" ? t("composer.readersNotOnline")
     : msg === "readers_unchecked" ? t("composer.readersUnchecked") : msg);
   // The banner IS the surface for network errors — no double-signal toast.
 }
@@ -1196,8 +1217,9 @@ function showBanner(state: ComposerState, msg: string): void {
     banner.setAttribute("role", "alert");
     banner.setAttribute("data-role", "composer-banner");
     banner.className = "moss-composer__banner";
-    const body = state.root.querySelector(".moss-composer__body");
-    if (body) state.root.insertBefore(banner, body);
+    // Over the letter while the confirm sheet is open, where the press was.
+    const next = state.recapEl?.querySelector(".moss-composer__recap-btns") ?? state.root.querySelector(".moss-composer__body");
+    if (next) next.before(banner);
     else state.root.appendChild(banner);
     state.banner = banner;
   }

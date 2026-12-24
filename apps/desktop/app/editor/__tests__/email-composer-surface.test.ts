@@ -22,6 +22,7 @@ vi.mock("../../bindings", () => ({
     })),
     emailPreviewRender: vi.fn(async () => ({ status: "ok" as const, data: "<html></html>" })),
     emailSendProgress: vi.fn(),
+    emailAwaitedReaders: vi.fn(async () => ({ status: "ok" as const, data: [] as string[] })),
     emailSendDays: vi.fn(async (): Promise<number | null> => null),
     getPublishVerdict: vi.fn(),
     closeActionPanel: vi.fn(),
@@ -365,6 +366,25 @@ describe("email composer surface", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  test("the wait for readers shows from the press on, and a site that is not online yet is named where Send was pressed", async () => {
+    vi.mocked(commands.emailAwaitedReaders).mockResolvedValueOnce({ status: "ok", data: ["ann@example.test"] });
+    let refuse!: (r: { status: "error"; error: string }) => void;
+    emailSendDraftMock.mockReturnValueOnce(new Promise((r) => { refuse = r; }));
+    mount();
+    clickSendThroughRecap();
+    await drain();
+    const sheet = document.querySelector(".moss-composer__recap-btns")!.parentElement!;
+    const wait = sheet.querySelector('[data-role="recap-wait"]')!;
+    const send = sheet.querySelector<HTMLButtonElement>('[data-action="recap-send"]')!;
+    expect(wait.textContent).toBe("Adding your readers before sending…");
+    expect(send.disabled).toBe(true);
+    refuse({ status: "error", error: "readers_not_online" });
+    await drain();
+    expect(wait.textContent).toBe("");
+    expect(send.disabled).toBe(false);
+    expect(sheet.querySelector('[data-role="composer-banner"]')?.textContent).toBe("Your site is not online yet. Nothing was sent.");
+  });
+
   test("readers that could not be checked are named in plain words", async () => {
     emailSendDraftMock.mockResolvedValueOnce({ status: "error", error: "readers_unchecked" });
     mount();
@@ -374,21 +394,18 @@ describe("email composer surface", () => {
       .toBe("Your readers could not be checked. Nothing was sent. Try again.");
   });
 
-  // The banner must be inserted before .moss-composer__body (not below it)
-  // and must carry role="alert" for screen-reader announcement.
-  test("error banner is inserted before .moss-composer__body", async () => {
+  // The confirm sheet covers the letter, so a refusal behind it is not seen.
+  // It must carry role="alert" for screen-reader announcement.
+  test("error banner is in the confirm sheet, above its buttons, and goes with the sheet", async () => {
     emailSendDraftMock.mockResolvedValueOnce({ status: "error", error: "Network failure" });
     mount();
     clickSendThroughRecap();
     await drain();
 
     const banner = document.querySelector('[data-role="composer-banner"]')!;
-    const body = document.querySelector(".moss-composer__body")!;
-    expect(banner).not.toBeNull();
-    expect(body).not.toBeNull();
-    // banner must appear before body in DOM order
-    const position = banner.compareDocumentPosition(body);
-    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(banner.nextElementSibling?.className).toBe("moss-composer__recap-btns");
+    document.querySelector<HTMLButtonElement>('[data-action="recap-back"]')!.click();
+    expect(document.querySelector('[data-role="composer-banner"]')).toBeNull();
   });
 
   test("error banner has role='alert'", async () => {

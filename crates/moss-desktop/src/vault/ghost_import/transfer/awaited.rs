@@ -6,6 +6,8 @@ use std::time::Duration;
 const LIMIT: Duration = Duration::from_secs(120);
 /// The wait ended before every answer came. The composer has the words.
 pub(crate) const UPLOADING: &str = "readers_uploading";
+/// The wait ended before the site was online. The composer has the words.
+pub(crate) const NOT_ONLINE: &str = "readers_not_online";
 /// The wait failed for any other reason. The composer has the words, the log has the reason.
 pub(crate) const UNCHECKED: &str = "readers_unchecked";
 
@@ -20,7 +22,7 @@ pub(super) struct Awaited {
 
 impl Awaited {
     /// Whether a letter waits. Withdrawals hold every letter, `readers` only one that goes to them.
-    fn holds(&self, readers: bool) -> bool { self.withdrawals || (readers && !self.readers.is_empty()) }
+    pub(super) fn holds(&self, readers: bool) -> bool { self.withdrawals || (readers && !self.readers.is_empty()) }
 }
 
 /// Everyone whose answer from the service can still come today. Refused rows, rows for a later day and
@@ -60,8 +62,8 @@ fn awaited(list: &List, excluded: &HashSet<String>, now: i64) -> Result<Awaited,
 }
 
 impl Open {
-    fn of(app: &tauri::AppHandle, folder: &Path) -> Result<Self, String> {
-        Ok(Self { data: app.path().app_data_dir().map_err(|_| WAIT)?, session: session_for(folder).ok_or(CHANGED)? })
+    pub(super) fn of(app: &impl online::TransferPorts, folder: &Path) -> Result<Self, String> {
+        Ok(Self { data: app.private_data().ok_or(WAIT)?, session: session_for(folder).ok_or(CHANGED)? })
     }
 
     pub(super) fn awaited(&self) -> Result<Awaited, String> {
@@ -104,7 +106,8 @@ impl Open {
                 tokio::time::sleep(Duration::from_secs(pause)).await;
             }
         };
-        tokio::time::timeout(limit, upload).await.map_err(|_| UPLOADING)?
+        let ended = tokio::time::timeout(limit, upload).await;
+        ended.unwrap_or_else(|_| Err(if self.waits_to_connect()? == Some(ReadersWait::WhenOnline) { NOT_ONLINE } else { UPLOADING }.into()))
     }
 }
 
@@ -124,6 +127,7 @@ pub(crate) fn uploading(app: &tauri::AppHandle, folder: &Path, added: bool) -> R
 pub(crate) async fn readers_uploaded(app: &tauri::AppHandle, folder: &Path, readers: bool) -> Result<(), String> {
     if !takes_ghost_readers(folder) { return Ok(()); }
     let at = Open::of(app, folder)?;
+    online::ask_now(app, &at.session);
     let outcome = at.settle(LIMIT, readers).await;
     // Rows for later days keep their timer.
     if outcome != Ok(false) { resume(app, &at.session); }

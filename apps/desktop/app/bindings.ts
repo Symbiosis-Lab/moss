@@ -2895,9 +2895,12 @@ async localGhostSubscribers(projectPath: string, includeRows: boolean) : Promise
 async subscriberStatementAvailable(folder: string) : Promise<boolean> {
     return await TAURI_INVOKE("subscriber_statement_available", { folder });
 },
-async readersToAdd(folder: string) : Promise<Result<ReadersToAdd, string>> {
+/**
+ * `opened`: the author just opened the list, so a site that keeps readers waiting is asked again at once.
+ */
+async readersToAdd(folder: string, opened: boolean) : Promise<Result<ReadersToAdd, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("readers_to_add", { folder }) };
+    return { status: "ok", data: await TAURI_INVOKE("readers_to_add", { folder, opened }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -8070,11 +8073,27 @@ export type ReadersToAdd = {
 /**
  * Readers added without another step by the author.
  */
-count: number; 
+count: number; when: ReadersWait; not_added: NotAdded[] }
 /**
- * The first publish adds them. Otherwise the service does on a later day, because the account has used today's share.
+ * What the readers not on the site yet are waiting for.
  */
-at_publish: boolean; not_added: NotAdded[] }
+export type ReadersWait = 
+/**
+ * The first publish.
+ */
+"at_publish" | 
+/**
+ * The published site to answer.
+ */
+"when_online" | 
+/**
+ * This computer's own connection.
+ */
+"when_back_online" | 
+/**
+ * A later day: the account has used today's share.
+ */
+"daily_limit"
 export type Reads = 
 /**
  * One record per visit.
