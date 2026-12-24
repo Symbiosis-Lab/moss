@@ -285,3 +285,43 @@ fn an_embedded_web_page_is_named_by_its_caption_or_title_and_is_no_image() {
     assert!(section.contains("[会动的星空](particle-universe.html)"), "{section}");
     assert!(built.read("cover/index.md").contains("\nimage:"));
 }
+
+/// The entries of a copy's line that stand for the page's nav bar entries.
+fn line_menu(built: &Built, rel: &str, menu: &[String]) -> Vec<String> {
+    names(built, rel).into_iter().filter(|name| menu.contains(name)).collect()
+}
+
+#[test]
+fn a_term_kinds_menu_entry_stands_in_the_line_of_its_own_edition() {
+    let mut files = files("\n[terms.authors]\nnav = true\n");
+    files.push(("署名.md", page("title: 署名\nnav: false\nauthor: 张三", "x")));
+    files.push(("en/signed.md", page("title: Signed\nnav: false\nauthor: Ann", "x")));
+    let built = site(&files);
+    for (rel, kind_root) in [("关于/index", "authors/"), ("en/signed/index", "en/authors/")] {
+        let html = built.read(&format!("{rel}.html"));
+        let menu = html_menu(&html);
+        let copy = format!("{rel}.md");
+        assert_eq!(line_menu(&built, &copy, &menu), menu, "{copy}");
+        let entry = menu.last().unwrap();
+        assert!(target(&built, &copy, entry).unwrap().starts_with(kind_root), "{copy}: {entry}");
+    }
+}
+
+#[test]
+fn a_generated_folder_page_draws_its_line_in_its_own_language_as_its_bar() {
+    let mut files = files("\n[terms.authors]\nnav = true\n");
+    for (rel, title) in [("essays/one.md", "One"), ("essays/two.md", "Two")] {
+        files.push((rel, page(&format!("title: {title}\nlang: en\nauthor: Ann"), "Written in English.")));
+    }
+    let built = site(&files);
+    let html = built.read("essays/index.html");
+    let tag = html.split_once("<html ").unwrap().1.split_once('>').unwrap().0;
+    assert!(tag.contains(r#"lang="en""#), "the folder page is not in the site's language: {tag}");
+    let menu = html_menu(&html);
+    assert_eq!(line_menu(&built, "essays/index.md", &menu), menu);
+    // The bar's own language also decides which home the site name links.
+    assert!(html.contains(r#"<a href="/" class="site-name">Lin Zhou"#), "{html}");
+    assert_eq!(target(&built, "essays/index.md", "Lin Zhou").unwrap(), "index.md");
+    assert!(html.contains(r#"<a href="/authors/">作者"#), "{html}");
+    assert_eq!(target(&built, "essays/index.md", "作者").unwrap(), "authors/");
+}
