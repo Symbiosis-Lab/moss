@@ -29,7 +29,7 @@ vi.mock("../../bindings", () => ({
     emailSyncSubscribers: vi.fn().mockResolvedValue({ status: "ok", data: true }),
     emailSubscribersCacheAge: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     emailGetReplyTo: vi.fn().mockResolvedValue({ status: "ok", data: null }),
-    readersToAdd: async () => ({ status: 'ok', data: { count: 0, at_publish: false } }),
+    readersToAdd: async () => ({ status: 'ok', data: { count: 0, at_publish: false, not_added: [] } }),
     pendingImportMembers: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     newsletterStatus: vi.fn().mockResolvedValue({ status: "ok", data: { service: null, seta: null } }),
     getInstalledPluginConfigs: vi.fn().mockResolvedValue({ status: "ok", data: [] }),

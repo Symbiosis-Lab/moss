@@ -6734,6 +6734,11 @@ service: string | null;
  */
 seta: SetaNewsletter | null }
 /**
+ * An address the service left out, and does not try again.
+ */
+export type NotAdded = { email: string; reason: NotAddedReason }
+export type NotAddedReason = "undeliverable" | "malformed" | "site_limit" | "retry_exhausted"
+/**
  * Which opener the address was actually handed to — `"tor-browser"` when Tor
  * Browser is installed, `"os-default"` when moss fell through to the OS's
  * normal opener because it isn't.
@@ -8040,13 +8045,17 @@ export type RateLimitedHost = { host: string;
  */
 interval_ms: number }
 /**
- * Readers kept here that are added to the site without another step by the author.
+ * The readers kept here that are not on the site.
  */
-export type ReadersToAdd = { count: number; 
+export type ReadersToAdd = { 
+/**
+ * Readers added without another step by the author.
+ */
+count: number; 
 /**
  * The first publish adds them. Otherwise the service does on a later day, because the account has used today's share.
  */
-at_publish: boolean }
+at_publish: boolean; not_added: NotAdded[] }
 export type Reads = 
 /**
  * One record per visit.

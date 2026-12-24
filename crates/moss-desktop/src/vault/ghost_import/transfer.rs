@@ -21,12 +21,37 @@ const WAIT: &str = "Could not verify the newsletter service. The list is saved l
 #[specta::specta]
 pub fn subscriber_statement_available(folder: String) -> bool { takes_lists(Path::new(&folder)) }
 
-/// Readers kept here that are added to the site without another step by the author.
+/// The readers kept here that are not on the site.
 #[derive(Debug, Default, PartialEq, Serialize, specta::Type)]
 pub struct ReadersToAdd {
+    /// Readers added without another step by the author.
     count: usize,
     /// The first publish adds them. Otherwise the service does on a later day, because the account has used today's share.
     at_publish: bool,
+    not_added: Vec<NotAdded>,
+}
+
+/// An address the service left out, and does not try again.
+#[derive(Debug, PartialEq, Serialize, specta::Type)]
+pub struct NotAdded {
+    email: String,
+    reason: NotAddedReason,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum NotAddedReason { Undeliverable, Malformed, SiteLimit, RetryExhausted }
+
+impl NotAddedReason {
+    fn of(result: &ImportResult) -> Option<Self> {
+        match result.reason.as_deref()? {
+            "undeliverable" => Some(Self::Undeliverable),
+            "malformed" => Some(Self::Malformed),
+            "site_limit" => Some(Self::SiteLimit),
+            "retry_exhausted" => Some(Self::RetryExhausted),
+            _ => None,
+        }
+    }
 }
 
 #[tauri::command]
@@ -453,7 +478,28 @@ impl Open {
     fn readers_to_add(&self, uploads: bool) -> Result<ReadersToAdd, String> {
         let at_publish = uploads && awaits_first_publish(self.current()?)?;
         let count = if at_publish { self.unsent_readers() } else { self.over_daily_limit() }?;
-        Ok(ReadersToAdd { count, at_publish })
+        Ok(ReadersToAdd { count, at_publish, not_added: self.not_added()? })
+    }
+
+    fn not_added(&self) -> Result<Vec<NotAdded>, String> {
+        self.change(|list, excluded| {
+            let audience = audience(list, &excluded)?;
+            let Some(plan) = &list.transfer else { return Ok((Vec::new(), false)); };
+            let settled = plan.settled.iter().flat_map(|s| &s.results).map(|(email, result)| (email.as_str(), Some(result)));
+            let batches = plan.batches.iter().filter(|b| !b.spent()).flat_map(|b| b.request.rows.iter().enumerate()
+                .map(|(i, row)| (row.email.as_str(), b.receipt.as_ref().and_then(|r| r.results.get(i)))));
+            let (mut left_out, mut added) = (BTreeMap::new(), HashSet::new());
+            // A later answer replaces an earlier one. A retry can stand before an older list's batch, so
+            // an address added once counts as added whatever the order.
+            for (email, result) in settled.chain(batches) {
+                if result.is_some_and(|r| r.status == "added") { added.insert(email); }
+                left_out.insert(email, result.and_then(NotAddedReason::of));
+            }
+            let not_added = left_out.into_iter().filter_map(|(email, reason)| Some((email, reason?)))
+                .filter(|(email, _)| !added.contains(email) && audience.get(email).is_some_and(|said| said.values().all(Option::is_none)))
+                .map(|(email, reason)| NotAdded { email: email.into(), reason }).collect();
+            Ok((not_added, false))
+        })
     }
 
     fn unsent_readers(&self) -> Result<usize, String> {

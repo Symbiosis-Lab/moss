@@ -7,7 +7,7 @@
 import type { UnlistenFn } from '../../platform/listen';
 import { commands } from '../../bindings';
 import { mossConfirm } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
-import type { Subscriber } from '../../bindings';
+import type { NotAdded, Subscriber } from '../../bindings';
 import type { SettingsSection } from './base-section';
 import { AttentionRefreshScheduler, type RefreshReason } from '@symbiosis-lab/moss-ui/ui/shared/attention-refresh';
 import { mountAddForm } from './subscribers-add-form';
@@ -17,6 +17,7 @@ import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { langName } from '@symbiosis-lab/moss-ui/ui/i18n/lang-names';
 import { formatNumber, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import type { UiStringMap } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { createDisclosureRow } from '@symbiosis-lab/moss-ui/ui/shared/settings-controls/disclosure-row';
 import { createPillSelect } from '@symbiosis-lab/moss-ui/ui/shared/ui/pill-select';
 import { mountReplyTo } from './subscribers/reply-to';
 import { mountWaitingReaders } from './subscribers/waiting-readers';
@@ -108,6 +109,8 @@ export class SubscribersSection implements SettingsSection {
    */
   private hasDeployment = false;
   private unsubscribeFirstPublish: (() => void) | null = null;
+
+  private notAdded?: { said: string; el: HTMLElement };
 
   /** Persists across re-renders; null = no error showing. */
   private _sectionError: string | null = null;
@@ -460,6 +463,7 @@ export class SubscribersSection implements SettingsSection {
         ${this.isMultiLang ? `<div class="moss-subscribers__filter-row">${this.renderFilter()}</div>` : ''}
         <div class="moss-subscribers__add-form" hidden></div>
         <div data-slot="readers-to-add" class="moss-subscribers__waiting" role="status" hidden><p></p></div>
+        <div data-slot="readers-not-added" class="moss-subscribers__not-added" hidden></div>
         <div data-slot="subscribers-error" class="moss-subscribers__inline-error" role="alert" hidden></div>
         ${filtered.length === 0 ? this.renderEmpty() : this.renderTable(filtered)}
         <div class="moss-subscribers__list-footer" ${this.subscribers.length ? '' : 'hidden'}>
@@ -491,11 +495,33 @@ export class SubscribersSection implements SettingsSection {
     const slot = this.container?.querySelector<HTMLElement>('[data-slot="readers-to-add"]');
     if (!slot || epoch !== this.readEpoch) return;
     if (result.status === 'error') return console.error('[subscribers] readersToAdd failed:', result.error);
-    const { count, at_publish } = result.data;
+    const { count, at_publish, not_added } = result.data;
+    // The import's record does not hear of a reader added by hand, by paste or from a CSV.
+    const listed = new Set(this.subscribers.map((s) => s.email.toLowerCase()));
+    this.showNotAdded(not_added.filter((r) => !listed.has(r.email.toLowerCase())));
     slot.hidden = count === 0;
     if (slot.hidden) return;
     const words = at_publish ? 'subscribers.at_publish' as const : 'subscribers.daily_limit' as const;
     slot.querySelector('p')!.textContent = t(count === 1 ? `${words}_one` : `${words}_other`, { count: formatNumber(count) });
+  }
+
+  private showNotAdded(readers: NotAdded[]): void {
+    const slot = this.container!.querySelector<HTMLElement>('[data-slot="readers-not-added"]')!;
+    slot.hidden = readers.length === 0;
+    if (slot.hidden) return;
+    const said = JSON.stringify(readers);
+    // The same row goes back after a refresh, open or closed as the author left it.
+    if (said !== this.notAdded?.said) {
+      const { el } = createDisclosureRow({
+        name: t(readers.length === 1 ? 'subscribers.not_added_one' : 'subscribers.not_added_other', { count: formatNumber(readers.length) }),
+        draw: (body) => {
+          body.innerHTML = `<ul>${readers.map(({ email, reason }) =>
+            `<li><span>${escapeHtml(email)}</span> <span>${escapeHtml(t(`subscribers.not_added_${reason}`))}</span></li>`).join('')}</ul>`;
+        },
+      });
+      this.notAdded = { said, el };
+    }
+    if (this.notAdded.el.parentElement !== slot) slot.replaceChildren(this.notAdded.el);
   }
 
   /**

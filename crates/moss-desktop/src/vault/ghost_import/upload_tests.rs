@@ -28,6 +28,8 @@ struct Service {
     today: usize,
     /// Refuses the next batch without storing it.
     refuses: bool,
+    /// Addresses it leaves out, each with the reason.
+    leaves_out: BTreeMap<String, &'static str>,
     /// Batches it puts off: why, and the seconds until it takes a retry; `None` when it takes none.
     unsure: Vec<(&'static str, Option<i64>)>,
     /// Bodies of the questions how long a letter would take.
@@ -63,9 +65,16 @@ impl Service {
             "subscribedAt": "2026-12-01T00:00:00Z", "sendable": *status == "confirmed", "held": false })).collect()
     }
 
+    fn left_out(&self, index: usize, email: &str) -> Option<Value> {
+        let reason = *self.leaves_out.get(email)?;
+        let status = if matches!(reason, "undeliverable" | "malformed") { "skipped" } else { "deferred" };
+        Some(serde_json::json!({ "index": index, "status": status, "reason": reason }))
+    }
+
     fn put_off(&self, batch: &ImportBatch, reason: &str, seconds: Option<i64>) -> Vec<u8> {
         let at = seconds.map(|s| (chrono::Utc::now() + chrono::Duration::seconds(s)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
-        let results: Vec<_> = (0..batch.rows.len()).map(|index| {
+        let results: Vec<_> = batch.rows.iter().enumerate().map(|(index, row)| {
+            if let Some(left_out) = self.left_out(index, &row.email) { return left_out; }
             let mut row = serde_json::json!({ "index": index, "status": "deferred", "reason": reason });
             if let Some(at) = &at { row["retry_at"] = at.as_str().into(); }
             row
@@ -81,6 +90,7 @@ impl Service {
         if readers > self.today { return self.put_off(&batch, "daily_limit", Some(86400)); }
         self.today -= readers;
         let results: Vec<_> = batch.rows.iter().enumerate().map(|(index, row)| {
+            if let Some(left_out) = self.left_out(index, &row.email) { return left_out; }
             self.readers.insert(row.email.clone(), if row.suppressed.is_some() { "unsubscribed" } else { "confirmed" });
             serde_json::json!({ "index": index, "status": if row.suppressed.is_some() { "suppressed" } else { "added" } })
         }).collect();
@@ -114,7 +124,7 @@ impl Mac {
         Identity::generate().unwrap().save(&folder).unwrap();
         tests::publish(&folder, &[""], None, "first");
         let service = Arc::new(Mutex::new(Service {
-            incarnation: "first".into(), audience: "a".into(), batches: Vec::new(), takes: usize::MAX, max_rows: 10_000, today: usize::MAX, refuses: false,
+            incarnation: "first".into(), audience: "a".into(), batches: Vec::new(), takes: usize::MAX, max_rows: 10_000, today: usize::MAX, refuses: false, leaves_out: BTreeMap::new(),
             unsure: Vec::new(), letters: Vec::new(), sent: Vec::new(), estimates: Vec::new(),
             readers: readers.iter().map(|(email, status)| (email.to_string(), *status)).collect(),
         }));
@@ -316,7 +326,7 @@ async fn before_the_first_publish_the_readers_it_will_add_are_counted() {
     let published = fs::read(&state).unwrap();
     fs::remove_file(&state).unwrap();
     mac.import_ghost(&["one@example.test", "two@example.test", "three@example.test"]);
-    let waiting = |count| Ok(ReadersToAdd { count, at_publish: true });
+    let waiting = |count| Ok(ReadersToAdd { count, at_publish: true, not_added: Vec::new() });
     let nothing = || Ok(ReadersToAdd::default());
     assert_eq!(mac.open.readers_to_add(true), waiting(3));
     assert_eq!(mac.open.readers_to_add(false), nothing(), "lists are not uploaded here");
@@ -354,19 +364,59 @@ async fn readers_over_the_daily_limit_are_counted_until_they_are_added() {
         mac.import_ghost(&emails.iter().map(String::as_str).collect::<Vec<_>>());
         let takes = std::mem::replace(&mut mac.service.lock().unwrap().takes, 0);
         assert!(mac.open.drain().await.is_err());
-        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false }), "{size} readers, nothing answered yet");
+        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false, not_added: Vec::new() }), "{size} readers, nothing answered yet");
         mac.service.lock().unwrap().takes = takes;
         mac.open.drain().await.unwrap();
-        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: waiting, at_publish: false }), "{size} readers");
+        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: waiting, at_publish: false, not_added: Vec::new() }), "{size} readers");
         mac.next_day(1, 100);
         mac.service.lock().unwrap().takes = 0;
         assert!(mac.open.drain().await.is_err());
-        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: waiting, at_publish: false }), "{size} readers, retry unanswered");
+        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: waiting, at_publish: false, not_added: Vec::new() }), "{size} readers, retry unanswered");
         mac.service.lock().unwrap().takes = takes;
         mac.open.drain().await.unwrap();
         assert_eq!(mac.uploaded().len(), size);
-        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false }));
+        assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false, not_added: Vec::new() }));
     }
+}
+
+#[tokio::test]
+async fn readers_the_service_leaves_out_are_listed_with_the_reason_until_they_are_added() {
+    use NotAddedReason::*;
+    let mut mac = Mac::new(&[]).await;
+    let left_out = |mac: &Mac| mac.open.readers_to_add(true).unwrap().not_added.into_iter().map(|r| (r.email, r.reason)).collect::<Vec<_>>();
+    let refused = [("bounced@example.test", "undeliverable", Undeliverable), ("full@example.test", "site_limit", SiteLimit),
+        ("odd@example.test", "malformed", Malformed), ("unsure@example.test", "retry_exhausted", RetryExhausted)];
+    mac.service.lock().unwrap().leaves_out = refused.iter().map(|(email, reason, _)| (email.to_string(), *reason)).collect();
+    let mut emails: Vec<_> = refused.iter().map(|(email, ..)| *email).collect();
+    emails.push("reader@example.test");
+    mac.import_ghost(&emails);
+    assert_eq!(left_out(&mac), [], "nothing answered yet");
+    mac.open.drain().await.unwrap();
+    let listed = |from: usize| refused[from..].iter().map(|(email, _, reason)| (email.to_string(), *reason)).collect::<Vec<_>>();
+    assert_eq!(left_out(&mac), listed(0));
+
+    mac.open.change(|list, _| Ok(((), list.removed.insert("bounced@example.test".into())))).unwrap();
+    assert_eq!(left_out(&mac), listed(1), "the author removed the reader");
+
+    mac.service.lock().unwrap().leaves_out.remove("full@example.test");
+    mac.import_csv(&["full@example.test"]);
+    mac.open.drain().await.unwrap();
+    assert_eq!(left_out(&mac), listed(2), "a later list added the reader");
+}
+
+#[tokio::test]
+async fn a_reader_left_out_of_a_batch_that_is_tried_again_stays_listed() {
+    let mut mac = Mac::new(&[]).await;
+    mac.service.lock().unwrap().leaves_out.insert("bounced@example.test".into(), "undeliverable");
+    mac.import_ghost(&["bounced@example.test", "later@example.test"]);
+    mac.service.lock().unwrap().today = 0;
+    mac.open.drain().await.unwrap();
+    let left_out = || vec![NotAdded { email: "bounced@example.test".into(), reason: NotAddedReason::Undeliverable }];
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 1, at_publish: false, not_added: left_out() }));
+    mac.next_day(1, 10);
+    mac.open.drain().await.unwrap();
+    assert_eq!(mac.uploaded(), ["later@example.test"]);
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false, not_added: left_out() }));
 }
 
 #[tokio::test]
@@ -377,11 +427,11 @@ async fn a_reader_waiting_in_two_lists_is_counted_once_and_whoever_left_is_not()
     mac.open.drain().await.unwrap();
     mac.import_csv(&["b@example.test", "c@example.test", "d@example.test"]);
     mac.open.drain().await.unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 4, at_publish: false }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 4, at_publish: false, not_added: Vec::new() }));
     mac.open.change(|list, _| Ok(((), list.removed.insert("a@example.test".into())))).unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 3, at_publish: false }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 3, at_publish: false, not_added: Vec::new() }));
     mac.save(Update::Csv, |id| csv_entries(b"email,subscribed_to_emails\nd@example.test,false\n", id).unwrap());
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, at_publish: false }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, at_publish: false, not_added: Vec::new() }));
 }
 
 #[tokio::test]
@@ -398,7 +448,7 @@ async fn readers_over_the_daily_limit_still_wait_while_the_service_puts_off_thei
         }
         Ok(((), true))
     }).unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, at_publish: false }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, at_publish: false, not_added: Vec::new() }));
 }
 
 #[tokio::test]
@@ -411,7 +461,7 @@ async fn a_reader_another_list_already_added_is_not_waiting() {
     mac.import_csv(&["a@example.test"]);
     mac.open.drain().await.unwrap();
     assert_eq!(mac.uploaded(), ["a@example.test"]);
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 1, at_publish: false }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 1, at_publish: false, not_added: Vec::new() }));
 }
 
 #[tokio::test]
@@ -420,7 +470,7 @@ async fn readers_only_a_replaced_ghost_list_left_waiting_are_not_counted() {
     mac.service.lock().unwrap().today = 0;
     mac.import_ghost(&["a@example.test", "b@example.test"]);
     mac.open.drain().await.unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, at_publish: false }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 2, at_publish: false, not_added: Vec::new() }));
     mac.import_ghost(&["a@example.test", "b@example.test"]);
     mac.open.drain().await.unwrap();
     mac.open.change(|list, _| {
@@ -429,7 +479,7 @@ async fn readers_only_a_replaced_ghost_list_left_waiting_are_not_counted() {
         }
         Ok(((), true))
     }).unwrap();
-    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false }));
+    assert_eq!(mac.open.readers_to_add(true), Ok(ReadersToAdd { count: 0, at_publish: false, not_added: Vec::new() }));
 }
 
 #[tokio::test]

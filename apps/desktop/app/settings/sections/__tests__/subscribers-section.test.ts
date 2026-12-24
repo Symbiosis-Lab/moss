@@ -25,7 +25,7 @@ const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymen
   pendingImportMembers: vi.fn().mockResolvedValue({ status: 'ok', data: null }),
   addImportMembers: vi.fn(),
   discardImportMembers: vi.fn(),
-  readersToAdd: vi.fn().mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false } }),
+  readersToAdd: vi.fn().mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false, not_added: [] } }),
 }));
 
 vi.mock('../../../bindings', () => ({
@@ -45,7 +45,7 @@ vi.mock("@symbiosis-lab/moss-ui/ui/context/event-bus", () => ({
 // t() returns the key so assertions can key off stable substrings; interpolation
 // is irrelevant to these tests.
 vi.mock('@symbiosis-lab/moss-ui/ui/i18n/index', () => ({
-  t: (k: string, vars?: { count?: unknown }) => vars?.count !== undefined && /daily_limit|at_publish/.test(k) ? `${k} ${vars.count}` : k,
+  t: (k: string, vars?: { count?: unknown }) => vars?.count !== undefined && /daily_limit|at_publish|not_added_o/.test(k) ? `${k} ${vars.count}` : k,
   getLocale: () => 'en', formatNumber: (n: number) => n.toLocaleString('en'),
 }));
 vi.mock('@symbiosis-lab/moss-ui/ui/components/tooltip', () => ({ initTooltips: vi.fn() }));
@@ -341,14 +341,71 @@ describe('readers added without another step', () => {
     [1, true, 'subscribers.at_publish_one 1'], [10000, true, 'subscribers.at_publish_other 10,000'],
   ])('are counted above the list until they are added: %i, at publish %s', async (count, at_publish, words) => {
     emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });
-    readersToAdd.mockResolvedValue({ status: 'ok', data: { count, at_publish } });
+    readersToAdd.mockResolvedValue({ status: 'ok', data: { count, at_publish, not_added: [] } });
     const container = document.createElement('div');
     const section = new SubscribersSection({ projectPath: '/gate/folder' });
     await section.mount(container);
     await flushPromises();
     const slot = container.querySelector<HTMLElement>('[data-slot="readers-to-add"]')!;
     expect([slot.hidden, slot.textContent]).toEqual([false, words]);
-    readersToAdd.mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false } });
+    readersToAdd.mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false, not_added: [] } });
+    await section.refresh();
+    await flushPromises();
+    expect(slot.hidden).toBe(true);
+  });
+});
+
+describe('readers the newsletter service left out', () => {
+  const readers = [{ email: 'bounced@example.test', reason: 'undeliverable' }, { email: '<b>odd', reason: 'malformed' }];
+  const answer = (not_added: typeof readers) => readersToAdd.mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false, not_added } });
+
+  it('are one line that opens to each address and its reason, and stays open after a refresh', async () => {
+    emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });
+    answer(readers);
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/gate/folder' });
+    await section.mount(container);
+    await flushPromises();
+    const slot = () => container.querySelector<HTMLElement>('[data-slot="readers-not-added"]')!;
+    const head = () => slot().querySelector('button')!;
+    expect([slot().hidden, head().textContent, head().getAttribute('aria-expanded')]).toEqual([false, 'subscribers.not_added_other 2', 'false']);
+    head().click();
+    const rows = () => [...slot().querySelectorAll('li')].map((li) => li.textContent);
+    const said = ['bounced@example.test subscribers.not_added_undeliverable', '<b>odd subscribers.not_added_malformed'];
+    expect(rows()).toEqual(said);
+
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: [sub('a@example.test'), sub('b@example.test')] });
+    await section.refresh();
+    await flushPromises();
+    expect([head().getAttribute('aria-expanded'), rows()]).toEqual(['true', said]);
+
+    answer(readers.slice(0, 1));
+    await section.refresh();
+    await flushPromises();
+    expect(head().textContent).toBe('subscribers.not_added_one 1');
+
+    answer([]);
+    await section.refresh();
+    await flushPromises();
+    expect(slot().hidden).toBe(true);
+  });
+
+  it('leave the line once they are in the list, however they were added', async () => {
+    emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });
+    answer([{ email: 'Full@example.test', reason: 'site_limit' }, { email: 'unsure@example.test', reason: 'retry_exhausted' }]);
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/gate/folder' });
+    await section.mount(container);
+    await flushPromises();
+    const slot = container.querySelector<HTMLElement>('[data-slot="readers-not-added"]')!;
+    expect(slot.textContent).toBe('subscribers.not_added_other 2');
+
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: [sub('a@example.test'), sub('full@example.test')] });
+    await section.refresh();
+    await flushPromises();
+    expect(slot.textContent).toBe('subscribers.not_added_one 1');
+
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: [sub('full@example.test'), sub('unsure@example.test')] });
     await section.refresh();
     await flushPromises();
     expect(slot.hidden).toBe(true);
