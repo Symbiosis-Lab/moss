@@ -65,7 +65,7 @@ static LINK_SPAN_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("valid regex")
 });
 
-pub use moss_core::terms::index::{TermIndex, TermNavEntry, TermSite};
+pub use moss_core::terms::index::{nav_terms, TermIndex, TermNavEntry, TermSite};
 
 /// This doc's values for a name-list field. A name outside the five built-ins
 /// is site-declared, read from the page's own frontmatter like `author:`.

@@ -8,9 +8,33 @@
 
 use crate::build::types::ParsedDocument;
 use crate::i18n::Language;
+use crate::i18n::link::TranslationLink;
 use crate::i18n::site_languages::LangRoot;
 
 pub(crate) use moss_core::home::is_language_root;
+
+/// The language links of `doc`'s nav bar: its translations, else the other
+/// languages' homes.
+pub(crate) fn page_language_links(
+    doc: &ParsedDocument,
+    site_tag: &str,
+    roots: &[LangRoot],
+    multilingual: bool,
+) -> Vec<TranslationLink> {
+    let tag = doc.lang_tag.as_deref().unwrap_or(site_tag);
+    crate::i18n::site_languages::other_language_links(tag, &doc.translations, roots, multilingual)
+}
+
+/// Whether moss wrote this folder page itself, from no file of the author's.
+pub(crate) fn is_generated_folder(doc: &ParsedDocument) -> bool {
+    doc.kind == moss_core::PageKind::Folder && doc.source_path.is_none()
+}
+
+/// The language `doc`'s nav bar takes as the site's. A generated folder page
+/// scopes its bar in its own language, an authored page in the site's.
+pub(crate) fn bar_site_lang(doc: &ParsedDocument, site_lang: Language) -> Language {
+    if is_generated_folder(doc) { doc.lang } else { site_lang }
+}
 
 /// Whether `doc` is a home page: a language root, or the page elected home in
 /// place of a missing `index.md`.

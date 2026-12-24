@@ -133,13 +133,11 @@ impl PageChromeContext<'_, '_> {
             d.logo.is_some() && (d.url_path == "index.html"
                 || d.url_path == format!("{}/index.html", d.lang.code()))
         });
-        // Generated folders historically scope the initial navigation in their
-        // own language; authored pages scope it in the site language.
         let page_css_link = self.assets.page_owned.link(doc.and_then(|d| d.source_path.as_deref()), &self.assets.paths);
         let nav_themed = self.assets.has_user_css || !page_css_link.is_empty();
         let mut nav = NavigationBuilder::new(
             self.documents, &site_title, doc.map(|d| d.url_path.as_str()),
-            if generated { ui_lang } else { self.site_lang }, self.project.has_content_folders,
+            doc.map_or(self.site_lang, |d| super::lang_roots::bar_site_lang(d, self.site_lang)), self.project.has_content_folders,
         ).with_color_scheme(self.layout.color_scheme).with_search(self.layout.assets.search).with_header_mode(self.layout.header).with_term_nav(self.layout.term_nav.clone(), doc.map_or("", |d| d.edition.as_str()))
             .with_asset_snapshot(self.media_lookup.asset_snapshot()).with_themed(nav_themed);
         if !generated {
@@ -162,9 +160,7 @@ impl PageChromeContext<'_, '_> {
             }
             let roots = super::lang_roots::site_lang_roots(self.documents, self.site_lang);
             let multi = super::lang_roots::site_publishes_multiple_languages(self.documents, &roots, self.site_lang);
-            let links = crate::i18n::site_languages::other_language_links(
-                &page_lang_tag, &d.translations, &roots, multi,
-            );
+            let links = super::lang_roots::page_language_links(d, &self.layout.lang_tag, &roots, multi);
             if !contents_list { nav = nav.without_island_sections(); }
             nav = nav.with_translations(ui_lang, &page_lang_tag, links);
         }

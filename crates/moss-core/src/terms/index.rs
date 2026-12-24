@@ -75,6 +75,14 @@ pub struct TermNavEntry {
     pub edition: String,
 }
 
+/// `edition`'s kind entries, as the nav list takes them: root, label and order.
+pub fn nav_terms<'a>(entries: &'a [TermNavEntry], edition: &str) -> Vec<(&'a str, &'a str, Option<i32>)> {
+    entries.iter()
+        .filter(|entry| entry.edition == edition)
+        .map(|entry| (entry.root.as_str(), entry.label.as_str(), entry.order))
+        .collect()
+}
+
 impl TermIndex {
     /// Every term key, claimed or not.
     pub fn term_keys(&self) -> impl Iterator<Item = &str> {

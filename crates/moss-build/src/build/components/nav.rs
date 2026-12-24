@@ -293,10 +293,7 @@ impl<'a> NavigationBuilder<'a> {
         // - Organized mode (has content folders): root-level non-index files auto-appear in nav
         // - Flat mode (no content folders): only keyword filenames (about, etc.) auto-appear
         // - nav: true/false always wins (explicit opt-in/out)
-        let terms: Vec<(&str, &str, Option<i32>)> = self.term_nav.iter()
-            .filter(|entry| entry.edition == self.page_edition)
-            .map(|entry| (entry.root.as_str(), entry.label.as_str(), entry.order))
-            .collect();
+        let terms = crate::build::terms::nav_terms(&self.term_nav, self.page_edition);
         // `nav` header mode opens the list with Home, outside the hand order:
         // the one way back to the root now that the brand link is gone.
         let home = nav_mode.then(|| (home_path.as_str(), crate::i18n::t(self.current_lang, "nav_home")));

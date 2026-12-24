@@ -9,7 +9,8 @@ use moss_core::page::nav::{chrome_lang, home_path, nav_list, NavBar};
 use moss_core::render::markdown::text_to_markdown;
 
 use crate::build::components::nav::HeaderMode;
-use crate::build::render::lang_roots::{site_lang_roots, site_publishes_multiple_languages};
+use crate::build::render::lang_roots::{bar_site_lang, page_language_links, site_lang_roots, site_publishes_multiple_languages};
+use crate::build::terms::{nav_terms, TermNavEntry};
 use crate::build::types::ParsedDocument;
 use crate::i18n::site_languages::LangRoot;
 use crate::i18n::Language;
@@ -23,7 +24,7 @@ pub(crate) struct SiteBar {
     has_homepage: bool,
     has_content_folders: bool,
     header: HeaderMode,
-    terms: Vec<crate::build::terms::TermNavEntry>,
+    terms: Vec<TermNavEntry>,
 }
 
 impl SiteBar {
@@ -40,8 +41,12 @@ impl SiteBar {
     }
 }
 
-/// A menu entry: its name, its address and the page it stands for.
-type Entry = (String, String, String);
+struct Entry {
+    name: String,
+    href: String,
+    /// The page the entry stands for, to tell the one being read.
+    page_path: String,
+}
 
 pub(super) struct Lines<'a> {
     documents: &'a [ParsedDocument],
@@ -64,8 +69,7 @@ impl<'a> Lines<'a> {
     pub(super) fn line(&self, doc: &'a ParsedDocument, address: &dyn Fn(&str) -> String) -> Option<String> {
         let site = self.site;
         let url = Some(doc.url_path.as_str());
-        // A generated folder page draws its bar in its own language.
-        let site_lang = if doc.source_path.is_none() { doc.lang } else { site.site_lang };
+        let site_lang = bar_site_lang(doc, site.site_lang);
         let home = home_path(url, &doc.edition, doc.lang, site_lang);
         let is_home = super::key(&home) == super::key(&doc.url_path);
         let link = |name: &str, href: &str| format!("[{}]({})", text_to_markdown(name), super::destination(&address(href)));
@@ -79,21 +83,19 @@ impl<'a> Lines<'a> {
         }
         if !no_menu {
             let lang = chrome_lang(url, doc.lang, site_lang);
-            for (name, href, page) in self.menu(lang, doc.lang, &doc.edition, &home).iter() {
-                let here = *page == doc.url_path;
-                parts.push((!here, if here { text_to_markdown(name) } else { link(name, href) }));
+            for entry in self.menu(lang, doc.lang, &doc.edition, &home).iter() {
+                let here = entry.page_path == doc.url_path;
+                parts.push((!here, if here { text_to_markdown(&entry.name) } else { link(&entry.name, &entry.href) }));
             }
         }
-        let tag = doc.lang_tag.as_deref().unwrap_or(&site.lang_tag);
-        for other in crate::i18n::site_languages::other_language_links(tag, &doc.translations, &self.roots, self.multilingual) {
+        for other in page_language_links(doc, &site.lang_tag, &self.roots, self.multilingual) {
             let mut name = moss_core::home::endonym(&other.lang_tag).unwrap_or(other.display_name).to_string();
             // No translation of this page: the link is to that language's home.
             if !is_home && !doc.translations.iter().any(|t| t.lang_tag == other.lang_tag) {
                 let ui = Language::from_code(&other.lang_tag).unwrap_or(Language::En);
                 name = format!("{name} ({})", crate::i18n::t(ui, "nav_home"));
             }
-            let href = format!("/{}", crate::build::scan::article_map::to_pretty_url(&other.url_path).trim_start_matches('/')); // allow:served-path-url-construct (a page's permalink)
-            parts.push((true, link(&name, &href)));
+            parts.push((true, link(&name, &super::site_address(&other.url_path))));
         }
         parts.iter().any(|(linked, _)| *linked)
             .then(|| parts.into_iter().map(|(_, part)| part).collect::<Vec<_>>().join(" · "))
@@ -102,16 +104,13 @@ impl<'a> Lines<'a> {
     fn menu(&self, lang: Language, ui: Language, edition: &'a str, home: &str) -> Rc<Vec<Entry>> {
         let key = (lang, ui, edition, home.to_string());
         self.menus.borrow_mut().entry(key).or_insert_with(|| {
-            let terms: Vec<(&str, &str, Option<i32>)> = self.site.terms.iter()
-                .filter(|entry| entry.edition == edition)
-                .map(|entry| (entry.root.as_str(), entry.label.as_str(), entry.order))
-                .collect();
+            let terms = nav_terms(&self.site.terms, edition);
             let bar = NavBar {
                 lang, edition, has_content_folders: self.site.has_content_folders, current_url: None, terms: &terms,
                 home: (self.site.header == HeaderMode::Nav).then(|| (home, crate::i18n::t(ui, "nav_home"))),
             };
             Rc::new(nav_list(self.documents, &bar).iter()
-                .map(|item| (item.label.to_string(), item.link.href().to_string(), item.page_path().to_string()))
+                .map(|item| Entry { name: item.label.to_string(), href: item.link.href().to_string(), page_path: item.page_path().to_string() })
                 .collect())
         }).clone()
     }

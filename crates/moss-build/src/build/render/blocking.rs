@@ -1960,7 +1960,7 @@ pub fn generate_blocking_content_for_build(
             .iter()
             .filter(|doc| {
                 !(doc.url_path == "index.html"
-                    || (doc.kind == PageKind::Folder && doc.source_path.is_none())
+                    || crate::build::render::lang_roots::is_generated_folder(doc)
                     || doc.slot_only
                     || owned_by_documents.contains(&doc.url_path))
             })
