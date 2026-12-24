@@ -35,6 +35,31 @@ pub fn wire_audience(base: &Audience, left_out: &[String]) -> Audience {
     }
 }
 
+/// Whether a letter goes to imported readers. They belong to the root section, and the server
+/// matches a section exactly.
+pub fn reaches_imported(sent: &Audience) -> bool {
+    match sent {
+        Audience::All => true,
+        Audience::Scope(section) => section.is_empty(),
+        Audience::Except(most) => reaches_imported(&most.base),
+        Audience::Test(_) => false,
+    }
+}
+
+fn retry_hint(sent: &Audience) -> &'static str {
+    // A broadcast retry reuses the in-flight send id, and the server skips
+    // the readers that attempt already reached.
+    if matches!(sent, Audience::Test(_)) {
+        "Try again in a few minutes."
+    } else {
+        "Try again in a few minutes; no one it already reached will get it twice."
+    }
+}
+
+pub fn not_accepted(sent: &Audience) -> String {
+    format!("The email service didn't accept the send. {}", retry_hint(sent))
+}
+
 /// The composer error for a failed send.
 ///
 /// A 400 on an `except` audience means an older server does not know the
@@ -44,25 +69,21 @@ pub fn wire_audience(base: &Audience, left_out: &[String]) -> Audience {
 /// in moss's place (Cloudflare's, when it gets no answer), which the user
 /// must never see as markup.
 pub fn send_error(e: SetaError, sent: &Audience) -> String {
-    // A broadcast retry reuses the in-flight send id, and the server skips
-    // the readers that attempt already reached.
-    let retry = if matches!(sent, Audience::Test(_)) {
-        "Try again in a few minutes."
-    } else {
-        "Try again in a few minutes; no one it already reached will get it twice."
-    };
+    let retry = retry_hint(sent);
     match (&e, sent) {
         (SetaError::Api { status: 400, .. }, Audience::Except(_)) => {
             "Leaving people out isn't available on the server yet. Tick everyone back in to send.".to_string()
         }
         (SetaError::Api { message, .. }, _) if message == "dispatch_failed" => {
-            format!("The email service didn't accept the send. {retry}")
+            not_accepted(sent)
         }
         (SetaError::Api { status, message }, _)
             if *status >= 500 && (message.is_empty() || message.trim_start().starts_with('<')) =>
         {
             format!("moss's server didn't answer (HTTP {status}). {retry}")
         }
+        // A refused send comes with a sentence for the author; other 409s are bare codes.
+        (SetaError::Api { status: 409, message }, _) if message.contains(' ') => message.clone(),
         _ => e.to_string(),
     }
 }

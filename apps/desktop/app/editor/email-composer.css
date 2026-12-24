@@ -358,6 +358,8 @@
 .moss-composer__to-leftout:not(:empty)::before { content: "· "; color: var(--moss-color-muted); }
 
 .moss-composer__recap-more { color: var(--moss-color-muted); }
+.moss-composer__recap-duration { margin: 0; color: var(--moss-color-muted); }
+.moss-composer__recap-duration:empty { display: none; }
 
 /* Dark-mode caret — the inline SVG uses a hardcoded fill='%23888'. */
 [data-theme="dark"] .moss-composer__to-pill {

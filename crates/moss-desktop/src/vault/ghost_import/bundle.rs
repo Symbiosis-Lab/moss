@@ -1,6 +1,7 @@
 //! Raw Ghost exports and private subscriber records stay outside the site.
 use std::{fs, io::Write, path::{Path, PathBuf}};
 use sha2::{Digest, Sha256};
+use super::Refusal;
 
 static MEMBERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -357,7 +358,7 @@ fn read_handoff(directory: &Path) -> Result<Option<MemberHandoff>, String> {
     record.needs_sign_in = files.iter().any(|p| p.file_name().is_some_and(|name| name == "members.json"));
     let (emails, withdrawals) = waiting_emails(&files)?;
     record.readers = emails.len();
-    if subscribers::transfer::MANUAL_TRANSFER_ENABLED { record.withdrawals = withdrawals; }
+    if subscribers::transfer::takes_lists(&record.folder) { record.withdrawals = withdrawals; }
     Ok(Some(record))
 }
 
@@ -378,10 +379,10 @@ pub fn pending_emails(app_data: &Path, folder: &Path, expected_id: &str) -> Resu
     let _guard = MEMBERS.lock().map_err(|_| "Private reader storage is busy.")?;
     let directory = member_directory(app_data, folder)?;
     let record = read_handoff(&directory)?.ok_or("No readers are waiting.")?;
-    if record.id != expected_id { return Err("The waiting reader list changed. Open its report again.".into()); }
+    if record.id != expected_id { return Err(Refusal::ListChanged.into()); }
     let files = reader_files(&directory);
     if record.needs_sign_in || files.iter().any(|p| p.file_name().is_some_and(|name| name == "members.json")) {
-        return Err("Sign in to Ghost to verify newsletter membership.".into());
+        return Err(Refusal::SignInToVerify.into());
     }
     waiting_emails(&files).map(|(emails, _)| emails)
 }
@@ -392,7 +393,7 @@ pub fn remove_pending_members(app_data: &Path, folder: &Path, expected_id: &str)
     let _guard = MEMBERS.lock().map_err(|_| "Private reader storage is busy.")?;
     let directory = member_directory(app_data, folder)?;
     let record = read_handoff(&directory)?.ok_or("No readers are waiting.")?;
-    if record.id != expected_id { return Err("The waiting reader list changed. Open its report again.".into()); }
+    if record.id != expected_id { return Err(Refusal::ListChanged.into()); }
     fs::remove_dir_all(directory).map_err(|_| "Could not remove the private reader list.".into())
 }
 

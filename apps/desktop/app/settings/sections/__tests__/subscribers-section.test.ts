@@ -13,7 +13,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge, emailGetReplyTo, emailSetReplyTo, getIdentity, pendingImportMembers, addImportMembers, discardImportMembers } = vi.hoisted(() => ({
+const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge, emailGetReplyTo, emailSetReplyTo, getIdentity, pendingImportMembers, addImportMembers, discardImportMembers, readersToAdd } = vi.hoisted(() => ({
   emailSiteLangs: vi.fn(),
   emailListSubscribers: vi.fn(),
   emailSyncSubscribers: vi.fn(),
@@ -25,11 +25,12 @@ const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymen
   pendingImportMembers: vi.fn().mockResolvedValue({ status: 'ok', data: null }),
   addImportMembers: vi.fn(),
   discardImportMembers: vi.fn(),
+  readersToAdd: vi.fn().mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false } }),
 }));
 
 vi.mock('../../../bindings', () => ({
   commands: { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge, emailGetReplyTo, emailSetReplyTo, getIdentity,
-    pendingImportMembers, addImportMembers, discardImportMembers,
+    pendingImportMembers, addImportMembers, discardImportMembers, readersToAdd,
     newsletterStatus: async () => ({ status: 'ok', data: { service: null, seta: null } }),
     getInstalledPluginConfigs: async () => ({ status: 'ok', data: [] }),
   },
@@ -43,7 +44,10 @@ vi.mock("@symbiosis-lab/moss-ui/ui/context/event-bus", () => ({
 
 // t() returns the key so assertions can key off stable substrings; interpolation
 // is irrelevant to these tests.
-vi.mock('@symbiosis-lab/moss-ui/ui/i18n/index', () => ({ t: (k: string) => k, getLocale: () => 'en' }));
+vi.mock('@symbiosis-lab/moss-ui/ui/i18n/index', () => ({
+  t: (k: string, vars?: { count?: unknown }) => vars?.count !== undefined && /daily_limit|at_publish/.test(k) ? `${k} ${vars.count}` : k,
+  getLocale: () => 'en', formatNumber: (n: number) => n.toLocaleString('en'),
+}));
 vi.mock('@symbiosis-lab/moss-ui/ui/components/tooltip', () => ({ initTooltips: vi.fn() }));
 vi.mock('@symbiosis-lab/moss-ui/ui/i18n/lang-names', () => ({ langName: (s: string) => s }));
 // mount()'s dynamic import of the Tauri event runtime.
@@ -328,5 +332,25 @@ describe('SubscribersSection readers an import left waiting', () => {
     const { banner } = await mounted();
     expect(banner.hidden).toBe(true);
     expect(banner.childElementCount).toBe(0);
+  });
+});
+
+describe('readers added without another step', () => {
+  it.each([
+    [1, false, 'subscribers.daily_limit_one 1'], [10000, false, 'subscribers.daily_limit_other 10,000'],
+    [1, true, 'subscribers.at_publish_one 1'], [10000, true, 'subscribers.at_publish_other 10,000'],
+  ])('are counted above the list until they are added: %i, at publish %s', async (count, at_publish, words) => {
+    emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });
+    readersToAdd.mockResolvedValue({ status: 'ok', data: { count, at_publish } });
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/gate/folder' });
+    await section.mount(container);
+    await flushPromises();
+    const slot = container.querySelector<HTMLElement>('[data-slot="readers-to-add"]')!;
+    expect([slot.hidden, slot.textContent]).toEqual([false, words]);
+    readersToAdd.mockResolvedValue({ status: 'ok', data: { count: 0, at_publish: false } });
+    await section.refresh();
+    await flushPromises();
+    expect(slot.hidden).toBe(true);
   });
 });

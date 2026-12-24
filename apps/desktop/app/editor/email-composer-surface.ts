@@ -14,7 +14,7 @@ import { emit, listen } from "../platform/listen";
 import { commands, type SendArticleArgs, type PublishVerdict } from "../bindings";
 import { showToast, showAck } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager";
 import { bindAction } from "@symbiosis-lab/moss-ui/ui/shared/ui/run-action";
-import { followSend } from "./email-send-follow";
+import { daysText, followSend } from "./email-send-follow";
 import { mountBodyEditor, type BodyEditorHandle } from "../workflows/email/composer-body-editor";
 import { gatherComposerContext, type ComposerContext } from "../workflows/email/composer-context";
 import { subscribePublishVerdict } from "@symbiosis-lab/moss-ui/ui/utils/moss-events";
@@ -1028,6 +1028,15 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
 
   recap.appendChild(rows);
 
+  // Arrives after the sheet opens; Send does not wait for it.
+  const duration = document.createElement("p");
+  duration.className = "moss-composer__recap-duration";
+  duration.setAttribute("role", "status");
+  recap.appendChild(duration);
+  void commands.emailSendDays(ctx.projectPath, locked, lockedNet.leftOut)
+    .then((days) => { duration.textContent = daysText("composer.recapDays", days); })
+    .catch(() => { /* an estimate only: say nothing */ });
+
   // Button row. Footer contract: Cancel/Back leading, the default/primary
   // trailing — DOM order is left-to-right in this plain flex row, so Back is
   // appended first. `.moss-btn`/`.moss-btn-primary`/`.moss-btn-secondary`
@@ -1132,14 +1141,18 @@ async function confirmSend(
       const total = result.data.audience_size ?? lockedCount;
       const summary = (count: number) =>
         formatSendSummary(count, lockedAudience, state.ctx.subscribers, state.ctx.emailAudiences, new Date());
+      const held = Boolean(result.data.held_reason);
       // A large list: the server answered before it finished, and finishes in
       // the background while the publish moves on.
-      if (result.data.state === "sending") {
+      if (held || result.data.state === "sending") {
         followSend({
-          sendId, sent, total,
+          sendId, sent, total, held, daysLeft: result.data.days_left,
           check: () => commands.emailSendProgress(state.ctx.projectPath, sendId),
-          onSent: (count) => showAck(summary(count), { persistent: true }),
-          onStopped: (count) => void emit(EMAIL_SEND_RESULT_EVENT, { sent: count, failed: total - count }),
+          onSent: (count) => {
+            showAck(summary(count), { persistent: true });
+            void emit(EMAIL_SEND_RESULT_EVENT, { sent: count, failed: 0, followed: true });
+          },
+          onStopped: (count) => void emit(EMAIL_SEND_RESULT_EVENT, { sent: count, failed: total - count, followed: true }),
         });
       } else {
         showAck(summary(sent), { persistent: true });
@@ -1148,7 +1161,7 @@ async function confirmSend(
       // re-create it, and mark resolved so teardown emits no phantom skip.
       state.dirty = false;
       state.resolved = true;
-      void emit(EMAIL_SEND_RESULT_EVENT, { sent, failed: 0 });
+      void emit(EMAIL_SEND_RESULT_EVENT, { sent, failed: held ? total - sent : 0 });
       deps.onClose();
       return;
     }
@@ -1172,7 +1185,8 @@ function handleSendError(state: ComposerState, msg: string, deps: ComposerDeps):
     deps.onClose();
     return;
   }
-  showBanner(state, msg);
+  showBanner(state, msg === "readers_uploading" ? t("composer.readersUploading")
+    : msg === "readers_unchecked" ? t("composer.readersUnchecked") : msg);
   // The banner IS the surface for network errors — no double-signal toast.
 }
 

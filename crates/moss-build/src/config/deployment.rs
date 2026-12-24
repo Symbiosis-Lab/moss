@@ -621,6 +621,12 @@ impl DeploymentState {
         !self.targets.is_empty() || self.legacy_trace
     }
 
+    /// Whether no publish to moss ever landed. A site live elsewhere counts, and
+    /// so does a stopped first publish; a legacy trace may have been moss.
+    pub fn never_published_to_moss(&self) -> bool {
+        !self.legacy_trace && self.deploy_method(None).is_none()
+    }
+
     /// Compose the flat view every caller reads: project-scoped fields plus
     /// the active target's record. `deploy_method` is the derived selector
     /// (see [`Self::deploy_method`]); `domain` is the host of the address

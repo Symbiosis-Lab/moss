@@ -15,7 +15,7 @@ import { escapeHtml, relativeTime } from './deployment/caption';
 import { initTooltips } from '@symbiosis-lab/moss-ui/ui/components/tooltip';
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { langName } from '@symbiosis-lab/moss-ui/ui/i18n/lang-names';
-import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { formatNumber, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import type { UiStringMap } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { createPillSelect } from '@symbiosis-lab/moss-ui/ui/shared/ui/pill-select';
 import { mountReplyTo } from './subscribers/reply-to';
@@ -437,6 +437,7 @@ export class SubscribersSection implements SettingsSection {
       this.container.querySelector<HTMLElement>('.moss-subscribers__list-footer')!.hidden = this.subscribers.length === 0;
       this.updateStamp();
       this._applyErrorSlot();
+      void this.showReadersToAdd();
       return;
     }
 
@@ -458,6 +459,7 @@ export class SubscribersSection implements SettingsSection {
         <div class="moss-field moss-field--inline moss-subscribers__reply-to"></div>
         ${this.isMultiLang ? `<div class="moss-subscribers__filter-row">${this.renderFilter()}</div>` : ''}
         <div class="moss-subscribers__add-form" hidden></div>
+        <div data-slot="readers-to-add" class="moss-subscribers__waiting" role="status" hidden><p></p></div>
         <div data-slot="subscribers-error" class="moss-subscribers__inline-error" role="alert" hidden></div>
         ${filtered.length === 0 ? this.renderEmpty() : this.renderTable(filtered)}
         <div class="moss-subscribers__list-footer" ${this.subscribers.length ? '' : 'hidden'}>
@@ -476,10 +478,24 @@ export class SubscribersSection implements SettingsSection {
       onAdded: () => { void this.refresh(); eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {}); },
       onError: (message) => this.setSectionError(message),
     });
+    void this.showReadersToAdd();
     this.attachListeners();
     // Re-apply any persisted error so it survives re-renders.
     this._applyErrorSlot();
     initTooltips();
+  }
+
+  private async showReadersToAdd(): Promise<void> {
+    const epoch = this.readEpoch;
+    const result = await commands.readersToAdd(this.projectPath);
+    const slot = this.container?.querySelector<HTMLElement>('[data-slot="readers-to-add"]');
+    if (!slot || epoch !== this.readEpoch) return;
+    if (result.status === 'error') return console.error('[subscribers] readersToAdd failed:', result.error);
+    const { count, at_publish } = result.data;
+    slot.hidden = count === 0;
+    if (slot.hidden) return;
+    const words = at_publish ? 'subscribers.at_publish' as const : 'subscribers.daily_limit' as const;
+    slot.querySelector('p')!.textContent = t(count === 1 ? `${words}_one` : `${words}_other`, { count: formatNumber(count) });
   }
 
   /**
@@ -729,7 +745,7 @@ export class SubscribersSection implements SettingsSection {
       setSectionError: (msg) => this.setSectionError(msg),
       refresh: () => this.refresh(),
       emitSubscribersChanged: () => eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {}),
-      statementAvailable: () => commands.subscriberStatementAvailable(),
+      statementAvailable: () => commands.subscriberStatementAvailable(this.projectPath),
       submitImport: (rows, stated) => commands.emailImportSubscribers(this.projectPath, rows, stated),
     });
   }

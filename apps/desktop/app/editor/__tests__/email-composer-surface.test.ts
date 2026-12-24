@@ -22,13 +22,14 @@ vi.mock("../../bindings", () => ({
     })),
     emailPreviewRender: vi.fn(async () => ({ status: "ok" as const, data: "<html></html>" })),
     emailSendProgress: vi.fn(),
+    emailSendDays: vi.fn(async (): Promise<number | null> => null),
     getPublishVerdict: vi.fn(),
     closeActionPanel: vi.fn(),
   },
 }));
 vi.mock("../../workflows/email/composer-context", () => ({ gatherComposerContext: vi.fn() }));
-vi.mock("@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager", () => ({ showToast: vi.fn(), showAck: vi.fn() }));
-vi.mock("../email-send-follow", () => ({ followSend: vi.fn() }));
+vi.mock("@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager", () => ({ showToast: vi.fn(), showAck: vi.fn(), showOrUpdateToast: vi.fn(), updateToast: vi.fn(), removeToastById: vi.fn() }));
+vi.mock("../email-send-follow", async (original) => ({ ...(await original<object>()), followSend: vi.fn() }));
 const mockEmit = vi.fn();
 // The composer holds no `listen()` subscription of its own any more —
 // `mountEmailComposer` (editor-main.ts)
@@ -354,6 +355,25 @@ describe("email composer surface", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  test("readers still uploading are named in plain words, and the composer stays open", async () => {
+    emailSendDraftMock.mockResolvedValueOnce({ status: "error", error: "readers_uploading" });
+    const { onClose } = mount();
+    clickSendThroughRecap();
+    await drain();
+    expect(document.querySelector('[data-role="composer-banner"]')?.textContent)
+      .toBe("Some readers are still being added. Nothing was sent. Try again in a few minutes.");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("readers that could not be checked are named in plain words", async () => {
+    emailSendDraftMock.mockResolvedValueOnce({ status: "error", error: "readers_unchecked" });
+    mount();
+    clickSendThroughRecap();
+    await drain();
+    expect(document.querySelector('[data-role="composer-banner"]')?.textContent)
+      .toBe("Your readers could not be checked. Nothing was sent. Try again.");
+  });
+
   // The banner must be inserted before .moss-composer__body (not below it)
   // and must carry role="alert" for screen-reader announcement.
   test("error banner is inserted before .moss-composer__body", async () => {
@@ -488,6 +508,20 @@ describe("email composer surface", () => {
     expect(vi.mocked(followSend).mock.calls[0][0]).toMatchObject({ sendId: "s", total: 1 });
   });
 
+  test("a letter held at once is followed as held, never announced as sent", async () => {
+    emailSendDraftMock.mockResolvedValueOnce({
+      status: "ok",
+      data: { recipient_count: 0, send_id: "s", deduped: false, audience_size: 2000, state: "failed", held_reason: "60 of 600 addresses bounced" },
+    });
+    mount();
+    clickSendThroughRecap();
+    await drain();
+
+    expect(vi.mocked(followSend).mock.calls[0][0]).toMatchObject({ sendId: "s", sent: 0, total: 2000, held: true });
+    expect(showAckMock).not.toHaveBeenCalled();
+    expect(mockEmit.mock.calls.filter(([name]) => name === EMAIL_SEND_RESULT_EVENT)).toEqual([[EMAIL_SEND_RESULT_EVENT, { sent: 0, failed: 2000 }]]);
+  });
+
   test("a send the server is still finishing is followed in the background, and the composer closes", async () => {
     emailSendDraftMock.mockResolvedValueOnce({
       status: "ok",
@@ -507,8 +541,9 @@ describe("email composer surface", () => {
 
     followed.onSent(2000);
     expect(showAckMock).toHaveBeenCalledWith(expect.stringContaining("2,000"), { persistent: true });
+    expect(mockEmit).toHaveBeenLastCalledWith(EMAIL_SEND_RESULT_EVENT, { sent: 2000, failed: 0, followed: true });
     followed.onStopped(100);
-    expect(mockEmit).toHaveBeenLastCalledWith(EMAIL_SEND_RESULT_EVENT, { sent: 100, failed: 1900 });
+    expect(mockEmit).toHaveBeenLastCalledWith(EMAIL_SEND_RESULT_EVENT, { sent: 100, failed: 1900, followed: true });
   });
 
   test("success calls showAck with persistent:true (durable result)", async () => {
@@ -2528,5 +2563,29 @@ describe("mountEmailComposer — verdict-subscription window (gap 1)", () => {
     mockEmit.mockClear();
     shutFromShell();
     expect(mockEmit).toHaveBeenCalledWith("email-room-closed", {});
+  });
+});
+
+describe("how long a long letter takes", () => {
+  const openRecap = async (days: number | null | Error) => {
+    vi.mocked(commands.emailSendDays).mockImplementationOnce(async () => {
+      if (days instanceof Error) throw days;
+      return days;
+    });
+    const { container } = mount();
+    container.querySelector<HTMLButtonElement>('[data-action="send-now"]')!.click();
+    const send = container.querySelector<HTMLButtonElement>('[data-action="recap-send"]')!;
+    expect(send.disabled, "the answer holds nothing up").toBe(false);
+    await vi.waitFor(() => expect(commands.emailSendDays).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    return container.querySelector(".moss-composer__recap")!.textContent!;
+  };
+
+  test("the confirm step says the days the server gives, from two up", async () => {
+    expect(await openRecap(5)).toContain("Sends over about 5 days.");
+  });
+
+  test.each([[1], [null], [new Error("offline")]])("says nothing for %s", async (days) => {
+    expect(await openRecap(days)).not.toContain("Sends over");
   });
 });

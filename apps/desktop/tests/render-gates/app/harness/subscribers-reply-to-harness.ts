@@ -11,6 +11,7 @@ const calls: Call[] = [];
 const answers: Record<string, unknown> = {
   email_site_langs: [],
   email_list_subscribers: [{ email: 'reader@example.com', scope: '', status: 'confirmed', subscribedAt: '2026-06-01', legacyPreScope: false }],
+  readers_to_add: { count: 0, at_publish: false },
   email_sync_subscribers: true,
   get_deployment_status: { has_deployment: true, url: 'https://gate.mosspub.com' },
   email_subscribers_cache_age: null,

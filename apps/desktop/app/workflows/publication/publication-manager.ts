@@ -31,7 +31,7 @@ import { checkCopies } from '../../platform/copies';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { onMossEvent } from '@symbiosis-lab/moss-ui/ui/utils/moss-events';
 import { ChannelChoices, postPage, type ChoicePage } from './channel-choices';
-import { postAudience } from '../email/composer-context';
+import { postAudience, resumeSends } from '../email/composer-context';
 import {
   getEmailIconState,
   hasEmailIconState,
@@ -419,6 +419,7 @@ export class PublicationManager {
     }
     this.folderPath = folderPath;
     void this.refreshEmailButtonTooltip();
+    void resumeSends(folderPath);
   }
 
   /**

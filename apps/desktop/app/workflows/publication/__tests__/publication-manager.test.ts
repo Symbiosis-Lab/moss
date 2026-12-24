@@ -46,6 +46,7 @@ const choices = () => [...chosen].map(([channel, origin]) => ({
 vi.mock("../../../platform/invoke", () => ({
   Channel: class {},
   invoke: vi.fn().mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+    if (cmd === 'email_unfinished_sends') return Promise.resolve([]);
     if (cmd === 'read_post_channels') return Promise.resolve(choices());
     if (cmd === 'set_post_channel') {
       chosen.set(args!.channel as string, args!.on ? 'post' : 'left-out');
@@ -65,6 +66,12 @@ vi.mock("../../../platform/invoke", () => ({
 
 describe("PublicationManager", () => {
   let publicationManager: PublicationManager;
+
+  test("asks for letters still sending when a folder opens", async () => {
+    const { invoke } = await import("../../../platform/invoke");
+    publicationManager.setFolderPath("/tmp/letters-still-sending");
+    expect(invoke).toHaveBeenCalledWith("email_unfinished_sends", { projectPath: "/tmp/letters-still-sending" });
+  });
 
   beforeEach(() => {
     chosen.clear();
@@ -1803,6 +1810,7 @@ describe("PublicationManager", () => {
         // wrapped by the binding as `{status:"ok",data:<raw>}`, so the raw
         // payload must be a valid EmailSendMode (not null).
         if (cmd === 'email_list_subscribers') return Promise.resolve([]);
+        if (cmd === 'email_unfinished_sends') return Promise.resolve([]);
         // `email_article_lamp` is wrapped by the binding as `{status:"ok",data:<raw>}`
         // → raw must be a valid ArticleLamp. Neither sent nor drafted, so an
         // armed (toggled-on) icon resolves through the "armed" lamp state.

@@ -5181,6 +5181,32 @@ describe("DeployHandler", () => {
       expect(abortShipSpy).not.toHaveBeenCalled();
     });
 
+    test.each([
+      [{ sent: 50, failed: 2950 }, "50 of 3,000 sent"],
+      [{ sent: 0, failed: 3000 }, "Not sent"],
+    ])("the receipt of a held letter says how many readers have it: %o", (result, message) => {
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      (deployHandler as any).shipInProgress = true;
+      const noted = vi.spyOn(publishReceipt, "noteEmail");
+      fireTauriEvent("email-send-result", result);
+      expect(noted).toHaveBeenCalledWith({ kind: "failed", message });
+    });
+
+    test("a letter followed from an earlier publish moves the lamp only", () => {
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      const handler = deployHandler as any;
+      handler.shipInProgress = true;
+      const lamp = vi.spyOn(handler, "settleChannelLamp");
+      const terminal = vi.spyOn(handler, "afterEmailTerminal");
+      const heard = vi.fn();
+      const off = eventBus.on(Events.EMAIL_SEND_RESULT, heard);
+      fireTauriEvent("email-send-result", { sent: 2000, failed: 0, followed: true });
+      off();
+      expect(lamp).toHaveBeenCalledWith("email", "sent");
+      expect(terminal).not.toHaveBeenCalled();
+      expect(heard).not.toHaveBeenCalled();
+    });
+
     test("switching folders during a Matters send leaves the ordinary editor open", async () => {
       vi.useFakeTimers();
       armEmailMattersMoss();

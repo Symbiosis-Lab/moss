@@ -2569,9 +2569,9 @@ async prepareImportTarget(source: string, target: ImportTarget) : Promise<Result
     else return { status: "error", error: e  as any };
 }
 },
-async startGhostImport(source: string, folder: string, shownAdmin: string, typed: boolean, recursive: boolean) : Promise<Result<ScrapeResult, ImportError>> {
+async startGhostImport(source: string, folder: string, shownAdmin: string, typed: boolean) : Promise<Result<ScrapeResult, ImportError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("start_ghost_import", { source, folder, shownAdmin, typed, recursive }) };
+    return { status: "ok", data: await TAURI_INVOKE("start_ghost_import", { source, folder, shownAdmin, typed }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2878,8 +2878,27 @@ async localGhostSubscribers(projectPath: string, includeRows: boolean) : Promise
     else return { status: "error", error: e  as any };
 }
 },
-async subscriberStatementAvailable() : Promise<boolean> {
-    return await TAURI_INVOKE("subscriber_statement_available");
+async subscriberStatementAvailable(folder: string) : Promise<boolean> {
+    return await TAURI_INVOKE("subscriber_statement_available", { folder });
+},
+async readersToAdd(folder: string) : Promise<Result<ReadersToAdd, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("readers_to_add", { folder }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The imported readers a letter from `folder` waits for, so the composer can count them.
+ */
+async emailAwaitedReaders(folder: string) : Promise<Result<string[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("email_awaited_readers", { folder }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 },
 async emailListSubscribers(projectPath: string) : Promise<Result<Subscriber[], string>> {
     try {
@@ -3133,6 +3152,20 @@ async emailSendProgress(projectPath: string, sendId: string) : Promise<Result<Se
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * The letters not known to be sent, for the status line to take up after a restart.
+ */
+async emailUnfinishedSends(projectPath: string) : Promise<Result<SentRecord[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("email_unfinished_sends", { projectPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async emailSendDays(projectPath: string, audience: Audience, leftOut: string[]) : Promise<number | null> {
+    return await TAURI_INVOKE("email_send_days", { projectPath, audience, leftOut });
 },
 async emailGetSendMode(projectPath: string) : Promise<Result<EmailSendMode, string>> {
     try {
@@ -8006,6 +8039,14 @@ export type RateLimitedHost = { host: string;
  * milliseconds.
  */
 interval_ms: number }
+/**
+ * Readers kept here that are added to the site without another step by the author.
+ */
+export type ReadersToAdd = { count: number; 
+/**
+ * The first publish adds them. Otherwise the service does on a later day, because the account has used today's share.
+ */
+at_publish: boolean }
 export type Reads = 
 /**
  * One record per visit.
@@ -8616,7 +8657,15 @@ recipient_count: number; audience_size?: number | null;
 /**
  * Attempts the provider refused; above zero while `Sending` means waiting to retry.
  */
-attempts?: number }
+attempts?: number; 
+/**
+ * As in `SendResult`.
+ */
+days_left?: number | null; 
+/**
+ * As in `SendResult`.
+ */
+held_reason?: string | null }
 /**
  * Which copies a send covers. The ship names the post on screen; a row's fix
  * names one copy, and may post an uncertain copy anyway. One post has one
@@ -8647,14 +8696,22 @@ audience_size?: number | null;
  * `recipient_count` is the readers mailed so far. Absent from servers
  * that finish every send inside the request.
  */
-state?: SendState | null }
+state?: SendState | null; 
+/**
+ * Days until the last reader has it, today included; the server's estimate while `Sending`.
+ */
+days_left?: number | null; 
+/**
+ * Why the server holds a `Failed` send for review; sending the post again does not resume it.
+ */
+held_reason?: string | null }
 export type SendState = 
 /**
  * Going out, or waiting to retry after the mail provider refused for now.
  */
 "sending" | "sent" | 
 /**
- * The provider kept refusing; sending the post again resumes it.
+ * The provider kept refusing, and sending the post again resumes it; or held, see `held_reason`.
  */
 "failed" | "unknown"
 export type Sender = { email: string; name: string; replyTo?: string | null }

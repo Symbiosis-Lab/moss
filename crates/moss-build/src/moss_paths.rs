@@ -29,7 +29,9 @@
 //! │
 //! ├── data/                 Runtime + imported data
 //! │   ├── events.jsonl      Raw analytics event log (pulled from host)
-//! │   ├── subscribers.csv   Newsletter subscriber list
+//! │   ├── email/            Newsletter lists
+//! │   │   ├── subscribers.csv       Subscribers, as the service last listed them
+//! │   │   └── subscribers-left.txt  Addresses that left, kept out of later imports
 //! │   └── social/           Imported social data
 //! │       ├── matters.json
 //! │       └── douban.json

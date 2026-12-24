@@ -1,11 +1,12 @@
 //! Publisher consent and delivery are separate from creating the local list.
-//! An unanswered request keeps its original identity until we have a receipt.
+//! An unanswered request keeps its original identity until we have a receipt or the site changes.
 use super::*;
-use crate::email::client::{ImportAuthority, EmailClient, ImportBatch, ImportCapability, ImportReceipt, TransferRow, IMPORT_STATEMENT};
+use crate::email::client::{ImportAuthority, EmailClient, ImportBatch, ImportCapability, ImportReceipt, ImportResult, TransferRow, IMPORT_STATEMENT};
 use crate::infra::folder_state::{session_for, DesktopFolderState};
 use crate::system::folder_session::FolderSession;
 use moss_build::build::site_config::{get_domain_config, resolve_environment};
-use moss_build::types::events::{PublishTarget, PublishVerdictState};
+use moss_build::types::events::{PublishTarget, PublishVerdict, PublishVerdictState};
+use moss_build::config::environment::HostingEnvironment;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::Manager;
@@ -13,19 +14,42 @@ use tauri::Manager;
 // Enable only after owner authorization, receipts and suppression history
 // have been verified on the serving deployment.
 pub(crate) const TRANSFER_ENABLED: bool = false;
-// Pasted and CSV lists use the older import request until the service takes
-// them for every site that request serves.
-pub(crate) const MANUAL_TRANSFER_ENABLED: bool = false;
 const CHANGED: &str = "The subscriber list or site changed. Open Subscribers again.";
 const WAIT: &str = "Could not verify the newsletter service. The list is saved locally.";
 
 #[tauri::command]
 #[specta::specta]
-pub fn subscriber_statement_available() -> bool { MANUAL_TRANSFER_ENABLED }
+pub fn subscriber_statement_available(folder: String) -> bool { takes_lists(Path::new(&folder)) }
 
-/// The open site a pasted or CSV list joins the transfer in, or `None` while such lists use the older request.
+/// Readers kept here that are added to the site without another step by the author.
+#[derive(Debug, Default, PartialEq, Serialize, specta::Type)]
+pub struct ReadersToAdd {
+    count: usize,
+    /// The first publish adds them. Otherwise the service does on a later day, because the account has used today's share.
+    at_publish: bool,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn readers_to_add(app: tauri::AppHandle, folder: String) -> Result<ReadersToAdd, String> {
+    let Some(session) = session_for(Path::new(&folder)) else { return Ok(ReadersToAdd::default()); };
+    if !reference(&session.folder)?.exists() { return Ok(ReadersToAdd::default()); }
+    let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
+    Open { session, data }.readers_to_add(takes_lists(Path::new(&folder)))
+}
+
+/// Whether pasted and CSV lists join the transfer here. Otherwise they use the older request, which takes
+/// neither a statement nor withdrawals, so neither is offered.
+pub(crate) fn takes_lists(folder: &Path) -> bool { TRANSFER_ENABLED && moss_newsletter(folder) }
+
+fn moss_newsletter(folder: &Path) -> bool {
+    crate::domain::config::read_managed_toml(&folder.join(".moss/config.toml"))
+        .and_then(|raw| moss_build::config::ConfigFile::parse(&raw.unwrap_or_default())?.hosted_email_channel()).is_ok()
+}
+
+/// The open site a pasted or CSV list joins the transfer in, or `None` where such lists use the older request.
 pub(crate) fn manual_session(webview: &str, folder: &Path) -> Result<Option<Arc<FolderSession>>, String> {
-    if !MANUAL_TRANSFER_ENABLED { return Ok(None); }
+    if !takes_lists(folder) { return Ok(None); }
     crate::system::window_controller::require_app_shell(webview, "Import subscribers")?;
     crate::infra::folder_state::session_for(folder)
         .filter(|s| s.is_current() && !s.cancel.is_cancelled()).ok_or_else(|| "This site is no longer open.".into()).map(Some)
@@ -33,8 +57,6 @@ pub(crate) fn manual_session(webview: &str, folder: &Path) -> Result<Option<Arc<
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Action {
-    #[serde(default)]
-    sign_in: Option<String>,
     source: String,
     authority: ImportAuthority,
     addresses: BTreeMap<String, Option<String>>,
@@ -52,7 +74,7 @@ impl Action {
                 handoff_id: digest((&list.id, list.identity, source, id, at, &addresses))?,
             }
         };
-        Ok(Self { source: source.into(), addresses, authority, sign_in: list.migration.as_ref().map(|m| m.handoff.clone()) })
+        Ok(Self { source: source.into(), addresses, authority })
     }
 }
 
@@ -62,16 +84,6 @@ pub(super) struct Plan {
     batches: Vec<Batch>,
     #[serde(default)]
     settled: Vec<Settled>,
-    #[serde(default)]
-    retired: Vec<Retired>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Retired {
-    destination: String,
-    batches: Vec<Batch>,
-    settled: Vec<Settled>,
-    pending: BTreeMap<String, Action>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -90,21 +102,34 @@ struct Batch {
     #[serde(default)]
     depth: u8,
     #[serde(default)]
-    weekly: u8,
+    daily: u8,
     #[serde(default)]
     after: i64,
     request: ImportBatch,
     attempted: bool,
+    #[serde(default)]
+    refused: bool,
     receipt: Option<ImportReceipt>,
 }
 
 impl Batch {
-    // Nothing was stored, so the request is unsent again. A held import can be released later.
+    // Nothing was stored, so the request is unsent again. Only a retry is refused for a reason that can
+    // pass: its import is held, and can be released later.
     fn refused(&mut self, checked: &mut HashSet<String>, recheck: &mut Option<i64>) {
         self.attempted = false;
+        self.refused = true;
         checked.insert(self.request.batch_id.clone());
+        if self.spent() { return; }
         let when = chrono::Utc::now().timestamp() + 86400;
         *recheck = Some(recheck.map_or(when, |old| old.min(when)));
+    }
+
+    /// Refused for good.
+    fn spent(&self) -> bool { self.refused && self.request.retry_of.is_none() }
+
+    fn submitted(&mut self) {
+        self.attempted = true;
+        self.refused = false;
     }
 
     fn missing(&mut self, recheck: &mut Option<i64>) -> Result<(bool, bool), String> {
@@ -142,9 +167,11 @@ impl Plan {
         Ok(())
     }
 
-    fn suppressed_first(&self) -> bool {
+    /// Whether a list's own withdrawals are settled. One the service keeps refusing holds back only its
+    /// own kind of list: an address withdrawn in any list is never sent as a reader.
+    fn suppressed_first(&self, source: &str) -> bool {
         let mut waiting = HashSet::new();
-        for b in &self.batches {
+        for b in self.batches.iter().filter(|b| b.request.source == source) {
             if b.superseded && b.receipt.is_some() { continue; }
             for (index, row) in b.request.rows.iter().enumerate() {
                 if row.suppressed.is_none() { continue; }
@@ -178,9 +205,9 @@ impl Plan {
     }
 
     fn next(&self, checked: &HashSet<String>) -> Option<&Batch> {
-        let ready = self.suppressed_first();
-        self.batches.iter().find(|b| b.receipt.is_none() && !checked.contains(&b.request.batch_id)
-            && (b.superseded || ready || b.request.rows.iter().all(|r| r.suppressed.is_some())))
+        let open = || self.batches.iter().filter(|b| b.receipt.is_none() && !b.spent() && !checked.contains(&b.request.batch_id));
+        open().find(|b| b.superseded || b.request.rows.iter().all(|r| r.suppressed.is_some()))
+            .or_else(|| open().find(|b| self.suppressed_first(&b.request.source)))
     }
 
     #[cfg(test)]
@@ -203,7 +230,8 @@ pub(super) struct Migration {
     source: String,
     handoff: String,
     authority: ImportAuthority,
-    host: Option<String>,
+    #[serde(default)]
+    sent: bool,
 }
 
 impl Migration {
@@ -212,14 +240,12 @@ impl Migration {
         let entries = list.sources.get(source).ok_or(CHANGED)?;
         let handoff_id = digest((&list.id, list.identity, source, id, &intent_at, entries))?;
         let authority = ImportAuthority::Migration { intent: "migrate_subscribers".into(), handoff_id, intent_at };
-        Ok(Self { source: source.into(), handoff: id.into(), authority, host: None })
+        Ok(Self { source: source.into(), handoff: id.into(), authority, sent: false })
     }
 }
 
-struct Audience {
-    migration: Option<ImportAuthority>,
-    rows: Vec<(String, TransferRow)>,
-}
+/// What each list says about an address: a withdrawal's reason, or `None` for a reader.
+type Audience<'a> = BTreeMap<&'a str, BTreeMap<&'static str, Option<&'a str>>>;
 
 fn origin(key: &str) -> &'static str {
     match key {
@@ -231,7 +257,7 @@ fn origin(key: &str) -> &'static str {
 
 // A withdrawal anywhere takes precedence. A second Ghost publication or
 // ambiguous evidence cannot confer permission to mail the default audience.
-fn audience(list: &List, mut excluded: HashSet<String>) -> Result<Option<Audience>, String> {
+fn audience<'a>(list: &'a List, excluded: &HashSet<String>) -> Result<Audience<'a>, String> {
     if let Some(m) = &list.migration {
         let ImportAuthority::Migration { handoff_id, intent_at, .. } = &m.authority else { return Err(CHANGED.into()); };
         let entries = list.sources.get(&m.source).ok_or(CHANGED)?;
@@ -239,68 +265,84 @@ fn audience(list: &List, mut excluded: HashSet<String>) -> Result<Option<Audienc
             return Err(CHANGED.into());
         }
     }
-    let mut negatives = BTreeMap::new();
-    let mut positives = BTreeMap::new();
+    let mut group = Audience::new();
+    let mut unclear = HashSet::new();
     let several = list.sources.keys().filter(|s| origin(s) == "import:ghost").count() > 1;
     for (source, entries) in &list.sources {
         let kind = origin(source);
-        for (email, entry) in entries {
-            if !entry.present { continue; }
-            if let Some(reason) = entry.withdrawal() {
-                let previous = negatives.entry(email).or_insert((kind, reason));
-                if reason_rank(reason) > reason_rank(previous.1) { *previous = (kind, reason); }
-                excluded.insert(email.clone());
-            } else if entry.status != Some(SubscriberStatus::Queued) || (several && kind == "import:ghost") {
-                excluded.insert(email.clone());
-            } else {
-                positives.entry(email).or_insert(kind);
+        for (email, entry) in entries.iter().filter(|(_, e)| e.present) {
+            let reason = entry.withdrawal();
+            if reason.is_none() && (entry.status != Some(SubscriberStatus::Queued) || (several && kind == "import:ghost")) {
+                unclear.insert(email.as_str());
+                continue;
             }
+            let said = group.entry(email.as_str()).or_default().entry(kind).or_insert(reason);
+            if reason.map(reason_rank) > said.map(reason_rank) { *said = reason; }
         }
     }
-    let mut rows = Vec::new();
-    for (email, (kind, reason)) in negatives {
-        rows.push((kind.to_owned(), TransferRow { email: email.clone(), suppressed: Some(reason.into()), subscribed: None }));
-    }
-    for (email, kind) in positives {
-        if !excluded.contains(email) && !list.removed.contains(email) {
-            rows.push((kind.to_owned(), TransferRow { email: email.clone(), suppressed: None, subscribed: Some(true) }));
+    group.retain(|email, said| {
+        if said.values().any(Option::is_some) {
+            said.retain(|_, reason| reason.is_some());
+            return true;
         }
-    }
-    if rows.is_empty() && list.transfer.is_none() { return Ok(None); }
-    Ok(Some(Audience { migration: list.migration.as_ref().filter(|m| m.host.is_none()).map(|m| m.authority.clone()), rows }))
+        !unclear.contains(email) && !excluded.contains(*email) && !list.removed.contains(*email)
+    });
+    Ok(group)
 }
 
-fn prepare(list: &List, audience: Audience, cap: &ImportCapability, destination: String) -> Result<Plan, String> {
+fn stands(group: &Audience, source: &str, row: &TransferRow) -> bool {
+    group.get(row.email.as_str()).and_then(|said| said.get(source))
+        .is_some_and(|reason| *reason == row.suppressed.as_deref() && row.subscribed == reason.is_none().then_some(true))
+}
+
+type Unsent<'a> = BTreeMap<(bool, &'a str, &'a str), (&'a ImportAuthority, Vec<TransferRow>)>;
+
+/// The rows of the lists that are not in a plan yet, by kind, source and action.
+fn unsent<'a>(list: &'a List, group: Audience<'a>) -> Result<Unsent<'a>, String> {
+    let ghost = list.migration.as_ref().filter(|m| !m.sent
+        && list.sources.keys().filter(|k| origin(k) == "import:ghost").count() == 1);
+    let mut by_source = BTreeMap::new();
+    for (email, said) in group {
+        // Only a list that can still be sent carries the address. The gravest reason wins, then the first list.
+        let mut best = None;
+        for (source, reason) in said {
+            let (id, authority) = if source == "import:ghost" {
+                let Some(m) = ghost else { continue; };
+                ("", &m.authority)
+            } else {
+                let entry = list.sources.get(source).and_then(|entries| entries.get(email)).ok_or(CHANGED)?;
+                let Some(action) = list.pending.get(&entry.handoff) else { continue; };
+                if action.source != source || action.addresses.get(email).map(Option::as_deref) != Some(reason) { return Err(CHANGED.into()); }
+                (entry.handoff.as_str(), &action.authority)
+            };
+            if best.is_none_or(|(old, ..): (Option<&str>, _, _, _)| reason.map(reason_rank) > old.map(reason_rank)) {
+                best = Some((reason, source, id, authority));
+            }
+        }
+        let Some((reason, source, id, authority)) = best else { continue; };
+        by_source.entry((reason.is_none(), source, id)).or_insert_with(|| (authority, Vec::new())).1
+            .push(TransferRow { email: email.into(), suppressed: reason.map(str::to_owned), subscribed: reason.is_none().then_some(true) });
+    }
+    Ok(by_source)
+}
+
+fn prepare(list: &List, group: Audience, cap: &ImportCapability, destination: String) -> Result<Plan, String> {
     if !cap.ready || cap.max_rows == 0 || cap.statement != IMPORT_STATEMENT || cap.scopes != [""] { return Err(WAIT.into()); }
     let limit = cap.max_rows.min(10_000);
-    let mut by_source = BTreeMap::new();
-    for (source, row) in audience.rows {
-        let (id, authority) = if source == "import:ghost" {
-            let Some(authority) = &audience.migration else { continue; };
-            if list.sources.keys().filter(|k| origin(k) == "import:ghost").count() != 1 { continue; }
-            ("", authority)
-        } else {
-            let entry = list.sources.get(&source).and_then(|entries| entries.get(&row.email)).ok_or(CHANGED)?;
-            let Some(action) = list.pending.get(&entry.handoff) else { continue; };
-            if action.source != source || action.addresses.get(&row.email) != Some(&row.suppressed) { return Err(CHANGED.into()); }
-            (entry.handoff.as_str(), &action.authority)
-        };
-        by_source.entry((row.suppressed.is_none(), source, id)).or_insert_with(|| (authority, Vec::new())).1.push(row);
-    }
     let mut batches = Vec::new();
-    for ((_, source, _), (authority, rows)) in by_source {
+    for ((_, source, _), (authority, rows)) in unsent(list, group)? {
         batches.extend(rows.chunks(limit).map(|chunk| Batch {
-            superseded: false, misses: 0, depth: 0, weekly: 0, after: 0, attempted: false, receipt: None,
+            superseded: false, misses: 0, depth: 0, daily: 0, after: 0, attempted: false, refused: false, receipt: None,
             request: ImportBatch {
                 version: 1, site_id: cap.site_id.clone(), incarnation: cap.incarnation.clone(), audience: cap.audience.clone(),
                 batch_id: uuid::Uuid::new_v4().to_string(), scope: String::new(),
-                authority: authority.clone(), source: source.clone(),
+                authority: authority.clone(), source: source.into(),
                 rows: chunk.to_vec(), retry_of: None,
             },
         }));
     }
     if batches.iter().any(|b| !b.request.valid_for(&cap.site_id)) { return Err(CHANGED.into()); }
-    Ok(Plan { destination, batches, settled: Vec::new(), retired: Vec::new() })
+    Ok(Plan { destination, batches, settled: Vec::new() })
 }
 
 struct Open {
@@ -313,6 +355,44 @@ struct Service {
     cap: ImportCapability,
     destination: String,
     key: String,
+}
+
+/// The moss site a folder is live on. `site` stays the same when the address changes; `key` changes with every publish.
+struct Published {
+    client: EmailClient,
+    key: String,
+    site: String,
+}
+
+fn published(folder: &Path, verdict: &PublishVerdict, env: &HostingEnvironment) -> Result<Published, String> {
+    let path = folder.to_str().ok_or(CHANGED)?;
+    let raw = crate::domain::config::read_managed_toml(&folder.join(".moss/config.toml"))?.ok_or(WAIT)?;
+    let settings = moss_build::config::ConfigFile::parse(&raw)?;
+    // Refuses a site that sends through another newsletter service.
+    settings.hosted_email_channel()?;
+    let config = get_domain_config(path).map_err(|_| CHANGED)?;
+    let (site, generation) = crate::deploy::app_seam::moss_resume_inputs(folder, &config).ok_or(WAIT)?;
+    moss_build::deploy::validate_site_id(&site)?;
+    if verdict.folder != path || verdict.state != PublishVerdictState::Live || verdict.target != PublishTarget::Moss
+        || generation != verdict.generation || crate::build::features::email::read_site_languages(folder).is_none_or(|a| a.first().is_none_or(|root| !root.scope.is_empty()))
+        || moss_build::deploy::view_site_url_for(&config, &site, env.clone()) != verdict.url.trim_end_matches('/') {
+        return Err(WAIT.into());
+    }
+    let identity = crate::identity::Identity::load_for_signing(folder).map_err(|_| WAIT)?;
+    let client = EmailClient::for_import(site.clone(), &identity, env);
+    let site = digest((&identity.pubkey, env.seta_url(), &site))?;
+    Ok(Published { client, key: digest((&site, generation, &verdict.url))?, site })
+}
+
+/// Whether the next publish is the folder's first to moss.
+fn awaits_first_publish(folder: &Path) -> Result<bool, String> {
+    let path = folder.to_str().ok_or(CHANGED)?;
+    Ok(crate::deploy::current_deploy_plugin(path).is_none()
+        && moss_build::build::site_config::read_deployment_state(path)?.never_published_to_moss())
+}
+
+fn destination(site: &str, cap: &ImportCapability) -> Result<String, String> {
+    digest((site, &cap.incarnation, &cap.audience.audience_id))
 }
 
 impl Open {
@@ -333,50 +413,76 @@ impl Open {
         Ok(())
     }
 
-    fn client(&self) -> Result<(EmailClient, String, String, String), String> {
+    fn client(&self) -> Result<Published, String> {
         let folder = self.current()?;
-        let path = folder.to_str().ok_or(CHANGED)?;
-        let raw = crate::domain::config::read_managed_toml(&folder.join(".moss/config.toml"))?.ok_or(WAIT)?;
-        let settings = moss_build::config::ConfigFile::parse(&raw)?;
-        if !settings.hosted_email_channel()? { return Err(WAIT.into()); }
-        let config = get_domain_config(path).map_err(|_| CHANGED)?;
-        let (site, generation) = crate::deploy::app_seam::moss_resume_inputs(folder, &config).ok_or(WAIT)?;
-        moss_build::deploy::validate_site_id(&site)?;
         let verdict = self.session.extension::<DesktopFolderState>().latest_moss_verdict().ok_or(WAIT)?;
-        let env = resolve_environment(path);
-        if verdict.folder != path || verdict.state != PublishVerdictState::Live || verdict.target != PublishTarget::Moss
-            || generation != verdict.generation || crate::build::features::email::read_site_languages(folder).is_none_or(|a| a.len() != 1 || !a[0].scope.is_empty())
-            || moss_build::deploy::view_site_url_for(&config, &site, env.clone()) != verdict.url.trim_end_matches('/') {
-            return Err(WAIT.into());
-        }
-        let identity = crate::identity::Identity::load_for_signing(folder).map_err(|_| WAIT)?;
-        let key = digest((&identity.pubkey, env.seta_url(), &site, &verdict.url))?;
-        Ok((EmailClient::for_import(site, &identity, &env), digest((&key, generation))?, verdict.url, key))
+        let found = published(folder, &verdict, &resolve_environment(folder.to_str().ok_or(CHANGED)?))?;
+        #[cfg(test)]
+        let found = Published { client: upload_tests::client(&self.session), ..found };
+        Ok(found)
     }
 
     async fn service(&self) -> Result<Service, String> {
-        if !TRANSFER_ENABLED { return Err(WAIT.into()); }
-        let (client, key, address, stable) = self.client()?;
+        let Published { client, key, site } = self.client()?;
         let signed = self.change(|list, _| Ok((list.migration.is_some(), false)))?;
         let cap = client.import_capability(signed).await?;
-        if !cap.ready || self.client()?.1 != key {
+        if !cap.ready || self.client()?.key != key {
             return Err(WAIT.into());
         }
-        let site = digest((&stable, &address, &cap.site_id, &cap.incarnation, &cap.audience.audience_id, &cap.owner_email, &cap.scopes, &cap.statement))?;
-        let destination = format!("{site}:{}", cap.audience.audience_revision);
+        let destination = destination(&site, &cap)?;
         Ok(Service { client, cap, destination, key })
     }
 
     async fn migrate(&self) -> Result<(), String> {
         if !self.change(|list, _| {
             self.no_import()?;
-            Ok((pending(list), false))
+            Ok((pending(list) || list.transfer.is_some(), false))
         })? { return Ok(()); }
         let service = self.service().await?;
+        // The readers kept here may be another site's: a transfer or a site made again looks the same to the folder.
+        if self.change(|list, _| Ok((list.transfer.as_ref().is_none_or(|p| p.destination != service.destination), false)))? {
+            self.refresh(&service).await?;
+        }
         self.change(|list, excluded| {
             self.no_import()?;
             let changed = enroll(list, excluded, &service.cap, &service.destination)?;
             Ok(((), changed))
+        })
+    }
+
+    fn readers_to_add(&self, uploads: bool) -> Result<ReadersToAdd, String> {
+        let at_publish = uploads && awaits_first_publish(self.current()?)?;
+        let count = if at_publish { self.unsent_readers() } else { self.over_daily_limit() }?;
+        Ok(ReadersToAdd { count, at_publish })
+    }
+
+    fn unsent_readers(&self) -> Result<usize, String> {
+        self.change(|list, excluded| {
+            let rows = unsent(list, audience(list, &excluded)?)?;
+            Ok((rows.into_values().flat_map(|(_, rows)| rows).filter(|row| row.suppressed.is_none()).count(), false))
+        })
+    }
+
+    fn over_daily_limit(&self) -> Result<usize, String> {
+        self.change(|list, excluded| {
+            let audience = audience(list, &excluded)?;
+            let (mut limited, mut unanswered) = (HashSet::new(), HashSet::new());
+            for batch in list.transfer.iter().flat_map(|p| &p.batches).filter(|b| !b.superseded) {
+                for (i, row) in batch.request.rows.iter().enumerate() {
+                    let email = row.email.as_str();
+                    if !audience.get(email).is_some_and(|said| said.values().all(Option::is_none)) { continue; }
+                    // A retry replaces the batch that was put off, so only `daily` tells why it exists.
+                    let retry = batch.daily > 0;
+                    match batch.receipt.as_ref().and_then(|r| r.results.get(i)) {
+                        None if !retry => { unanswered.insert(email); }
+                        Some(r) if r.reason.as_deref() != Some("daily_limit") && !(retry && r.retry_at.is_some()) => {}
+                        _ => { limited.insert(email); }
+                    }
+                }
+            }
+            if !limited.is_empty() { limited.extend(unanswered); }
+            let waiting = limited.len();
+            Ok((waiting, false))
         })
     }
 
@@ -404,43 +510,20 @@ impl Open {
 }
 
 fn pending(list: &List) -> bool {
-    !list.pending.is_empty() || list.migration.as_ref().is_some_and(|m| m.host.is_none())
+    !list.pending.is_empty() || list.migration.as_ref().is_some_and(|m| !m.sent)
 }
 
 fn enroll(list: &mut List, excluded: HashSet<String>, cap: &ImportCapability, destination: &str) -> Result<bool, String> {
-    if !pending(list) { return Ok(false); }
-    if list.migration.as_ref().and_then(|m| m.host.as_deref()).is_some_and(|host| host != destination) {
-        return Err(CHANGED.into());
+    // A plan for another site ends here. Its lists were imported for that site and are not sent to this one.
+    let moved = list.transfer.take_if(|p| p.destination != destination).is_some();
+    if !pending(list) { return Ok(moved); }
+    let mut plan = prepare(list, audience(list, &excluded)?, cap, destination.into())?;
+    // Kept without batches too, so that a later change of site is noticed.
+    match &mut list.transfer {
+        Some(prior) => prior.batches.append(&mut plan.batches),
+        None => list.transfer = Some(plan),
     }
-    if let Some(plan) = list.transfer.as_mut().filter(|p| p.destination != destination) {
-        // A fresh sign-in can start a new revision of this audience only.
-        let (site, revision) = destination.split_once(':').ok_or(CHANGED)?;
-        let (previous, _) = plan.destination.split_once(':').ok_or(CHANGED)?;
-        if site != previous || revision != cap.audience.audience_revision
-            || !list.migration.as_ref().is_some_and(|m| m.host.is_none())
-            || plan.retired.iter().any(|r| r.destination == destination) {
-            return Err(CHANGED.into());
-        }
-        let sign_in = &list.migration.as_ref().ok_or(CHANGED)?.handoff;
-        let (fresh, pending) = std::mem::take(&mut list.pending).into_iter()
-            .partition(|(_, action)| action.sign_in.as_ref() == Some(sign_in));
-        list.pending = fresh;
-        plan.retired.push(Retired {
-            destination: std::mem::replace(&mut plan.destination, destination.into()),
-            batches: std::mem::take(&mut plan.batches),
-            settled: std::mem::take(&mut plan.settled),
-            pending,
-        });
-    }
-    if let Some(group) = audience(list, excluded)? {
-        let mut plan = prepare(list, group, cap, destination.into())?;
-        if let Some(prior) = &mut list.transfer {
-            prior.batches.append(&mut plan.batches);
-        } else if !plan.batches.is_empty() {
-            list.transfer = Some(plan);
-        }
-    }
-    if let Some(m) = &mut list.migration { m.host = Some(destination.into()); }
+    if let Some(m) = &mut list.migration { m.sent = true; }
     list.pending.clear();
     Ok(true)
 }
@@ -539,7 +622,7 @@ impl Open {
                     self.change(|list, excluded| {
                         self.no_import()?;
                         check_rows(list, &excluded, &batch)?;
-                        pending_batch(list, &current.destination, &batch)?.attempted = true;
+                        pending_batch(list, &current.destination, &batch)?.submitted();
                         Ok(((), true))
                     })?;
                     self.current()?;
@@ -555,7 +638,7 @@ impl Open {
                     }
                 }
             };
-            if self.client()?.1 != service.key { return Err(CHANGED.into()); }
+            if self.client()?.key != service.key { return Err(CHANGED.into()); }
             self.change(|list, _| {
                 pending_batch(list, &service.destination, &batch)?.receipt = Some(receipt);
                 Ok(((), true))
@@ -568,10 +651,8 @@ impl Open {
         if cache.is_symlink() { return Err(CHANGED.into()); }
         let before = storage::subscribers_read(&cache).map_err(|_| WAIT)?;
         let rows = service.client.import_state(&service.cap.incarnation, &service.cap.audience).await?;
-        if self.client()?.1 != service.key { return Err(CHANGED.into()); }
+        if self.client()?.key != service.key { return Err(CHANGED.into()); }
         self.change(|list, _| {
-            let plan = list.transfer.as_ref().ok_or(CHANGED)?;
-            if plan.destination != service.destination { return Err(CHANGED.into()); }
             let dir = moss_build::moss_paths::MossPaths::new(&list.folder).data_dir().join("email");
             if !storage::outbox_read(&dir.join("outbox.jsonl")).map_err(|_| WAIT)?.is_empty() { return Err(WAIT.into()); }
             if storage::subscribers_read(&cache).map_err(|_| WAIT)? != before { return Err(WAIT.into()); }
@@ -588,21 +669,21 @@ fn pending_batch<'a>(list: &'a mut List, destination: &str, batch: &ImportBatch)
 
 // A change to one address cannot discard another import or a durable receipt.
 fn prune_unsent(list: &mut List, excluded: &HashSet<String>) -> Result<bool, String> {
-    let current = audience(list, excluded.clone())?.ok_or(CHANGED)?;
-    let available: BTreeMap<_, _> = current.rows.iter().map(|(source, row)| (&row.email, (source, row))).collect();
     let mut changed = false;
-    list.transfer.as_mut().ok_or(CHANGED)?.batches.retain_mut(|batch| {
+    let mut plan = list.transfer.take().ok_or(CHANGED)?;
+    let current = audience(list, excluded)?;
+    plan.batches.retain_mut(|batch| {
         if batch.attempted { return true; }
         // Refused after a newer export replaced it. That export lists its withdrawals again.
         if batch.superseded { changed = true; return false; }
         batch.request.rows.retain(|row| {
-            let keep = available.get(&row.email).is_some_and(|(source, expected)|
-                *source == &batch.request.source && row.subscribed == expected.subscribed && row.suppressed == expected.suppressed);
+            let keep = stands(&current, &batch.request.source, row);
             changed |= !keep;
             keep
         });
         !batch.request.rows.is_empty()
     });
+    list.transfer = Some(plan);
     Ok(changed)
 }
 
@@ -614,47 +695,62 @@ fn check_rows(list: &List, excluded: &HashSet<String>, batch: &ImportBatch) -> R
     if batch.source == "import:ghost" && !list.migration.as_ref().is_some_and(|m| m.authority == batch.authority) {
         return Err(CHANGED.into());
     }
-    let current = audience(list, excluded.clone())?.ok_or(CHANGED)?;
-    let available: BTreeMap<_, _> = current.rows.iter().map(|(source, row)| (&row.email, (source, row))).collect();
-    for row in &batch.rows {
-        let (source, expected) = available.get(&row.email).ok_or(CHANGED)?;
-        if *source != &batch.source || expected.suppressed != row.suppressed || expected.subscribed != row.subscribed {
-            return Err(CHANGED.into());
-        }
-    }
+    let current = audience(list, excluded)?;
+    if !batch.rows.iter().all(|row| stands(&current, &batch.source, row)) { return Err(CHANGED.into()); }
     Ok(())
+}
+
+/// Rows the service put off, and when it takes them again.
+struct Retry<'a> {
+    batch: &'a Batch,
+    when: i64,
+    daily: bool,
+    /// The service could not judge the rows. It is expected to within minutes.
+    outage: bool,
+    rows: Vec<TransferRow>,
 }
 
 // Undated deferrals require a change of plan or capacity. Only the service
 // can specify a retry time. The server accepts one ordered child per parent.
-fn deferred(list: &List, excluded: &HashSet<String>, now: i64) -> Result<(Option<Batch>, Option<i64>), String> {
-    let plan = list.transfer.as_ref().ok_or(CHANGED)?;
-    let ready = plan.suppressed_first();
+fn retries<'a>(plan: &'a Plan, group: &Audience) -> Result<Vec<Retry<'a>>, String> {
     let parents: HashSet<_> = plan.batches.iter().filter_map(|b| b.request.retry_of.as_deref())
         .chain(plan.settled.iter().filter_map(|b| b.retry_of.as_deref())).collect();
-    let mut earliest: Option<i64> = None;
+    let mut found = Vec::new();
     for b in &plan.batches {
         if b.superseded || parents.contains(b.request.batch_id.as_str()) { continue; }
-        if !ready && b.request.rows.iter().any(|r| r.suppressed.is_none()) { continue; }
-        if !b.attempted { continue; }
-        let receipt = b.receipt.as_ref().ok_or(CHANGED)?;
+        let Some(receipt) = &b.receipt else { continue; };
         let mut due = None;
+        let mut outage = false;
         let mut rows = Vec::new();
         for result in &receipt.results {
             let Some(date) = result.retry_at.as_deref() else { continue; };
             if result.status != "deferred" { return Err(CHANGED.into()); }
             let when = chrono::DateTime::parse_from_rfc3339(date).map_err(|_| CHANGED)?.timestamp();
             if when <= b.after { continue; }
-            let weekly = matches!(result.reason.as_deref(), Some("weekly_limit" | "site_limit"));
-            if due.replace((when, weekly)).is_some_and(|d| d != (when, weekly)) { return Err(CHANGED.into()); }
+            let daily = result.reason.as_deref() == Some("daily_limit");
+            if due.replace((when, daily)).is_some_and(|d| d != (when, daily)) { return Err(CHANGED.into()); }
+            outage |= result.reason.as_deref() == Some("history_unavailable");
             let row = b.request.rows.get(result.index).ok_or(CHANGED)?;
-            if !list.removed.contains(&row.email) && (!excluded.contains(&row.email) || row.suppressed.is_some()) {
-                rows.push(row.clone());
-            }
+            if stands(group, &b.request.source, row) { rows.push(row.clone()); }
         }
-        let Some((when, weekly)) = due.filter(|_| !rows.is_empty()) else { continue; };
-        // Service outages must not consume a large list's weekly admission windows.
-        if (weekly && b.weekly >= 52) || (!weekly && b.depth >= 8) { continue; }
+        let Some((when, daily)) = due.filter(|_| !rows.is_empty()) else { continue; };
+        // Service outages must not consume the days a large list needs.
+        if (daily && b.daily >= 52) || (!daily && b.depth >= 13) { continue; }
+        found.push(Retry { batch: b, when, daily, outage, rows });
+    }
+    Ok(found)
+}
+
+fn deferred(list: &List, excluded: &HashSet<String>, now: i64) -> Result<(Option<Batch>, Option<i64>), String> {
+    let plan = list.transfer.as_ref().ok_or(CHANGED)?;
+    // An unanswered request may still have been stored, so nothing is asked again beside it.
+    if plan.batches.iter().any(|b| !b.superseded && b.attempted && b.receipt.is_none()
+        && (b.request.rows.iter().all(|r| r.suppressed.is_some()) || plan.suppressed_first(&b.request.source))) {
+        return Err(CHANGED.into());
+    }
+    let mut earliest: Option<i64> = None;
+    for Retry { batch: b, when, daily, rows, .. } in retries(plan, &audience(list, excluded)?)? {
+        if rows.iter().any(|r| r.suppressed.is_none()) && !plan.suppressed_first(&b.request.source) { continue; }
         if when >= now {
             earliest = Some(earliest.map_or(when, |old| old.min(when)));
             continue;
@@ -664,11 +760,19 @@ fn deferred(list: &List, excluded: &HashSet<String>, now: i64) -> Result<(Option
             rows, ..b.request.clone()
         };
         check_rows(list, excluded, &request)?;
-        return Ok((Some(Batch { request, superseded: false, misses: 0, depth: b.depth + u8::from(!weekly), weekly: b.weekly + u8::from(weekly), after: when, attempted: false, receipt: None }), None));
+        return Ok((Some(Batch { request, superseded: false, misses: 0, depth: b.depth + u8::from(!daily), daily: b.daily + u8::from(daily), after: when, attempted: false, refused: false, receipt: None }), None));
     }
     Ok((None, earliest))
 }
 
+#[path = "transfer/awaited.rs"]
+pub(crate) mod awaited;
+pub(crate) use awaited::readers_uploaded;
+
 #[cfg(test)]
 #[path = "transfer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "upload_tests.rs"]
+mod upload_tests;

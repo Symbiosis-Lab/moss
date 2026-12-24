@@ -116,7 +116,7 @@ struct Lease;
 impl Lease {
     fn acquire(owner: Arc<Active>) -> Result<Self, String> {
         let mut current = ACTIVE.lock().unwrap();
-        if current.is_some() { return Err("Finish the current Ghost import first.".into()); }
+        if current.is_some() { return Err(ghost_import::Refusal::ImportRunning.into()); }
         *current = Some(owner);
         Ok(Self)
     }
@@ -164,7 +164,6 @@ pub async fn start_ghost_import(
     folder: String,
     shown_admin: String,
     typed: bool,
-    recursive: bool,
 ) -> Result<crate::scrape::ScrapeResult, crate::scrape::ImportError> {
     let session = state.project_path().as_deref().and_then(crate::infra::folder_state::session_for)
         .ok_or("The import folder is no longer open.")?;
@@ -177,7 +176,7 @@ pub async fn start_ghost_import(
     let registry = app.state::<Arc<crate::tasks::TaskRegistry>>().inner().clone();
     let name = url::Url::parse(&source).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_default();
     if !ghost_import::bundle::PRIVATE_STORAGE {
-        let options = moss_build::vault::import::ImportOptions { recursive, own_site: crate::scrape::own_site(&source, typed), ..Default::default() };
+        let options = moss_build::vault::import::ImportOptions { recursive: true, own_site: crate::scrape::own_site(&source, typed), ..Default::default() };
         return crate::scrape::run_import_with_registry(source, folder_str, options, &name, registry, "main".into()).await;
     }
     let destination = ghost_import::destination(&project, || current(&session))?;
@@ -186,7 +185,7 @@ pub async fn start_ghost_import(
     let cache = ghost_import::bundle::storage_outside_site(&cache, &project)?;
     let data = ghost_import::bundle::storage_outside_site(&data, &project)?;
     if ghost_import::bundle::pending_members(&data, &project)?.is_some() {
-        return Err("Readers from your last import are still waiting. Discard them first.".into());
+        return Err(String::from(ghost_import::Refusal::ReadersWaiting).into());
     }
     if !destination() { return Err("The import folder is no longer open.".into()); }
     let task = ImportTask::start(registry, "main".into(), session.cancel.child_token(), Some("Ghost"));
@@ -197,7 +196,7 @@ pub async fn start_ghost_import(
             result = ghost_import::resolve_admin(&source) => result?,
         };
         if admin_url.as_str() != shown_admin {
-            return Err("Ghost's sign-in address changed. Continue again to see it.".into());
+            return Err(String::from(ghost_import::Refusal::AddressChanged).into());
         }
         let active = Arc::new(Active { origin: admin_url.origin(), cancel: task.cancel.clone(), signal: AtomicU8::new(Signal::Continue as u8) });
         let _lease = Lease::acquire(active.clone())?;
@@ -214,8 +213,8 @@ pub async fn start_ghost_import(
             let app = app.clone();
             let session = session.clone();
             async move {
-                let options = moss_build::vault::import::ImportOptions { recursive, ..options };
-                if missing { toast(&app, "This Ghost account could export content only.".into()); }
+                let options = moss_build::vault::import::ImportOptions { recursive: true, ..options };
+                if missing { toast(&app, ghost_import::Refusal::ContentOnly.into()); }
                 let input = staged.map_or(source, |export| export.to_string_lossy().into_owned());
                 if !live() { return Err(ImportError::from("Import cancelled.")); }
                 job.run(input, folder_str, options, &name, || {

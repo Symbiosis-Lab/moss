@@ -23,7 +23,7 @@ import { info } from '@symbiosis-lab/moss-ui/ui/log';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { showToast, showAck } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { BaseModal } from '@symbiosis-lab/moss-ui/ui/shared/ui/base-modal';
-import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { t, formatNumber } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { createCopyButton } from '@symbiosis-lab/moss-ui/ui/shared/ui/copy-button';
 import { pageUrl } from '@symbiosis-lab/moss-ui/ui/shared/page-url';
 import {
@@ -844,6 +844,10 @@ export function applyPublishVerdictToReceipt(verdict: {
     inlineLink: { label: host, url: verdict.url },
   });
 }
+
+/** What to say of a letter held after its first readers; null when it reached nobody or everybody. */
+export const partlySent = ({ sent, failed }: { sent: number; failed: number }): string | null =>
+  sent > 0 && failed > 0 ? t('copies.sent_of', { sent: formatNumber(sent), total: formatNumber(sent + failed) }) : null;
 
 export function noteEmail(outcome: NewsletterOutcome): void {
   const r = lastRun?.receipt ?? null;

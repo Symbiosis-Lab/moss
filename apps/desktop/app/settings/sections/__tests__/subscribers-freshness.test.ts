@@ -22,9 +22,11 @@ const outbound = vi.hoisted(() => vi.fn());
 vi.mock('../../../bindings', () => ({
   commands: {
     emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge,
+    emailAwaitedReaders: async () => ({ status: 'ok', data: [] }),
     addImportMembers: outbound, subscriberStatementAvailable: async () => true, emailImportSubscribers: outbound, emailAddSubscriber: outbound,
     emailRemoveSubscriber: outbound, emailSetSubscriberScope: outbound, emailSendDraft: outbound,
     emailGetReplyTo: async () => ({ status: 'ok', data: null }),
+    readersToAdd: async () => ({ status: 'ok', data: { count: 0, at_publish: false } }),
     pendingImportMembers: async () => ({ status: 'ok', data: null }),
     getIdentity: async () => ({ status: 'ok', data: null }),
     newsletterStatus: async () => ({ status: 'ok', data: { service: null, seta: null } }),

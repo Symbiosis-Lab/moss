@@ -239,6 +239,11 @@ impl EmailClient {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn at(site_id: &str, identity: &Identity, url: &str) -> Self {
+        Self { site_id: site_id.into(), inner: MossSetaClient::with_identity_and_url(identity, url), pinned_origin: true }
+    }
+
     fn import_path(&self, batch: Option<&ImportBatch>) -> Result<String, String> {
         if !self.pinned_origin || moss_build::deploy::validate_site_id(&self.site_id).is_err()
             || batch.is_some_and(|b| !b.valid_for(&self.site_id)) {
@@ -360,6 +365,13 @@ impl EmailClient {
         self.inner.post_json(&self.path("/email/send"), send).await
     }
 
+    /// POST /api/sites/{site}/email/sends/estimate: how long a send would take.
+    /// `waiting` readers are still uploading and not on the service's list.
+    pub async fn estimate_send(&self, audience: &Audience, waiting: usize) -> Result<SendEstimate, SetaError> {
+        let body = serde_json::json!({ "audience": audience, "waiting": waiting });
+        self.inner.post_json(&self.path("/email/sends/estimate"), &body).await
+    }
+
     /// GET /api/sites/{site}/email/sends/{send_id} — one send's state. Only
     /// asked after a send answered `state: sending`, which only a server that
     /// has this endpoint does.
@@ -390,11 +402,7 @@ mod tests {
     const IMPORT_URL: &str = "/api/sites/site-1/subscribers/imports";
 
     fn ghost_client(server: &mockito::ServerGuard) -> EmailClient {
-        EmailClient {
-            site_id: "site-1".into(),
-            inner: MossSetaClient::with_identity_and_url(&Identity::generate().unwrap(), &server.url()),
-            pinned_origin: true,
-        }
+        EmailClient::at("site-1", &Identity::generate().unwrap(), &server.url())
     }
 
     fn audience() -> ImportAudience {
@@ -799,6 +807,15 @@ mod tests {
     async fn an_error_page_from_the_edge_reads_as_a_sentence_not_markup() {
         let shown = test_send_error(502, "text/html", EDGE_502_PAGE).await;
         assert_eq!(shown, "moss's server didn't answer (HTTP 502). Try again in a few minutes.");
+    }
+
+    #[tokio::test]
+    async fn a_first_newsletter_the_server_refuses_shows_the_servers_sentence() {
+        let sentence = "This would be the first newsletter for 1,240 imported readers. It can go to at most 500, so nothing was sent.";
+        let body = serde_json::json!({
+            "code": "first_newsletter_limit", "readers": 1240, "limit": 500, "error": sentence,
+        });
+        assert_eq!(test_send_error(409, "application/json", &body.to_string()).await, sentence);
     }
 
     #[tokio::test]

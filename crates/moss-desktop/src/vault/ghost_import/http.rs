@@ -3,6 +3,7 @@
 use reqwest::{header::{HeaderValue, COOKIE, LOCATION, ORIGIN}, Method, StatusCode};
 use serde_json::Value;
 use super::bundle::Bundle;
+use super::Refusal;
 
 pub const SESSION_COOKIE: &str = "ghost-admin-api-session";
 const MAX_RESPONSE: usize = 128 * 1024 * 1024;
@@ -36,7 +37,7 @@ pub async fn resolve_admin(source: &str) -> Result<url::Url, String> {
     resolve_admin_with(admin_url(source)?, |url| {
         let request = client.get(url);
         async move {
-            let response = request.send().await.map_err(|_| "Could not reach the Ghost site.")?;
+            let response = request.send().await.map_err(|_| Refusal::Unreachable)?;
             let location = response.headers().get(LOCATION).and_then(|value| value.to_str().ok()).map(str::to_owned);
             Ok((response.status(), location))
         }
@@ -93,7 +94,7 @@ fn reader_export(db: &Value, body: &[u8]) -> Result<Vec<u8>, String> {
     let pagination = &list["meta"]["pagination"];
     let complete = pagination.get("next").is_some_and(Value::is_null)
         && pagination["total"].as_u64() == Some(rows.len() as u64);
-    if !complete { return Err("Ghost returned an incomplete reader list. Try importing again.".into()); }
+    if !complete { return Err(Refusal::ReadersIncomplete.into()); }
     let scope = db.pointer("/db/0/data/newsletters").and_then(Value::as_array)
         .and_then(|all| match all.as_slice() {
             [letter] if letter["status"] == "active" => letter["id"].as_str().filter(|id| !id.trim().is_empty()),
@@ -127,7 +128,7 @@ impl Admin {
         let mut response = self.client.request(method, url)
             .header(ORIGIN, self.base.origin().ascii_serialization())
             .header(COOKIE, self.cookie.clone())
-            .send().await.map_err(|_| "The Ghost request failed.")?;
+            .send().await.map_err(|_| Refusal::RequestFailed)?;
         let status = response.status();
         if status.is_redirection() {
             return Err("Ghost redirected an authenticated request; import stopped.".into());
@@ -135,7 +136,7 @@ impl Admin {
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| "Could not read the Ghost response.")? {
             if body.len().saturating_add(chunk.len()) > MAX_RESPONSE {
-                return Err("The Ghost export is too large to import in this version.".into());
+                return Err(Refusal::TooLarge.into());
             }
             body.extend_from_slice(&chunk);
         }
@@ -147,8 +148,8 @@ impl Admin {
         match status {
             StatusCode::OK => Ok(Some(body)),
             StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => Ok(None),
-            StatusCode::UNAUTHORIZED => Err("The Ghost session expired. Sign in again.".into()),
-            _ => Err("Ghost could not export this part of the site.".into()),
+            StatusCode::UNAUTHORIZED => Err(Refusal::SessionExpired.into()),
+            _ => Err(Refusal::PartFailed.into()),
         }
     }
 
@@ -159,7 +160,7 @@ impl Admin {
     }
 
     pub async fn fetch(&self, bundle: &mut Bundle, source: &str) -> Result<(), String> {
-        let export = self.get("api/admin/db/").await?.ok_or("This Ghost account cannot export content.")?;
+        let export = self.get("api/admin/db/").await?.ok_or(Refusal::NoContentAccess)?;
         let json: Value = serde_json::from_slice(&export).map_err(|_| "Ghost returned an invalid export.")?;
         if !json.pointer("/db/0/data/posts").is_some_and(Value::is_array) {
             return Err("Ghost returned an invalid content export.".into());
@@ -191,7 +192,7 @@ impl Admin {
             };
             comment_bytes = comment_bytes.saturating_add(bytes.len());
             if comment_bytes > MAX_RESPONSE {
-                return Err("Ghost comments exceed this version's import limit.".into());
+                return Err(Refusal::CommentsTooLarge.into());
             }
             let response: Value = serde_json::from_slice(&bytes).map_err(|_| "Ghost returned invalid comments.")?;
             comments.extend(response.get("comments").and_then(Value::as_array).ok_or("Ghost returned invalid comments.")?.iter().cloned());

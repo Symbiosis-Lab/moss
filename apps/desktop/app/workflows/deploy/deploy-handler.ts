@@ -31,7 +31,7 @@ import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbi
 import { addressToastActions, showPublishedAddresses } from "./deploy-addresses";
 import { OnionPressPublishModal, ONIONPRESS_DEPLOY_TOAST_ID } from "./onionpress-publish-modal";
 import { checkingReason, terminalReason, terminalTitle, liveTitle } from "../../shared/publish-verify-strings";
-import { startRun, channelOnlyReceipt, registerReceiptEmailHooks, applyPublishVerdictToReceipt, showPublishReceipt, forgetRun, openRunSheet, noteEmail, noteCopies, updateRunReceipt, returnRunSheet, PublishReceiptModal, type PublishReceiptNewsletter, type PublishReceipt, type PublishScope, type ReceiptRun, type RunForReceipt, type ShipCopies } from "./publish-receipt";
+import { startRun, channelOnlyReceipt, registerReceiptEmailHooks, applyPublishVerdictToReceipt, showPublishReceipt, forgetRun, openRunSheet, noteEmail, partlySent, noteCopies, updateRunReceipt, returnRunSheet, PublishReceiptModal, type PublishReceiptNewsletter, type PublishReceipt, type PublishScope, type ReceiptRun, type RunForReceipt, type ShipCopies } from "./publish-receipt";
 import { channelOutcome, copyFromSent, plannedCopies, postInFolder, withoutSkipped, type NoAnswer } from "./receipt-copies";
 import { announcePictures, type ReceiptPictures } from "./receipt-pictures";
 import type { OnionPressCommands, OnionDeployOutcome } from "./onionpress-commands";
@@ -535,13 +535,13 @@ export class DeployHandler {
       if (this.isDeploying || this.shipRingMounted) this.updateDisabledState();
     }).then((un) => { this.unlistenDeployProgress = un; });
 
-    void listen<{ sent: number; failed: number }>('email-send-result', (e) => {
-      const result = e.payload;
+    void listen<{ sent: number; failed: number; followed?: boolean }>('email-send-result', (e) => {
+      const { followed, ...result } = e.payload;
       // Only while a ship is live: a send outside a publish has no ring to advance.
-      if (this.shipInProgress) {
+      if (this.shipInProgress && !followed) {
         this.shipRing?.settle('email', result.failed > 0 ? 'failed' : 'sent');
-        announceStep(result.failed > 0 ? t('publish_run.email_failed') : result.sent === 1 ? t('publish_run.email_sent_one') : t('publish_run.email_sent', { n: result.sent }));
-        noteEmail(result.failed > 0 ? { kind: 'failed', message: t('publish_receipt.newsletter_not_sent') } : { kind: 'sent', recipients: result.sent });
+        announceStep(result.failed > 0 ? partlySent(result) ?? t('publish_run.email_failed') : result.sent === 1 ? t('publish_run.email_sent_one') : t('publish_run.email_sent', { n: result.sent }));
+        noteEmail(result.failed > 0 ? { kind: 'failed', message: partlySent(result) ?? t('publish_receipt.newsletter_not_sent') } : { kind: 'sent', recipients: result.sent });
         this.afterEmailTerminal();
       }
       // Outside that guard on purpose: a send that bounced needs attention
@@ -549,6 +549,8 @@ export class DeployHandler {
       // with no route to the amber lamp, so a failed newsletter left the chip
       // looking healthy.
       this.settleChannelLamp('email', result.failed > 0 ? 'failed' : 'sent');
+      // A letter followed for days ends on whatever article and publish are open by then.
+      if (followed) return;
       // Always re-broadcast for the email lamp (PublicationManager) + analytics
       // consumers — they care about every send, ship or not.
       eventBus.emit<EmailSendResultEvent>(Events.EMAIL_SEND_RESULT, result);

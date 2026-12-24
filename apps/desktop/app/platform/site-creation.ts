@@ -53,9 +53,12 @@ export async function startImport({ source, typed, target, recognised, waiting, 
     if (found.status === 'error') return refused(refusalMessage(found.error));
     recognised = found.data;
   }
+  // A new site folder takes the whole site; an open folder takes the one page,
+  // and never readers, so it is not asked to sign in.
+  const wholeSite = target.kind === 'newFolder';
   // Settled while the door that asked is still on screen: preparing the
   // folder opens it in the main window and hides the launcher.
-  let signIn = recognised.kind === 'ghost' && recognised.admin !== null;
+  let signIn = wholeSite && recognised.kind === 'ghost' && recognised.admin !== null;
   if (signIn) {
     const pending = await commands.pendingImportMembers(target.path);
     if (pending.status === 'error') return refused(pending.error);
@@ -69,8 +72,6 @@ export async function startImport({ source, typed, target, recognised, waiting, 
       signIn = choice === 'discard';
     }
   }
-  // A new site folder takes the whole site; an open folder takes the one page.
-  const wholeSite = target.kind === 'newFolder';
   if (target.kind === 'newFolder') {
     const prepared = await commands.prepareImportTarget(source, target);
     if (prepared.status === 'error') return refused(prepared.error);
@@ -78,7 +79,7 @@ export async function startImport({ source, typed, target, recognised, waiting, 
   }
   started?.();
   if (!signIn || !recognised.admin) return commands.startNativeImportTask(source, target, wholeSite, typed);
-  return commands.startGhostImport(source, target.path, recognised.admin, typed, wholeSite);
+  return commands.startGhostImport(source, target.path, recognised.admin, typed);
 }
 
 export const cancelGhostImport = (publicOnly = false) => commands.cancelGhostImport(publicOnly);
