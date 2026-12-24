@@ -1,0 +1,86 @@
+//! A name only a draft gives (its tag, its author) is
+//! the draft's: no published file carries it.
+
+use crate::site;
+
+use moss_build::build::manifest::change_set::PublishedSnapshot;
+use moss_build::build::manifest::published_record;
+use moss_build::moss_paths::MossPaths;
+use moss_build::system::build_records::records;
+use site::Site;
+
+const CONFIG: &str = "[site]\nname = \"Hall\"\nurl = \"https://hall.example\"\nsearch = true\npublish_source = true\n";
+
+/// Every published file whose path or bytes carry `name`.
+fn published_with(site: &Site, name: &str) -> Vec<String> {
+    let sealed = site::build_sealed(&site.root);
+    let out = MossPaths::new(&site.root).current_ptr();
+    let mut hits: Vec<String> = sealed.files().keys()
+        .filter(|path| {
+            let bytes = std::fs::read(out.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+            let mut plain = Vec::new();
+            let unpacked = std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&bytes[..]), &mut plain).is_ok();
+            let text = if unpacked { plain } else { bytes };
+            path.contains(name) || text.windows(name.len()).any(|w| w == name.as_bytes())
+        })
+        .cloned()
+        .collect();
+    hits.sort();
+    hits
+}
+
+fn hall() -> Site {
+    Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "# Home\n"),
+        ("zh/index.md", "---\nlang: zh\n---\n\n# Home\n"),
+        ("open.md", "---\ntags: [qzshared]\nauthor: Qzopen\n---\n\n# Open\n"),
+        ("hidden.md", "---\ndraft: true\ntags: [qzshared, qzsecret]\nauthor: Qzghost\n---\n\n# Hidden\n"),
+        ("zh/hidden.md", "---\ndraft: true\nlang: zh\ntags: [qzsecret]\n---\n\n# Hidden\n"),
+    ])
+}
+
+#[test]
+fn a_tag_or_author_only_drafts_name_is_in_no_published_file() {
+    let site = hall();
+    for name in ["qzsecret", "Qzghost", "qzghost"] {
+        assert_eq!(published_with(&site, name), Vec::<String>::new(), "{name}");
+    }
+    for page in ["tags/qzshared/index.html", "authors/qzopen/index.html"] {
+        assert!(site::build_sealed(&site.root).files().contains_key(page), "{page} has a published page and must stay");
+    }
+}
+
+/// A site published while drafts still gave their names a page.
+#[test]
+fn the_page_of_a_name_only_a_draft_gives_leaves_a_published_site_without_a_refusal() {
+    let site = Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "# Home\n"),
+        ("open.md", "---\ntags: [qzshared, qzsecret]\n---\n\n# Open\n"),
+    ]);
+    let first = site::build_sealed(&site.root);
+    assert!(first.files().contains_key("tags/qzsecret/index.html"));
+    let last = PublishedSnapshot::from_sealed(&first, "moss:example-hall", "2026-11-01T00:00:00+00:00".into());
+    published_record::save(&MossPaths::new(&site.root), &last).unwrap();
+    site.write("open.md", "---\ntags: [qzshared]\n---\n\n# Open\n");
+    site.write("hidden.md", "---\ndraft: true\ntags: [qzsecret]\n---\n\n# Hidden\n");
+    site.rebuild();
+    let refused: Vec<String> = records().pending_removals(&site.root.to_string_lossy()).into_iter().map(|r| format!("{r:?}")).collect();
+    assert_eq!(refused, Vec::<String>::new());
+    assert!(!site::build_sealed(&site.root).files().contains_key("tags/qzsecret/index.html"));
+}
+
+#[test]
+fn a_draft_that_stands_for_a_tag_does_not_put_its_name_on_the_site() {
+    let site = Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "# Home\n"),
+        ("about-it.md", "---\ndraft: true\ntag_page: qzclaimed\n---\n\n# About\n"),
+        ("about-open.md", "---\ndraft: true\ntag_page: qzused\n---\n\n# Used\n"),
+        ("open.md", "---\ntags: [qzused]\n---\n\n# Open\n"),
+    ]);
+    assert_eq!(published_with(&site, "qzclaimed"), Vec::<String>::new());
+    let page = std::fs::read_to_string(MossPaths::new(&site.root).current_ptr().join("tags/qzused/index.html")).unwrap();
+    assert!(page.contains("/open/") && !page.contains("about-open"), "a tag a published page carries keeps its own page: {page}");
+}

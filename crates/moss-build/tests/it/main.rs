@@ -82,6 +82,7 @@ mod cross_edition_listing_test;
 mod declared_name_list_test;
 mod name_list_of_test;
 mod derived_embed_test;
+mod draft_names_test;
 mod draft_only_media_test;
 mod dragged_embed_test;
 mod edit_build_problems_test;
