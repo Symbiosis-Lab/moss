@@ -30,24 +30,22 @@ export interface PictureBodyDeps {
   /** Where each frame of `ratios` shows `area`, and whether it cuts it. */
   frames(area: Area, imageRatio: number, ratios: number[]): Promise<Framed[]>;
   /**
-   * The picture on the page the preview shows, named by its line: the ratio of the frame it is drawn in there, and a
-   * position shown on it while the gesture lasts. `null` puts the page's own back; `held` keeps what a release wrote
-   * until the rebuilt page shows it. Absent where nothing is previewed.
+   * The picture on the page the preview shows, named by its line. `onRatio` tells the ratio of the frame it is drawn
+   * in there, again whenever a rebuild replaces the page, until the returned function runs. `show` shows a position on
+   * it while the gesture lasts: `null` puts the page's own back, and `held` keeps what a release wrote until the
+   * rebuilt page shows it. Absent where nothing is previewed.
    */
-  preview?: { ratio(line: number): Promise<number | null>; show(line: number, position: string | null, held?: boolean): void };
+  preview?: { onRatio(line: number, run: (ratio: number) => void): () => void; show(line: number, position: string | null, held?: boolean): void };
 }
-
-const PREVIEW_ANSWER_MS = 1000;
 
 /** The preview through the shell, which can see it. */
 export function busPreview(bus: Bus, path: () => string): NonNullable<PictureBodyDeps['preview']> {
   return {
-    ratio: (line) => new Promise((resolve) => {
-      const done = (ratio: number | null) => { off(); clearTimeout(timer); resolve(ratio); };
-      const off = bus.on<HeroFrame>(HERO_FRAME, (f) => { if (f.line === line && f.height > 0) done(f.width / f.height); });
-      const timer = setTimeout(() => done(null), PREVIEW_ANSWER_MS);
+    onRatio: (line, run) => {
+      const off = bus.on<HeroFrame>(HERO_FRAME, (f) => { if (f.line === line && f.height > 0) run(f.width / f.height); });
       bus.emit(HERO_FRAME_REQUEST, { path: path(), line } satisfies HeroFrameRequest);
-    }),
+      return off;
+    },
     show: (line, position, held) => bus.emit(HERO_IMAGE_FOCUS, { path: path(), line, position, ...(held && { held }) } satisfies HeroImageFocus),
   };
 }
@@ -152,8 +150,9 @@ function livePreview(view: EditorView, preview: PictureBodyDeps['preview'], line
   let ratio: number | null = null;
   let shown: string | null = null;
   const at = line();
-  if (preview && at) void preview.ratio(at).then((r) => { ratio = r; }, () => {});
+  const off = at ? preview?.onRatio(at, (r) => { ratio = r; }) : undefined;
   return {
+    destroy: () => off?.(),
     ratio: () => ratio,
     show(p: Point): void {
       const l = line();
@@ -430,6 +429,6 @@ function onePicture(
     dom,
     refresh: () => { frame?.sync(); if (!gesture) { readDoc(); show(written); } },
     abandon: () => { gesture = null; live.end(false); },
-    destroy: () => { gone = true; unlisten?.(); frame?.destroy(); if (gesture === 'keys') commit(); },
+    destroy: () => { gone = true; unlisten?.(); frame?.destroy(); if (gesture === 'keys') commit(); live.destroy(); },
   };
 }

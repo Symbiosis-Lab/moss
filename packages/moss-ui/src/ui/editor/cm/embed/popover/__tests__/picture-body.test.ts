@@ -8,7 +8,8 @@ import { shortcodeBlockConfig, wikilinkConfig } from '@symbiosis-lab/moss-syntax
 import { shortcodeBlockField } from '@symbiosis-lab/moss-syntax/cm6';
 import { embedPopoverDeps, embedPopoverExtension, openEmbedPopover } from '../embed-popover';
 import { closePopover } from '../popover-shell';
-import type { PictureBodyDeps } from '../picture-body';
+import { busPreview, type PictureBodyDeps } from '../picture-body';
+import { HERO_FRAME, HERO_FRAME_REQUEST } from '../../../../session/instrument-events';
 import { refsResolvedEffect } from '../../../../cm-reference-resolver';
 import { __resetAssetBustForTests, bumpAssetBust } from '../../../../asset-bust';
 
@@ -362,7 +363,7 @@ describe('the picture body', () => {
     let show: ReturnType<typeof vi.fn>;
     beforeEach(() => {
       show = vi.fn();
-      preview = { ratio: vi.fn(async () => 2.4), show: show as never };
+      preview = { onRatio: (_line, run) => { run(2.4); return () => {}; }, show: show as never };
     });
 
     test("a drag shows the area in the preview's own frame as it goes, and release holds what it wrote", async () => {
@@ -373,6 +374,24 @@ describe('the picture body', () => {
       expect(show).toHaveBeenLastCalledWith(3, '10% 20%');
       mouse(stage(), 'pointerup', 80, 60);
       expect(show).toHaveBeenLastCalledWith(3, '10% 20%', true);
+    });
+
+    test("a drag follows the picture's frame as the page last measured it, until the popover closes", async () => {
+      const heard = new Set<(f: unknown) => void>();
+      const emit = vi.fn();
+      const bus = { emit, on: (event: string, run: (f: unknown) => void) => { expect(event).toBe(HERO_FRAME); heard.add(run); return () => { heard.delete(run); }; } };
+      const answer = (width: number, height: number, line = 3) => heard.forEach((run) => run({ line, width, height }));
+      preview = busPreview(bus as never, () => 'p.md');
+      await open(HERO, [PICTURE], 'image=');
+      expect(emit).toHaveBeenCalledWith(HERO_FRAME_REQUEST, { path: 'p.md', line: 3 });
+      answer(240, 100);
+      answer(300, 100);
+      answer(500, 100, 9);
+      drag([20, 20], [80, 60], false);
+      await flush();
+      expect(frames).toHaveBeenLastCalledWith({ x: 10, y: 20, w: 30, h: 40 }, 2, [2.38, 1, 3]);
+      closePopover(view);
+      expect(heard.size).toBe(0);
     });
 
     test('an undo after a release lets the held position go, even with the popover closed', async () => {

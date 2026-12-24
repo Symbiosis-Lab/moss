@@ -42,6 +42,7 @@ All notable changes to moss will be documented here.
 - On a Mac, building a large site again and again after small edits no longer slows down every second time: moss reuses the old copy of the site it was about to delete instead of making a new one.
 - In `moss edit --serve`, the preview catches up on changes made while its connection to moss was down. Before, it could keep showing the old page until the next save.
 - A property opened from the editor's `+N` menu always opens by its place in the bar. The third one opened used to cover the window's close buttons, and Escape lost the keyboard's place.
+- With Preview features on, marking the important part of a picture shows it on the page in the right frame even when the preview took over a second to answer or reloaded while the picture's popover was open.
 
 ### New
 
