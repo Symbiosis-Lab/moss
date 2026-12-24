@@ -2783,6 +2783,16 @@ test.describe(POINT, () => {
     await expect(edit).toBeVisible();
     await edit.click({ timeout: 5000 });
     await expect.poll(() => editor.evaluate(() => getSelection()?.toString())).toBe('About');
+
+    // A menu opened before the preview refreshed carries the paragraph's old line.
+    await editor.locator('.cm-line', { hasText: 'Point here' }).click();
+    await paragraph.evaluate((p, line) => {
+      getSelection()?.removeAllRanges();
+      p.setAttribute('data-source-line', String(line));
+    }, before);
+    await paragraph.click({ button: 'right', position: { x: 6, y: 8 } });
+    await edit.click({ timeout: 5000 });
+    await expect.poll(() => caretLine(editor)).toBe('Intro words and [About](about.md).');
   });
 
   test('an editor click washes the matching preview block briefly without inspection marks', async ({ page }) => {

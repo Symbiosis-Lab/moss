@@ -222,14 +222,14 @@ describe('buildPreviewCtxEntries', () => {
     expect(d.openTarget).toHaveBeenCalledWith(null);
   });
 
-  it('passes the selected span only to Edit paragraph', () => {
+  it('passes the clicked paragraph only to Edit paragraph', () => {
     const openTarget = vi.fn();
-    const paragraph = { block: 'red red', offset: 4 };
+    const paragraph = { block: 'red red', offset: 0, text: '' };
     const target = { kind: 'body-line', element: 'p', line: 6, endLine: 7 };
     const heading = { kind: 'body-line', element: 'h2', line: 4 };
-    const entries = buildPreviewCtxEntries(ctx({ targets: [target, heading], paragraph, selection: 'red' }), deps({ openTarget }));
+    const entries = buildPreviewCtxEntries(ctx({ targets: [target, heading], paragraph }), deps({ openTarget }));
     item(entries, 'Edit paragraph').action(click);
-    expect(openTarget).toHaveBeenCalledWith({ ...target, span: { ...paragraph, text: 'red', endLine: 7 } });
+    expect(openTarget).toHaveBeenCalledWith({ ...target, span: { ...paragraph, endLine: 7 } });
     item(entries, 'Edit heading').action(click);
     expect(openTarget).toHaveBeenLastCalledWith(heading);
   });

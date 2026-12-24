@@ -300,6 +300,27 @@ function paragraphSelection({ state }: RevealView, line: number, span: Paragraph
   if (head - anchor === text.length) return { anchor, head };
 }
 
+const words = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * The lines of the paragraph the page showed as `span.block`. The page may be
+ * older than the document, so its line can hold something else by now: then the
+ * only paragraph with the same words wins. None or several: the page's own line.
+ */
+function paragraphLines({ state }: RevealView, line: number, span: ParagraphSpan): { line: number; endLine: number } {
+  const asked = { line, endLine: span.endLine };
+  const block = typeof span.block === 'string' ? words(span.block) : '';
+  const holds = (at: typeof asked) => words(paragraphProjection(state, at.line, at.endLine)?.text ?? '') === block;
+  if (!block || holds(asked)) return asked;
+  const found: typeof asked[] = [];
+  ensureSyntaxTree(state, state.doc.length, 50)?.iterate({ enter(node) {
+    if (node.name !== 'Paragraph') return;
+    const at = { line: state.doc.lineAt(node.from).number, endLine: state.doc.lineAt(node.to).number };
+    if (holds(at)) found.push(at);
+  } });
+  return found.length === 1 ? found[0] : asked;
+}
+
 /** Visible paragraph text and the absolute source position of each UTF-16 unit. */
 export function paragraphProjection(state: EditorView['state'], line: number, endLine: number) {
   const { doc } = state;
@@ -330,9 +351,11 @@ export function paragraphProjection(state: EditorView['state'], line: number, en
  * Put the caret at the start of a 1-based line and reveal it: the jump from
  * the preview (double click, the right-click rows, Style rule).
  */
-export function gotoLine(view: RevealView, lineNumber: number, focus = true, span?: ParagraphSpan): void {
+export function gotoLine(view: RevealView, pageLine: number, focus = true, span?: ParagraphSpan): void {
+  const at = span && { ...span, ...paragraphLines(view, pageLine, span) };
+  const lineNumber = at?.line ?? pageLine;
   const clampedLine = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
-  const selection = span && clampedLine === lineNumber ? paragraphSelection(view, lineNumber, span) : undefined;
+  const selection = at && clampedLine === lineNumber ? paragraphSelection(view, lineNumber, at) : undefined;
   view.dispatch({ selection: selection ?? { anchor: view.state.doc.line(clampedLine).from } });
   revealLine(view, selection ? view.state.doc.lineAt(selection.anchor).number : clampedLine);
   if (focus) view.focus();

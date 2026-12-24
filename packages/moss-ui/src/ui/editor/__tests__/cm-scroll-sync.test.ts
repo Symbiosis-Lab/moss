@@ -314,6 +314,24 @@ test('Edit paragraph selects the rendered occurrence, excluding surrounding mark
   }
 });
 
+test('Edit paragraph finds the clicked paragraph after lines above it moved it', () => {
+  const span = { block: 'It’s delta, the fourth.', offset: 0, text: '', endLine: 5 };
+  const jump = (doc: string, selected = span) => {
+    const state = EditorState.create({ doc, extensions: [markdown()] });
+    const dispatch = vi.fn();
+    gotoLine({ ...layout(), state, dispatch, focus: vi.fn() } as any, 5, true, selected);
+    return dispatch.mock.calls[0][0].selection;
+  };
+  const delta = "It's delta, the *fourth*.";
+  const moved = `alpha\n\n\n\n\n\nbravo\n\n${delta}\n\necho`;
+  expect(jump(moved)).toEqual({ anchor: moved.indexOf(delta) });
+  const plain = 'alpha\n\n\n\n\n\nbravo\n\nred blue red\n';
+  expect(jump(plain, { ...span, block: 'red blue red', offset: 9, text: 'red' })).toEqual({ anchor: plain.length - 4, head: plain.length - 1 });
+  // At its own line, or with a twin elsewhere, the page's line stands.
+  expect(jump(`alpha\n\n${delta}\n\n${delta}`)).toEqual({ anchor: 7 + delta.length + 2 });
+  expect(jump(`alpha\n\n\n\n\n\n${delta}\n\n${delta}`)).toEqual({ anchor: 9 });
+});
+
 describe('selectTextNearLine', () => {
   // Helper to create a mock CM6 view with given content
   function createMockView(content: string) {

@@ -25,6 +25,7 @@ All notable changes to moss will be documented here.
 - A folder that holds only drafts no longer gets a page of its own on the published site, so its name stays private until one of them is published. The next publish removes such a page. A folder that also lists a published page, or a page cross-listed with `also_in:`, keeps its page. In the preview, the address of a folder with no published page now says so instead of showing 404.
 - When you replace a picture with one that is also somewhere else in the folder, the page now shows the new picture. Before, it could keep the old one. A site already published that way is corrected the next time you build and publish it.
 - A link you follow in the preview just as moss refreshes the page now opens. Before, the preview could stay on the page you were leaving.
+- Edit paragraph in the preview's menu opens the paragraph you clicked, even right after you add lines above it. Before, the cursor could land where that paragraph used to be.
 
 ### New
 
