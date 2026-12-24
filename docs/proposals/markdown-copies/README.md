@@ -128,7 +128,9 @@ The host sends `.md` files as `text/markdown; charset=utf-8`, and that is live b
 
 An earlier count on a site of 361 listed pages put copies at about 5% more files and 4 MB, sent once, then about 4.5 KB for each edited page. Adding the head line re-uploads every page once, as many releases do. After that a copy changes when its page does, and publishing a one-page edit sends that page, its copy and the feed, and nothing else new. A copy also changes when the menu, the site name or its set of translations changes: renaming a menu entry rewrites every copy, as it already does every HTML page, so that publish uploads about twice the files and, on the site counted above, about 4 MB more.
 
-Measured before it lands: the size of the command-line program, a full build and a one-page edit on a large site, the build's memory, and `rss.xml` with 20 items, each before and after. Also one menu rename on the large site: the time, and the files and bytes sent.
+Measured before it lands: the size of the command-line program, a full build and a one-page edit on a large site, the build's memory, and `rss.xml` with 20 items, each before and after.
+
+Measured for the menu line with release builds on macOS, before and after it, on an invented site of 1,011 listed pages with eight menu sections, renaming one menu entry. Before, publishing sends the 1,010 HTML pages that hold the menu, 13.7 MB. With the line it also sends their 1,010 copies, 4.4 MB: 2,020 files and 18.1 MB in all. All copies together grew from 3.98 to 4.36 MB, under 400 bytes each. A one-page edit still sends the page and its copy. The rebuild after the rename took a median of 2.8 s before and 2.9 s after (three runs each on a busy machine, single runs from 2.7 to 4.5 s). The command-line program grew by 33 KB, from 70.34 to 70.37 MB.
 
 ## Not in this change
 
