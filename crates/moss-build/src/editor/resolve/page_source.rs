@@ -133,6 +133,23 @@ fn derive_folder_identity_from_disk(
     }
 }
 
+/// The name of the source folder `folder_url` stands for, when the last build
+/// published no page from it. `None` too when no build has shown yet: only a
+/// build knows what is published.
+pub(crate) fn folder_with_no_published_page(root: &std::path::Path, folder_url: &str) -> Option<String> {
+    let hashes = crate::system::build_records::records().content_hashes(&root.to_string_lossy())?;
+    let overrides = crate::build::scan::article_map::ArticleMap::load(&root.join(".moss")).map(|map| map.dir_overrides).unwrap_or_default();
+    // Not `derive_folder_identity`: a page's own `url:` can put it under an
+    // address its folder does not have.
+    let (dir, name) = derive_folder_identity_from_disk(root, folder_url.trim_end_matches('/'), &overrides);
+    let dir = std::path::PathBuf::from(dir?);
+    let prefix = format!("{}/", crate::build::scan::path_collision::logical_path(dir.strip_prefix(root).ok()?));
+    if hashes.published_source_to_output().keys().any(|page| page.starts_with(&prefix)) {
+        return None;
+    }
+    name
+}
+
 /// What the disk says about a folder's home page — the site root's, or a
 /// subfolder's.
 ///

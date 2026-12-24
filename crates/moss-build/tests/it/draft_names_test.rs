@@ -161,3 +161,45 @@ fn the_page_of_a_folder_left_with_only_drafts_goes_without_a_refusal() {
     assert!(!refused.iter().any(|r| r.contains("qzplans/index.html") || r.contains("\"qzplans/\"")), "{refused:?}");
     assert_eq!(published_with(&site, "qzplans"), Vec::<String>::new());
 }
+
+/// The preview's answer at each address, from the folder's last build.
+fn previewed(site: &Site, addresses: &[&str]) -> Vec<String> {
+    use moss_build::ops::serve::{start_server, ServeConfig};
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let cell = moss_build::moss_paths::Served::initial(&MossPaths::new(&site.root)).into_cell();
+    let (port, _, stop) = rt.block_on(start_server(ServeConfig::new(cell, 61500))).unwrap();
+    let pages = addresses.iter().map(|address| {
+        match ureq::get(&format!("http://localhost:{port}{address}")).call() {
+            Err(ureq::Error::Status(404, page)) => page.into_string().unwrap(),
+            other => panic!("{address} should be a 404: {other:?}"),
+        }
+    }).collect();
+    let _ = stop.send(());
+    pages
+}
+
+#[test]
+fn the_preview_says_a_folder_has_no_published_page_instead_of_404() {
+    let site = Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "# Home\n"),
+        ("Field Plans/Deep/one.md", "---\ndraft: true\n---\n\n# One\n"),
+        ("moved.md", "---\ndraft: true\nurl: /elsewhere/moved/\n---\n\n# Moved\n"),
+        ("mixed/draft.md", "---\ndraft: true\n---\n\n# Draft\n"),
+        ("mixed/quiet.md", "---\nsearch_engines: false\n---\n\n# Quiet\n"),
+    ]);
+    std::fs::create_dir_all(site.root.join("Empty")).unwrap();
+    site::build_sealed(&site.root);
+
+    let folders = [("/field-plans/", "Field Plans"), ("/field-plans/deep/", "Deep"), ("/empty/", "Empty")];
+    for ((address, name), page) in folders.iter().zip(previewed(&site, &folders.map(|(address, _)| address))) {
+        assert!(page.contains(&format!("<p>No page in “{name}” is published.</p>")), "{address}: {page}");
+        assert!(!page.contains("<h1>404</h1>"), "{address}: {page}");
+        assert!(page.contains(r#"<meta name="moss-not-found" content="1">"#), "{address}: a rename retries on this");
+    }
+    // No such folder, an address only a draft's `url:` gives, a folder with a published page.
+    let others = ["/nowhere/", "/elsewhere/", "/mixed/"];
+    for (address, page) in others.iter().zip(previewed(&site, &others)) {
+        assert!(page.contains(&format!("<h1>404</h1><p>{address}</p>")), "{address}: {page}");
+    }
+}

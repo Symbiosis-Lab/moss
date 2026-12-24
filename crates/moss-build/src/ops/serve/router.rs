@@ -138,6 +138,38 @@ fn dress(r: crate::editor::source_asset::SourceAssetResponse) -> Response {
     response.body(Body::from(r.body)).expect("status and headers come from the core and are valid")
 }
 
+/// The preview's own 404: a full HTML page, so the bridge script has somewhere
+/// to go and navigation stays alive. A source folder with no published page has
+/// none of its own, so its address says that instead of naming a mistake.
+fn not_found_page(served: &crate::moss_paths::Served, path: &str, normalized: &str) -> Response<Body> {
+    let message = match crate::editor::resolve::page_source::folder_with_no_published_page(served.folder.path(), normalized) {
+        Some(name) => format!("<p>No page in “{}” is published.</p>", html_escape(&name)),
+        None => format!("<h1>404</h1><p>{}</p>", html_escape(path)),
+    };
+    Response::builder()
+        .status(404)
+        .header("content-type", "text/html; charset=utf-8")
+        .body(Body::from(format!(
+            concat!(
+                "<!DOCTYPE html>\n",
+                // The bridge reports `moss-not-found` to the shell, which
+                // retries a rename that raced the build on it
+                // (preview-actions.ts `decideRenameRetry`). A title would not
+                // do: a real page can be called "Not Found".
+                "<html><head><meta charset=\"UTF-8\">",
+                "<meta name=\"moss-not-found\" content=\"1\">",
+                "<title>Not Found</title>\n",
+                "<style>body{{font-family:system-ui,sans-serif;display:flex;",
+                "align-items:center;justify-content:center;min-height:80vh;color:#888}}",
+                ".msg{{text-align:center}}h1{{font-size:4rem;margin:0;font-weight:200}}",
+                "p{{margin:.5rem 0 0}}</style>\n",
+                "</head><body><div class=\"msg\">{}</div></body></html>",
+            ),
+            message
+        )))
+        .unwrap()
+}
+
 /// A page for a request `ServeDir` could not answer because the file's bytes
 /// are still in the cloud. `None` for every other failure — the caller then
 /// passes `ServeDir`'s own response through unchanged.
@@ -697,34 +729,7 @@ pub async fn start_server(
                         Ok(response) => {
                             if response.status() == http::StatusCode::NOT_FOUND {
                                 super::log_preview_404(&served, &path);
-                                // Return a proper HTML 404 page so the iframe-bridge
-                                // middleware can inject its script and keep navigation alive.
-                                // Without this, the iframe gets a bare 404 with no body,
-                                // the bridge script isn't injected, and navigation is dead.
-                                Response::builder()
-                                    .status(404)
-                                    .header("content-type", "text/html; charset=utf-8")
-                                    .body(Body::from(format!(
-                                        concat!(
-                                            "<!DOCTYPE html>\n",
-                                            // `moss-not-found` is the machine-readable marker the
-                                            // iframe-bridge reports back to the shell so it can
-                                            // distinguish this synthetic 404 from a real page
-                                            // titled "Not Found" — drives the rename 404-retry
-                                            // (preview-actions.ts `decideRenameRetry`). Do not
-                                            // rename without updating the bridge + retry consumer.
-                                            "<html><head><meta charset=\"UTF-8\">",
-                                            "<meta name=\"moss-not-found\" content=\"1\">",
-                                            "<title>Not Found</title>\n",
-                                            "<style>body{{font-family:system-ui,sans-serif;display:flex;",
-                                            "align-items:center;justify-content:center;min-height:80vh;color:#888}}",
-                                            ".msg{{text-align:center}}h1{{font-size:4rem;margin:0;font-weight:200}}",
-                                            "p{{margin:.5rem 0 0}}</style>\n",
-                                            "</head><body><div class=\"msg\"><h1>404</h1><p>{}</p></div></body></html>",
-                                        ),
-                                        html_escape(&path)
-                                    )))
-                                    .unwrap()
+                                not_found_page(&served, &path, &normalized)
                             } else {
                                 // `ServeDir` turns every non-NotFound io error into a
                                 // bodyless 500 — including the `EDEADLK` a page gets when
