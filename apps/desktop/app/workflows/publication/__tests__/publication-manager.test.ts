@@ -519,6 +519,7 @@ describe("PublicationManager", () => {
       const now = { publish: vi.fn(), sendOnly: vi.fn() };
       let account: unknown;
       let closed: boolean;
+      let unreadable: boolean;
       let state: { on: boolean; rest: Record<string, unknown>; edit_goes: boolean };
       let sent: Array<{ enabledPlatforms: string[]; copiesDue?: string[]; byName?: boolean }>;
       let off: () => void;
@@ -528,6 +529,7 @@ describe("PublicationManager", () => {
         now.publish.mockClear(); now.sendOnly.mockClear();
         account = { state: 'signed-in', name: null, verified_id: 'synthetic' };
         closed = false;
+        unreadable = false;
         state = { on: true, rest: OUT, edit_goes: false };
         const answer = () => Promise.resolve([{ channel: 'matters', origin: 'post', ...state }]);
         const base = invokeMock.getMockImplementation()!;
@@ -537,7 +539,7 @@ describe("PublicationManager", () => {
           if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return answer(); }
           if (cmd === 'post_again') { if (args!.again) state.on = true; state.rest = args!.again ? { at: 'goes', second: state.rest.at !== 'needs' } : OUT; return answer(); }
           if (cmd === 'channel_account') return account ? Promise.resolve(account) : Promise.reject(new Error('offline'));
-          if (cmd === 'connect_account') { if (!closed) account = { state: 'signed-in', name: null, verified_id: 'synthetic' }; return Promise.resolve(null); }
+          if (cmd === 'connect_account') { if (!closed) account = unreadable ? null : { state: 'signed-in', name: null, verified_id: 'synthetic' }; return Promise.resolve(null); }
           return base(cmd, args);
         });
         await manager.reloadPlugins();
@@ -1080,6 +1082,19 @@ describe("PublicationManager", () => {
         await pick('Sign in');
         await shows('dot');
         expect(state.on).toBe(true);
+      });
+
+      test("a sign-in whose account cannot be read afterwards keeps asking to sign in", async () => {
+        account = { state: 'signed-out', name: null };
+        unreadable = true;
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await shows('bang');
+        manager.askFirst(['website', 'matters']);
+        await pick('Sign in');
+        await vi.waitFor(() => expect(account).toBeNull());
+        await new Promise((r) => setTimeout(r, 0));
+        expect(shape()).toBe('bang');
       });
 
       test("a publish held for no sign-in asks nothing", async () => {

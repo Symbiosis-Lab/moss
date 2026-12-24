@@ -7,7 +7,7 @@ import { buildReceiptRow, type MarkState } from './receipt-row';
 import { eventBus, Events, type OpenFileInEditorEvent, type OpenSettingsModalEvent } from '@symbiosis-lab/moss-ui/ui/context/event-bus';
 import { andList, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { createPillInput } from '@symbiosis-lab/moss-ui/ui/shared/ui/pill-select';
-import { adoptCopyAt, sendCopies, setPostChannel, stopCopies, type AdoptRefusal, type CopiesAnswer, type HeldWhy, type Sent } from '../../platform/copies';
+import { adoptCopyAt, askWhoIsSignedIn, sendCopies, setPostChannel, stopCopies, type AdoptRefusal, type CopiesAnswer, type HeldWhy, type Sent } from '../../platform/copies';
 import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 
 export type CopyState =
@@ -221,6 +221,7 @@ function fixesFor(x: ReceiptCopy): CopyAction[] {
       // Signed out: sending again cannot succeed until the channel's Settings signs it in.
       // Off for this post: only turning the channel on sends it.
       if (x.why === 'not_named') return [];
+      if (x.why === 'unnamed_account') return ['check', 'skip'];
       return x.why === 'signed_out' ? ['reconnect', 'skip'] : ['retry', 'skip'];
     case 'draft-saved':
       return ['open-draft', 'skip'];
@@ -499,6 +500,7 @@ const HELD_WORDS = {
   page_not_answering: 'copies.state.held',
   not_recorded: 'copies.held.not_recorded',
   other_account: 'copies.held.other_account',
+  unnamed_account: 'copies.held.unnamed_account',
   stopped: 'copies.held.stopped',
   signed_out: 'copies.held.signed_out',
   not_named: 'copies.held.not_named',
@@ -543,12 +545,10 @@ export function fixCopy(channel: string, action: CopyAction, ctx: CopyFixContext
       eventBus.emit<OpenFileInEditorEvent>(Events.OPEN_FILE_IN_EDITOR, { path: ctx.copies.post });
       return;
     case 'reconnect':
-      // A channel's settings section is named by its plugin id, which is the channel.
-      ctx.stepAside();
-      eventBus.emit<OpenSettingsModalEvent>(Events.OPEN_SETTINGS_MODAL, { section: channel });
+      openChannelSettings(channel, ctx);
       return;
     case 'check':
-      resend(channel, [], ctx);
+      resend(channel, [], ctx, copy?.why === 'unnamed_account' ? () => askWhoIsSignedIn(channel) : undefined);
       return;
     // Naming the channel presses it: a refused copy is sent again and a draft moss
     // cannot find is filled anew, so only rows known not to stand offer these.
@@ -603,27 +603,47 @@ async function skip(channel: string, folder: string, post: string, ctx: CopyFixC
   window.mossPublicationManager?.refreshChannels();
 }
 
+/** A channel's settings section is named by its plugin id, which is the channel. */
+function openChannelSettings(channel: string, ctx: CopyFixContext): void {
+  ctx.stepAside();
+  eventBus.emit<OpenSettingsModalEvent>(Events.OPEN_SETTINGS_MODAL, { section: channel });
+}
+
 /**
- * Send this post's copy on one channel again, its row ticking as it goes. An
- * uncertain copy is looked up first, so Check sends only when the network says
- * it has none. A send that answers nothing for the channel leaves the row.
+ * Send this post's copy on one channel again, its row reading as sending from
+ * the press on. With `signIn`, only after it; one that could not run sends
+ * nothing and opens the channel's settings. An uncertain copy is looked up first, so
+ * Check sends only when the network says it has none. A send that answers
+ * nothing for the channel puts the row back.
  */
-function resend(channel: string, retry: string[], ctx: CopyFixContext): void {
+function resend(channel: string, retry: string[], ctx: CopyFixContext, signIn?: () => Promise<boolean>): void {
   const post = ctx.copies.post;
   if (!post || !ctx.folder) return;
   const told: Sent[] = [];
+  const was = ctx.copies.copies.find((x) => x.channel === channel);
+  const put = (row: (x: ReceiptCopy) => ReceiptCopy) => ctx.note((c) => ({ ...c, copies: c.copies.map((x) => (x.channel === channel ? row(x) : x)) }));
+  const putBack = () => put((x) => (x.state === 'sending' ? was ?? x : x));
   const paint = (sent: CopiesAnswer) => {
-    if (Array.isArray(sent) && !sent.some((s) => s.channel === channel)) return;
-    ctx.note((c) => ({ ...c, copies: c.copies.map((x) => (x.channel === channel ? copyFromSent(channel, x.name, sent, post) : x)) }));
+    const unanswered = Array.isArray(sent) && !sent.some((s) => s.channel === channel);
+    if (unanswered) putBack();
+    else put((x) => copyFromSent(channel, x.name, sent, post));
   };
+  put((x) => ({ channel, name: x.name, state: 'sending' }));
   const request = { only_source: post, only_channel: channel, retry };
-  void sendCopies(ctx.folder, ctx.siteUrl, true, request, (s) => {
-    told.push(s);
-    paint(told);
-  }).then((sent) => {
-    paint(sent);
+  const { folder, siteUrl } = ctx;
+  const send = async () => {
+    if (signIn && !(await signIn())) {
+      putBack();
+      openChannelSettings(channel, ctx);
+      return;
+    }
+    paint(await sendCopies(folder, siteUrl, true, request, (s) => {
+      told.push(s);
+      paint(told);
+    }));
     window.mossPublicationManager?.refreshChannels();
-  });
+  };
+  void send();
 }
 
 /**

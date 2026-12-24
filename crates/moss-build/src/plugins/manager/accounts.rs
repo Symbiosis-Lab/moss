@@ -266,7 +266,7 @@ impl PluginManager {
                 let same = bound.filter(|b| b.id.as_deref() == Some(id.as_str()));
                 AccountState::SignedIn { name: name.or_else(|| same.and_then(|b| b.name)), verified_id: Some(id) }
             }
-            super::copies::Account::SignedOut => bound.map_or(AccountState::NoAccount, |b| AccountState::SignedOut { name: b.name }),
+            super::copies::Account::SignedOut | super::copies::Account::NoSession => bound.map_or(AccountState::NoAccount, |b| AccountState::SignedOut { name: b.name }),
             super::copies::Account::Unknown(why) => account_unread(&self.project_path, plugin, Some(why)),
             super::copies::Account::Unnamed => AccountState::SignedIn { name: None, verified_id: None },
             super::copies::Account::NoExport => bound.map_or(AccountState::NoAccount, |b| AccountState::SignedIn { name: b.name, verified_id: None }),
@@ -815,6 +815,46 @@ mod tests {
         assert_eq!(state_with(signed_out, None).await, AccountState::NoAccount);
         let (_dir, project) = folder_with_hooks("");
         assert_eq!(manager(&project).0.account_state("social").await, AccountState::NoAccount, "no copy_account and no binding");
+    }
+
+    #[tokio::test]
+    async fn a_stored_credential_with_no_session_is_not_signed_in() {
+        let token_only = r#"{ success: true, copy: { no_session: true } }"#;
+        assert_eq!(state_with(token_only, None).await, AccountState::NoAccount);
+        assert_eq!(state_with(token_only, ADA).await, AccountState::SignedOut { name: named("@ada") });
+    }
+
+    /// A channel whose session names no member, as LinkedIn's does not: a sign-in
+    /// in the panel leaves the member unknown, and only a session already there
+    /// is asked who it is, with no panel.
+    #[tokio::test]
+    async fn a_channel_stays_signed_in_from_the_first_sign_in_on() {
+        let (_dir, project) = folder_with_hooks(r#"
+            async login(ctx) {
+                const was = ctx.config;
+                const now = was.session ? { ...was, boundUserId: "7", boundUserName: "@ada" } : { session: "first", panels: (was.panels || 0) + 1 };
+                await globalThis.__TAURI__.core.invoke("write_plugin_file", { relativePath: "config.json", content: JSON.stringify(now) });
+                return { success: true };
+            },
+            async copy_account(q) {
+                const { session, boundUserId, boundUserName } = q.config;
+                if (!session) return { success: true, copy: { signed_out: true } };
+                return { success: true, copy: boundUserId ? { account: boundUserId, name: boundUserName } : {} };
+            }"#);
+        let shown = || async { manager(&project).0.account_state("social").await };
+        let config = || crate::plugins::discovery::get_plugin_config(&project, "social").unwrap();
+        let unnamed = AccountState::SignedIn { name: None, verified_id: None };
+        assert_eq!(shown().await, AccountState::NoAccount);
+
+        sign_in(&project).await;
+        assert_eq!(shown().await, unnamed, "the first sign-in shows at once");
+        assert_eq!(shown().await, unnamed, "and at the next look");
+        write(&project, ".moss/plugins/social/config.json", r#"{ "session": "renewed", "panels": 1 }"#);
+        assert_eq!(shown().await, unnamed, "a renewed session is still signed in");
+
+        sign_in(&project).await;
+        assert_eq!(shown().await, AccountState::SignedIn { name: named("@ada"), verified_id: Some("7".into()) });
+        assert_eq!(config().get("panels").map(|p| p.to_string()), Some("1".into()), "the second sign-in opened no panel");
     }
 
     /// The desktop as a sign-in page sees it: one browser panel, and an event

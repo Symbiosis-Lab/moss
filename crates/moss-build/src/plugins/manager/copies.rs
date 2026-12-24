@@ -104,6 +104,9 @@ pub enum Account {
     /// `copy_account` answered a live session that names no account (a fresh
     /// sign-in): signed in, with nothing to bind a copy to.
     Unnamed,
+    /// `copy_account` answered that nobody is signed in, and that a stored
+    /// credential sends the copies all the same.
+    NoSession,
     /// `id` binds copies; `name` is only shown.
     Known { id: String, name: Option<String> },
     /// The channel answered that it has no usable session, or refused for
@@ -272,6 +275,7 @@ impl PluginManager {
             },
             CopyCall::Answered(r) => match r.copy {
                 Some(c) if c.signed_out => Account::SignedOut,
+                Some(c) if c.no_session => Account::NoSession,
                 Some(c) => match c.account.filter(|a| !a.is_empty()) {
                     Some(id) => Account::Known { name: shown_name(c.name, Some(&id)), id },
                     None => Account::Unnamed,

@@ -85,7 +85,6 @@ async fn send_in_turn(
     let turn = folder_turn(folder_path);
     let Some(_turn) = turn_for(&turn, stopping).await else { return Ok(SendAnswer::Busy) };
     let site_url = copy_site_url(folder_path, reported_url);
-    let sign_ins = moss_build::syndication::sign_ins::SignIns::app_default();
     let opts = send::SendOptions {
         site_url: &site_url,
         retry: &request.retry,
@@ -94,7 +93,6 @@ async fn send_in_turn(
         only_channel: request.only_channel.as_deref(),
         cap: send::PER_RUN,
         check_pages,
-        sign_ins: sign_ins.as_ref(),
         look,
     };
     Ok(SendAnswer::Sent { copies: send::after_live(Path::new(folder_path), &opts, manager).await })

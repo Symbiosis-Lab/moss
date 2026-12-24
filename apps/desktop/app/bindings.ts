@@ -4705,6 +4705,11 @@ name?: string | null;
  */
 signed_out: boolean; 
 /**
+ * `copy_account` only: nobody is signed in, and a stored credential
+ * sends the copies without a session.
+ */
+no_session: boolean; 
+/**
  * Why the network refused, with `success: false`.
  */
 refused?: CopyRefusal | null; 
@@ -5822,6 +5827,11 @@ export type HeldWhy =
  * signed in to now.
  */
 "other_account" | 
+/**
+ * The copy was sent from a known account, and the channel's session does
+ * not say whose it is.
+ */
+"unnamed_account" | 
 /**
  * The channel has no usable session; it waits for someone to sign in.
  */

@@ -809,9 +809,9 @@ export class PublicationManager {
     // Some networks ask for a server or a key first, which their settings hold.
     if (res?.status !== 'ok') return this.openChannelSettings(platform);
     // A window closed without signing in is `ok` too; only the account says which it was.
-    const out = (await this.accountOut(platform)) ?? false;
+    const out = await this.accountOut(platform);
     if (!this.choices.owns(press)) return;
-    this.choices.setAccount(platform, out);
+    if (out !== null) this.choices.setAccount(platform, out);
     this.applyStates();
     // Signed in, a failed copy goes with the next publish; nothing is sent from the icon.
     if (!out && failed) await this.choices.again(platform, true);

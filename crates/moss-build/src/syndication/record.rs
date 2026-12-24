@@ -105,6 +105,10 @@ pub struct CopyOutcome {
     /// other cause, which leaves the sign-in as it was.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub signed_out: bool,
+    /// `copy_account` only: nobody is signed in, and a stored credential
+    /// sends the copies without a session.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_session: bool,
     /// Why the network refused, with `success: false`.
     #[serde(default)]
     pub refused: Option<CopyRefusal>,
