@@ -125,9 +125,9 @@ The host sends `.md` files as `text/markdown; charset=utf-8`, and that is live b
 
 ## What it costs
 
-An earlier count on a site of 361 listed pages put copies at about 5% more files and 4 MB, sent once, then about 4.5 KB for each edited page. Adding the head line re-uploads every page once, as many releases do. After that a copy changes when its page does: publishing a one-page edit sends that page, its copy and the feed, and nothing else new.
+An earlier count on a site of 361 listed pages put copies at about 5% more files and 4 MB, sent once, then about 4.5 KB for each edited page. Adding the head line re-uploads every page once, as many releases do. After that a copy changes when its page does, and publishing a one-page edit sends that page, its copy and the feed, and nothing else new. A copy also changes when the menu, the site name or its set of translations changes: renaming a menu entry rewrites every copy, as it already does every HTML page, so that publish uploads about twice the files and, on the site counted above, about 4 MB more.
 
-Measured before it lands: the size of the command-line program, a full build and a one-page edit on a large site, the build's memory, and `rss.xml` with 20 items, each before and after.
+Measured before it lands: the size of the command-line program, a full build and a one-page edit on a large site, the build's memory, and `rss.xml` with 20 items, each before and after. Also one menu rename on the large site: the time, and the files and bytes sent.
 
 ## Not in this change
 
