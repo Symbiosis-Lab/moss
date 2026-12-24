@@ -20,6 +20,7 @@ All notable changes to moss will be documented here.
 - After a save, the line that opens the publish panel stays for the same two and a half seconds every time. Before, it could vanish almost at once.
 - When a redirect, or a folder's answer about previous and next links, doesn't go through in the check before publishing, the dialog now says so. Before, the buttons came back with no word.
 - A private `<!-- comment -->` below a list no longer appears in the published copy of a page's source when a code block in the list is left open. The same goes for one left open in a definition or a block of HTML. If your site publishes its source, publish it again to replace the copy that is online.
+- moss started through a link to it, such as `/usr/local/bin/moss`, finds its data files again. In 0.15.35 the Mac app started this way left out equations, diagrams and maps, and publishing was refused.
 
 ### New
 
