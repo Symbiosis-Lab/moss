@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::kinds::{scope, TermKind};
 
 mod derive;
-pub use derive::{derive_index, Derived, PageTerms};
+pub use derive::{derive_index, sluggable, Derived, PageTerms};
 
 /// One term's build-time identity: where its page lives and what it is called.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

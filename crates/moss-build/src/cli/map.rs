@@ -80,11 +80,7 @@ fn used_places(root: &Path) -> Result<Vec<(f64, f64)>, String> {
         let Ok(text) = std::fs::read_to_string(&page) else { continue };
         let frontmatter = crate::build::scan::article_map::parse_frontmatter(&text);
         for field in &fields {
-            let names = frontmatter
-                .get(field)
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .and_then(|v| moss_core::frontmatter_union::normalize_name_list(&v).ok())
-                .unwrap_or_default();
+            let names = frontmatter.get(field).map(crate::build::terms::raw_names).unwrap_or_default();
             used.extend(names.iter().filter_map(|name| gazetteer.find(name)).map(|(display, _)| display.clone()));
         }
     }

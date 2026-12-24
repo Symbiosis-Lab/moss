@@ -1370,7 +1370,7 @@ export type InstantiateTemplateArgs = { id: string; targetDir: VaultPath; name: 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue }
 
 /**
- * One kind's fields and the display names the last build derived for it.
+ * One kind's fields and the names pages give in them.
  */
 export type KindTerms = { fields: string[]; 
 /**
@@ -3575,11 +3575,10 @@ export type Unusable = "no-email-column" | "too-many-rows" | "too-large"
 export type VaultPath = string
 
 /**
- * Every term in the vault, by kind, for chip completion. Display forms as
- * the build recorded them, in key order. `fields` is the kind's own field
- * list, so the caller can map the field a chip speaks (`editor`) to the
- * names it should complete against — every field of one kind shares one
- * name list.
+ * Every name in the vault, by kind, for chip completion, in slug order.
+ * `fields` is the kind's own field list, so the caller can map the field a
+ * chip speaks (`editor`) to the names it should complete against — every
+ * field of one kind shares one name list.
  */
 export type VaultTerms = { kinds: { [key in string]: KindTerms } }
 

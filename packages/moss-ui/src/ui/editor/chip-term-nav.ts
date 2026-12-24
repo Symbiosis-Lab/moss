@@ -1,8 +1,8 @@
 // Term navigation for the chip bar (cmd+click on a name chip) and vault-term
-// completion. Design rule: a term page always exists — claimed → open the
-// claiming page's source (same gesture as a wikilink), unclaimed → the MAIN
-// preview navigates to the generated URL, which doubles as discovery of what
-// readers see.
+// completion. Claimed → open the claiming page's source (same gesture as a
+// wikilink), unclaimed → the MAIN preview navigates to the generated URL, which
+// doubles as discovery of what readers see. A name only drafts give has no page
+// until one is published, and the gesture does nothing.
 //
 // Which fields carry terms is a build fact, not a constant here: a site
 // declaring `[terms.people] fields = ["author", "editor", "jury"]` makes all
@@ -68,9 +68,9 @@ async function navigateToTerm(field: string, name: string): Promise<void> {
   } catch {
     return;
   }
-  // An error: the field feeds no kind in the build's own record (declared
-  // away, or no build yet). The gesture quietly does nothing; the plain click
-  // still opens the editor.
+  // An error: the build's own record has no page for the name, or no kind for
+  // the field (declared away, or no build yet). The gesture quietly does
+  // nothing; the plain click still opens the editor.
   if (result.status !== 'ok') return;
   const res = result.data;
   if (res.claimed_by) {

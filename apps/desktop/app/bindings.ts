@@ -376,8 +376,8 @@ async setPreviewRequirement(folderPath: string, urlPath: string) : Promise<Resul
  * Resolve one term to its page. `field` is the FRONTMATTER FIELD (`author` /
  * `editor` / `tags`), which is all the chip knows; the URL namespace
  * (`people/`, `tags/`) is a build fact resolved here through
- * [`kind_for_field`]. Errors when no kind claims the field — the frontend
- * falls back to the ordinary chip click.
+ * [`kind_for_field`]. Errors when no kind claims the field or the last build
+ * made no page for the name; the frontend then does nothing.
  */
 async resolveTerm(field: string, name: string) : Promise<Result<TermResolution, string>> {
     try {

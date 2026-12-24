@@ -197,7 +197,8 @@ fn joins_terms<P: SitePage>(doc: &P) -> bool {
     doc.draft() != Some(true) && doc.search_engines() != Some(false) && doc.hidden_home().is_none()
 }
 
-fn sluggable(name: &str) -> bool {
+/// Whether a name can have a term page: punctuation alone has no slug.
+pub fn sluggable(name: &str) -> bool {
     name.chars().any(char::is_alphanumeric)
 }
 

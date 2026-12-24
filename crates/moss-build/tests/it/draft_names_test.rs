@@ -5,6 +5,8 @@ use crate::site;
 
 use moss_build::build::manifest::change_set::PublishedSnapshot;
 use moss_build::build::manifest::published_record;
+use moss_build::build::scan::article_map::ArticleMap;
+use moss_build::build::terms::list_vault_terms_in;
 use moss_build::moss_paths::MossPaths;
 use moss_build::system::build_records::records;
 use site::Site;
@@ -83,4 +85,15 @@ fn a_draft_that_stands_for_a_tag_does_not_put_its_name_on_the_site() {
     assert_eq!(published_with(&site, "qzclaimed"), Vec::<String>::new());
     let page = std::fs::read_to_string(MossPaths::new(&site.root).current_ptr().join("tags/qzused/index.html")).unwrap();
     assert!(page.contains("/open/") && !page.contains("about-open"), "a tag a published page carries keeps its own page: {page}");
+}
+
+/// The editor completes tags and authors while a draft is being written.
+#[test]
+fn a_name_only_drafts_give_is_still_suggested_in_the_editor() {
+    let site = hall();
+    site::build_sealed(&site.root);
+    let map = ArticleMap::load(&site.root.join(".moss")).expect("the build writes the article map");
+    let terms = list_vault_terms_in(&map);
+    assert_eq!(terms.kinds["tags"].names, ["qzsecret", "qzshared"]);
+    assert_eq!(terms.kinds["authors"].names, ["Qzghost", "Qzopen"]);
 }
