@@ -107,8 +107,6 @@ impl OutputEmit<'_> {
                     continue;
                 }
                 crate::build::io_utils::Presence::Absent | crate::build::io_utils::Presence::Evicted => {
-                    // `link_to`, not `ensure_staged`: the latter short-circuits on
-                    // `exists()`, true for a 0-byte evicted stub.
                     let healed = oid.as_deref().is_some_and(|oid| self.objects.link_to(oid, &abs).is_ok());
                     if !healed {
                         if self.suppressed.contains(path) {

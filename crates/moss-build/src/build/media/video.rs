@@ -3431,10 +3431,8 @@ pub(crate) mod tests {
         crate::ops::watch::worker::deregister(&folder, &worker);
     }
 
-    /// Every run and image batch writes its temps in its own scratch directory
-    /// and removes only that. A video run used to wipe the shared `cache/tmp`
-    /// on entry, taking an image batch's temps — or the temps of the run it
-    /// had just joined — mid-write.
+    /// Every run writes its temps in its own scratch directory and removes only
+    /// that: wiping the shared `cache/tmp` would take another run's mid-write.
     #[tokio::test]
     async fn a_video_run_removes_its_own_scratch_and_no_one_elses() {
         let tmp = portable_tmpdir();
