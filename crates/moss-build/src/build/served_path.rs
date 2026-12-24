@@ -171,7 +171,7 @@ const THEME_MOUNT: &str = "_moss/theme";
 /// (without leading `/` or trailing `/`). `for_search_asset` and
 /// `search_mount_url` are both built on it; the client runtime reads the URL
 /// form off `search_mount_url()`.
-const SEARCH_MOUNT: &str = "_moss/pagefind";
+pub(crate) const SEARCH_MOUNT: &str = "_moss/pagefind";
 
 /// Where the published copy of the site's source lives.
 pub const SOURCE_COPY_MOUNT: &str = "_moss/source";

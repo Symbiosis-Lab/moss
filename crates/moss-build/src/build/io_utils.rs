@@ -173,6 +173,12 @@ fn copy_to_temp(src: &Path, dst: &Path) -> io::Result<PathBuf> {
     }
 }
 
+/// [`clone_output_dir`] for a `dst` whose parent may be missing too.
+pub(crate) fn clone_output_dir_new(src: &Path, dst: &Path) -> io::Result<()> {
+    ensure_parent(dst)?;
+    clone_output_dir(src, dst)
+}
+
 /// Whether [`clone_output_dir`] can ever succeed on this platform.
 pub const CLONES_DIRS: bool = cfg!(target_os = "macos");
 

@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::build::feeds::search;
 use crate::build::manifest::{HashBucket, PendingManifest};
-use crate::build::served_path::ServedPath;
+use crate::build::served_path::{ServedPath, SEARCH_MOUNT};
 use crate::moss_paths::MossPaths;
 use crate::types::content::SiteHashes;
 
@@ -637,12 +637,12 @@ fn drop_receipt_if_still(_holding: &Holding, index_dir: &Path, diverged: &Bundle
     }
 }
 
-/// Stat every receipt entry, copy the ones staging does not provably hold
-/// (see `StagedLinks`), and return them all to register. `None` if any file is
-/// missing or any copy fails — and **nothing is registered in that case**: a partial registration is the worst
-/// outcome of the three, since the sweep deletes the unregistered remainder and
-/// `pagefind.js` is then left fetching shards that 404. Hence stat all, copy
-/// all, then hand back all.
+/// Stat every receipt entry, clone the whole bundle or copy the ones staging
+/// does not provably hold (see `StagedLinks`), and return them all to register.
+/// `None` if any file is missing or any copy fails, and **nothing is registered
+/// in that case**: the sweep would delete the unregistered remainder and leave
+/// `pagefind.js` fetching shards that 404. Hence stat all, copy all, then hand
+/// back all.
 fn lay(
     _holding: &Holding,
     index_dir: &Path,
@@ -664,9 +664,18 @@ fn lay(
 
     use crate::build::lifecycle::cas_heal::Placement;
     let mut links = staged_links(links, stage_dir);
+    // One call for a stage with no search folder yet. It refuses a folder that
+    // is there, and the files a cut-short clone left have no record, so the
+    // copies below lay them again.
+    let cloned_at = crate::build::stat::recording_clock();
+    let cloned = !planned.is_empty()
+        && crate::build::io_utils::clone_output_dir_new(&holding, &stage_dir.join(SEARCH_MOUNT)).is_ok();
+    crate::build::phase::record_count("search_bundle_cloned", usize::from(cloned));
     let mut laid = 0;
     for (sp, hash, src) in &planned {
-        match links.copy(src, hash, &stage_dir.join(sp.as_str())) {
+        let staged = stage_dir.join(sp.as_str());
+        let placement = if cloned { links.cloned(hash, &staged, cloned_at) } else { links.copy(src, hash, &staged) };
+        match placement {
             Placement::Held => {}
             Placement::Linked => laid += 1,
             Placement::Unverified(e) => {

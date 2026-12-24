@@ -274,6 +274,14 @@ pub(crate) fn test_build_scope() -> BlockingScopeGuard {
     enter_blocking_scope(Inherited { collector: Some(Arc::new(Mutex::new(BuildTelemetry::default()))), lane: Lane::default() })
 }
 
+/// What the build scope on this thread has counted under `name`.
+#[cfg(test)]
+pub(crate) fn test_counted(name: &str) -> Option<usize> {
+    let collector = current_collector()?;
+    let telemetry = collector.lock().ok()?;
+    telemetry.counts.iter().find(|(key, _)| *key == name).map(|(_, count)| *count)
+}
+
 #[derive(Debug)]
 pub struct BuildTelemetry {
     pub started_at: chrono::DateTime<chrono::Utc>,
