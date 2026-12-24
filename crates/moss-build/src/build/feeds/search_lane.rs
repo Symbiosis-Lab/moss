@@ -445,7 +445,6 @@ pub struct SearchJob {
     stage_dir: PathBuf,
     read: search::PageRead,
     key: String,
-    t_read: std::time::Instant,
 }
 
 impl SearchJob {
@@ -471,9 +470,9 @@ impl SearchJob {
     /// step fails.
     pub fn finish(self) -> (Adoption, Laid) {
         let _phase = crate::build::phase::PhaseTrace::start("search_index");
-        let SearchJob { index_dir, links, stage_dir, read, key, t_read } = self;
+        let SearchJob { index_dir, links, stage_dir, read, key } = self;
         with_holding(&index_dir, |h| {
-            let published = search::index_pages(read, t_read, search::Scope::Whole)
+            let published = search::index_pages(read, search::Scope::Whole)
                 .and_then(|produced| publish_bundle(h, &index_dir, PageSet::UNKNOWN, Some(&key), &produced));
             lay_indexed(h, &index_dir, &links, &stage_dir, published)
         })
@@ -586,7 +585,6 @@ fn adopt_receipt(h: &Holding, index_dir: &Path, links: &Path, stage_dir: &Path, 
 /// never taken for one.
 fn read_staging(h: &Holding, index_dir: &Path, links: &Path, stage_dir: &Path, pending: &mut PendingManifest) -> Begun {
     let _phase = crate::build::phase::PhaseTrace::start("search_read");
-    let t_read = std::time::Instant::now();
     let read = search::read_pages(stage_dir);
     let key = crate::phase!("search_key", { search::corpus_key(&read.pages) });
     let held = read_receipt(index_dir).filter(|receipt| read.unreadable == 0 && receipt.staged.as_deref() == Some(key.as_str()));
@@ -600,7 +598,7 @@ fn read_staging(h: &Holding, index_dir: &Path, links: &Path, stage_dir: &Path, p
             return Begun::Done(Adoption::Adopted(laid.0.len()));
         }
     }
-    Begun::Indexing(SearchJob { index_dir: index_dir.to_path_buf(), links: links.to_path_buf(), stage_dir: stage_dir.to_path_buf(), read, key, t_read })
+    Begun::Indexing(SearchJob { index_dir: index_dir.to_path_buf(), links: links.to_path_buf(), stage_dir: stage_dir.to_path_buf(), read, key })
 }
 
 /// Lay a bundle this build just indexed.
@@ -810,13 +808,12 @@ fn index_current(
         hook();
     }
     let _phase = crate::build::phase::PhaseTrace::start("search_index");
-    let t_read = std::time::Instant::now();
     let read = search::read_pages(generation);
     if resolve_current(mp) != generation {
         log::info!(target: "search", "search index not generated: a promote moved current during the read");
         return None;
     }
-    let published = search::index_pages(read, t_read, search::Scope::Whole).and_then(|produced| {
+    let published = search::index_pages(read, search::Scope::Whole).and_then(|produced| {
         with_holding(&index_dir, |h| covering(h).map_or_else(|| publish_bundle(h, &index_dir, want, None, &produced), Ok))
     });
     match published {

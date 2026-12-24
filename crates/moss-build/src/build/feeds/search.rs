@@ -306,6 +306,19 @@ fn is_han(c: char) -> bool {
     )
 }
 
+/// Whether `text` holds a Han character. The bytes are asked first, since every
+/// Han character starts with one of 0xE3 or above and Latin text, with its
+/// accents, dashes and quotes, has none: that check is many times faster than
+/// decoding, and most sites end there.
+fn holds_han(text: &str) -> bool {
+    may_hold_han(text.as_bytes()) && text.contains(is_han)
+}
+
+fn may_hold_han(bytes: &[u8]) -> bool {
+    // A fold over each chunk vectorises; a byte-wise `any` does not.
+    bytes.chunks(4096).any(|chunk| chunk.iter().fold(false, |found, byte| found | (*byte >= 0xE3)))
+}
+
 /// Replace every run of Han characters with its words joined by single
 /// spaces, leaving everything else byte-for-byte alone. Returns `None` when
 /// the input has no Han at all, so pure-Latin text costs one scan and no
@@ -356,10 +369,10 @@ fn segment_han_runs(words: WordSegmenterBorrowed<'static>, text: &str) -> Option
 /// one at `last_in_text_node` so a word is never split across a chunk
 /// boundary. Replacement uses `ContentType::Html` because `as_str()` hands
 /// back the raw source text — entities such as `&amp;` must go back out as
-/// they came in, not re-escaped.
-fn segment_html(words: WordSegmenterBorrowed<'static>, html: &str) -> Result<String, String> {
-    if !html.contains(is_han) {
-        return Ok(html.to_string());
+/// they came in, not re-escaped. `None` when the page holds no Han.
+fn segment_html(words: WordSegmenterBorrowed<'static>, html: &str) -> Result<Option<String>, String> {
+    if !holds_han(html) {
+        return Ok(None);
     }
     // Depth of the innermost SKIP_TEXT_IN element we are inside, if any.
     let skip_depth = Rc::new(RefCell::new(0usize));
@@ -410,7 +423,7 @@ fn segment_html(words: WordSegmenterBorrowed<'static>, html: &str) -> Result<Str
         rewriter.end().map_err(|e| e.to_string())?;
     }
 
-    String::from_utf8(output).map_err(|e| e.to_string())
+    String::from_utf8(output).map(Some).map_err(|e| e.to_string())
 }
 
 /// One page of the site, segmented and held in memory for Pagefind.
@@ -576,7 +589,7 @@ pub(crate) fn corpus_key(pages: &[PageSource]) -> String {
 /// A missing or damaged segmenter pack fails the index rather than dropping
 /// every Han page from it.
 fn segment_pages(pages: Vec<PageSource>, scope: Scope) -> Result<(Vec<SegmentedPage>, usize, usize), String> {
-    let words = if pages.iter().any(|page| page.source.contains(is_han)) { Some(words()?) } else { None };
+    let words = if pages.par_iter().any(|page| holds_han(&page.source)) { Some(words()?) } else { None };
     // Taken, not locked for the pass: a concurrent index build finds the map
     // empty and misses, which costs time and never correctness.
     let mut prior = std::mem::take(&mut *SEGMENTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
@@ -597,8 +610,8 @@ fn segment_pages(pages: Vec<PageSource>, scope: Scope) -> Result<(Vec<SegmentedP
         .into_par_iter()
         .map(|slot| match slot {
             Ok(page) => Some(page),
-            Err(PageSource { rel_path, key, source }) => match words.map_or_else(|| Ok(source.to_string()), |words| segment_html(words, &source)) {
-                Ok(html) => Some(SegmentedPage { rel_path, key, html: html.into() }),
+            Err(PageSource { rel_path, key, source }) => match words.map_or(Ok(None), |words| segment_html(words, &source)) {
+                Ok(html) => Some(SegmentedPage { rel_path, key, html: html.map_or_else(|| source.into(), Into::into) }),
                 Err(e) => {
                     log::info!(target: "search", "skipping {:?} for search index: {}", rel_path, e);
                     None
@@ -641,8 +654,7 @@ pub(crate) fn clear_segment_cache() {
 /// caller treats that as non-fatal: a site that can't be indexed still ships.
 pub fn build_search_index(site_dir: &Path) -> Result<SearchIndex, String> {
     let _phase = crate::build::phase::PhaseTrace::start("search_index");
-    let t_read = std::time::Instant::now();
-    index_pages(read_pages(site_dir), t_read, Scope::Whole)
+    index_pages(read_pages(site_dir), Scope::Whole)
 }
 
 /// Whether an index covers a whole corpus or only the pages that changed.
@@ -656,21 +668,20 @@ pub(crate) enum Scope {
 /// few enough that the owned HTML copies stay a few MB.
 const FOSSICK_CHUNK: usize = 512;
 
-/// [`build_search_index`] over pages already read; `t_read` is when the read
-/// started, for the segment timing.
+/// [`build_search_index`] over pages already read.
 pub(crate) fn index_pages(
     PageRead { pages, unreadable, left_out }: PageRead,
-    t_read: std::time::Instant,
     scope: Scope,
 ) -> Result<SearchIndex, String> {
     INDEX_BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
+    let t_segment = std::time::Instant::now();
     let (pages, failed, resegmented) = segment_pages(pages, scope)?;
     let skipped = unreadable + failed;
     let readable = pages.len();
     crate::build::phase::record_count("search_pages", readable);
     crate::build::phase::record_count("search_resegmented", resegmented);
-    let segment_ms = t_read.elapsed().as_millis();
+    let segment_ms = t_segment.elapsed().as_millis();
 
     std::thread::Builder::new()
         .name("moss-pagefind".into())
