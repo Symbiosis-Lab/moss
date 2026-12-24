@@ -157,6 +157,7 @@ pub(crate) struct Listings<'a> {
     pub dir_overrides: &'a HashMap<String, String>,
     pub place_maps: Option<&'a crate::build::place_map::PlaceMapRenderContext>,
     pub now: chrono::NaiveDateTime,
+    pub site_lang: crate::i18n::Language,
 }
 
 /// Whether the page gets a copy: one that search engines and feeds may have,
@@ -211,11 +212,11 @@ impl PageMarkdown {
         // The page's own listing is drawn by a fresh host, so the pages other
         // listings drew do not thin it.
         let own_shown = |(from, marker): (String, String)| {
-            pages_shown(&marker, &from, false, all, site.project, site.dir_overrides, site.place_maps, &mut BTreeSet::new(), site.now)
+            pages_shown(&marker, &from, false, all, site.project, site.dir_overrides, site.place_maps, &mut BTreeSet::new(), site.now, site.site_lang)
         };
         let mut drawn = BTreeSet::new();
         for (at, marker) in markers {
-            let shown = match pages_shown(&marker, &from, own.is_some(), all, site.project, site.dir_overrides, site.place_maps, &mut drawn, site.now) {
+            let shown = match pages_shown(&marker, &from, own.is_some(), all, site.project, site.dir_overrides, site.place_maps, &mut drawn, site.now, site.site_lang) {
                 PagesShown::Own => own.take().map(own_shown),
                 shown => Some(shown),
             };
@@ -235,7 +236,14 @@ impl PageMarkdown {
     fn rows(&mut self, shown: crate::build::folder_embed::PagesShown<'_>) -> Vec<String> {
         use crate::build::folder_embed::PagesShown;
         match shown {
-            PagesShown::Pages(pages) => pages.into_iter().map(|page| self.row(page)).collect(),
+            PagesShown::Pages(pages, more) => {
+                let mut rows: Vec<String> = pages.into_iter().map(|page| self.row(page)).collect();
+                if let Some((href, label)) = more {
+                    let link = self.page_link(&text_to_markdown(&label), href);
+                    rows.push(format!("- {link}"));
+                }
+                rows
+            }
             PagesShown::Count(count) => vec![count.to_string()],
             PagesShown::Elsewhere => vec![mark(0)],
             PagesShown::Own | PagesShown::Nothing => Vec::new(),
@@ -247,15 +255,18 @@ impl PageMarkdown {
         let outlet = moss_core::page::card::outlet_href(page.raw_frontmatter.get("external_url").and_then(|v| v.as_str()), pageless);
         let label = text_to_markdown(&page.label);
         let name = match outlet.or_else(|| (!pageless).then(|| site_address(&page.url_path))) {
-            Some(on_site) if on_site.starts_with('/') => {
-                self.places.push(Place::Page(on_site));
-                format!("[{label}]({})", mark(self.places.len() - 1))
-            }
+            Some(on_site) if on_site.starts_with('/') => self.page_link(&label, on_site),
             Some(elsewhere) => format!("[{label}]({elsewhere})"),
             None => label,
         };
         let date = page.date.as_deref().map(|d| format!(" · {}", moss_core::i18n::dates::format_article_date(d, page.lang)));
         format!("- {name}{}", date.unwrap_or_default())
+    }
+
+    /// A link to the page at `href`, filled once the copy's address is known.
+    fn page_link(&mut self, label: &str, href: String) -> String {
+        self.places.push(Place::Page(href));
+        format!("[{label}]({})", mark(self.places.len() - 1))
     }
 
     /// `rows` in the place of mark `at`, each under the quote or list item it

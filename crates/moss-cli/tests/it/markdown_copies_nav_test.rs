@@ -1,8 +1,10 @@
 //! A markdown copy is a way around the site: the nav bar's entries and the
-//! language links stand above its title.
+//! language links stand above its title, and a shortened list ends with the link
+//! to the rest.
 
-use super::markdown_copies_private_test::{page, site, Built};
+use super::markdown_copies_private_test::{copies, page, site, Built};
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use std::collections::BTreeSet;
 
 const CONFIG: &str = "schema_version = 6\n[site]\nlang = 'zh-Hans'\nurl = 'https://example.com/'\n";
 
@@ -197,4 +199,55 @@ fn a_site_without_a_menu_names_itself_alone_and_the_nav_header_has_its_home_entr
     assert_eq!(names(&built, "关于/index.md"), expected);
     assert_eq!(target(&built, "关于/index.md", "首页").unwrap(), "index.md");
     assert_eq!(target(&built, "index.md", "首页"), None);
+}
+
+#[test]
+fn links_to_copies_alone_reach_every_listed_page_from_any_copy() {
+    let built = site(&files(""));
+    let all: BTreeSet<String> = copies(&built.output).into_iter().collect();
+    assert!(all.len() > 12, "{all:?}");
+    for start in &all {
+        let mut seen = BTreeSet::from([start.clone()]);
+        let mut next = vec![start.clone()];
+        while let Some(at) = next.pop() {
+            for (_, href) in links(&built.read(&at)) {
+                let to = resolved(&at, &href);
+                if all.contains(&to) && seen.insert(to.clone()) {
+                    next.push(to);
+                }
+            }
+        }
+        assert_eq!(seen, all, "from {start}");
+    }
+}
+
+#[test]
+fn a_shortened_list_ends_with_the_link_its_page_ends_with() {
+    let mut files = files("");
+    files.push(("精选.md", page("title: 精选\nnav: false", "![[/文字/|limit:2]]\n\n之后。")));
+    files.push(("全部.md", page("title: 全部\nnav: false", "![[/文字/]]")));
+    let built = site(&files);
+    let more = |rel: &str| -> Option<String> {
+        let html = built.read(rel);
+        let link = html.split_once(r#"<p class="moss-embed-more"><a href=""#)?.1;
+        Some(link.split_once('>').unwrap().1.split_once("</a>").unwrap().0.to_string())
+    };
+    let listed = |rel: &str| -> Vec<(String, String)> {
+        let copy = built.read(rel);
+        copy.lines().filter(|l| l.starts_with("- ")).filter_map(|l| links(l).pop()).map(|(name, href)| (name, resolved(rel, &href))).collect()
+    };
+
+    assert_eq!(more("index.html").expect("the home list is cut"), "全部文章 →");
+    let home = listed("index.md");
+    assert_eq!(home.len(), 5, "{home:?}");
+    assert_eq!(home.last().unwrap(), &("全部文章 →".to_string(), "archive/index.md".to_string()));
+
+    // The default link, to the folder.
+    assert!(more("精选/index.html").is_some());
+    let picked = listed("精选/index.md");
+    assert_eq!(picked.len(), 3, "{picked:?}");
+    assert_eq!(picked.last().unwrap(), &("更多 →".to_string(), "文字/index.md".to_string()));
+
+    assert!(more("全部/index.html").is_none());
+    assert!(!built.read("全部/index.md").contains('→'));
 }

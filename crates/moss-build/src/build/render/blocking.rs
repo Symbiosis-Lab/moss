@@ -1772,7 +1772,7 @@ pub fn generate_blocking_content_for_build(
     pending.record_output_collisions(super::build_shared::verbatim_collisions(&documents, project_structure, &dir_overrides));
     pending.record_output_collisions(project_structure.path_collisions.clone());
     let owned_by_documents = super::build_shared::withhold_shadowed_bodies(&mut documents, project_structure, &dir_overrides);
-    crate::build::markdown::copy::settle(&mut documents, site_config.markdown_copies, &owned_by_documents, &crate::build::markdown::copy::Listings { project: project_structure, dir_overrides: &dir_overrides, place_maps: site_config.place_maps.as_ref(), now });
+    crate::build::markdown::copy::settle(&mut documents, site_config.markdown_copies, &owned_by_documents, &crate::build::markdown::copy::Listings { project: project_structure, dir_overrides: &dir_overrides, place_maps: site_config.place_maps.as_ref(), now, site_lang });
     // The resolved set now contains both authored and synthetic folders.
     // Stamp every explorer root once so its facade includes the shared places
     // asset URL that its own map markup renders below.
