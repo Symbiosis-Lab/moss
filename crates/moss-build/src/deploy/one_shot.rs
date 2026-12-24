@@ -567,13 +567,13 @@ mod tests {
     /// when its address has just timed out.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_publish_asks_again_for_a_card_whose_address_just_timed_out() {
-        use crate::build::page::link_meta::tests::{spawn_page_silent_once, time_out_once};
-        let (url, visits) = spawn_page_silent_once();
+        use crate::build::page::link_meta::{note_slow, tests::spawn_counted_page};
+        let (url, visits) = spawn_counted_page();
         let dir = two_page_site(&format!("---\ntitle: About\n---\n\n:::grid 1\n[External]({url})\n:::\n"));
         let paths = crate::moss_paths::MossPaths::new(dir.path());
-        time_out_once(paths.root(), &url);
+        note_slow(paths.root(), &url);
         let sealed = deploy_build(dir.path()).await;
-        assert_eq!(visits.load(std::sync::atomic::Ordering::SeqCst), 2, "the publish did not ask for the card");
+        assert_eq!(visits.load(std::sync::atomic::Ordering::SeqCst), 1, "the publish did not ask for the card");
         let page = std::fs::read_to_string(paths.generation_dir(sealed.generation_id()).join("about/index.html")).unwrap();
         assert!(page.contains(url.replace("/page", "/favicon.ico").as_str()), "the card is not on the published page");
     }

@@ -363,6 +363,12 @@ fn slow_path(moss_dir: &Path, url: &str) -> std::path::PathBuf {
     cache_dir(moss_dir).join("slow").join(link_snapshot::url_key(url))
 }
 
+pub(crate) fn note_slow(moss_dir: &Path, url: &str) {
+    if let Err(e) = crate::build::io_utils::write_output(&slow_path(moss_dir, url), url.as_bytes()) {
+        log::info!(target: "link-meta", "could not note a slow address: {e}");
+    }
+}
+
 /// A time ahead of the clock says nothing, so the address is asked again.
 fn is_slow(moss_dir: &Path, url: &str) -> bool {
     let noted = std::fs::metadata(slow_path(moss_dir, url)).and_then(|m| m.modified());
@@ -814,9 +820,7 @@ fn fetch_all_link_meta_parallel_bounded(
                 let started = Instant::now();
                 let _ = fetch_link_meta_with_timeout(&url, &moss_dir, per_request_timeout);
                 if started.elapsed() >= per_request_timeout && !is_settled(&moss_dir, &url) {
-                    if let Err(e) = crate::build::io_utils::write_output(&slow_path(&moss_dir, &url), url.as_bytes()) {
-                        log::info!(target: "link-meta", "could not note a slow address: {e}");
-                    }
+                    note_slow(&moss_dir, &url);
                 }
                 // A send error means the receiver was already dropped (the
                 // orchestrator returned at its deadline) — that IS the
@@ -1156,49 +1160,50 @@ pub(crate) mod tests {
         assert!(!is_settled(&tmp, url), "it is asked for again next time");
     }
 
-    /// A page whose first visitor gets no answer and every later one the page.
-    pub(crate) fn spawn_page_silent_once() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    /// A page that answers every visitor, and how many it had.
+    pub(crate) fn spawn_counted_page() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/page", listener.local_addr().unwrap());
         let visits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counted = visits.clone();
         std::thread::spawn(move || {
-            let mut unanswered = None;
             for mut stream in listener.incoming().flatten() {
-                if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                    unanswered = Some(stream);
-                    continue;
-                }
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let _ = stream.read(&mut [0u8; 2048]);
                 let html = "<html><head><title>Answered</title></head></html>";
                 let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: text/html\r\n\r\n{html}", html.len()).as_bytes());
             }
-            drop(unanswered);
         });
         (url, visits)
     }
 
-    pub(crate) fn time_out_once(tmp: &Path, url: &str) {
-        fetch_all_link_meta_parallel_bounded(&[url], tmp, std::time::Duration::from_secs(30), std::time::Duration::from_millis(200), |_| {});
+    /// Holds whether or not the fetch connected before its time ran out.
+    #[test]
+    fn an_address_that_uses_up_its_timeout_is_noted_as_slow() {
+        let (_site, tmp) = site_moss();
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/page", silent.local_addr().unwrap());
+        fetch_all_link_meta_parallel_bounded(&[&url], &tmp, std::time::Duration::from_secs(30), std::time::Duration::from_millis(200), |_| {});
+        assert!(is_slow(&tmp, &url));
     }
 
     #[test]
     fn a_build_that_ends_does_not_wait_again_for_an_address_that_timed_out_and_a_publish_does() {
         let (_site, tmp) = site_moss();
-        let (url, visits) = spawn_page_silent_once();
-        time_out_once(&tmp, &url);
+        let (url, visits) = spawn_counted_page();
+        note_slow(&tmp, &url);
         let mp = list_waiting(&tmp, &url);
         assert_eq!(settle_for_ending_build(&mp), Some(Settled { fetched: 0, waiting: 1 }));
-        assert_eq!(visits.load(std::sync::atomic::Ordering::SeqCst), 1, "the build asked again");
+        assert_eq!(visits.load(std::sync::atomic::Ordering::SeqCst), 0, "the build asked again");
         assert_eq!(settle(&mp), Some(Settled { fetched: 1, waiting: 0 }), "a publish asks for every waiting card");
     }
 
     #[test]
     fn an_address_that_timed_out_long_ago_is_asked_again() {
         let (_site, tmp) = site_moss();
-        let (url, _visits) = spawn_page_silent_once();
-        time_out_once(&tmp, &url);
+        let (url, _visits) = spawn_counted_page();
+        note_slow(&tmp, &url);
         let note = std::fs::File::options().write(true).open(slow_path(&tmp, &url)).unwrap();
         note.set_modified(std::time::SystemTime::now() - SLOW_FOR).unwrap();
         assert_eq!(settle_for_ending_build(&list_waiting(&tmp, &url)), Some(Settled { fetched: 1, waiting: 0 }));
