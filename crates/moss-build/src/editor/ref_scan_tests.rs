@@ -319,16 +319,16 @@ fn a_page_in_the_cloud_is_named_for_a_delete_and_left_as_it_was() {
 }
 
 #[test]
-fn scan_and_removal_leave_unbound_wiki_notes_alone() {
+fn scan_and_removal_follow_the_note_a_shared_name_shows() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     write(&root, "a/dup.md", "# A");
     write(&root, "b/dup.md", "# B");
-    let unbound = "[[dup]] ![[dup.md]] [[wrong/dup]] ![[./dup]]";
-    write(&root, "post.md", &format!("{unbound}\n[[/a/dup#Section|See]]![[a/dup.md]][read](dup.md)"));
+    let unbound = "[[wrong/dup]] ![[./dup]] [[b/dup]]";
+    write(&root, "post.md", &format!("{unbound}\n[[dup]]![[dup.md]][[/a/dup#Section|See]]![[a/dup.md]][read](dup.md)"));
     let target = root.join("a/dup.md");
     let hits = scan_project_references_to(&target, &root).unwrap().hits;
-    assert_eq!(hits.len(), 3);
+    assert_eq!(hits.len(), 5);
     assert!(hits.iter().all(|hit| hit.line == 2));
     clean_references_to_paths(&root, &[target.to_string_lossy().into_owned()]).unwrap();
     assert_eq!(fs::read_to_string(root.join("post.md")).unwrap(), format!("{unbound}\n"));

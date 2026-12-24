@@ -228,13 +228,13 @@ pub(crate) fn required_quote(container: &PathContainer, body: &str) -> Option<ch
 }
 
 
-/// A wiki note with no unique match cannot authorize removing a token.
+/// The file a reference shows on the page, which is the one its removal follows.
 /// Other forms use the file classifier, since a deployed URL map is optional.
 pub(crate) fn reference_target(form: DestForm, text: &str, from: &str, ctx: &ReferenceContext<'_>) -> Option<String> {
     if form == DestForm::Wiki {
         let (base, _) = moss_core::resolve::fuzzy_path::split_url_path(text);
-        if let Some(mut notes) = moss_core::resolve::fuzzy_path::wiki_notes(base, ctx.assets, from) {
-            return (notes.len() == 1).then(|| notes.remove(0));
+        if let Some(note) = moss_core::resolve::fuzzy_path::wiki_note(base, ctx.assets, from) {
+            return note.file;
         }
     }
     classify_reference(text, from, true, ctx).target_path

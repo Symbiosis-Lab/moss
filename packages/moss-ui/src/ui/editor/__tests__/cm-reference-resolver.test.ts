@@ -148,15 +148,15 @@ describe('createReferenceResolver', () => {
 
   test('an immediate wiki reveal cannot borrow a Markdown answer', async () => {
     const batch: BatchResolveReferencesFn = async (targets) => targets.map((t) =>
-      envelope(t.text, t.is_embed, t.is_wiki ? { kind: 'ambiguous-note' } : { kind: 'not-found' }));
+      envelope(t.text, t.is_embed, t.is_wiki ? { kind: 'transclusion' } : { kind: 'not-found' }));
     const resolver = createReferenceResolver({ batchResolve: batch, getFromFile: () => '/x/p.md' });
-    expect((await resolver.resolve('note', true, true))?.kind.kind).toBe('ambiguous-note');
+    expect((await resolver.resolve('note', true, true))?.kind.kind).toBe('transclusion');
   });
 
   test('the same text has separate Markdown and wiki answers for both links and embeds', async () => {
     const batch: BatchResolveReferencesFn = async (targets) => targets.map((t) =>
       envelope(t.text, t.is_embed, t.is_wiki
-        ? { kind: 'ambiguous-note' }
+        ? { kind: 'transclusion' }
         : t.is_embed ? { kind: 'folder-index-iframe' } : { kind: 'link', data: { anchor: null } }),
     );
     const resolver = createReferenceResolver({
@@ -173,8 +173,8 @@ describe('createReferenceResolver', () => {
     const linkEnv = resolver.resolvedCache.get('note', false);
     expect(embedEnv?.kind.kind).toBe('folder-index-iframe');
     expect(linkEnv?.kind.kind).toBe('link');
-    expect(resolver.resolvedCache.get('note', true, true)?.kind.kind).toBe('ambiguous-note');
-    expect(resolver.resolvedCache.get('note', false, true)?.kind.kind).toBe('ambiguous-note');
+    expect(resolver.resolvedCache.get('note', true, true)?.kind.kind).toBe('transclusion');
+    expect(resolver.resolvedCache.get('note', false, true)?.kind.kind).toBe('transclusion');
     view.destroy();
     container.remove();
   });

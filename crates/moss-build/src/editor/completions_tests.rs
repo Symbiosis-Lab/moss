@@ -396,7 +396,7 @@ fn a_loose_folder_offers_the_files_beside_the_document_only() {
 }
 
 #[test]
-fn wiki_headings_follow_the_selected_source_and_never_guess_a_tie() {
+fn wiki_headings_come_from_the_note_the_page_shows() {
     let project = repo_temp();
     let root = project.path();
     for path in ["intro.md", "n/intro.md", "a/n/intro.md", "a/one/page.md", "a/current.md"] {
@@ -412,7 +412,7 @@ fn wiki_headings_follow_the_selected_source_and_never_guess_a_tie() {
     assert_eq!(inserts(&lookup("../intro")), ["intro.md"]);
     assert_eq!(inserts(&lookup("one/page")), ["a/one/page.md"]);
     assert_eq!(inserts(&lookup("")), ["a/current.md"]);
-    assert!(lookup("intro").is_empty());
-    assert!(lookup("n/intro").is_empty());
+    assert_eq!(inserts(&lookup("intro")), ["a/n/intro.md"]);
+    assert_eq!(inserts(&lookup("n/intro")), ["a/n/intro.md"]);
     assert!(lookup("../../intro").is_empty());
 }
