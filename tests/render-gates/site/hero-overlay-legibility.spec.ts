@@ -64,6 +64,12 @@ function onePixel(buf: Buffer) {
   return { r, g, b };
 }
 
+/** Every picture decoded and any style change painted, so a shot shows the finished page. */
+const settle = (page: Page) => page.evaluate(async () => {
+  await Promise.all([...document.images].map((img) => img.decode().catch(() => {})));
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+});
+
 /**
  * The fixture's theme (gate-sites.ts) paints a full-bleed, opaque,
  * body-level layer — the shape a real theme's background treatment takes.
@@ -75,6 +81,7 @@ function onePixel(buf: Buffer) {
  * plain busy-image pixels (never white) when the image is on top.
  */
 async function assertHeroPaintsAboveThemeLayers(page: Page) {
+  await settle(page);
   const hero = await rectOf(page, ".moss-hero");
   const x = Math.round(hero.x + hero.width - 10);
   const y = Math.round(hero.y + 10);
@@ -359,14 +366,9 @@ test.describe("hero overlay panel edge", () => {
    */
   async function alphaAcross(page: Page, strip: Strip, outwardIsReversed: boolean) {
     const DECLARED = 0.8;
-    // Every picture decoded and the style change painted, so the two shots differ by the panel alone.
-    const settle = () => page.evaluate(async () => {
-      await Promise.all([...document.images].map((img) => img.decode().catch(() => {})));
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    });
     const probe = async (alpha: number) => {
       const tag = await page.addStyleTag({ content: `:root { --moss-hero-panel-bg: rgb(255 0 0 / ${alpha}); }` });
-      await settle();
+      await settle(page);
       return tag;
     };
     const on = await probe(DECLARED);
