@@ -1012,7 +1012,7 @@ key = ["organisation", "quelle"]
 title = "organisation"
 ```
 
-Here `quelle` helps detect duplicates and stays private. Use exact field IDs for the page. A new question stays private until you add it. An omitted, empty or invalid list leaves the entry in the archive, as do older records missing the selected fields' types. Every selected ID must occur once and keep its recorded type. Email, telephone, Other text boxes and page control fields cannot be selected. Check free text for personal details before moving a page.
+Here `quelle` helps detect duplicates and stays private. Use exact field IDs for the page. A new question stays private until you add it. An omitted, empty or invalid list leaves the entry in the archive, as do older records missing the selected fields' types. Every selected ID must occur once, keep its recorded type and use only letters, digits and underscores. Email, telephone, Other text boxes and page control fields cannot be selected. Check free text for personal details before moving a page.
 
 The first eligible pull creates the inbox and its `On hold` and `Rejected` folders in the site's language if needed. The inbox stays unpublished. Held entries go to `On hold`. Review each page before moving it into a published folder. Changing the list affects future filing only. Existing pages keep their contents, and a moved or deleted page stays moved or deleted.
 
@@ -1024,7 +1024,7 @@ A form service other than moss’s must return each entry’s `fields` as `{name
 
 One selected long answer becomes the body. Other selected answers appear in frontmatter, with checkbox picks as a list. The page's `entry` number identifies the archived response. A selected `title` source names the file. Without a title setting, selected key IDs can name it. Otherwise moss uses the entry number.
 
-`key` accepts field IDs or question labels. Matching ignores surrounding spaces, letter case, link schemes, `www.` and trailing slashes. A repeated nonempty key gets no second page, wherever the first page went.
+`key` accepts field IDs or question labels. Matching ignores surrounding spaces, letter case, link schemes, `www.` and trailing slashes. An entry whose key matches an earlier entry gets no page, even when the earlier one has none.
 
 The post is `application/x-www-form-urlencoded`, with the fields plus `_next` (the `next=` path). With no script the browser checks `required` and each type, and the service answers with a redirect to `next`; with script the form stays on the page, goes to `next` when the post is accepted, marks each refused field and moves focus to the first, and keeps everything typed. A link can fill visible fields from the address (`/booking/?session=Family` selects that choice); it never sets `_next` or any hidden field. Off mosspub.com, with no endpoint the build prints a note naming `[services.forms] endpoint` (a note, so `--strict` still passes), published pages do not show the form, and the preview shows it with sending simulated. The build also writes `/_moss/commerce.json`, the site's forms (names, types, required, choices, `next`) for the service to read; labels and help text stay in the page, and who receives a form is set in the service, never in the folder.
 

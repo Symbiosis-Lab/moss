@@ -38,7 +38,7 @@ The list is copied into the folder, with every sign-up and unsubscribe (`email/s
 
 ## Forms
 
-Entries arrive at moss, and each publish copies them into the folder: every entry stays whole in `forms/entries.jsonl`, and each new one also becomes a page in the form's inbox folder (`Inbox`, never published; move a page out to publish it). Entries stay where they were sent: those already in the folder stay there when the endpoint changes, and entries sent to another service stay with that service.
+Entries arrive at moss, and each publish copies them into the folder: every entry stays whole in `forms/entries.jsonl`, and when the form lists its [[Configuration#Redirects, terms, forms and readers|`publish_fields`]], each new one also becomes a page with those answers in the form's inbox folder (`Inbox`, never published; move a page out to publish it). Entries stay where they were sent: those already in the folder stay there when the endpoint changes, and entries sent to another service stay with that service.
 
 ## Comments
 

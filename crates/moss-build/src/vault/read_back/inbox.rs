@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use moss_core::ast::{FieldKind, FormField, FormShortcode};
 use moss_core::i18n::{t, Language};
@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::{answer, key_of, picks, read_lines, FORM_ENTRIES};
 use crate::build::cloud_readiness::read_input_if_present;
-use crate::build::scan::path_collision::folders_in_any_case;
+use crate::build::scan::path_collision::{folders_in_any_case, on_disk};
 use crate::infra::atomic_write::{create_complete, write_atomic};
 use crate::config::forms::{declared, FormDecl};
 
@@ -23,8 +23,8 @@ const HELD_REASON: &str = "held by the spam check";
 
 /// The inbox, on-hold and rejected folders of one form, as written in the config.
 struct Folders {
-    inbox: String,
-    held: String,
+    inbox: PathBuf,
+    held: PathBuf,
 }
 
 /// How far filing got: every entry up to this `seq` has had its turn. Kept
@@ -82,8 +82,7 @@ pub(super) fn file_entries(root: &Path) -> Result<(), String> {
                     folders.insert(form, made);
                 }
                 let at = &folders[form];
-                let dir = if held { root.join(&at.inbox).join(&at.held) } else { root.join(&at.inbox) };
-                create_page(&dir, &name, &text)?;
+                create_page(if held { &at.held } else { &at.inbox }, &name, &text)?;
             } else if !decl.publish_fields.is_empty() {
                 log::warn!(target: "deploy", "Form entry {seq} stays in the archive. Check the form name, publish_fields and recorded field types.");
             }
@@ -100,8 +99,8 @@ fn declared_request_forms(root: &Path) -> Result<BTreeMap<String, Option<FormSho
     let mut found = BTreeMap::new();
     for path in crate::cli::doctor::markdown_paths(root) {
         let path = path.map_err(|e| e.to_string())?;
-        let text = crate::build::cloud_readiness::read_input_if_present(&path)
-            .map_err(|e| e.to_string())?.ok_or_else(|| format!("Cannot read {}", path.display()))?;
+        let text = read_input_if_present(&path)
+            .map_err(|e| format!("Cannot read {}: {e}", path.display()))?.ok_or_else(|| format!("Cannot read {}", path.display()))?;
         if !text.contains(":::form") {
             continue;
         }
@@ -175,22 +174,21 @@ fn ensure_folders(root: &Path, mut declared: FormDecl, decls: &mut Vec<FormDecl>
     let inbox = declared.inbox.unwrap_or_default();
     let held = declared.held.unwrap_or_else(|| t(lang, "form_held").to_string());
     let rejected = declared.rejected.unwrap_or_else(|| t(lang, "form_rejected").to_string());
-    for relative in [&inbox, &held, &rejected] {
-        if relative.contains('\\') || crate::config::logical_folder(relative).as_ref() != Some(relative) {
-            return Err(format!("Invalid form folder {relative}"));
+    // The scan's reading of the setting, or entries would be filed outside the folder it leaves out.
+    let folder = |parent: &Path, written: &str| match crate::config::logical_folder(written) {
+        Some(logical) if !written.contains('\\') && !Path::new(written).components().any(|c| c == Component::ParentDir) => Ok(on_disk(parent, &logical)),
+        _ => Err(format!("Invalid form folder {written}")),
+    };
+    let inbox = folder(root, &inbox)?;
+    let held = folder(&inbox, &held)?;
+    let rejected = folder(&inbox, &rejected)?;
+    for dir in [&held, &rejected] {
+        if let Some(link) = dir.ancestors().take_while(|p| *p != root).find(|p| p.is_symlink()) {
+            return Err(format!("Cannot file entries through {}", link.display()));
         }
     }
     for dir in [&held, &rejected] {
-        let mut path = root.to_path_buf();
-        for part in Path::new(&inbox).iter().chain(Path::new(dir).iter()) {
-            path.push(part);
-            if path.is_symlink() {
-                return Err(format!("Cannot file entries through {}", path.display()));
-            }
-        }
-    }
-    for dir in [&held, &rejected] {
-        fs::create_dir_all(root.join(&inbox).join(dir)).map_err(|e| e.to_string())?;
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     Ok(Folders { inbox, held })
 }

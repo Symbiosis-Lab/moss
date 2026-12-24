@@ -725,11 +725,24 @@ fn private_aliases_never_supply_a_missing_public_answer() {
 
 #[test]
 fn a_filing_path_cannot_leave_the_declared_inbox() {
-    let dir = melden_site(&format!("{TITLED}inbox = \"Inbox/../Out\"\n"));
-    hold(dir.path(), &FORM_ENTRIES, &[melden_entry(9, "Example", "a", "b")]);
-    assert!(inbox::file_entries(dir.path()).is_err());
-    assert!(!dir.path().join("Out").exists());
-    assert!(!dir.path().join(".moss/data/forms/filed").exists());
+    for written in ["Inbox/../Out", "../Inbox", ".", "", "In\\\\box"] {
+        let dir = melden_site(&format!("{TITLED}inbox = \"{written}\"\n"));
+        hold(dir.path(), &FORM_ENTRIES, &[melden_entry(9, "Example", "a", "b")]);
+        assert!(inbox::file_entries(dir.path()).unwrap_err().contains("Invalid form folder"), "{written}");
+        assert!(!dir.path().join("Out").exists() && !dir.path().join("Inbox").exists(), "{written}");
+        assert!(!dir.path().join(".moss/data/forms/filed").exists(), "{written}");
+    }
+}
+
+#[test]
+fn an_inbox_may_be_written_as_the_scan_reads_it() {
+    for (written, folder) in [("Inbox/", "Inbox"), ("./Inbox", "Inbox"), ("Boi\u{302}te", "Bo\u{ee}te")] {
+        let dir = melden_site(&format!("{TITLED}inbox = \"{written}\"\nheld = \"Later/\"\n"));
+        hold(dir.path(), &FORM_ENTRIES, &[melden_entry(9, "Example", "a", "b")]);
+        inbox::file_entries(dir.path()).unwrap();
+        assert_eq!(md_files(&dir.path().join(folder)).len(), 1, "{written}");
+        assert!(dir.path().join(folder).join("Later").is_dir(), "{written}");
+    }
 }
 
 #[test]

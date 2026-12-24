@@ -120,7 +120,8 @@ fn cannot_place_here(e: &std::io::Error) -> bool {
 }
 
 /// Make `path` with everything `fill` writes, or leave nothing there. Never
-/// replaces a file: one already at `path` is an `AlreadyExists` error.
+/// replaces a file: one already at `path` is an `AlreadyExists` error. On a disk
+/// that cannot move a file into place, a crash can leave a partial one.
 pub fn create_complete(path: &Path, fill: impl Fn(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
     create_with(path, fill, |temp, path| temp.persist_noclobber(path).map(|_| ()).map_err(|e| e.error))
 }
