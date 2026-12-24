@@ -19,7 +19,7 @@
 //! — a dot-prefixed leaf — which causes the scan to filter out the entire
 //! project root and find no markdown files.  We therefore use explicitly NAMED
 //! directories (no leading dot) under `target/test-tmp/`, matching the pattern
-//! used by `snapshot_tests.rs` and `test_comments_precede_series_nav_in_dom_order`.
+//! used by `crates/moss-build/tests/snapshot_tests.rs` in `test_comments_precede_series_nav_in_dom_order`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

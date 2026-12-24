@@ -82,12 +82,25 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
-fn fixtures_dir() -> PathBuf {
+fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent().and_then(std::path::Path::parent)
         .unwrap()
-        .join("apps/desktop/tests")
-        .join("fixtures")
+        .to_path_buf()
+}
+
+fn fixtures_dir() -> PathBuf {
+    repo_root().join("apps/desktop/tests/fixtures")
+}
+
+/// Every fixture site with recorded pages: the app's own and the engine's.
+fn fixture_sites() -> Vec<PathBuf> {
+    [fixtures_dir(), repo_root().join("crates/moss-build/tests/fixtures/snapshot-sites")]
+        .iter()
+        .flat_map(|dir| fs::read_dir(dir).unwrap_or_else(|e| panic!("{dir:?}: {e}")))
+        .map(|entry| entry.expect("fixture entry readable").path())
+        .filter(|p| p.is_dir())
+        .collect()
 }
 
 /// One `<img>` occurrence in a rendered HTML file.
@@ -329,7 +342,7 @@ fn lightbox_placeholder_exception_is_exact_and_scoped_to_hidden_viewer() {
 
 #[test]
 fn img_contract_holds_across_all_fixtures() {
-    let fixtures = fixtures_dir();
+    let root = repo_root();
     let mut violations: Vec<String> = Vec::new();
     let mut total_imgs = 0usize;
     let mut synth_imgs = 0usize;
@@ -337,13 +350,7 @@ fn img_contract_holds_across_all_fixtures() {
         std::collections::BTreeMap::new();
     let mut raw_html_imgs = 0usize;
 
-    // Iterate each fixture site directory.
-    let fixture_dirs: Vec<PathBuf> = fs::read_dir(&fixtures)
-        .expect("fixtures dir readable")
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
+    let fixture_dirs = fixture_sites();
 
     for fixture in &fixture_dirs {
         let expected = fixture.join("expected");
@@ -378,7 +385,7 @@ fn img_contract_holds_across_all_fixtures() {
 
                 let rel = img
                     .file
-                    .strip_prefix(&fixtures)
+                    .strip_prefix(&root)
                     .unwrap_or(&img.file)
                     .to_path_buf();
                 violations.push(format!(
@@ -445,17 +452,12 @@ fn title_attr(tag: &str) -> Option<&str> {
 /// information through `TitleParams` instead. **Do NOT relax this test.**
 #[test]
 fn no_moss_prefix_titles_in_rendered_html() {
-    let fixtures = fixtures_dir();
+    let root = repo_root();
     let mut violations: Vec<String> = Vec::new();
     let mut total_imgs = 0usize;
     let mut imgs_with_title = 0usize;
 
-    let fixture_dirs: Vec<PathBuf> = fs::read_dir(&fixtures)
-        .expect("fixtures dir readable")
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
+    let fixture_dirs = fixture_sites();
 
     for fixture in &fixture_dirs {
         let expected = fixture.join("expected");
@@ -471,7 +473,7 @@ fn no_moss_prefix_titles_in_rendered_html() {
                 if title.starts_with("moss:") {
                     let rel = img
                         .file
-                        .strip_prefix(&fixtures)
+                        .strip_prefix(&root)
                         .unwrap_or(&img.file)
                         .to_path_buf();
                     violations.push(format!(

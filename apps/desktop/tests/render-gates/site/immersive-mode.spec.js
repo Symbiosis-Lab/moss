@@ -17,10 +17,10 @@ import { test, expect } from '../../support/browser-test';
  *      - An extension-only check would silently reject a directory URL.
  *
  * MANUAL TEST SETUP (same pattern as nav-single-row.spec.js):
- * Serve tests/fixtures/immersive-site/expected on port 8766 before running.
+ * Serve crates/moss-build/tests/fixtures/snapshot-sites/immersive-site/expected on port 8766 before running.
  * NOTE: This does NOT run in CI without webServer config (see TODO comment).
  *
- *   cd tests/fixtures/immersive-site/expected && python3 -m http.server 8766 &
+ *   cd ../../crates/moss-build/tests/fixtures/snapshot-sites/immersive-site/expected && python3 -m http.server 8766 &
  *   npx playwright test tests/e2e/immersive-mode.spec.js
  *
  * TODO: Add webServer entry to playwright.config.ts for automated fixture serving.
