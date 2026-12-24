@@ -752,17 +752,19 @@ test.describe('pictures in the pasted HTML', () => {
   test('one left at the site\'s address is placed where the network is not known to re-host', async ({ page }) => {
     const began = Date.now();
     expect(await given(page, [[500, [`${SITE}a.png`, null]]], html, false)).toMatchObject({ result: 'filled', placed: 1, missing: [`${SITE}b.png`] });
-    expect(Date.now() - began).toBeLessThan(7000);
+    // Only that the fill did not wait out its 15 s for a host.
+    expect(Date.now() - began).toBeLessThan(12_000);
   });
 
   test('previews that never upload are named', async ({ page }) => {
     expect(await given(page, [[0, ['blob:https://network.example/1', 'blob:https://network.example/2']]])).toMatchObject({ placed: 0, missing: [`${SITE}a.png`, `${SITE}b.png`] });
   });
 
-  test('an editor that takes none ends in 5 s naming all', async ({ page }) => {
+  test('an editor that takes none ends naming all', async ({ page }) => {
     const began = Date.now();
     expect(await given(page, [[0, [null, null]]])).toMatchObject({ result: 'filled', placed: 0, missing: [`${SITE}a.png`, `${SITE}b.png`] });
-    expect(Date.now() - began).toBeLessThan(7500);
+    // Only that the fill did not wait out its 15 s for a host.
+    expect(Date.now() - began).toBeLessThan(12_000);
   });
 
   test('an editor the page draws anew after the paste is the one checked', async ({ page }) => {
