@@ -286,9 +286,12 @@ fn an_embedded_web_page_is_named_by_its_caption_or_title_and_is_no_image() {
     assert!(built.read("cover/index.md").contains("\nimage:"));
 }
 
-/// The entries of a copy's line that stand for the page's nav bar entries.
-fn line_menu(built: &Built, rel: &str, menu: &[String]) -> Vec<String> {
-    names(built, rel).into_iter().filter(|name| menu.contains(name)).collect()
+/// What a copy's line has between the site name and the languages, so an entry
+/// the page's bar does not show is caught as well as a missing one.
+fn line_menu(built: &Built, rel: &str, html: &str) -> Vec<String> {
+    let mut names = names(built, rel);
+    names.truncate(names.len() - html_languages(html).len());
+    names.split_off(1)
 }
 
 #[test]
@@ -301,7 +304,7 @@ fn a_term_kinds_menu_entry_stands_in_the_line_of_its_own_edition() {
         let html = built.read(&format!("{rel}.html"));
         let menu = html_menu(&html);
         let copy = format!("{rel}.md");
-        assert_eq!(line_menu(&built, &copy, &menu), menu, "{copy}");
+        assert_eq!(line_menu(&built, &copy, &html), menu, "{copy}");
         let entry = menu.last().unwrap();
         assert!(target(&built, &copy, entry).unwrap().starts_with(kind_root), "{copy}: {entry}");
     }
@@ -318,7 +321,7 @@ fn a_generated_folder_page_draws_its_line_in_its_own_language_as_its_bar() {
     let tag = html.split_once("<html ").unwrap().1.split_once('>').unwrap().0;
     assert!(tag.contains(r#"lang="en""#), "the folder page is not in the site's language: {tag}");
     let menu = html_menu(&html);
-    assert_eq!(line_menu(&built, "essays/index.md", &menu), menu);
+    assert_eq!(line_menu(&built, "essays/index.md", &html), menu);
     // The bar's own language also decides which home the site name links.
     assert!(html.contains(r#"<a href="/" class="site-name">Lin Zhou"#), "{html}");
     assert_eq!(target(&built, "essays/index.md", "Lin Zhou").unwrap(), "index.md");
