@@ -173,10 +173,12 @@ fn the_line_links_what_the_bar_shows_and_a_page_without_a_copy_as_html() {
     let mut files = files("");
     files.push(("hidden.md", page("title: Hidden\nnav: true\nlisted: false", "x")));
     files.push(("plan.md", page("title: Plan\nnav: true\ndraft: true", "x")));
-    files.push(("club.md", page("title: Club\nnav: false\nmembers: subscribers", "x")));
+    files.push(("club.md", page("title: Club\nnav: true\nmembers: subscribers", "x")));
     let built = site(&files);
+    assert!(html_menu(&built.read("关于/index.html")).contains(&"Club".to_string()), "the bar lists a members page");
+    assert_eq!(target(&built, "关于/index.md", "Club").unwrap(), "club/index.md", "the copy of its public part");
     let names = names(&built, "关于/index.md");
-    assert!(!names.iter().any(|n| n == "Plan" || n == "Club"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "Plan"), "{names:?}");
     assert_eq!(target(&built, "关于/index.md", "Hidden").unwrap(), "hidden/");
 }
 
