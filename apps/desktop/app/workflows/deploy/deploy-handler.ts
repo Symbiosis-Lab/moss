@@ -772,13 +772,12 @@ export class DeployHandler {
       ...unlinkedGateDeps(this.folderPath, asTheyAre, publishPreflightStore, commands),
       staleSources: async () => commands.listStaleSources().then((r) => r.status === "ok" ? r.data : null),
       deployConfig: async () => {
-        try {
-          const r = await commands.getDeployConfig();
-          return r.status === "ok" ? r.data : null;
-        } catch {
-          // Unreadable and unset are the same answer here: not configured.
-          return null;
-        }
+        const r = await commands.getDeployConfig();
+        if (r.status === "ok") return r.data;
+        // Settings that can't be read are not a site with nothing set up: the
+        // throw holds the publish instead of asking for an address again.
+        this.failDeploy(r.error);
+        throw new Error(r.error);
       },
       setupNeeds: async () => {
         const r = await commands.checkPublishSetup(this.folderPath);

@@ -1331,6 +1331,11 @@ pub async fn register_moss_host_site(
     let client = crate::seta::client::MossSetaClient::for_environment(identity, &env);
     let result = match client.register_site(site_id).await {
         Ok(r) => r,
+        // The service counts sites before it looks at the name, so an account
+        // at its limit is refused its own site too.
+        Err(crate::seta::client::SetaError::SiteLimitReached { .. }) if client.owns_site(site_id).await => {
+            crate::seta::sites::RegisterSiteResponse { site_id: site_id.to_string(), url: None }
+        }
         Err(crate::seta::client::SetaError::SiteLimitReached { limit, contact }) => {
             profile::refusal("site_limit");
             return Err(site_limit_message(limit, contact.as_deref()).into());

@@ -688,8 +688,8 @@ async fn wait_for_rebuild_flags(
 
 /// Check if a site ID is available on mosspub.com.
 ///
-/// Performs client-side format validation, then queries the seta API.
-/// Public endpoint — no authentication required.
+/// Performs client-side format validation, then queries the seta API, as the
+/// folder's own account when it can: a name that account holds is available to it.
 ///
 /// `state` is injected by Tauri and excluded from the generated TypeScript
 /// binding signature — the call site remains `checkSiteIdAvailable(siteId)`.
@@ -700,12 +700,14 @@ pub async fn check_site_id_available(
     site_id: String,
 ) -> Result<bool, String> {
     moss_build::deploy::validate_site_id(&site_id)?;
-    let client = crate::domain::seta::client::MossSetaClient::new_for_environment(&state.active_environment());
-    client
-        .check_site_id_available(&site_id)
-        .await
-        .map(|answer| answer.available)
-        .map_err(|e| e.to_string())
+    let env = state.active_environment();
+    let session = crate::system::folder_session::registry().current();
+    let identity = session.and_then(|s| state.publish_identity(&s.folder, None).ok());
+    let client = match &identity {
+        Some(identity) => crate::domain::seta::client::MossSetaClient::for_environment(identity, &env),
+        None => crate::domain::seta::client::MossSetaClient::new_for_environment(&env),
+    };
+    client.can_use_site_id(&site_id).await.map_err(|e| e.to_string())
 }
 
 
@@ -746,10 +748,23 @@ pub async fn setup_moss_host(
     // instead of waiting for the file to arrive.
     moss_build::deploy::preflight_publish_inputs(&folder_path).await?;
     let registered = match state.publish_identity(&folder_path, None) {
-        Ok(identity) => moss_build::deploy::register_moss_host_site(&folder_path, &site_id, &identity).await,
+        Ok(identity) => register_on_moss(&folder_path, &site_id, &identity).await,
         Err(refusal) => Err(refusal),
     };
     MossHostSetup::from_registration(registered)
+}
+
+/// Register the site and record moss as its host. The registration alone is
+/// also how a folder signs in for subscribers, so without the record a first
+/// publish that fails after it would leave Publish with no host to go to.
+async fn register_on_moss(
+    folder: &std::path::Path,
+    site_id: &str,
+    identity: &moss_build::identity::Identity,
+) -> Result<String, PublishError> {
+    let site_id = moss_build::deploy::register_moss_host_site(folder, site_id, identity).await?;
+    set_deploy_hook(&folder.to_string_lossy(), Some(MOSS_TARGET_ID))?;
+    Ok(site_id)
 }
 
 /// Read the current deploy configuration.
@@ -759,9 +774,7 @@ pub async fn get_deploy_config(
     state: tauri::State<'_, crate::state::AppState>,
 ) -> Result<crate::domain::types::DomainDeploymentConfig, String> {
     let folder_path = state.require_project_path()?;
-    let config = crate::domain::config::get_domain_config(&folder_path.to_string_lossy())
-        .unwrap_or_default();
-    Ok(config)
+    crate::domain::config::get_domain_config(&folder_path.to_string_lossy())
 }
 
 /// A single selectable deploy target for the Host row: moss's own hosting, or an
@@ -971,16 +984,11 @@ fn apply_deploy_target(project_path: &str, target_id: &str) -> Result<(), String
         // (→ FirstPublishModal, never a silent plugin auto-deploy) otherwise;
         // a site_id alone is a sign-in and chooses no host. site_id is never
         // touched.
-        let mut hooks =
-            crate::plugins::discovery::get_hook_config(project_path).unwrap_or_default();
-        hooks.deploy = None;
-        return crate::domain::config::save_hook_config(project_path, &hooks);
+        return set_deploy_hook(project_path, None);
     }
 
-    let mut hooks = crate::plugins::discovery::get_hook_config(project_path).unwrap_or_default();
     if target_id == SERVER_TARGET_ID {
-        hooks.deploy = Some(target_id.to_string());
-        return crate::domain::config::save_hook_config(project_path, &hooks);
+        return set_deploy_hook(project_path, Some(target_id));
     }
 
     // Plugin target: it must be installed AND declare the Deploy capability.
@@ -1001,7 +1009,14 @@ fn apply_deploy_target(project_path: &str, target_id: &str) -> Result<(), String
     // immediately — the derived deploy_method reads the hook, so
     // `hasDeployConfig` is true and publish routes to the plugin (row honest,
     // even pre-first-publish). site_id is never touched.
-    hooks.deploy = Some(target_id.to_string());
+    set_deploy_hook(project_path, Some(target_id))
+}
+
+/// Write `[hooks] deploy`. The save rewrites the whole `[hooks]` table, so
+/// settings that cannot be read are an error and never an empty table.
+fn set_deploy_hook(project_path: &str, target_id: Option<&str>) -> Result<(), String> {
+    let mut hooks = crate::plugins::discovery::get_hook_config(project_path)?;
+    hooks.deploy = target_id.map(str::to_string);
     crate::domain::config::save_hook_config(project_path, &hooks)
 }
 

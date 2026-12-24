@@ -2228,8 +2228,8 @@ async setupMossHost(siteId: string) : Promise<Result<MossHostSetup, string>> {
 /**
  * Check if a site ID is available on mosspub.com.
  * 
- * Performs client-side format validation, then queries the seta API.
- * Public endpoint — no authentication required.
+ * Performs client-side format validation, then queries the seta API, as the
+ * folder's own account when it can: a name that account holds is available to it.
  * 
  * `state` is injected by Tauri and excluded from the generated TypeScript
  * binding signature — the call site remains `checkSiteIdAvailable(siteId)`.

@@ -510,18 +510,34 @@ describe("DeployHandler", () => {
       });
     });
 
-    test("opens FirstPublishModal on config read error", async () => {
-      // Config read throws
-      (commands.getDeployConfig as any).mockRejectedValue(new Error("Config not found"));
+    test.each([
+      ["answers an error", () => (commands.getDeployConfig as any).mockResolvedValue({ status: "error", error: "config.toml is not readable" })],
+      ["rejects", () => (commands.getDeployConfig as any).mockRejectedValue(new Error("engine gone"))],
+    ])("a settings read that %s holds the publish and never asks for an address", async (_how, fail) => {
+      fail();
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton();
+      const reads = (commands.getDeployConfig as any).mock.calls.length;
 
+      mockButton.click();
+
+      await vi.waitFor(() => expect((commands.getDeployConfig as any).mock.calls.length).toBeGreaterThan(reads));
+      await vi.waitFor(() => expect(mockButton.classList.contains("loading")).toBe(false));
+      expect(FirstPublishModal).not.toHaveBeenCalled();
+      expect(commands.pushSite).not.toHaveBeenCalled();
+      expect(commands.deploySite).not.toHaveBeenCalled();
+    });
+
+    test("a folder signed in only for subscribers is still asked where to publish", async () => {
+      (commands.getDeployConfig as any).mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: null } });
+      (commands.deploySite as any).mockResolvedValue({ status: "ok", data: { result: { status: "no_plugin", message: "none" }, receipt: null } });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       await enableDeployButton();
 
       mockButton.click();
 
-      await vi.waitFor(() => {
-        expect(FirstPublishModal).toHaveBeenCalledWith("/test/folder", { publishViaHost: expect.any(Function) });
-      });
+      await vi.waitFor(() => expect(FirstPublishModal).toHaveBeenCalled());
+      expect(commands.pushSite).not.toHaveBeenCalled();
     });
   });
 
