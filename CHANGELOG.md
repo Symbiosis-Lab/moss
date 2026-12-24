@@ -16,6 +16,9 @@ All notable changes to moss will be documented here.
 
 ### New
 
+- Each markdown copy of a page opens with your site's menu and language links, so a reader of the copies can get around the site.
+- A list that a page cuts short now ends, in its markdown copy too, with the link to the full list.
+- An embedded web page has a readable name in a markdown copy: the embed's caption or the page's title, not the file name.
 - A site hosted on moss is set up for booking the first time you save its hours.
 - Change your booking hours or time zone, or switch booking on or off, and it is live as soon as you save, with no publish. The booking tab says when a change is live, waiting or not accepted, and asks which to keep when another computer changed them too or your site already shows other hours.
 

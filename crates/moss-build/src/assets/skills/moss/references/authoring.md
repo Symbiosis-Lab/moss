@@ -1667,6 +1667,8 @@ markdown = false
 
 A copy is the page's text with moss's own syntax resolved: a `[[link]]` becomes a link to the other page's copy, an embedded page's text stands in place, a listing becomes a list of links, and a form, a map or raw HTML becomes a link to the HTML page. Comments (`%%…%%`, `<!-- … -->`) are left out, and of the frontmatter only the title, description, author, date, address, picture and series neighbours are written.
 
+Each copy opens with links to the home page, the menu's entries and the page's other languages, and a list the page cuts short ends with its link to the full one; you write nothing for either. An embedded web page is linked under the embed's caption (`![[sky.html|A moving sky]]`), else its `<title>`.
+
 A members-only page's copy holds its public part alone. A draft, an unlisted page, a page with `search_engines: false` and a page in a hidden folder have no copy, also with `markdown = true`.
 
 ## Proving the site is yours

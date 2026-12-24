@@ -48,13 +48,16 @@ struct Entry {
     page_path: String,
 }
 
+/// A menu's bar language, interface language, edition and home.
+type MenuKey<'a> = (Language, Language, &'a str, String);
+
 pub(super) struct Lines<'a> {
     documents: &'a [ParsedDocument],
     site: &'a SiteBar,
     roots: Vec<LangRoot>,
     multilingual: bool,
     /// One menu for each language and edition, listed once.
-    menus: RefCell<HashMap<(Language, Language, &'a str, String), Rc<Vec<Entry>>>>,
+    menus: RefCell<HashMap<MenuKey<'a>, Rc<Vec<Entry>>>>,
 }
 
 impl<'a> Lines<'a> {
