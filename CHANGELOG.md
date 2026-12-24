@@ -41,6 +41,7 @@ All notable changes to moss will be documented here.
 - A Ghost import with **Public site only** ends by saying that the readers were not imported, and how to bring them.
 - On a Mac, building a large site again and again after small edits no longer slows down every second time: moss reuses the old copy of the site it was about to delete instead of making a new one.
 - In `moss edit --serve`, the preview catches up on changes made while its connection to moss was down. Before, it could keep showing the old page until the next save.
+- A property opened from the editor's `+N` menu always opens by its place in the bar. The third one opened used to cover the window's close buttons, and Escape lost the keyboard's place.
 
 ### New
 

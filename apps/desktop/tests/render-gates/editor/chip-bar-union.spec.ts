@@ -39,13 +39,16 @@ const CASES: Record<string, { lang: string; values: Record<string, unknown> }> =
   zhFolder: { lang: 'zh-hans', values: { children: '[[新闻]]' } },
 };
 
-async function mount(page: Page, name: string, openPop = true) {
-  const c = CASES[name];
+async function mountBar(page: Page, c: { lang: string; values: Record<string, unknown> }, width?: number) {
   await page.setContent('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"></body></html>');
   for (const content of sheets) await page.addStyleTag({ content });
   await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' });
   await page.addScriptTag({ content: bundle });
-  await page.evaluate(([l, v]) => (window as any).mountUnion(l, v), [c.lang, c.values] as const);
+  await page.evaluate(([l, v, w]) => (window as any).mountUnion(l, v, w), [c.lang, c.values, width] as const);
+}
+
+async function mount(page: Page, name: string, openPop = true) {
+  await mountBar(page, CASES[name]);
   await page.waitForSelector('.chip[data-key="children"]');
   if (openPop) {
     await page.locator('.chip[data-key="children"]').click();
@@ -124,3 +127,46 @@ test('screenshots: pill + popover in each state', async ({ page }, info: TestInf
     await page.screenshot({ path: info.outputPath(`union-${n}-${info.project.name}.png`) });
   }
 });
+
+const FOLDING = ['alpha', 'bravo', 'charlie', 'delta', 'echo'];
+// From most chips in the bar down to a bar no single chip fits in.
+for (const width of [600, 480, 360, 240, 150]) {
+  test(`a property opened from the +N menu stays by its chip in a ${width}px bar`, async ({ page }) => {
+    await mountBar(page, { lang: 'en', values: Object.fromEntries(FOLDING.map(k => [k, 'a value of some length'])) }, width);
+    const settle = () => page.evaluate(() => new Promise<void>(done =>
+      requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))));
+    for (let opened = 0; opened < 3; opened++) {
+      await settle();
+      const key = await page.evaluate((keys) => keys.find(k =>
+        (document.querySelector(`.chip[data-key="${k}"]`) as HTMLElement).style.display === 'none'), FOLDING);
+      expect(key, 'the bar folds').toBeTruthy();
+      await page.locator('.chip-unified-btn').click();
+      await page.locator('.omenu .orow', { hasText: new RegExp(key!, 'i') }).click();
+      await page.waitForSelector('.pop');
+      await settle();
+
+      const at = await page.evaluate((k) => {
+        const chip = document.querySelector(`.chip[data-key="${k}"]`) as HTMLElement;
+        const shown = chip.style.display !== 'none';
+        chip.style.display = '';
+        const fits = chip.offsetWidth <= document.querySelector('.chip-track')!.clientWidth;
+        if (!shown) chip.style.display = 'none';
+        return { shown, fits };
+      }, key!);
+      expect(at.shown, `${key} is in the bar when it fits there`).toBe(at.fits);
+      if (width === 600 || width === 150) expect(at.fits, 'the sweep reaches both cases').toBe(width === 600);
+      const [pop, bar, track] = [await rect(page, '.pop'), await rect(page, '.chip-bar'), await rect(page, '.chip-track')];
+      expect(pop.t, 'the field opens under the bar').toBeGreaterThanOrEqual(bar.b - 8);
+      const left = at.shown ? (await rect(page, `.chip[data-key="${key}"]`)).l : track.l;
+      expect(Math.abs(pop.l - left), 'and by its chip, or where the chip was').toBeLessThanOrEqual(1);
+
+      await page.keyboard.press('Escape');
+      await settle();
+      const focused = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        return el.dataset.key ?? el.className;
+      });
+      expect(focused, 'the keyboard stays in the bar').toContain(at.fits ? key! : 'chip-unified-btn');
+    }
+  });
+}
