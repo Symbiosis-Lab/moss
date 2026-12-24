@@ -87,22 +87,13 @@ fn is_loopback(url: &url::Url) -> bool {
 
 /// Member rows show only the letters someone joined. Use the publication's
 /// inventory to distinguish a single newsletter from a subset of several.
-fn reader_export(db: &Value, body: &[u8]) -> Result<Vec<u8>, String> {
-    let invalid = "Ghost returned an invalid reader list.";
-    let mut list: Value = serde_json::from_slice(body).map_err(|_| invalid)?;
-    let rows = list["members"].as_array().ok_or(invalid)?;
-    let pagination = &list["meta"]["pagination"];
-    let complete = pagination.get("next").is_some_and(Value::is_null)
-        && pagination["total"].as_u64() == Some(rows.len() as u64);
-    if !complete { return Err(Refusal::ReadersIncomplete.into()); }
+fn reader_export(db: &Value, members: Vec<Value>) -> Value {
     let scope = db.pointer("/db/0/data/newsletters").and_then(Value::as_array)
         .and_then(|all| match all.as_slice() {
             [letter] if letter["status"] == "active" => letter["id"].as_str().filter(|id| !id.trim().is_empty()),
             _ => None,
         });
-    list["moss_complete"] = true.into();
-    list["moss_single_newsletter_id"] = scope.into();
-    serde_json::to_vec(&list).map_err(|_| invalid.into())
+    serde_json::json!({ "members": members, "moss_complete": true, "moss_single_newsletter_id": scope })
 }
 
 impl Admin {
@@ -153,6 +144,39 @@ impl Admin {
         }
     }
 
+    /// Every row of a Ghost list, or `None` where this account may not read it. Ghost
+    /// caps an answer at 100 rows whatever is asked. Each request asks for the rows
+    /// after the last id seen, because page numbers shift when a row is added or
+    /// removed between two requests. Done when an answer holds all that Ghost counts.
+    async fn list(&self, key: &str, query: &str, too_large: Refusal, incomplete: Refusal) -> Result<Option<Vec<Value>>, String> {
+        let mut rows = vec![];
+        let mut last = String::new();
+        let mut size = 0usize;
+        loop {
+            let after = if last.is_empty() { String::new() } else { format!("&filter=id:>'{last}'") };
+            let Some(bytes) = self.get(&format!("api/admin/{key}/?limit=100&order=id asc{query}{after}")).await? else {
+                return Ok(None);
+            };
+            size = size.saturating_add(bytes.len());
+            if size > MAX_RESPONSE { return Err(too_large.into()); }
+            let mut answer: Value = serde_json::from_slice(&bytes).map_err(|_| format!("Ghost returned invalid {key}."))?;
+            let total = answer.pointer("/meta/pagination/total").and_then(Value::as_u64);
+            let Some(Value::Array(page)) = answer.get_mut(key).map(Value::take) else {
+                return Err(format!("Ghost returned invalid {key}."));
+            };
+            for row in &page {
+                match row["id"].as_str() {
+                    Some(id) if id > last.as_str() && id.bytes().all(|b| b.is_ascii_alphanumeric()) => last = id.to_owned(),
+                    _ => return Err(incomplete.into()),
+                }
+            }
+            let count = page.len();
+            rows.extend(page);
+            if total == Some(count as u64) { return Ok(Some(rows)); }
+            if count == 0 { return Err(incomplete.into()); }
+        }
+    }
+
     pub async fn logout(&self) -> Result<(), String> {
         let (status, _) = self.request(Method::DELETE, "api/admin/session/").await?;
         if status.is_success() || status == StatusCode::UNAUTHORIZED { Ok(()) }
@@ -166,44 +190,22 @@ impl Admin {
             return Err("Ghost returned an invalid content export.".into());
         }
         bundle.write("export.json", &export)?;
+        match self.list("members", "&include=newsletters,labels", Refusal::TooLarge, Refusal::ReadersIncomplete).await? {
+            Some(members) => bundle.write("members.json", reader_export(&json, members).to_string().as_bytes())?,
+            None => bundle.missing.push("members.json"),
+        }
         for (endpoint, filename) in [
-            ("api/admin/members/?include=newsletters,labels&limit=all", "members.json"),
             ("api/admin/redirects/download/", "redirects.yaml"),
             ("api/admin/settings/routes/yaml/", "routes.yaml"),
         ] {
-            if let Some(bytes) = self.get(endpoint).await? {
-                if filename == "members.json" {
-                    bundle.write(filename, &reader_export(&json, &bytes)?)?;
-                } else {
-                    bundle.write(filename, &bytes)?;
-                }
-            } else {
-                bundle.missing.push(filename);
+            match self.get(endpoint).await? {
+                Some(bytes) => bundle.write(filename, &bytes)?,
+                None => bundle.missing.push(filename),
             }
         }
-        let mut comments = vec![];
-        let mut page = 1;
-        let mut comment_bytes = 0usize;
-        loop {
-            let endpoint = format!("api/admin/comments/?limit=100&page={page}");
-            let Some(bytes) = self.get(&endpoint).await? else {
-                bundle.missing.push("comments.json");
-                break;
-            };
-            comment_bytes = comment_bytes.saturating_add(bytes.len());
-            if comment_bytes > MAX_RESPONSE {
-                return Err(Refusal::CommentsTooLarge.into());
-            }
-            let response: Value = serde_json::from_slice(&bytes).map_err(|_| "Ghost returned invalid comments.")?;
-            comments.extend(response.get("comments").and_then(Value::as_array).ok_or("Ghost returned invalid comments.")?.iter().cloned());
-            match response.pointer("/meta/pagination/next").and_then(Value::as_u64) {
-                Some(next) if next > page && next <= 1000 => page = next,
-                Some(_) => return Err("Ghost returned invalid comment pagination.".into()),
-                None => {
-                    bundle.write("comments.json", &serde_json::to_vec(&serde_json::json!({ "comments": comments })).unwrap())?;
-                    break;
-                }
-            }
+        match self.list("comments", "", Refusal::CommentsTooLarge, Refusal::PartFailed).await? {
+            Some(comments) => bundle.write("comments.json", serde_json::json!({ "comments": comments }).to_string().as_bytes())?,
+            None => bundle.missing.push("comments.json"),
         }
         if let Some(bytes) = self.get("api/admin/themes/").await? {
             let themes: Value = serde_json::from_slice(&bytes).map_err(|_| "Ghost returned invalid themes.")?;
