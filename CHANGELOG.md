@@ -4,9 +4,13 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.36] - 2026-12-25
+
 ### Fixed
 
-- A page keeps the text and links it had when several notes share a name. `![[plan]]` shows the nearest one again, as before 0.15.35, instead of nothing. When the page does not settle which note is meant, the build and the editor say which one is shown and how to choose another. A `[[/address/]]` link to an address a page sets with `url:` works again too.
+- Links and embeds work again on sites where several pages share a name, such as the same page in several languages. 0.15.35 left them blank. Each one now leads to the nearest page of that name, in the same language where there is one. If links are missing on a site you published with 0.15.35, publish it once more.
+- When a page does not settle which of several same-named notes is meant, the build and the editor say which one is shown and how to choose another.
+- A `[[/address/]]` link to an address a page sets with `url:` works again.
 
 ## [0.15.35] - 2026-12-22
 
