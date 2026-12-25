@@ -30,6 +30,29 @@ fn an_embed_and_a_link_show_the_nearest_note_of_a_shared_name() {
 }
 
 #[test]
+fn a_link_in_each_language_leads_to_the_page_of_that_language() {
+    let hub = |label: &str| format!("---\ntitle: {label}\nurl: visit\n---\n\n- [[申请|{label}]]\n");
+    let form = "---\ntitle: Form\nurl: stay\nlisted: false\n---\n\nText.\n";
+    let (hans, en, hant) = (hub("申请入住"), hub("Ask to stay"), hub("申請入住"));
+    let site = Site::in_language("zh-hans", "", &[
+        ("index.md", "# 首页\n"),
+        ("来访/index.md", &hans),
+        ("来访/申请.md", form),
+        ("en/index.md", "# Home\n"),
+        ("en/来访/index.md", &en),
+        ("en/来访/申请.md", form),
+        ("zh-hant/index.md", "# 首頁\n"),
+        ("zh-hant/来访/index.md", &hant),
+        ("zh-hant/来访/申请.md", form),
+    ]);
+    for (tree, label) in [("", "申请入住"), ("en/", "Ask to stay"), ("zh-hant/", "申請入住")] {
+        let html = site.html(&format!("{tree}visit/index.html"));
+        let body = written(&html);
+        assert!(body.contains(&format!("href=\"stay/\">{label}</a>")), "{tree}: {body}");
+    }
+}
+
+#[test]
 fn a_wiki_link_to_an_address_a_folder_page_sets_is_kept() {
     let site = Site::new(&[
         ("index.md", "# Home\n\nSee [[/prizes/launch/|the launch]].\n"),
