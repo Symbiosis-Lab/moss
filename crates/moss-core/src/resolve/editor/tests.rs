@@ -229,7 +229,7 @@ fn the_single_asset_lookup_opens_the_file_the_build_links_for_an_ambiguous_name(
 }
 
 #[test]
-fn a_wiki_note_needs_the_entire_suffix_and_the_nearest_match_is_shown() {
+fn a_wiki_note_shows_the_nearest_match_and_a_literal_path_only_its_own() {
     let files = ["a/group/Status.md", "b/group/Status.md", "c/group/Status.md", "d/group/Status.md",
         "a/pages/post.md", "a/group/Owner.md", "a/group/screen.png"];
     let from = "a/pages/post.md";
@@ -240,12 +240,13 @@ fn a_wiki_note_needs_the_entire_suffix_and_the_nearest_match_is_shown() {
             batch.targets = vec![RefTarget { text: text.into(), is_embed: embed, is_wiki: true }];
             resolve_references(&batch).remove(0)
         };
-        for text in ["Status", "group/Status.md", "group/Status#News|label"] {
+        // `other` holds no Status, so that link is answered by the name alone.
+        for text in ["Status", "group/Status.md", "group/Status#News|label", "other/Status"] {
             let r = run(text);
             assert_eq!(r.candidates, files[..4]);
             assert_eq!(r.resolved_path.as_deref(), Some(files[0]));
         }
-        for text in ["other/Status", "./Status.md", "../wrong/Status", "/group/Status", "../../../a/group/Status.md"] {
+        for text in ["./Status.md", "../wrong/Status", "/group/Status", "../../../a/group/Status.md"] {
             assert_eq!(run(text).kind, ReferenceKind::NotFound, "{text}");
         }
         for text in ["../group/Status", "/a/group/Status.md", "a/group/Status"] {
@@ -290,15 +291,20 @@ fn wiki_notes_preserve_case_twins_and_invalidate_a_formerly_unique_name() {
 }
 
 #[test]
-fn wiki_notes_keep_outer_space_matching_without_losing_the_folder() {
+fn wiki_notes_keep_outer_space_matching_with_and_without_the_folder() {
     let files = ["a/Deep Time .md", "b/Deep Time.md", "a/Deep Time.markdown"];
-    let mut i = input(&files, "index.md", &[("a/Deep Time.md", false), ("a/Deep Time", true), ("c/Deep Time", false)]);
+    let mut i = input(&files, "index.md", &[("a/Deep Time.md", false), ("a/Deep Time", true), ("c/Deep Time", false), ("Deep Time", false)]);
     for target in &mut i.targets { target.is_wiki = true; }
     let out = resolve_references(&i);
     assert_eq!(out[0].resolved_path.as_deref(), Some(files[0]));
     assert_eq!(out[1].resolved_path.as_deref(), Some(files[2]));
     assert_eq!(out[1].candidates, [files[2], files[0]]);
-    assert_eq!(out[2].kind, ReferenceKind::NotFound);
+    // No folder c: the link shows what the bare name shows, and names every page.
+    assert!(out[2].resolved_path.is_some());
+    assert_eq!(out[2].resolved_path, out[3].resolved_path);
+    let mut named = out[2].candidates.clone();
+    named.sort();
+    assert_eq!(named, [files[0], files[2], files[1]]);
     i.files.pop();
     let out = resolve_references(&i);
     assert_eq!(out[1].resolved_path.as_deref(), Some(files[0]));
