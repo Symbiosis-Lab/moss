@@ -207,6 +207,8 @@ interface ComposerState {
   audiencePill?: AudiencePill;
   /** The addresses left out, frozen at recap-open time with the locked audience. */
   lockedLeftOut: string[];
+  /** Everyone the author left out, whatever the list here says of them: the service applies those it finds. */
+  lockedExcluded: string[];
   /**
    * The audience locked at recap-open time. Computed from
    * `state.audienceScope` when the user clicks Send → prevents the server from
@@ -235,7 +237,7 @@ function netFor(state: ComposerState, scope: string) {
   return netAudience(ctx.subscribers, scope, state.excluded);
 }
 
-/** `leftOut` is the list that applies to this send: `[]` for a test send, the audience's net list for a real one. */
+/** `leftOut` is the list that applies to this send: `[]` for a test send, everyone the author left out for a real one. */
 function buildSendArgs(state: ComposerState, audience: SendArticleArgs["audience"], leftOut: string[]): SendArticleArgs {
   const { ctx } = state;
   return {
@@ -369,6 +371,7 @@ export function renderComposer(
     recapOpen: false,
     excluded: new Set(ctx.leftOut.map((a) => a.toLowerCase())),
     lockedLeftOut: [],
+    lockedExcluded: [],
     lockedAudience: null,
     recapEl: null,
   };
@@ -908,6 +911,7 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
   const lockedNet = netFor(state, locked.type === "scope" ? locked.value : "");
   const lockedCount = lockedNet.total;
   state.lockedLeftOut = lockedNet.leftOut;
+  state.lockedExcluded = [...state.excluded];
 
   // Build From display: "{fromName} <noreply@mosspub.com>"
   // Always use the shared noreply address — this is the real From: header (built
@@ -1033,7 +1037,7 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
   duration.className = "moss-composer__recap-duration";
   duration.setAttribute("role", "status");
   recap.appendChild(duration);
-  void commands.emailSendDays(ctx.projectPath, locked, lockedNet.leftOut)
+  void commands.emailSendDays(ctx.projectPath, locked, state.lockedExcluded)
     .then((days) => { duration.textContent = daysText("composer.recapDays", days); })
     .catch(() => { /* an estimate only: say nothing */ });
 
@@ -1137,7 +1141,7 @@ async function confirmSend(
   try {
     // The real send carries the list that applies to the locked audience;
     // a test send (emailSendTest) never does.
-    const result = await commands.emailSendDraft(buildSendArgs(state, lockedAudience, state.lockedLeftOut));
+    const result = await commands.emailSendDraft(buildSendArgs(state, lockedAudience, state.lockedExcluded));
     if (result.status === "ok" && result.data.deduped) {
       // An earlier send of this article already went out (crash-then-retry reuses its send id),
       // so nothing was sent now and the list may not have applied.
@@ -1145,7 +1149,8 @@ async function confirmSend(
       state.resolved = true;
       state.sentEarlier = result.data.recipient_count;
       const applied = new Set((result.data.left_out ?? []).map((a) => a.toLowerCase()));
-      const same = applied.size === state.lockedLeftOut.length && state.lockedLeftOut.every((a) => applied.has(a.toLowerCase()));
+      // Every name shown was applied, and nobody else but names the author left out.
+      const same = state.lockedLeftOut.every((a) => applied.has(a.toLowerCase())) && [...applied].every((a) => state.lockedExcluded.includes(a));
       closeRecap(state);
       showBanner(state, [
         t("composer.alreadySent", { count: formatCount(result.data.recipient_count) }),
