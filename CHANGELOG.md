@@ -43,6 +43,7 @@ All notable changes to moss will be documented here.
 - In `moss edit --serve`, the preview catches up on changes made while its connection to moss was down. Before, it could keep showing the old page until the next save.
 - A property opened from the editor's `+N` menu always opens by its place in the bar. The third one opened used to cover the window's close buttons, and Escape lost the keyboard's place.
 - With Preview features on, marking the important part of a picture shows it on the page in the right frame even when the preview took over a second to answer or reloaded while the picture's popover was open.
+- A link to a page whose name has a rare accented capital, such as `H̱okmah`, finds the page again instead of staying blank, and the link picker offers it.
 
 ### New
 

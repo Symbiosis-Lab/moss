@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** an embedded film, sound, PDF, frame or 3D model is `ast::Block::Embed` (alone in its paragraph) or `ast::Inline::Embed` (beside other content), each holding an `ast::Embedded` with its `href`, `label` and `html`; it was a `Block::Other` or `Inline::Other` holding only the HTML, so a match over `Block` or `Inline` needs the new arm and one that read the HTML out of `Other` must read `Embedded::html`. `EmitKind::Html` and `EmitKind::HtmlFigure` carry an `Embedded`. A page's HTML does not change.
 - **BREAKING:** A picture's fit and position travel as one typed value, `media::ImageDisplay`, instead of a CSS string: `Block::Figure` has `display` in place of `img_style`, `RenderHooks::render_image` takes it in place of `img_style: Option<&str>`, `ImageRenderOptions` has `display` in place of `style` and `fit`, and `ImageWords::image_display` replaces `ImageWords::img_style`. `MediaAttrs::display` gives it; the rendered HTML is unchanged.
+- `content_graph::normalize_component` and `normalize_path` compose (NFC) after lowercasing, so a key normalized again is the same key. A name whose accented capital has a composed form only in lower case (`H` with U+0331) gets the composed key; every other key is unchanged. A stored key of such a name must be made again.
 
 ## [0.31.0] - 2026-12-13
 

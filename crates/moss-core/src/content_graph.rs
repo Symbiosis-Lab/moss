@@ -16,11 +16,13 @@ use crate::path_ext::path_extension;
 // Path normalization helpers
 // ---------------------------------------------------------------------------
 
-/// NFC-normalize, lowercase and trim one path component: the key a file
+/// Trim, lowercase and NFC-normalize one path component: the key a file
 /// name and a link to it are compared by. Outer spaces are trimmed because a
 /// link never carries them, so `  Notes.md` must still answer `[[Notes]]`.
+/// NFC comes last because some capitals join their mark into one character
+/// only in lower case.
 pub fn normalize_component(s: &str) -> String {
-    s.trim().nfc().collect::<String>().to_lowercase()
+    s.trim().to_lowercase().nfc().collect()
 }
 
 /// NFC-normalize and lowercase every component of a `/`-separated path.
@@ -456,9 +458,8 @@ impl ContentGraph {
     }
 
     fn stem_of_unrecorded(&self, reference: &str) -> Vec<String> {
-        let stem = normalize_component(filename_stem(&normalize_path(reference)));
         let mut found: Vec<String> =
-            self.filename_index.get(&stem).into_iter().flatten().flat_map(|&i| {
+            self.filename_index.get(filename_stem(&normalize_path(reference))).into_iter().flatten().flat_map(|&i| {
                 self.case_twins.get(&self.normalized[i]).map_or_else(
                     || std::slice::from_ref(&self.files[i]), Vec::as_slice)
             }).cloned().collect();
@@ -594,7 +595,7 @@ impl ContentGraph {
         }
         let candidates: Vec<usize> = self
             .filename_index
-            .get(&normalize_component(name))?
+            .get(*name)?
             .iter()
             .copied()
             .filter(|&i| dir_components(&self.normalized[i]).as_slice() == dir)
@@ -715,12 +716,12 @@ impl ContentGraph {
         // Skip stem matching when the reference is a multi-component path with an
         // index stem — falling back to just "index" would match every index.md in
         // the vault and return an arbitrary wrong result.
-        let ref_stem = normalize_component(filename_stem(&norm_ref));
-        let skip_stem = norm_ref.contains('/') && crate::home::is_index_stem(&ref_stem);
+        let ref_stem = filename_stem(&norm_ref);
+        let skip_stem = norm_ref.contains('/') && crate::home::is_index_stem(ref_stem);
         // A target that names an extension only names a file with it: `chart.png`
         // is never the page `chart.md`, nor `logo.png` the file `logo.svg`.
         if !skip_stem {
-            if let Some(candidates) = self.filename_index.get(&ref_stem) {
+            if let Some(candidates) = self.filename_index.get(ref_stem) {
                 let candidates: Vec<usize> = candidates
                     .iter()
                     .copied()
