@@ -54,6 +54,8 @@ const STATUS_ICONS: Record<string, StatusIcon> = {
   unsubscribed: { glyph: '⊘', tooltipKey: 'subscribers.status_unsubscribed' },
 };
 
+const savedOnly = (s: Subscriber) => STATUS_ICONS[s.status]?.locked === 'local';
+
 export class SubscribersSection implements SettingsSection {
   readonly id = 'email';
 
@@ -112,7 +114,7 @@ export class SubscribersSection implements SettingsSection {
   private hasDeployment = false;
   private unsubscribeFirstPublish: (() => void) | null = null;
 
-  private notAdded?: { said: string; el: HTMLElement };
+  private notAdded?: { said: string; emails: Set<string>; el: HTMLElement };
 
   /** Persists across re-renders; null = no error showing. */
   private _sectionError: string | null = null;
@@ -275,7 +277,7 @@ export class SubscribersSection implements SettingsSection {
     if (!this.container || epoch !== this.readEpoch) return;
     this.subscribers = result?.status === 'ok' ? result.data.rows : [];
     const failed = result?.status !== 'ok';
-    const label = failed ? t('subscribers.load_failed', { error: result?.error ?? '' }) : this.summary();
+    const label = failed ? t('subscribers.load_failed', { error: result?.error ?? '' }) : this.summary(this.subscribers);
     this.container.innerHTML = `
       <div class="moss-section">
         <div class="moss-section__header">
@@ -427,19 +429,32 @@ export class SubscribersSection implements SettingsSection {
 
   // --- Rendering ---------------------------------------------------------
 
+  /** A refused reader stays in the saved list as queued; shown, that row would say they are still waiting. */
+  private listed(): Subscriber[] {
+    return this.subscribers.filter((s) => !(savedOnly(s) && this.notAdded?.emails.has(s.email.toLowerCase())));
+  }
+
+  private listView(): { filtered: Subscriber[]; audience: string; summary: string } {
+    const listed = this.listed();
+    const count = countDeliverable(listed, '').total;
+    return {
+      filtered: this.currentFilter === 'all' ? listed : listed.filter((s) => s.scope === this.currentFilter),
+      audience: count === listed.length ? String(count) : t('subscribers.eligible_count', { count }),
+      summary: this.summary(listed),
+    };
+  }
+
+  private updateList(): void {
+    const { filtered, audience, summary } = this.listView();
+    this.reconcileRows(filtered);
+    this.container!.querySelector('.moss-subscribers__count')!.textContent = audience;
+    this.container!.querySelector('.moss-subscribers__summary')!.textContent = summary;
+  }
+
   private render(): void {
     if (!this.container) return;
-    const filtered = this.currentFilter === 'all'
-      ? this.subscribers
-      : this.subscribers.filter((s) => s.scope === this.currentFilter);
-
-    const count = countDeliverable(this.subscribers, '').total;
-    const audience = count === this.subscribers.length ? String(count) : t('subscribers.eligible_count', { count });
-    const summary = this.summary();
     if (this.container.querySelector('.moss-section')) {
-      this.reconcileRows(filtered);
-      this.container.querySelector('.moss-subscribers__count')!.textContent = audience;
-      this.container.querySelector('.moss-subscribers__summary')!.textContent = summary;
+      this.updateList();
       this.container.querySelector<HTMLElement>('.moss-subscribers__list-footer')!.hidden = this.subscribers.length === 0;
       this.updateStamp();
       this._applyErrorSlot();
@@ -447,6 +462,7 @@ export class SubscribersSection implements SettingsSection {
       return;
     }
 
+    const { filtered, audience, summary } = this.listView();
     const stampLabel = this.stampLabel();
     const stamp = this.stampHtml(stampLabel);
 
@@ -502,8 +518,8 @@ export class SubscribersSection implements SettingsSection {
     if (result.status === 'error') return console.error('[subscribers] readersToAdd failed:', result.error);
     const { count, when, not_added } = result.data;
     // The import's record does not hear of a reader added by hand, by paste or from a CSV.
-    const listed = new Set(this.subscribers.map((s) => s.email.toLowerCase()));
-    this.showNotAdded(not_added.filter((r) => !listed.has(r.email.toLowerCase())));
+    const added = new Set(this.subscribers.filter((s) => !savedOnly(s)).map((s) => s.email.toLowerCase()));
+    this.showNotAdded(not_added.filter((r) => !added.has(r.email.toLowerCase())));
     slot.hidden = count === 0;
     if (slot.hidden) return;
     const words = `subscribers.${when}` as const;
@@ -513,7 +529,13 @@ export class SubscribersSection implements SettingsSection {
   private showNotAdded(readers: NotAdded[]): void {
     const slot = this.container!.querySelector<HTMLElement>('[data-slot="readers-not-added"]')!;
     slot.hidden = readers.length === 0;
-    if (slot.hidden) return;
+    if (slot.hidden) {
+      if (this.notAdded) {
+        this.notAdded = undefined;
+        this.updateList();
+      }
+      return;
+    }
     const said = JSON.stringify(readers);
     // The same row goes back after a refresh, open or closed as the author left it.
     if (said !== this.notAdded?.said) {
@@ -524,7 +546,8 @@ export class SubscribersSection implements SettingsSection {
             `<li><span>${escapeHtml(email)}</span> <span>${escapeHtml(t(`subscribers.not_added_${reason}`))}</span></li>`).join('')}</ul>`;
         },
       });
-      this.notAdded = { said, el };
+      this.notAdded = { said, emails: new Set(readers.map((r) => r.email.toLowerCase())), el };
+      this.updateList();
     }
     if (this.notAdded.el.parentElement !== slot) slot.replaceChildren(this.notAdded.el);
   }
@@ -573,7 +596,7 @@ export class SubscribersSection implements SettingsSection {
     // "click +Add to seed the list" filler the brief removed). The named columns
     // anchor the eye and distinguish "empty list" from "failed to load".
     const cols = this.isMultiLang ? 5 : 4;
-    const label = this.subscribers.length === 0
+    const label = this.listed().length === 0
       ? t('subscribers.empty')
       : t('subscribers.empty_lang');
     return `
@@ -620,12 +643,12 @@ export class SubscribersSection implements SettingsSection {
       </select>`;
   }
 
-  private summary(): string {
+  private summary(listed: Subscriber[]): string {
     const parts = this.isMultiLang ? this.siteLangs.map(scope =>
-      `${this.scopeLabel(scope)} ${countDeliverable(this.subscribers, scope).total.toLocaleString()}`) : [];
+      `${this.scopeLabel(scope)} ${countDeliverable(listed, scope).total.toLocaleString()}`) : [];
     for (const [status, icon] of Object.entries(STATUS_ICONS)) {
       if (!icon.locked) continue;
-      const n = this.subscribers.filter(s => s.status === status).length;
+      const n = listed.filter(s => s.status === status).length;
       if (n) parts.push(`${t(icon.tooltipKey)} ${n.toLocaleString()}`);
     }
     return parts.join('  ·  ');
@@ -667,7 +690,12 @@ export class SubscribersSection implements SettingsSection {
     const current = new Map(Array.from(body.querySelectorAll<HTMLTableRowElement>('tr[data-email]'), (row) => [row.dataset.email!, row]));
     const incoming = new Set(rows.map((s) => s.email));
     for (const [email, row] of current) {
-      if (!incoming.has(email) && !this.removing.has(email)) this.markRemoved(row);
+      if (incoming.has(email) || this.removing.has(email)) continue;
+      // Not a removal: the address may be added again by hand, and then its row returns.
+      if (this.notAdded?.emails.has(email.toLowerCase())) {
+        if (row.contains(document.activeElement)) this.focusAfter(row);
+        row.remove();
+      } else this.markRemoved(row);
     }
     for (const subscriber of rows) {
       if (this.removed.has(subscriber.email)) continue;

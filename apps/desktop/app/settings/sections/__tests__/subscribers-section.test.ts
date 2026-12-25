@@ -59,8 +59,8 @@ function flushPromises(): Promise<void> {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-function sub(email: string) {
-  return { email, scope: '', status: 'confirmed', subscribedAt: '2026-06-01', legacyPreScope: false };
+function sub(email: string, status = 'confirmed') {
+  return { email, scope: '', status, subscribedAt: '2026-06-01', legacyPreScope: false };
 }
 
 describe('SubscribersSection local-first + background pull', () => {
@@ -430,5 +430,79 @@ describe('readers the newsletter service left out', () => {
     await section.refresh();
     await flushPromises();
     expect(slot.hidden).toBe(true);
+  });
+
+  // A refused reader stays in the folder's saved list, so the list still holds a queued row for them.
+  const open = async (rows: ReturnType<typeof sub>[], not_added: typeof readers) => {
+    emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: rows });
+    answer(not_added);
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/gate/folder' });
+    await section.mount(container);
+    await flushPromises();
+    return {
+      section,
+      line: () => container.querySelector<HTMLElement>('[data-slot="readers-not-added"]')!,
+      rows: () => [...container.querySelectorAll<HTMLElement>('tr[data-email]')].map((row) => row.dataset.email),
+      summary: () => container.querySelector('.moss-subscribers__summary')!.textContent,
+      text: () => container.textContent,
+    };
+  };
+
+  it('is one refused address of a 3,002 reader import: not added, and not waiting', async () => {
+    const added = Array.from({ length: 3001 }, (_, i) => sub(`reader-${i}@big.test`, i < 41 ? 'unsubscribed' : 'confirmed'));
+    const panel = await open([...added, sub('reader@example.com', 'queued')], [{ email: 'reader@example.com', reason: 'malformed' }]);
+    expect(panel.line().hidden).toBe(false);
+    expect(panel.line().textContent).toBe('subscribers.not_added_one 1');
+    expect(panel.rows()).toHaveLength(3001);
+    expect(panel.rows()).not.toContain('reader@example.com');
+    expect(panel.summary()).toBe('');
+  });
+
+  it.each(['undeliverable', 'malformed', 'site_limit', 'retry_exhausted'])('for %s are not waiting, and a reader under way still is', async (reason) => {
+    const rows = [sub('a@example.test'), sub('refused@example.test', 'queued'), sub('waits@example.test', 'queued')];
+    const panel = await open(rows, [{ email: 'refused@example.test', reason }]);
+    panel.line().querySelector('button')!.click();
+    expect(panel.line().querySelector('li')!.textContent).toBe(`refused@example.test subscribers.not_added_${reason}`);
+    expect(panel.rows()).toEqual(['a@example.test', 'waits@example.test']);
+    expect(panel.summary()).toBe('subscribers.status_queued 1');
+  });
+
+  it('do not take along readers who unsubscribed or bounced before', async () => {
+    const rows = [sub('left@example.test', 'unsubscribed'), sub('bounced@example.test', 'bounced'), sub('odd@example.test', 'queued')];
+    const panel = await open(rows, [{ email: 'bounced@example.test', reason: 'undeliverable' }, { email: 'odd@example.test', reason: 'malformed' }]);
+    expect(panel.line().textContent).toBe('subscribers.not_added_one 1');
+    expect(panel.rows()).toEqual(['left@example.test', 'bounced@example.test']);
+  });
+
+  it('count a bounce the service knows of together with a malformed address', async () => {
+    const rows = [sub('a@example.test'), sub('bounced@example.test', 'queued'), sub('odd@example.test', 'queued')];
+    const panel = await open(rows, [{ email: 'bounced@example.test', reason: 'undeliverable' }, { email: 'odd@example.test', reason: 'malformed' }]);
+    expect(panel.line().textContent).toBe('subscribers.not_added_other 2');
+    expect([panel.rows(), panel.summary()]).toEqual([['a@example.test'], '']);
+  });
+
+  it('leave the line when the author adds a refused address again and the service accepts it', async () => {
+    const refused = [{ email: 'full@example.test', reason: 'site_limit' }];
+    const panel = await open([sub('full@example.test', 'queued')], refused);
+    expect([panel.line().hidden, panel.rows()]).toEqual([false, []]);
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: [sub('full@example.test')] });
+    await panel.section.refresh();
+    await flushPromises();
+    expect([panel.line().hidden, panel.rows()]).toEqual([true, ['full@example.test']]);
+  });
+
+  it('do not come back as waiting while a refresh asks again', async () => {
+    const panel = await open([sub('odd@example.test', 'queued')], [{ email: 'odd@example.test', reason: 'malformed' }]);
+    expect([panel.rows(), panel.text()?.includes('subscribers.empty')]).toEqual([[], true]);
+    readersToAdd.mockReturnValue(new Promise(() => {}));
+    await panel.section.refresh();
+    await flushPromises();
+    expect([panel.line().hidden, panel.rows(), panel.summary()]).toEqual([false, [], '']);
+
+    answer([]);
+    await panel.section.refresh();
+    await flushPromises();
+    expect([panel.line().hidden, panel.rows(), panel.summary()]).toEqual([true, ['odd@example.test'], 'subscribers.status_queued 1']);
   });
 });
