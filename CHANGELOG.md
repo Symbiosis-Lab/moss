@@ -52,6 +52,15 @@ All notable changes to moss will be documented here.
 - Choose which form answers can become page text. List their field IDs in `publish_fields` under `[forms.<name>]` in `.moss/config.toml`. Every other answer stays in the private archive. A form without the list no longer creates inbox pages. `title` now takes a field ID, not a question's wording.
 - On a phone the foot of a page shows moss's mark alone, without the name under it or the empty line that held it. On a computer the name still appears when you point at the mark or reach it with the keyboard.
 
+## [0.15.36] - 2026-12-25
+
+### Fixed
+
+- Links and embeds work again on sites where several pages share a name, such as the same page in several languages. 0.15.35 left them blank. Each one now leads to the nearest page of that name, in the same language where there is one. If links are missing on a site you published with 0.15.35, publish it once more.
+- When a page does not settle which of several same-named notes is meant, the build and the editor say which one is shown and how to choose another.
+- A `[[/address/]]` link to an address a page sets with `url:` works again.
+- A link or embed whose folder is out of date works again. `[[Old/Plan]]` shows the page when it has moved to another folder. If several pages have the name, moss shows the nearest one. The build and the editor name the page shown and any others.
+
 ## [0.15.35] - 2026-12-22
 
 ### New
