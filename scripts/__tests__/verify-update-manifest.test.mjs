@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,7 +89,7 @@ function step(name) {
 // Runs the prepare job's key step and then the guard step in a stand-in
 // checkout: its last published tag trusts `tagKey` (no desktop config when
 // null), its head names `headKey`, and `gh` answers that tag.
-function runRelease(dir, { tagKey = trusted, headKey = next, pinned = '', tag = 'v0.15.32' } = {}) {
+function runRelease(dir, { tagKey = trusted, headKey = trusted, tag = 'v0.15.32', prerelease = 'false', published = true } = {}) {
   const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: dir, env });
   const conf = join(dir, 'crates/moss-desktop/tauri.conf.json');
   mkdirSync(dirname(conf), { recursive: true });
@@ -108,11 +108,13 @@ function runRelease(dir, { tagKey = trusted, headKey = next, pinned = '', tag = 
   chmodSync(join(dir, 'bin/gh'), 0o755);
   const base = { ...env, PATH: `${join(dir, 'bin')}:${env.PATH}`, RUNNER_TEMP: dir, GITHUB_REPOSITORY: 'example/moss' };
 
+  if (published) copyFileSync(join(dir, 'latest.json'), join(dir, 'release/latest-v2.json'));
+
   const output = join(dir, 'github-output');
   writeFileSync(output, '');
   const keys = spawnSync('bash', ['-c', step('The updater key installed apps trust').body], {
     cwd: dir, encoding: 'utf8',
-    env: { ...base, APP: 'crates/moss-desktop', GITHUB_OUTPUT: output, UNTRACKED_RELEASE: 'v0.15.32', UNTRACKED_RELEASE_PUBKEY: pinned },
+    env: { ...base, APP: 'crates/moss-desktop', GITHUB_OUTPUT: output },
   });
   if (keys.status !== 0) return { ...keys, out: {} };
   const out = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map((l) => l.split(/=(.*)/s).slice(0, 2)));
@@ -120,7 +122,7 @@ function runRelease(dir, { tagKey = trusted, headKey = next, pinned = '', tag = 
   const guard = step('Check the update files against the key installed apps trust');
   assert.ok(guard.start < step('Create the draft release').start, 'the guard runs before the draft release is created');
   const r = spawnSync('bash', ['-c', guard.body], {
-    cwd: dir, encoding: 'utf8', env: { ...base, TRUSTED_PUBKEY: out.trusted_pubkey, LAST_RELEASE: out.last_release },
+    cwd: dir, encoding: 'utf8', env: { ...base, TRUSTED_PUBKEY: out.trusted_pubkey, LAST_RELEASE: out.last_release, PRERELEASE: prerelease },
   });
   return { ...r, out };
 }
@@ -136,23 +138,61 @@ test('release.yml passes a release signed with the key installed apps trust', ()
   assert.equal(r.out.last_release, 'v0.15.32');
 });
 
-test('release.yml falls back to the pinned key when the last tag has no desktop config', () => {
-  assert.equal(runRelease(release(), { tagKey: null, pinned: trusted }).status, 0);
-  assert.equal(runRelease(release({ sig: 'signed-by-other.sig' }), { tagKey: null, pinned: trusted }).status, 1);
+test('a release without the manifest this app asks for stops, and a candidate needs none', () => {
+  assert.notEqual(runRelease(release(), { published: false }).status, 0);
+  assert.equal(runRelease(release(), { published: false, prerelease: 'true' }).status, 0);
+  assert.equal(runRelease(release({ sig: 'signed-by-other.sig' }), { published: false, prerelease: 'true' }).status, 1);
 });
 
-test('the next-key probe runs only while the head names a key apps do not trust yet', () => {
-  const moving = runRelease(release()).out;
-  assert.notEqual(moving.next_key_id, moving.trusted_key_id);
-  assert.match(moving.trusted_key_id, /^[0-9A-F]{16}$/);
-  const settled = runRelease(release(), { headKey: trusted }).out;
-  assert.equal(settled.next_key_id, settled.trusted_key_id);
-  const probe = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
-  assert.match(probe, /name: Prove the next updater key signs\n\s+if: needs\.prepare\.outputs\.next_key_id != needs\.prepare\.outputs\.trusted_key_id/);
+test('a release whose app trusts a key installed apps do not stops', () => {
+  const r = runRelease(release(), { headKey: next });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /names an updater key v0\.15\.32 does not trust/);
 });
 
-test('a later release missing its desktop config fails instead of trusting the pinned key', () => {
-  const r = runRelease(release(), { tagKey: null, pinned: trusted, tag: 'v0.15.33' });
+test('a release after a tag without desktop config fails instead of guessing the key', () => {
+  const r = runRelease(release(), { tagKey: null });
   assert.equal(r.status, 1);
   assert.match(r.stdout + r.stderr, /cannot tell which updater key/);
+});
+
+test('every platform signs its updates with the secret of the key the app trusts', () => {
+  const workflow = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+  const secrets = [...workflow.matchAll(/TAURI_SIGNING_PRIVATE_KEY_BASE64: \$\{\{ secrets\.(\w+) \}\}/g)].map((m) => m[1]);
+  assert.deepEqual(secrets, Array(3).fill('TAURI_SIGNING_NEXT_KEY_BASE64'));
+});
+
+// Runs the manifest step over stand-in signatures and returns the release folder.
+function writeManifests({ prerelease = 'false' } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'update-manifest-'));
+  mkdirSync(join(dir, 'release'));
+  for (const f of ['moss.app.tar.gz', 'moss-aarch64.app.tar.gz', 'moss-x86_64.app.tar.gz', 'setup.exe', 'moss.deb', 'moss.AppImage'])
+    writeFileSync(join(dir, `${f}.sig`), `signature of ${f}`);
+  const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: dir, env });
+  git('init', '-q');
+  git('commit', '-qm', 'release', '--allow-empty');
+  const r = spawnSync('bash', ['-c', step('Write the update manifest').body], {
+    cwd: dir, encoding: 'utf8',
+    env: {
+      ...env, RUNNER_TEMP: dir, GITHUB_SHA: 'HEAD', GITHUB_REPOSITORY: 'Symbiosis-Lab/moss', VERSION: '0.15.36', TAG: 'v0.15.36',
+      PRERELEASE: prerelease, DRY_RUN: 'false', APP_DIR: dir, SETUP_EXE: join(dir, 'setup.exe'), DEB: join(dir, 'moss.deb'), APPIMAGE: join(dir, 'moss.AppImage'),
+    },
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  return join(dir, 'release');
+}
+
+test('a release carries the manifest for apps up to 0.15.35 and the one this app asks for', () => {
+  const files = writeManifests();
+  const old = readFileSync(join(files, 'latest.json'), 'utf8');
+  assert.equal(JSON.parse(old).version, '0.15.36');
+  const address = 'https://github.com/Symbiosis-Lab/moss/releases/latest/download/';
+  const { endpoints } = JSON.parse(readFileSync(join(root, 'crates/moss-desktop/tauri.conf.json'), 'utf8')).plugins.updater;
+  const installer = readFileSync(join(root, 'crates/moss-cli/src/desktop.rs'), 'utf8').match(/const MANIFEST_URL: &str =\s*"([^"]+)"/)[1];
+  assert.deepEqual([...endpoints, installer], Array(2).fill(`${address}latest-v2.json`));
+  assert.equal(readFileSync(join(files, 'latest-v2.json'), 'utf8'), old);
+});
+
+test('a candidate carries no manifest', () => {
+  assert.deepEqual(readdirSync(writeManifests({ prerelease: 'true' })), []);
 });

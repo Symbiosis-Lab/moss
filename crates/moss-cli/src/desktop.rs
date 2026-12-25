@@ -21,17 +21,13 @@ const INSTALL_MAX_TOTAL_UNCOMPRESSED: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
 /// release the app would offer itself. Names the repository the current
 /// release repo becomes at the F6 flip, deliberately ahead of that rename.
 const MANIFEST_URL: &str =
-    "https://github.com/Symbiosis-Lab/moss/releases/latest/download/latest.json";
+    "https://github.com/Symbiosis-Lab/moss/releases/latest/download/latest-v2.json";
 
 /// The updater keys a release may be signed with, written as
 /// `tauri.conf.json`'s `plugins.updater.pubkey` writes one. Lifted rather than
 /// read at runtime: this binary carries no window system and no config loader,
-/// and a public key verifies signatures; it cannot make any. Both stay while
-/// releases move from the first key to the second, which `tauri.conf.json`
-/// already names, so this command installs a release signed by either.
+/// and a public key verifies signatures; it cannot make any.
 const UPDATER_KEYS: &[&str] = &[
-    // 78A8A7FB6895BF72
-    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4QThBN0ZCNjg5NUJGNzIKUldSeXY1Vm8rNmVvZU1rUzQ5TlBWN3JXZ0lWbUExaUszVU9zb29nQXNlekVTaEhGQnEwZVpWZ1AK",
     // 5951B58424939C3D
     "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU5NTFCNTg0MjQ5MzlDM0QKUldROW5KTWtoTFZSV1R1MS91Q3ZmSzBQd3krWTdKdS9nSVVlVlM4aUJCTDlWVU0vK1FqQVBsRGgK",
 ];
@@ -155,7 +151,7 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
 
-    let manifest_text = match moss_build::system::large_download::fetch_text(MANIFEST_URL, "latest.json") {
+    let manifest_text = match moss_build::system::large_download::fetch_text(MANIFEST_URL, "latest-v2.json") {
         Ok(text) => text,
         Err(e) => {
             eprintln!("{e}");
@@ -165,7 +161,7 @@ pub fn run(args: &[String]) -> i32 {
     let manifest: UpdaterManifest = match serde_json::from_str(&manifest_text) {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("latest.json did not parse: {e}");
+            eprintln!("latest-v2.json did not parse: {e}");
             return 2;
         }
     };
@@ -311,7 +307,7 @@ pub fn install_bundle(tarball: &[u8], dest_parent: &Path) -> Result<PathBuf, Ins
     Ok(dest)
 }
 
-/// `latest.json` — the tauri updater manifest, UNSIGNED. Only `platforms` is
+/// `latest-v2.json` — the tauri updater manifest, UNSIGNED. Only `platforms` is
 /// read; serde ignores the manifest's other fields (`version`, `notes`, …) by
 /// default, so there is nothing to name here just to satisfy the parser.
 ///
@@ -364,7 +360,7 @@ impl fmt::Display for InstallError {
 /// The platform entry's url, once THE ARTIFACT BYTES verify against one of
 /// `pubkeys`.
 ///
-/// `latest.json` carries no signature of its own; each entry's `signature`
+/// `latest-v2.json` carries no signature of its own; each entry's `signature`
 /// covers the artifact its `url` names. So what this proves is narrow and
 /// sufficient: these bytes are the ones moss signed for this platform. A
 /// substituted manifest cannot produce bytes that pass.

@@ -2,13 +2,15 @@
 
 Use this whenever a release changes how updates are signed: a new updater key, a new signing setup, a new platform. It proves two things before anyone presses Publish: that apps already installed will accept the new release, and that the new release will accept the one after it.
 
-The app asks a fixed address for updates (`plugins.updater.endpoints` in `crates/moss-desktop/tauri.conf.json`, GitHub's `releases/latest/download/latest.json`). The updater trusts only its built-in TLS roots, so no proxy or test certificate can stand in for GitHub. Until a release is published, the test uses stand-in builds that differ from the real ones in one setting: the update address.
+The app asks a fixed address for updates (`plugins.updater.endpoints` in `crates/moss-desktop/tauri.conf.json`, GitHub's `releases/latest/download/latest-v2.json`). The updater trusts only its built-in TLS roots, so no proxy or test certificate can stand in for GitHub. Until a release is published, the test uses stand-in builds that differ from the real ones in one setting: the update address.
 
 ## 1. Check the files (automatic)
 
 `scripts/verify-update-manifest.sh <latest.json> <files-dir> <pubkey-b64> <last-version>` checks a manifest the way the updater does, using `minisign`. For every platform it verifies the signature against the key (key id, the signature over the file, the signed trusted comment) and that the trusted comment names the manifest's version. It fails when a URL names a file that is not in `<files-dir>` or when the version is not above `<last-version>`. The key is a `plugins.updater.pubkey` value, base64 as it appears in `tauri.conf.json`.
 
-`release.yml` works out once, in its `prepare` job, which key installed apps trust: the one in the last published release's `tauri.conf.json`, not the one being built. Every leg signs with that key (`scripts/sign-update.sh` refuses any other), the check runs before the draft release is created, and a release whose update files installed apps would reject stops there. While `tauri.conf.json` names a different key, the key the release after this one signs with, the Linux leg also proves that key's secret signs. The test is `scripts/__tests__/verify-update-manifest.test.mjs`.
+`release.yml` works out once, in its `prepare` job, which key installed apps trust: the one in the last published release's `tauri.conf.json`, not the one being built. Every leg signs with that key (`scripts/sign-update.sh` refuses any other), the check runs before the draft release is created, and a release whose update files installed apps would reject stops there. A release whose own `tauri.conf.json` names a different key stops too: moving to another key needs its own signing step first.
+
+Two manifests are published. Apps from 0.15.36 on ask for `latest-v2.json`. Apps up to 0.15.35 ask for `latest.json`, and they do not all trust the same key: up to 0.15.32 it is `78A8A7FB6895BF72`, in 0.15.35 it is `5951B58424939C3D`. A manifest holds one signature per platform, so `latest.json` can update only one of the two groups at a time. Never point a later app at it. The test is `scripts/__tests__/verify-update-manifest.test.mjs`.
 
 To run it on a release candidate, download its `release-files` artifact (a candidate's `latest.json` is in it, never uploaded to the release):
 
