@@ -33,7 +33,7 @@ If the other person published something that hasn't reached your computer, moss 
 
 If the page is open in moss when the other change arrives, moss adds it to your text. Where you both changed the same lines, yours stay. Right-click the page and choose **Versions…** to get theirs.
 
-If you both changed it before the drive could pass anything on, because one of you was offline, the drive may leave two files: `About`, and another such as `About 2` or `About (conflicted copy)`. Both are now pages of your site. Copy what you need from the second into the first, then delete the second.
+If you both changed it before the drive could pass anything on, because one of you was offline, the drive may leave two files: `About`, and another such as `About 2` or `About (conflicted copy)`. moss keeps the second off your site and tells you. Copy what you need from it into the first, then delete it; if it is really a page of its own, choose **Publish it as its own page**.
 
 ## When files haven't arrived
 
