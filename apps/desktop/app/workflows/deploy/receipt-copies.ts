@@ -224,7 +224,8 @@ function fixesFor(x: ReceiptCopy): CopyAction[] {
       if (x.why === 'unnamed_account') return ['check', 'skip'];
       return x.why === 'signed_out' ? ['reconnect', 'skip'] : ['retry', 'skip'];
     case 'draft-saved':
-      return ['open-draft', 'skip'];
+      // A message names what the editor did not take; a whole draft asks nothing.
+      return x.message ? ['open-draft', 'skip'] : [];
     case 'scheduled':
       return ['open-draft', 'adopt'];
     default:

@@ -3395,7 +3395,8 @@ describe("DeployHandler", () => {
       expect(publishReceipt.openRunSheet()).toBe(true);
       const draft = document.querySelector<HTMLElement>('[data-row="copy-xcom"]');
       const posted = document.querySelector<HTMLElement>('[data-row="copy-bluesky"]');
-      expect(draft?.querySelector('[data-action="open-draft"]')).not.toBeNull();
+      expect(draft).not.toBeNull();
+      expect(draft?.querySelector('[data-action="open-draft"], [data-action="skip"]')).toBeNull();
       expect(posted?.querySelector("a, .moss-link")).not.toBeNull();
       publishReceipt.PublishReceiptModal.getOpen()?.close();
     });
@@ -4917,7 +4918,7 @@ describe("DeployHandler", () => {
         // Shut again: X is left, LinkedIn's row still stands, and Continue goes on to X.
         await asked[0].end(draft);
         expect(asked).toHaveLength(1);
-        expect(copiesOf().map((x) => [x!.includes(t("copies.action.open_draft")), x!.includes(t("copies.action.retry"))])).toEqual([[true, false], [true, false], [false, true]]);
+        expect(copiesOf().map((x) => [x!.includes(t("copies.action.open_draft")), x!.includes(t("copies.action.retry"))])).toEqual([[false, false], [false, false], [false, true]]);
         await vi.advanceTimersByTimeAsync(3000);
         await press();
         expect(asked.map((x) => x.channel)).toEqual(["substack", "xcom"]);

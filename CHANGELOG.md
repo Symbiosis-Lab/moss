@@ -45,6 +45,7 @@ All notable changes to moss will be documented here.
 - With Preview features on, marking the important part of a picture shows it on the page in the right frame even when the preview took over a second to answer or reloaded while the picture's popover was open.
 - A link to a page whose name has a rare accented capital, such as `H̱okmah`, finds the page again instead of staying blank, and the link picker offers it.
 - An article sent to LinkedIn or X keeps its pictures and cover when the folder remembers the site's older moss address. Before, they were left out, because that address now forwards to the new one.
+- A draft moss saved whole in LinkedIn, Substack, X or Matters no longer shows Open draft and Skip in the publish panel. They stay when a picture or the title did not arrive.
 
 ### New
 
