@@ -101,11 +101,11 @@ describe('what each envelope becomes', () => {
     view.destroy();
   });
 
-  test('a wiki path with a folder the site lacks names the page shown', () => {
+  test('a wiki path no page has names the page shown', () => {
     const cache = { get: (_, embed, wiki) => wiki && !embed
       ? { ...env('link', { candidates: ['texts/a.md'] }), resolved: null } : undefined } satisfies ReferenceCacheRead;
     const [problem] = readProblems(stateWith('[[vault/texts/a]]', cache, { anchor: 0 }));
-    expect(problem.sentence).toBe('This path starts with a folder that is not in the site. moss uses texts/a.md.');
+    expect(problem.sentence).toBe('No page has this path. moss uses texts/a.md.');
     expect(problem.fixes).toEqual(['Use texts/a.md']);
   });
 

@@ -310,7 +310,7 @@ fn resolve_by_route(
     if wiki {
         let (base, _) = split_ref_suffix(text);
         if let Some(note) = moss_core::resolve::fuzzy_path::wiki_note(base, graph, from_source) {
-            return note.file;
+            return note.addressed();
         }
     }
     match route {
@@ -435,7 +435,7 @@ fn plan_one_ref(
     // spelled from the folder's parent.
     let note = wiki.then(|| moss_core::resolve::fuzzy_path::wiki_note(base_text, graph_pre, from_source_pre)).flatten();
     let (t, target_is_dir, own_folder_parent) = match (route, note) {
-        (_, Some(note)) => (note.file, false, None),
+        (_, Some(note)) => (note.addressed(), false, None),
         _ if served.is_some() => (served.as_ref().map(|s| s.page.clone()), false, None),
         (RefRoute::AssetOrEmbed, _) => {
             let verdict = classify_reference_verdict(raw_text, from_source_pre, true, ctx_pre);

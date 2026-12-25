@@ -37,7 +37,7 @@ pub fn resolve_reference(reference: &str, graph: &ContentGraph, from_path: &str)
 /// What a wiki target names among the site's notes.
 #[derive(Debug, Default, PartialEq, Clone)]
 pub struct WikiNote {
-    /// The note the page shows, or none when no note has the written path.
+    /// The note the page shows.
     pub file: Option<String>,
     /// Every note whose path ends in the whole written path, sorted.
     pub matches: Vec<String>,
@@ -51,6 +51,8 @@ pub enum WikiDoubt {
     SeveralMatch,
     /// The path starts with folders this site does not have.
     FolderIgnored(String),
+    /// No note has the path. These have its name; the bare name picks among them.
+    NameOnly(Vec<String>),
 }
 
 impl WikiNote {
@@ -60,26 +62,38 @@ impl WikiNote {
         match self.matches.as_slice() { [only] => Some(only), _ => None }
     }
 
+    /// The note a rename or a removal may act on: not one found by its name alone.
+    pub fn addressed(self) -> Option<String> {
+        self.file.filter(|_| !matches!(self.doubt, Some(WikiDoubt::NameOnly(_))))
+    }
+
     /// The matches with the note shown first, when the author has a choice to make.
     pub fn choices(&self) -> Vec<String> {
-        let (Some(file), Some(_)) = (&self.file, &self.doubt) else { return Vec::new() };
-        std::iter::once(file).chain(self.matches.iter().filter(|m| *m != file)).cloned().collect()
+        let (Some(file), Some(doubt)) = (&self.file, &self.doubt) else { return Vec::new() };
+        let all = if let WikiDoubt::NameOnly(named) = doubt { named } else { &self.matches };
+        std::iter::once(file).chain(all.iter().filter(|m| *m != file)).cloned().collect()
     }
 
     fn warning(&self, reference: &str) -> Option<String> {
-        let file = self.file.as_deref()?;
+        let choices = self.choices();
+        let (file, others) = choices.split_first()?;
         Some(match self.doubt.as_ref()? {
             WikiDoubt::SeveralMatch => format!(
                 "Several pages match [[{reference}]]: showing {file}, not {}. To choose one, write its full path, as in [[/{file}]]",
-                self.choices()[1..].join(", ")),
+                others.join(", ")),
             WikiDoubt::FolderIgnored(folder) => format!(
                 "[[{reference}]] shows {file}: the site has no folder {folder}. Write [[/{file}]]"),
+            WikiDoubt::NameOnly(_) if others.is_empty() => format!(
+                "[[{reference}]] shows {file}: no page has that path. Write [[/{file}]]"),
+            WikiDoubt::NameOnly(_) => format!(
+                "No page has the path [[{reference}]] and several have the name: showing {file}, not {}. To choose one, write its full path, as in [[/{file}]]",
+                others.join(", ")),
         })
     }
 }
 
-/// The note a wiki target names: an address, or a complete trailing path.
-/// Among several, the graph's ranking picks. None delegates non-note forms to
+/// The note a wiki target names: an address, or a complete trailing path, or
+/// else the name alone. Among several, the graph's ranking picks. None delegates non-note forms to
 /// the existing asset and folder rules.
 pub fn wiki_note(reference: &str, graph: &ContentGraph, from: &str) -> Option<WikiNote> {
     use crate::content_graph::{join_written, lang_tree_match, normalize_path};
@@ -115,7 +129,11 @@ pub fn wiki_note(reference: &str, graph: &ContentGraph, from: &str) -> Option<Wi
     let suffix = format!("/{wanted}");
     let mut matches = if named_ext { graph.files_with_stem_of(&path) }
         else { graph.files_with_stem_of(&format!("{path}.md")) };
-    matches.retain(|file| page_stem(file).is_some_and(|stem| stem == wanted || (!explicit && stem.ends_with(&suffix))));
+    matches.retain(|file| page_stem(file).is_some());
+    let named = matches.clone();
+    // The index decides for a bare name: it compares spellings a path does not.
+    let bare = !explicit && !reference.contains('/');
+    matches.retain(|file| bare || page_stem(file).is_some_and(|stem| stem == wanted || (!explicit && stem.ends_with(&suffix))));
     if explicit && matches.len() > 1 {
         let exact: Vec<_> = matches.iter().filter(|file| {
             let written = if named_ext { file.as_str() } else { file.rsplit_once('.').map_or(file.as_str(), |(p, _)| p) };
@@ -140,14 +158,20 @@ pub fn wiki_note(reference: &str, graph: &ContentGraph, from: &str) -> Option<Wi
             }
         }
         // A folder above the site, written by an editor whose vault holds it.
-        // What is left must be a whole path from the site root. A first folder
-        // the site does have makes this a broken path, not a longer one.
+        // What is left must be a whole path from the site root.
         let ignored = page_stem(&found).filter(|stem| !explicit && stem.contains('/'))
             .and_then(|stem| Some(wanted.strip_suffix(&stem)?.strip_suffix('/')?.to_owned()))
             .filter(|folders| !graph.has_top_dir(folders.split('/').next().unwrap_or(folders)));
-        return Some(ignored.map_or_else(WikiNote::default, |folders| WikiNote {
-            file: Some(found), matches, doubt: Some(WikiDoubt::FolderIgnored(folders)),
-        }));
+        let (file, doubt) = match ignored {
+            Some(folders) => (Some(found), WikiDoubt::FolderIgnored(folders)),
+            // The last name has no folder, so it is asked for at most once.
+            None if explicit || named.is_empty() || !reference.contains('/') => return Some(WikiNote::default()),
+            None => {
+                let name = reference.rsplit('/').next().unwrap_or(&reference);
+                (wiki_note(name, graph, from)?.file, WikiDoubt::NameOnly(named))
+            }
+        };
+        return Some(WikiNote { file, matches, doubt: Some(doubt) });
     }
     // The graph may prefer a file beside the page that has only the last name.
     let Some(file) = found.filter(|found| matches.contains(found)).or_else(|| graph.nearest_page(&matches, from)) else {

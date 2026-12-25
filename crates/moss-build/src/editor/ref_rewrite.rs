@@ -228,13 +228,13 @@ pub(crate) fn required_quote(container: &PathContainer, body: &str) -> Option<ch
 }
 
 
-/// The file a reference shows on the page, which is the one its removal follows.
+/// The file whose removal takes this reference with it.
 /// Other forms use the file classifier, since a deployed URL map is optional.
 pub(crate) fn reference_target(form: DestForm, text: &str, from: &str, ctx: &ReferenceContext<'_>) -> Option<String> {
     if form == DestForm::Wiki {
         let (base, _) = moss_core::resolve::fuzzy_path::split_url_path(text);
         if let Some(note) = moss_core::resolve::fuzzy_path::wiki_note(base, ctx.assets, from) {
-            return note.file;
+            return note.addressed();
         }
     }
     classify_reference(text, from, true, ctx).target_path

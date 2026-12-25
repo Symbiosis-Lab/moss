@@ -95,7 +95,7 @@ Use a page's name when it is unique. If two pages are called `Hours.md`, add eno
 | `[[../Hours]]` | Hours one folder up |
 | `[[/Library/Hours]]` | Hours inside Library at the site root |
 
-You can include the `.md` ending. A path starting with `./`, `../` or `/` looks only there. If the file is missing, moss leaves the reference unresolved. If a short name matches several pages, moss uses the nearest one and tells you which.
+You can include the `.md` ending. A path starting with `./`, `../` or `/` looks only there. If the file is missing, moss leaves the reference unresolved. If a short name matches several pages, moss uses the nearest one and tells you which. If no page has the folders you wrote, moss uses the nearest page with that name and tells you its path and any others.
 
 ### Embed a file
 
