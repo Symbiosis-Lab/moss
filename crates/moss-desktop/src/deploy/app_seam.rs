@@ -321,7 +321,7 @@ async fn run_moss_verification_burst(
     let PublicLook { state, public, http_code, pages } =
         look_at_public_site(&home_url, control, summary, &owed, STILL_SERVED_RETRY_DELAY).await;
     if state == PublishVerdictState::Live {
-        remember_confirmed(folder_path, generation_id);
+        remember_confirmed(folder_path, site_id, generation_id);
     }
     log::info!(
         target: "deploy",
@@ -382,15 +382,9 @@ async fn look_at_public_site(
 
 /// Record that `generation_id` was found live, which settles the pages its
 /// publish record still owed a check. A lost write costs one repeated check.
-fn remember_confirmed(folder_path: &str, generation_id: &str) {
-    let saved = crate::domain::config::get_domain_config(folder_path).and_then(|mut config| {
-        if config.last_verified_generation.as_deref() == Some(generation_id) {
-            return Ok(());
-        }
-        config.last_verified_generation = Some(generation_id.to_string());
-        crate::domain::config::save_domain_config(folder_path, &config)
-    });
-    if let Err(e) = saved {
+fn remember_confirmed(folder_path: &str, site_id: &str, generation_id: &str) {
+    let slot = moss_build::config::deployment::moss_slot(site_id);
+    if let Err(e) = moss_build::vault::deployment_state::record_verified(folder_path, &slot, generation_id) {
         log::warn!(target: "deploy", "could not record the confirmed publish: {e}");
     }
 }

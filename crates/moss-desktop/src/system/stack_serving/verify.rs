@@ -567,10 +567,7 @@ pub(super) fn announce(app: &tauri::AppHandle, transition: VerifyTransition) {
             // names this the one writer). The announcement still goes out on
             // failure — the cost of a lost write is one redundant resumed
             // check next launch, never a lie.
-            let persisted = crate::domain::config::get_domain_config(&folder_path).and_then(|mut c| {
-                c.last_verified_generation = Some(verdict.generation.clone());
-                crate::domain::config::save_domain_config(&folder_path, &c)
-            });
+            let persisted = moss_build::vault::deployment_state::record_verified(&folder_path, "onionpress", &verdict.generation);
             if let Err(e) = persisted {
                 log::warn!("[stack-serving] could not persist last_verified_generation: {e}");
             }

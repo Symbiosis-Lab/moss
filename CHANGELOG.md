@@ -7,6 +7,7 @@ All notable changes to moss will be documented here.
 ### Fixed
 
 - The import card of an empty site brings in the whole site. For a Ghost site it opens the sign-in and brings the posts and readers too, as File > Import from URL does.
+- A first publish to moss no longer gets lost in the folder when the site comes online at once. Before, moss could go on as if the site had never been published, and newsletter readers imported from Ghost were not added. If that happened to your site, publish again: the publish is recorded and the readers are added.
 - Imported newsletter readers are added when a newly published site takes a while to come online. Before, they waited until you opened the folder again. Subscribers says what they wait for, and a newsletter you send meanwhile says so too.
 - Signing in to a Ghost site during an import no longer stops with "browser-panel closed while opening". If you cancel the sign-in, the empty site gets its editor back.
 - `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.

@@ -42,6 +42,7 @@ pub fn reconcile_synced_state(mp: &MossPaths) {
             let Some(canonical) = canonical_of(&path) else { continue };
             let named = canonical.file_name().and_then(|n| n.to_str()).is_some_and(|name| names.iter().any(|n| *n == name || (*n == "*" && !name.contains(' '))));
             if named && path.is_file() {
+                let _held = canonical.ends_with("state.toml").then(crate::vault::deployment_state::hold_state);
                 reconcile(&canonical, &path);
             }
         }
@@ -206,6 +207,27 @@ mod tests {
         ] {
             assert_eq!(canonical_of(Path::new(name)).as_deref(), canonical.map(Path::new), "{name}");
         }
+    }
+
+    #[test]
+    fn a_sibling_of_the_state_waits_for_a_write_under_way() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mp = MossPaths::new(tmp.path());
+        write(&mp.state(), "[deployment]\nsite_id = \"blog\"\n");
+        write(&mp.root().join("state 2.toml"), "[history]\nlast = 3\n");
+        let held = crate::vault::deployment_state::hold_state();
+        let (done, finished) = std::sync::mpsc::channel();
+        let root = tmp.path().to_path_buf();
+        let fold = std::thread::spawn(move || {
+            reconcile_synced_state(&MossPaths::new(&root));
+            let _ = done.send(());
+        });
+        assert!(finished.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "merged during another write");
+        write(&mp.state(), "[deployment]\nsite_id = \"blog\"\nonion_name = \"her\"\n");
+        drop(held);
+        fold.join().unwrap();
+        let state = std::fs::read_to_string(mp.state()).unwrap();
+        assert!(state.contains("onion_name") && state.contains("last = 3"), "{state}");
     }
 
     #[test]
