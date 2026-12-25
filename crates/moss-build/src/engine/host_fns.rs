@@ -423,9 +423,9 @@ fn allowed_hosts(host: &EngineHost<'_>) -> crate::plugins::runtime::hosts::Allow
 }
 
 /// The hosts the site itself answers at: the address the person typed in
-/// `.moss/config.toml` with its `www.` form, and its own name on moss hosting
-/// while moss hosts it, since that name redirects to the typed address and
-/// every hop of a redirect is checked. Never an address a publish reported or
+/// `.moss/config.toml` with its `www.` form, and every name it has on moss
+/// hosting while moss hosts it, since those redirect to each other or to the
+/// typed address and every hop is checked. Never an address a publish reported or
 /// `MOSS_SITE_URL` named: plugin code can choose the first, and the second is
 /// not the site.
 fn own_site_hosts(project_path: &str) -> Vec<String> {
@@ -440,13 +440,9 @@ fn own_site_hosts(project_path: &str) -> Vec<String> {
         hosts.push(name.to_string());
         hosts.extend((at_root && !name.starts_with("www.")).then(|| format!("www.{name}")));
     }
-    let moss_hosts = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()).map(|id| {
-        let own: Vec<String> = site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}")).collect();
-        let answered = recorded.site_url.as_deref().and_then(|url| url::Url::parse(url).ok());
-        let answered = answered.as_ref().and_then(|url| own.iter().find(|host| url.host_str() == Some(host)));
-        answered.or(own.first()).cloned()
-    });
-    hosts.extend(moss_hosts.flatten());
+    if let Some(id) = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()) {
+        hosts.extend(site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}")));
+    }
     hosts
 }
 
@@ -2380,6 +2376,12 @@ mod tests {
         let hosted = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\n[deployment.targets.\"moss:blog\"]\nsite_url = \"https://blog.mosspub.page\"\nlast_deployment_url = \"https://blog.mosspub.page\"\n");
         assert!(reach(&hosted, "https://blog.mosspub.page/assets/a.jpg"));
         assert!(!reach(&hosted, "https://other.mosspub.page/"));
+        // The recorded name can be the one that now redirects to the other.
+        let renamed = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\n[deployment.targets.\"moss:blog\"]\nsite_url = \"https://blog.mosspub.com\"\nlast_deployment_url = \"https://blog.mosspub.com\"\n");
+        for url in ["https://blog.mosspub.com/a.png", "https://blog.mosspub.page/a.png"] {
+            assert!(reach(&renamed, url), "{url}");
+        }
+        assert!(!reach(&renamed, "https://other.mosspub.page/") && !reach(&renamed, "https://other.mosspub.com/"));
         let crafted = folder("[site]\n", "[deployment]\nsite_id = \"evil.example/\"\nsite_url = \"https://evil.example/.mosspub.page\"\n");
         assert!(!reach(&crafted, "https://evil.example/"));
         let pathed = folder("[site]\nurl = \"https://example.org/blog\"\n", "[deployment.observed]\nchecked_at = \"2026-12-02T00:00:00Z\"\ncdn_status = \"active\"\n");

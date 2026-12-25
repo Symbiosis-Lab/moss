@@ -44,6 +44,7 @@ All notable changes to moss will be documented here.
 - A property opened from the editor's `+N` menu always opens by its place in the bar. The third one opened used to cover the window's close buttons, and Escape lost the keyboard's place.
 - With Preview features on, marking the important part of a picture shows it on the page in the right frame even when the preview took over a second to answer or reloaded while the picture's popover was open.
 - A link to a page whose name has a rare accented capital, such as `H̱okmah`, finds the page again instead of staying blank, and the link picker offers it.
+- An article sent to LinkedIn or X keeps its pictures and cover when the folder remembers the site's older moss address. Before, they were left out, because that address now forwards to the new one.
 
 ### New
 
