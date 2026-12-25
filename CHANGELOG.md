@@ -4,6 +4,8 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.37] - 2026-12-25
+
 ### Fixed
 
 - An event that links to its page on another site is one link again in a list, with its title, date and place as before. Since 0.15.35 the list also showed the other site's name, the year and a ★.
@@ -27,12 +29,10 @@ All notable changes to moss will be documented here.
 - When a redirect, or a folder's answer about previous and next links, doesn't go through in the check before publishing, the dialog now says so. Before, the buttons came back with no word.
 - A private `<!-- comment -->` below a list no longer appears in the published copy of a page's source when a code block in the list is left open. The same goes for one left open in a definition or a block of HTML. If your site publishes its source, publish it again to replace the copy that is online.
 - moss started through a link to it, such as `/usr/local/bin/moss`, finds its data files again. In 0.15.35 the Mac app started this way left out equations, diagrams and maps, and publishing was refused.
-- A link or embed whose folder is out of date works again. `[[Old/Plan]]` shows the page when it has moved to another folder, and the build and the editor name the page and its full path. This takes back a change of 0.15.35, which left such links blank. If several pages have the name, moss shows the nearest one and names the others. Paths starting with `./`, `../` or `/` still look only there.
-- A page keeps the text and links it had when several notes share a name. `![[plan]]` shows the nearest one again, as before 0.15.35, instead of nothing. When the page does not settle which note is meant, the build and the editor say which one is shown and how to choose another. A `[[/address/]]` link to an address a page sets with `url:` works again too.
 - A folder that holds only drafts no longer gets a page of its own on the published site, so its name stays private until one of them is published. The next publish removes such a page. A folder that also lists a published page, or a page cross-listed with `also_in:`, keeps its page. In the preview, the address of a folder with no published page now says so instead of showing 404.
 - When you replace a picture with one that is also somewhere else in the folder, the page now shows the new picture. Before, it could keep the old one. A site already published that way is corrected the next time you build and publish it.
 - A link you follow in the preview just as moss refreshes the page now opens. Before, the preview could stay on the page you were leaving.
-- Edit paragraph in the preview's menu opens the paragraph you clicked, even right after you add lines above it. Before, the cursor could land where that paragraph used to be.
+- Edit paragraph in the preview's menu now finds the paragraph in most cases after you add lines above it. It can still put the cursor on the wrong line now and then.
 - When a second preview takes a folder and gives it back, the first one shows every save again. Before, saves made after that did not appear.
 - `moss publish --prebuilt` stops before it sends anything when the site online has letters, mailing lists or members' pages, and names them. Before, publishing a ready-made folder took them off the site without saying so. Publish from the site's sources instead.
 - A channel stays shown as signed in from the first sign-in on, even before its network says whose account it is. A posted copy tied to a known account waits until moss knows it is the same one, and Check asks.

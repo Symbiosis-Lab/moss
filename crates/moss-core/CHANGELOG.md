@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-25
+
 ### Added
 
 - `media::Position::Area` (`focus:X%,Y%,W%,H%`) marks an area of a picture; `Position::in_frame` gives the `object-position` that keeps as much of it as a frame's shape allows. `media::FrameKind` lists the frames moss draws with their shapes, `ImageRenderOptions::frames` names the ones a picture is drawn in, and each is written on it as a `--moss-at-*` property. `whole` is a fit word, the same as `contain`.
@@ -26,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** `resolve::fuzzy_path::wiki_notes` is replaced by `wiki_note`, which returns a `WikiNote` with the chosen note and, in a `WikiDoubt`, why the choice was not certain. `WikiDoubt::NameOnly` is a path no note has, answered by the name alone; `WikiNote::addressed` leaves such a note out, for a caller that rewrites text. `resolve_wikilink_warned` returns the resolution with its warning.
 - **BREAKING:** `ReferenceKind::AmbiguousNote` is removed: such a reference now resolves.
+- **BREAKING:** `content_graph::GraphRead` has a new variant, `TopDir`, which records whether a name is a top-level folder. A match over `GraphRead` needs the new arm.
 
 ## [0.31.0] - 2026-12-13
 
