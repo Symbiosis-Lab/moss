@@ -12,6 +12,7 @@ All notable changes to moss will be documented here.
 - When a page does not settle which of several same-named notes is meant, the build and the editor say which one is shown and how to choose another.
 - A `[[/address/]]` link to an address a page sets with `url:` works again.
 - A link or embed whose folder is out of date works again. `[[Old/Plan]]` shows the page when it has moved to another folder. If several pages have the name, moss shows the nearest one. The build and the editor name the page shown and any others.
+- moss asks for updates at a new address, so that a later version can reach every older one. moss 0.15.32 and older cannot install 0.15.36 by themselves; the version after it can.
 
 ## [0.15.35] - 2026-12-22
 
