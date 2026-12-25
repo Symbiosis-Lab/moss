@@ -73,10 +73,10 @@ describe('what each envelope becomes', () => {
   test.each([
     ['[[note#intro|label]]', '[[/d/note.md#intro|label]]'],
     ['![[note#intro|50%]]', '![[/d/note.md#intro|50%]]'],
-  ])('an ambiguous %s has no winner and offers every exact path', (doc, fixed) => {
+  ])('an ambiguous %s names the page shown and offers every exact path', (doc, fixed) => {
     const candidates = ['a', 'b', 'c', 'd'].map((dir) => dir + '/note.md');
     const cache = { get: (_, embed, wiki) => wiki && embed === doc.startsWith('!')
-      ? { ...env('ambiguous-note', { candidates }), resolved: null } : undefined } satisfies ReferenceCacheRead;
+      ? { ...env(embed ? 'transclusion' : 'link', { candidates }), resolved: null } : undefined } satisfies ReferenceCacheRead;
     const view = new EditorView({
       state: EditorState.create({
         doc, selection: { anchor: doc.indexOf('note') },
@@ -90,15 +90,23 @@ describe('what each envelope becomes', () => {
     });
     const [problem] = readProblems(view.state);
     expect(problem).toMatchObject({
-      consequence: 'warns', sentence: 'Several pages match. Choose one.',
+      consequence: 'warns', sentence: 'Several pages match. moss uses a/note.md.',
       fixes: candidates.map((path) => 'Use ' + path),
     });
-    expect(doc.startsWith('!') ? openEmbedPopover(view, 0, 'pinned') : modK(view)).toBe(true);
+    expect(doc.startsWith('!') ? openCardAt(view, problem.from) : modK(view)).toBe(true);
     const buttons = view.dom.querySelectorAll<HTMLButtonElement>('.cm-reference-card-actions button');
     expect(buttons).toHaveLength(4);
     buttons[3].click();
     expect(view.state.doc.toString()).toBe(fixed);
     view.destroy();
+  });
+
+  test('a wiki path no page has names the page shown', () => {
+    const cache = { get: (_, embed, wiki) => wiki && !embed
+      ? { ...env('link', { candidates: ['texts/a.md'] }), resolved: null } : undefined } satisfies ReferenceCacheRead;
+    const [problem] = readProblems(stateWith('[[vault/texts/a]]', cache, { anchor: 0 }));
+    expect(problem.sentence).toBe('No page has this path. moss uses texts/a.md.');
+    expect(problem.fixes).toEqual(['Use texts/a.md']);
   });
 
   test('a missing image blocks publishing and says what moss looked for', () => {

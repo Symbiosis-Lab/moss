@@ -170,15 +170,15 @@ fn rename_scan_and_delete_see_the_same_references() {
     let root = r.canonicalize().unwrap();
     let abs = |rel: &str| root.join(rel).to_string_lossy().to_string();
 
-    // Only the explicit wiki path and the Markdown link name the first copy.
+    // All three forms name the first copy.
     let g = graph_for(r);
-    assert_eq!(build_pick("[[dup]]\n", "top.md", &g), None);
+    assert_eq!(build_pick("[[dup]]\n", "top.md", &g).as_deref(), Some("x/dup.md"));
     assert_eq!(build_pick("[[/x/dup.md]]\n", "top.md", &g).as_deref(), Some("x/dup.md"));
     assert_eq!(build_pick("[t](dup.md)\n", "top.md", &g).as_deref(), Some("x/dup.md"));
 
     let plan = plan_moves(&root, &[(abs("x/dup.md"), abs("x/renamed.md"))]).expect("plan");
     let scan = scan_project_references_to(&root.join("x/dup.md"), &root).expect("scan").hits;
-    let expected = ["/x/dup.md", "dup.md"];
+    let expected = ["/x/dup.md", "dup", "dup.md"];
     let mut edits: Vec<_> = plan.edits.iter().map(|e| e.old_text.as_str()).collect();
     edits.sort_unstable();
     assert_eq!(edits, expected, "rename plan");
@@ -192,10 +192,10 @@ fn rename_scan_and_delete_see_the_same_references() {
     assert_eq!(plan_y.edits.len(), 0, "rename plan, other copy");
     assert_eq!(scan_y.len(), 0, "reference scan, other copy");
 
-    // Delete's cleanup removes exactly those two references.
+    // Delete's cleanup removes exactly those three references.
     clean_references_to_paths(&root, &[abs("x/dup.md")]).expect("clean");
     let after = fs::read_to_string(root.join("top.md")).unwrap();
-    assert_eq!(after, "See [[dup]] and  and .\n");
+    assert_eq!(after, "See  and  and .\n");
 }
 
 /// A target that, joined to the page's folder, names an existing file means
@@ -243,7 +243,7 @@ fn a_rename_rewrites_the_references_that_name_the_file_and_only_those() {
     assert_eq!(text, "![one](../c/q.png)\n![[../c/q.png|two]]\n![three](c/p.png)\n[four](../c/q.png)\n");
 }
 
-/// Markdown starts beside the page. A wiki suffix matching both locations needs an explicit base.
+/// Markdown and wiki paths both start beside the page.
 #[test]
 fn the_path_from_the_page_beats_the_path_from_the_site_root() {
     let _turn = crate::site::turn();
@@ -258,13 +258,12 @@ fn the_path_from_the_page_beats_the_path_from_the_site_root() {
     }
     assert_eq!(build_pick("[[/notes/a.md]]\n", page, &g).as_deref(), Some("notes/a.md"));
     for text in ["notes/a.md", "notes/a"] {
-        assert_eq!(build_pick(&format!("[[{text}|x]]\n"), page, &g), None);
+        assert_eq!(build_pick(&format!("[[{text}|x]]\n"), page, &g).as_deref(), Some("blog/notes/a.md"));
         let target = RefTarget { is_wiki: true, text: text.into(), is_embed: false };
         let result = resolve_references_batch(&[target], page, d.path(), EditorScope::Site);
         let answer = &result[0];
-        assert_eq!(answer.kind, ReferenceKind::AmbiguousNote);
-        assert_eq!(answer.candidates, ["blog/notes/a.md", "notes/a.md"]);
-        assert!(answer.resolved_path.is_none() && answer.url.is_none());
+        assert!(answer.resolved_path.as_deref().is_some_and(|p| p.ends_with("/blog/notes/a.md")), "{answer:?}");
+        assert!(answer.candidates.is_empty(), "the path as written settles it");
     }
 }
 

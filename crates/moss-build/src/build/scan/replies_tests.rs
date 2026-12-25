@@ -78,7 +78,7 @@ fn a_loop_of_replies_ends_where_it_closes() {
 }
 
 #[test]
-fn only_a_unique_wiki_note_can_be_the_parent_of_a_reply() {
+fn the_parent_of_a_reply_is_the_nearest_matching_note() {
     let docs = [
         note("notes/a.md", "2026-01-01", None),
         note("archive/a.md", "2026-01-01", None),
@@ -86,6 +86,6 @@ fn only_a_unique_wiki_note_can_be_the_parent_of_a_reply() {
         note("notes/c.md", "2026-01-02", page("./a")),
     ];
     let links = Replies::build(&docs, &graph(&docs));
-    assert_eq!(links.parent(2), None);
+    assert_eq!(links.parent(2), Some(0));
     assert_eq!(links.parent(3), Some(0));
 }

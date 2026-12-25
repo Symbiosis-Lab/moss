@@ -394,13 +394,13 @@ fn a_declared_block_is_not_an_unknown_shortcode_to_the_editor() {
 }
 
 #[test]
-fn wiki_notes_in_preview_do_not_fall_back_to_a_neighbor() {
+fn wiki_notes_in_preview_link_the_nearest_match_and_a_literal_path_only_its_own() {
     let inputs = site(&["a/post.md", "a/topic.md", "b/topic.md", "topic.md"]);
     let from = "a/post.md";
     let missing = "[[topic|Choose]] [[wrong/topic]] ![[./absent/topic.md]]";
-    assert_eq!(check_page(from, missing, &inputs).len(), 3);
+    assert_eq!(check_page(from, missing, &inputs).len(), 2);
     let page = render_page(from, "[[topic|Choose]] [[wrong/topic]]", &inputs);
-    assert!(page.body_html.contains("Choose") && !page.body_html.contains("href="), "{}", page.body_html);
+    assert_eq!(page.body_html.matches(r#"href="a/topic/""#).count(), 2, "{}", page.body_html);
     let page = render_page(from, "[[./topic]] [[/topic]] [[/b/topic#A heading]]", &inputs);
     for link in ["a/topic/", "topic/", "b/topic/#a-heading"] {
         assert!(page.body_html.contains(&format!(r#"href="{link}""#)), "{}", page.body_html);

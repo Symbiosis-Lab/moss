@@ -122,7 +122,7 @@ fn page_preference_score(ref_ext: Option<&str>, candidate: &str) -> (u8, usize) 
 /// This is used as a tiebreaker in [`ContentGraph::resolve_path`] so that
 /// `![[footer]]` from `zh-hans/about.md` picks `zh-hans/footer.md` over a
 /// root-level `footer.md`, and conversely root sources prefer root candidates.
-fn lang_tree_match(candidate: &str, from_lang: Option<&str>) -> u8 {
+pub(crate) fn lang_tree_match(candidate: &str, from_lang: Option<&str>) -> u8 {
     let cand_lang = crate::home::lang_tree_prefix(candidate);
     match (from_lang, cand_lang) {
         (Some(f), Some(c)) if f.eq_ignore_ascii_case(c) => 1,
@@ -466,6 +466,13 @@ impl ContentGraph {
         found
     }
 
+    /// Whether the site has a folder with this normalized name at its root.
+    pub(crate) fn has_top_dir(&self, name: &str) -> bool {
+        let answer = self.top_dirs.contains(name);
+        note(|| GraphRead::TopDir { name: name.to_owned(), answer });
+        answer
+    }
+
     /// The page at the normalized path `key` plus a page extension, `.md` first.
     fn page_at(&self, key: &str) -> Option<String> {
         PAGE_EXTENSIONS.iter().find_map(|ext| self.path_index.get(&format!("{key}.{ext}"))).map(|&i| self.files[i].clone())
@@ -495,6 +502,15 @@ impl ContentGraph {
             Some(exact) => (exact.clone(), true),
             None => (self.files[idx].clone(), false),
         }
+    }
+
+    /// The one of these pages nearest to `from`, by the ranking a name search uses.
+    pub(crate) fn nearest_page(&self, pages: &[String], from: &str) -> Option<String> {
+        let candidates: Vec<usize> =
+            pages.iter().filter_map(|page| self.path_index.get(&normalize_path(page)).copied()).collect();
+        let norm_from = normalize_path(from);
+        let from_lang = crate::home::lang_tree_prefix(&norm_from);
+        self.nearest(&candidates, None, &norm_from, from_lang, &mut Vec::new()).map(|i| self.files[i].clone())
     }
 
     /// The nearest of several same-named files to the page `norm_from`: a file
@@ -903,6 +919,7 @@ pub enum GraphRead {
     Resolve { reference: String, from: String, answer: Option<PathResolution> },
     StemOf { reference: String, answer: Vec<String> },
     Contains { path: String, answer: bool },
+    TopDir { name: String, answer: bool },
 }
 
 impl GraphRead {
@@ -912,6 +929,7 @@ impl GraphRead {
             Self::Resolve { reference, from, answer } => graph.resolve_unrecorded(reference, from) == *answer,
             Self::StemOf { reference, answer } => graph.stem_of_unrecorded(reference) == *answer,
             Self::Contains { path, answer } => graph.contains_unrecorded(path) == *answer,
+            Self::TopDir { name, answer } => graph.top_dirs.contains(name) == *answer,
         }
     }
 

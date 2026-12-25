@@ -9,7 +9,7 @@ import { extractImageTargets, inShortcodeBody, shortcodeBlockField, shortcodeBod
 import { embedAt } from '../embed-lines';
 import { buildHoverDom, type AssetReferenceEnvelope } from '../../../asset-preview';
 import { assetBustQuery } from '../../../asset-bust';
-import { closeCard, openCardAt, removeEmbed, replaceAsset } from '../../../cm-reference-card';
+import { closeCard, removeEmbed, replaceAsset } from '../../../cm-reference-card';
 import { problemAt } from '../../../cm-problems';
 import { t } from '../../../../i18n/index';
 import { closePopover, openPopover, popoverBodies, popoverShellExtension, popoverState, type PopoverBody, type PopoverTarget } from './popover-shell';
@@ -80,13 +80,8 @@ export function openEmbedPopover(view: EditorView, at: number, mode: 'peek' | 'p
   const { target } = embed;
   // A pinned open of any picture replaces one still waiting for its answer.
   if (mode === 'pinned') view.plugin(openWhenResolved)?.wait(null);
-  const problem = problemAt(view.state, embed.from, embed.to);
-  const missing = problem?.consequence === 'blocks';
+  const missing = problemAt(view.state, embed.from, embed.to)?.consequence === 'blocks';
   const answer = deps.resolved.get(target, true, embed.wiki);
-  if (mode === 'pinned' && answer?.kind.kind === 'ambiguous-note' && problem) {
-    closePopover(view);
-    return openCardAt(view, problem.from);
-  }
   const kind = missing ? MISSING : KINDS[answer?.kind.kind ?? ''];
   if (!kind) {
     // Pinned before the resolver has answered: it opens when the answer comes, unless the document changes first.

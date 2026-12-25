@@ -2123,7 +2123,8 @@ const EN = {
 
   // [problem] — content problems marked in the editor
   'problem.image_ambiguous': 'Several files are named {name}. moss uses {winner}.',
-  'problem.note_ambiguous': 'Several pages match. Choose one.',
+  'problem.note_ambiguous': 'Several pages match. moss uses {winner}.',
+  'problem.note_folder': 'No page has this path. moss uses {winner}.',
   'problem.image_case': 'In your folder this file is spelled {name}.',
   'problem.link_moved': 'This page moved to {canonical}. The old address forwards there.',
   'problem.link_mismatch': "This address differs from the page's own, {canonical}, and may not work once published.",
@@ -4156,7 +4157,8 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.domain.hint_invalid_chars': 'Nur Buchstaben, Ziffern und Bindestriche sind erlaubt',
     'publish.check_failed': 'Prüfung fehlgeschlagen',
     'problem.image_ambiguous': 'Mehrere Dateien heißen {name}. moss verwendet {winner}.',
-    'problem.note_ambiguous': 'Mehrere Seiten passen. Wähle eine aus.',
+    'problem.note_ambiguous': 'Mehrere Seiten passen. moss verwendet {winner}.',
+    'problem.note_folder': 'Keine Seite hat diesen Pfad. moss verwendet {winner}.',
     'problem.image_case': 'In deinem Ordner wird diese Datei {name} geschrieben.',
     'problem.link_moved': 'Diese Seite wurde nach {canonical} verschoben. Die alte Adresse leitet dorthin weiter.',
     'problem.link_mismatch': 'Diese Adresse weicht von der eigenen Adresse der Seite ab, {canonical}, und funktioniert nach der Veröffentlichung womöglich nicht.',
@@ -6207,7 +6209,8 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
 
     // [problem]
     'problem.image_ambiguous': '有多个文件名为 {name}。青苔使用的是 {winner}。',
-    'problem.note_ambiguous': '有多个匹配的页面。请选择一个。',
+    'problem.note_ambiguous': '有多个匹配的页面。青苔使用的是 {winner}。',
+    'problem.note_folder': '没有页面在这个路径。青苔使用的是 {winner}。',
     'problem.image_case': '这个文件在你的文件夹里写作 {name}。',
     'problem.link_moved': '这个页面已移到 {canonical}。旧地址会转到那里。',
     'problem.link_mismatch': '这个地址与页面本身的地址 {canonical} 不一致，发布后可能无法打开。',
@@ -8310,7 +8313,8 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
 
     // [problem]
     'problem.image_ambiguous': '有多個檔案名為 {name}。青苔使用的是 {winner}。',
-    'problem.note_ambiguous': '有多個符合的頁面。請選擇一個。',
+    'problem.note_ambiguous': '有多個符合的頁面。青苔使用的是 {winner}。',
+    'problem.note_folder': '沒有頁面在這個路徑。青苔使用的是 {winner}。',
     'problem.image_case': '這個檔案在你的資料夾裡寫作 {name}。',
     'problem.link_moved': '這個頁面已移到 {canonical}。舊地址會轉到那裡。',
     'problem.link_mismatch': '這個地址與頁面本身的地址 {canonical} 不一致，發佈後可能無法開啟。',

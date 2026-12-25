@@ -192,6 +192,7 @@ mod services_follow_the_account_test;
 mod shadowed_index_md_test;
 mod share_card_theme_test;
 mod share_image_pick_test;
+mod shared_note_name_test;
 mod site;
 mod publish_source_test;
 mod site_icon_verify_test;

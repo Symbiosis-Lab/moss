@@ -136,9 +136,9 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
 name = "ammonia"
-version = "4.1.9"
+version = "4.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "935c841d86ee68ba89a983ea6e4255436f769ab1e2b701574653baf4b30739ce"
+checksum = "efe74b508f7cb60033ac83660972f3260f69dee77fb3bd6d61e251ceb3b531f6"
 dependencies = [
  "cssparser 0.37.0",
  "html5ever 0.39.0",
@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "moss-cli"
-version = "0.15.35"
+version = "0.15.36"
 dependencies = [
  "base64 0.21.7",
  "dotenvy",
@@ -4796,7 +4796,7 @@ dependencies = [
 
 [[package]]
 name = "moss-core"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "basic-toml",
  "proptest",
@@ -4813,7 +4813,7 @@ dependencies = [
 
 [[package]]
 name = "moss-desktop"
-version = "0.15.35"
+version = "0.15.36"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4896,7 +4896,7 @@ dependencies = [
 
 [[package]]
 name = "moss-server"
-version = "0.15.35"
+version = "0.15.36"
 dependencies = [
  "axum",
  "moss-build",

@@ -309,8 +309,8 @@ fn resolve_by_route(
 ) -> Option<String> {
     if wiki {
         let (base, _) = split_ref_suffix(text);
-        if let Some(mut notes) = moss_core::resolve::fuzzy_path::wiki_notes(base, graph, from_source) {
-            return (notes.len() == 1).then(|| notes.remove(0));
+        if let Some(note) = moss_core::resolve::fuzzy_path::wiki_note(base, graph, from_source) {
+            return note.addressed();
         }
     }
     match route {
@@ -433,9 +433,9 @@ fn plan_one_ref(
     //
     // `own_folder_parent`: a folder note's `![[Opera/]]` names its own folder,
     // spelled from the folder's parent.
-    let notes = wiki.then(|| moss_core::resolve::fuzzy_path::wiki_notes(base_text, graph_pre, from_source_pre)).flatten();
-    let (t, target_is_dir, own_folder_parent) = match (route, notes) {
-        (_, Some(mut hits)) => ((hits.len() == 1).then(|| hits.remove(0)), false, None),
+    let note = wiki.then(|| moss_core::resolve::fuzzy_path::wiki_note(base_text, graph_pre, from_source_pre)).flatten();
+    let (t, target_is_dir, own_folder_parent) = match (route, note) {
+        (_, Some(note)) => (note.addressed(), false, None),
         _ if served.is_some() => (served.as_ref().map(|s| s.page.clone()), false, None),
         (RefRoute::AssetOrEmbed, _) => {
             let verdict = classify_reference_verdict(raw_text, from_source_pre, true, ctx_pre);
@@ -448,7 +448,7 @@ fn plan_one_ref(
     };
     let Some(t) = t else {
         // Unresolved before the move: leave it alone (case 4 of the
-        // invariant). A wiki note with several matches has no target.
+        // invariant).
         return Ok(None);
     };
     let map_t = map_path(&t, expanded_moves);
