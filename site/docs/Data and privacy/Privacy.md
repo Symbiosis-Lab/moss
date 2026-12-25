@@ -68,10 +68,9 @@ Every site published with moss counts its visits ([[Analytics]]). The counter se
 - the page, and the name of the site the reader came from
 - browser, operating system, and whether the screen is a phone's, a tablet's or a computer's
 - campaign tags in the link (`utm_source` and `utm_medium`)
-- clicks on buttons the site marks for counting, on links to other sites and on downloads
-- roughly how far the reader scrolled and how long the page was on screen
+- clicks on the buttons and links the site marks for counting
 
-With each visit our server keeps the country the reader's IP address belongs to. It doesn't keep the clicks on links to other sites and downloads, the scrolling or the time.
+With each visit our server keeps the country the reader's IP address belongs to.
 
 The reader's IP address is never stored with a visit. It's turned into a code that changes every day and differs from site to site.
 

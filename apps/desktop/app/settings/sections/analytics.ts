@@ -36,7 +36,6 @@ import {
   createPagesTable,
   createBarChart,
   createTable,
-  createEngagement,
   createLastSynced,
 } from './analytics-widgets';
 
@@ -490,23 +489,12 @@ export class AnalyticsSection implements SettingsSection {
       ));
     }
 
-    // f. How pages were read
-    if (filteredP.engagement) {
-      wrapper.appendChild(createEngagement(filteredP.engagement));
-    }
-
-    // g. Named clicks, links out, downloads: one row per target, its count and distinct visitors
-    const targetTables = [
-      [t('analytics.section_events'), t('analytics.col_event'), filteredP.events],
-      [t('analytics.section_links_out'), t('analytics.col_site'), filteredP.linksOut],
-      [t('analytics.section_downloads'), t('analytics.col_file'), filteredP.downloads],
-    ] as const;
-    for (const [title, first, targets] of targetTables) {
-      if (targets.length === 0) continue;
+    // f. Named events
+    if (filteredP.events.length > 0) {
       wrapper.appendChild(createTable(
-        title,
-        [{ label: first }, { label: t('analytics.col_count'), numeric: true }, { label: t('analytics.col_visitors'), numeric: true }],
-        targets.map((x) => [x.event, x.count, x.visitors]),
+        t('analytics.section_events'),
+        [{ label: t('analytics.col_event') }, { label: t('analytics.col_count'), numeric: true }, { label: t('analytics.col_visitors'), numeric: true }],
+        filteredP.events.map((e) => [e.event, e.count, e.visitors]),
       ));
     }
 

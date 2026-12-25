@@ -114,9 +114,6 @@ describe('parseEventsJsonl', () => {
       event: 'click',
       visitor: 'a1b2c3d4e5f60718',
       utmCampaign: 'spring',
-      kind: 'click',
-      scroll: null,
-      visible: null,
     };
     const line = JSON.stringify(full);
     const result = parseEventsJsonl(line);
@@ -157,21 +154,13 @@ describe('visitor field', () => {
 });
 
 describe('row kind', () => {
-  it('reads a row without a kind the way the server types it: no event is a pageview, an event is a click', () => {
+  it('keeps visits and named events, with or without a kind, and leaves out any other', () => {
     const raw = [
       '{"id":1,"ts":100,"path":"/","event":null}',
-      '{"id":2,"ts":101,"path":"/","event":"signup"}',
+      '{"id":2,"ts":101,"path":"/","event":"signup","kind":"click"}',
+      '{"id":3,"ts":102,"path":"/","event":null,"kind":"pageview","utmCampaign":"spring"}',
+      '{"id":4,"ts":103,"path":"/","kind":"engage","scroll":75}',
     ].join('\n');
-    expect(parseEventsJsonl(raw).map((r) => r.kind)).toEqual(['pageview', 'click']);
-  });
-
-  it('leaves out a row whose kind this app has no table for', () => {
-    expect(parseEventsJsonl('{"id":1,"ts":100,"path":"/","kind":"search"}')).toEqual([]);
-  });
-
-  it('keeps the kind, scroll, time on screen and campaign the server sent', () => {
-    const raw = '{"id":1,"ts":100,"path":"/a","event":null,"kind":"engage","scroll":75,"visible":"10-30s","utmCampaign":"spring"}';
-    const [row] = parseEventsJsonl(raw);
-    expect(row).toMatchObject({ kind: 'engage', scroll: 75, visible: '10-30s', utmCampaign: 'spring' });
+    expect(parseEventsJsonl(raw).map((r) => [r.id, r.event, r.utmCampaign])).toEqual([[1, null, null], [2, 'signup', null], [3, null, 'spring']]);
   });
 });

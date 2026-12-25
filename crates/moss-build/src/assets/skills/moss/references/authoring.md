@@ -440,6 +440,56 @@ partial: true
 
 For an animated or interactive drawing, write the still version in the partial and let the theme script enhance it: it finds `svg[data-figure]`, reads `dataset.figure`, and replaces or animates the still. With no script, or when the script bails out, the reader sees the static drawing. Honour reduced motion in the script itself, `window.matchMedia("(prefers-reduced-motion: reduce)").matches`, and leave the static drawing in place when it is true. moss gives no motion switch of its own: reduced motion is the site's job, in CSS with a `prefers-reduced-motion` media query and in script with `matchMedia`.
 
+## Counting clicks and other events
+
+A site published to mosspub.com, or to a domain connected to it, counts its visits; on another host this section does nothing. To count something else, give it a name with `data-track`: each click on the element, or on anything inside it, counts once under that name. The nearest name wins. The counts are in Settings › Analytics, under Events.
+
+| To count | Write |
+|---|---|
+| A button in `:::buttons` | nothing: moss names it after its text (`give-now`) |
+| A link in markdown | `::: {track=donate}` on the line before it, `:::` on the line after |
+| A link, button or form button in HTML | `data-track="donate"` on it |
+| An amount, a language or another detail | one name each: `donate-25`, `donate-50` |
+| Many links, downloads, how far a page is read | `.moss/theme/script.js`, below |
+
+A name starts with a letter or digit, then has only letters, digits, `-` and `_`. A click with any other name isn't counted, and the browser's console says so. What comes after 64 characters is cut off, so two long names with the same beginning become one. The preview counts nothing, so test on the published site.
+
+```js
+// The counter starts after this script, so wait until the page has loaded.
+document.addEventListener('DOMContentLoaded', () => {
+  const name = (text) => text.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^[-\p{M}]+|-+$/gu, '').slice(0, 50);
+  for (const link of document.querySelectorAll('a[href]')) {
+    // Skip mail and phone links, and keep a name that is already there.
+    if (!link.protocol?.startsWith('http') || link.closest('[data-track]')) continue;
+    if (/\.(pdf|zip|epub|mp3)$/i.test(link.pathname)) {
+      let file = link.pathname.split('/').pop();
+      try { file = decodeURIComponent(file); } catch { /* not valid UTF-8: keep it as written */ }
+      link.dataset.track = 'file-' + name(file);
+    } else if (link.host !== location.host) link.dataset.track = 'to-' + name(link.hostname);
+  }
+
+  // Something that is not a click: click a hidden element that has the name.
+  const count = (event) => {
+    const el = document.createElement('span');
+    el.hidden = true;
+    el.dataset.track = event;
+    document.body.append(el);
+    el.click();
+    el.remove();
+  };
+  const parts = document.querySelectorAll('article.container > *');
+  // A page that fits on the screen has nothing to scroll.
+  if (!parts.length || document.documentElement.scrollHeight <= innerHeight) return;
+  new IntersectionObserver((seen, watch) => {
+    if (!seen.some((s) => s.isIntersecting)) return;
+    watch.disconnect();
+    count('read-half');
+  }).observe(parts[Math.floor(parts.length / 2)]);
+});
+```
+
+Count only what answers a question the site has. Never build a name from what a reader typed or from anything that points to one person. Whether readers must agree first depends on what is counted, why, and the law where they live; name the counted clicks in the site's own privacy page.
+
 ## Pages read without JavaScript
 
 Every page serves its words in its HTML. A crawler, a reader's mode, a feed reader and a slow connection get the page without running a script, so a sentence that only a script writes is not on the page for them. Scripts enhance: they animate, switch, fetch, play. They do not supply text.

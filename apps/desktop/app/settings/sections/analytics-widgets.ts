@@ -17,8 +17,6 @@
 import { COUNTRY_NAMES } from './geo-paths';
 import { localDayKey } from './analytics-aggregate';
 import { t, formatDate, formatNumber } from '@symbiosis-lab/moss-ui/ui/i18n/index';
-import type { Engagement } from './analytics-aggregate';
-import type { VISIBLE_RANGES } from './analytics-events';
 
 // ---------------------------------------------------------------------------
 // Module-scope constants
@@ -561,7 +559,6 @@ export function createTable(
   title: string,
   columns: readonly TableColumn[],
   rows: ReadonlyArray<ReadonlyArray<string | number | null>>,
-  note?: string,
 ): HTMLElement {
   const section = document.createElement('div');
   section.style.marginBottom = '24px'; // positional: section spacing
@@ -570,13 +567,6 @@ export function createTable(
   sectionTitle.className = 'moss-settings-section-title';
   sectionTitle.textContent = title;
   section.appendChild(sectionTitle);
-
-  if (note) {
-    const noteEl = document.createElement('p');
-    noteEl.style.cssText = 'margin: 0 0 8px; font-size: 12px; color: var(--moss-color-muted);'; // muted caption under the title
-    noteEl.textContent = note;
-    section.appendChild(noteEl);
-  }
 
   const table = document.createElement('div');
   table.className = 'moss-table';
@@ -614,24 +604,6 @@ export function createTable(
 
   section.appendChild(table);
   return section;
-}
-
-const VISIBLE_LABEL = {
-  '<10s': 'analytics.visible_under_10s',
-  '10-30s': 'analytics.visible_10_30s',
-  '30s-2m': 'analytics.visible_30s_2m',
-  '2-10m': 'analytics.visible_2_10m',
-  '>10m': 'analytics.visible_over_10m',
-} as const satisfies Record<(typeof VISIBLE_RANGES)[number], string>;
-
-/** How pages were read: the share that scrolled past the middle, then time on screen by range. */
-export function createEngagement(engagement: Engagement): HTMLElement {
-  return createTable(
-    t('analytics.section_engagement'),
-    [{ label: t('analytics.col_time_on_screen') }, { label: t('analytics.col_views'), numeric: true }],
-    engagement.visible.map((v) => [t(VISIBLE_LABEL[v.range]), v.views]),
-    t('analytics.read_past_half', { pct: Math.round((engagement.readPastHalf / engagement.views) * 100) }),
-  );
 }
 
 /**
