@@ -48,6 +48,7 @@ All notable changes to moss will be documented here.
 ### Changed
 
 - Choose which form answers can become page text. List their field IDs in `publish_fields` under `[forms.<name>]` in `.moss/config.toml`. Every other answer stays in the private archive. A form without the list no longer creates inbox pages. `title` now takes a field ID, not a question's wording.
+- On a phone the foot of a page shows moss's mark alone, without the name under it or the empty line that held it. On a computer the name still appears when you point at the mark or reach it with the keyboard.
 
 ## [0.15.35] - 2026-12-22
 
