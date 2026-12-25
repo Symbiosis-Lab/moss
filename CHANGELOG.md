@@ -34,6 +34,7 @@ All notable changes to moss will be documented here.
 - `moss publish --prebuilt` stops before it sends anything when the site online has letters, mailing lists or members' pages, and names them. Before, publishing a ready-made folder took them off the site without saying so. Publish from the site's sources instead.
 - A channel stays shown as signed in from the first sign-in on, even before its network says whose account it is. A posted copy tied to a known account waits until moss knows it is the same one, and Check asks.
 - Importing from Ghost 6 now brings over every member of a site with more than 100. Before, the import stopped and said the reader list was incomplete. A member or comment added or deleted while Ghost is being read no longer makes the import miss or double another one.
+- A Ghost import with **Public site only** ends by saying that the readers were not imported, and how to bring them.
 
 ### New
 

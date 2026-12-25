@@ -702,6 +702,13 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "頁面已儲存。請重新打開資料夾以完成訂閱者匯入。",
             AppLanguage::De => "Die Seiten sind gespeichert. Öffne den Ordner erneut, um den Import der Abonnenten abzuschließen.",
         },
+        // A folder that has files takes no second import, so the way back is a new one.
+        "ghost_readers_left_out" => match lang {
+            AppLanguage::En => "Readers were not imported. To bring them, import into a new folder and sign in to Ghost.",
+            AppLanguage::ZhHans => "读者没有导入。要导入读者，请重新导入到新文件夹，并登录 Ghost。",
+            AppLanguage::ZhHant => "讀者沒有匯入。要匯入讀者，請重新匯入到新資料夾，並登入 Ghost。",
+            AppLanguage::De => "Leser wurden nicht importiert. Um sie mitzunehmen, importiere in einen neuen Ordner und melde dich bei Ghost an.",
+        },
         "readers_waiting_one" => match lang {
             AppLanguage::En => "1 reader from your import is waiting to be added to Subscribers.",
             AppLanguage::ZhHans => "导入的 1 位读者正在等待加入订阅者。",

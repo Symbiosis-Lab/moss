@@ -253,7 +253,7 @@ pub async fn start_ghost_import(
         let own_site = crate::scrape::own_site(&source, typed);
         let job = &task;
         let live = || destination() && !job.cancel.is_cancelled();
-        let (result, kept) = ghost_import::import_export(exported, own_site, &data, &project, &live, |staged, options, missing| {
+        let (result, kept) = import_and_tell(exported, own_site, &data, &project, &live, |staged, options, missing| {
             let app = app.clone();
             let session = session.clone();
             async move {
@@ -265,7 +265,7 @@ pub async fn start_ghost_import(
                     crate::build_shell::watch::import_ready(Some(&app), &session);
                 }).await
             }
-        }).await;
+        }, |left_out| crate::system::feedback_router::present_toast_feedback(&app, crate::events::MossEvent::ShowToast(left_out), true)).await;
         if let Some(page) = panel.transfer.take() {
             browser::close_ghost_slot(&app, page).await;
         }
@@ -291,6 +291,22 @@ pub async fn start_ghost_import(
 /// the sign-in hid or kept from opening.
 fn owes_editor(imported: bool, site: &std::path::Path, open: bool) -> bool {
     !imported && open && crate::scrape::is_empty_site(site, site)
+}
+
+/// [`ghost_import::import_export`], then `announce` when it brought the public
+/// site only: nothing else on screen says that the readers stayed behind.
+pub(super) async fn import_and_tell<T, E, F, Fut>(exported: ghost_import::Export, own_site: Option<String>, data: &std::path::Path, folder: &std::path::Path,
+    live: impl Fn() -> bool, import: F, announce: impl FnOnce(crate::system::utils::ToastPayload)) -> (Result<T, E>, bool)
+where F: FnOnce(Option<std::path::PathBuf>, moss_build::vault::import::ImportOptions, bool) -> Fut,
+      Fut: std::future::Future<Output = Result<T, E>>,
+      E: From<String> {
+    let public_only = matches!(exported, ghost_import::Export::PublicOnly);
+    let (result, kept) = ghost_import::import_export(exported, own_site, data, folder, live, import).await;
+    if public_only && result.is_ok() {
+        let words = crate::infra::app_strings::app_t(crate::infra::app_config::app_language(), "ghost_readers_left_out");
+        announce(crate::system::utils::ToastPayload::advisory(words, moss_build::advisory::Severity::ShippedDegraded).persistent());
+    }
+    (result, kept)
 }
 
 // A restart may resume a transfer, never an installation the publisher undid.
