@@ -13,6 +13,10 @@ release heading.
 
 ## [Unreleased]
 
+### Added
+
+- `CopyOutcome.no_session`, for `copy_account` only: nobody is signed in, and a stored credential, such as an access token, sends the copies without a session.
+
 ## [0.24.1] - 2026-12-13
 
 ### Changed
