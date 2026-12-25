@@ -2588,45 +2588,44 @@ async fn a_rebuild_sweeps_staging_only_when_the_render_on_screen_is_promoted() {
 /// A detached encode stores each finished video's blobs and transform record
 /// as it goes, but saves the hash index that marks them live only when the
 /// whole run ends. A cache sweep from a seal tail that lands in between —
-/// while the run is blocked on its next video — would read those records as
-/// orphans and delete the encode it just paid for. The run's own lease keeps
-/// the sweep off until it is done.
+/// while the run is on its next video — would read those blobs as orphans and
+/// delete what the run just stored. The run's own lease keeps the sweep off
+/// until it is done.
 #[cfg(unix)] // the fake encoder is a /bin/sh script
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cache_sweep_during_a_detached_encode_keeps_what_it_already_stored() {
     use crate::build::coordinator::test_utils;
+    use crate::build::progress::PipelineEvent;
     use crate::ops::watch::worker;
     use std::os::unix::fs::PermissionsExt;
 
-    // The first video encodes at once; the second blocks before it writes.
+    // Videos run in order, so the second one's progress event comes after the
+    // first is recorded and before the run saves its hash index. Hold it there.
+    struct Pause(tokio::sync::mpsc::UnboundedSender<std::sync::mpsc::Sender<()>>);
+    impl crate::build::ports::reporter::BuildReporter for Pause {
+        fn report(&self, event: &PipelineEvent) {
+            if matches!(event, PipelineEvent::BackgroundProgress { task, current: 2, completed: false, .. } if task == "videos") {
+                let (release, wait) = std::sync::mpsc::channel();
+                if self.0.send(release).is_ok() {
+                    let _ = wait.recv();
+                }
+            }
+        }
+    }
+    let (pause, mut paused) = tokio::sync::mpsc::unbounded_channel();
     let (temp, ctx) = vault_with_videos(
-        &["videos/first.mov", "videos/second.mov"],
-        "#!/bin/sh\n\
-         out=''; thumb=''; prev=''; input=''\n\
-         for a in \"$@\"; do out=\"$a\"; [ \"$a\" = -vframes ] && thumb=1; [ \"$prev\" = -i ] && input=\"$a\"; prev=\"$a\"; done\n\
-         if [ -n \"$thumb\" ]; then printf poster > \"$out\"; exit 0; fi\n\
-         case \"$input\" in *second*)\n\
-           echo entered >> '{temp}/entered'\n\
-           n=0; while [ ! -f '{temp}/release' ] && [ -d '{temp}' ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done\n\
-         ;; esac\n\
-         printf 'encoded mp4' > \"$out\"\n",
+        &["videos/first.mp4", "videos/second.mp4"],
+        "#!/bin/sh\nfor out in \"$@\"; do :; done\nprintf poster > \"$out\"\n",
     );
     let ffprobe = temp.path().join("ffprobe");
     std::fs::write(
         &ffprobe,
-        "#!/bin/sh\ncase \"$*\" in *nokey=1*) echo 10; exit 0;; esac\nprintf '[STREAM]\\ncodec_type=video\\ncodec_name=prores\\nwidth=320\\nheight=180\\nr_frame_rate=30/1\\n[/STREAM]\\n[FORMAT]\\nduration=10\\nbit_rate=90000000\\n[/FORMAT]\\n'\n",
+        "#!/bin/sh\ncase \"$*\" in *nokey=1*) echo 10; exit 0;; esac\nprintf '[STREAM]\\ncodec_type=video\\ncodec_name=h264\\npix_fmt=yuv420p\\nwidth=320\\nheight=180\\nr_frame_rate=15/1\\n[/STREAM]\\n[FORMAT]\\nduration=10\\nbit_rate=60000\\n[/FORMAT]\\n'\n",
     )
     .unwrap();
     std::fs::set_permissions(&ffprobe, std::fs::Permissions::from_mode(0o755)).unwrap();
-    struct Release(std::path::PathBuf);
-    impl Drop for Release {
-        fn drop(&mut self) {
-            let _ = std::fs::write(&self.0, b"go");
-        }
-    }
-    let _release = Release(temp.path().join("release"));
     let vault = std::path::PathBuf::from(&ctx.source_path);
-    for name in ["videos/first.mov", "videos/second.mov"] {
+    for name in ["videos/first.mp4", "videos/second.mp4"] {
         std::fs::write(vault.join(name), format!("bytes of {name}")).unwrap();
     }
 
@@ -2636,60 +2635,36 @@ async fn a_cache_sweep_during_a_detached_encode_keeps_what_it_already_stored() {
     services.spawner = Some(std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner));
     // Its subject is the sweep during an encode, not the budget it shares with sibling tests.
     services.encode_pool = Some(crate::system::folder_session::CorePool::own());
-    let folder = ctx.source_path.clone();
-    let handle = worker::register(&folder);
+    services.reporter = std::sync::Arc::new(Pause(pause));
+    let _watcher = worker::register_counted(&ctx.source_path);
     let (tx, rx) = test_utils::build_test_coordinator();
-    let dispatch_ctx = ctx.clone();
     tokio::task::spawn_blocking(move || {
-        crate::build::media::video::dispatch_video_conversions(Some(&services), dispatch_ctx, Some(tx))
+        crate::build::media::video::dispatch_video_conversions(Some(&services), ctx, Some(tx))
     })
     .await
     .unwrap();
     let _ = test_utils::drain_into_sealed(rx, SiteHashes::default()).await;
-    let entered = temp.path().join("entered");
-    for _ in 0..500 {
-        if entered.exists() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    assert!(entered.exists(), "the second video never reached the encoder");
+    let release = paused.recv().await.expect("the run ended before the second video");
 
-    let objects = crate::build::cache::ObjectStore::new(mp.cache_objects());
-    let transforms = crate::build::cache::TransformCache::new(
-        mp.cache_transforms(),
-        crate::build::cache::ObjectStore::new(mp.cache_objects()),
-    );
-    let first_source = crate::build::cache::ObjectStore::hash_file(&vault.join("videos/first.mov")).unwrap();
-    // The two encodes run side by side, so the second can reach the encoder
-    // before the first has recorded its mp4.
-    let mut mp4 = None;
-    for _ in 0..500 {
-        mp4 = transforms.get_with(&first_source, crate::build::cache::RecordMode::Request)
-            .and_then(|r| r.transforms.get("video/mp4").map(|t| t.oid.clone()));
-        if mp4.is_some() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    let mp4 = mp4.expect("the first video's encode was recorded");
+    // A web-ready original is stored in the store a sweep empties. Its record is
+    // synced, so it can be older than the sweep lets a record speak for a blob.
+    let local = crate::build::cache::ObjectStore::new(mp.cache_local_objects());
+    let first = crate::build::cache::ObjectStore::hash_file(&vault.join("videos/first.mp4")).unwrap();
+    assert!(local.blob_path(&first).exists(), "the first video is stored before the second begins");
+    let record = mp.cache_transforms().join(&first[..2]).join(&first[2..4]).join(format!("{first}.json"));
+    let a_day = std::time::Duration::from_secs(24 * 60 * 60);
+    std::fs::OpenOptions::new().write(true).open(&record).expect("the first video is recorded")
+        .set_modified(std::time::SystemTime::now() - crate::build::cache::RECORD_TTL - a_day).unwrap();
     // Big enough to be worth sweeping.
     for i in 0..2_048 {
-        std::fs::create_dir_all(mp.cache_objects().join("zz").join(format!("{i:04}"))).unwrap();
+        std::fs::create_dir_all(mp.cache_local_objects().join("zz").join(format!("{i:04}"))).unwrap();
     }
 
     crate::build::collect_build_store(&mp, "none", &std::collections::HashSet::new());
 
-    assert!(transforms.get_with(&first_source, crate::build::cache::RecordMode::Request).is_some(), "the finished video's transform record survives the sweep");
-    assert!(objects.blob_path(&mp4).exists(), "and so does its mp4 blob");
-    std::fs::write(temp.path().join("release"), b"go").unwrap();
-    for _ in 0..500 {
-        if handle.take().is_some() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    worker::deregister(&folder, &handle);
+    assert!(local.blob_path(&first).exists(), "the sweep deleted a video the run had just stored");
+    drop(release);
+    assert!(paused.recv().await.is_none(), "the run asked twice for its second video");
 }
 
 #[test]

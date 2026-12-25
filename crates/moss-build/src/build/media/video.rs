@@ -4267,9 +4267,10 @@ pub(crate) mod tests {
         .unwrap();
         // No worker was ever registered, so the fallback (unsplit) path
         // applies: this must resolve once the encode actually finishes, not
-        // hang — a bounded timeout distinguishes "waited correctly" from "wedged".
+        // hang. The limit only tells a wedge from a wait, so it is far longer than
+        // a loaded machine needs.
         let sealed = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(60),
             test_utils::drain_into_sealed(rx, SiteHashes::default()),
         )
         .await
