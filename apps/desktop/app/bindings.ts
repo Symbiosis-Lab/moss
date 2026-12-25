@@ -5249,11 +5249,11 @@ export type DnsTarget = {
  */
 records: DnsRecord[] }
 /**
- * The flat per-project view of deployment state that every caller reads and
- * writes — NOT the persisted shape. `get_domain_config` composes it from
+ * The flat per-project view of deployment state that every caller reads — NOT
+ * the persisted shape. `get_domain_config` composes it from
  * [`DeploymentState`] (project-scoped fields + the ACTIVE target's
- * [`DeploymentRecord`]), and `save_domain_config` splits it back out, so a
- * publish to one target can never overwrite what moss knows about another.
+ * [`DeploymentRecord`]). Writers change single fields through
+ * `vault::deployment_state`, never this view.
  * 
  * `deploy_method` is DERIVED on read, never stored: see
  * [`DeploymentState::deploy_method`]. `domain` and the

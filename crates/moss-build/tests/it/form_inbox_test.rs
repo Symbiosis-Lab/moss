@@ -98,9 +98,9 @@ title: Suggest
         let entry = entry.unwrap();
         if entry.path().ends_with(".moss/data/forms/entries.jsonl") { continue; }
         let bytes = if entry.file_type().is_file() { fs::read(entry.path()).unwrap() } else { Vec::new() };
-        for secret in ["privatetitle4821", "privatequestion8271", "privateother3951"] {
-            assert!(!entry.path().to_string_lossy().contains(secret), "{secret} names {}", entry.path().display());
-            assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "{secret} is in {}", entry.path().display());
+        for answer in ["privatetitle4821", "privatequestion8271", "privateother3951"] {
+            assert!(!entry.path().to_string_lossy().contains(answer), "{answer} names {}", entry.path().display());
+            assert!(!bytes.windows(answer.len()).any(|w| w == answer.as_bytes()), "{answer} is in {}", entry.path().display());
         }
     };
     retry();
