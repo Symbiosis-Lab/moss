@@ -1735,7 +1735,8 @@ test("an event's start and end open date and time controls that write what the b
 test("the shell follows the site's theme and page colour", async ({ page }) => {
   const { shell, preview } = await openShell(page, serve, 'Hello garden.');
   const pageColor = () => shell.evaluate(() => document.documentElement.style.getPropertyValue('--moss-page-color'));
-  const siteColor = () => preview.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--moss-color-bg').trim());
+  // The first build's reload can replace the page under an evaluate, which then throws; waitForFunction asks the new page.
+  const siteColor = async () => (await preview.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--moss-color-bg').trim())).jsonValue();
   await expect.poll(pageColor, { timeout: 10_000 }).toBe(await siteColor());
   const before = await pageColor();
   const flipped = (await shell.evaluate(() => document.documentElement.dataset.theme)) === 'dark' ? 'light' : 'dark';

@@ -199,13 +199,14 @@ test.describe("heading anchor", () => {
   });
 
   test("a heading that ends in a wide closing mark wraps as it would with no mark", async ({ page }) => {
-    // Chromium narrows the closing mark to fit its line only where nothing but
-    // an inline box follows it.
+    // Chromium 149 (not 153) narrows the closing mark to fit its line only where
+    // nothing but an inline box follows it, and only in a font that has the
+    // narrow form: the system's default CJK font may not, so the test names two.
     const frame = await gotoFramed(page, "/wide-end/");
     const widths = Array.from({ length: 111 }, (_, i) => 320 + i);
     const taller: string[] = [];
     for (const rule of ["font-size: 20px", "font-size: 22.6px", "font-size: 22.6px; text-wrap: balance"]) {
-      await frame.addStyleTag({ content: `article h2 { text-wrap: wrap; ${rule}; }` });
+      await frame.addStyleTag({ content: `article h2 { font-family: "Hiragino Sans", "Noto Sans CJK SC"; text-wrap: wrap; ${rule}; }` });
       await frame.evaluate(() => document.fonts.ready.then(() => {}));
       (await atWidths(frame, widths, markedAndBare)).forEach(({ marked, bare }, w) => {
         expect(marked.length).toBeGreaterThan(0);
