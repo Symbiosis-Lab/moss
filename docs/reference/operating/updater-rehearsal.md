@@ -10,7 +10,9 @@ The app asks a fixed address for updates (`plugins.updater.endpoints` in `crates
 
 `release.yml` works out once, in its `prepare` job, which key installed apps trust: the one in the last published release's `tauri.conf.json`, not the one being built. Every leg signs with that key (`scripts/sign-update.sh` refuses any other), the check runs before the draft release is created, and a release whose update files installed apps would reject stops there. A release whose own `tauri.conf.json` names a different key stops too: moving to another key needs its own signing step first.
 
-Two manifests are published. Apps from 0.15.36 on ask for `latest-v2.json`. Apps up to 0.15.35 ask for `latest.json`, and they do not all trust the same key: up to 0.15.32 it is `78A8A7FB6895BF72`, in 0.15.35 it is `5951B58424939C3D`. A manifest holds one signature per platform, so `latest.json` can update only one of the two groups at a time. Never point a later app at it. The test is `scripts/__tests__/verify-update-manifest.test.mjs`.
+Two manifests are published. Apps from 0.15.36 on ask for `latest-v2.json`. Apps up to 0.15.35 ask for `latest.json`, and they do not all trust the same key: up to 0.15.32 it is `78A8A7FB6895BF72`, in 0.15.35 it is `5951B58424939C3D`. A manifest holds one signature per platform, so `latest.json` can update only one of the two groups at a time. Never point a later app at it.
+
+0.15.37 is signed with both keys and its `latest.json` carries the old one's signatures. Every later release carries that same file, checked by `scripts/frozen-update-manifest.sh`. For two days in every nine, until 180 days after 0.15.37, `.github/workflows/update-turns.yml` puts 0.15.36's manifest there for apps still on 0.15.35. Never delete, rename or replace a file of v0.15.36 or v0.15.37: both manifests name them. The tests are `scripts/__tests__/verify-update-manifest.test.mjs` and `update-turns.test.mjs`.
 
 To run it on a release candidate, download its `release-files` artifact (a candidate's `latest.json` is in it, never uploaded to the release):
 
@@ -68,7 +70,7 @@ python3 -m http.server 8765 --bind 0.0.0.0 -d serve
 
 ## 3. After publishing
 
-- Run the script against the public `latest.json`, the key the previous release trusts and the previous release's tag.
+- Run the script against the public `latest-v2.json`, the key the previous release trusts and the previous release's tag. For `latest.json` run `scripts/frozen-update-manifest.sh 0.15.37 <out>` and compare: outside a swap the two are the same file.
 - A real installed copy of the previous release offers the new one and restarts into it.
 - `moss desktop install` works from the command line.
 - To roll back, mark the release as a pre-release: `releases/latest` then points at the previous one again.

@@ -468,7 +468,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y minisign
-          node --test scripts/__tests__/verify-update-manifest.test.mjs
+          node --test scripts/__tests__/verify-update-manifest.test.mjs scripts/__tests__/update-turns.test.mjs
 
       - name: Mac packaging, size and download checks
         run: |
