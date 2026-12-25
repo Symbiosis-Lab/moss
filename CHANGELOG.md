@@ -8,6 +8,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- moss 0.15.32 and older can update itself again, to this version.
 - An event that links to its page on another site is one link again in a list, with its title, date and place as before. Since 0.15.35 the list also showed the other site's name, the year and a ★.
 - The import card of an empty site brings in the whole site. For a Ghost site it opens the sign-in and brings the posts and readers too, as File > Import from URL does.
 - A first publish to moss no longer gets lost in the folder when the site comes online at once. Before, moss could go on as if the site had never been published, and newsletter readers imported from Ghost were not added. If that happened to your site, publish again: the publish is recorded and the readers are added.

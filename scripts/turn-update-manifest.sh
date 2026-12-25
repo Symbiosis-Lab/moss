@@ -5,7 +5,8 @@
 # days in every nine it is 0.15.36's, which updates apps left on 0.15.35. An app
 # checks daily and on launch, so one opened in those days catches it. After
 # END_DAY the file rests for good. The turn follows from the date alone: a
-# missed or failed run is made good by the next one.
+# missed or failed run is made good by the next one. Until UPDATE_TURNS is on,
+# the file rests, and a run in those two days warns.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,7 +22,13 @@ fi
 since=$(gh release view v0.15.37 -R "$repo" --json publishedAt --jq '.publishedAt | fromdate')
 day=$(((${NOW:-$(date +%s)} - since) / 86400))
 want=0.15.37
-if ((day < END_DAY && day % 9 >= 7)); then want=0.15.36; fi
+if ((day < END_DAY && day % 9 >= 7)); then
+  if [ "${UPDATE_TURNS:-}" = on ]; then
+    want=0.15.36
+  else
+    echo "::warning::day $day is a turn of 0.15.36, but the repository variable UPDATE_TURNS is not 'on': apps left on 0.15.35 cannot update"
+  fi
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

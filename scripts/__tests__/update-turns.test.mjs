@@ -75,7 +75,7 @@ function world(change = () => {}) {
   change(path);
   return {
     path,
-    turn: (day) => sh('turn-update-manifest.sh', [], { NOW: String(day * DAY + 60) }),
+    turn: (day, UPDATE_TURNS = 'on') => sh('turn-update-manifest.sh', [], { NOW: String(day * DAY + 60), UPDATE_TURNS }),
     frozen: (version) => sh('frozen-update-manifest.sh', [version, path('out.json')]),
     shown: (tag = 'v0.15.37') => JSON.parse(readFileSync(path(tag, 'latest.json'), 'utf8')).version,
     uploads: () => (existsSync(path('uploads')) ? readFileSync(path('uploads'), 'utf8').trim().split('\n') : []),
@@ -139,6 +139,24 @@ test('a run in the right state writes nothing, and one after dropped runs repair
   ok(w.turn(8));
   ok(w.turn(400));
   assert.equal(w.shown(), '0.15.37');
+});
+
+test('without the switch no turn starts, a run on its day warns, and a running turn ends', () => {
+  const w = world();
+  for (const off of ['', 'off']) {
+    const r = w.turn(7, off);
+    ok(r);
+    assert.match(r.stdout, /::warning::.*UPDATE_TURNS/);
+    assert.equal(w.shown(), '0.15.37');
+  }
+  assert.deepEqual(w.uploads(), []);
+  assert.doesNotMatch(w.turn(3, '').stdout, /::warning::/);
+  ok(w.turn(7));
+  assert.equal(w.shown(), '0.15.36');
+  ok(w.turn(7, ''));
+  assert.equal(w.shown(), '0.15.37');
+  const workflow = readFileSync(join(scripts, '../.github/workflows/update-turns.yml'), 'utf8');
+  assert.match(workflow, /UPDATE_TURNS: \$\{\{ vars\.UPDATE_TURNS \}\}/);
 });
 
 test('nothing is swapped while an earlier release is Latest', () => {

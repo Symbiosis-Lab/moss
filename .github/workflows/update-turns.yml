@@ -26,4 +26,6 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y minisign
       - env:
           GH_TOKEN: ${{ github.token }}
+          # Unset means no turns: the owner switches them on.
+          UPDATE_TURNS: ${{ vars.UPDATE_TURNS }}
         run: scripts/turn-update-manifest.sh

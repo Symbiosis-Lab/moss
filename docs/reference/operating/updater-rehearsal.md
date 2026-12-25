@@ -12,7 +12,7 @@ The app asks a fixed address for updates (`plugins.updater.endpoints` in `crates
 
 Two manifests are published. Apps from 0.15.36 on ask for `latest-v2.json`. Apps up to 0.15.35 ask for `latest.json`, and they do not all trust the same key: up to 0.15.32 it is `78A8A7FB6895BF72`, in 0.15.35 it is `5951B58424939C3D`. A manifest holds one signature per platform, so `latest.json` can update only one of the two groups at a time. Never point a later app at it.
 
-0.15.37 is signed with both keys and its `latest.json` carries the old one's signatures. Every later release carries that same file, checked by `scripts/frozen-update-manifest.sh`. For two days in every nine, until 180 days after 0.15.37, `.github/workflows/update-turns.yml` puts 0.15.36's manifest there for apps still on 0.15.35. Never delete, rename or replace a file of v0.15.36 or v0.15.37: both manifests name them. The tests are `scripts/__tests__/verify-update-manifest.test.mjs` and `update-turns.test.mjs`.
+0.15.37 is signed with both keys and its `latest.json` carries the old one's signatures. Every later release carries that same file, checked by `scripts/frozen-update-manifest.sh`. For two days in every nine, until 180 days after 0.15.37, `.github/workflows/update-turns.yml` puts 0.15.36's manifest there for apps still on 0.15.35, once the repository variable `UPDATE_TURNS` is `on`; until then its runs on those days warn that it is not. Never delete, rename or replace a file of v0.15.36 or v0.15.37: both manifests name them. The tests are `scripts/__tests__/verify-update-manifest.test.mjs` and `update-turns.test.mjs`.
 
 To run it on a release candidate, download its `release-files` artifact (a candidate's `latest.json` is in it, never uploaded to the release):
 
