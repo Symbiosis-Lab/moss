@@ -131,7 +131,9 @@ pub fn wiki_note(reference: &str, graph: &ContentGraph, from: &str) -> Option<Wi
         else { graph.files_with_stem_of(&format!("{path}.md")) };
     matches.retain(|file| page_stem(file).is_some());
     let named = matches.clone();
-    matches.retain(|file| page_stem(file).is_some_and(|stem| stem == wanted || (!explicit && stem.ends_with(&suffix))));
+    // The index decides for a bare name: it compares spellings a path does not.
+    let bare = !explicit && !reference.contains('/');
+    matches.retain(|file| bare || page_stem(file).is_some_and(|stem| stem == wanted || (!explicit && stem.ends_with(&suffix))));
     if explicit && matches.len() > 1 {
         let exact: Vec<_> = matches.iter().filter(|file| {
             let written = if named_ext { file.as_str() } else { file.rsplit_once('.').map_or(file.as_str(), |(p, _)| p) };
@@ -162,7 +164,8 @@ pub fn wiki_note(reference: &str, graph: &ContentGraph, from: &str) -> Option<Wi
             .filter(|folders| !graph.has_top_dir(folders.split('/').next().unwrap_or(folders)));
         let (file, doubt) = match ignored {
             Some(folders) => (Some(found), WikiDoubt::FolderIgnored(folders)),
-            None if explicit || named.is_empty() => return Some(WikiNote::default()),
+            // The last name has no folder, so it is asked for at most once.
+            None if explicit || named.is_empty() || !reference.contains('/') => return Some(WikiNote::default()),
             None => {
                 let name = reference.rsplit('/').next().unwrap_or(&reference);
                 (wiki_note(name, graph, from)?.file, WikiDoubt::NameOnly(named))
