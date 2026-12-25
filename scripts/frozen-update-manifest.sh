@@ -22,6 +22,9 @@ esac
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# gh finds a draft too, and nobody can download the files a draft's manifest names.
+[ "$(gh release view "v$version" -R "$repo" --json isDraft --jq .isDraft)" = false ] \
+  || { echo "::error::v$version is not published, so its manifest cannot be used" >&2; exit 1; }
 gh release download "v$version" -R "$repo" -p "$asset" -D "$work"
 manifest=$work/$asset
 files='{"darwin-aarch64": "update-mac-apple-silicon.app.tar.gz", "darwin-universal": "update-mac.app.tar.gz",

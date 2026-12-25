@@ -25,7 +25,7 @@ const GH = `#!/bin/bash
 set -eu
 R=$FAKE_RELEASES; shift; verb=$1; shift
 case $verb in
-  view) if [ "$1" = v0.15.37 ]; then echo 0; else cat "$R/latest"; fi ;;
+  view) case "$*" in *isDraft*) if [ -f "$R/$1/draft" ]; then echo true; else echo false; fi ;; v*) cat "$R/$1/published" ;; *) cat "$R/latest" ;; esac ;;
   download)
     tag=$1; shift; names=()
     while [ $# -gt 0 ]; do case $1 in -p) names+=("$2"); shift 2 ;; -D) dir=$2; shift 2 ;; *) shift ;; esac; done
@@ -47,13 +47,14 @@ for (const [key, file] of [['new', 'from-0.15.35.pub'], ['old', 'up-to-0.15.32.p
 }
 mkdirSync(join(base, 'bin'));
 writeFileSync(join(base, 'bin/gh'), GH, { mode: 0o755 });
-makeRelease('0.15.36', 'new', ['latest-v2.json', 'latest.json']);
-makeRelease('0.15.37', 'old', ['latest-0.15.37.json', 'latest.json']);
+makeRelease('0.15.36', 'new', ['latest-v2.json', 'latest.json'], -3 * DAY);
+makeRelease('0.15.37', 'old', ['latest-0.15.37.json', 'latest.json'], 0);
 writeFileSync(join(base, 'releases/latest'), 'v0.15.37\n');
 
-function makeRelease(version, key, manifests) {
+function makeRelease(version, key, manifests, published) {
   const dir = join(base, `releases/v${version}`);
   mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'published'), String(published));
   const platforms = {};
   for (const [platform, name] of Object.entries(FILES)) {
     writeFileSync(join(dir, name), `${name} ${version}`);
@@ -157,6 +158,26 @@ test('without the switch no turn starts, a run on its day warns, and a running t
   assert.equal(w.shown(), '0.15.37');
   const workflow = readFileSync(join(scripts, '../.github/workflows/update-turns.yml'), 'utf8');
   assert.match(workflow, /UPDATE_TURNS: \$\{\{ vars\.UPDATE_TURNS \}\}/);
+});
+
+test('0.15.37 out an hour after 0.15.36: latest.json stays 0.15.36 for 72 hours, then becomes 0.15.37, without the switch', () => {
+  const w = world((path) => {
+    writeFileSync(path('v0.15.36/published'), '-3600');
+    copyFileSync(path('v0.15.36/latest.json'), path('v0.15.37/latest.json'));
+  });
+  for (const hours of [0, 71]) {
+    ok(w.turn((hours - 1) / 24, ''));
+    assert.deepEqual(w.uploads(), [], `${hours} h after 0.15.36`);
+  }
+  ok(w.turn(72 / 24, ''));
+  assert.equal(w.shown(), '0.15.37');
+  assert.deepEqual(w.uploads(), ['v0.15.37 latest.json']);
+});
+
+test('the manifest of a release that is still a draft is refused', () => {
+  const r = world((path) => writeFileSync(path('v0.15.36/draft'), '')).frozen('0.15.36');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not published/);
 });
 
 test('nothing is swapped while an earlier release is Latest', () => {

@@ -189,13 +189,14 @@ function writeManifests({ prerelease = 'false', version = '0.15.37' } = {}) {
   return join(dir, 'release');
 }
 
-test('0.15.37 publishes one manifest per key, and a copy of the old one that is never swapped', () => {
+test('0.15.37 publishes one manifest per key, and starts with 0.15.36 for apps on 0.15.35', () => {
   const files = writeManifests();
   const read = (f) => readFileSync(join(files, f), 'utf8');
   const signatures = (f) => Object.values(JSON.parse(read(f)).platforms).map((p) => p.signature.split(' ')[0]);
   assert.deepEqual(signatures('latest-v2.json'), Array(6).fill('new'));
-  assert.deepEqual(signatures('latest.json'), Array(6).fill('old'));
-  assert.equal(read('latest-0.15.37.json'), read('latest.json'));
+  assert.deepEqual(signatures('latest-0.15.37.json'), Array(6).fill('old'));
+  assert.equal(read('latest.json'), 'frozen 0.15.36\n');
+  assert.match(step('Check the update files against the keys installed apps trust').body, /"\$DIR\/latest-0\.15\.37\.json" release "\$\(cat scripts\/updater-keys\/up-to-0\.15\.32\.pub/);
 });
 
 test('the app and the installer ask for the manifest signed with the new key', () => {

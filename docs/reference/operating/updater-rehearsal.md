@@ -12,7 +12,7 @@ The app asks a fixed address for updates (`plugins.updater.endpoints` in `crates
 
 Two manifests are published. Apps from 0.15.36 on ask for `latest-v2.json`. Apps up to 0.15.35 ask for `latest.json`, and they do not all trust the same key: up to 0.15.32 it is `78A8A7FB6895BF72`, in 0.15.35 it is `5951B58424939C3D`. A manifest holds one signature per platform, so `latest.json` can update only one of the two groups at a time. Never point a later app at it.
 
-0.15.37 is signed with both keys and its `latest.json` carries the old one's signatures. Every later release carries that same file, checked by `scripts/frozen-update-manifest.sh`. For two days in every nine, until 180 days after 0.15.37, `.github/workflows/update-turns.yml` puts 0.15.36's manifest there for apps still on 0.15.35, once the repository variable `UPDATE_TURNS` is `on`; until then its runs on those days warn that it is not. Never delete, rename or replace a file of v0.15.36 or v0.15.37: both manifests name them. The tests are `scripts/__tests__/verify-update-manifest.test.mjs` and `update-turns.test.mjs`.
+0.15.37 is signed with both keys. Its `latest-0.15.37.json` carries the old one's signatures, and its `latest.json` starts as 0.15.36's, so v0.15.36 must be published before 0.15.37's release run. 72 hours after 0.15.36 is published, `.github/workflows/update-turns.yml` replaces that `latest.json` with 0.15.37's old-key manifest, whether or not `UPDATE_TURNS` is on; until then moss 0.15.32 and older cannot update. Every later release carries the old-key manifest, checked by `scripts/frozen-update-manifest.sh`. For two days in every nine, until 180 days after 0.15.37, the same workflow puts 0.15.36's manifest there for apps still on 0.15.35, once the repository variable `UPDATE_TURNS` is `on`; until then its runs on those days warn that it is not. Never delete, rename or replace a file of v0.15.36 or v0.15.37: both manifests name them. The tests are `scripts/__tests__/verify-update-manifest.test.mjs` and `update-turns.test.mjs`.
 
 To run it on a release candidate, download its `release-files` artifact (a candidate's `latest.json` is in it, never uploaded to the release):
 
@@ -70,7 +70,9 @@ python3 -m http.server 8765 --bind 0.0.0.0 -d serve
 
 ## 3. After publishing
 
-- Run the script against the public `latest-v2.json`, the key the previous release trusts and the previous release's tag. For `latest.json` run `scripts/frozen-update-manifest.sh 0.15.37 <out>` and compare: outside a swap the two are the same file.
+- Run the script against the public `latest-v2.json`, the key the previous release trusts and the previous release's tag. For `latest.json` run `scripts/frozen-update-manifest.sh <version> <out>` and compare: 0.15.36 in the first 72 hours after it was published and in its turns, 0.15.37 otherwise.
+- `update-turns.yml` must be on develop before 0.15.37 is published. Start it by hand right afterwards; it must end green and say that `latest.json` is 0.15.36's already. After the 72 hours, read the public `latest.json`: it names 0.15.37.
+- If a swap fails, the run is red and the next one, within six hours, tries again. By hand: `scripts/frozen-update-manifest.sh 0.15.37 latest.json`, then `gh release upload <the Latest tag> latest.json --clobber`, then compare the public file.
 - A real installed copy of the previous release offers the new one and restarts into it.
 - `moss desktop install` works from the command line.
 - To roll back, mark the release as a pre-release: `releases/latest` then points at the previous one again.

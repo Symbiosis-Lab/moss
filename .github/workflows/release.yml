@@ -838,9 +838,10 @@ jobs:
 
       # The manifests installed apps poll. 0.15.36 and later ask for
       # latest-v2.json, earlier ones for latest.json. Apps up to 0.15.32 trust
-      # another key than 0.15.35, so latest.json stays the one of 0.15.37, signed
-      # with their key, in every later release; update-turns.yml swaps it for
-      # 0.15.36's from time to time. darwin-universal stays forever:
+      # another key than 0.15.35. 0.15.37's own release starts with 0.15.36's
+      # latest.json, for apps on 0.15.35; every later release carries 0.15.37's,
+      # signed with the older key. update-turns.yml swaps the two by date.
+      # darwin-universal stays forever:
       # clients up to 0.11.7 read nothing else. Linux has one key per
       # installer, so a .deb install is never offered an AppImage. Windows and Linux
       # take the plain installer files: the app's updater is built without `zip`, so
@@ -880,8 +881,8 @@ jobs:
           manifest sig "$RUNNER_TEMP/latest-v2.json"
           command -v minisign >/dev/null || { sudo apt-get update -q && sudo apt-get install -y minisign; }
           if [ "$VERSION" = 0.15.37 ]; then
-            manifest old-key.sig "$RUNNER_TEMP/latest.json"
-            cp "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/latest-0.15.37.json"
+            manifest old-key.sig "$RUNNER_TEMP/latest-0.15.37.json"
+            bash scripts/frozen-update-manifest.sh 0.15.36 "$RUNNER_TEMP/latest.json"
           else
             bash scripts/frozen-update-manifest.sh 0.15.37 "$RUNNER_TEMP/latest.json"
           fi
@@ -906,7 +907,7 @@ jobs:
           if [ "$PRERELEASE" = true ]; then DIR=$RUNNER_TEMP; fi
           scripts/verify-update-manifest.sh "$DIR/latest-v2.json" release "$TRUSTED_PUBKEY" "$LAST_RELEASE"
           if [ "$VERSION" = 0.15.37 ]; then
-            scripts/verify-update-manifest.sh "$DIR/latest.json" release "$(cat scripts/updater-keys/up-to-0.15.32.pub)" "$LAST_RELEASE"
+            scripts/verify-update-manifest.sh "$DIR/latest-0.15.37.json" release "$(cat scripts/updater-keys/up-to-0.15.32.pub)" "$LAST_RELEASE"
           fi
           [ -f "$DIR/latest.json" ] || { echo "::error::latest.json is missing: apps up to 0.15.35 could not update"; exit 1; }
 
