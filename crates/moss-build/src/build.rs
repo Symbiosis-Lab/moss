@@ -74,7 +74,6 @@ pub mod reason;
 pub use reason::BuildReason;
 pub mod cloud_ledger;
 pub(crate) mod cloud_prefetch;
-pub mod cloud_provider;
 pub mod cloud_readiness;
 pub mod icloud;
 pub mod markdown;
@@ -2080,7 +2079,7 @@ async fn advertise_sealed(
             && crate::build::cloud_readiness::take_gate(folder_path)
         {
             let remaining = sealed.unresolved_inputs().len();
-            let provider = crate::build::cloud_provider::detect_from_path(mp.project_root());
+            let provider = crate::build::cloud_readiness::provider::detect_from_path(mp.project_root());
             ports.events.cloud_sync(&crate::build::ports::reporter::CloudSync {
                 folder: folder_path,
                 phase: "home_ready",

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use super::{MATERIALIZE_DEADLINE, POLL_INTERVAL};
 use crate::vault_root::resolve_input_in;
 use crate::build::cloud_prefetch::Prefetcher;
-use crate::build::cloud_provider::{self, CloudProvider};
+use super::provider::{self, CloudProvider};
 use crate::build::icloud;
 
 /// Reads handed to the pool per poll. The pool queues a few more than it runs
@@ -188,7 +188,7 @@ pub fn await_local(
             let set: std::collections::HashSet<PathBuf> = pending.iter().cloned().collect();
             let refused = wait.pool.failure_paths_for(folder, &set).len();
             return Outcome::Stalled(Stall {
-                provider: cloud_provider::detect_from_path(folder),
+                provider: provider::detect_from_path(folder),
                 total,
                 remaining: pending,
                 refused,
@@ -211,7 +211,7 @@ pub fn bring_local(
     retry: &str,
     say: &mut dyn FnMut(&str),
 ) -> Result<usize, String> {
-    let provider = cloud_provider::detect_from_path(folder).and_then(CloudProvider::display_name);
+    let provider = provider::detect_from_path(folder).and_then(CloudProvider::display_name);
     let mut announced = false;
     let outcome = await_local(folder, files, wait, &mut |remaining, total| {
         if !announced {

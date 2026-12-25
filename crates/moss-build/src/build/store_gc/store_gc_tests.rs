@@ -644,15 +644,36 @@ fn a_doomed_generation_is_moved_aside_for_the_sweep() {
     assert!(gone_dir(&gens).join(&gone[0]).join("index.html").exists());
 }
 
-/// While the sweep is behind, the next generation is removed in place, so
-/// no more than one generation ever waits for it.
+/// Where trees are not clones, a waiting one costs its full size, so only one
+/// may. What is not a folder of moss's own takes none.
+#[test]
+fn a_second_tree_waits_for_the_sweep_only_where_trees_are_clones() {
+    let tmp = tempfile::tempdir().unwrap();
+    let gone = tmp.path().join("gone");
+    let room = || [false, true].map(|clones| room_in(&gone, || clones).ok());
+    assert_eq!(room(), [Some(true); 2], "missing");
+    std::fs::create_dir(&gone).unwrap();
+    assert_eq!(room(), [Some(true); 2], "empty");
+    std::fs::create_dir(gone.join("one")).unwrap();
+    assert_eq!(room(), [Some(false), Some(true)], "one waiting");
+    std::fs::create_dir(gone.join("two")).unwrap();
+    assert_eq!(room(), [Some(false); 2], "two waiting");
+    std::fs::remove_dir_all(&gone).unwrap();
+    std::fs::write(&gone, b"").unwrap();
+    assert_eq!(room(), [None; 2], "a file");
+}
+
+/// With as many trees waiting as may, the next one is removed in place.
 #[test]
 fn a_sweep_still_behind_makes_the_gc_remove_in_place() {
     let (_tmp, gens) = make_generations(&["older", "old", "new"]);
-    std::fs::create_dir_all(gone_dir(&gens).join("earlier.x")).unwrap();
+    let waiting = if clones_trees(&gens) { vec!["earlier.x", "earlier.y"] } else { vec!["earlier.x"] };
+    for tree in &waiting {
+        std::fs::create_dir_all(gone_dir(&gens).join(tree)).unwrap();
+    }
     gc(&gens, &roots_of(&["new"]), 1).unwrap();
     assert_eq!(surviving(&gens), vec!["new"]);
-    assert_eq!(names_in(&gone_dir(&gens)), vec!["earlier.x"]);
+    assert_eq!(names_in(&gone_dir(&gens)), waiting);
 }
 
 /// A trim runs because the store is over budget or the disk is short, so it

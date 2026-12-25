@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use crate::build::icloud;
 
 pub mod fetch;
+pub mod provider;
 pub mod storage;
 pub use storage::{StorageFailure, StorageOperation, recoverable_storage_failure, collect_directory_entries};
 
@@ -825,7 +826,7 @@ pub fn raise_gate_for_a_deferred_build(
         "cloud-sync: build STOPPED on a file still in the cloud ({remaining} of {evicted_count} \
          remaining) — raising the waiting screen instead of reporting: {message}"
     );
-    let provider = crate::build::cloud_provider::detect_from_path(std::path::Path::new(folder_path));
+    let provider = crate::build::cloud_readiness::provider::detect_from_path(std::path::Path::new(folder_path));
     reporter.cloud_sync(&crate::build::ports::reporter::CloudSync {
         folder: folder_path,
         phase: "home_waiting",

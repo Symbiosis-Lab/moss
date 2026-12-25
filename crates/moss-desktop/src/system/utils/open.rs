@@ -121,7 +121,7 @@ pub fn generate_preview_window_title(lang: AppLanguage, folder_path: &str) -> St
 /// is the parent directory, home-abbreviated via the same `redact_home_dir`
 /// the logs use, so the frontend's own middle-truncation has an already-tidy
 /// string to work with rather than a raw absolute path. `cloud_provider_label`
-/// reuses the existing path-based detector (`build::cloud_provider`) so a
+/// reuses the existing path-based detector (`build::cloud_readiness::provider`) so a
 /// vault living inside iCloud/Dropbox/Google Drive/OneDrive/Box reads as a
 /// friendly product name instead of the technical container path.
 struct VaultLocationInfo {
@@ -137,7 +137,7 @@ fn describe_vault_location(root: &crate::vault::paths::VaultRoot) -> VaultLocati
         .parent()
         .map(|p| redact_home_dir(&p.to_string_lossy()))
         .unwrap_or_default();
-    let cloud_provider_label = crate::build::cloud_provider::detect_from_path(root.path())
+    let cloud_provider_label = crate::build::cloud_readiness::provider::detect_from_path(root.path())
         .and_then(|p| p.display_name())
         .map(str::to_string);
     VaultLocationInfo {

@@ -1079,7 +1079,7 @@ fn build_inner(
     // scan reported its provider as "unknown", which the waiting screen renders
     // as "cloud" and which loses the pin tip naming the one fix the user can
     // actually apply.
-    let cloud_provider = super::cloud_provider::detect_from_path(Path::new(folder_path));
+    let cloud_provider = super::cloud_readiness::provider::detect_from_path(Path::new(folder_path));
     let provider_id = cloud_provider.map(|p| p.id()).unwrap_or("unknown"); // logs only
 
     // One emitter, called once, after the build knows its own answer.

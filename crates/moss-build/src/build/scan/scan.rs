@@ -1529,7 +1529,7 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
 
     if let Some(e) = emitter {
         let cloud_provider = if evicted_count > 0 {
-            crate::build::cloud_provider::detect_from_path(path)
+            crate::build::cloud_readiness::provider::detect_from_path(path)
                 .and_then(|p| p.display_name())
                 .map(|s| s.to_string())
         } else {
