@@ -24,6 +24,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use crate::build::io_utils::Landing;
 use crate::build::manifest::SealedManifest;
 
 // Defined in `served_path` so `manifest` can ask them without depending on this
@@ -290,22 +291,106 @@ pub fn ship_phase(
     object_store: Option<&crate::build::cache::ObjectStore>,
     mut seeded: Option<(Option<&crate::build::store_gc::WholeGeneration>, &mut crate::build::store_gc::GenerationStats)>,
 ) -> std::io::Result<usize> {
-    // Count per-file faults so a PARTIAL materialize reports failure (Err),
-    // not success. Fix B's mat_ok gate relies on this: a partial generation
-    // must fall back to last-known-good, never be promoted or advertised.
-    let mut failures = 0u32;
-    let mut drifted = 0;
-    let mount = sealed.mount();
-
+    let copy = GenerationCopy::new(stage_dir, site_dir, sealed, object_store, Landing::Replace);
+    let mut shipped = Shipped::default();
     for (rel_path, entry) in sealed.all_files() {
-        let stage_path = stage_dir.join(rel_path);
-        let site_path = site_dir.join(rel_path);
         if let Some((base, stats)) = seeded.as_mut() {
-            if base.is_some_and(|base| base.still_holds(rel_path, entry, &site_path, stats)) {
+            if base.is_some_and(|base| base.still_holds(rel_path, entry, &site_dir.join(rel_path), stats)) {
                 continue;
             }
             stats.remove(rel_path);
         }
+        shipped = shipped.and(copy.entry(rel_path, entry));
+    }
+    shipped.settle(site_dir)
+}
+
+/// [`ship_phase`] into a `site_dir` this promotion has just made, under a
+/// write lock that found no earlier copy cut off. Nothing serves the folder
+/// before it is promoted, and a copy cut off leaves the lock file that marks
+/// it, so files go straight to their final names, on two workers.
+fn ship_first_copy(
+    stage_dir: &Path,
+    site_dir: &Path,
+    sealed: &SealedManifest,
+    object_store: Option<&crate::build::cache::ObjectStore>,
+) -> std::io::Result<usize> {
+    use rayon::prelude::*;
+    let copy = GenerationCopy::new(stage_dir, site_dir, sealed, object_store, Landing::New);
+    crate::build::io_utils::SMALL_FILES_POOL
+        .install(|| {
+            sealed
+                .all_files()
+                .par_iter()
+                .map(|(rel_path, entry)| Shipped::default().and(copy.entry(rel_path, entry)))
+                .reduce(Shipped::default, |a, b| Shipped { failures: a.failures + b.failures, drifted: a.drifted + b.drifted })
+        })
+        .settle(site_dir)
+}
+
+/// What became of the entries shipped so far. Faults are counted so that a
+/// partial copy is an error and is never promoted.
+#[derive(Default)]
+struct Shipped {
+    failures: usize,
+    drifted: usize,
+}
+
+impl Shipped {
+    fn and(mut self, entry: Result<bool, String>) -> Self {
+        match entry {
+            Ok(drifted) => self.drifted += usize::from(drifted),
+            Err(e) => {
+                log::info!("[ship_phase] {e}");
+                self.failures += 1;
+            }
+        }
+        self
+    }
+
+    fn settle(self, site_dir: &Path) -> std::io::Result<usize> {
+        if self.failures > 0 {
+            return Err(std::io::Error::other(format!(
+                "ship_phase: {} file(s) failed to materialize into {:?}",
+                self.failures, site_dir
+            )));
+        }
+        Ok(self.drifted)
+    }
+}
+
+/// One generation's copy: what every entry of it is shipped with.
+struct GenerationCopy<'a> {
+    stage_dir: &'a Path,
+    site_dir: &'a Path,
+    sealed: &'a SealedManifest,
+    object_store: Option<&'a crate::build::cache::ObjectStore>,
+    mount: crate::build::site_meta::mount::Mount,
+    landing: Landing,
+}
+
+impl<'a> GenerationCopy<'a> {
+    fn new(
+        stage_dir: &'a Path,
+        site_dir: &'a Path,
+        sealed: &'a SealedManifest,
+        object_store: Option<&'a crate::build::cache::ObjectStore>,
+        landing: Landing,
+    ) -> Self {
+        Self { stage_dir, site_dir, sealed, object_store, mount: sealed.mount(), landing }
+    }
+
+    /// Ship one manifest entry. `Ok(true)` when its bytes were not the ones the
+    /// manifest names.
+    fn entry(&self, rel_path: &str, entry: &str) -> Result<bool, String> {
+        let Self { sealed, object_store, ref mount, landing, .. } = *self;
+        let stage_path = self.stage_dir.join(rel_path);
+        let site_path = self.site_dir.join(rel_path);
+        let write = |bytes: &[u8]| {
+            landing
+                .write(&site_path, &apply_transform(transform_for(rel_path), mount, bytes))
+                .map_err(|e| format!("write failed for {site_path:?}: {e}"))
+        };
         // The ONE source every check and read below uses. Held bytes are
         // themselves; a live `staged_oid` resolves to its immutable CAS blob;
         // everything else resolves to `stage_path` unchanged. See
@@ -317,14 +402,7 @@ pub fn ship_phase(
             // Already in memory, and always a plain file (`register_held` takes
             // nothing else): write it and skip the presence probe and audit,
             // both of which are about a stage file this entry does not read.
-            ShipRead::Held(bytes) => {
-                let shipped = apply_transform(transform_for(rel_path), &mount, bytes);
-                if let Err(e) = crate::build::io_utils::write_output(&site_path, &shipped) {
-                    log::info!("[ship_phase] write failed for {:?}: {}", site_path, e);
-                    failures += 1;
-                }
-                continue;
-            }
+            ShipRead::Held(bytes) => return write(bytes).map(|()| false),
         };
         let (mode, _) = crate::types::content::parse_entry(entry);
 
@@ -340,15 +418,11 @@ pub fn ship_phase(
         // moves the failure to the next publish. That stays a counted failure.
         if !crate::build::io_utils::entry_output_present(&source_path, mode) {
             if crate::build::served_path::is_append_only(rel_path) {
-                continue;
+                return Ok(false);
             }
-            log::info!(
-                "[ship_phase] {:?} is named by the manifest but is not an output; \
-                 it went absent after the presence pass",
-                source_path
-            );
-            failures += 1;
-            continue;
+            return Err(format!(
+                "{source_path:?} is named by the manifest but is not an output; it went absent after the presence pass"
+            ));
         }
 
         // Only meaningful when `source_path` fell back to the mutable stage
@@ -356,120 +430,71 @@ pub fn ship_phase(
         // symlink/no-fingerprint entry returns `None` immediately — see
         // `verify_ship_integrity`. Never gates shipping; it only makes a
         // seal-to-ship race audible.
-        if source_path == stage_path {
-            if let Some(real_hash) = verify_ship_integrity(rel_path, &stage_path, entry, sealed) {
-                drifted += 1;
-                log::info!(
-                    "[ship_phase] {:?} changed after this manifest sealed (now hashes to {}, \
-                     manifest says {}) — shipping the current bytes rather than withholding the \
-                     page; a concurrent build most likely rewrote this path",
-                    stage_path, real_hash, entry
-                );
-            }
+        let real_hash = (source_path == stage_path)
+            .then(|| verify_ship_integrity(rel_path, &stage_path, entry, sealed))
+            .flatten();
+        if let Some(real_hash) = &real_hash {
+            log::info!(
+                "[ship_phase] {:?} changed after this manifest sealed (now hashes to {}, \
+                 manifest says {}) — shipping the current bytes rather than withholding the \
+                 page; a concurrent build most likely rewrote this path",
+                stage_path, real_hash, entry
+            );
         }
 
-        if let Some(parent) = site_path.parent() {
-            if let Err(e) = crate::build::io_utils::create_output_dir_all(parent) {
-                log::info!("[ship_phase] create_dir_all for parent {:?}: {}", parent, e);
-                failures += 1;
-                continue;
-            }
-        }
         if mode == crate::types::content::MODE_SYMLINK {
-            match std::fs::read_link(&source_path) {
-                Ok(target) => {
-                    #[cfg(unix)]
-                    {
-                        if let Err(e) = crate::build::io_utils::replace_with_symlink(&target, &site_path) {
-                            log::info!("[ship_phase] Failed to recreate symlink at {:?}: {}", site_path, e);
-                            failures += 1;
-                        }
-                    }
-                    #[cfg(windows)]
-                    {
-                        let _ = if site_path.is_dir() {
-                            // allow:unlink the generation being materialized, which nothing serves before promote
-                            crate::build::io_utils::remove_output_dir_all(&site_path)
-                        } else {
-                            // allow:unlink the generation being materialized, which nothing serves before promote
-                            std::fs::remove_file(&site_path)
-                        };
-                        let target_abs = if target.is_absolute() {
-                            target.clone()
-                        } else {
-                            source_path.parent().map(|p| p.join(&target)).unwrap_or(target.clone())
-                        };
-                        // Unlike unix, this arm READS the target, so presence
-                        // has to be asked of the object being read.
-                        if !crate::build::io_utils::output_present(&target_abs)
-                            && !target_abs.is_dir()
-                        {
-                            continue;
-                        }
-                        let res = if target_abs.is_dir() {
-                            // `copy_dir_recursive` reports the pairs it copied;
-                            // the arms must agree on a type and nothing here
-                            // reads them.
-                            crate::build::media::pipeline::copy_dir_recursive(&target_abs, &site_path)
-                                .map(|_| ())
-                        } else {
-                            crate::build::io_utils::copy_output(&target_abs, &site_path)
-                                .map_err(|e| e.to_string())
-                        };
-                        if let Err(e) = res {
-                            log::info!("[ship_phase] Failed to copy symlink target {:?} -> {:?}: {}", target_abs, site_path, e);
-                            failures += 1;
-                        }
-                    }
-                }
-                Err(e) => {
-                    log::info!("[ship_phase] read_link failed for {:?}: {}", source_path, e);
-                    failures += 1;
-                }
-            }
-            continue;
-        }
-
-        let transform = transform_for(rel_path);
-        if transform.copies(&mount) {
-            // `fs::copy` (COW on APFS via `fclonefileat(2)`,
-            // `copy_file_range(2)` on Linux Btrfs/XFS) rather than
+            ship_symlink(&source_path, &site_path, landing)?;
+        } else if transform_for(rel_path).copies(mount) {
+            // A copy (COW on APFS and on Linux Btrfs/XFS) rather than
             // `fs::hard_link`: hardlinks share an inode, and a cloud
             // provider evicting that inode turns BOTH stage and generation
-            // into 0-byte stubs. `copy_output` copies into a temp sibling and
-            // renames, so the destination is never opened with `O_TRUNC`
-            // and a cloud-evicted `site_path` cannot force materialization.
-            if let Err(e) = crate::build::io_utils::copy_output(&source_path, &site_path) {
-                log::info!("[ship_phase] copy failed for {:?}: {}", source_path, e);
-                failures += 1;
-            }
-            continue;
+            // into 0-byte stubs. Neither way of landing opens a file that is
+            // already there, so a cloud-evicted `site_path` cannot force
+            // materialization.
+            landing.copy(&source_path, &site_path).map_err(|e| format!("copy failed for {source_path:?}: {e}"))?;
+        } else {
+            write(&std::fs::read(&source_path).map_err(|e| format!("read failed for {source_path:?}: {e}"))?)?;
         }
-        match std::fs::read(&source_path) {
-            Ok(bytes) => {
-                let shipped = apply_transform(transform, &mount, &bytes);
-                // `write_output` renames a fresh inode into place, so it
-                // can neither truncate an inode shared with `source_path`
-                // nor materialize a dataless destination.
-                if let Err(e) = crate::build::io_utils::write_output(&site_path, &shipped) {
-                    log::info!("[ship_phase] write failed for {:?}: {}", site_path, e);
-                    failures += 1;
-                }
-            }
-            Err(e) => {
-                log::info!("[ship_phase] read failed for {:?}: {}", source_path, e);
-                failures += 1;
-            }
-        }
+        Ok(real_hash.is_some())
     }
+}
 
-    if failures > 0 {
-        return Err(std::io::Error::other(format!(
-            "ship_phase: {} file(s) failed to materialize into {:?}",
-            failures, site_dir
-        )));
+/// Recreate the link at `source_path`; on Windows, where links need
+/// elevation, copy what it points to.
+fn ship_symlink(source_path: &Path, site_path: &Path, landing: Landing) -> Result<(), String> {
+    if let Some(parent) = site_path.parent() {
+        crate::build::io_utils::create_output_dir_all(parent).map_err(|e| format!("create_dir_all for parent {parent:?}: {e}"))?;
     }
-    Ok(drifted)
+    let target = std::fs::read_link(source_path).map_err(|e| format!("read_link failed for {source_path:?}: {e}"))?;
+    #[cfg(unix)]
+    {
+        landing.symlink(&target, site_path).map_err(|e| format!("failed to recreate symlink at {site_path:?}: {e}"))
+    }
+    #[cfg(windows)]
+    {
+        let _ = if site_path.is_dir() {
+            // allow:unlink the generation being materialized, which nothing serves before promote
+            crate::build::io_utils::remove_output_dir_all(site_path)
+        } else {
+            // allow:unlink the generation being materialized, which nothing serves before promote
+            std::fs::remove_file(site_path)
+        };
+        let target_abs = if target.is_absolute() {
+            target
+        } else {
+            source_path.parent().map(|p| p.join(&target)).unwrap_or(target)
+        };
+        // Unlike unix, this arm READS the target, so presence
+        // has to be asked of the object being read.
+        let copied = if target_abs.is_dir() {
+            crate::build::media::pipeline::copy_dir_recursive(&target_abs, site_path).map(|_| ())
+        } else if crate::build::io_utils::output_present(&target_abs) {
+            landing.copy(&target_abs, site_path).map_err(|e| e.to_string())
+        } else {
+            Ok(())
+        };
+        copied.map_err(|e| format!("failed to copy symlink target {target_abs:?} -> {site_path:?}: {e}"))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -694,15 +719,26 @@ pub(crate) fn materialize_and_promote(
             .take_spare(&gen_dir, sealed.all_files(), latest.as_deref())
             .map(std::sync::Arc::new)
             .or_else(|| latest.filter(|latest| write_lock.seed_from(&gen_dir, latest)));
-        crate::build::io_utils::create_output_dir_all(&gen_dir).map_err(|e| format!("Failed to prepare generation dir: {}", e))?;
-        stats = crate::build::store_gc::prune_to_manifest(&gen_dir, sealed.all_files())
-            .map_err(|e| format!("Failed to prepare generation dir: {}", e))?;
+        // Making the folder decides, not a look beforehand: where the lock
+        // cannot hold off another process, only one of the two makes it.
+        let first_copy = write_lock.fresh() && std::fs::create_dir(&gen_dir).is_ok();
+        if !first_copy {
+            crate::build::io_utils::create_output_dir_all(&gen_dir)
+                .and_then(|()| crate::build::store_gc::prune_to_manifest(&gen_dir, sealed.all_files()))
+                .map(|found| stats = found)
+                .map_err(|e| format!("Failed to prepare generation dir: {}", e))?;
+        }
         // Ship-by-OID: read a `staged_oid` entry from its
         // immutable CAS blob instead of the mutable `stage_dir` copy. Depends on
         // the entry's CAS blob surviving a concurrent build's GC across this
         // whole call — see `CacheWriteLease` at this function's own call sites.
         let object_store = crate::build::cache::ObjectStore::for_seal(mp);
-        drifted = match ship_phase(stage_dir, &gen_dir, sealed, Some(&object_store), Some((base.as_deref(), &mut stats))) {
+        let shipped = if first_copy {
+            ship_first_copy(stage_dir, &gen_dir, sealed, Some(&object_store))
+        } else {
+            ship_phase(stage_dir, &gen_dir, sealed, Some(&object_store), Some((base.as_deref(), &mut stats)))
+        };
+        drifted = match shipped {
             Ok(drifted) => drifted,
             // A newer render owns staging and may have removed a page this
             // generation names: its own generation is the one to promote.
@@ -1002,6 +1038,9 @@ pub(crate) fn unregistered_referenced_variants(
 #[cfg(all(test, target_os = "macos"))]
 #[path = "store_gc/spare_tests.rs"]
 mod spare_tests;
+#[cfg(test)]
+#[path = "store_gc/first_copy_tests.rs"]
+mod first_copy_tests;
 
 #[cfg(test)]
 mod tests {

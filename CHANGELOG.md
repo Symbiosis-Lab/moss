@@ -51,10 +51,10 @@ All notable changes to moss will be documented here.
 - An article can go to a network's editor again after moss quit with that editor open. Before, a press on the channel did nothing. The channel's tooltip now says that the network may already have the article.
 - The app shows each mistake in a site's `config.toml`, such as a misspelt setting or a value of the wrong type, and what to write instead. Before, only `moss build` said so.
 - The preview no longer shows an edit you took back. When moss was stopped while it was updating a page and you then undid the edit, opening the site again showed the undone text until your next change. Publishing at that point did not put it online.
-- The first build of a large site on a Mac spends less time putting its search index in place: the index goes in as one folder instead of one file per page.
 - A publish that could not send an article to its channels now says that nothing was sent, why, and what to do next, for instance when `.moss/config.toml` can't be read or another publish of the folder is still sending. Before, the publish panel could show the channel as posted or skipped.
 - moss no longer posts an article twice after a send whose answer never came. Turning the channel on again makes the next publish look for the first post before it sends anything. Where moss can't look, as on LinkedIn, it says the article may already be there and to check before posting again.
 - When an article is posted or scheduled from a draft whose editor did not take some of its pictures, its row in the publish panel names them, as the saved draft's row does. Before, it said only "Posted".
+- The first build of a large site on a Mac is faster: the finished files are written two at a time, and the search index goes in as one folder instead of one file per page. On Linux, rebuilding a large site after an edit is faster.
 
 ### New
 
