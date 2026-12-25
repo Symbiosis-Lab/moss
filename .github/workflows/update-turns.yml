@@ -1,0 +1,31 @@
+# Swaps latest.json of the Latest release between the two manifests that apps up
+# to 0.15.35 need; scripts/turn-update-manifest.sh says when and why. It changes
+# no other file. Delete it, and the script, once their END_DAY has passed.
+name: Update turns
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-turns
+  cancel-in-progress: false
+
+jobs:
+  turn:
+    # The default branch, the only one schedules run from.
+    if: github.repository == 'Symbiosis-Lab/moss' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: sudo apt-get update -q && sudo apt-get install -y minisign
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          # Unset means no turns: the owner switches them on.
+          UPDATE_TURNS: ${{ vars.UPDATE_TURNS }}
+        run: scripts/turn-update-manifest.sh
