@@ -13,7 +13,7 @@ All notable changes to moss will be documented here.
 - A first publish to moss no longer gets lost in the folder when the site comes online at once. Before, moss could go on as if the site had never been published, and newsletter readers imported from Ghost were not added. If that happened to your site, publish again: the publish is recorded and the readers are added.
 - Imported newsletter readers are added when a newly published site takes a while to come online. Before, they waited until you opened the folder again. Subscribers says what they wait for, and a newsletter you send meanwhile says so too.
 - Signing in to a Ghost site during an import no longer stops with "browser-panel closed while opening". If you cancel the sign-in, the empty site gets its editor back.
-- `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.
+- On a Mac, `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.
 - Subscribers says which addresses of an import were not added, and why. Before, such a reader was shown as waiting, and the line that names them did not appear.
 - A form's inbox and a map layer's source folder stay out of the published site when their capitals on disk differ from the ones in `.moss/config.toml`. Before, their pages were published. If such pages are already online, they stay there until you accept their removal at the next publish.
 - Keep the last paragraph in view when editing a page with a long list of child pages below it.
