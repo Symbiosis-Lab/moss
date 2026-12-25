@@ -721,6 +721,19 @@ fn renaming_a_note_written_from_a_vault_above_the_site_keeps_the_link() {
     assert_eq!(note.file.as_deref(), Some("texts/a/renamed.md"), "{text}");
 }
 
+#[test]
+fn renaming_a_note_leaves_a_link_that_only_shares_its_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &fs::canonicalize(tmp.path()).unwrap();
+    w(root, "New/note.md", "# N\n");
+    w(root, "Old/stay.md", "# S\n");
+    w(root, "index.md", "[[Old/note]]\n");
+
+    do_move(root, "New/note.md", "New/renamed.md");
+
+    assert_eq!(r(root, "index.md"), "[[Old/note]]\n");
+}
+
 // ── plan_moves validation ────────────────────────────────────────────────
 
 #[test]

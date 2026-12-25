@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** `resolve::fuzzy_path::wiki_notes` is replaced by `wiki_note`, which returns a `WikiNote` with the chosen note and, in a `WikiDoubt`, why the choice was not certain. `resolve_wikilink_warned` returns the resolution with its warning.
+- **BREAKING:** `resolve::fuzzy_path::wiki_notes` is replaced by `wiki_note`, which returns a `WikiNote` with the chosen note and, in a `WikiDoubt`, why the choice was not certain. `WikiDoubt::NameOnly` is a path no note has, answered by the name alone; `WikiNote::addressed` leaves such a note out, for a caller that rewrites text. `resolve_wikilink_warned` returns the resolution with its warning.
 - **BREAKING:** `ReferenceKind::AmbiguousNote` is removed: such a reference now resolves.
 
 ## [0.31.0] - 2026-12-13

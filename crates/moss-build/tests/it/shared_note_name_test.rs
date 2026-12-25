@@ -26,7 +26,30 @@ fn an_embed_and_a_link_show_the_nearest_note_of_a_shared_name() {
     }
     let html = site.html("talks/c/index.html");
     let body = written(&html);
-    assert_eq!(body.matches("FIRSTPLAN").count(), 1, "a wrong folder shows nothing: {body}");
+    assert_eq!(body.matches("FIRSTPLAN").count(), 2, "a folder that fits neither shows the nearest: {body}");
+}
+
+#[test]
+fn a_link_and_an_embed_find_a_note_that_left_the_written_folder() {
+    let site = Site::new(&[
+        ("index.md", "---\ntitle: Home\n---\n\nHello\n"),
+        ("Old/Stay.md", "stay\n"),
+        ("New/Moved.md", "MOVEDBODY\n"),
+        ("About.md", "ABOUTBODY\n"),
+        ("a.md", "---\ntitle: A\n---\n\n[[Old/Moved]]\n\n[[Vault/About]]\n\n[[Vault/Moved]]\n\n[[Old/Nobody]]\n"),
+        ("b.md", "---\ntitle: B\n---\n\n![[Old/Moved]]\n\n![[Vault/About]]\n"),
+        ("c.md", "---\ntitle: C\n---\n\n![[Vault/Moved.md]]\n"),
+    ]);
+    let html = site.html("a/index.html");
+    let body = written(&html);
+    assert_eq!(body.matches("new/moved/\"").count(), 2, "{body}");
+    assert_eq!(body.matches("about/\"").count(), 1, "{body}");
+    assert!(!body.contains("nobody/\""), "a name no page has stays without a link: {body}");
+    for (page, texts) in [("b", &["MOVEDBODY", "ABOUTBODY"][..]), ("c", &["MOVEDBODY"][..])] {
+        let html = site.html(&format!("{page}/index.html"));
+        let body = written(&html);
+        assert!(texts.iter().all(|text| body.contains(text)), "{page}: {body}");
+    }
 }
 
 #[test]
