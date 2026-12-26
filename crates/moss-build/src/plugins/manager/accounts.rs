@@ -41,13 +41,109 @@ impl From<AccountBinding> for BoundAccount {
     }
 }
 
+/// Why a sign-in failed, in moss's own words: the support log streams it,
+/// never the message beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInReason {
+    NoFolder,
+    /// The folder's runtime could not be taken or started.
+    Runtime,
+    NotInstalled,
+    /// The plugin manager or the sign-in's context could not be made.
+    Setup,
+    AskUnknown,
+    AskEmpty,
+    AskMissing,
+    AskSave,
+    Dispatch,
+    Timeout,
+    HookError,
+    Closed,
+    PluginFailed,
+    UnknownStatus,
+    NoAccount,
+    AccountNotText,
+    HostInvalid,
+    BindFailed,
+    LiftFailed,
+}
+
+/// Where in a sign-in its [`SignInReason`] arose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInStep {
+    Folder,
+    Asks,
+    Run,
+    Wait,
+    Answer,
+    Save,
+}
+
+impl SignInReason {
+    pub fn step(self) -> SignInStep {
+        use SignInReason::*;
+        match self {
+            NoFolder | Runtime | NotInstalled | Setup => SignInStep::Folder,
+            AskUnknown | AskEmpty | AskMissing | AskSave => SignInStep::Asks,
+            Dispatch => SignInStep::Run,
+            Timeout | HookError | Closed => SignInStep::Wait,
+            PluginFailed | UnknownStatus | NoAccount | AccountNotText | HostInvalid => SignInStep::Answer,
+            BindFailed | LiftFailed => SignInStep::Save,
+        }
+    }
+}
+
+/// A sign-in that ended before `login` answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignInEnd {
+    /// A second press on Sign in started it again.
+    Replaced,
+    Failed(SignInReason),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignInFailed {
+    pub end: SignInEnd,
+    /// For the log and the person, never the stream.
+    pub message: String,
+}
+
+impl SignInFailed {
+    pub fn new(reason: SignInReason, message: impl Into<String>) -> Self {
+        Self { end: SignInEnd::Failed(reason), message: message.into() }
+    }
+}
+
+impl From<super::HookError> for SignInFailed {
+    fn from(e: super::HookError) -> Self {
+        use super::HookCause;
+        let reason = match e.cause {
+            HookCause::Replaced => return Self { end: SignInEnd::Replaced, message: e.message },
+            HookCause::NeverRan => SignInReason::Dispatch,
+            HookCause::Timeout => SignInReason::Timeout,
+            HookCause::Threw => SignInReason::HookError,
+            HookCause::Returned => SignInReason::PluginFailed,
+            HookCause::Closed => SignInReason::Closed,
+        };
+        Self::new(reason, e.message)
+    }
+}
+
+impl From<SignInFailed> for String {
+    fn from(e: SignInFailed) -> Self {
+        e.message
+    }
+}
+
 /// What a channel's `login` answered.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum LoginOutcome {
     Completed(AccountBinding),
     Cancelled,
-    Failed { message: String },
+    Failed { reason: SignInReason, message: String },
     /// A `login` from before `LoginResult` that did not fail: its binding, if
     /// any, is in the plugin's own config.
     Unsaid,
@@ -68,7 +164,7 @@ impl LoginOutcome {
     /// Read a `login` export's return value as the plugin wrote it.
     pub fn from_returned(returned: Option<&Value>) -> Self {
         let field = |k: &str| returned.and_then(|r| r.get(k));
-        let failed = |fallback: &str| Self::Failed { message: text(field("message"), false).unwrap_or_else(|| fallback.into()) };
+        let failed = |reason, message: &str| Self::Failed { reason, message: message.into() };
         // An older `login` answers a HookResult, whose failure never reaches
         // here: the hook call already fails with its message.
         let Some(status) = field("status") else { return Self::Unsaid };
@@ -80,24 +176,24 @@ impl LoginOutcome {
                     None => None,
                     Some(v) => match v.as_str().and_then(super::copies::host_of) {
                         Some(host) => Some(host),
-                        None => return Self::Failed { message: "the sign-in named the account's server by something other than a host".into() },
+                        None => return failed(SignInReason::HostInvalid, "the sign-in named the account's server by something other than a host"),
                     },
                 };
                 match text(id, false) {
                     Some(id) => Self::Completed(AccountBinding { id, name: text(account.and_then(|a| a.get("name")), false), host }),
-                    None if id.is_some_and(|v| !v.is_string()) => Self::Failed { message: "the sign-in named the account by something other than text".into() },
-                    None => Self::Failed { message: "the sign-in finished without naming the account".into() },
+                    None if id.is_some_and(|v| !v.is_string()) => failed(SignInReason::AccountNotText, "the sign-in named the account by something other than text"),
+                    None => failed(SignInReason::NoAccount, "the sign-in finished without naming the account"),
                 }
             }
             Some("cancelled") => Self::Cancelled,
-            Some("failed") => failed("the sign-in failed"),
-            _ => Self::Failed { message: format!("login answered an unknown status: {status}") },
+            Some("failed") => failed(SignInReason::PluginFailed, &text(field("message"), false).unwrap_or_else(|| "the sign-in failed".into())),
+            _ => failed(SignInReason::UnknownStatus, &format!("login answered an unknown status: {status}")),
         }
     }
 }
 
 /// A finished `login`, as the app needs it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SignedIn {
     pub outcome: LoginOutcome,
     /// The folder had no account before and has one now: the moment a
@@ -283,7 +379,7 @@ impl PluginManager {
         let mut failed = Vec::new();
         let context_json = &self.with_plugin_config(plugin, context_json);
         match self.execute_plugin_javascript(plugin, "logout", context_json, super::AskedBy::Person).await {
-            Err(e) if !crate::engine::is_missing_export(&e) => failed.push(format!("{name} could not sign out: {e}")),
+            Err(e) if !crate::engine::is_missing_export(&e.message) => failed.push(format!("{name} could not sign out: {e}")),
             _ => {}
         }
         match crate::identity::keystore::Scope::plugin(name) {
@@ -314,7 +410,7 @@ impl PluginManager {
     }
 
     /// Run `plugin`'s `login` and record the account it names.
-    pub async fn sign_in(&self, plugin: &Plugin, context_json: &str) -> Result<SignedIn, String> {
+    pub async fn sign_in(&self, plugin: &Plugin, context_json: &str) -> Result<SignedIn, SignInFailed> {
         self.sign_in_asking(plugin, context_json, &Default::default()).await
     }
 
@@ -322,23 +418,25 @@ impl PluginManager {
     /// for (`at_sign_in`): written to the plugin's `config.toml` first, so
     /// `login` reads them as settings; a key the manifest does not ask for at
     /// sign-in is refused.
-    pub async fn sign_in_asking(&self, plugin: &Plugin, context_json: &str, asked: &std::collections::HashMap<String, String>) -> Result<SignedIn, String> {
+    pub async fn sign_in_asking(&self, plugin: &Plugin, context_json: &str, asked: &std::collections::HashMap<String, String>) -> Result<SignedIn, SignInFailed> {
+        use SignInReason::*;
         let name = &plugin.manifest.name;
+        let because = |reason| move |message: String| SignInFailed::new(reason, message);
         if !asked.is_empty() {
             let asks = plugin.manifest.sign_in_asks();
             if let Some(key) = asked.keys().find(|k| !asks.iter().any(|f| &f.key == *k)) {
-                return Err(format!("{name} does not ask for `{key}` at sign-in"));
+                return Err(SignInFailed::new(AskUnknown, format!("{name} does not ask for `{key}` at sign-in")));
             }
             if let Some((key, _)) = asked.iter().find(|(_, v)| v.trim().is_empty()) {
-                return Err(format!("`{key}` is empty"));
+                return Err(SignInFailed::new(AskEmpty, format!("`{key}` is empty")));
             }
             let values = asked.iter().map(|(k, v)| (k.clone(), Value::String(v.trim().to_string()))).collect();
-            crate::plugins::discovery::merge_plugin_config_values(&self.project_path, name, &values)?;
+            crate::plugins::discovery::merge_plugin_config_values(&self.project_path, name, &values).map_err(because(AskSave))?;
         }
         let config = super::hook_context::hook_config_for_plugin(&self.project_path, plugin);
         if let Some(ask) = plugin.manifest.sign_in_asks().into_iter().find(|f| config.get(&f.key).and_then(Value::as_str).is_none_or(|v| v.trim().is_empty())) {
             let shown = plugin.manifest.display_name_for(&crate::plugins::types::Capability::Login).unwrap_or(name);
-            return Err(format!("{shown} needs its {}", if ask.label.is_empty() { &ask.key } else { &ask.label }));
+            return Err(SignInFailed::new(AskMissing, format!("{shown} needs its {}", if ask.label.is_empty() { &ask.key } else { &ask.label })));
         }
         let context_json = &self.with_plugin_config(plugin, context_json);
         let before = account_binding(&self.project_path, name).is_some();
@@ -350,15 +448,17 @@ impl PluginManager {
         if self.host.state.hooks.sign_ins.end_wait(name) {
             self.engine.cancel_hook(name, "login", std::time::Duration::ZERO);
             self.host.state.hooks.in_flight_hooks.settled(&super::singleflight_key(name, "login", super::AskedBy::Person)).await;
+            // A run that was still going has taken its mark; one left over is no part of the login below.
+            self.host.state.hooks.sign_ins.take_replaced(name);
         }
         let (_, returned) = self.execute_plugin_javascript(plugin, "login", context_json, super::AskedBy::Person).await?;
         let outcome = LoginOutcome::from_returned(returned.as_ref());
         if let LoginOutcome::Completed(account) = &outcome {
-            bind_account(&self.project_path, name, account)?;
+            bind_account(&self.project_path, name, account).map_err(because(BindFailed))?;
         }
         let newly_bound = !before && account_binding(&self.project_path, name).is_some();
         if newly_bound {
-            lift_sign_out(&self.project_path, name)?;
+            lift_sign_out(&self.project_path, name).map_err(because(LiftFailed))?;
         }
         Ok(SignedIn { outcome, newly_bound })
     }
@@ -380,11 +480,11 @@ mod tests {
     fn a_login_answer_reads_as_one_of_four_outcomes() {
         let read = |v: serde_json::Value| LoginOutcome::from_returned(Some(&v));
         assert_eq!(read(json!({"status": "completed", "account": {"id": "did:plc:1", "name": "@ada"}})), completed("did:plc:1", Some("@ada")));
-        assert_eq!(read(json!({"status": "completed", "account": {"id": 42}})), LoginOutcome::Failed { message: "the sign-in named the account by something other than text".into() });
-        assert_eq!(read(json!({"status": "completed", "account": {"name": "@ada"}})), LoginOutcome::Failed { message: "the sign-in finished without naming the account".into() });
+        assert_eq!(read(json!({"status": "completed", "account": {"id": 42}})), LoginOutcome::Failed { reason: SignInReason::AccountNotText, message: "the sign-in named the account by something other than text".into() });
+        assert_eq!(read(json!({"status": "completed", "account": {"name": "@ada"}})), LoginOutcome::Failed { reason: SignInReason::NoAccount, message: "the sign-in finished without naming the account".into() });
         assert_eq!(read(json!({"status": "cancelled"})), LoginOutcome::Cancelled);
-        assert_eq!(read(json!({"status": "failed", "message": "server refused"})), LoginOutcome::Failed { message: "server refused".into() });
-        assert!(matches!(read(json!({"status": "maybe"})), LoginOutcome::Failed { .. }));
+        assert_eq!(read(json!({"status": "failed", "message": "server refused"})), LoginOutcome::Failed { reason: SignInReason::PluginFailed, message: "server refused".into() });
+        assert!(matches!(read(json!({"status": "maybe"})), LoginOutcome::Failed { reason: SignInReason::UnknownStatus, .. }));
         assert_eq!(read(json!({"success": true})), LoginOutcome::Unsaid);
         assert_eq!(LoginOutcome::from_returned(None), LoginOutcome::Unsaid);
     }
@@ -397,7 +497,7 @@ mod tests {
         try_sign_in(project).await.unwrap()
     }
 
-    async fn try_sign_in(project: &str) -> Result<SignedIn, String> {
+    async fn try_sign_in(project: &str) -> Result<SignedIn, SignInFailed> {
         let manager = PluginManager::new(project, AdapterHost::headless(crate::build::ports::reporter::discard_owned())).unwrap();
         let plugin = manager.plugins().into_iter().find(|p| p.manifest.name == "social").unwrap();
         let info = ProjectInfo { total_files: 0, homepage_file: None, folder_name: None, site_name: None, lang: "en".into() };
@@ -427,7 +527,7 @@ mod tests {
         (dir, project)
     }
 
-    async fn sign_in_asking(project: &str, asked: &[(&str, &str)]) -> Result<SignedIn, String> {
+    async fn sign_in_asking(project: &str, asked: &[(&str, &str)]) -> Result<SignedIn, SignInFailed> {
         let (manager, plugin) = manager(project);
         let asked = asked.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         manager.sign_in_asking(&plugin, &context(project), &asked).await
@@ -447,7 +547,7 @@ mod tests {
         let (dir, project) = folder_asking_for_a_server();
         write(&project, ".moss/plugins/social/main.bundle.js", r#"var Social = { async login(ctx) { await globalThis.__TAURI__.core.invoke("write_plugin_file", { relativePath: "login-ran", content: "yes" }); return { status: "cancelled" }; } };"#);
         let refused = sign_in_asking(&project, &[]).await.unwrap_err();
-        assert_eq!(refused, "social needs its Server");
+        assert_eq!(refused, SignInFailed::new(SignInReason::AskMissing, "social needs its Server"));
         assert!(!dir.path().join(".moss/plugins/social/login-ran").exists(), "login never ran");
     }
 
@@ -455,9 +555,9 @@ mod tests {
     async fn an_answer_for_a_setting_not_asked_at_sign_in_is_refused_and_written_nowhere() {
         let (_dir, project) = folder_asking_for_a_server();
         let refused = sign_in_asking(&project, &[("token", "stolen")]).await.unwrap_err();
-        assert_eq!(refused, "social does not ask for `token` at sign-in");
+        assert_eq!(refused, SignInFailed::new(SignInReason::AskUnknown, "social does not ask for `token` at sign-in"));
         assert!(!std::path::Path::new(&project).join(".moss/plugins/social/config.toml").exists());
-        assert_eq!(sign_in_asking(&project, &[("server", "  ")]).await.unwrap_err(), "`server` is empty");
+        assert_eq!(sign_in_asking(&project, &[("server", "  ")]).await.unwrap_err(), SignInFailed::new(SignInReason::AskEmpty, "`server` is empty"));
     }
 
     /// How Matters and every channel from before `LoginResult` bind: `login`
@@ -473,8 +573,12 @@ mod tests {
         let (_dir, project) = folder_with_channel(&write_config(r#"{ boundUserName: "" }"#));
         assert_eq!(sign_in(&project).await, SignedIn { outcome: LoginOutcome::Unsaid, newly_bound: false });
         let (_dir, project) = folder_with_channel(r#"return { success: false, message: "wrong password" };"#);
-        assert_eq!(try_sign_in(&project).await, Err("Hook failed: wrong password".into()), "an older login's failure keeps its message");
+        let refused = SignInFailed::new(SignInReason::PluginFailed, "Hook failed: wrong password");
+        assert_eq!(try_sign_in(&project).await, Err(refused), "an older login's returned failure is the plugin's answer, and keeps its message");
         assert_eq!(account_binding(&project, "social"), None);
+        let (_dir, project) = folder_with_channel(r#"throw new Error("the token for mira expired");"#);
+        let thrown = try_sign_in(&project).await.unwrap_err();
+        assert_eq!(thrown.end, SignInEnd::Failed(SignInReason::HookError), "{thrown:?}");
     }
 
     /// Two folders signing in to the same channel at once: each browser's
@@ -510,9 +614,31 @@ mod tests {
         let context = serde_json::to_string(&ProcessContext::new(project.clone(), info, TriggerContext::SettingsManual)).unwrap();
         let started = std::time::Instant::now();
         let refused = manager.sign_in(&plugin, &context).await.unwrap_err();
-        assert_eq!(refused, "Hook 'social::login' timed out - no progress for 1 seconds");
+        assert_eq!(refused, SignInFailed::new(SignInReason::Timeout, "Hook 'social::login' timed out - no progress for 1 seconds"));
         assert!(started.elapsed() < std::time::Duration::from_secs(10), "the shortened limit, not the default minute");
         assert_eq!(account_binding(&project, "social"), None);
+    }
+
+    /// A run that never started hands its waiter nothing, and the next press
+    /// dispatches again rather than taking that run's error.
+    #[tokio::test]
+    async fn a_login_that_never_ran_hands_its_waiter_nothing_and_frees_its_key() {
+        use crate::plugins::manager::{singleflight_key, AskedBy, HookCause};
+        let (_dir, project) = folder_with_channel(r#"return { status: "cancelled" };"#);
+        let manager = PluginManager::new(&project, AdapterHost::headless(crate::build::ports::reporter::discard_owned())).unwrap();
+        let plugin = manager.plugins().into_iter().find(|p| p.manifest.name == "social").unwrap();
+        let hooks = &manager.host.state.hooks;
+        // A build's run of the plugin holds the first press after it took the key.
+        let build = hooks.try_begin_build_run("social").unwrap();
+        let press = |context: &'static str| manager.execute_plugin_javascript(&plugin, "login", context, AskedBy::Person);
+        let pause = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
+        let (first, waiter, ()) = tokio::join!(press("not json"), async { pause(50).await; press("{}").await }, async move {
+            pause(150).await;
+            drop(build);
+        });
+        assert_eq!(first.unwrap_err().cause, HookCause::NeverRan);
+        assert!(matches!(waiter, Ok((None, None))), "{waiter:?}");
+        assert!(hooks.in_flight_hooks.try_start(&singleflight_key("social", "login", AskedBy::Person)).0, "the key is free again");
     }
 
     #[tokio::test]
@@ -521,7 +647,7 @@ mod tests {
         assert_eq!(sign_in(&project).await, SignedIn { outcome: LoginOutcome::Cancelled, newly_bound: false });
         assert_eq!(account_binding(&project, "social"), None);
         let (_dir, project) = folder_with_channel(r#"return { status: "failed", message: "server refused" };"#);
-        assert_eq!(sign_in(&project).await, SignedIn { outcome: LoginOutcome::Failed { message: "server refused".into() }, newly_bound: false });
+        assert_eq!(sign_in(&project).await, SignedIn { outcome: LoginOutcome::Failed { reason: SignInReason::PluginFailed, message: "server refused".into() }, newly_bound: false });
         assert_eq!(account_binding(&project, "social"), None);
         let (_dir, project) = folder_with_channel("return undefined;");
         assert_eq!(sign_in(&project).await, SignedIn { outcome: LoginOutcome::Unsaid, newly_bound: false });
@@ -594,7 +720,7 @@ mod tests {
         let bound = |host: &str| LoginOutcome::Completed(AccountBinding { id: "s/1".into(), name: None, host: Some(host.into()) });
         assert_eq!(read(json!("https://Social.Example.net:443/")), bound("social.example.net"));
         assert_eq!(read(json!("social.example.net")), bound("social.example.net"));
-        let refused = LoginOutcome::Failed { message: "the sign-in named the account's server by something other than a host".into() };
+        let refused = LoginOutcome::Failed { reason: SignInReason::HostInvalid, message: "the sign-in named the account's server by something other than a host".into() };
         assert_eq!(read(json!(7)), refused);
         assert_eq!(read(json!("")), refused);
         assert_eq!(read(json!(null)), refused);
@@ -1030,7 +1156,7 @@ mod tests {
             desk.page_waiting_for("picker:continue").await;
             desk.fire("browser-closed", r#"{"reason":"user"}"#);
         });
-        assert_eq!(signed_in.expect("a closed page must not hold the sign-in forever").unwrap_err(), "Hook 'social::login' timed out - no progress for 1 seconds");
+        assert_eq!(signed_in.expect("a closed page must not hold the sign-in forever").unwrap_err(), SignInFailed::new(SignInReason::Timeout, "Hook 'social::login' timed out - no progress for 1 seconds"));
         assert_eq!(desk.closes(), 0, "a page already closed is not closed again");
     }
 
@@ -1138,10 +1264,47 @@ mod tests {
                 .unwrap_or_else(|_| panic!("{shape}: the second press joined the sign-in left in the closed tab"));
             let id = match shape { "mastodon" => "social.example.net/again".to_string(), "bluesky" => "did:again".to_string(), _ => format!("{shape}/again") };
             assert_eq!(second.unwrap().outcome, completed(&id, None), "{shape}");
-            assert!(!matches!(first.map(|s| s.outcome), Ok(LoginOutcome::Completed(_))), "{shape}: the abandoned sign-in finishes nothing");
+            let cancelled = matches!(&first, Ok(SignedIn { outcome: LoginOutcome::Cancelled, .. }) | Err(SignInFailed { end: SignInEnd::Replaced, .. }));
+            assert!(cancelled, "{shape}: the abandoned sign-in ends cancelled, neither failed nor finished: {first:?}");
             assert!(stops_listening(&abandoned).await, "{shape}: the abandoned sign-in stopped listening");
             assert_eq!(account_binding(&project, "browsing").and_then(|b| b.id), Some(id), "{shape}");
         }
+    }
+
+    /// A press ends the old login's wait just before it cancels the login, which
+    /// may catch that and answer `failed` in between: here the cancel never comes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_login_that_answers_failed_to_its_ended_wait_was_replaced() {
+        let (_dir, project) = folder_with_plugin("answers", &format!(r#"async login(ctx) {{ {BROWSER_SIGN_IN}
+            const s = await startBrowserSignIn();
+            try {{ await s.open(authorize(s)); }} catch (e) {{ return {{ status: "failed", message: e.message }}; }} }}"#));
+        let (manager, plugin, desk) = manager_of_at_desk(&project, "answers");
+        let ctx = context(&project);
+        let login = tokio::time::timeout(std::time::Duration::from_secs(10), manager.sign_in(&plugin, &ctx));
+        let (ended, ()) = tokio::join!(login, async {
+            while desk.browsed.lock().unwrap().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            assert!(manager.host.state.hooks.sign_ins.end_wait("answers"), "the login was waiting");
+        });
+        assert_eq!(ended.expect("the ended wait returns").unwrap_err().end, SignInEnd::Replaced);
+    }
+
+    /// A login may return while its browser wait is still open. The next press
+    /// ends that wait, but its own failure is a failure, not the wait's cancel.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_wait_left_by_a_finished_login_does_not_hide_the_next_ones_failure() {
+        let (_dir, project) = folder_with_plugin("leaves-open", &format!(r#"async login(ctx) {{ {BROWSER_SIGN_IN}
+            globalThis.presses = (globalThis.presses || 0) + 1;
+            if (globalThis.presses > 1) throw new Error("server refused");
+            const s = await startBrowserSignIn();
+            s.open(authorize(s)).catch(() => {{}});
+            return {{ status: "cancelled" }}; }}"#));
+        let (manager, plugin, _desk) = manager_of_at_desk(&project, "leaves-open");
+        let ctx = context(&project);
+        assert_eq!(manager.sign_in(&plugin, &ctx).await.unwrap().outcome, LoginOutcome::Cancelled);
+        let second = manager.sign_in(&plugin, &ctx).await.unwrap_err();
+        assert_eq!(second.end, SignInEnd::Failed(SignInReason::HookError), "{second:?}");
     }
 
     /// A channel that declares its one hidden secret keeps everything a
@@ -1154,7 +1317,7 @@ mod tests {
         write(&project, ".moss/plugins/social/manifest.json", r#"{"name":"social","version":"0.1.0","entry":"main.bundle.js",
             "global_name":"Social","contributes":{"channel":{"login":true,
             "setup":{"settings":[{"key":"session","type":"secret","label":"Session","hidden":true}]}}}}"#);
-        let err = try_sign_in(&project).await.unwrap_err();
+        let err = try_sign_in(&project).await.unwrap_err().message;
         assert!(err.contains("does not declare 'app-social.example.net' as a hidden `secret` setting"), "{err}");
         assert_eq!(account_binding(&project, "social"), None);
     }

@@ -17,10 +17,6 @@ pub(super) enum SignInError {
     Failed(String),
 }
 
-impl From<String> for SignInError {
-    fn from(e: String) -> Self { Self::Host(e) }
-}
-
 impl SignInError {
     pub(super) fn shown(self) -> SignInFailure {
         match self {

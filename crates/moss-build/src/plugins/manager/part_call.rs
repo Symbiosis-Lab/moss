@@ -1,7 +1,7 @@
 //! A provider part's code, called by moss: the address part's zone verbs and
 //! the analytics part's two. The app and the terminal call the same door.
 
-use super::{AskedBy, HookRun, PluginManager};
+use super::{AskedBy, PluginManager};
 use crate::plugins::contributions::provider::{self, Part};
 use serde::{Deserialize, Serialize};
 
@@ -128,15 +128,12 @@ impl PluginManager {
         let args = serde_json::to_string(call).map_err(|e| failed(e.to_string()))?;
         let ran = if call.writes() {
             let _queued = self.part_runs.lock().await;
-            match self.run_hook(&plugin, call.verb(), &args, &self.host.state.hooks, AskedBy::Person).await {
-                HookRun::NeverRan(e) => Err(e),
-                HookRun::Finished(result) => result,
-            }
+            self.run_hook(&plugin, call.verb(), &args, &self.host.state.hooks, AskedBy::Person).await
         } else {
             let key = format!("{}::{}::{args}", plugin.manifest.name, call.verb());
             self.run_shared(&plugin, call.verb(), key, &args, AskedBy::Person, Some(&self.part_runs)).await
         };
-        let returned = ran.map_err(failed)?.1.unwrap_or(serde_json::Value::Null);
+        let returned = ran.map_err(|e| failed(e.message))?.1.unwrap_or(serde_json::Value::Null);
         match serde_json::from_value::<Refused>(returned.clone()) {
             Ok(r) if r.refused == "missing_permission" => Err(PartRefusal::MissingPermission { needs: r.needs.or_else(|| part.needs.clone()) }),
             Ok(r) if r.refused == "sign_in" => Err(PartRefusal::SignIn),
