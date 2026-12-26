@@ -199,6 +199,11 @@ describe('the draft body comes from Rust, frontmatter-free', () => {
     expect(mocks.emailDraftGetOrSeed).toHaveBeenCalledWith('/proj', 'posts/a.md');
   });
 
+  it('passes on that a saved draft may hold members-only text', async () => {
+    mocks.emailDraftGetOrSeed.mockResolvedValue({ status: 'ok', data: { subject: '', preview: '', body: '', may_hold_members_text: true } });
+    expect((await gatherComposerContext('/proj', 'posts/a.md', 'u')).mayHoldMembersText).toBe(true);
+  });
+
   it('keeps every left-out address, whatever the list says of the reader', async () => {
     mocks.emailDraftGetOrSeed.mockResolvedValue({
       status: 'ok',

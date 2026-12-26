@@ -13,7 +13,7 @@ export type {
   Subscriber,
   SendArticleArgs,
   SendResult,
-  Draft,
+  OpenedDraft,
 } from '../../bindings';
 export type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
 export type { TreeNode } from '@symbiosis-lab/moss-ui';

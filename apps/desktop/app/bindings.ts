@@ -3085,19 +3085,18 @@ async emailSendTest(args: SendArticleArgs) : Promise<Result<SendResult, string>>
 }
 },
 /**
- * Return the draft for this article, seeding one when none exists yet: its
- * subject, preview and body come from the article as the site's last publish
- * built it, else from the article's file, whose frontmatter is split off here
- * and never reaches the composer. The draft is a markdown file under
+ * Return the draft for this article, seeding one from [`seed_article`] when
+ * none exists yet. The draft is a markdown file under
  * `.moss/data/email/drafts/`, decoupled from the post — sending it never
  * rewrites the article.
  * 
  * A stored draft is returned with leading YAML mapping blocks removed: older
  * builds re-attached the article's frontmatter on every save. The send path
  * strips the same blocks, so nothing the author could have meant to send is
- * lost, and the stored file is left untouched.
+ * lost, and the stored file is left untouched. A draft that may hold members'
+ * text is marked, never changed.
  */
-async emailDraftGetOrSeed(projectPath: string, articleId: string) : Promise<Result<Draft, string>> {
+async emailDraftGetOrSeed(projectPath: string, articleId: string) : Promise<Result<OpenedDraft, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("email_draft_get_or_seed", { projectPath, articleId }) };
 } catch (e) {
@@ -5540,19 +5539,6 @@ export type DomainVerification = { state: VerificationState; ends_on?: string | 
  */
 export type DomainView = { verification: DomainVerification | null }
 /**
- * What the frontend sees. The on-disk format is markdown (see module doc).
- */
-export type Draft = { subject: string; preview: string; body: string; 
-/**
- * SHA-256 hex of the seed body at draft creation (drift detection).
- */
-seeded_from: string; 
-/**
- * Subscribers the author unticked in the composer: addresses to leave out
- * of the send. Old draft files have none.
- */
-left_out?: string[] }
-/**
  * What the drop says. The words are already in the person's language; `{n}`
  * in them counts down the seconds left. Its colours come from the page.
  */
@@ -6787,6 +6773,24 @@ export type NotAddedReason = "undeliverable" | "malformed" | "site_limit" | "ret
  * normal opener because it isn't.
  */
 export type OnionOpenOutcome = { opened_with: string }
+/**
+ * A draft as the composer opens it.
+ */
+export type OpenedDraft = ({ subject: string; preview: string; body: string; 
+/**
+ * SHA-256 hex of the seed body at draft creation (drift detection).
+ */
+seeded_from: string; 
+/**
+ * Subscribers the author unticked in the composer: addresses to leave out
+ * of the send. Old draft files have none.
+ */
+left_out?: string[] }) & { 
+/**
+ * The post is for members only, and the draft may still have text below
+ * its members line.
+ */
+may_hold_members_text: boolean }
 export type OutboxOp = { op: "add"; id: string; ts: number; email: string; scope: string } | { op: "remove"; id: string; ts: number; email: string } | { op: "set_scope"; id: string; ts: number; email: string; scope: string } | { op: "import"; id: string; ts: number; rows: ImportRow[]; mode: ImportMode }
 /**
  * One page that did not import.

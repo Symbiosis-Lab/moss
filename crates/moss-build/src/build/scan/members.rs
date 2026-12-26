@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use moss_core::frontmatter::plain_folders::PlainFolders;
 use moss_core::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
-use moss_core::frontmatter::members::{declared_access, Gate, Members};
+use moss_core::frontmatter::members::{AccessProjection, Gate};
 use crate::build::scan::{classify, page_map, path_collision::{logical_path, nfc_name_order, on_disk}};
 use crate::types::content::FileInfo;
 
@@ -253,12 +253,15 @@ pub fn page_restricted(root: &Path, rel_path: &str) -> bool {
     let path = on_disk(root, &rel);
     if crate::build::icloud::is_evicted(&path) { return true; }
     let Ok(content) = std::fs::read_to_string(path) else { return true };
-    let plain = plain_folders(root);
-    let content = SourcePolicy::default().with_plain(plain.clone(), []).plain_source(&rel, &content).into_owned();
-    SourcePolicy::effective(declared_access(&content), || {
-        let root = crate::vault::paths::VaultRoot::resolve(root);
-        load(&site_pages(root.path(), &plain), &root, &crate::build::icloud::is_evicted).inherited_declarations(&rel)
-    }).is_restricted()
+    public_page(root, &rel, &content).access.is_restricted()
+}
+
+/// The page at `rel_path` as everyone may read it, and who may read the rest,
+/// for a reader of the file outside the build.
+pub fn public_page<'a>(root: &Path, rel_path: &str, content: &'a str) -> AccessProjection<'a> {
+    let root = crate::vault::paths::VaultRoot::resolve(root);
+    let pages = site_pages(root.path(), &plain_folders(root.path()));
+    load(&pages, &root, &crate::build::icloud::is_evicted).project(&logical_path(rel_path.trim_start_matches("./")), content)
 }
 
 /// The folders the settings name as plain, for a reader outside the build.
@@ -309,7 +312,7 @@ pub(crate) fn load(files: &[FileInfo], root: &crate::vault::paths::VaultRoot, is
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moss_core::frontmatter::members::{Access, Declaration};
+    use moss_core::frontmatter::members::{Access, Declaration, Members};
 
     /// A root given as `.` still elects its self-named home: the root's name
     /// comes from the resolved folder, not the path as typed.

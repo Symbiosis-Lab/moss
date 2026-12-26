@@ -2826,3 +2826,14 @@ fn read_on_the_web_is_inside_the_card() {
     assert!(link > card && link < html.find("Hi.").unwrap(), "got: {html}");
     assert!(plain.starts_with(&format!("Read on the web: {url}\n\n")), "got: {plain}");
 }
+
+/// With no `description:` the preview is the post's opening, which on a gated
+/// post may be members' text.
+#[test]
+fn the_default_preview_of_a_gated_post_is_not_its_members_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("post.md"), "---\ntitle: Notes\naccess: paid\n---\nFor paying readers.\n").unwrap();
+    let got = article_email_defaults_from_source(&tmp.path().to_string_lossy(), "post.md").unwrap();
+    assert_eq!(got.title, "Notes");
+    assert!(!got.preview.contains("paying readers"), "{}", got.preview);
+}

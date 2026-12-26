@@ -219,6 +219,7 @@ When we sit with ourselves long enough, something shifts.
           preview: published?.preview ?? ARTICLE.preview,
           body: published?.body ?? ARTICLE.body.replace(/^---\n[\s\S]*?\n---\n+/, ''),
           left_out: window.__draftLeftOut || [],
+          may_hold_members_text: false,
         }};
       },
       async getIdentity() {

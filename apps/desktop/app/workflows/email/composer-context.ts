@@ -37,6 +37,8 @@ export interface ComposerContext {
   body: string;
   /** Addresses the saved draft leaves out of the send. */
   leftOut: string[];
+  /** The post is for members only and the draft may still have text for members only. */
+  mayHoldMembersText: boolean;
   siteBaseUrl: string;
   siteName: string;
   /**
@@ -194,6 +196,7 @@ export async function gatherComposerContext(
   let preview = seedPreview;
   let body = "";
   let leftOut: string[] = [];
+  let mayHoldMembersText = false;
   try {
     const draftRes = await commands.emailDraftGetOrSeed(projectPath, articleId);
     if (draftRes.status === "ok") {
@@ -201,6 +204,7 @@ export async function gatherComposerContext(
       preview = draftRes.data.preview;
       body = draftRes.data.body;
       leftOut = draftRes.data.left_out ?? [];
+      mayHoldMembersText = draftRes.data.may_hold_members_text;
     }
   } catch {
     /* fall back to the seed defaults */
@@ -258,6 +262,7 @@ export async function gatherComposerContext(
     preview,
     body,
     leftOut,
+    mayHoldMembersText,
     siteBaseUrl,
     siteName,
     subscribers,

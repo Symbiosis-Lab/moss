@@ -33,6 +33,16 @@ pub struct Draft {
     pub left_out: Vec<String>,
 }
 
+/// A draft as the composer opens it.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct OpenedDraft {
+    #[serde(flatten)]
+    pub draft: Draft,
+    /// The post is for members only, and the draft may still have text below
+    /// its members line.
+    pub may_hold_members_text: bool,
+}
+
 /// Frontmatter half of the draft markdown file (write side only).
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct DraftMeta {

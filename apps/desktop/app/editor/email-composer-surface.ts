@@ -465,8 +465,8 @@ export function renderComposer(
       const everyoneLeftOut = audienceEmpty && netFor(state, state.audienceScope).leftOut.length > 0;
       disabledReasonEl.textContent = audienceEmpty
         ? t(everyoneLeftOut ? "composer.everyoneLeftOut" : "composer.noConfirmedInScope")
-        : (reason ?? "");
-      disabledReasonEl.hidden = !(audienceEmpty || blocked);
+        : (reason ?? (ctx.mayHoldMembersText ? t("composer.mayHoldMembersText") : ""));
+      disabledReasonEl.hidden = !(audienceEmpty || blocked || ctx.mayHoldMembersText);
     }
   }
 

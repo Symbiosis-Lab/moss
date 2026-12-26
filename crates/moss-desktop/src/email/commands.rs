@@ -912,42 +912,55 @@ pub async fn email_send_progress(project_path: String, send_id: String) -> Resul
         .map_err(|e| e.to_string())
 }
 
-/// Return the draft for this article, seeding one when none exists yet: its
-/// subject, preview and body come from the article as the site's last publish
-/// built it, else from the article's file, whose frontmatter is split off here
-/// and never reaches the composer. The draft is a markdown file under
+/// The article a letter starts from: as the site's last publish built it, else
+/// the public part of its file, without the frontmatter.
+async fn seed_article(project_path: &str, article_id: &str) -> Result<newsletter::ParsedArticle, String> {
+    if let Some(published) = newsletter::published_for_email(project_path, article_id)? {
+        return Ok(published);
+    }
+    let content = crate::plugins::project_files::read_project_file_impl(project_path, None, article_id).await?;
+    Ok(newsletter::public_article(project_path, article_id, &content))
+}
+
+/// Return the draft for this article, seeding one from [`seed_article`] when
+/// none exists yet. The draft is a markdown file under
 /// `.moss/data/email/drafts/`, decoupled from the post — sending it never
 /// rewrites the article.
 ///
 /// A stored draft is returned with leading YAML mapping blocks removed: older
 /// builds re-attached the article's frontmatter on every save. The send path
 /// strips the same blocks, so nothing the author could have meant to send is
-/// lost, and the stored file is left untouched.
+/// lost, and the stored file is left untouched. A draft that may hold members'
+/// text is marked, never changed.
 #[tauri::command]
 #[specta::specta]
 pub async fn email_draft_get_or_seed(
     project_path: String,
     article_id: String,
-) -> Result<drafts::Draft, String> {
+) -> Result<drafts::OpenedDraft, String> {
     log::info!(target: "email", "draft_get_or_seed: article_id={article_id}");
     let outcome = async {
-        if let Some(mut existing) = drafts::read(&project_path, &article_id) {
-            existing.body = strip_leading_yaml_blocks(&existing.body).to_string();
-            return Ok(existing);
-        }
-        let article = match newsletter::published_for_email(&project_path, &article_id)? {
-            Some(published) => published,
-            None => newsletter::parse_article_for_email(&crate::plugins::project_files::read_project_file_impl(&project_path, None, &article_id).await?),
+        let draft = match drafts::read(&project_path, &article_id) {
+            Some(mut existing) => {
+                existing.body = strip_leading_yaml_blocks(&existing.body).to_string();
+                existing
+            }
+            None => {
+                let article = seed_article(&project_path, &article_id).await?;
+                let draft = drafts::Draft {
+                    subject: article.title.clone(),
+                    preview: newsletter::email_preview(&project_path, &article),
+                    seeded_from: moss_core::page::content_hash(article.body.as_bytes()),
+                    body: article.body,
+                    left_out: Vec::new(),
+                };
+                drafts::write(&project_path, &article_id, &draft)?;
+                draft
+            }
         };
-        let draft = drafts::Draft {
-            subject: article.title.clone(),
-            preview: newsletter::email_preview(&project_path, &article),
-            seeded_from: moss_core::page::content_hash(article.body.as_bytes()),
-            body: article.body,
-            left_out: Vec::new(),
-        };
-        drafts::write(&project_path, &article_id, &draft)?;
-        Ok(draft)
+        let may_hold_members_text = crate::plugins::project_files::read_project_file_impl(&project_path, None, &article_id).await
+            .map_or(true, |content| newsletter::holds_members_text(&project_path, &article_id, &content, &draft));
+        Ok(drafts::OpenedDraft { draft, may_hold_members_text })
     }
     .await;
     match &outcome {
@@ -1475,13 +1488,13 @@ mod helper_tests {
         // A reopen after the article changed must not wipe an in-progress draft.
         let (_tmp, p) = project_with_article("posts/x.md", b"---\ntitle: T\n---\nbody A\n");
         block_on(async {
-            let first = email_draft_get_or_seed(p.clone(), "posts/x.md".into()).await.unwrap();
+            let first = email_draft_get_or_seed(p.clone(), "posts/x.md".into()).await.unwrap().draft;
             let seed_hash = first.seeded_from.clone();
             std::fs::write(
                 std::path::Path::new(&p).join("posts/x.md"),
                 "---\ntitle: T2\n---\nbody B\n",
             ).unwrap();
-            let second = email_draft_get_or_seed(p.clone(), "posts/x.md".into()).await.unwrap();
+            let second = email_draft_get_or_seed(p.clone(), "posts/x.md".into()).await.unwrap().draft;
             assert_eq!(second.body, "body A\n");
             assert_eq!(second.subject, "T");
             assert_eq!(second.seeded_from, seed_hash);
@@ -1493,12 +1506,12 @@ mod helper_tests {
         // Editing via save keeps the ORIGINAL seed hash (drift detection).
         let (_tmp, p) = project_with_article("y.md", b"seed body");
         block_on(async {
-            let seeded = email_draft_get_or_seed(p.clone(), "y.md".into()).await.unwrap();
+            let seeded = email_draft_get_or_seed(p.clone(), "y.md".into()).await.unwrap().draft;
             let original = seeded.seeded_from.clone();
             email_draft_save(
                 p.clone(), "y.md".into(), "S2".into(), "P2".into(), "edited body".into(), vec!["a@x.com".into()],
             ).await.unwrap();
-            let reloaded = email_draft_get_or_seed(p.clone(), "y.md".into()).await.unwrap();
+            let reloaded = email_draft_get_or_seed(p.clone(), "y.md".into()).await.unwrap().draft;
             assert_eq!(reloaded.body, "edited body");
             assert_eq!(reloaded.subject, "S2");
             assert_eq!(reloaded.seeded_from, original);
@@ -1832,7 +1845,7 @@ mod draft_frontmatter_tests {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let d = rt
             .block_on(email_draft_get_or_seed(p.clone(), rel.into()))
-            .unwrap();
+            .unwrap().draft;
         (tmp, p, d)
     }
 
@@ -1863,8 +1876,145 @@ mod draft_frontmatter_tests {
         moss_build::vault::deployment_state::record_site_id(&p, "example").unwrap();
 
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let draft = rt.block_on(email_draft_get_or_seed(p.clone(), "posts/a.md".into())).unwrap();
+        let draft = rt.block_on(email_draft_get_or_seed(p.clone(), "posts/a.md".into())).unwrap().draft;
         assert_eq!((draft.subject.as_str(), draft.preview.as_str(), draft.body.as_str()), ("As published", "The published summary.", "As published."));
+    }
+
+    const GATED: &str = "---\ntitle: Notes\naccess: paid\n---\nFor everyone.\n<!--members-only-->\nFor paying readers.\n";
+
+    /// A site whose last publish built `source` at `posts/a.md`, with `body` as its article text.
+    fn published_site(source: &str, body: &str) -> (tempfile::TempDir, String) {
+        let tmp = tempfile::TempDir::new_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("posts")).unwrap();
+        std::fs::write(tmp.path().join("posts/a.md"), source).unwrap();
+        let p = tmp.path().to_str().unwrap().to_string();
+        publish(tmp.path(), body);
+        (tmp, p)
+    }
+
+    fn publish(root: &std::path::Path, body: &str) {
+        let mut map: moss_build::build::scan::article_map::ArticleMap = serde_json::from_value(serde_json::json!({
+            "articles": { "posts/a/": { "source_path": "posts/a.md", "title": "Notes", "url_path": "posts/a/", "date": null, "frontmatter": { "title": "Notes" } } },
+            "pages": { "posts/": "posts/index.md" }
+        }))
+        .unwrap();
+        moss_build::build::scan::article_bodies::give_bodies(root, &mut map, &[("posts/a/", body, None)]).unwrap();
+        moss_build::build::manifest::keep_articles_for_tests(root, "g1", &map).unwrap();
+        let live = moss_build::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
+        moss_build::vault::deployment_state::save_domain_config(root.to_str().unwrap(), &live).unwrap();
+        moss_build::vault::deployment_state::record_site_id(root.to_str().unwrap(), "example").unwrap();
+    }
+
+    fn open(p: &str, rel: &str) -> drafts::OpenedDraft {
+        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(email_draft_get_or_seed(p.into(), rel.into())).unwrap()
+    }
+
+    fn assert_public_part(opened: &drafts::OpenedDraft) {
+        let draft = &opened.draft;
+        assert!(!format!("{draft:?}").contains("paying readers"), "{draft:?}");
+        assert!(draft.body.contains("For everyone."), "{draft:?}");
+        assert_eq!(draft.subject, "Notes");
+        assert!(!opened.may_hold_members_text);
+    }
+
+    /// Clearing the build folder takes the record of what was published.
+    #[test]
+    fn a_seed_after_the_build_folder_was_cleared_is_the_public_part() {
+        let (tmp, p) = published_site(GATED, "For everyone.");
+        std::fs::remove_dir_all(moss_build::moss_paths::MossPaths::new(tmp.path()).generations_dir()).unwrap();
+        assert_public_part(&open(&p, "posts/a.md"));
+    }
+
+    /// Another computer has the folder and its synced state, never `build.nosync`.
+    #[test]
+    fn a_seed_on_a_second_computer_is_the_public_part() {
+        let (tmp, _) = published_site(GATED, "For everyone.");
+        let other = tempfile::TempDir::new_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        for entry in walkdir::WalkDir::new(tmp.path()).into_iter().filter_entry(|e| e.file_name() != "build.nosync").map(Result::unwrap) {
+            let to = other.path().join(entry.path().strip_prefix(tmp.path()).unwrap());
+            if entry.file_type().is_dir() { std::fs::create_dir_all(to).unwrap() } else { std::fs::copy(entry.path(), to).map(drop).unwrap() }
+        }
+        assert_public_part(&open(other.path().to_str().unwrap(), "posts/a.md"));
+    }
+
+    /// A folder home is published but is no article, so the record has no text for it.
+    #[test]
+    fn the_seed_of_a_gated_folder_home_is_its_public_part() {
+        let (tmp, p) = published_site("Post", "Post");
+        std::fs::write(tmp.path().join("posts/index.md"), GATED).unwrap();
+        assert_public_part(&open(&p, "posts/index.md"));
+    }
+
+    /// The rule on the folder's home gates a post that says nothing itself.
+    #[test]
+    fn the_seed_of_a_post_gated_by_its_folder_is_the_public_part() {
+        let (_t, p, _) = seed("other.md", b"Other");
+        std::fs::create_dir_all(std::path::Path::new(&p).join("posts")).unwrap();
+        std::fs::write(std::path::Path::new(&p).join("posts/index.md"), "---\ncascade: {access: paid}\n---\nHome").unwrap();
+        std::fs::write(std::path::Path::new(&p).join("posts/a.md"), GATED.replace("access: paid\n", "")).unwrap();
+        assert_public_part(&open(&p, "posts/a.md"));
+    }
+
+    #[test]
+    fn a_draft_from_when_the_post_was_public_says_so_and_keeps_its_text() {
+        let public = GATED.replace("access: paid\n", "").replace("<!--members-only-->\n", "");
+        let (tmp, p) = published_site(&public, "For everyone.\nFor paying readers.");
+        let first = open(&p, "posts/a.md");
+        assert!(!first.may_hold_members_text, "the post is public");
+
+        std::fs::write(tmp.path().join("posts/a.md"), GATED).unwrap();
+        publish(tmp.path(), "For everyone.");
+        let again = open(&p, "posts/a.md");
+        assert_eq!((&again.draft.body, &again.draft.subject), (&first.draft.body, &first.draft.subject));
+        assert!(again.may_hold_members_text);
+    }
+
+    /// The site still shows the whole post, so the draft starts from it.
+    #[test]
+    fn a_draft_opened_between_gating_the_post_and_publishing_it_says_so() {
+        let (_t, p) = published_site(GATED, "For everyone.\nFor paying readers.");
+        let first = open(&p, "posts/a.md");
+        assert_eq!(first.draft.body, "For everyone.\nFor paying readers.", "seeded from what the site shows");
+        assert!(first.may_hold_members_text, "first opened");
+        assert!(open(&p, "posts/a.md").may_hold_members_text, "reopened");
+    }
+
+    #[test]
+    fn a_draft_from_the_public_part_has_no_warning_after_that_part_is_edited() {
+        let (tmp, p) = published_site(GATED, "For everyone.");
+        open(&p, "posts/a.md");
+        std::fs::write(tmp.path().join("posts/a.md"), GATED.replace("For everyone.", "For every reader.")).unwrap();
+        publish(tmp.path(), "For every reader.");
+        assert!(!open(&p, "posts/a.md").may_hold_members_text);
+    }
+
+    #[test]
+    fn deleting_the_members_text_from_a_draft_clears_the_warning() {
+        let (_t, p) = published_site(&GATED.replace("For everyone.\n<!--members-only-->\n", ""), "For paying readers.");
+        let draft = open(&p, "posts/a.md").draft;
+        let save = |preview: &str, body: &str| {
+            tokio::runtime::Builder::new_current_thread().build().unwrap()
+                .block_on(email_draft_save(p.clone(), "posts/a.md".into(), "Notes".into(), preview.into(), body.into(), vec![])).unwrap();
+            open(&p, "posts/a.md").may_hold_members_text
+        };
+        assert!(save("Hello.", &draft.body), "still in the body");
+        assert!(save(&draft.preview, "Hello."), "still in the preview");
+        assert!(!save("Hello.", "Hello."));
+    }
+
+    /// The published text has the author's comments and suggested edits resolved.
+    #[test]
+    fn members_text_is_found_as_the_site_published_it() {
+        let source = GATED.replace("For paying readers.", "For {++paying ++}readers.%% check %%");
+        let (_t, p) = published_site(&source, "For everyone.\nFor paying readers.");
+        assert!(open(&p, "posts/a.md").may_hold_members_text);
+    }
+
+    #[test]
+    fn a_draft_started_from_the_public_part_has_no_warning_when_reopened() {
+        let (_t, p) = published_site(GATED, "For everyone.");
+        open(&p, "posts/a.md");
+        assert!(!open(&p, "posts/a.md").may_hold_members_text);
     }
 
     #[test]
@@ -1899,7 +2049,7 @@ mod draft_frontmatter_tests {
             rt.block_on(email_draft_save(p.clone(), "posts/a.md".into(), "S".into(), "P".into(), body.clone(), vec![])).unwrap();
             let again = rt
                 .block_on(email_draft_get_or_seed(p.clone(), "posts/a.md".into()))
-                .unwrap();
+                .unwrap().draft;
             assert_eq!(again.body, first.body);
             body = again.body;
         }
@@ -1921,7 +2071,7 @@ mod draft_frontmatter_tests {
         let before = std::fs::read_to_string(drafts_path_for_test(&p, "a.md")).unwrap();
         let loaded = rt
             .block_on(email_draft_get_or_seed(p.clone(), "a.md".into()))
-            .unwrap();
+            .unwrap().draft;
         assert_eq!(loaded.body, "## Body\n");
         assert_eq!(std::fs::read_to_string(drafts_path_for_test(&p, "a.md")).unwrap(), before);
     }
