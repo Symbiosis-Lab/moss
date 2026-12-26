@@ -36,6 +36,7 @@ use tauri::Manager;
 pub mod feedback;
 pub mod line;
 pub mod network_failure;
+mod place;
 pub mod progress;
 mod proxy;
 pub mod record;
@@ -107,6 +108,9 @@ pub struct PendingUpdateState {
     /// This session made the offer. A version offered in an earlier session
     /// is not offered again to each window that opens; it waits on the line.
     offered: AtomicBool,
+    /// Why this moss can never be replaced where it runs ([`place`]): then no
+    /// installer is downloaded and the offer says to move moss instead.
+    stuck: Option<&'static str>,
 }
 
 /// Who makes an update offer ([`PendingUpdateState::claim_offer`]).
@@ -148,13 +152,21 @@ enum Press {
     Install,
     /// The installer already ran: restart.
     Restart,
+    /// moss cannot be replaced where it runs, for this reason: say to move it.
+    Move(&'static str),
     /// An install or a restart is under way; this press starts nothing.
     Nothing,
 }
 
 impl PendingUpdateState {
     pub fn new() -> Self {
+        Self::at(&std::env::current_exe().unwrap_or_default())
+    }
+
+    /// The state of a moss whose executable is `exe`.
+    fn at(exe: &std::path::Path) -> Self {
         Self {
+            stuck: place::cannot_update(exe),
             version: Mutex::new(None),
             notes: Mutex::new(None),
             update: Mutex::new(None),
@@ -186,6 +198,9 @@ impl PendingUpdateState {
     /// while an install or a restart is under way starts nothing, so there is
     /// one install per update however often the button is pressed.
     fn press_install(&self) -> Press {
+        if let Some(why) = self.stuck {
+            return Press::Move(why);
+        }
         let mut install = self.install.lock().unwrap();
         match *install {
             Install::NotStarted => {
@@ -236,6 +251,9 @@ impl PendingUpdateState {
             return None;
         }
         let version = self.version.lock().unwrap().clone()?;
+        if self.stuck.is_some() {
+            return Some(feedback::move_to_applications(lang));
+        }
         let notes = self.notes.lock().unwrap().clone();
         Some(feedback::offer(lang, &version, notes.as_deref(), installer_ready(self, &version)))
     }
@@ -283,6 +301,15 @@ impl PendingUpdateState {
     /// The pending update's plugin handle, if a check has found one.
     fn handle(&self) -> Option<tauri_plugin_updater::Update> {
         self.update.lock().unwrap().clone()
+    }
+
+    /// The pending update, for a download: refused where moss could not
+    /// install it.
+    fn downloadable(&self) -> Result<tauri_plugin_updater::Update, String> {
+        match self.stuck {
+            Some(why) => Err(format!("{why}, where an update cannot be installed")),
+            None => self.handle().ok_or_else(|| "no pending update to download".to_string()),
+        }
     }
 }
 
@@ -408,19 +435,8 @@ async fn check_for_updates_manual(app: &tauri::AppHandle) {
             if let Some(state) = app.try_state::<PendingUpdateState>() {
                 state.remember(&update);
                 state.claim_offer(record::path(app).as_deref(), &update.version, Offerer::Asked);
+                show(app, state.standing(lang));
             }
-
-            // A background pre-download may already have parked exactly these
-            // bytes; if so the button says "Restart" here too, rather than
-            // being downgraded by a re-check.
-            let ready = app
-                .try_state::<PendingUpdateState>()
-                .is_some_and(|state| installer_ready(&state, &update.version));
-            present_toast_feedback(
-                app,
-                MossEvent::ShowToast(feedback::offer(lang, &update.version, update.body.as_deref(), ready)),
-                true,
-            );
         }
         Ok(None) => {
             let version = app.package_info().version.to_string();
@@ -504,7 +520,8 @@ pub fn start_install(app: &tauri::AppHandle) {
     };
     // Claimed first: the background announce checks it before it offers.
     let press = state.press_install();
-    show(app, state.standing(crate::infra::app_config::app_language()));
+    let lang = crate::infra::app_config::app_language();
+    show(app, if matches!(press, Press::Move(_)) { Some(feedback::move_to_applications(lang)) } else { state.standing(lang) });
     // The folder's notice carried this button; the bar now says what it does.
     crate::system::feedback_router::dismiss_workspace_toast(app, feedback::SITE_NEEDS_TOAST_ID);
     line_changed(app);
@@ -512,6 +529,7 @@ pub fn start_install(app: &tauri::AppHandle) {
     let app = app.clone();
     match press {
         Press::Nothing => log::info!("[Update] Install already in progress"),
+        Press::Move(why) => log::warn!("[Update] Not installing: {why}"),
         Press::Restart => {
             tauri::async_runtime::spawn(async move { restart_into_update(&app).await });
         }
@@ -627,9 +645,7 @@ async fn ensure_downloaded(app: &tauri::AppHandle) -> Result<(), String> {
     let state = app
         .try_state::<PendingUpdateState>()
         .ok_or_else(|| "updater state unavailable".to_string())?;
-    let update = state
-        .handle()
-        .ok_or_else(|| "no pending update to download".to_string())?;
+    let update = state.downloadable()?;
 
     let mut slot = state.installer.lock().await;
     if invalidate_stale_installer(&mut slot, &update.version) {
@@ -707,25 +723,18 @@ const PREDOWNLOAD_BUILD_WAIT: Duration = Duration::from_secs(60);
 /// worker, which does its encoding on a background worker under a semaphore
 /// rather than inline in the pipeline.
 ///
-/// A failed download is not a reason to withhold the news: the offer goes out
-/// either way, and `ready` decides whether its button restarts or still has
-/// bytes to fetch.
+/// A failed or refused download is not a reason to withhold the news: the
+/// offer goes out either way, worded for where things stand.
 async fn predownload_pending_update(app: tauri::AppHandle) {
     wait_for_initial_build(&app).await;
 
     log::info!("[Update] Pre-downloading the update in the background");
-    let ready = match ensure_downloaded(&app).await {
-        Ok(()) => {
-            log::info!("[Update] Pre-download complete — the update installs on click");
-            true
-        }
-        Err(e) => {
-            log::info!("[Update] Pre-download did not complete ({e}); the click will retry");
-            false
-        }
-    };
+    match ensure_downloaded(&app).await {
+        Ok(()) => log::info!("[Update] Pre-download complete — the update installs on click"),
+        Err(e) => log::warn!("[Update] Pre-download did not complete: {e}"),
+    }
 
-    announce_background_update(&app, ready);
+    announce_background_update(&app);
 }
 
 /// Publish the background find the user has not been told about yet.
@@ -736,7 +745,7 @@ async fn predownload_pending_update(app: tauri::AppHandle) {
 ///
 /// The toast goes up once per version, across launches; after that the
 /// update waits on the quiet line.
-fn announce_background_update(app: &tauri::AppHandle, ready: bool) {
+fn announce_background_update(app: &tauri::AppHandle) {
     let Some(state) = app.try_state::<PendingUpdateState>() else {
         return;
     };
@@ -756,16 +765,9 @@ fn announce_background_update(app: &tauri::AppHandle, ready: bool) {
     }
 
     // Not the user's own action: a background result never brings a window up.
-    crate::system::feedback_router::present_toast_feedback(
-        app,
-        crate::events::MossEvent::ShowToast(feedback::offer(
-            crate::infra::app_config::app_language(),
-            &update.version,
-            update.body.as_deref(),
-            ready,
-        )),
-        false,
-    );
+    if let Some(toast) = state.standing(crate::infra::app_config::app_language()) {
+        crate::system::feedback_router::present_toast_feedback(app, crate::events::MossEvent::ShowToast(toast), false);
+    }
 }
 
 /// Wait for the first build of an opened folder to finish, or for
@@ -831,6 +833,36 @@ mod tests {
 
         state.set_install(Install::Restarting);
         assert_eq!(state.standing(lang).unwrap().what, feedback::installing(lang).what);
+    }
+
+    /// Where moss cannot be replaced nothing is downloaded, and the offer and
+    /// every press of the install button say to move it. Anywhere else the
+    /// update goes ahead.
+    #[test]
+    fn a_moss_that_cannot_be_replaced_says_to_move_it_and_downloads_nothing() {
+        let lang = AppLanguage::En;
+        let found = |state: &PendingUpdateState| {
+            state.remember_announcement("1.2.3", None);
+            state.claim_offer(None, "1.2.3", Offerer::Asked);
+            state.standing(lang).unwrap()
+        };
+
+        let stuck = PendingUpdateState::at(std::path::Path::new("/T/AppTranslocation/6D1A/d/moss.app/Contents/MacOS/moss"));
+        if cfg!(unix) {
+            let toast = found(&stuck);
+            assert_eq!(toast.what, "To update, quit moss, drag it to Applications in the Finder and open it again. If it is already there, drag it out and back in.");
+            assert!(toast.actions.is_none(), "no button that cannot work");
+            assert!(stuck.downloadable().err().unwrap().contains("translocated"));
+            assert!(matches!(stuck.press_install(), Press::Move(_)));
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("moss.app/Contents/MacOS/moss");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        let free = PendingUpdateState::at(&exe);
+        assert_eq!(found(&free).what, "moss update available");
+        assert_eq!(free.downloadable().err().unwrap(), "no pending update to download", "only the check's find is missing");
+        assert_eq!(free.press_install(), Press::Install);
     }
 
     #[test]

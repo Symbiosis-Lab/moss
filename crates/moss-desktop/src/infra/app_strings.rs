@@ -325,6 +325,13 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "更新已安裝，但編輯器無法儲存，青苔沒有重新啟動。更新將在下次啟動青苔時生效。",
             AppLanguage::De => "Das Update ist installiert, aber moss wurde nicht neu gestartet, weil der Editor nicht speichern konnte. Es wird beim nächsten Start von moss wirksam.",
         },
+        // moss runs where the updater cannot replace it (`updater::place`).
+        "update_move_to_applications" => match lang {
+            AppLanguage::En => "To update, quit moss, drag it to Applications in the Finder and open it again. If it is already there, drag it out and back in.",
+            AppLanguage::ZhHans => "要更新，请先退出青苔，在访达中把它拖到“应用程序”文件夹，再重新打开。如果它已经在那里，请先拖出来，再拖回去。",
+            AppLanguage::ZhHant => "要更新，請先結束青苔，在 Finder 中把它拖到「應用程式」資料夾，再重新打開。如果它已經在那裡，請先拖出來，再拖回去。",
+            AppLanguage::De => "Zum Aktualisieren beende moss, ziehe es im Finder in den Ordner „Programme“ und öffne es erneut. Liegt es schon dort, ziehe es heraus und wieder hinein.",
+        },
         "update_failed" => match lang {
             AppLanguage::En => "Update failed. Please try again later.",
             AppLanguage::ZhHans => "更新失败，请稍后重试。",
