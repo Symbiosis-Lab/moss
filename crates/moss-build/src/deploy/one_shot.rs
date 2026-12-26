@@ -177,6 +177,7 @@ pub(crate) async fn build_and_describe(
     accept_removals: bool,
 ) -> Result<(Option<SealedManifest>, Option<crate::build::manifest::change_set::ChangeSet>), String> {
     let _phase = crate::build::phase::PhaseTrace::start("build");
+    crate::build::page::link_meta::forget_slow(&crate::moss_paths::MossPaths::new(Path::new(root.as_str())));
     let captured = capture_accepting(&mut host, accept_removals);
     let session = host.services.session.clone();
     let message = crate::build::run_pipeline(crate::build::PipelineConfig {
@@ -560,6 +561,21 @@ mod tests {
         .err()
         .expect("the build went without the diagram pack");
         assert!(refused.contains(&crate::infra::packs::Pack::Pele.file_name()) && refused.contains("MOSS_PACK_DIR"), "{refused}");
+    }
+
+    /// What a publish leaves out goes live, so it asks for a card again even
+    /// when its address has just timed out.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_publish_asks_again_for_a_card_whose_address_just_timed_out() {
+        use crate::build::page::link_meta::{note_slow, tests::spawn_counted_page};
+        let (url, visits) = spawn_counted_page();
+        let dir = two_page_site(&format!("---\ntitle: About\n---\n\n:::grid 1\n[External]({url})\n:::\n"));
+        let paths = crate::moss_paths::MossPaths::new(dir.path());
+        note_slow(paths.root(), &url);
+        let sealed = deploy_build(dir.path()).await;
+        assert_eq!(visits.load(std::sync::atomic::Ordering::SeqCst), 1, "the publish did not ask for the card");
+        let page = std::fs::read_to_string(paths.generation_dir(sealed.generation_id()).join("about/index.html")).unwrap();
+        assert!(page.contains(url.replace("/page", "/favicon.ico").as_str()), "the card is not on the published page");
     }
 
     /// A generation missing a file it names is not handed over: the deploy

@@ -313,7 +313,17 @@ struct TestHarness {
     objects: crate::build::cache::ObjectStore,
     transforms: crate::build::cache::TransformCache,
     staging: PathBuf,
-    temp: PathBuf,
+}
+
+impl TestHarness {
+    /// The cached blob of the outcome's base webp, or of its rung `width`.
+    fn blob(&self, outcome: &ImageConversionOutcome, width: Option<u32>) -> PathBuf {
+        let oid = match width {
+            None => &outcome.webp_oid,
+            Some(w) => &outcome.rungs.iter().find(|r| r.width == w).unwrap_or_else(|| panic!("no {w}w rung")).oid,
+        };
+        self.objects.get_path(oid.as_ref().unwrap()).unwrap()
+    }
 }
 
 fn harness() -> TestHarness {
@@ -323,9 +333,7 @@ fn harness() -> TestHarness {
     let objects_root = root.join("objects");
     let transforms_root = root.join("transforms");
     let staging = root.join("staging");
-    let temp = root.join("tmp");
     fs::create_dir_all(&staging).unwrap();
-    fs::create_dir_all(&temp).unwrap();
     let objects = ObjectStore::new(objects_root.clone());
     let transforms = TransformCache::new(transforms_root, ObjectStore::new(objects_root));
     TestHarness {
@@ -333,7 +341,6 @@ fn harness() -> TestHarness {
         objects,
         transforms,
         staging,
-        temp,
     }
 }
 
@@ -350,8 +357,6 @@ fn convert_single_image_happy_path() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -373,10 +378,6 @@ fn convert_single_image_happy_path() {
     assert!(
         h.objects.get_path(&oid).is_some(),
         "blob should exist in CAS"
-    );
-    assert!(
-        h.staging.join("photo.webp").exists(),
-        "staging WebP missing"
     );
 
     // Transform record has an image/webp entry with that oid.
@@ -419,8 +420,6 @@ fn convert_single_image_webp_keeps_alpha_on_transparent_png() {
         &src,
         &source_oid,
         "logo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -434,7 +433,7 @@ fn convert_single_image_webp_keeps_alpha_on_transparent_png() {
         outcome.error
     );
 
-    let bytes = fs::read(h.staging.join("logo.webp")).unwrap();
+    let bytes = fs::read(h.blob(&outcome, None)).unwrap();
     let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
         .expect("decode emitted webp");
     assert!(
@@ -461,7 +460,7 @@ fn regenerated_cloud_variants_are_available_to_singleflight_followers() {
     let source_oid = ObjectStore::hash_file(&src).unwrap();
     let cfg = ImageCompressionConfig::default();
     let convert = || convert_single_image(
-        &src, &source_oid, "photo.webp", &h.temp, &h.staging,
+        &src, &source_oid, "photo.webp",
         &h.objects, &h.transforms, &cfg, None, None, &Default::default(),
     );
     let first = convert();
@@ -487,8 +486,9 @@ fn regenerated_cloud_variants_are_available_to_singleflight_followers() {
         .chain(follower.rungs.into_iter().map(|r| (r.oid.unwrap(), format!("copy.w{}.webp", r.width), (r.width, r.width * 1200 / 2000))))
     {
         assert!(oids.contains(&&oid), "regeneration preserves content identity");
-        assert!(ensure_staged(&h.objects, &oid, &h.staging.join(&rel), &rel), "follower has only the oid: {rel}");
-        assert_eq!(staged_webp_dims(&h.staging.join(&rel)), dims);
+        let copy = h._tmp.path().join(&rel);
+        h.objects.link_to(&oid, &copy).expect("the follower has only the oid");
+        assert_eq!(staged_webp_dims(&copy), dims);
     }
 }
 
@@ -515,8 +515,6 @@ fn rung_encode_produces_exact_width_ladder_files() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -532,22 +530,22 @@ fn rung_encode_produces_exact_width_ladder_files() {
 
     // Base: 2000 ≤ 2400 cap → deployed at natural width.
     assert_eq!(
-        staged_webp_dims(&h.staging.join("photo.webp")),
+        staged_webp_dims(&h.blob(&outcome, None)),
         (2000, 1200)
     );
     // Rungs: EXACT widths, aspect-preserving integer heights.
     assert_eq!(
-        staged_webp_dims(&h.staging.join("photo.w800.webp")),
+        staged_webp_dims(&h.blob(&outcome, Some(800))),
         (800, 480),
         "w800 rung must decode at EXACTLY 800px wide"
     );
     assert_eq!(
-        staged_webp_dims(&h.staging.join("photo.w1200.webp")),
+        staged_webp_dims(&h.blob(&outcome, Some(1200))),
         (1200, 720),
         "w1200 rung must decode at EXACTLY 1200px wide"
     );
     assert_eq!(
-        staged_webp_dims(&h.staging.join("photo.w1600.webp")),
+        staged_webp_dims(&h.blob(&outcome, Some(1600))),
         (1600, 960),
         "w1600 rung must decode at EXACTLY 1600px wide"
     );
@@ -587,14 +585,14 @@ fn a_scaled_picture_keeps_hidden_colour_out_of_its_edges() {
     .unwrap();
     let source_oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
     let outcome = convert_single_image(
-        &src, &source_oid, "bars.webp", &h.temp, &h.staging, &h.objects, &h.transforms,
+        &src, &source_oid, "bars.webp", &h.objects, &h.transforms,
         &ImageCompressionConfig::default(), None, None, &Default::default(),
     );
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
 
     // The base is the 2400-bounded scale; each rung is its own scale.
-    for name in ["bars.webp", "bars.w800.webp", "bars.w1200.webp", "bars.w1600.webp"] {
-        let bytes = fs::read(h.staging.join(name)).unwrap_or_else(|e| panic!("read {name}: {e}"));
+    for (name, width) in [("base", None), ("800w", Some(800)), ("1200w", Some(1200)), ("1600w", Some(1600))] {
+        let bytes = fs::read(h.blob(&outcome, width)).unwrap();
         let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP).unwrap().to_rgba8();
         let edges: Vec<_> = img.pixels().filter(|p| (64..=191).contains(&p.0[3])).collect();
         let grey = edges.iter().filter(|p| p.0[0] < 170).count();
@@ -616,8 +614,6 @@ fn rung_encode_below_threshold_produces_no_rung_files() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -631,18 +627,7 @@ fn rung_encode_below_threshold_produces_no_rung_files() {
         outcome.error
     );
 
-    assert!(
-        h.staging.join("photo.webp").exists(),
-        "base webp must exist"
-    );
-    assert!(
-        !h.staging.join("photo.w800.webp").exists(),
-        "no w800 rung below the ladder threshold"
-    );
-    assert!(
-        !h.staging.join("photo.w1600.webp").exists(),
-        "no w1600 rung below the ladder threshold"
-    );
+    assert!(h.blob(&outcome, None).exists(), "the base webp must be cached");
     assert!(
         outcome.rungs.is_empty(),
         "outcome must carry no rungs: {:?}",
@@ -666,8 +651,6 @@ fn rung_encode_portrait_ladder_follows_deployed_width() {
         &src,
         &source_oid,
         "tall.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -682,18 +665,14 @@ fn rung_encode_portrait_ladder_follows_deployed_width() {
     );
 
     assert_eq!(
-        staged_webp_dims(&h.staging.join("tall.webp")),
+        staged_webp_dims(&h.blob(&outcome, None)),
         (1200, 2400),
         "base deploys height-capped at 2400"
     );
     assert_eq!(
-        staged_webp_dims(&h.staging.join("tall.w800.webp")),
+        staged_webp_dims(&h.blob(&outcome, Some(800))),
         (800, 1600),
         "w800 rung must be EXACT (3000·800/1500 = 1600 tall)"
-    );
-    assert!(
-        !h.staging.join("tall.w1600.webp").exists(),
-        "1600 is NOT below the deployed base width (1200) — no w1600 rung"
     );
     assert_eq!(outcome.rungs.len(), 1);
 }
@@ -725,8 +704,6 @@ fn rung_encode_produces_ladder_for_webp_source() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -742,20 +719,20 @@ fn rung_encode_produces_ladder_for_webp_source() {
 
     // Base webp landed at the source's OWN relative path (webp→webp).
     assert_eq!(
-        staged_webp_dims(&h.staging.join("photo.webp")),
+        staged_webp_dims(&h.blob(&outcome, None)),
         (2000, 1200)
     );
     // Rungs: EXACT widths — the same URLs `<img srcset>` references.
     assert_eq!(
-        staged_webp_dims(&h.staging.join("photo.w800.webp")),
+        staged_webp_dims(&h.blob(&outcome, Some(800))),
         (800, 480)
     );
     assert_eq!(
-        staged_webp_dims(&h.staging.join("photo.w1200.webp")),
+        staged_webp_dims(&h.blob(&outcome, Some(1200))),
         (1200, 720)
     );
     assert_eq!(
-        staged_webp_dims(&h.staging.join("photo.w1600.webp")),
+        staged_webp_dims(&h.blob(&outcome, Some(1600))),
         (1600, 960)
     );
     assert_eq!(outcome.rungs.len(), 3);
@@ -793,8 +770,6 @@ fn rung_encode_webp_source_below_threshold_produces_no_rungs() {
         &src,
         &source_oid,
         "small.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -807,14 +782,7 @@ fn rung_encode_webp_source_below_threshold_produces_no_rungs() {
         "expected no error: {:?}",
         outcome.error
     );
-    assert!(
-        h.staging.join("small.webp").exists(),
-        "base webp must exist"
-    );
-    assert!(
-        !h.staging.join("small.w800.webp").exists(),
-        "no rung below the ladder threshold"
-    );
+    assert!(h.blob(&outcome, None).exists(), "the base webp must be cached");
     assert!(
         outcome.rungs.is_empty(),
         "outcome must carry no rungs: {:?}",
@@ -845,8 +813,6 @@ fn base_webp_width_matches_deployed_width_within_one_px() {
             &src,
             &source_oid,
             "p.webp",
-            &h.temp,
-            &h.staging,
             &h.objects,
             &h.transforms,
             &cfg,
@@ -856,7 +822,7 @@ fn base_webp_width_matches_deployed_width_within_one_px() {
         );
         assert!(outcome.error.is_none(), "{w}x{hh}: {:?}", outcome.error);
 
-        let got = staged_webp_dims(&h.staging.join("p.webp")).0;
+        let got = staged_webp_dims(&h.blob(&outcome, None)).0;
         let want = moss_core::asset_paths::deployed_width(w, hh);
         assert!(
             (got as i64 - want as i64).abs() <= 1,
@@ -890,8 +856,6 @@ fn elongated_base_keeps_its_short_edge_and_stays_within_webp_limits() {
             &src,
             &source_oid,
             "scroll.webp",
-            &h.temp,
-            &h.staging,
             &h.objects,
             &h.transforms,
             cfg,
@@ -900,7 +864,7 @@ fn elongated_base_keeps_its_short_edge_and_stays_within_webp_limits() {
             &Default::default(),
         );
         assert!(outcome.error.is_none(), "{w}x{hh}: {:?}", outcome.error);
-        let got = staged_webp_dims(&h.staging.join("scroll.webp"));
+        let got = staged_webp_dims(&h.blob(&outcome, None));
         assert_eq!(got, want, "{w}x{hh}");
         let bound = moss_core::asset_paths::deployed_long_edge(w, hh, cfg.max_edge);
         assert_eq!(got.0, w * bound / w.max(hh), "{w}x{hh}");
@@ -1281,8 +1245,6 @@ fn convert_single_image_caches_placeholder_meta_under_stat_key() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -1342,7 +1304,7 @@ fn convert_single_image_leaves_a_complete_placeholder_entry_unwritten() {
     let record = crate::build::cache::TransformRecord { source_oid: stat_key.into(), source_size: 1, transforms: HashMap::from([("media/meta".to_string(), entry.clone())]) };
     h.transforms.put(&record, crate::build::cache::RecordMode::Request).unwrap();
 
-    let outcome = convert_single_image(&src, &source_oid, "photo.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &ImageCompressionConfig::default(), None, Some(stat_key), &Default::default());
+    let outcome = convert_single_image(&src, &source_oid, "photo.webp", &h.objects, &h.transforms, &ImageCompressionConfig::default(), None, Some(stat_key), &Default::default());
 
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
     let after = h.transforms.get_with(stat_key, crate::build::cache::RecordMode::Request).unwrap();
@@ -1380,7 +1342,7 @@ fn a_preview_encode_brings_a_stale_shared_png_placeholder_up_to_date() {
     let source_oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
     let stale = put_placeholder_record(&h, &source_oid, 2, &stale_png_placeholder());
 
-    let outcome = convert_single_image(&src, &source_oid, "logo.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &ImageCompressionConfig::default(), None, Some("stat:logo.png:1:2"), &Default::default());
+    let outcome = convert_single_image(&src, &source_oid, "logo.webp", &h.objects, &h.transforms, &ImageCompressionConfig::default(), None, Some("stat:logo.png:1:2"), &Default::default());
 
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
     let shared = placeholder_entry(&h, &source_oid).unwrap();
@@ -1406,7 +1368,7 @@ fn a_settled_stat_record_brings_a_stale_shared_png_placeholder_up_to_date() {
     put_placeholder_record(&h, stat_key, CURRENT, &settled);
     put_placeholder_record(&h, &source_oid, 2, &stale_png_placeholder());
 
-    let outcome = convert_single_image(&src, &source_oid, "logo.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &ImageCompressionConfig::default(), None, Some(stat_key), &Default::default());
+    let outcome = convert_single_image(&src, &source_oid, "logo.webp", &h.objects, &h.transforms, &ImageCompressionConfig::default(), None, Some(stat_key), &Default::default());
 
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
     let shared = crate::build::scan::scan::read_cached_meta(&h.transforms, &source_oid, "png");
@@ -1423,7 +1385,7 @@ fn a_preview_encode_leaves_a_current_shared_placeholder_unwritten() {
     let source_oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
     let current = put_placeholder_record(&h, &source_oid, CURRENT, &stale_png_placeholder());
 
-    let outcome = convert_single_image(&src, &source_oid, "logo.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &ImageCompressionConfig::default(), None, Some("stat:logo.png:1:2"), &Default::default());
+    let outcome = convert_single_image(&src, &source_oid, "logo.webp", &h.objects, &h.transforms, &ImageCompressionConfig::default(), None, Some("stat:logo.png:1:2"), &Default::default());
 
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
     assert_eq!(placeholder_entry(&h, &source_oid), Some(current));
@@ -1442,8 +1404,6 @@ fn convert_single_image_cache_hit() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -1469,8 +1429,6 @@ fn convert_single_image_cache_hit() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -1499,7 +1457,7 @@ fn a_picture_made_with_an_older_recipe_keeps_its_bytes() {
     make_big_jpeg(&src, 2000, 1500);
     let source_oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
     let cfg = ImageCompressionConfig::default();
-    let convert = || convert_single_image(&src, &source_oid, "photo.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &cfg, None, None, &Default::default());
+    let convert = || convert_single_image(&src, &source_oid, "photo.webp", &h.objects, &h.transforms, &cfg, None, None, &Default::default());
     let first = convert();
     assert!(first.error.is_none(), "{:?}", first.error);
     assert!(!first.rungs.is_empty(), "the fixture needs rungs");
@@ -1576,8 +1534,6 @@ fn convert_single_image_ignores_legacy_sentinel_and_writes_webp() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -1596,10 +1552,7 @@ fn convert_single_image_ignores_legacy_sentinel_and_writes_webp() {
         "legacy sentinel must not short-circuit"
     );
     assert!(outcome.webp_size > 0);
-    assert!(
-        h.staging.join("photo.webp").exists(),
-        "real WebP must land on disk"
-    );
+    assert!(h.blob(&outcome, None).exists(), "the base webp must be cached");
 
     // Sentinel record overwritten with a real entry.
     let record = h.transforms.get_with(&source_oid, crate::build::cache::RecordMode::Request).unwrap();
@@ -1625,8 +1578,6 @@ fn convert_single_image_writes_webp_even_when_larger_than_source() {
         &src,
         &source_oid,
         "tiny.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -1645,10 +1596,7 @@ fn convert_single_image_writes_webp_even_when_larger_than_source() {
         "WebP must be written regardless of size comparison"
     );
     assert!(outcome.webp_size > 0);
-    assert!(
-        h.staging.join("tiny.webp").exists(),
-        "WebP file must land on disk"
-    );
+    assert!(h.blob(&outcome, None).exists(), "the base webp must be cached");
 
     let record = h.transforms.get_with(&source_oid, crate::build::cache::RecordMode::Request).unwrap();
     let entry = record.transforms.get("image/webp").unwrap();
@@ -1685,8 +1633,6 @@ fn convert_single_image_handles_mismatched_extension() {
         &src,
         &source_oid,
         "mislabeled.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -1704,10 +1650,7 @@ fn convert_single_image_handles_mismatched_extension() {
         outcome.webp_oid.is_some(),
         "WebP should be produced from PNG bytes"
     );
-    assert!(
-        h.staging.join("mislabeled.webp").exists(),
-        "staging WebP missing"
-    );
+    assert!(h.blob(&outcome, None).exists(), "the base webp must be cached");
 }
 
 #[test]
@@ -1727,8 +1670,6 @@ fn convert_single_image_still_rejects_truly_undecodable_bytes() {
         &src,
         &source_oid,
         "notanimage.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -1742,7 +1683,6 @@ fn convert_single_image_still_rejects_truly_undecodable_bytes() {
         "undecodable bytes must surface as an error, not silently succeed"
     );
     assert!(outcome.webp_oid.is_none());
-    assert!(!h.staging.join("notanimage.webp").exists());
 }
 
 // ----- should_skip combinations -----
@@ -1787,14 +1727,13 @@ fn a_heic_a_mac_encoded_builds_from_its_kept_encode_where_nothing_decodes_it() {
     let size = fs::metadata(&src).unwrap().len();
     // The Mac: decodes, probes, encodes.
     assert_eq!(should_skip(&src, "heic", size, &cfg, &h.transforms, &oid, false), None);
-    let made = convert_single_image(&src, &oid, "pic.heic.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &cfg, None, None, &Default::default());
+    let made = convert_single_image(&src, &oid, "pic.heic.webp", &h.objects, &h.transforms, &cfg, None, None, &Default::default());
     assert!(made.error.is_none(), "{:?}", made.error);
     // A computer with no decoder, reading the same folder's cache.
     let _off = super::super::decode::no_heif_decoder::at(&src);
     assert_eq!(should_skip(&src, "heic", size, &cfg, &h.transforms, &oid, false), None);
-    fs::remove_file(h.staging.join("pic.heic.webp")).unwrap();
-    let again = convert_single_image(&src, &oid, "pic.heic.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &cfg, None, None, &Default::default());
-    assert!(again.error.is_none() && h.staging.join("pic.heic.webp").exists(), "{:?}", again.error);
+    let again = convert_single_image(&src, &oid, "pic.heic.webp", &h.objects, &h.transforms, &cfg, None, None, &Default::default());
+    assert!(again.error.is_none() && again.webp_oid == made.webp_oid, "{:?}", again.error);
 }
 
 #[test]
@@ -3373,6 +3312,160 @@ fn an_unchanged_image_with_no_promised_rung_is_still_skipped() {
     assert!(!staging.join("photo.w800.webp").exists(), "skipped: the worker never ran");
 }
 
+/// Two pictures with the same bytes, at different paths.
+const TWINS: [&str; 2] = ["cover.jpg", "copy.jpg"];
+
+/// Write a solid picture of `shade` to both twins. Returns the build's context.
+fn twins(root: &Path, shade: u8) -> BackgroundContext {
+    let picture = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(2000, 1200, Rgb([shade, 100, 50])));
+    for rel in TWINS {
+        picture.save_with_format(root.join(rel), image::ImageFormat::Jpeg).unwrap();
+    }
+    let source_oid = crate::build::cache::ObjectStore::hash_file(&root.join(TWINS[0])).unwrap();
+    let moss_dir = root.join(".moss");
+    let paths = MossPaths::from_moss_dir(moss_dir.clone());
+    let staging = paths.staging_dir();
+    for dir in [&staging, &moss_dir.join("cache/objects"), &moss_dir.join("cache/transforms"), &paths.cache_tmp()] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    BackgroundContext {
+        image_items: TWINS.map(|rel| ImageConversionItem {
+            source_path: PathBuf::from(rel),
+            source_oid: source_oid.clone(),
+            ext: "jpg".to_string(),
+            dimensions: Some((2000, 1200)),
+            skip: None,
+            fingerprint: None, scanned_without_colour: false,
+        }).into(),
+        source_path: root.to_string_lossy().to_string(),
+        staging_dir: staging,
+        moss_dir,
+        notebook_files: vec![],
+        rung_plan: Default::default(),
+        ..BackgroundContext::for_test()
+    }
+}
+
+/// Every variant of both twins, with the blob it must hold.
+fn twin_variants(ctx: &BackgroundContext) -> Vec<(PathBuf, String)> {
+    let paths = MossPaths::from_moss_dir(ctx.moss_dir.clone());
+    let record = crate::build::cache::TransformCache::for_site(&paths)
+        .get_with(&ctx.image_items[0].source_oid, crate::build::cache::RecordMode::Request).expect("the picture was encoded");
+    let variants: Vec<_> = record.transforms.iter()
+        .filter_map(|(kind, entry)| Some((kind.strip_prefix("image/webp")?.replace("-w", ".w"), entry)))
+        .flat_map(|(rung, entry)| ["cover", "copy"].map(|stem| (ctx.staging_dir.join(format!("{stem}{rung}.webp")), entry.oid.clone())))
+        .collect();
+    assert_eq!(variants.len(), 8, "premise: a base and three rungs for each twin");
+    variants
+}
+
+fn build_twins(root: &Path, shade: u8) -> BackgroundContext {
+    let ctx = twins(root, shade);
+    dispatch_image_conversions(Some(&BuildServices::headless()), &ctx, None, None).unwrap();
+    ctx
+}
+
+/// Build the twins while another caller holds their encode, so that they wait
+/// for its outcome and encode nothing themselves.
+fn build_twins_waiting(ctx: &BackgroundContext) {
+    let paths = MossPaths::from_moss_dir(ctx.moss_dir.clone());
+    let source_oid = &ctx.image_items[0].source_oid;
+    let outcome = convert_single_image(
+        &Path::new(&ctx.source_path).join(TWINS[0]), source_oid, "cover.webp",
+        &crate::build::cache::ObjectStore::for_site(&paths), &crate::build::cache::TransformCache::for_site(&paths),
+        &ImageCompressionConfig::default(), None, None, &Default::default(),
+    );
+    let services = BuildServices::headless();
+    let flights = &services.in_flight_images;
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(TWINS.len());
+    std::thread::scope(|scope| {
+        flights.do_work(source_oid, || {
+            let build = scope.spawn(|| dispatch_image_conversions(Some(&services), ctx, None, None).unwrap());
+            while flights.waiting(source_oid) < workers {
+                assert!(!build.is_finished(), "the build must wait for the encode in flight");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Some(outcome)
+        });
+    });
+}
+
+fn assert_staged(variants: &[(PathBuf, String)]) {
+    for (path, oid) in variants {
+        assert_eq!(&crate::build::cache::ObjectStore::hash_file(path).unwrap(), oid, "{} holds other bytes", path.display());
+    }
+}
+
+/// Leave at every variant of the twins the webp of the picture they replaced,
+/// with the cache already describing the new one. Returns the build's context.
+fn twins_with_stale_webps(root: &Path) -> BackgroundContext {
+    let old = twin_variants(&build_twins(root, 20));
+    let stale: Vec<_> = old.iter().map(|(path, _)| (path, fs::read(path).unwrap())).collect();
+    let ctx = build_twins(root, 200);
+    for (path, bytes) in stale {
+        fs::write(path, bytes).unwrap();
+    }
+    ctx
+}
+
+/// Identical pictures share one conversion, and the one that waits for it already
+/// has the webp an earlier build staged at its path.
+#[test]
+fn a_replaced_picture_that_waits_for_its_twins_encode_replaces_the_webp_an_earlier_build_staged() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert_staged(&twin_variants(&build_twins(tmp.path(), 20)));
+
+    let ctx = twins(tmp.path(), 200);
+    build_twins_waiting(&ctx);
+
+    assert_staged(&twin_variants(&ctx));
+}
+
+#[test]
+fn a_picture_that_waits_for_its_twins_encode_leaves_a_users_file_at_a_rung_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ctx = twins(tmp.path(), 200);
+    let own = ctx.staging_dir.join("copy.w800.webp");
+    fs::write(&own, b"the user's own file").unwrap();
+    ctx.rung_plan.collisions.insert("copy.w800.webp".to_string(), tmp.path().join("copy.w800.webp"));
+
+    build_twins_waiting(&ctx);
+
+    assert_eq!(fs::read(&own).unwrap(), b"the user's own file");
+    let mut others = twin_variants(&ctx);
+    others.retain(|(path, _)| *path != own);
+    assert_staged(&others);
+}
+
+/// A cache can already hold another picture's webp at a path whose source has not
+/// changed since: the next build puts the right one back, when the pictures go to
+/// the worker again...
+#[test]
+fn a_stale_webp_is_corrected_by_a_build_that_sends_the_picture_to_the_worker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = twins_with_stale_webps(tmp.path());
+
+    build_twins_waiting(&ctx);
+
+    assert_staged(&twin_variants(&ctx));
+}
+
+/// ...and when the hash index and the record let them skip it.
+#[test]
+fn a_stale_webp_is_corrected_by_a_build_that_skips_the_unchanged_picture() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = twins_with_stale_webps(tmp.path());
+    for rel in TWINS {
+        let print = compute_image_item_fingerprint(&ctx.source_path, Path::new(rel), &ImageCompressionConfig::default()).unwrap();
+        prime_disk_hash_index(&ctx.moss_dir, rel, &print, &ctx.image_items[0].source_oid);
+    }
+
+    assert_eq!(announced_by_a_dispatch(&ctx).len(), 8, "every stale webp is linked again");
+
+    assert_staged(&twin_variants(&ctx));
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "premise: skipped, since the worker announces every picture it is given");
+}
+
 /// Records every `AssetReady` path a build reports.
 #[derive(Default)]
 struct ReadyPaths(std::sync::Mutex<Vec<String>>);
@@ -3385,13 +3478,19 @@ impl crate::build::ports::reporter::BuildReporter for ReadyPaths {
     }
 }
 
-/// One carry-forward dispatch of `ctx` with `photo.webp` promised, and the paths it
-/// announced as ready.
+/// One carry-forward dispatch of `ctx` with every variant of its pictures promised,
+/// and the paths it announced as ready.
 fn announced_by_a_dispatch(ctx: &BackgroundContext) -> Vec<String> {
     let ready = std::sync::Arc::new(ReadyPaths::default());
     let registry = std::sync::Arc::new(crate::types::assets::AssetRegistry::new());
-    registry.set_pending("photo.webp".to_string(), None, None);
-    registry.set_pending("photo.w800.webp".to_string(), None, None);
+    for item in &ctx.image_items {
+        let webp = item.source_path.with_extension("webp").to_string_lossy().into_owned();
+        let (w, h) = item.dimensions.unwrap();
+        for width in ctx.rung_plan.widths(&webp, w, h) {
+            registry.set_pending(moss_core::asset_paths::to_webp_rung(&webp, width), None, None);
+        }
+        registry.set_pending(webp, None, None);
+    }
     let mut services = BuildServices::headless();
     services.reporter = ready.clone();
     services.assets = Some(registry);
@@ -3502,13 +3601,23 @@ fn advance(now: &Mutex<std::time::Instant>, by: std::time::Duration) {
     *now.lock().unwrap() += by;
 }
 
-/// Make the 800w rung impossible to produce: a directory sits where its file goes.
-fn block_rung(staging: &Path) {
-    fs::create_dir_all(staging.join("photo.w800.webp")).unwrap();
+/// Make the 800w rung impossible to encode: the picture still names its size and
+/// then ends. Its base webp is cached, so only the rung needs the pixels.
+fn break_picture(ctx: &BackgroundContext) {
+    let mut png = std::io::Cursor::new(Vec::new());
+    DynamicImage::new_rgb8(1000, 600).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    replace_picture_file(ctx, |path| fs::write(path, &png.get_ref()[..40]).unwrap());
 }
 
-fn unblock_rung(staging: &Path) {
-    fs::remove_dir_all(staging.join("photo.w800.webp")).unwrap();
+fn mend_picture(ctx: &BackgroundContext) {
+    replace_picture_file(ctx, |path| make_big_jpeg(path, 1000, 600));
+}
+
+/// Rewrite the file and keep the hash index naming the oid the cache is filed under.
+fn replace_picture_file(ctx: &BackgroundContext, write: impl FnOnce(&Path)) {
+    write(&Path::new(&ctx.source_path).join("photo.jpg"));
+    let print = compute_image_item_fingerprint(&ctx.source_path, Path::new("photo.jpg"), &ImageCompressionConfig::default()).unwrap();
+    prime_disk_hash_index(&ctx.moss_dir, "photo.jpg", &print, &ctx.image_items[0].source_oid);
 }
 
 /// Put the image back in the state of a cache that lost its rung: no file, no record entry.
@@ -3536,11 +3645,11 @@ fn a_rung_a_redispatch_did_not_produce_is_not_retried_within_the_window() {
     let (clock, now) = hand_clock();
     let svc = BuildServices::headless();
 
-    block_rung(&staging);
+    break_picture(&ctx);
     dispatch_image_conversions_at(Some(&svc), &ctx, None, &clock, None).unwrap();
-    assert!(!rung_produced(&staging), "premise: the blocked rung is not produced");
+    assert!(!rung_produced(&staging), "premise: the rung is not produced");
 
-    unblock_rung(&staging);
+    mend_picture(&ctx);
     advance(&now, std::time::Duration::from_secs(9 * 60));
     dispatch_image_conversions_at(Some(&svc), &ctx, None, &clock, None).unwrap();
     assert!(!rung_produced(&staging), "within the window the image is not dispatched again");
@@ -3548,6 +3657,24 @@ fn a_rung_a_redispatch_did_not_produce_is_not_retried_within_the_window() {
     advance(&now, std::time::Duration::from_secs(2 * 60));
     dispatch_image_conversions_at(Some(&svc), &ctx, None, &clock, None).unwrap();
     assert!(rung_produced(&staging), "after the window it is tried again");
+}
+
+/// A variant that was encoded but could not be put at its path is not announced, and
+/// the next build puts it there from the cache: the picture can no longer be decoded.
+#[test]
+fn a_variant_that_could_not_be_placed_is_placed_by_the_next_build_without_an_encode() {
+    for blocked in ["photo.webp", "photo.w800.webp"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (1000, 600));
+        let path = staging.join(blocked);
+        fs::create_dir(&path).unwrap();
+        assert!(!announced_by_a_dispatch(&ctx).contains(&blocked.to_string()), "{blocked} is not at its path");
+
+        fs::remove_dir(&path).unwrap();
+        break_picture(&ctx);
+        assert!(announced_by_a_dispatch(&ctx).contains(&blocked.to_string()), "{blocked} is placed at once");
+        assert!(path.is_file());
+    }
 }
 
 /// A size that is present when a re-dispatch settles forgets its note: when it goes
@@ -3561,11 +3688,11 @@ fn a_produced_rung_clears_the_note() {
     let (clock, _now) = hand_clock();
     let svc = BuildServices::headless();
 
-    block_rung(&staging);
+    break_picture(&ctx);
     dispatch_image_conversions_at(Some(&svc), &ctx, None, &clock, None).unwrap();
-    assert!(!rung_produced(&staging), "premise: the blocked rung is not produced and is noted");
+    assert!(!rung_produced(&staging), "premise: the rung is not produced and is noted");
 
-    unblock_rung(&staging);
+    mend_picture(&ctx);
     dispatch_image_conversions_at(Some(&svc), &ctx, None, &clock, None).unwrap();
     assert!(!rung_produced(&staging), "premise: the note holds the size back inside the window");
 
@@ -3607,7 +3734,7 @@ fn a_note_in_one_cache_root_does_not_hold_back_another() {
     let (clock, _now) = hand_clock();
     let svc = BuildServices::headless();
 
-    block_rung(&staging_a);
+    break_picture(&ctx_a);
     dispatch_image_conversions_at(Some(&svc), &ctx_a, None, &clock, None).unwrap();
     assert!(!rung_produced(&staging_a), "premise: the first site's attempt failed and was noted");
 
@@ -4730,7 +4857,7 @@ async fn emit_image_outputs_skips_missing_staged_files() {
             &staging_path,
             &objects,
             &std::collections::HashSet::new(),
-            Some(reg.as_ref()),
+            Some(reg.as_ref()), &staging_path.join(".hash-memo")
         );
     })
     .await
@@ -4785,7 +4912,7 @@ async fn emit_image_outputs_suppressed_absent_produces_no_violation() {
     let objects = crate::build::cache::ObjectStore::new(staging.path().join("cache"));
 
     let lines = tokio::task::spawn_blocking(move || {
-        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None)
+        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None, &staging_path.join(".hash-memo"))
     })
     .await
     .unwrap();
@@ -4812,7 +4939,7 @@ async fn emit_image_outputs_unsuppressed_absent_still_violates() {
     let objects = crate::build::cache::ObjectStore::new(staging.path().join("cache"));
 
     let lines = tokio::task::spawn_blocking(move || {
-        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None)
+        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None, &staging_path.join(".hash-memo"))
     })
     .await
     .unwrap();
@@ -4852,7 +4979,7 @@ async fn emit_image_outputs_registers_suppressed_path_that_exists() {
     let objects = crate::build::cache::ObjectStore::new(staging.path().join("cache"));
 
     tokio::task::spawn_blocking(move || {
-        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None);
+        emit_image_outputs_via_channel(Path::new(""), &Some(tx), &paths, &staging_path, &objects, &suppressed, None, &staging_path.join(".hash-memo"));
     })
     .await
     .unwrap();
@@ -5746,14 +5873,12 @@ fn rematerialize_relinks_orphaned_staged_webp() {
     let cfg = ImageCompressionConfig::default();
 
     // Encode: populates the CAS blob + transform record (keyed by the real
-    // source oid) + stages the webp — exactly what a first build does.
+    // source oid). Nothing stages it, so the staged link is missing.
     let source_oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
     let outcome = convert_single_image(
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -5768,19 +5893,7 @@ fn rematerialize_relinks_orphaned_staged_webp() {
     );
     let webp_oid = outcome.webp_oid.clone().unwrap();
     let staged = h.staging.join("photo.webp");
-    assert!(
-        staged.exists(),
-        "precondition: staged webp present after encode"
-    );
     let cas_bytes = fs::read(h.objects.get_path(&webp_oid).unwrap()).unwrap();
-
-    // Orphan it: the staged link is gone, but the CAS blob survives.
-    fs::remove_file(&staged).unwrap();
-    assert!(!staged.exists(), "precondition: staged webp orphaned");
-    assert!(
-        h.objects.get_path(&webp_oid).is_some(),
-        "CAS blob must survive"
-    );
 
     // Self-heal — unchanged source (same stat record, primed into the index the
     // way the real disk-origin skip decision already left it) ⇒ the stat hit
@@ -5838,8 +5951,6 @@ fn rematerialize_with_record_overwrites_a_stale_staged_file_never_trusts_its_mer
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -5849,7 +5960,7 @@ fn rematerialize_with_record_overwrites_a_stale_staged_file_never_trusts_its_mer
     );
     assert!(outcome.error.is_none(), "encode failed: {:?}", outcome.error);
     let staged = h.staging.join("photo.webp");
-    let real_bytes = fs::read(&staged).unwrap();
+    let real_bytes = fs::read(h.blob(&outcome, None)).unwrap();
 
     // Simulate staging carrying forward a DIFFERENT generation's output: drop
     // a decoy at the exact same path, distinguishable from the real encode.
@@ -5926,7 +6037,7 @@ fn photo_staged_and_recorded(h: &TestHarness) -> (PathBuf, String, serde_json::V
     let cfg = ImageCompressionConfig::default();
     let source_oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
     let outcome = convert_single_image(
-        &src, &source_oid, "photo.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &cfg, None, None, &Default::default(),
+        &src, &source_oid, "photo.webp", &h.objects, &h.transforms, &cfg, None, None, &Default::default(),
     );
     assert!(outcome.error.is_none(), "encode failed: {:?}", outcome.error);
     let staged = h.staging.join("photo.webp");
@@ -5959,11 +6070,11 @@ fn a_vouched_staged_variant_of_a_different_blob_is_relinked() {
     make_big_jpeg(&changed, 320, 240);
     let changed_oid = crate::build::cache::ObjectStore::hash_file(&changed).unwrap();
     let outcome = convert_single_image(
-        &changed, &changed_oid, "changed.webp", &h.temp, &h.staging, &h.objects, &h.transforms,
+        &changed, &changed_oid, "changed.webp", &h.objects, &h.transforms,
         &ImageCompressionConfig::default(), None, None, &Default::default(),
     );
     assert!(outcome.error.is_none(), "encode failed: {:?}", outcome.error);
-    let expected = fs::read(h.staging.join("changed.webp")).unwrap();
+    let expected = fs::read(h.blob(&outcome, None)).unwrap();
     assert_ne!(expected, first, "precondition: the two encodes differ");
 
     assert!(next_build_relinks(&h, &staged, &changed_oid, &params), "a vouched file of another blob must be relinked");
@@ -5987,11 +6098,11 @@ fn a_file_renamed_over_a_fresh_link_before_its_stat_is_not_recorded() {
     let cfg = ImageCompressionConfig::default();
     let source_oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
     let outcome = convert_single_image(
-        &src, &source_oid, "photo.webp", &h.temp, &h.staging, &h.objects, &h.transforms, &cfg, None, None, &Default::default(),
+        &src, &source_oid, "photo.webp", &h.objects, &h.transforms, &cfg, None, None, &Default::default(),
     );
     assert!(outcome.error.is_none(), "encode failed: {:?}", outcome.error);
     let staged = h.staging.join("photo.webp");
-    let real = fs::read(&staged).unwrap();
+    let real = fs::read(h.blob(&outcome, None)).unwrap();
     let params = cfg.to_params();
 
     AFTER_LINK.with(|hook| {
@@ -6078,8 +6189,6 @@ fn rematerialize_recovers_rung_via_rung_kind() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -6099,18 +6208,7 @@ fn rematerialize_recovers_rung_via_rung_kind() {
         .expect("1000px source must produce the w800 rung");
     let rung_oid = rung.oid.clone().expect("rung encode must store a CAS blob");
     let staged_rung = h.staging.join("photo.w800.webp");
-    assert!(
-        staged_rung.exists(),
-        "precondition: staged rung present after encode"
-    );
     let cas_bytes = fs::read(h.objects.get_path(&rung_oid).unwrap()).unwrap();
-
-    // Orphan the RUNG only; the base webp stays put.
-    fs::remove_file(&staged_rung).unwrap();
-    assert!(
-        h.staging.join("photo.webp").exists(),
-        "base variant must be untouched"
-    );
 
     let params = cfg.to_params();
     let mut index = crate::build::cache::HashIndex::load(&h._tmp.path().join("hash_index"));
@@ -6217,8 +6315,6 @@ fn self_heal_then_emit_registers_relinked_webp() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -6232,7 +6328,6 @@ fn self_heal_then_emit_registers_relinked_webp() {
         outcome.error
     );
     let staged = h.staging.join("photo.webp");
-    fs::remove_file(&staged).unwrap();
 
     // Control: emit with the staged file still absent ⇒ SKIP (no File msg).
     {
@@ -6243,7 +6338,7 @@ fn self_heal_then_emit_registers_relinked_webp() {
             &h.staging,
             &h.objects,
             &std::collections::HashSet::new(),
-            None,
+            None, &h.staging.join(".hash-memo")
         );
         assert!(
             rx.try_recv().is_err(),
@@ -6275,7 +6370,7 @@ fn self_heal_then_emit_registers_relinked_webp() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        None,
+        None, &h.staging.join(".hash-memo")
     );
     match rx.try_recv() {
         Ok(EmitMessage::File {
@@ -6361,15 +6456,10 @@ fn emit_image_outputs_heals_an_evicted_staged_webp_when_the_oid_is_known() {
     let cfg = ImageCompressionConfig::default();
     let source_oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
 
-    // Encode through the real pipeline: this IS the "Upstream staging-link
-    // reported success" moment — link_to really did put good bytes at
-    // photo.webp, and the CAS blob it came from is independently intact.
     let outcome = convert_single_image(
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -6384,14 +6474,10 @@ fn emit_image_outputs_heals_an_evicted_staged_webp_when_the_oid_is_known() {
     );
     let webp_oid = outcome.webp_oid.expect("encode must record the produced webp's CAS oid");
     let staged = h.staging.join("photo.webp");
-    assert!(
-        staged.exists(),
-        "precondition: staged webp present after encode"
-    );
 
     // Simulate the eviction race: the provider zeroes the staged file to a
     // dataless placeholder sometime between this item's own successful
-    // link_to (above) and the batch-wide registration pass about to run
+    // link_to and the batch-wide registration pass about to run
     // below — the 0-byte-stub convention `output_present` (and this
     // codebase's own tests) already use to stand in for `SF_DATALESS`.
     fs::write(&staged, b"").unwrap();
@@ -6410,7 +6496,7 @@ fn emit_image_outputs_heals_an_evicted_staged_webp_when_the_oid_is_known() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        None,
+        None, &h.staging.join(".hash-memo")
     );
     assert!(
         fs::metadata(&staged).unwrap().len() > 0,
@@ -6452,8 +6538,6 @@ fn emit_image_outputs_heals_a_removed_staged_webp_when_the_oid_is_known() {
         &src,
         &source_oid,
         "photo.webp",
-        &h.temp,
-        &h.staging,
         &h.objects,
         &h.transforms,
         &cfg,
@@ -6468,11 +6552,7 @@ fn emit_image_outputs_heals_a_removed_staged_webp_when_the_oid_is_known() {
     );
     let webp_oid = outcome.webp_oid.expect("encode must record the produced webp's CAS oid");
     let staged = h.staging.join("photo.webp");
-    fs::remove_file(&staged).unwrap();
-    assert!(
-        !staged.exists(),
-        "precondition: staged webp removed outright"
-    );
+    assert!(!staged.exists(), "precondition: no staged webp");
 
     let (tx, mut rx) = tokio::sync::mpsc::channel::<EmitMessage>(16);
     emit_image_outputs_via_channel(Path::new(""), 
@@ -6481,7 +6561,7 @@ fn emit_image_outputs_heals_a_removed_staged_webp_when_the_oid_is_known() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        None,
+        None, &h.staging.join(".hash-memo")
     );
     assert!(staged.exists(), "staged webp must be restored");
     match rx.try_recv() {
@@ -6518,7 +6598,7 @@ fn emit_image_outputs_does_not_fabricate_a_file_without_a_recoverable_oid() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        None,
+        None, &h.staging.join(".hash-memo")
     );
     assert!(
         rx.try_recv().is_err(),
@@ -6649,8 +6729,8 @@ async fn ship_phase_ships_a_freshly_encoded_webp_from_cas_despite_stage_overwrit
 /// Regression guard: if a future refactor drops the oid on `delivered`'s way
 /// into `emit_image_outputs_via_channel`, this must fail loudly rather than
 /// quietly reverting every image entry to the pre-fix, fingerprint-only ship.
-/// Covers both the base variant and a ladder rung, since both `ensure_staged`
-/// call sites in the main encode path carry their own oid.
+/// Covers both the base variant and a ladder rung, since the worker
+/// links and records each on its own.
 #[tokio::test]
 async fn run_image_conversion_always_records_a_staged_oid_for_base_and_rungs() {
     use crate::build::coordinator::test_utils;
@@ -6874,6 +6954,62 @@ async fn skip_path_takes_a_carried_variants_hash_from_the_memo_by_oid() {
     memo.save(&paths.cache_image_output_hash_memo()).unwrap();
     let second = dispatch(ctx).await;
     assert_eq!(second.files()["kept.webp"], crate::types::content::file_entry("0123456789abcdef"));
+}
+
+/// The worker takes the hash of an output it linked from the memo by oid.
+#[tokio::test]
+async fn the_worker_takes_a_linked_outputs_hash_from_the_memo_by_oid() {
+    use crate::build::cache::{ObjectStore, TransformCache};
+    use crate::build::coordinator::test_utils;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    make_big_jpeg(&root.join("photo.jpg"), 400, 300);
+    let moss_dir = root.join(".moss");
+    let paths = MossPaths::from_moss_dir(moss_dir.clone());
+    let staging = paths.staging_dir();
+    fs::create_dir_all(&staging).unwrap();
+    fs::create_dir_all(paths.cache_tmp()).unwrap();
+    let source_oid = ObjectStore::hash_file(&root.join("photo.jpg")).unwrap();
+    let config = ImageCompressionConfig::default();
+    let oid = prime_cached_transform(&ObjectStore::for_site(&paths), &TransformCache::for_site(&paths),
+        &source_oid, "image/webp", &config.to_params(), b"cached picture");
+    let run = || async {
+        let (tx, rx) = test_utils::build_test_coordinator();
+        let run_ctx = ImageRunContext {
+            items: vec![ImageConversionItem {
+                source_path: PathBuf::from("photo.jpg"),
+                source_oid: source_oid.clone(),
+                ext: "jpg".to_string(),
+                dimensions: None,
+                skip: None,
+                fingerprint: None, scanned_without_colour: false,
+            }],
+            source_path: root.to_string_lossy().to_string(),
+            staging_dir: staging.clone(),
+            moss_dir: moss_dir.clone(),
+            config: config.clone(),
+            dir_overrides: Default::default(),
+            tx: Some(tx),
+            rung_plan: Default::default(),
+            carried_advisories: Vec::new(),
+            suppressed: Default::default(),
+            source_oids: Default::default(),
+        };
+        tokio::task::spawn_blocking(move || run_image_conversion(&BuildServices::headless(), &run_ctx)).await.unwrap();
+        test_utils::drain_into_sealed(rx, SiteHashes::default()).await
+    };
+
+    let first = run().await;
+    let memo = crate::build::media::manifest_hash_memo::ManifestHashMemo::load(&paths.cache_image_output_hash_memo());
+    let real = crate::build::assets::paths::compute_binary_hash(b"cached picture");
+    assert_eq!(first.files()["photo.webp"], crate::types::content::file_entry(&real));
+    assert_eq!(memo.get(&oid), Some(real), "the first read is remembered by oid");
+
+    // A remembered hash the file does not have shows the file was not read.
+    memo.record(&oid, "0123456789abcdef".to_string());
+    memo.save(&paths.cache_image_output_hash_memo()).unwrap();
+    assert_eq!(run().await.files()["photo.webp"], crate::types::content::file_entry("0123456789abcdef"));
 }
 
 /// The exact end-to-end bug a synthetic sentinel fixture (like the test
@@ -7272,7 +7408,7 @@ fn registration_over_an_unreadable_variant_reports_it_and_never_fails_it() {
         &h.staging,
         &h.objects,
         &std::collections::HashSet::new(),
-        Some(&registry),
+        Some(&registry), &h.staging.join(".hash-memo")
     );
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).unwrap();
 

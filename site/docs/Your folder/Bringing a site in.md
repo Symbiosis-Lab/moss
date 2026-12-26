@@ -24,7 +24,7 @@ Each page comes with its title, date, cover and pictures, and the preview fills 
 
 ## With more than the public pages
 
-- **Ghost**: after you name the folder, moss opens your Ghost site's sign-in page. Sign in, and moss also brings your drafts and the full text of posts for members. **Public site only** skips it.
+- **Ghost**: after you name the folder, moss opens your Ghost site's sign-in page. Sign in, and moss also brings your readers, your drafts and the full text of posts for members. **Public site only** leaves all of these out.
 - **A WordPress export, a Ghost export or a Douban backup**: at step 2, press **Choose file…** and choose it instead of typing an address. A WordPress export also brings its drafts.
 
 Details: [[Command line]], [[Data files]]

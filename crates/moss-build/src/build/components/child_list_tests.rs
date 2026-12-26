@@ -258,6 +258,29 @@ fn a_card_that_leads_off_the_site_names_the_host_in_its_kicker() {
 }
 
 #[test]
+fn an_event_with_only_an_external_url_is_one_link_with_its_own_date_line() {
+    let start = moss_core::event::EventTime::parse("2026-11-30 18:00").unwrap();
+    let mut d = doc("events/debate/index.html", "Debate");
+    d.event = Some(crate::build::types::EventFields { start, end: None, when: "2026-11-30 18:00".into(), timezone: None, status: None, tickets: None, online: None });
+    d.raw_frontmatter.insert(
+        "external_url".to_string(),
+        serde_json::Value::String("https://example.com/events/1".to_string()),
+    );
+    let docs = vec![d];
+    let p = props(&docs[0], &docs);
+    assert_eq!(p.kicker, None);
+    let row = moss_core::render::cards::summary::render_with_sort(
+        &p,
+        Language::En,
+        None,
+        &(),
+        moss_core::sort::SortAxis::Date,
+    );
+    assert!(row.starts_with(r#"<a href="https://example.com/events/1" class="moss-card""#), "{row}");
+    assert!(row.contains("moss-when"), "{row}");
+}
+
+#[test]
 fn an_ordinary_card_has_no_permalink() {
     let docs = vec![doc("posts/local/index.html", "Local")];
     let p = props(&docs[0], &docs);

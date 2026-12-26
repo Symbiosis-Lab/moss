@@ -178,6 +178,8 @@ impl DeployPorts for AppPorts<'_> {
         let site_id = site_id.to_string();
         let generation_id = generation_id.to_string();
         let summary = summary.clone();
+        crate::vault::ghost_import::bundle::subscribers::transfer::online::stop_asking(&session);
+        *session.extension::<SiteChecks>().published.lock().unwrap() = Some((generation_id.clone(), summary.clone()));
         tokio::spawn(async move {
             run_moss_verification_burst(
                 &app,
@@ -227,7 +229,8 @@ pub(crate) fn moss_resume_inputs(
 /// persisted watch because Tor bootstrap is slow; moss hosting's Live row is
 /// one control-probe request and one home-page GET, and a remembered "live"
 /// from yesterday says nothing about whether the site is up now. No state.toml
-/// schema, no background watch loop, one network round trip per open.
+/// schema, one network round trip per open. Only readers who wait for the site
+/// make moss ask again, for a limited time (`transfer/online.rs`).
 ///
 /// Fire-and-forget like `begin_moss_verification`'s own spawn — this is
 /// reached from a command the frontend `await`s on every folder switch, and
@@ -237,32 +240,39 @@ pub(crate) fn moss_resume_inputs(
 /// resolvable (defensive — `resume_publish_verification` is only ever called
 /// for the folder that just opened, whose identity service `set_project`
 /// already initialized).
-pub(crate) fn resume_moss_verification(
-    app: &tauri::AppHandle,
-    session: &Arc<crate::system::folder_session::FolderSession>,
-    folder_path: &str,
-    config: &crate::domain::types::DomainDeploymentConfig,
-) {
-    let Some((site_id, generation_id)) = moss_resume_inputs(Path::new(folder_path), config) else { return };
+pub(crate) fn resume_moss_verification(app: &tauri::AppHandle, session: &Arc<crate::system::folder_session::FolderSession>) {
+    let (app, session) = (app.clone(), session.clone());
+    tokio::spawn(async move { check_moss_site(&app, &session).await });
+}
+
+/// Checks the generation this folder has published now, and announces what the site answered.
+pub(crate) async fn check_moss_site(app: &tauri::AppHandle, session: &Arc<crate::system::folder_session::FolderSession>) {
     use tauri::Manager;
-    let state = app.state::<crate::state::AppState>();
-    let Ok(identity) = state.resolve_identity_for(Path::new(folder_path)) else { return };
+    let folder_path = &*session.folder.to_string_lossy();
+    let Ok(config) = crate::domain::config::get_domain_config(folder_path) else { return };
+    let Some((site_id, generation_id)) = moss_resume_inputs(&session.folder, &config) else { return };
+    let Ok(identity) = app.state::<crate::state::AppState>().resolve_identity_for(&session.folder) else { return };
     let environment = crate::domain::config::resolve_environment(folder_path);
-    let app = app.clone();
-    let session = session.clone();
-    tokio::spawn(async move {
-        run_moss_verification_burst(
-            &app,
-            &session,
-            &identity,
-            environment,
-            &site_id,
-            &generation_id,
-            &moss_build::deploy::change_record::PageChangeSummary::default(),
-            PublishVerdictOrigin::Resume,
-        )
-        .await;
-    });
+    let summary = session.extension::<SiteChecks>().summary_of(&generation_id);
+    run_moss_verification_burst(
+        app, session, &identity, environment, &site_id, &generation_id, &summary, PublishVerdictOrigin::Resume,
+    )
+    .await;
+}
+
+/// One check of a site at a time, and what its last publish changed, so that a
+/// later check can still answer for each page of that publish.
+#[derive(Default)]
+struct SiteChecks {
+    turn: tokio::sync::Mutex<()>,
+    published: std::sync::Mutex<Option<(String, moss_build::deploy::change_record::PageChangeSummary)>>,
+}
+
+impl SiteChecks {
+    fn summary_of(&self, generation_id: &str) -> moss_build::deploy::change_record::PageChangeSummary {
+        let published = self.published.lock().unwrap();
+        published.as_ref().filter(|(id, _)| id == generation_id).map(|(_, summary)| summary.clone()).unwrap_or_default()
+    }
 }
 
 /// How long the home-page GET may take before it counts as unreachable —
@@ -296,6 +306,8 @@ async fn run_moss_verification_burst(
     summary: &moss_build::deploy::change_record::PageChangeSummary,
     origin: PublishVerdictOrigin,
 ) {
+    let checks = session.extension::<SiteChecks>();
+    let _turn = checks.turn.lock().await;
     let folder_path = &*session.folder.to_string_lossy();
     let client = MossSetaClient::for_environment(identity, &environment);
 
@@ -309,7 +321,7 @@ async fn run_moss_verification_burst(
     let PublicLook { state, public, http_code, pages } =
         look_at_public_site(&home_url, control, summary, &owed, STILL_SERVED_RETRY_DELAY).await;
     if state == PublishVerdictState::Live {
-        remember_confirmed(folder_path, generation_id);
+        remember_confirmed(folder_path, site_id, generation_id);
     }
     log::info!(
         target: "deploy",
@@ -329,11 +341,10 @@ async fn run_moss_verification_burst(
     // just-completed publish and from `resume_moss_verification` on folder
     // open, and a global slot would let either one answer for the wrong
     // folder.
-    session.extension::<crate::infra::folder_state::DesktopFolderState>()
-        .set_latest_moss_verdict(Some(verdict.clone()));
-    if state == PublishVerdictState::Live {
-        crate::vault::ghost_import::bundle::subscribers::transfer::resume(app, session);
-    }
+    let folder_state = session.extension::<crate::infra::folder_state::DesktopFolderState>();
+    let changed = folder_state.latest_moss_verdict().map(|v| v.state) != Some(state);
+    folder_state.set_latest_moss_verdict(Some(verdict.clone()));
+    crate::vault::ghost_import::bundle::subscribers::transfer::online::answered(app, session, state, changed);
     crate::events::emit_moss_event_all(app, MossEvent::PublishVerdict(verdict));
 }
 
@@ -371,15 +382,9 @@ async fn look_at_public_site(
 
 /// Record that `generation_id` was found live, which settles the pages its
 /// publish record still owed a check. A lost write costs one repeated check.
-fn remember_confirmed(folder_path: &str, generation_id: &str) {
-    let saved = crate::domain::config::get_domain_config(folder_path).and_then(|mut config| {
-        if config.last_verified_generation.as_deref() == Some(generation_id) {
-            return Ok(());
-        }
-        config.last_verified_generation = Some(generation_id.to_string());
-        crate::domain::config::save_domain_config(folder_path, &config)
-    });
-    if let Err(e) = saved {
+fn remember_confirmed(folder_path: &str, site_id: &str, generation_id: &str) {
+    let slot = moss_build::config::deployment::moss_slot(site_id);
+    if let Err(e) = moss_build::vault::deployment_state::record_verified(folder_path, &slot, generation_id) {
         log::warn!(target: "deploy", "could not record the confirmed publish: {e}");
     }
 }

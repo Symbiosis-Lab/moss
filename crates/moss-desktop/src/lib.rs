@@ -344,7 +344,7 @@ pub fn run(mode: RunMode, mut startup_timeline: startup::StartupTimeline, contex
         }).on_menu_event(|app, event| {
             log::info!("[Menu] event fired: id={:?}", event.id());
             if event.id() == "import_from_url" {
-                crate::startup::deep_link::request_import(app, String::new());
+                crate::startup::deep_link::request_import(app, String::new(), true);
                 return;
             }
             if event.id() == "app_settings" {

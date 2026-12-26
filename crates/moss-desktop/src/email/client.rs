@@ -1,6 +1,6 @@
 //! Single-site email requests use the shared signed seta transport.
 
-use crate::domain::seta::client::{MossSetaClient, SetaError};
+use crate::domain::seta::client::{MossSetaClient, SetaError, BATCH_CONFLICT};
 use crate::email::types::*;
 use crate::identity::Identity;
 use serde::{Deserialize, Serialize};
@@ -82,7 +82,7 @@ pub(crate) struct ImportCapability {
 
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(untagged, deny_unknown_fields)]
 pub(crate) enum ImportAuthority {
     Migration { intent: String, handoff_id: String, intent_at: String },
@@ -239,6 +239,11 @@ impl EmailClient {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn at(site_id: &str, identity: &Identity, url: &str) -> Self {
+        Self { site_id: site_id.into(), inner: MossSetaClient::with_identity_and_url(identity, url), pinned_origin: true }
+    }
+
     fn import_path(&self, batch: Option<&ImportBatch>) -> Result<String, String> {
         if !self.pinned_origin || moss_build::deploy::validate_site_id(&self.site_id).is_err()
             || batch.is_some_and(|b| !b.valid_for(&self.site_id)) {
@@ -264,10 +269,14 @@ impl EmailClient {
         Ok(capability)
     }
 
-    pub(crate) async fn submit_import(&self, batch: &ImportBatch) -> Result<ImportReceipt, String> {
+    /// `None` when the service refused this batch alone; others may still go.
+    pub(crate) async fn submit_import(&self, batch: &ImportBatch) -> Result<Option<ImportReceipt>, String> {
         let path = self.import_path(Some(batch))?;
-        let receipt: ImportReceipt = self.inner.post_json(&path, batch).await.map_err(|_| IMPORT_ERROR)?;
-        receipt.checked(batch)
+        match self.inner.post_json::<_, ImportReceipt>(&path, batch).await {
+            Ok(receipt) => receipt.checked(batch).map(Some),
+            Err(SetaError::Api { status: 409, message }) if message == BATCH_CONFLICT => Ok(None),
+            Err(_) => Err(IMPORT_ERROR.into()),
+        }
     }
 
     pub(crate) async fn import_receipt(&self, batch: &ImportBatch) -> Result<Option<ImportReceipt>, String> {
@@ -356,6 +365,13 @@ impl EmailClient {
         self.inner.post_json(&self.path("/email/send"), send).await
     }
 
+    /// POST /api/sites/{site}/email/sends/estimate: how long a send would take.
+    /// `waiting` readers are still uploading and not on the service's list.
+    pub async fn estimate_send(&self, audience: &Audience, waiting: usize) -> Result<SendEstimate, SetaError> {
+        let body = serde_json::json!({ "audience": audience, "waiting": waiting });
+        self.inner.post_json(&self.path("/email/sends/estimate"), &body).await
+    }
+
     /// GET /api/sites/{site}/email/sends/{send_id} — one send's state. Only
     /// asked after a send answered `state: sending`, which only a server that
     /// has this endpoint does.
@@ -386,11 +402,7 @@ mod tests {
     const IMPORT_URL: &str = "/api/sites/site-1/subscribers/imports";
 
     fn ghost_client(server: &mockito::ServerGuard) -> EmailClient {
-        EmailClient {
-            site_id: "site-1".into(),
-            inner: MossSetaClient::with_identity_and_url(&Identity::generate().unwrap(), &server.url()),
-            pinned_origin: true,
-        }
+        EmailClient::at("site-1", &Identity::generate().unwrap(), &server.url())
     }
 
     fn audience() -> ImportAudience {
@@ -572,7 +584,7 @@ mod tests {
                 "scope":"","statement":IMPORT_STATEMENT,"statement_at":"2026-12-21T00:00:00Z","source":"import:csv",
                 "rows":[{"email":"reader@example.test","subscribed":true},{"email":"left@example.test","suppressed":"unsubscribed"}]
             }))).with_body(response.to_string()).create_async().await;
-        let got = client.submit_import(&batch).await.unwrap();
+        let got = client.submit_import(&batch).await.unwrap().unwrap();
         assert!(!got.replayed);
         response["replayed"] = true.into();
         let path = format!("{IMPORT_URL}/{}", batch.batch_id);
@@ -598,6 +610,26 @@ mod tests {
                 assert_eq!(result.err().as_deref(), Some(IMPORT_ERROR));
             }
             lookup.assert_async().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_refused_batch_is_told_apart_from_a_failed_submission() {
+        for (status, code, refused) in [
+            (409, "batch_conflict", true), (409, "audience_changed", false), (409, "site_changed", false),
+            (409, "not_ready", false), (409, "reader@example.test", false), (502, "batch_conflict", false),
+        ] {
+            let mut server = mockito::Server::new_async().await;
+            let client = ghost_client(&server);
+            let sent = server.mock("POST", IMPORT_URL).with_status(status)
+                .with_body(serde_json::json!({ "error": code }).to_string()).create_async().await;
+            let result = client.submit_import(&batch()).await;
+            if refused {
+                assert!(matches!(result, Ok(None)), "{status} {code}");
+            } else {
+                assert_eq!(result.err().as_deref(), Some(IMPORT_ERROR), "{status} {code}");
+            }
+            sent.assert_async().await;
         }
     }
 
@@ -775,6 +807,15 @@ mod tests {
     async fn an_error_page_from_the_edge_reads_as_a_sentence_not_markup() {
         let shown = test_send_error(502, "text/html", EDGE_502_PAGE).await;
         assert_eq!(shown, "moss's server didn't answer (HTTP 502). Try again in a few minutes.");
+    }
+
+    #[tokio::test]
+    async fn a_first_newsletter_the_server_refuses_shows_the_servers_sentence() {
+        let sentence = "This would be the first newsletter for 1,240 imported readers. It can go to at most 500, so nothing was sent.";
+        let body = serde_json::json!({
+            "code": "first_newsletter_limit", "readers": 1240, "limit": 500, "error": sentence,
+        });
+        assert_eq!(test_send_error(409, "application/json", &body.to_string()).await, sentence);
     }
 
     #[tokio::test]

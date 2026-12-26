@@ -100,7 +100,31 @@ abstract class PreflightReportModal extends BaseModal {
     return button;
   }
 
-  /** The second section's title, when one report carries two. */
+  /** Saves a row's answer with its `buttons` off. When it fails, or `took` finds
+   *  the row still asking, they come back with the row saying so. A failure may be
+   *  the write or the build after it, so the words claim neither. */
+  protected async answer<T>(
+    row: HTMLLIElement,
+    buttons: HTMLButtonElement[],
+    pressed: HTMLButtonElement,
+    save: () => Promise<T | null>,
+    took: (saved: T) => boolean,
+  ): Promise<void> {
+    row.querySelector('[role="alert"]')?.remove();
+    for (const button of buttons) button.disabled = true;
+    pressed.setAttribute('aria-busy', 'true');
+    const saved = await save().catch(() => null);
+    pressed.removeAttribute('aria-busy');
+    if (saved !== null && took(saved)) return;
+    for (const button of buttons) button.disabled = false;
+    const failed = document.createElement('div');
+    failed.className = 'moss-publish-preflight-source moss-publish-preflight-cause';
+    failed.setAttribute('role', 'alert');
+    failed.textContent = t('publish_check.answer_failed');
+    row.append(failed);
+  }
+
+  /** The title of a section below the first. */
   protected heading(text: string): HTMLLIElement {
     const item = document.createElement('li');
     item.className = 'moss-text--muted';
@@ -268,14 +292,17 @@ export function hostOf(siteUrl: string | null | undefined): string {
   }
 }
 
-/** Opened addresses become public; lost pages go offline. */
-type RemovalSection = 'opened' | 'lost';
+/** In the order shown: pages in a form's inbox are public until a publish
+ *  takes them down, opened addresses become public, lost pages go offline. */
+const REMOVAL_SECTIONS = ['inbox', 'opened', 'lost'] as const;
+type RemovalSection = typeof REMOVAL_SECTIONS[number];
 
 /** Which section a removal goes in, and its row's words (an opened row's
  *  title already says them). No default: a new cause fails typecheck here
  *  until it has both. */
 function described(cause: PendingRemoval['cause']): { section: RemovalSection; text: string | null } {
   switch (cause.kind) {
+    case 'in_inbox': return { section: 'inbox', text: cause.source };
     case 'opened': return { section: 'opened', text: null };
     case 'moved': return { section: 'lost', text: t('removed_addresses.cause_moved', { to: cause.to }) };
     case 'still_in_folder': return { section: 'lost', text: t('removed_addresses.cause_in_folder') };
@@ -285,16 +312,22 @@ function described(cause: PendingRemoval['cause']): { section: RemovalSection; t
 
 function sectionWords(section: RemovalSection, count: number): { title: string; body?: string; rowsLabel: string } {
   const one = count === 1;
-  return section === 'opened'
-    ? {
+  switch (section) {
+    case 'inbox': return {
+      title: t(one ? 'removed_addresses.inbox_title_one' : 'removed_addresses.inbox_title_many', { count }),
+      body: t(one ? 'removed_addresses.inbox_body_one' : 'removed_addresses.inbox_body_many'),
+      rowsLabel: t('removed_addresses.inbox_rows_aria'),
+    };
+    case 'opened': return {
       title: t(one ? 'removed_addresses.opened_title_one' : 'removed_addresses.opened_title_many', { count }),
       body: t(one ? 'removed_addresses.opened_body_one' : 'removed_addresses.opened_body_many'),
       rowsLabel: t('removed_addresses.opened_rows_aria'),
-    }
-    : {
+    };
+    case 'lost': return {
       title: t(one ? 'removed_addresses.title_one' : 'removed_addresses.title_many', { count }),
       rowsLabel: t('removed_addresses.rows_aria'),
     };
+  }
 }
 
 export interface RemovedAddressModalOptions {
@@ -332,7 +365,7 @@ export class RemovedAddressModal extends PreflightReportModal {
   protected report(): PreflightReport {
     const { pending: { removals, redirects }, host } = this.options;
     const cancel = this.button('moss-btn moss-btn-secondary', 'cancel', t('removed_addresses.cancel'), () => this.close());
-    const accept = this.button('moss-btn moss-btn-primary', 'publish-anyway', t('removed_addresses.publish_anyway'), () => {
+    const accept = this.button('moss-btn moss-btn-primary', 'publish-anyway', '', () => {
       this.accepting = true;
       accept.disabled = cancel.disabled = true;
       // Only rows still pending are accepted: a redirected address is kept, not lost.
@@ -345,21 +378,28 @@ export class RemovedAddressModal extends PreflightReportModal {
       });
     });
     const pending = () => removals.filter((r) => this.stillPending.has(r.path));
-    // The sections with pages still pending, opened first as in `moss deploy`'s
+    // The sections with pages still pending, ordered as in `moss publish`'s
     // refusal, each counting only its own: the header at first draw and after
     // every redirect.
-    const live = () => (['opened', 'lost'] as const).flatMap((section) => {
+    const live = () => REMOVAL_SECTIONS.flatMap((section) => {
       const count = pending().filter((r) => described(r.cause).section === section).length;
       return count ? [{ section, ...sectionWords(section, count) }] : [];
     });
+    // The inbox title and body already say what publishing does, so nothing is done "anyway".
+    const relabel = (): void => {
+      accept.textContent = t(live().every((s) => s.section === 'inbox') ? 'toolbar.publish' : 'removed_addresses.publish_anyway');
+    };
+    relabel();
     const answered = (fresh: PendingRemovals): void => {
       this.stillPending = new Set(fresh.removals.map((r) => r.path));
-      const [top, next] = live();
+      const [top, ...below] = live();
       if (top) this.retitle(top.title, top.body);
-      // A section with no pending pages loses its heading.
-      if (heading) {
-        heading.hidden = !next;
-        if (next) heading.textContent = next.title;
+      relabel();
+      // A section with no pending pages, or now named by the title, loses its heading.
+      for (const [section, heading] of headings) {
+        const words = below.find((s) => s.section === section);
+        heading.hidden = !words;
+        if (words) heading.textContent = words.title;
       }
       // Two redirects in flight may both answer empty; only the first continues.
       if (fresh.removals.length || !this.isOpen()) return;
@@ -369,7 +409,7 @@ export class RemovedAddressModal extends PreflightReportModal {
 
     const keptBy = new Map(redirects.flatMap((r) => r.paths.map((path) => [path, r] as const)));
     const drawn = new Set<ProposedRedirect>();
-    const rows: Record<RemovalSection, HTMLLIElement[]> = { opened: [], lost: [] };
+    const rows: Record<RemovalSection, HTMLLIElement[]> = { inbox: [], opened: [], lost: [] };
     for (const removal of removals) {
       const { section, text } = described(removal.cause);
       const redirect = keptBy.get(removal.path);
@@ -379,13 +419,14 @@ export class RemovedAddressModal extends PreflightReportModal {
         rows[section].push(this.redirectRow(redirect, host, answered));
       }
     }
-    const [first, second] = live();
-    const heading = second ? this.heading(second.title) : null;
+    const sections = live();
+    const [first, ...rest] = sections;
+    const headings = new Map(rest.map((s) => [s.section, this.heading(s.title)] as const));
     return {
       title: first.title,
       body: first.body,
-      rowsLabel: second ? `${first.rowsLabel} · ${second.rowsLabel}` : first.rowsLabel,
-      rows: [...rows[first.section], ...(second && heading ? [heading, ...rows[second.section]] : [])],
+      rowsLabel: sections.map((s) => s.rowsLabel).join(' · '),
+      rows: sections.flatMap(({ section }) => [...(headings.has(section) ? [headings.get(section)!] : []), ...rows[section]]),
       actions: [cancel, accept],
     };
   }
@@ -400,17 +441,12 @@ export class RemovedAddressModal extends PreflightReportModal {
         : t('removed_addresses.cause_moved', { to: redirect.to }),
     );
     const button = this.button('moss-link--subtle moss-publish-preflight-open', 'redirect', t('removed_addresses.redirect'), () => {
-      button.disabled = true;
-      button.setAttribute('aria-busy', 'true');
-      void this.options.onRedirect(redirect.from, redirect.to).then((fresh) => {
-        button.removeAttribute('aria-busy');
-        if (fresh) answered(fresh);
-        if (!fresh || redirect.paths.some((path) => this.stillPending.has(path))) {
-          button.disabled = false;
-          return;
-        }
+      void this.answer(row, [button], button, () => this.options.onRedirect(redirect.from, redirect.to), (fresh) => {
+        answered(fresh);
+        if (redirect.paths.some((path) => this.stillPending.has(path))) return false;
         if (cause) cause.textContent = t('removed_addresses.redirects_to', { to: redirect.to });
         button.remove();
+        return true;
       });
     });
     row.appendChild(button);
@@ -492,28 +528,24 @@ export class UnlinkedFoldersModal extends PreflightReportModal {
 
     const answers = document.createElement('div');
     answers.className = 'moss-publish-preflight-answers';
-    const answer = (action: string, label: string, links: boolean, done: string) =>
+    const choice = (action: string, label: string, links: boolean, done: string) =>
       this.button('moss-link--subtle moss-publish-preflight-open', action, label, (pressed) => {
-        for (const button of buttons) button.disabled = true;
-        pressed.setAttribute('aria-busy', 'true');
-        void this.options.onAnswer(home, links).then((left) => {
-          pressed.removeAttribute('aria-busy');
-          if (!left || left.some((f) => f.home === home)) {
-            for (const button of buttons) button.disabled = false;
-            return;
-          }
+        void this.answer(row, buttons, pressed, () => this.options.onAnswer(home, links), (left) => {
+          if (left.some((f) => f.home === home)) return false;
           // Publish or Cancel may have been pressed while the answer was built.
-          if (!this.isOpen()) return;
-          if (!left.length) return this.publish();
-          this.retitle(this.heads(left));
-          note.textContent = done;
-          answers.remove();
-          this.initialFocus()?.focus();
+          if (!this.isOpen()) return true;
+          if (left.length) {
+            this.retitle(this.heads(left));
+            note.textContent = done;
+            answers.remove();
+            this.initialFocus()?.focus();
+          } else this.publish();
+          return true;
         });
       });
     const buttons = [
-      answer('show-links', t('unlinked_folders.show_links'), true, t('unlinked_folders.links_shown')),
-      answer('no-links', t('unlinked_folders.no_links'), false, t('unlinked_folders.no_links')),
+      choice('show-links', t('unlinked_folders.show_links'), true, t('unlinked_folders.links_shown')),
+      choice('no-links', t('unlinked_folders.no_links'), false, t('unlinked_folders.no_links')),
     ];
     answers.append(...buttons);
     row.append(answers);

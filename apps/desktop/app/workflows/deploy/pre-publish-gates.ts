@@ -523,6 +523,7 @@ function shareReads(deps: GateDeps): GateDeps & { configAsRead(): Promise<Deploy
     ...deps,
     deployConfig: () => (config ??= deps.deployConfig()),
     setupNeeds: () => (setup ??= deps.setupNeeds()),
-    configAsRead: async () => config,
+    // A read that failed already held the publish at the gate that asked.
+    configAsRead: async () => config?.catch(() => null) ?? null,
   };
 }

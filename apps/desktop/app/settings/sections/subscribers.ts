@@ -7,7 +7,7 @@
 import type { UnlistenFn } from '../../platform/listen';
 import { commands } from '../../bindings';
 import { mossConfirm } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
-import type { Subscriber } from '../../bindings';
+import type { NotAdded, Subscriber } from '../../bindings';
 import type { SettingsSection } from './base-section';
 import { AttentionRefreshScheduler, type RefreshReason } from '@symbiosis-lab/moss-ui/ui/shared/attention-refresh';
 import { mountAddForm } from './subscribers-add-form';
@@ -15,8 +15,9 @@ import { escapeHtml, relativeTime } from './deployment/caption';
 import { initTooltips } from '@symbiosis-lab/moss-ui/ui/components/tooltip';
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { langName } from '@symbiosis-lab/moss-ui/ui/i18n/lang-names';
-import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { formatNumber, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import type { UiStringMap } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { createDisclosureRow } from '@symbiosis-lab/moss-ui/ui/shared/settings-controls/disclosure-row';
 import { createPillSelect } from '@symbiosis-lab/moss-ui/ui/shared/ui/pill-select';
 import { mountReplyTo } from './subscribers/reply-to';
 import { mountWaitingReaders } from './subscribers/waiting-readers';
@@ -53,6 +54,8 @@ const STATUS_ICONS: Record<string, StatusIcon> = {
   unsubscribed: { glyph: '⊘', tooltipKey: 'subscribers.status_unsubscribed' },
 };
 
+const savedOnly = (s: Subscriber) => STATUS_ICONS[s.status]?.locked === 'local';
+
 export class SubscribersSection implements SettingsSection {
   readonly id = 'email';
 
@@ -80,6 +83,8 @@ export class SubscribersSection implements SettingsSection {
   private readonly removing = new Set<string>();
   private readonly removed = new Set<string>();
   private readEpoch = 0;
+  /** Until the first question about waiting readers, which also has the site asked again. */
+  private opened = true;
   private stopPointerWatch: (() => void) | null = null;
   /** `[members] reply_to`; empty means replies reach the login email. */
   private replyTo = '';
@@ -108,6 +113,8 @@ export class SubscribersSection implements SettingsSection {
    */
   private hasDeployment = false;
   private unsubscribeFirstPublish: (() => void) | null = null;
+
+  private notAdded?: { said: string; emails: Set<string>; el: HTMLElement };
 
   /** Persists across re-renders; null = no error showing. */
   private _sectionError: string | null = null;
@@ -245,6 +252,7 @@ export class SubscribersSection implements SettingsSection {
   }
 
   unmount(): void {
+    this.opened = true;
     ++this.readEpoch;
     this.stopPointerWatch?.();
     this.stopPointerWatch = null;
@@ -269,7 +277,7 @@ export class SubscribersSection implements SettingsSection {
     if (!this.container || epoch !== this.readEpoch) return;
     this.subscribers = result?.status === 'ok' ? result.data.rows : [];
     const failed = result?.status !== 'ok';
-    const label = failed ? t('subscribers.load_failed', { error: result?.error ?? '' }) : this.summary();
+    const label = failed ? t('subscribers.load_failed', { error: result?.error ?? '' }) : this.summary(this.subscribers);
     this.container.innerHTML = `
       <div class="moss-section">
         <div class="moss-section__header">
@@ -421,25 +429,40 @@ export class SubscribersSection implements SettingsSection {
 
   // --- Rendering ---------------------------------------------------------
 
+  /** A refused reader stays in the saved list as queued; shown, that row would say they are still waiting. */
+  private listed(): Subscriber[] {
+    return this.subscribers.filter((s) => !(savedOnly(s) && this.notAdded?.emails.has(s.email.toLowerCase())));
+  }
+
+  private listView(): { filtered: Subscriber[]; audience: string; summary: string } {
+    const listed = this.listed();
+    const count = countDeliverable(listed, '').total;
+    return {
+      filtered: this.currentFilter === 'all' ? listed : listed.filter((s) => s.scope === this.currentFilter),
+      audience: count === listed.length ? String(count) : t('subscribers.eligible_count', { count }),
+      summary: this.summary(listed),
+    };
+  }
+
+  private updateList(): void {
+    const { filtered, audience, summary } = this.listView();
+    this.reconcileRows(filtered);
+    this.container!.querySelector('.moss-subscribers__count')!.textContent = audience;
+    this.container!.querySelector('.moss-subscribers__summary')!.textContent = summary;
+  }
+
   private render(): void {
     if (!this.container) return;
-    const filtered = this.currentFilter === 'all'
-      ? this.subscribers
-      : this.subscribers.filter((s) => s.scope === this.currentFilter);
-
-    const count = countDeliverable(this.subscribers, '').total;
-    const audience = count === this.subscribers.length ? String(count) : t('subscribers.eligible_count', { count });
-    const summary = this.summary();
     if (this.container.querySelector('.moss-section')) {
-      this.reconcileRows(filtered);
-      this.container.querySelector('.moss-subscribers__count')!.textContent = audience;
-      this.container.querySelector('.moss-subscribers__summary')!.textContent = summary;
+      this.updateList();
       this.container.querySelector<HTMLElement>('.moss-subscribers__list-footer')!.hidden = this.subscribers.length === 0;
       this.updateStamp();
       this._applyErrorSlot();
+      void this.showReadersToAdd();
       return;
     }
 
+    const { filtered, audience, summary } = this.listView();
     const stampLabel = this.stampLabel();
     const stamp = this.stampHtml(stampLabel);
 
@@ -458,6 +481,8 @@ export class SubscribersSection implements SettingsSection {
         <div class="moss-field moss-field--inline moss-subscribers__reply-to"></div>
         ${this.isMultiLang ? `<div class="moss-subscribers__filter-row">${this.renderFilter()}</div>` : ''}
         <div class="moss-subscribers__add-form" hidden></div>
+        <div data-slot="readers-to-add" class="moss-subscribers__waiting" role="status" hidden><p></p></div>
+        <div data-slot="readers-not-added" class="moss-subscribers__not-added" hidden></div>
         <div data-slot="subscribers-error" class="moss-subscribers__inline-error" role="alert" hidden></div>
         ${filtered.length === 0 ? this.renderEmpty() : this.renderTable(filtered)}
         <div class="moss-subscribers__list-footer" ${this.subscribers.length ? '' : 'hidden'}>
@@ -476,10 +501,55 @@ export class SubscribersSection implements SettingsSection {
       onAdded: () => { void this.refresh(); eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {}); },
       onError: (message) => this.setSectionError(message),
     });
+    void this.showReadersToAdd();
     this.attachListeners();
     // Re-apply any persisted error so it survives re-renders.
     this._applyErrorSlot();
     initTooltips();
+  }
+
+  private async showReadersToAdd(): Promise<void> {
+    const epoch = this.readEpoch;
+    const opened = this.opened;
+    this.opened = false;
+    const result = await commands.readersToAdd(this.projectPath, opened);
+    const slot = this.container?.querySelector<HTMLElement>('[data-slot="readers-to-add"]');
+    if (!slot || epoch !== this.readEpoch) return;
+    if (result.status === 'error') return console.error('[subscribers] readersToAdd failed:', result.error);
+    const { count, when, not_added } = result.data;
+    // The import's record does not hear of a reader added by hand, by paste or from a CSV.
+    const added = new Set(this.subscribers.filter((s) => !savedOnly(s)).map((s) => s.email.toLowerCase()));
+    this.showNotAdded(not_added.filter((r) => !added.has(r.email.toLowerCase())));
+    slot.hidden = count === 0;
+    if (slot.hidden) return;
+    const words = `subscribers.${when}` as const;
+    slot.querySelector('p')!.textContent = t(count === 1 ? `${words}_one` : `${words}_other`, { count: formatNumber(count) });
+  }
+
+  private showNotAdded(readers: NotAdded[]): void {
+    const slot = this.container!.querySelector<HTMLElement>('[data-slot="readers-not-added"]')!;
+    slot.hidden = readers.length === 0;
+    if (slot.hidden) {
+      if (this.notAdded) {
+        this.notAdded = undefined;
+        this.updateList();
+      }
+      return;
+    }
+    const said = JSON.stringify(readers);
+    // The same row goes back after a refresh, open or closed as the author left it.
+    if (said !== this.notAdded?.said) {
+      const { el } = createDisclosureRow({
+        name: t(readers.length === 1 ? 'subscribers.not_added_one' : 'subscribers.not_added_other', { count: formatNumber(readers.length) }),
+        draw: (body) => {
+          body.innerHTML = `<ul>${readers.map(({ email, reason }) =>
+            `<li><span>${escapeHtml(email)}</span> <span>${escapeHtml(t(`subscribers.not_added_${reason}`))}</span></li>`).join('')}</ul>`;
+        },
+      });
+      this.notAdded = { said, emails: new Set(readers.map((r) => r.email.toLowerCase())), el };
+      this.updateList();
+    }
+    if (this.notAdded.el.parentElement !== slot) slot.replaceChildren(this.notAdded.el);
   }
 
   /**
@@ -526,7 +596,7 @@ export class SubscribersSection implements SettingsSection {
     // "click +Add to seed the list" filler the brief removed). The named columns
     // anchor the eye and distinguish "empty list" from "failed to load".
     const cols = this.isMultiLang ? 5 : 4;
-    const label = this.subscribers.length === 0
+    const label = this.listed().length === 0
       ? t('subscribers.empty')
       : t('subscribers.empty_lang');
     return `
@@ -573,12 +643,12 @@ export class SubscribersSection implements SettingsSection {
       </select>`;
   }
 
-  private summary(): string {
+  private summary(listed: Subscriber[]): string {
     const parts = this.isMultiLang ? this.siteLangs.map(scope =>
-      `${this.scopeLabel(scope)} ${countDeliverable(this.subscribers, scope).total.toLocaleString()}`) : [];
+      `${this.scopeLabel(scope)} ${countDeliverable(listed, scope).total.toLocaleString()}`) : [];
     for (const [status, icon] of Object.entries(STATUS_ICONS)) {
       if (!icon.locked) continue;
-      const n = this.subscribers.filter(s => s.status === status).length;
+      const n = listed.filter(s => s.status === status).length;
       if (n) parts.push(`${t(icon.tooltipKey)} ${n.toLocaleString()}`);
     }
     return parts.join('  ·  ');
@@ -620,7 +690,12 @@ export class SubscribersSection implements SettingsSection {
     const current = new Map(Array.from(body.querySelectorAll<HTMLTableRowElement>('tr[data-email]'), (row) => [row.dataset.email!, row]));
     const incoming = new Set(rows.map((s) => s.email));
     for (const [email, row] of current) {
-      if (!incoming.has(email) && !this.removing.has(email)) this.markRemoved(row);
+      if (incoming.has(email) || this.removing.has(email)) continue;
+      // Not a removal: the address may be added again by hand, and then its row returns.
+      if (this.notAdded?.emails.has(email.toLowerCase())) {
+        if (row.contains(document.activeElement)) this.focusAfter(row);
+        row.remove();
+      } else this.markRemoved(row);
     }
     for (const subscriber of rows) {
       if (this.removed.has(subscriber.email)) continue;
@@ -729,7 +804,7 @@ export class SubscribersSection implements SettingsSection {
       setSectionError: (msg) => this.setSectionError(msg),
       refresh: () => this.refresh(),
       emitSubscribersChanged: () => eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {}),
-      statementAvailable: () => commands.subscriberStatementAvailable(),
+      statementAvailable: () => commands.subscriberStatementAvailable(this.projectPath),
       submitImport: (rows, stated) => commands.emailImportSubscribers(this.projectPath, rows, stated),
     });
   }

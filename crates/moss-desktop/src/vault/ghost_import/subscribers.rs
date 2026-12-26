@@ -67,7 +67,9 @@ fn normalized(email: &str) -> String { email.trim().to_lowercase() }
 fn blocked(dir: &Path, cached: &[Subscriber], display: bool) -> Result<HashSet<String>, String> {
     let mut seen: HashSet<_> = cached.iter().map(|s| normalized(&s.email)).collect();
     let outbox = dir.join("outbox.jsonl");
+    let list = dir.join("subscribers.csv");
     if outbox.is_symlink() { return Err("Linked subscriber files.".into()); }
+    if display { seen.extend(storage::left_read(&list).map_err(|_| "Cannot read existing subscribers.")?); }
     for op in storage::outbox_read(&outbox).map_err(|_| "Cannot read local subscriber changes.")? {
         match op {
             OutboxOp::Import { rows, .. } => seen.extend(rows.iter().map(|row| normalized(&row.email))),

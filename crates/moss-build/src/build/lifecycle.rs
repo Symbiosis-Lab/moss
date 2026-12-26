@@ -161,6 +161,11 @@ pub(crate) fn adopt_server(mp: &MossPaths, cell: &ServedCell) -> Arc<LifecycleCe
     record
 }
 
+/// The cell [`adopt_server`] last registered for this folder.
+pub(crate) fn served_cell(mp: &MossPaths) -> Option<ServedCell> {
+    lock_for(mp).state().served.clone()
+}
+
 /// Proof that nothing still needs what this sweep unlinks from staging: no
 /// reader of the staged tree, or only the render on screen, whose manifest the
 /// sweep keeps; and no earlier build's workers still writing it.

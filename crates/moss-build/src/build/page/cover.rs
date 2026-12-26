@@ -52,6 +52,7 @@
 
 use crate::build::served_path::ServedPath;
 use crate::build::page::meta::CoverRef;
+use crate::types::content::MediaMetadata;
 pub use moss_core::page::card_pictures::BodyPicture;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -114,8 +115,8 @@ pub struct CoverChainInputs<'a> {
     pub bundle_dir: Option<&'a Path>,
     /// The site root (absolute path), used to compute relative paths for ServedPath.
     pub source_root: &'a Path,
-    /// The build's answers for the filename-convention rung, one per folder.
-    pub filename_covers: &'a FilenameCovers,
+    /// The build's lookups; the chain asks for the filename-convention rung.
+    pub lookups: &'a CoverLookups<'a>,
 }
 
 /// Resolve the cover image by walking the fallback chain.
@@ -124,7 +125,7 @@ pub fn resolve_cover_chain(inputs: &CoverChainInputs) -> Option<CoverRef> {
     cover_from_frontmatter(inputs.page_cover)
         .or_else(|| {
             let dir = inputs.bundle_dir?;
-            inputs.filename_covers.get(dir, inputs.source_root).map(CoverRef::Local)
+            inputs.lookups.by_filename(dir, inputs.source_root).map(CoverRef::Local)
         })
         .or_else(|| cover_from_frontmatter(inputs.page_hero_image_url))
         .or_else(|| cover_from_frontmatter(inputs.body_cover_path))
@@ -135,7 +136,7 @@ pub fn resolve_cover_chain(inputs: &CoverChainInputs) -> Option<CoverRef> {
             dir.ancestors()
                 .skip(1)
                 .take_while(|d| d.starts_with(inputs.source_root))
-                .find_map(|d| inputs.filename_covers.get(d, inputs.source_root))
+                .find_map(|d| inputs.lookups.by_filename(d, inputs.source_root))
                 .map(CoverRef::Local)
         })
 }
@@ -149,14 +150,13 @@ pub fn resolve_cover_chain(inputs: &CoverChainInputs) -> Option<CoverRef> {
 pub fn pick_body_cover<'a>(
     candidates: &'a [BodyPicture],
     first: Option<&'a str>,
-    images: &[crate::types::content::MediaMetadata],
-    dir_overrides: &HashMap<String, String>,
+    lookups: &CoverLookups<'_>,
     share_cover: ShareCover,
 ) -> Option<&'a str> {
     let as_is = |picture: &&BodyPicture| {
-        let Some(CoverRef::Local(sp)) = cover_from_frontmatter(Some(&picture.href)) else { return false };
-        scanned_dims(images, &CoverRef::Local(sp), dir_overrides)
-            .is_some_and(|(w, h)| !needs_plate(w, h, share_cover) && w.max(h) >= OG_IMAGE_LONG_EDGE_FLOOR)
+        cover_from_frontmatter(Some(&picture.href))
+            .and_then(|cover| lookups.scanned(&cover))
+            .is_some_and(|(_, (w, h))| !needs_plate(w, h, share_cover) && w.max(h) >= OG_IMAGE_LONG_EDGE_FLOOR)
     };
     candidates.iter().find(as_is).map(|p| p.href.as_str()).or(first)
 }
@@ -272,21 +272,28 @@ fn cover_from_filename_convention(
     None
 }
 
-/// The filename-convention rung, answered once per folder for a whole build.
+/// The two cover answers that read more than the page, each worked out once for
+/// a whole build: a folder's filename-convention cover, and the scanned picture
+/// at an address. Asked per page, the first costs pages × siblings `stat` calls
+/// and the second pages × pictures addresses.
 ///
-/// Every page in a folder shares its bundle directory, so listing it per page
-/// made the rung O(pages × siblings): a flat folder of 2,000 pages cost about
-/// four million `stat` calls a build. The answer depends only on the folder
-/// (the source root is fixed for a build), so the first page to ask lists it
-/// and every later page reads the result. One instance lives for one build;
-/// a later build must start a new one, since files may have moved.
-#[derive(Default)]
-pub struct FilenameCovers {
+/// One instance lives for one build, shared by every page; a later build must
+/// start a new one, since files may have moved.
+pub struct CoverLookups<'a> {
+    images: &'a [MediaMetadata],
+    dir_overrides: &'a HashMap<String, String>,
     by_dir: Mutex<HashMap<PathBuf, Arc<OnceLock<Option<ServedPath>>>>>,
+    /// Positions in `images`.
+    by_address: OnceLock<HashMap<String, usize>>,
 }
 
-impl FilenameCovers {
-    pub fn get(&self, bundle_dir: &Path, source_root: &Path) -> Option<ServedPath> {
+impl<'a> CoverLookups<'a> {
+    pub fn new(images: &'a [MediaMetadata], dir_overrides: &'a HashMap<String, String>) -> Self {
+        Self { images, dir_overrides, by_dir: Mutex::default(), by_address: OnceLock::new() }
+    }
+
+    /// The filename-convention cover of `bundle_dir`.
+    pub fn by_filename(&self, bundle_dir: &Path, source_root: &Path) -> Option<ServedPath> {
         // Take the folder's cell under the lock and list outside it, so render
         // threads on other folders never wait on this one's directory read.
         let cell = Arc::clone(
@@ -298,6 +305,58 @@ impl FilenameCovers {
         );
         cell.get_or_init(|| cover_from_filename_convention(bundle_dir, source_root))
             .clone()
+    }
+
+    /// The scanned source file behind a resolved cover, with its dimensions.
+    /// `None` for an `External` cover: moss has neither its bytes nor its size.
+    ///
+    /// Exact match only, against the two keys a scanned path can be emitted
+    /// under: its own, and its slugified output URL (`resolve_path_with_overrides`
+    /// — the same function `MediaDimensionLookup` indexes its second key with, so
+    /// a cover under a `slug:`-overridden folder resolves). Deliberately none of
+    /// `resolve_entry`'s stem-matching: this answer decides whether to REDRAW the
+    /// page's picture, and a near-miss would draw a different page's.
+    pub fn scanned(&self, cover: &CoverRef) -> Option<(&'a MediaMetadata, (u32, u32))> {
+        let CoverRef::Local(sp) = cover else { return None };
+        let url = sp.to_relative_url();
+        let decoded = moss_core::resolve::fuzzy_path::percent_decode_path(&url);
+        let key = decoded.strip_prefix('/').unwrap_or(&decoded);
+        let meta = &self.images[*self.by_address.get_or_init(|| self.index()).get(key)?];
+        // An SVG's scanned size is a layout box, not pixels: the card cannot draw
+        // it and a platform preview does not take it.
+        if meta.path.to_ascii_lowercase().ends_with(".svg") {
+            return None;
+        }
+        Some((meta, meta.dimensions?))
+    }
+
+    /// Every scanned picture under both its keys. Where two pictures share a
+    /// key, the first scanned has it.
+    fn index(&self) -> HashMap<String, usize> {
+        let mut by_address = HashMap::with_capacity(self.images.len() * 2);
+        for (at, meta) in self.images.iter().enumerate() {
+            #[cfg(test)]
+            ADDRESSES_WORKED_OUT.with(|n| n.set(n.get() + 1));
+            let address = moss_core::resolve::output_url::resolve_path_with_overrides(&meta.path, self.dir_overrides);
+            by_address.entry(meta.path.clone()).or_insert(at);
+            by_address.entry(address).or_insert(at);
+        }
+        by_address
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Picture addresses computed on this thread.
+    pub(crate) static ADDRESSES_WORKED_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A site with no scanned pictures.
+#[cfg(test)]
+impl Default for CoverLookups<'static> {
+    fn default() -> Self {
+        static NO_OVERRIDES: std::sync::LazyLock<HashMap<String, String>> = std::sync::LazyLock::new(HashMap::new);
+        Self::new(&[], &NO_OVERRIDES)
     }
 }
 
@@ -376,8 +435,8 @@ fn is_same_origin_url(url: &str) -> bool {
 mod tests {
     use super::*;
 
-    static NO_COVERS: std::sync::LazyLock<FilenameCovers> =
-        std::sync::LazyLock::new(FilenameCovers::default);
+    static NO_COVERS: std::sync::LazyLock<CoverLookups<'static>> =
+        std::sync::LazyLock::new(CoverLookups::default);
 
     fn empty_inputs(source_root: &Path) -> CoverChainInputs<'_> {
         CoverChainInputs {
@@ -386,7 +445,7 @@ mod tests {
             body_cover_path: None,
             bundle_dir: None,
             source_root,
-            filename_covers: &NO_COVERS,
+            lookups: &NO_COVERS,
         }
     }
 
@@ -401,10 +460,10 @@ mod tests {
         }
         std::fs::write(root.join("cover.png"), b"png").unwrap();
         std::fs::write(root.join("films/cover.jpg"), b"jpg").unwrap();
-        let covers = FilenameCovers::default();
+        let covers = CoverLookups::default();
         let chosen = |dir: &str, body: Option<&str>| {
             let bundle = root.join(dir);
-            let inputs = CoverChainInputs { bundle_dir: Some(&bundle), body_cover_path: body, filename_covers: &covers, ..empty_inputs(&root) };
+            let inputs = CoverChainInputs { bundle_dir: Some(&bundle), body_cover_path: body, lookups: &covers, ..empty_inputs(&root) };
             match resolve_cover_chain(&inputs) {
                 Some(CoverRef::Local(sp)) => sp.as_str().to_string(),
                 other => panic!("expected a local cover, got {other:?}"),
@@ -505,7 +564,7 @@ mod tests {
             body_cover_path: Some("images/body.jpg"),
             bundle_dir: None,
             source_root: &root,
-            filename_covers: &FilenameCovers::default(),
+            lookups: &CoverLookups::default(),
         };
         let choice = resolve_cover_chain(&inputs).unwrap();
         assert!(matches!(choice, CoverRef::Local(_)));
@@ -523,7 +582,7 @@ mod tests {
             body_cover_path: None,
             bundle_dir: None,
             source_root: &root,
-            filename_covers: &FilenameCovers::default(),
+            lookups: &CoverLookups::default(),
         };
         let choice = resolve_cover_chain(&inputs).unwrap();
         assert!(matches!(choice, CoverRef::External(_)));
@@ -546,7 +605,7 @@ mod tests {
             body_cover_path: Some("images/body.jpg"),
             bundle_dir: None,
             source_root: &root,
-            filename_covers: &FilenameCovers::default(),
+            lookups: &CoverLookups::default(),
         };
         let choice = resolve_cover_chain(&inputs).unwrap();
         if let CoverRef::Local(sp) = choice {
@@ -598,7 +657,7 @@ mod tests {
             body_cover_path: Some("images/body.jpg"),
             bundle_dir: None,
             source_root: &root,
-            filename_covers: &FilenameCovers::default(),
+            lookups: &CoverLookups::default(),
         };
         let choice = resolve_cover_chain(&inputs).unwrap();
         if let CoverRef::Local(sp) = choice {
@@ -629,7 +688,7 @@ mod tests {
             body_cover_path: Some("data:image/png;base64,abc"),
             bundle_dir: None,
             source_root: &root,
-            filename_covers: &FilenameCovers::default(),
+            lookups: &CoverLookups::default(),
         };
         assert!(
             resolve_cover_chain(&inputs).is_none(),
@@ -651,7 +710,7 @@ mod tests {
             body_cover_path: Some("https://example.com/photo.jpg"),
             bundle_dir: None,
             source_root: &root,
-            filename_covers: &FilenameCovers::default(),
+            lookups: &CoverLookups::default(),
         };
         let choice = resolve_cover_chain(&inputs).unwrap();
         match choice {
@@ -808,7 +867,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(feature.join("cover.jpeg"), linked.join("Thumbnail.GIF")).unwrap();
 
-        let covers = FilenameCovers::default();
+        let covers = CoverLookups::default();
         let expected: [(&Path, Option<&str>); 4] = [
             (&mixed, Some("mixed/My Cover.PNG")),
             (&feature, Some("feature/FEATURED-image.JPG")),
@@ -816,7 +875,7 @@ mod tests {
             (&linked, if cfg!(unix) { Some("linked/Thumbnail.GIF") } else { None }),
         ];
         for (dir, want) in expected {
-            let first = covers.get(dir, root);
+            let first = covers.by_filename(dir, root);
             assert_eq!(first.as_ref().map(ServedPath::as_str), want, "{}", dir.display());
             assert_eq!(first, cover_from_filename_convention(dir, root));
             // Change the folder's answer on disk: a later page of the same
@@ -827,7 +886,7 @@ mod tests {
             }
             assert_ne!(cover_from_filename_convention(dir, root), first, "{}", dir.display());
             for _later_page in 0..2 {
-                assert_eq!(covers.get(dir, root), first, "{}", dir.display());
+                assert_eq!(covers.by_filename(dir, root), first, "{}", dir.display());
             }
         }
     }
@@ -905,16 +964,8 @@ pub fn served_dims(path: &str, (w, h): (u32, u32)) -> (u32, u32) {
 }
 
 /// `og:image:width`/`:height` for a local cover: the served file's size.
-pub fn served_cover_dims(
-    images: &[crate::types::content::MediaMetadata],
-    cover: &CoverRef,
-    dir_overrides: &std::collections::HashMap<String, String>,
-) -> Option<(u32, u32)> {
-    match cover {
-        CoverRef::External(_) => None,
-        CoverRef::Local(sp) => scanned_cover(images, &sp.to_relative_url(), dir_overrides)
-            .map(|(meta, d)| served_dims(&meta.path, d)),
-    }
+pub fn served_cover_dims(lookups: &CoverLookups<'_>, cover: &CoverRef) -> Option<(u32, u32)> {
+    lookups.scanned(cover).map(|(meta, d)| served_dims(&meta.path, d))
 }
 
 /// Is this cover's shape one a platform's centre crop would gut? Outside
@@ -927,36 +978,15 @@ pub fn needs_plate(width: u32, height: u32, share_cover: ShareCover) -> bool {
     !(PASSTHROUGH_MIN_AR..=PASSTHROUGH_MAX_AR).contains(&ar)
 }
 
-/// The dimensions moss scanned for this cover, if it scanned it at all.
-///
-/// An `External` cover is somebody else's file on somebody else's host: moss
-/// has neither its bytes nor its size, and says so by answering `None`.
-pub fn scanned_dims(
-    images: &[crate::types::content::MediaMetadata],
-    cover: &CoverRef,
-    dir_overrides: &std::collections::HashMap<String, String>,
-) -> Option<(u32, u32)> {
-    match cover {
-        CoverRef::External(_) => None,
-        CoverRef::Local(sp) => {
-            scanned_cover(images, &sp.to_relative_url(), dir_overrides).map(|(_, d)| d)
-        }
-    }
-}
-
 /// This cover as a plate, or `None` when its shape survives a platform crop
 /// (or moss cannot reach the file to draw it).
 pub fn plate_source(
-    images: &[crate::types::content::MediaMetadata],
+    lookups: &CoverLookups<'_>,
     cover: &CoverRef,
-    dir_overrides: &std::collections::HashMap<String, String>,
     source_root: &Path,
     share_cover: ShareCover,
 ) -> Option<crate::build::page::og_card::CardPlate> {
-    let CoverRef::Local(sp) = cover else {
-        return None;
-    };
-    let (meta, (width, height)) = scanned_cover(images, &sp.to_relative_url(), dir_overrides)?;
+    let (meta, (width, height)) = lookups.scanned(cover)?;
     if !needs_plate(width, height, share_cover) {
         return None;
     }
@@ -965,39 +995,9 @@ pub fn plate_source(
     Some(crate::build::page::og_card::CardPlate { source, relative_path: meta.path.clone(), width, height, digest })
 }
 
-/// The scanned source file behind a resolved cover URL, with its dimensions.
-///
-/// Exact match only, against the two keys a scanned path can be emitted
-/// under: its own, and its slugified output URL (`resolve_path_with_overrides`
-/// — the same function `MediaDimensionLookup` indexes its second key with, so
-/// a cover under a `slug:`-overridden folder resolves). Deliberately none of
-/// `resolve_entry`'s stem-matching: this answer decides whether to REDRAW the
-/// page's picture, and a near-miss would draw a different page's.
-fn scanned_cover<'a>(
-    images: &'a [crate::types::content::MediaMetadata],
-    cover_url: &str,
-    dir_overrides: &std::collections::HashMap<String, String>,
-) -> Option<(&'a crate::types::content::MediaMetadata, (u32, u32))> {
-    let decoded = moss_core::resolve::fuzzy_path::percent_decode_path(cover_url);
-    let key = decoded.strip_prefix('/').unwrap_or(&decoded);
-    let meta = images.iter().find(|m| {
-        m.path == key
-            || moss_core::resolve::output_url::resolve_path_with_overrides(&m.path, dir_overrides)
-                == key
-    })?;
-    // An SVG's scanned size is a layout box, not pixels: the card cannot draw
-    // it and a platform preview does not take it.
-    if meta.path.to_ascii_lowercase().ends_with(".svg") {
-        return None;
-    }
-    let dims = meta.dimensions?;
-    Some((meta, dims))
-}
-
 #[cfg(test)]
 mod plate_tests {
     use super::*;
-    use crate::types::content::MediaMetadata;
 
     fn scanned(path: &str, dims: (u32, u32)) -> MediaMetadata {
         MediaMetadata {
@@ -1010,6 +1010,10 @@ mod plate_tests {
             lqip_data_uri: None,
             is_animated: false,
         }
+    }
+
+    fn local(path: &str) -> CoverRef {
+        CoverRef::Local(ServedPath::from_source(path).unwrap())
     }
 
     /// The band is about what a platform's centre crop would leave, not about
@@ -1067,8 +1071,10 @@ mod plate_tests {
         let images = vec![scanned("mark.svg", (800, 800))];
         let cover = CoverRef::Local(crate::build::served_path::ServedPath::from_source("mark.svg").unwrap());
         assert!(needs_plate(800, 800, ShareCover::Auto));
-        assert!(plate_source(&images, &cover, &std::collections::HashMap::new(), dir.path(), ShareCover::Auto).is_none());
-        assert_eq!(scanned_dims(&images, &cover, &std::collections::HashMap::new()), None);
+        let overrides = HashMap::new();
+        let lookups = CoverLookups::new(&images, &overrides);
+        assert!(plate_source(&lookups, &cover, dir.path(), ShareCover::Auto).is_none());
+        assert!(lookups.scanned(&cover).is_none());
     }
 
     /// The cover URL is percent-encoded and its directory segments are
@@ -1079,21 +1085,37 @@ mod plate_tests {
     #[test]
     fn a_percent_encoded_cjk_cover_finds_its_scanned_source() {
         let images = vec![scanned("\u{756b}/\u{96d9}\u{9df9}\u{5716}.jpg", (2454, 4000))];
-        let overrides = std::collections::HashMap::new();
-        let url = "/%e7%95%ab/%E9%9B%99%E9%B7%B9%E5%9C%96.jpg";
-        let (meta, dims) = scanned_cover(&images, url, &overrides).expect("cover not found");
+        let overrides = HashMap::new();
+        let lookups = CoverLookups::new(&images, &overrides);
+        let (meta, dims) = lookups.scanned(&local("%e7%95%ab/%E9%9B%99%E9%B7%B9%E5%9C%96.jpg")).expect("cover not found");
         assert_eq!(meta.path, "\u{756b}/\u{96d9}\u{9df9}\u{5716}.jpg");
         assert_eq!(dims, (2454, 4000));
         // A near-miss is not a hit: this answer decides whether to redraw the
         // page's picture, and another page's picture is the wrong answer.
-        assert!(scanned_cover(&images, "/other/\u{96d9}\u{9df9}\u{5716}.jpg", &overrides).is_none());
+        assert!(lookups.scanned(&local("other/\u{96d9}\u{9df9}\u{5716}.jpg")).is_none());
+    }
+
+    /// Two pictures can share a key: one folder's slug is another's name. The
+    /// first scanned has it, and when that one cannot be a cover the answer is
+    /// none, never the second.
+    #[test]
+    fn the_first_scanned_picture_has_a_shared_address() {
+        let overrides = HashMap::from([("Prints".to_string(), "works".to_string())]);
+        let slugged = scanned("Prints/a.jpg", (1600, 900));
+        let named = scanned("works/a.jpg", (400, 400));
+        let found = |images: &[MediaMetadata]| {
+            CoverLookups::new(images, &overrides).scanned(&local("works/a.jpg")).map(|(meta, _)| meta.path.clone())
+        };
+        assert_eq!(found(&[slugged.clone(), named.clone()]).as_deref(), Some("Prints/a.jpg"));
+        assert_eq!(found(&[named.clone(), slugged.clone()]).as_deref(), Some("works/a.jpg"));
+        let unsized_first = MediaMetadata { dimensions: None, ..slugged };
+        assert_eq!(found(&[unsized_first, named]), None);
     }
 }
 
 #[cfg(test)]
 mod pick_body_cover_tests {
     use super::*;
-    use crate::types::content::MediaMetadata;
 
     fn scanned(path: &str, dims: (u32, u32)) -> MediaMetadata {
         MediaMetadata {
@@ -1110,7 +1132,7 @@ mod pick_body_cover_tests {
 
     fn pick<'a>(candidates: &'a [String], images: &[MediaMetadata]) -> Option<&'a str> {
         let pictures: Vec<BodyPicture> = candidates.iter().map(|href| BodyPicture { href: href.clone(), alt: String::new() }).collect();
-        let picked = pick_body_cover(&pictures, candidates.first().map(String::as_str), images, &HashMap::new(), ShareCover::Auto)?;
+        let picked = pick_body_cover(&pictures, candidates.first().map(String::as_str), &CoverLookups::new(images, &HashMap::new()), ShareCover::Auto)?;
         candidates.iter().map(String::as_str).find(|c| *c == picked)
     }
 

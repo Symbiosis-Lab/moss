@@ -15,8 +15,8 @@ import { test, expect } from '../../support/browser-test';
  * The fix: content-aware flex-wrap on .nav-content + clamp() squeeze on
  * .nav-links gap and font-size.
  *
- * Serve tests/fixtures/basic-site/expected on port 8765 before running:
- *   cd tests/fixtures/basic-site/expected && python3 -m http.server 8765
+ * Serve crates/moss-build/tests/fixtures/snapshot-sites/basic-site/expected on port 8765 before running:
+ *   cd ../../crates/moss-build/tests/fixtures/snapshot-sites/basic-site/expected && python3 -m http.server 8765
  *   npx playwright test tests/e2e/nav-single-row.spec.js
  *
  * basic-site has: site-name "Basic Site Homepage" + 1 nav link "About" +

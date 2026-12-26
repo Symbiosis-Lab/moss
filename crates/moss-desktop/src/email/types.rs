@@ -159,6 +159,19 @@ pub struct SendResult {
     /// that finish every send inside the request.
     #[serde(default)]
     pub state: Option<SendState>,
+    /// Days until the last reader has it, today included; the server's estimate while `Sending`.
+    #[serde(default)]
+    pub days_left: Option<u32>,
+    /// Why the server holds a `Failed` send for review; sending the post again does not resume it.
+    #[serde(default)]
+    pub held_reason: Option<String>,
+}
+
+/// What the server expects of a send that has not been made.
+#[derive(Debug, Deserialize)]
+pub struct SendEstimate {
+    /// Days until the last reader has it, today included.
+    pub days: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -167,7 +180,7 @@ pub enum SendState {
     /// Going out, or waiting to retry after the mail provider refused for now.
     Sending,
     Sent,
-    /// The provider kept refusing; sending the post again resumes it.
+    /// The provider kept refusing, and sending the post again resumes it; or held, see `held_reason`.
     Failed,
     #[serde(other)]
     Unknown,
@@ -185,6 +198,12 @@ pub struct SendProgress {
     /// Attempts the provider refused; above zero while `Sending` means waiting to retry.
     #[serde(default)]
     pub attempts: u32,
+    /// As in `SendResult`.
+    #[serde(default)]
+    pub days_left: Option<u32>,
+    /// As in `SendResult`.
+    #[serde(default)]
+    pub held_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]

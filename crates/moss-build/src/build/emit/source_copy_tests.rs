@@ -49,14 +49,26 @@ fn a_decomposed_map_layer_joins_the_source_copy_composed() {
 /// touches is still published.
 #[test]
 fn a_comment_touching_code_stays_out_of_the_source_copy() {
-    let public = |source: &str| public_text(&SourcePolicy::default(), "page.md", source);
+    let public = |source: &str| public_text(&SourcePolicy::default(), "page.md", source, true);
     for (source, kept) in [
         ("Run `moss build`<!-- secret --> now.\n", "Run `moss build` now.\n"),
         ("Run <!-- secret -->`moss build` now.\n", "Run `moss build` now.\n"),
         ("Run `a`<!-- secret -->`b`<!-- secret --> now.\n", "Run `a``b` now.\n"),
         ("```\ncode\n```\n<!-- secret -->\nAfter.\n", "```\ncode\n```\n\nAfter.\n"),
         ("Write `<!-- shown -->` so.\n", "Write `<!-- shown -->` so.\n"),
+        ("- item\n  ```\n  <!-- shown -->\n\nAfter <!-- secret -->\n", "- item\n  ```\n  <!-- shown -->\n\nAfter \n"),
         ("- ```\n  code\n\nAfter <!-- secret -->\n", "- ```\n  code\n\nAfter \n"),
+        ("Term\n: text\n\n  ```\n  code\n\nAfter <!-- secret -->\n", "Term\n: text\n\n  ```\n  code\n\nAfter \n"),
+        ("<div>\n```\n\n<!-- secret -->After\n", "<div>\n```\n\nAfter\n"),
+        ("<div>\n\\<!-- secret -->\n</div>\n", "<div>\n\\\n</div>\n"),
+        // Only the parser reads the first comment of these two as code: a doubt drops it.
+        ("> ```\n> <!-- shown -->\n\n<!-- secret -->After\n", "> ```\n> \n\nAfter\n"),
+        ("Term\n: ```\n  <!-- shown -->\n\nAfter <!-- secret -->\n", "Term\n: ```\n  \n\nAfter \n"),
+        ("- item\n  ```\n```\n:::grid\n:::grid\n<!-- secret -->After\n", "- item\n  ```\n```\n:::grid\n:::grid\nAfter\n"),
+        ("Let $a ` b$ <!-- secret --> and ` end\n", "Let $a ` b$  and ` end\n"),
+        ("Let $a <!-- secret --> b$ end\n", "Let $a  b$ end\n"),
+        ("Let $a \\<!-- secret --> b$ end\n", "Let $a \\ b$ end\n"),
+        ("$$\na \\<!-- secret --> b\n$$\n", "$$\na \\ b\n$$\n"),
     ] {
         assert_eq!(public(source), kept, "{source:?}");
     }

@@ -253,6 +253,53 @@ async fn a_signed_in_export_recovers_its_private_subscribers_on_reopen() {
     assert!(reader_files(&cache).is_empty(), "staging is gone");
 }
 
+/// What the author is told once `exported` has been imported.
+async fn told_after(exported: Export, live: bool, outcome: Result<(), String>) -> Vec<crate::system::utils::ToastPayload> {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    std::fs::create_dir(&site).unwrap();
+    let mut told = vec![];
+    let finished = outcome.is_ok() && live;
+    let (result, _) = crate::vault::ghost_browser::import_and_tell(exported, None, &root.path().join("data"), &site, || live,
+        |_, _, _| async move { outcome }, |toast| told.push(toast)).await;
+    assert_eq!(result.is_ok(), finished);
+    told
+}
+
+async fn public_site_only() -> Export {
+    let mut server = mockito::Server::new_async().await;
+    let _logout = server.mock("DELETE", "/ghost/api/admin/session/").with_status(204).create_async().await;
+    let cache = tempfile::tempdir().unwrap();
+    let admin = url::Url::parse(&format!("{}/ghost/", server.url())).unwrap();
+    export(&Panel::new(Signal::PublicOnly), &server.url(), cache.path(), admin).await.unwrap()
+}
+
+#[tokio::test]
+async fn choosing_public_site_only_ends_with_the_readers_left_out() {
+    let told = told_after(public_site_only().await, true, Ok(())).await;
+    assert_eq!(told.len(), 1);
+    let words = crate::infra::app_strings::app_t(crate::infra::app_config::app_language(), "ghost_readers_left_out");
+    assert_eq!(told[0].what, words);
+    assert_eq!(told[0].persistent, Some(true), "it stays until the author closes it");
+}
+
+#[tokio::test]
+async fn a_public_import_that_failed_or_was_cancelled_says_nothing_about_readers() {
+    assert!(told_after(public_site_only().await, true, Err("Could not reach the site.".into())).await.is_empty());
+    assert!(told_after(public_site_only().await, false, Ok(())).await.is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_signed_in_import_never_says_its_readers_were_left_out() {
+    let cache = tempfile::tempdir().unwrap();
+    let mut bundle = bundle::Bundle::create(cache.path()).unwrap();
+    bundle.source = "https://writer.example/".into();
+    bundle.write("export.json", br#"{"db":[{"data":{"posts":[]}}]}"#).unwrap();
+    bundle.write("site.json", br#"{"url":"https://writer.example/"}"#).unwrap();
+    assert!(told_after(Export::Bundle(bundle), true, Ok(())).await.is_empty());
+}
+
 #[test]
 fn a_signal_survives_its_one_byte_and_an_unknown_byte_cancels() {
     for signal in [Signal::Continue, Signal::PublicOnly, Signal::Cancel] {

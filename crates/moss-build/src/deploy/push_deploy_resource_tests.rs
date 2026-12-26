@@ -195,6 +195,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
             state.needed.remove(&file);
             Reply::Json(204, serde_json::json!({}))
         }
+        "GET" if rest == "manifest" => Reply::Json(200, serde_json::json!({ "files": {} })),
         "GET" if rest == "generation" => match &seta.generation {
             Some(g) => Reply::Json(200, g.clone()),
             None => Reply::Json(404, serde_json::json!({ "error": "Not found" })),

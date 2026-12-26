@@ -541,6 +541,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_late_opening_lookup_cannot_replace_the_publish_reply() {
+        let (runs, holder, held, _dir) = unfilled_runs();
+        assert!(runs.opened_draft(&holder, "https://ada.social.example/edit/88"));
+        let opening = runs.with_copy(&holder, |c| c.hint.take()).flatten().unwrap();
+        let reply = Standing::Published { url: "https://ada.social.example/p/1".into() };
+        runs.found_standing(&holder, reply.clone());
+        held.asked(&opening, Some(Standing::Published { url: "https://ada.social.example/p/2".into() }));
+        assert_eq!(held.found(), Some(reply));
+    }
+
     fn press_runs() -> (CopyRuns, Holder, CopyHeld, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let signals: crate::syndication::signals::Signals = serde_json::from_value(serde_json::json!({ "address": "https://ada.social.example/edit/{id}" })).unwrap();

@@ -541,14 +541,25 @@ pub fn more_target<'a, P: SitePage>(more_ref: &str, from: &str, pages: &'a [P]) 
 
 /// A listing's "more" link under its rows: to `target`'s folder address, named by its title.
 pub fn more_link_html(target: &impl SitePage, resolve_url: impl Fn(&str) -> String) -> String {
+    let (address, label) = more_link_to(target);
+    more_paragraph(&address, &label, resolve_url)
+}
+
+/// The folder address and words of a "more" link to `target`.
+pub fn more_link_to(target: &impl SitePage) -> (String, String) {
     let address = target.url_path().trim_end_matches("index.html").trim_end_matches('/');
-    more_paragraph(address, &format!("{} →", target.title()), resolve_url)
+    (address.to_string(), format!("{} →", target.title()))
+}
+
+/// Where a "more" link to the folder at `address` points.
+pub fn more_href(address: &str, resolve_url: impl Fn(&str) -> String) -> String {
+    if address.is_empty() { "/".to_string() } else { resolve_url(&format!("{address}/")) }
 }
 
 /// The paragraph holding a listing's "more" link to the folder at `address`
 /// (`""` for the site root), labelled `label`.
 pub fn more_paragraph(address: &str, label: &str, resolve_url: impl Fn(&str) -> String) -> String {
-    let href = if address.is_empty() { "/".to_string() } else { resolve_url(&format!("{address}/")) };
+    let href = more_href(address, resolve_url);
     format!("<p class=\"moss-embed-more\"><a href=\"{}\">{}</a></p>", crate::media::html_escape(&href), crate::media::html_escape(label))
 }
 

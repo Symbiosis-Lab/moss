@@ -495,6 +495,26 @@ describe("the run sheet keeps the Live verdict", () => {
     expect(websiteDetail()).toBe(t("publish_verify.detail_live"));
   });
 
+  it("a site that answers only at a later check is live in the receipt opened after it", () => {
+    showPublishReceipt(makeReceipt({ first_publish: true, live: "checking", generation_id: "gen-late" }), undefined, null);
+    applyPublishVerdictToReceipt({ ...live("gen-late"), state: "unreachable_here" });
+    applyPublishVerdictToReceipt({ ...live("gen-late"), origin: "resume" });
+    updateRunReceipt({});
+    expect(websiteDetail()).toBe(t("publish_verify.detail_live"));
+  });
+
+  it("the same answer at a later check leaves an open receipt still, and does not reopen a closed one", () => {
+    showPublishReceipt(makeReceipt({ first_publish: true, live: "unreachable_here", generation_id: "gen-still" }), undefined, null);
+    const title = document.querySelector(".moss-modal-title");
+    const again = { ...live("gen-still"), state: "unreachable_here" as const, origin: "resume" as const };
+    applyPublishVerdictToReceipt(again);
+    expect(document.querySelector(".moss-modal-title")).toBe(title);
+    expect(title?.classList.contains("fading")).toBe(false);
+    document.querySelector<HTMLElement>('[data-action="done"], [data-action="later"]')?.click();
+    applyPublishVerdictToReceipt(again);
+    expect(PublishReceiptModal.getOpen()).toBeNull();
+  });
+
   it("a verdict that lands before its receipt opens is shown when it does", () => {
     applyPublishVerdictToReceipt(live("gen-early"));
     showPublishReceipt(makeReceipt({ first_publish: true, live: "checking", generation_id: "gen-early" }), undefined, null);

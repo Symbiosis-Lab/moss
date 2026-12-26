@@ -3,7 +3,7 @@
 //! Handles the creation of the main site navigation.
 
 use crate::build::types::ParsedDocument;
-use moss_core::page::nav::{nav_bar_pages, nav_items, sort_root_nav_items, BreadcrumbSegment, NavItem};
+use moss_core::page::nav::{nav_list, BreadcrumbSegment, NavBar};
 use moss_core::page::site_page::SitePage;
 
 use crate::i18n::Language;
@@ -222,16 +222,6 @@ impl<'a> NavigationBuilder<'a> {
         moss_core::page::nav::home_path(self.current_page_url, self.page_edition, self.current_lang, self.lang)
     }
 
-    /// Whether this page is the home `home_path` names. Compared as hrefs:
-    /// there is no document for "the home page" in hand, and both forms are
-    /// `to_pretty_url`-built.
-    fn is_home_page(&self, home_path: &str) -> bool {
-        self.current_page_url.is_some_and(|url| {
-            let pretty = crate::build::scan::article_map::to_pretty_url(url);
-            format!("/{}", pretty.trim_start_matches('/')) == home_path
-        })
-    }
-
     /// Logo + site name content (used in both plain and breadcrumb modes).
     ///
     /// Phase 2B (2026-05-25): the bare `<img class="site-logo">` emission
@@ -303,56 +293,15 @@ impl<'a> NavigationBuilder<'a> {
         // - Organized mode (has content folders): root-level non-index files auto-appear in nav
         // - Flat mode (no content folders): only keyword filenames (about, etc.) auto-appear
         // - nav: true/false always wins (explicit opt-in/out)
-        let lang = self.effective_lang();
-        let nav_documents: Vec<&ParsedDocument> = nav_bar_pages(self.documents, lang, self.page_edition, self.has_content_folders)
-            .into_iter()
-            // In nav mode the Home link below stands for the root index, so the
-            // index is not listed a second time.
-            .filter(|p| !(nav_mode && moss_core::home::is_language_root(&p.url_path)))
-            .collect();
-        let mut entries = nav_items(&nav_documents, self.current_page_url, self.current_lang);
-
-        // Term kinds that asked for a place in the nav, the page's own
-        // edition's. One with a `order` is ordered among the entries by the
-        // rule below; one without follows every page entry, in config order.
-        let mut unweighted_terms: Vec<String> = Vec::new();
-        for crate::build::terms::TermNavEntry { root: key, label, order, .. } in
-            self.term_nav.iter().filter(|entry| entry.edition == self.page_edition)
-        {
-            let is_current = self.current_page_url == Some(format!("{key}/index.html").as_str());
-            let attrs = if is_current { r#" class="active" aria-current="page""# } else { "" };
-            let item = format!(
-                r#"<a href="/{}/"{attrs}>{}</a>"#, // allow:served-path-url-construct (nav href to a term kind's root page, not a framework asset)
-                crate::build::features::html_escape(key),
-                crate::build::features::html_escape(label),
-            );
-            match order {
-                Some(_) => entries.push(NavItem::term(key, label.as_str(), *order, item)),
-                None => unweighted_terms.push(item),
-            }
-        }
-
-        let entries = sort_root_nav_items(entries, self.documents, self.page_edition);
-        let mut page_items: Vec<String> = entries.into_iter().map(|item| item.html).collect();
-        page_items.extend(unweighted_terms);
-
-        // `nav` header mode always opens the link list with Home, ahead of
-        // the site's own nav items and outside their hand order — it is
-        // the one way back to the site root now that the brand link is gone
-        // from the masthead, so it leads even on a site with no nav items of
-        // its own.
-        if nav_mode {
-            // The root index's explicit nav_label names the Home link; its title is not used.
-            let root_index_label = self.documents.iter()
-                .find(|p| p.lang() == lang && p.edition() == self.page_edition && moss_core::home::is_language_root(&p.url_path))
-                .and_then(|p| p.nav_label());
-            let home_label = match root_index_label {
-                Some(label) => crate::build::features::html_escape(label),
-                None => crate::i18n::t(self.current_lang, "nav_home").to_string(),
-            };
-            let current_attrs = if self.is_home_page(&home_path) { r#" class="active" aria-current="page""# } else { "" };
-            page_items.insert(0, format!(r#"<a href="{}"{}>{}</a>"#, home_path, current_attrs, home_label));
-        }
+        let terms = crate::build::terms::nav_terms(&self.term_nav, self.page_edition);
+        // `nav` header mode opens the list with Home, outside the hand order:
+        // the one way back to the root now that the brand link is gone.
+        let home = nav_mode.then(|| (home_path.as_str(), crate::i18n::t(self.current_lang, "nav_home")));
+        let bar = NavBar {
+            lang: self.effective_lang(), edition: self.page_edition, has_content_folders: self.has_content_folders,
+            current_url: self.current_page_url, terms: &terms, home,
+        };
+        let page_items: Vec<String> = nav_list(self.documents, &bar).iter().map(|item| item.html(self.current_lang)).collect();
 
         let has_nav_items = !page_items.is_empty();
 

@@ -235,8 +235,15 @@ async launcherPickImportTarget() : Promise<Result<string | null, string>> {
 async launcherDragAddress() : Promise<string | null> {
     return await TAURI_INVOKE("launcher_drag_address");
 },
-async takePendingImport() : Promise<string | null> {
+async takePendingImport() : Promise<PendingImport | null> {
     return await TAURI_INVOKE("take_pending_import");
+},
+/**
+ * Opens File > Import from URL with `source` filled in, for a door that
+ * cannot ask what that import asks.
+ */
+async offerImport(source: string, typed: boolean) : Promise<void> {
+    await TAURI_INVOKE("offer_import", { source, typed });
 },
 /**
  * Asked by the editor when it shows an empty folder: should the starter
@@ -376,8 +383,8 @@ async setPreviewRequirement(folderPath: string, urlPath: string) : Promise<Resul
  * Resolve one term to its page. `field` is the FRONTMATTER FIELD (`author` /
  * `editor` / `tags`), which is all the chip knows; the URL namespace
  * (`people/`, `tags/`) is a build fact resolved here through
- * [`kind_for_field`]. Errors when no kind claims the field — the frontend
- * falls back to the ordinary chip click.
+ * [`kind_for_field`]. Errors when no kind claims the field or the last build
+ * made no page for the name; the frontend then does nothing.
  */
 async resolveTerm(field: string, name: string) : Promise<Result<TermResolution, string>> {
     try {
@@ -960,6 +967,19 @@ async addPluginSiteEntry(plugin: string, path: string[], name: string, entry: Js
 async callPluginAction(plugin: string, action: string) : Promise<Result<string | null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("call_plugin_action", { plugin, action }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Where the plugin's `live` settings stand at its service, after sending what
+ * is unsent; `keep` is the person's answer to a conflict. `None` for a plugin
+ * with none, or a folder that has set none.
+ */
+async pluginLiveSettings(plugin: string, keep: Keep | null) : Promise<Result<LiveStatus | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("plugin_live_settings", { plugin, keep }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2215,8 +2235,8 @@ async setupMossHost(siteId: string) : Promise<Result<MossHostSetup, string>> {
 /**
  * Check if a site ID is available on mosspub.com.
  * 
- * Performs client-side format validation, then queries the seta API.
- * Public endpoint — no authentication required.
+ * Performs client-side format validation, then queries the seta API, as the
+ * folder's own account when it can: a name that account holds is available to it.
  * 
  * `state` is injected by Tauri and excluded from the generated TypeScript
  * binding signature — the call site remains `checkSiteIdAvailable(siteId)`.
@@ -2521,7 +2541,7 @@ async getArticleEmailDefaults(folderPath: string, sourcePath: string) : Promise<
 /**
  * Imports `source` into a folder of the open site, its progress drawn as a
  * row in the preview's progress panel. `recursive` is the whole site, which
- * only a new site folder asks for; an open folder takes the one page.
+ * a new site folder or a still empty site asks for; any other takes the one page.
  */
 async startNativeImportTask(source: string, target: ImportTarget, recursive: boolean, typed: boolean) : Promise<Result<ScrapeResult, ImportError>> {
     try {
@@ -2545,6 +2565,13 @@ async recogniseImportSource(source: string, typed: boolean) : Promise<Result<Imp
 }
 },
 /**
+ * Whether `folder` is the open site itself and holds nothing of the author's
+ * yet. A listing that fails is never taken for an empty site.
+ */
+async openSiteIsEmpty(folder: string) : Promise<boolean> {
+    return await TAURI_INVOKE("open_site_is_empty", { folder });
+},
+/**
  * Prepare a destination and finish opening its window before import begins.
  * A source the engine cannot import is refused before creating anything.
  */
@@ -2556,9 +2583,9 @@ async prepareImportTarget(source: string, target: ImportTarget) : Promise<Result
     else return { status: "error", error: e  as any };
 }
 },
-async startGhostImport(source: string, folder: string, shownAdmin: string, typed: boolean, recursive: boolean) : Promise<Result<ScrapeResult, ImportError>> {
+async startGhostImport(source: string, folder: string, shownAdmin: string, typed: boolean) : Promise<Result<ScrapeResult, ImportError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("start_ghost_import", { source, folder, shownAdmin, typed, recursive }) };
+    return { status: "ok", data: await TAURI_INVOKE("start_ghost_import", { source, folder, shownAdmin, typed }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2865,8 +2892,30 @@ async localGhostSubscribers(projectPath: string, includeRows: boolean) : Promise
     else return { status: "error", error: e  as any };
 }
 },
-async subscriberStatementAvailable() : Promise<boolean> {
-    return await TAURI_INVOKE("subscriber_statement_available");
+async subscriberStatementAvailable(folder: string) : Promise<boolean> {
+    return await TAURI_INVOKE("subscriber_statement_available", { folder });
+},
+/**
+ * `opened`: the author just opened the list, so a site that keeps readers waiting is asked again at once.
+ */
+async readersToAdd(folder: string, opened: boolean) : Promise<Result<ReadersToAdd, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("readers_to_add", { folder, opened }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The imported readers a letter from `folder` waits for, so the composer can count them.
+ */
+async emailAwaitedReaders(folder: string) : Promise<Result<string[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("email_awaited_readers", { folder }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 },
 async emailListSubscribers(projectPath: string) : Promise<Result<Subscriber[], string>> {
     try {
@@ -3120,6 +3169,20 @@ async emailSendProgress(projectPath: string, sendId: string) : Promise<Result<Se
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * The letters not known to be sent, for the status line to take up after a restart.
+ */
+async emailUnfinishedSends(projectPath: string) : Promise<Result<SentRecord[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("email_unfinished_sends", { projectPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async emailSendDays(projectPath: string, audience: Audience, leftOut: string[]) : Promise<number | null> {
+    return await TAURI_INVOKE("email_send_days", { projectPath, audience, leftOut });
 },
 async emailGetSendMode(projectPath: string) : Promise<Result<EmailSendMode, string>> {
     try {
@@ -4692,6 +4755,11 @@ name?: string | null;
  */
 signed_out: boolean; 
 /**
+ * `copy_account` only: nobody is signed in, and a stored credential
+ * sends the copies without a session.
+ */
+no_session: boolean; 
+/**
  * Why the network refused, with `success: false`.
  */
 refused?: CopyRefusal | null; 
@@ -5181,11 +5249,11 @@ export type DnsTarget = {
  */
 records: DnsRecord[] }
 /**
- * The flat per-project view of deployment state that every caller reads and
- * writes — NOT the persisted shape. `get_domain_config` composes it from
+ * The flat per-project view of deployment state that every caller reads — NOT
+ * the persisted shape. `get_domain_config` composes it from
  * [`DeploymentState`] (project-scoped fields + the ACTIVE target's
- * [`DeploymentRecord`]), and `save_domain_config` splits it back out, so a
- * publish to one target can never overwrite what moss knows about another.
+ * [`DeploymentRecord`]). Writers change single fields through
+ * `vault::deployment_state`, never this view.
  * 
  * `deploy_method` is DERIVED on read, never stored: see
  * [`DeploymentState::deploy_method`]. `domain` and the
@@ -5810,6 +5878,11 @@ export type HeldWhy =
  */
 "other_account" | 
 /**
+ * The copy was sent from a known account, and the channel's session does
+ * not say whose it is.
+ */
+"unnamed_account" | 
+/**
  * The channel has no usable session; it waits for someone to sign in.
  */
 "signed_out" | 
@@ -6016,6 +6089,11 @@ local: boolean }
 export type ImportTarget = { kind: "folder"; path: string } | { kind: "newFolder"; path: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue }
 /**
+ * The person's answer to a conflict, naming the service's copy they were shown.
+ */
+export type Keep = { keep: KeepSide; hash: string }
+export type KeepSide = "folder" | "service"
+/**
  * Provenance of [`AppConfig::language`] — did moss auto-detect it, or did the
  * user pick it explicitly in App Settings?
  * 
@@ -6058,6 +6136,37 @@ export type LinkedDomain = {
  */
 acceleration_failed: boolean }
 export type ListPick = { new: string } | string
+/**
+ * The part of the plugin's table a moss service applies at once. moss sends
+ * `{"settings": {<keys>}, "base": <hash last synced here, or null>}` as a `PUT`
+ * on `path`; `live_settings` has the exchange. The folder stays the source.
+ */
+export type LiveSettings = { service: string; path: string; 
+/**
+ * Top-level keys of the plugin's table. A key need not be published, or drawn.
+ */
+keys: string[]; 
+/**
+ * Where a site the service does not know is introduced, with its address and name.
+ */
+connect?: string | null; 
+/**
+ * Told the sha256 of the plugin's published `public_data` file after each publish.
+ */
+published?: string | null }
+export type LiveStatus = { state: "live" } | 
+/**
+ * Saved in the folder, not yet at the service.
+ */
+{ state: "pending"; reason: string } | 
+/**
+ * The service does not take the value of `field`, a dotted path in the table.
+ */
+{ state: "refused"; field: string | null; detail: string } | 
+/**
+ * The service holds settings this computer never sent. `hash` names them in a [`Keep`].
+ */
+{ state: "conflict"; folder: JsonValue; service: JsonValue; hash: string }
 export type LocalSubscribers = { count: number; rows: Subscriber[] }
 /**
  * How Locate… ended, for the launcher to say in its own words.
@@ -6277,7 +6386,12 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * `PanelTaskWire`, which strips it. See the
  * module docstring in `tasks.rs` for the full rationale.
  */
-{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | { kind: "EmailChannelInstalled"; payload: { folder: string } } | 
+{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | 
+/**
+ * The background send of the open folder's live plugin settings has nothing
+ * left to try: they are sent, or wait on the person. The settings row asks again.
+ */
+{ kind: "LiveSettingsSettled" } | { kind: "EmailChannelInstalled"; payload: { folder: string } } | 
 /**
  * A source image file was created, modified (in-place), deleted, or
  * renamed on the filesystem. Emitted by the file watcher BEFORE the
@@ -6636,6 +6750,11 @@ service: string | null;
  * `None` when seta was not reached, or the site is not published yet.
  */
 seta: SetaNewsletter | null }
+/**
+ * An address the service left out, and does not try again.
+ */
+export type NotAdded = { email: string; reason: NotAddedReason }
+export type NotAddedReason = "undeliverable" | "malformed" | "site_limit" | "retry_exhausted"
 /**
  * Which opener the address was actually handed to — `"tor-browser"` when Tor
  * Browser is installed, `"os-default"` when moss fell through to the OS's
@@ -7133,6 +7252,11 @@ country_hint?: string | null }
  * Payment method type
  */
 export type PaymentMethod = "card" | "erc20" | "bitcoin"
+/**
+ * An import the launcher is asked to show. `typed` is false when a link gave
+ * the address.
+ */
+export type PendingImport = { source: string; typed: boolean }
 /**
  * A removal that would refuse a publish: unexplained and not accepted.
  */
@@ -7942,6 +8066,34 @@ export type RateLimitedHost = { host: string;
  * milliseconds.
  */
 interval_ms: number }
+/**
+ * The readers kept here that are not on the site.
+ */
+export type ReadersToAdd = { 
+/**
+ * Readers added without another step by the author.
+ */
+count: number; when: ReadersWait; not_added: NotAdded[] }
+/**
+ * What the readers not on the site yet are waiting for.
+ */
+export type ReadersWait = 
+/**
+ * The first publish.
+ */
+"at_publish" | 
+/**
+ * The published site to answer.
+ */
+"when_online" | 
+/**
+ * This computer's own connection.
+ */
+"when_back_online" | 
+/**
+ * A later day: the account has used today's share.
+ */
+"daily_limit"
 export type Reads = 
 /**
  * One record per visit.
@@ -8165,7 +8317,12 @@ export type RemovalCause =
 /**
  * The address was for members only and would be open to everyone.
  */
-{ kind: "opened" }
+{ kind: "opened" } | 
+/**
+ * The page is public, and its source is in a form's inbox, which is
+ * private. It may be a form's entry or a page of the author's own.
+ */
+{ kind: "in_inbox"; source: string }
 /**
  * Why a public address that was live is not in this build.
  */
@@ -8194,7 +8351,12 @@ export type RemovalReason =
  * The last publish served the address to members only and this build
  * serves it to everyone.
  */
-"opened"
+"opened" | 
+/**
+ * The page's source is in a form's inbox, which is private, and the last
+ * publish served the page.
+ */
+"in_inbox"
 /**
  * A page the author wrote that the last publish served and this build will
  * not, or an address that was for members and would be open to everyone.
@@ -8542,7 +8704,15 @@ recipient_count: number; audience_size?: number | null;
 /**
  * Attempts the provider refused; above zero while `Sending` means waiting to retry.
  */
-attempts?: number }
+attempts?: number; 
+/**
+ * As in `SendResult`.
+ */
+days_left?: number | null; 
+/**
+ * As in `SendResult`.
+ */
+held_reason?: string | null }
 /**
  * Which copies a send covers. The ship names the post on screen; a row's fix
  * names one copy, and may post an uncertain copy anyway. One post has one
@@ -8573,14 +8743,22 @@ audience_size?: number | null;
  * `recipient_count` is the readers mailed so far. Absent from servers
  * that finish every send inside the request.
  */
-state?: SendState | null }
+state?: SendState | null; 
+/**
+ * Days until the last reader has it, today included; the server's estimate while `Sending`.
+ */
+days_left?: number | null; 
+/**
+ * Why the server holds a `Failed` send for review; sending the post again does not resume it.
+ */
+held_reason?: string | null }
 export type SendState = 
 /**
  * Going out, or waiting to retry after the mail provider refused for now.
  */
 "sending" | "sent" | 
 /**
- * The provider kept refusing; sending the post again resumes it.
+ * The provider kept refusing, and sending the post again resumes it; or held, see `held_reason`.
  */
 "failed" | "unknown"
 export type Sender = { email: string; name: string; replyTo?: string | null }
@@ -8766,7 +8944,10 @@ description?: string | null;
  */
 group?: string | null; 
 /**
- * Pre-filled value. Refused on a `secret` (a default credential is a
+ * What applies while the key is absent; the form shows it without
+ * writing it. moss applies it to a plugin's own `settings`; nothing fills
+ * it into `site_settings`, so whatever reads that table must.
+ * Refused on a `secret` (a default credential is a
  * placeholder nobody replaces or a token a registry serves to everyone)
  * and refused beside `required` (a defaulted field can never be missing).
  */
@@ -9255,7 +9436,11 @@ actions?: SiteAction[];
 /**
  * Values moss keeps on this computer for the site and hands to a service.
  */
-secrets?: SiteSecret[] }
+secrets?: SiteSecret[]; 
+/**
+ * Settings a service applies as they are saved, with no publish.
+ */
+live?: LiveSettings | null }
 /**
  * What the launcher knows about one listed site right now.
  */

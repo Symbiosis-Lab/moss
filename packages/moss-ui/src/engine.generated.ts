@@ -1370,7 +1370,7 @@ export type InstantiateTemplateArgs = { id: string; targetDir: VaultPath; name: 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue }
 
 /**
- * One kind's fields and the display names the last build derived for it.
+ * One kind's fields and the names pages give in them.
  */
 export type KindTerms = { fields: string[]; 
 /**
@@ -1558,7 +1558,12 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * `PanelTaskWire`, which strips it. See the
  * module docstring in `tasks.rs` for the full rationale.
  */
-{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | { kind: "EmailChannelInstalled"; payload: { folder: string } } | 
+{ kind: "PanelTaskUpdate"; payload: PanelTaskWire } | { kind: "LocalSubscribersChanged" } | 
+/**
+ * The background send of the open folder's live plugin settings has nothing
+ * left to try: they are sent, or wait on the person. The settings row asks again.
+ */
+{ kind: "LiveSettingsSettled" } | { kind: "EmailChannelInstalled"; payload: { folder: string } } | 
 /**
  * A source image file was created, modified (in-place), deleted, or
  * renamed on the filesystem. Emitted by the file watcher BEFORE the
@@ -2554,7 +2559,12 @@ export type RemovalReason =
  * The last publish served the address to members only and this build
  * serves it to everyone.
  */
-"opened"
+"opened" | 
+/**
+ * The page's source is in a form's inbox, which is private, and the last
+ * publish served the page.
+ */
+"in_inbox"
 
 /**
  * A page the author wrote that the last publish served and this build will
@@ -3565,11 +3575,10 @@ export type Unusable = "no-email-column" | "too-many-rows" | "too-large"
 export type VaultPath = string
 
 /**
- * Every term in the vault, by kind, for chip completion. Display forms as
- * the build recorded them, in key order. `fields` is the kind's own field
- * list, so the caller can map the field a chip speaks (`editor`) to the
- * names it should complete against — every field of one kind shares one
- * name list.
+ * Every name in the vault, by kind, for chip completion, in slug order.
+ * `fields` is the kind's own field list, so the caller can map the field a
+ * chip speaks (`editor`) to the names it should complete against — every
+ * field of one kind shares one name list.
  */
 export type VaultTerms = { kinds: { [key in string]: KindTerms } }
 

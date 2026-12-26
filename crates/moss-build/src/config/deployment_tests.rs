@@ -169,6 +169,7 @@ fn absorbing_an_all_none_flat_view_mints_no_target_record() {
     });
     assert!(state.targets.is_empty(), "a selection with no publish is not a record");
     assert!(!state.records_publish_evidence());
+    assert!(state.never_published_to_moss());
 }
 
 #[test]
@@ -180,6 +181,7 @@ fn unfileable_legacy_evidence_survives_a_save_round_trip() {
         DeploymentState::from_toml(Some(&toml::from_str("site_url = \"https://u.github.io\"").unwrap()))
             .unwrap();
     assert!(state.records_publish_evidence());
+    assert!(!state.never_published_to_moss());
 
     let reread = DeploymentState::from_toml(Some(
         &toml::from_str(&toml::to_string(&state).unwrap()).unwrap(),

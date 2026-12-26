@@ -193,7 +193,11 @@ async fn settle_already_live(
         // No page changed, or with no record a plan would read every post as new and post the back catalogue.
         _ => Default::default(),
     };
-    if let Err(e) = crate::vault::deployment_state::record_live_build(&folder, &target, sealed.generation_id()) {
+    // The hosting address, never the site's own domain, as after a publish.
+    let address = crate::build::site_config::get_domain_config(&folder).ok().and_then(|config| config.site_url)
+        .filter(|url| environment.serves(site_id, url))
+        .unwrap_or_else(|| environment.assumed_site_url(site_id));
+    if let Err(e) = crate::vault::deployment_state::record_live_build(&folder, &target, sealed.generation_id(), &address) {
         log::warn!("Failed to save which build is live: {e}");
     }
     let generation_id = server_says.unwrap_or(sealed.generation_id()).to_string();
@@ -286,7 +290,9 @@ async fn push_site_inner_impl(
     if opened.state == crate::seta::deploys::DeployState::Live && opened.files_updated.is_none() {
         log::info!("deploy: generation {} already live on server, skipping deploy", opened.deploy);
         let sent = landed::Sent { generation_id: Some(opened.deploy.clone()), kept: served_entries(kept, &manifest) };
-        return Ok(Pushed::Done(settle_already_live(sealed, &sent, cx, environment, opened.live_generation.as_deref()).await));
+        let done = settle_already_live(sealed, &sent, cx, environment, opened.live_generation.as_deref()).await;
+        crate::plugins::contributions::live_settings::after_publish(folder_path, sealed, identity).await;
+        return Ok(Pushed::Done(done));
     }
     let total = opened.needed.len() as u32;
 
@@ -321,68 +327,13 @@ async fn push_site_inner_impl(
     let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
     let page_summary = landed::record_landed(folder_path, sealed, &sent, &target, ports, &history).await;
 
-    // One-shot verification burst: does the origin now say this generation
-    // is live, and does the public address reach the site (and each named
-    // page's URL). This supersedes the ad-hoc skew log it
-    // replaces — `ControlProbe::ServingOlderGeneration` is the same "server
-    // is on a different generation" comparison, now folded into a real
-    // verdict instead of a diagnostic-only warning. Fire-and-forget by the
-    // port's own contract (see `DeployPorts::begin_moss_verification`): this
-    // await returns once the implementation has *started* the burst, never
-    // once it has finished, so it cannot hold up `push_site`'s own return.
-    ports
-        .begin_moss_verification(
-            identity,
-            environment.clone(),
-            &site_id,
-            &generation,
-            &page_summary,
-        )
-        .await;
-
     // The commit returned 200: the site is LIVE. From here a stall cancel would
     // tell the user their publish failed when it succeeded, so every step below
     // re-proves liveness explicitly — including inside the loops we cannot see
     // the end of. Nothing may be judged by silence it could not have broken.
     crate::infra::liveness::bump();
 
-    // 9b. Enter the post-commit bookkeeping phase. These steps (subscribers
-    //     sync, analytics sync, deployment info save,
-    //     domain orchestrator) used to run silently for several seconds on
-    //     sites with many subscribers or first-time domain setup, leaving
-    //     the progress panel stuck on "Making changes live" long after the
-    //     commit had actually landed. Surface them under a single
-    //     `Finalizing` stage so the user sees motion.
-    sink.stage(progress::DeployStage::Finalizing, 0, 0, "Finalizing...");
-
-    // Step 10 stood here: an authenticated `pull_site_data` whose response was
-    // discarded, kept alive only to gate the legacy `site-data.json` sweep that
-    // followed it. The sweep reads `.moss/data/` and nothing else, so the
-    // request answered no question — and `pull_site_data_if_hosted_impl` runs
-    // the same sweep on every project open, where a one-time pre-CSV migration
-    // belongs. Deleted at C4e rather than carried into the open binary, which
-    // would have paid a network round-trip per publish for it.
-
-    // 10b. Bring the site's records home: subscribers, form entries,
-    //     comments, bookings, analytics. Non-fatal: the site is already live.
-    //     The events lock keeps this from racing the panel's own analytics
-    //     pull in the same process; the folder lock covers other processes.
-    {
-        // Each part's paging loop is unbounded and bumps liveness per page,
-        // so silence here is a genuine hang and the stall watchdog judges it.
-        let _guard = events_lock.lock().await;
-        crate::vault::read_back::pull_after_publish(&client, &environment, &site_id, folder_path, commit_result.newest.clone()).await;
-    }
-
-    // 10c. What the next build's rename detection diffs against used to be a
-    // second file taken here, and only here — so a site published through a
-    // deploy plugin never got one. It is now a field on the publish record that
-    // `landed::record_what_is_live` fills, which both publish paths reach: on
-    // this one from `record_landed` above, still after the deploy went live and over
-    // the same bytes, since nothing between the two writes the article map.
-    crate::infra::liveness::bump();
-
-    // 11. Save deployment info to config with DnsTarget for moss hosting.
+    // Save deployment info to config with DnsTarget for moss hosting.
     // Both apex (@) and www A-records point to the VPS (`MOSSPUB_VPS_IP`). The
     // www-preferred architecture enables future CDN integration (www can CNAME
     // to a CDN, apex cannot per DNS RFC).
@@ -431,6 +382,66 @@ async fn push_site_inner_impl(
     ) {
         log::warn!("Failed to save deployment info: {}", e);
     }
+
+    // After the record above, so that a check which finds the site live also finds it published.
+    //
+    // One-shot verification burst: does the origin now say this generation
+    // is live, and does the public address reach the site (and each named
+    // page's URL). This supersedes the ad-hoc skew log it
+    // replaces — `ControlProbe::ServingOlderGeneration` is the same "server
+    // is on a different generation" comparison, now folded into a real
+    // verdict instead of a diagnostic-only warning. Fire-and-forget by the
+    // port's own contract (see `DeployPorts::begin_moss_verification`): this
+    // await returns once the implementation has *started* the burst, never
+    // once it has finished, so it cannot hold up `push_site`'s own return.
+    ports
+        .begin_moss_verification(
+            identity,
+            environment.clone(),
+            &site_id,
+            &generation,
+            &page_summary,
+        )
+        .await;
+
+    // 9b. Enter the post-commit bookkeeping phase. These steps (subscribers
+    //     sync, analytics sync, deployment info save,
+    //     domain orchestrator) used to run silently for several seconds on
+    //     sites with many subscribers or first-time domain setup, leaving
+    //     the progress panel stuck on "Making changes live" long after the
+    //     commit had actually landed. Surface them under a single
+    //     `Finalizing` stage so the user sees motion.
+    sink.stage(progress::DeployStage::Finalizing, 0, 0, "Finalizing...");
+
+    // Step 10 stood here: an authenticated `pull_site_data` whose response was
+    // discarded, kept alive only to gate the legacy `site-data.json` sweep that
+    // followed it. The sweep reads `.moss/data/` and nothing else, so the
+    // request answered no question — and `pull_site_data_if_hosted_impl` runs
+    // the same sweep on every project open, where a one-time pre-CSV migration
+    // belongs. Deleted at C4e rather than carried into the open binary, which
+    // would have paid a network round-trip per publish for it.
+
+    // 10b. Bring the site's records home: subscribers, form entries,
+    //     comments, bookings, analytics. Non-fatal: the site is already live.
+    //     The events lock keeps this from racing the panel's own analytics
+    //     pull in the same process; the folder lock covers other processes.
+    {
+        // Each part's paging loop is unbounded and bumps liveness per page,
+        // so silence here is a genuine hang and the stall watchdog judges it.
+        let _guard = events_lock.lock().await;
+        crate::vault::read_back::pull_after_publish(&client, &environment, &site_id, folder_path, commit_result.newest.clone()).await;
+    }
+
+    // 10c. What the next build's rename detection diffs against used to be a
+    // second file taken here, and only here — so a site published through a
+    // deploy plugin never got one. It is now a field on the publish record that
+    // `landed::record_what_is_live` fills, which both publish paths reach: on
+    // this one from `record_landed` above, still after the deploy went live and over
+    // the same bytes, since nothing between the two writes the article map.
+    crate::infra::liveness::bump();
+
+    // After the record above, which is where a first publish's site id is read from.
+    crate::plugins::contributions::live_settings::after_publish(folder_path, sealed, identity).await;
 
     // 12. Trigger domain orchestrator (same as deploy_site).
     // Bounded by the orchestrator's own 60s safety net, well inside
@@ -784,6 +795,8 @@ mod tests {
         site_id: String,
         generation_id: String,
         summary: crate::deploy::change_record::PageChangeSummary,
+        /// Whether the publish was recorded when the check began.
+        recorded: Option<bool>,
     }
 
     /// The saved domain must reach setup after the deployment has landed.
@@ -796,6 +809,7 @@ mod tests {
     #[derive(Default)]
     struct SpyPorts {
         events: std::sync::Mutex<Vec<SpyEvent>>,
+        folder: Option<std::path::PathBuf>,
     }
 
     #[async_trait::async_trait]
@@ -821,6 +835,10 @@ mod tests {
                 site_id: site_id.to_string(),
                 generation_id: generation_id.to_string(),
                 summary: summary.clone(),
+                recorded: self.folder.as_ref().map(|folder| {
+                    let state = crate::build::site_config::read_deployment_state(&folder.to_string_lossy()).unwrap();
+                    state.targets.get(&crate::config::deployment::moss_slot(site_id)).is_some_and(|r| r.last_deployment_url.is_some())
+                }),
             }));
         }
     }
@@ -855,7 +873,7 @@ mod tests {
         let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let identity = Identity::generate().expect("generate identity");
         let sink = progress::silent();
-        let spy = SpyPorts::default();
+        let spy = SpyPorts { folder: Some(vault.to_path_buf()), ..Default::default() };
         let events_lock = std::sync::Arc::new(tokio::sync::Mutex::new(()));
         let cx = PushContext { folder_path: vault, identity: &identity, site_id: "site-1", sink: &sink, ports: &spy, events_lock: &events_lock };
         let result = with_seta_url(addr, push_without_rebuild(sealed, &cx)).await;
@@ -901,6 +919,29 @@ mod tests {
         std::fs::remove_dir_all(mp.deploy_dir().join("copies")).unwrap();
         push_against(vault.path(), &sealed, vec![already_live(sealed.generation_id(), sealed.generation_id())]).await;
         assert_eq!(crate::syndication::record::Records::in_vault(&mp).get("aaaa0001", "notes"), None);
+    }
+
+    /// The folder of a site whose record lost its publish, with a domain of its own.
+    #[tokio::test]
+    async fn a_generation_already_live_gives_a_lost_publish_its_hosting_address_and_time_back() {
+        let vault = tempfile::tempdir().unwrap();
+        let sealed = sealed_fixture(vault.path());
+        let folder = vault.path().to_str().unwrap();
+        crate::vault::config::set_domain_in_config(folder, "chosen.example").unwrap();
+        std::fs::write(
+            vault.path().join(".moss/state.toml"),
+            "[deployment]\nsite_id = \"site-1\"\n\n[deployment.targets.\"moss:site-1\"]\nsite_url = \"https://chosen.example\"\nlast_verified_generation = \"g1\"\n",
+        )
+        .unwrap();
+
+        let events = push_against(vault.path(), &sealed, vec![already_live(sealed.generation_id(), sealed.generation_id())]).await;
+
+        let record = crate::build::site_config::read_deployment_state(folder).unwrap().targets["moss:site-1"].clone();
+        assert_eq!(record.last_deployment_url, Some(HostingEnvironment::Local.assumed_site_url("site-1")));
+        assert!(record.last_deployment_at.is_some());
+        assert_eq!(record.last_deployed_generation_id.as_deref(), Some(sealed.generation_id()));
+        let check = events.iter().find_map(|event| match event { SpyEvent::Verification(call) => Some(call), _ => None });
+        assert_eq!(check.expect("the check starts").recorded, Some(true), "the check must find the publish recorded");
     }
 
     /// A fresh clone of a live site has no record to compare with. Planning
@@ -980,7 +1021,7 @@ mod tests {
         std::fs::create_dir_all(mp.generation_dir(sealed.generation_id())).unwrap();
 
         let sink = progress::silent();
-        let spy = SpyPorts::default();
+        let spy = SpyPorts { folder: Some(dir.path().to_path_buf()), ..Default::default() };
         let events_lock = std::sync::Arc::new(tokio::sync::Mutex::new(()));
         let cx = PushContext {
             folder_path: dir.path(),
@@ -1019,6 +1060,7 @@ mod tests {
         };
         assert!(matches!(&events[2], SpyEvent::Domain(Some(host)) if host == "chosen.example"));
         assert_eq!(call.site_id, "verify-test");
+        assert_eq!(call.recorded, Some(true), "the check must find the publish recorded");
         assert_eq!(call.generation_id, sealed.generation_id());
         assert_eq!(
             call.summary,
@@ -1259,7 +1301,7 @@ mod tests {
 
         // A folder an older moss published holds the server's id in its state.
         // Publishing it again, unchanged, is the way out.
-        crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), "moss:behind-test", &first).unwrap();
+        crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), "moss:behind-test", &first, "https://behind-test.mosspub.page").unwrap();
         assert_eq!(states(), [PublishState::Unknown; 2]);
         assert_eq!(publish().await, first);
         assert_eq!(states(), found);

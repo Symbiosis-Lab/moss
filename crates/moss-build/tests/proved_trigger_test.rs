@@ -683,6 +683,37 @@ fn a_card_that_arrives_at_the_entry_check_is_on_the_page_that_build_publishes() 
     assert_publishes_a_full_render(&site);
 }
 
+/// An address that uses up its timeout holds up one build, not the ones after
+/// it: neither one that ends at its entry nor one that renders every page.
+#[test]
+fn an_address_that_timed_out_does_not_hold_up_the_next_builds() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    for proxy in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+        std::env::remove_var(proxy);
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/page", listener.local_addr().unwrap());
+    let visits = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = visits.clone();
+    std::thread::spawn(move || {
+        let mut unanswered = Vec::new();
+        for stream in listener.incoming().flatten() {
+            counted.fetch_add(1, Ordering::SeqCst);
+            unanswered.push(stream);
+        }
+    });
+    let site = Site::new();
+    site.write("notes/alpha.md", &format!("---\ntitle: Alpha\ndate: 2026-01-02\n---\n\n:::grid 1\n[External]({url})\n:::\n"));
+    site.sealed();
+    assert_eq!(visits.load(Ordering::SeqCst), 1, "only the first build asks for the card");
+
+    assert!(stopped(&build(site.root(), BuildTrigger::Unobserved)), "nothing moved");
+    assert_eq!(visits.load(Ordering::SeqCst), 1, "a build ending at its entry asked again");
+    build(site.root(), BuildTrigger::Full);
+    assert_eq!(visits.load(Ordering::SeqCst), 1, "a build that renders asked again");
+}
+
 /// A card fetched outside any build (a publish settles the waiting cards
 /// before its rebuild) leaves that build nothing to fetch, so only the card
 /// files themselves keep it from ending at its entry.
@@ -1205,7 +1236,7 @@ fn opening_a_folder_gives_plugins_the_person_s_reach_and_no_person_to_sign_in() 
     let heard = site.root().join(".moss/plugins/importer/run");
     let the_run = || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while !heard.exists() && std::time::Instant::now() < deadline {
+        while fs::read_to_string(&heard).unwrap_or_default().is_empty() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         fs::read_to_string(&heard).unwrap_or_default()

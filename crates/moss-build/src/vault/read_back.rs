@@ -17,7 +17,7 @@
 //!   events.jsonl                 analytics, by `id`
 //!   email/events.jsonl           newsletter and forms: the subscriber stream, by `seq`
 //!   forms/<scope>.csv            a view of the subscribe-form answers in that stream, rewritten when one arrives
-//!   forms/entries.jsonl          request form entries, by `seq`; each new one also arrives as a page in the form's inbox folder
+//!   forms/entries.jsonl          request form entries, by `seq`; selected answers can also enter an inbox page
 //!   comments/comment.jsonl       comments with their commenter's email, by `id`
 //!   comments/approved.jsonl      what became of a comment held as pending
 //!   booking/bookings.jsonl       every change to a booking, by `changeSeq`; the newest line per `id` is the booking
@@ -237,7 +237,7 @@ async fn pull_subscriber(sources: &Sources<'_>, root: &Path) -> Result<Subscribe
     Ok(SubscriberPull { added, entries })
 }
 
-/// Request form entries, then a page in the form's inbox for each one not yet filed.
+/// Archive the complete records before attempting to file selected answers.
 async fn pull_requests(sources: &Sources<'_>, root: &Path) -> Result<usize, SetaError> {
     let fetch = |since: u64, _: usize| sources.seta.pull_form_entries(sources.site_id, since, PAGE_LIMIT);
     let added = match pull_stream(sources, root, &FORM_ENTRIES, 0, fetch, |_| {}).await {

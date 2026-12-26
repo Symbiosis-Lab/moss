@@ -927,8 +927,6 @@ body.own-titlebar.platform-linux .launcher__caption-btn[data-caption-side] {
 .launcher__home:has(.launcher__import:not([hidden]))::before { content: none; }
 .launcher__home:has(.launcher__import:not([hidden])) > :not(#launcher-import) { display: none; }
 
-/* The first-open question (first-open-consent.ts). Its title takes focus so
-   that neither answer looks chosen. */
+/* The first-open question (first-open-consent.ts). */
 .first-open-consent .moss-modal-actions { justify-content: flex-end; }
-.first-open-consent .moss-modal-title:focus { outline: none; }
 .first-open-consent .launcher__privacy-link { white-space: nowrap; }

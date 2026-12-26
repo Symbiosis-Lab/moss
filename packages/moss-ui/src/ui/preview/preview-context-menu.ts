@@ -79,7 +79,7 @@ export interface PreviewCtxPayload {
   image: string | null;
   /** Which of the pictures sharing the clicked picture's source line it is; null with no picture. */
   imageIndex?: number | null;
-  paragraph?: Pick<ParagraphSpan, 'block' | 'offset'>;
+  paragraph?: Omit<ParagraphSpan, 'endLine'>;
   selection: string | null;
 }
 
@@ -243,8 +243,8 @@ function editEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): EditGroups {
     const file = target.path ?? deps.pageFile;
     const name = fileName(file);
     const kind = sourceKind(target);
-    const span = i === 0 && kind === 'paragraph' && target.line && ctx.paragraph && ctx.selection
-      ? { ...ctx.paragraph, text: ctx.selection, endLine: target.endLine ?? target.line } : null;
+    const span = i === 0 && kind === 'paragraph' && target.line && ctx.paragraph
+      ? { ...ctx.paragraph, endLine: target.endLine ?? target.line } : null;
     const group = kind === 'nav' ? groups.order : kind === 'field' || kind === 'page' ? groups.page : groups.words;
     group.push({
       label: rowLabel(target),

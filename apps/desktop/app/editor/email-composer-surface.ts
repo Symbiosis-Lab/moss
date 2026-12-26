@@ -14,7 +14,7 @@ import { emit, listen } from "../platform/listen";
 import { commands, type SendArticleArgs, type PublishVerdict } from "../bindings";
 import { showToast, showAck } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager";
 import { bindAction } from "@symbiosis-lab/moss-ui/ui/shared/ui/run-action";
-import { followSend } from "./email-send-follow";
+import { daysText, followSend } from "./email-send-follow";
 import { mountBodyEditor, type BodyEditorHandle } from "../workflows/email/composer-body-editor";
 import { gatherComposerContext, type ComposerContext } from "../workflows/email/composer-context";
 import { subscribePublishVerdict } from "@symbiosis-lab/moss-ui/ui/utils/moss-events";
@@ -207,6 +207,8 @@ interface ComposerState {
   audiencePill?: AudiencePill;
   /** The addresses left out, frozen at recap-open time with the locked audience. */
   lockedLeftOut: string[];
+  /** Everyone the author left out, whatever the list here says of them: the service applies those it finds. */
+  lockedExcluded: string[];
   /**
    * The audience locked at recap-open time. Computed from
    * `state.audienceScope` when the user clicks Send → prevents the server from
@@ -235,7 +237,7 @@ function netFor(state: ComposerState, scope: string) {
   return netAudience(ctx.subscribers, scope, state.excluded);
 }
 
-/** `leftOut` is the list that applies to this send: `[]` for a test send, the audience's net list for a real one. */
+/** `leftOut` is the list that applies to this send: `[]` for a test send, everyone the author left out for a real one. */
 function buildSendArgs(state: ComposerState, audience: SendArticleArgs["audience"], leftOut: string[]): SendArticleArgs {
   const { ctx } = state;
   return {
@@ -369,6 +371,7 @@ export function renderComposer(
     recapOpen: false,
     excluded: new Set(ctx.leftOut.map((a) => a.toLowerCase())),
     lockedLeftOut: [],
+    lockedExcluded: [],
     lockedAudience: null,
     recapEl: null,
   };
@@ -908,6 +911,7 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
   const lockedNet = netFor(state, locked.type === "scope" ? locked.value : "");
   const lockedCount = lockedNet.total;
   state.lockedLeftOut = lockedNet.leftOut;
+  state.lockedExcluded = [...state.excluded];
 
   // Build From display: "{fromName} <noreply@mosspub.com>"
   // Always use the shared noreply address — this is the real From: header (built
@@ -1028,6 +1032,22 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
 
   recap.appendChild(rows);
 
+  // Arrives after the sheet opens; Send does not wait for it.
+  const duration = document.createElement("p");
+  duration.className = "moss-composer__recap-duration";
+  duration.setAttribute("role", "status");
+  recap.appendChild(duration);
+  void commands.emailSendDays(ctx.projectPath, locked, state.lockedExcluded)
+    .then((days) => { duration.textContent = daysText("composer.recapDays", days); })
+    .catch(() => { /* an estimate only: say nothing */ });
+
+  // In the page from the start, so that a screen reader announces the words when they come.
+  const wait = document.createElement("p");
+  wait.className = "moss-composer__recap-duration";
+  wait.setAttribute("role", "status");
+  wait.setAttribute("data-role", "recap-wait");
+  recap.appendChild(wait);
+
   // Button row. Footer contract: Cancel/Back leading, the default/primary
   // trailing — DOM order is left-to-right in this plain flex row, so Back is
   // appended first. `.moss-btn`/`.moss-btn-primary`/`.moss-btn-secondary`
@@ -1078,6 +1098,7 @@ function openRecap(state: ComposerState, deps: ComposerDeps): void {
  * main send-now button.
  */
 function closeRecap(state: ComposerState): void {
+  if (state.recapEl?.contains(state.banner)) clearBanner(state);
   state.recapEl?.remove();
   state.recapEl = null;
   state.recapOpen = false;
@@ -1107,11 +1128,20 @@ async function confirmSend(
     clearTimeout(state.saveTimer);
     state.saveTimer = null;
   }
+  const recap = state.recapEl;
+  const buttons = Array.from(recap?.querySelectorAll<HTMLButtonElement>(".moss-composer__recap-btns button") ?? []);
+  for (const button of buttons) button.disabled = true;
+  const wait = recap?.querySelector<HTMLElement>('[data-role="recap-wait"]');
+  void commands.emailAwaitedReaders(state.ctx.projectPath)
+    .then((r) => {
+      if (wait && state.sending && r.status === "ok" && r.data.length > 0) wait.textContent = t("composer.readersWaiting");
+    })
+    .catch(() => { /* the send itself reports a failure */ });
 
   try {
     // The real send carries the list that applies to the locked audience;
     // a test send (emailSendTest) never does.
-    const result = await commands.emailSendDraft(buildSendArgs(state, lockedAudience, state.lockedLeftOut));
+    const result = await commands.emailSendDraft(buildSendArgs(state, lockedAudience, state.lockedExcluded));
     if (result.status === "ok" && result.data.deduped) {
       // An earlier send of this article already went out (crash-then-retry reuses its send id),
       // so nothing was sent now and the list may not have applied.
@@ -1119,7 +1149,8 @@ async function confirmSend(
       state.resolved = true;
       state.sentEarlier = result.data.recipient_count;
       const applied = new Set((result.data.left_out ?? []).map((a) => a.toLowerCase()));
-      const same = applied.size === state.lockedLeftOut.length && state.lockedLeftOut.every((a) => applied.has(a.toLowerCase()));
+      // Every name shown was applied, and nobody else but names the author left out.
+      const same = state.lockedLeftOut.every((a) => applied.has(a.toLowerCase())) && [...applied].every((a) => state.lockedExcluded.includes(a));
       closeRecap(state);
       showBanner(state, [
         t("composer.alreadySent", { count: formatCount(result.data.recipient_count) }),
@@ -1132,14 +1163,18 @@ async function confirmSend(
       const total = result.data.audience_size ?? lockedCount;
       const summary = (count: number) =>
         formatSendSummary(count, lockedAudience, state.ctx.subscribers, state.ctx.emailAudiences, new Date());
+      const held = Boolean(result.data.held_reason);
       // A large list: the server answered before it finished, and finishes in
       // the background while the publish moves on.
-      if (result.data.state === "sending") {
+      if (held || result.data.state === "sending") {
         followSend({
-          sendId, sent, total,
+          sendId, sent, total, held, daysLeft: result.data.days_left,
           check: () => commands.emailSendProgress(state.ctx.projectPath, sendId),
-          onSent: (count) => showAck(summary(count), { persistent: true }),
-          onStopped: (count) => void emit(EMAIL_SEND_RESULT_EVENT, { sent: count, failed: total - count }),
+          onSent: (count) => {
+            showAck(summary(count), { persistent: true });
+            void emit(EMAIL_SEND_RESULT_EVENT, { sent: count, failed: 0, followed: true });
+          },
+          onStopped: (count) => void emit(EMAIL_SEND_RESULT_EVENT, { sent: count, failed: total - count, followed: true }),
         });
       } else {
         showAck(summary(sent), { persistent: true });
@@ -1148,7 +1183,7 @@ async function confirmSend(
       // re-create it, and mark resolved so teardown emits no phantom skip.
       state.dirty = false;
       state.resolved = true;
-      void emit(EMAIL_SEND_RESULT_EVENT, { sent, failed: 0 });
+      void emit(EMAIL_SEND_RESULT_EVENT, { sent, failed: held ? total - sent : 0 });
       deps.onClose();
       return;
     }
@@ -1157,6 +1192,9 @@ async function confirmSend(
     handleSendError(state, String(err), deps);
   } finally {
     state.sending = false;
+    if (wait) wait.textContent = "";
+    for (const button of buttons) button.disabled = false;
+    if (recap?.isConnected) buttons.at(-1)?.focus(); // a disabled button lets go of the focus
     state.sendBtn.disabled = state.resolved;
     state.bodyEditor?.setHeld(false); // a no-op once closed on success
   }
@@ -1172,7 +1210,9 @@ function handleSendError(state: ComposerState, msg: string, deps: ComposerDeps):
     deps.onClose();
     return;
   }
-  showBanner(state, msg);
+  showBanner(state, msg === "readers_uploading" ? t("composer.readersUploading")
+    : msg === "readers_not_online" ? t("composer.readersNotOnline")
+    : msg === "readers_unchecked" ? t("composer.readersUnchecked") : msg);
   // The banner IS the surface for network errors — no double-signal toast.
 }
 
@@ -1182,8 +1222,9 @@ function showBanner(state: ComposerState, msg: string): void {
     banner.setAttribute("role", "alert");
     banner.setAttribute("data-role", "composer-banner");
     banner.className = "moss-composer__banner";
-    const body = state.root.querySelector(".moss-composer__body");
-    if (body) state.root.insertBefore(banner, body);
+    // Over the letter while the confirm sheet is open, where the press was.
+    const next = state.recapEl?.querySelector(".moss-composer__recap-btns") ?? state.root.querySelector(".moss-composer__body");
+    if (next) next.before(banner);
     else state.root.appendChild(banner);
     state.banner = banner;
   }

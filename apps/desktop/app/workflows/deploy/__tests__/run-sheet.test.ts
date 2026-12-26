@@ -457,11 +457,13 @@ describe("a Copies row's fix", () => {
     expect(rowText("copy-bluesky")).toContain("Sending");
   });
 
-  it("Check looks the copy up without forcing it; Post anyway forces it", () => {
+  it("Check looks the copy up without forcing it; Post anyway forces it", async () => {
     openSheet([{ channel: "mastodon", name: "Mastodon", state: "uncertain" }]);
-    vi.mocked(sendCopies).mockReturnValue(new Promise(() => {}));
+    answers([], []);
     click("copy-mastodon", "check");
     expect(vi.mocked(sendCopies).mock.calls.at(-1)?.[3]).toEqual({ only_source: POST, only_channel: "mastodon", retry: [] });
+    expect(offered("copy-mastodon"), "nothing to press while it is sending").toEqual([]);
+    await vi.waitFor(() => expect(offered("copy-mastodon")).toContain("post-anyway"));
     click("copy-mastodon", "post-anyway");
     expect(vi.mocked(sendCopies).mock.calls.at(-1)?.[3]).toEqual({ only_source: POST, only_channel: "mastodon", retry: ["mastodon"] });
   });

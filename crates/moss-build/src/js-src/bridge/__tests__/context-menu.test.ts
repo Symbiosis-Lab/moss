@@ -165,9 +165,9 @@ describe("installContextMenu", () => {
     selection.addRange(range);
     const post = install();
     rightClick(word);
-    expect(post.mock.calls[0][0].paragraph).toEqual({ block: '🌿 red red', offset: 7 });
+    expect(post.mock.calls[0][0].paragraph).toEqual({ block: '🌿 red red', offset: 7, text: 'red' });
     rightClick(document.querySelectorAll('p')[1]);
-    expect(post.mock.calls[1][0].paragraph).toBeUndefined();
+    expect(post.mock.calls[1][0].paragraph).toEqual({ block: 'red', offset: 0, text: '' });
     selection.removeAllRanges();
   });
 

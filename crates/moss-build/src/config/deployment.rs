@@ -163,11 +163,11 @@ pub struct DomainObservation {
     pub dns_target: Option<DnsTarget>,
 }
 
-/// The flat per-project view of deployment state that every caller reads and
-/// writes — NOT the persisted shape. `get_domain_config` composes it from
+/// The flat per-project view of deployment state that every caller reads — NOT
+/// the persisted shape. `get_domain_config` composes it from
 /// [`DeploymentState`] (project-scoped fields + the ACTIVE target's
-/// [`DeploymentRecord`]), and `save_domain_config` splits it back out, so a
-/// publish to one target can never overwrite what moss knows about another.
+/// [`DeploymentRecord`]). Writers change single fields through
+/// `vault::deployment_state`, never this view.
 ///
 /// `deploy_method` is DERIVED on read, never stored: see
 /// [`DeploymentState::deploy_method`]. `domain` and the
@@ -407,7 +407,7 @@ pub struct DeploymentRecord {
 }
 
 impl DeploymentRecord {
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         *self == Self::default()
     }
 
@@ -420,7 +420,7 @@ impl DeploymentRecord {
 
 /// The persisted shape of `.moss/state.toml [deployment]`: project-scoped
 /// fields once, plus one [`DeploymentRecord`] per target ever published.
-/// Only `get_domain_config` / `save_domain_config` (app side) touch this —
+/// Only `get_domain_config` and the writers in `vault::deployment_state` touch this —
 /// every other caller works on the flat [`DomainDeploymentConfig`] view.
 ///
 /// The legacy flat fields at the bottom are the pre-targets schema
@@ -621,6 +621,12 @@ impl DeploymentState {
         !self.targets.is_empty() || self.legacy_trace
     }
 
+    /// Whether no publish to moss ever landed. A site live elsewhere counts, and
+    /// so does a stopped first publish; a legacy trace may have been moss.
+    pub fn never_published_to_moss(&self) -> bool {
+        !self.legacy_trace && self.deploy_method(None).is_none()
+    }
+
     /// Compose the flat view every caller reads: project-scoped fields plus
     /// the active target's record. `deploy_method` is the derived selector
     /// (see [`Self::deploy_method`]); `domain` is the host of the address
@@ -668,6 +674,7 @@ impl DeploymentState {
     /// are dropped here: config.toml owns the first two, the observation owns
     /// the third (written via its own setter, never through this view). So is
     /// `site_id`: `record_site_id` is its one writer.
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn absorb(&mut self, flat: &DomainDeploymentConfig) {
         self.onion_name = flat.onion_name.clone();
         self.prebuilt_output = flat.prebuilt_output.clone();

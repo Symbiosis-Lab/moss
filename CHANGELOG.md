@@ -4,6 +4,56 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.37] - 2026-12-25
+
+### Fixed
+
+- moss 0.15.32 and older can update itself again, to this version, from three days after 0.15.36 came out.
+- An event that links to its page on another site is one link again in a list, with its title, date and place as before. Since 0.15.35 the list also showed the other site's name, the year and a ★.
+- The import card of an empty site brings in the whole site. For a Ghost site it opens the sign-in and brings the posts and readers too, as File > Import from URL does.
+- A first publish to moss no longer gets lost in the folder when the site comes online at once. Before, moss could go on as if the site had never been published, and newsletter readers imported from Ghost were not added. If that happened to your site, publish again: the publish is recorded and the readers are added.
+- Imported newsletter readers are added when a newly published site takes a while to come online. Before, they waited until you opened the folder again. Subscribers says what they wait for, and a newsletter you send meanwhile says so too.
+- Signing in to a Ghost site during an import no longer stops with "browser-panel closed while opening". If you cancel the sign-in, the empty site gets its editor back.
+- On a Mac, `moss build` is fast again on a site with drafts or members' pages: it copies only the files that changed into the folder to upload, instead of all of them on every build.
+- A reader you left out of a newsletter stays left out if moss was still holding them back when you wrote it. Before, they could get the letter once they were released.
+- Subscribers says which addresses of an import were not added, and why. Before, such a reader was shown as waiting, and the line that names them did not appear.
+- A form's inbox and a map layer's source folder stay out of the published site when their capitals on disk differ from the ones in `.moss/config.toml`. Before, their pages were published. If such pages are already online, they stay there until you accept their removal at the next publish.
+- Keep the last paragraph in view when editing a page with a long list of child pages below it.
+- When a page in a form's inbox is already online, moss says so and gives both ways out: publish to take it offline, or move it out of the inbox to keep it public. A refused publish that lists several kinds of change now names `--accept-removals` once, for everything listed.
+- A dialog no longer opens with a blue line under its title.
+- Saving a page on a site with many pictures updates the preview sooner: moss no longer searches all the site's pictures again for every page to find its cover.
+- A linked page that never answers no longer holds up every `moss build` by ten seconds. After one timeout, builds go on without its preview for an hour; publishing still asks for it.
+- `moss build` no longer reads every finished video again when none of them changed, so a small edit on a site with many videos builds faster.
+- When two video files in a folder are identical, each one's page gets the current video. Before, the second could keep an older version if two builds overlapped.
+- A plugin setting you have not set now shows its default in the plugin's settings tab instead of appearing blank or switched off.
+- A tag or author that only drafts name no longer appears on the published site. Before, it got a public page of its own and was named in the tag or author list, the sitemap, `llms.txt` and the site's search; the draft's own title and text were never published. The next publish removes those pages. A draft with `tag_page:` or `author_page:` stands for its tag or author once it is published; until then the generated page stays.
+- After a save, the line that opens the publish panel stays for the same two and a half seconds every time. Before, it could vanish almost at once.
+- When a redirect, or a folder's answer about previous and next links, doesn't go through in the check before publishing, the dialog now says so. Before, the buttons came back with no word.
+- A private `<!-- comment -->` below a list no longer appears in the published copy of a page's source when a code block in the list is left open. The same goes for one left open in a definition or a block of HTML. If your site publishes its source, publish it again to replace the copy that is online.
+- moss started through a link to it, such as `/usr/local/bin/moss`, finds its data files again. In 0.15.35 the Mac app started this way left out equations, diagrams and maps, and publishing was refused.
+- A folder that holds only drafts no longer gets a page of its own on the published site, so its name stays private until one of them is published. The next publish removes such a page. A folder that also lists a published page, or a page cross-listed with `also_in:`, keeps its page. In the preview, the address of a folder with no published page now says so instead of showing 404.
+- When you replace a picture with one that is also somewhere else in the folder, the page now shows the new picture. Before, it could keep the old one. A site already published that way is corrected the next time you build and publish it.
+- A link you follow in the preview just as moss refreshes the page now opens. Before, the preview could stay on the page you were leaving.
+- Edit paragraph in the preview's menu now finds the paragraph in most cases after you add lines above it. It can still put the cursor on the wrong line now and then.
+- When a second preview takes a folder and gives it back, the first one shows every save again. Before, saves made after that did not appear.
+- `moss publish --prebuilt` stops before it sends anything when the site online has letters, mailing lists or members' pages, and names them. Before, publishing a ready-made folder took them off the site without saying so. Publish from the site's sources instead.
+- A channel stays shown as signed in from the first sign-in on, even before its network says whose account it is. A posted copy tied to a known account waits until moss knows it is the same one, and Check asks.
+- Importing from Ghost 6 now brings over every member of a site with more than 100. Before, the import stopped and said the reader list was incomplete. A member or comment added or deleted while Ghost is being read no longer makes the import miss or double another one.
+- A Ghost import with **Public site only** ends by saying that the readers were not imported, and how to bring them.
+
+### New
+
+- Each markdown copy of a page opens with your site's menu and language links, so a reader of the copies can get around the site.
+- A list that a page cuts short now ends, in its markdown copy too, with the link to the full list.
+- An embedded web page has a readable name in a markdown copy: the embed's caption or the page's title, not the file name.
+- A site hosted on moss is set up for booking the first time you save its hours.
+- Change your booking hours or time zone, or switch booking on or off, and it is live as soon as you save, with no publish. The booking tab says when a change is live, waiting or not accepted, and asks which to keep when another computer changed them too or your site already shows other hours.
+
+### Changed
+
+- Choose which form answers can become page text. List their field IDs in `publish_fields` under `[forms.<name>]` in `.moss/config.toml`. Every other answer stays in the private archive. A form without the list no longer creates inbox pages. In 0.15.35 and 0.15.36 each new entry became an inbox page with every answer except those in email and phone fields. Such pages keep their answers after the update, so remove private ones before you move a page out of the inbox. Update moss on every computer that publishes the site. `title` now takes a field ID, not a question's wording.
+- On a phone the foot of a page shows moss's mark alone, without the name under it or the empty line that held it. On a computer the name still appears when you point at the mark or reach it with the keyboard.
+
 ## [0.15.36] - 2026-12-25
 
 ### Fixed

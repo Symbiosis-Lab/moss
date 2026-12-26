@@ -1352,32 +1352,29 @@ pub fn make_config_version_ahead_advisory(found: u32) -> Option<PipelineEvent> {
 pub fn make_removed_addresses_advisory(
     removed: &[crate::build::manifest::change_set::RemovedAddress],
 ) -> PipelineEvent {
-    let lost: Vec<String> = crate::build::manifest::change_set::pending_removals(removed, None)
+    use crate::build::manifest::change_set::RemovalCause;
+    let (inbox, lost): (Vec<_>, Vec<_>) = crate::build::manifest::change_set::pending_removals(removed, None)
         .into_iter()
-        .map(|p| p.address)
-        .collect();
-    let shown = lost.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
-    let list = match lost.len().saturating_sub(3) {
-        0 => shown,
-        rest => format!("{shown}, and {rest} more"),
-    };
-    advisory_event(
-        "addresses",
-        if lost.is_empty() {
-            vec![]
-        } else {
-            vec![Advisory {
+        .partition(|p| matches!(p.cause, RemovalCause::InInbox { .. }));
+    let advisories = [("inbox_pages_public", inbox), ("addresses_going_offline", lost)]
+        .into_iter()
+        .filter(|(_, pending)| !pending.is_empty())
+        .map(|(what, pending)| {
+            let shown = pending.iter().take(3).map(|p| p.address.as_str()).collect::<Vec<_>>().join(", ");
+            let list = match pending.len().saturating_sub(3) {
+                0 => shown,
+                rest => format!("{shown}, and {rest} more"),
+            };
+            Advisory {
                 scope: Scope::Config,
                 severity: Severity::NeedsAction,
                 item: None,
-                what: crate::infra::app_advisory::fmt(
-                    "addresses_going_offline",
-                    &[("list", &list)],
-                ),
+                what: crate::infra::app_advisory::fmt(what, &[("list", &list)]),
                 action: Action::None,
-            }]
-        },
-    )
+            }
+        })
+        .collect();
+    advisory_event("addresses", advisories)
     .unwrap_or_else(|| clear_tick("addresses"))
 }
 
@@ -1832,6 +1829,18 @@ mod removed_addresses_advisory_tests {
         assert!(found[0].what.contains("/feed.xml"), "{}", found[0].what);
         assert!(!found[0].what.contains("/gone/"), "an address the author removed is not news: {}", found[0].what);
         assert!(found[0].what.contains("moss publish --dry-run"), "{}", found[0].what);
+    }
+
+    /// A page in a form's inbox is never offered a redirect, nor listed with the pages going offline.
+    #[test]
+    fn pages_in_a_forms_inbox_are_announced_first_and_apart() {
+        let found = advisories(make_removed_addresses_advisory(&[
+            removed("about/index.html", RemovalReason::Unexplained),
+            removed("inbox/request-1/index.html", RemovalReason::InInbox),
+        ]));
+        let [inbox, lost] = &found[..] else { panic!("{found:?}") };
+        assert!(inbox.what.contains("/inbox/request-1/") && !inbox.what.contains("redirect"), "{}", inbox.what);
+        assert!(lost.what.contains("/about/") && !lost.what.contains("/inbox/"), "{}", lost.what);
     }
 
     /// Nothing to say still says so, so a fixed condition clears.

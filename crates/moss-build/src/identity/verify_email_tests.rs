@@ -84,6 +84,8 @@ impl Seta {
                     } else {
                         ("403 Forbidden", sr.lock().unwrap().to_string())
                     }
+                } else if path.ends_with("/manifest") {
+                    ("200 OK", r#"{"files":{}}"#.to_string())
                 } else if path.ends_with("/generation") {
                     let (code, json) = g.lock().unwrap().pop_front().unwrap_or(("404 Not Found", "{}"));
                     (code, json.to_string())

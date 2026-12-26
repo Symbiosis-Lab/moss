@@ -468,7 +468,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y minisign
-          node --test scripts/__tests__/verify-update-manifest.test.mjs
+          node --test scripts/__tests__/verify-update-manifest.test.mjs scripts/__tests__/update-turns.test.mjs
 
       - name: Mac packaging, size and download checks
         run: |
@@ -478,6 +478,9 @@ jobs:
 
       - name: Ratchet tool tests (accept/tighten --path)
         run: node --test scripts/__tests__/ratchet.test.mjs
+
+      - name: arch-measure tests
+        run: node --test scripts/__tests__/arch-measure.test.mjs
 
       - name: The docs app's frames stay out of the sitemap
         run: node --test scripts/__tests__/docs-app-pages-noindex.test.mjs

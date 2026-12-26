@@ -34,6 +34,12 @@ fn active() -> Option<Arc<Active>> {
     ACTIVE.lock().unwrap().clone()
 }
 
+/// Whether an import holds the panel's slot, which the editor an empty site
+/// opens by itself must leave alone: closing the slot cancels the import.
+pub(crate) fn holds_slot() -> bool {
+    active().is_some()
+}
+
 pub fn allow_navigation(url: &url::Url) -> bool {
     active().is_none_or(|active| active.signal() != Signal::Continue || active.origin == url.origin())
 }
@@ -116,7 +122,7 @@ struct Lease;
 impl Lease {
     fn acquire(owner: Arc<Active>) -> Result<Self, String> {
         let mut current = ACTIVE.lock().unwrap();
-        if current.is_some() { return Err("Finish the current Ghost import first.".into()); }
+        if current.is_some() { return Err(ghost_import::Refusal::ImportRunning.into()); }
         *current = Some(owner);
         Ok(Self)
     }
@@ -126,8 +132,12 @@ impl Drop for Lease {
     fn drop(&mut self) { *ACTIVE.lock().unwrap() = None; }
 }
 
+#[cfg(test)]
+static LEASE_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn ghost_cancellation_holds_the_cookie_jar_until_cleanup_even_for_the_same_site() {
+    let _one_at_a_time = LEASE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let owner = || Arc::new(Active {
         origin: url::Url::parse("https://writer.example/").unwrap().origin(),
         cancel: Default::default(), signal: AtomicU8::new(Signal::Continue as u8),
@@ -138,6 +148,34 @@ fn ghost_cancellation_holds_the_cookie_jar_until_cleanup_even_for_the_same_site(
     assert!(Lease::acquire(owner()).is_err());
     drop(lease);
     assert!(Lease::acquire(owner()).is_ok());
+}
+
+#[test]
+fn a_ghost_import_holds_the_slot_until_it_ends() {
+    let _one_at_a_time = LEASE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(!holds_slot());
+    let lease = Lease::acquire(Arc::new(Active {
+        origin: url::Url::parse("https://writer.example/").unwrap().origin(),
+        cancel: Default::default(), signal: AtomicU8::new(Signal::Continue as u8),
+    })).unwrap();
+    assert!(holds_slot());
+    drop(lease);
+    assert!(!holds_slot());
+}
+
+#[test]
+fn a_cancelled_or_failed_sign_in_gives_an_empty_site_its_editor_back() {
+    let site = tempfile::tempdir().unwrap();
+    assert!(owes_editor(false, site.path(), true));
+    assert!(!owes_editor(true, site.path(), true), "the import brought the content");
+    assert!(!owes_editor(false, site.path(), false), "another site is open now");
+    std::fs::write(site.path().join("mine.md"), "Mine").unwrap();
+    assert!(!owes_editor(false, site.path(), true), "a site with files opens no editor unasked");
+    // Asked once the import has ended, whichever way it ended.
+    let source = include_str!("ghost_browser.rs");
+    let body = &source[source.find("\npub async fn start_ghost_import(").unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert!(body.find("task.track(").unwrap() < body.find("if owes_editor(").expect("the end of an import asks"));
 }
 
 #[tokio::test]
@@ -164,7 +202,6 @@ pub async fn start_ghost_import(
     folder: String,
     shown_admin: String,
     typed: bool,
-    recursive: bool,
 ) -> Result<crate::scrape::ScrapeResult, crate::scrape::ImportError> {
     let session = state.project_path().as_deref().and_then(crate::infra::folder_state::session_for)
         .ok_or("The import folder is no longer open.")?;
@@ -177,7 +214,7 @@ pub async fn start_ghost_import(
     let registry = app.state::<Arc<crate::tasks::TaskRegistry>>().inner().clone();
     let name = url::Url::parse(&source).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_default();
     if !ghost_import::bundle::PRIVATE_STORAGE {
-        let options = moss_build::vault::import::ImportOptions { recursive, own_site: crate::scrape::own_site(&source, typed), ..Default::default() };
+        let options = moss_build::vault::import::ImportOptions { recursive: true, own_site: crate::scrape::own_site(&source, typed), ..Default::default() };
         return crate::scrape::run_import_with_registry(source, folder_str, options, &name, registry, "main".into()).await;
     }
     let destination = ghost_import::destination(&project, || current(&session))?;
@@ -186,7 +223,7 @@ pub async fn start_ghost_import(
     let cache = ghost_import::bundle::storage_outside_site(&cache, &project)?;
     let data = ghost_import::bundle::storage_outside_site(&data, &project)?;
     if ghost_import::bundle::pending_members(&data, &project)?.is_some() {
-        return Err("Readers from your last import are still waiting. Discard them first.".into());
+        return Err(String::from(ghost_import::Refusal::ReadersWaiting).into());
     }
     if !destination() { return Err("The import folder is no longer open.".into()); }
     let task = ImportTask::start(registry, "main".into(), session.cancel.child_token(), Some("Ghost"));
@@ -197,7 +234,7 @@ pub async fn start_ghost_import(
             result = ghost_import::resolve_admin(&source) => result?,
         };
         if admin_url.as_str() != shown_admin {
-            return Err("Ghost's sign-in address changed. Continue again to see it.".into());
+            return Err(String::from(ghost_import::Refusal::AddressChanged).into());
         }
         let active = Arc::new(Active { origin: admin_url.origin(), cancel: task.cancel.clone(), signal: AtomicU8::new(Signal::Continue as u8) });
         let _lease = Lease::acquire(active.clone())?;
@@ -205,24 +242,30 @@ pub async fn start_ghost_import(
         let mut panel = NativePanel {
             app: app.clone(), active, opened: false.into(), transfer: Default::default(), task: &task,
         };
-        let exported = ghost_import::export(&panel, &source, &cache, admin_url).await?;
+        let exported = match ghost_import::export(&panel, &source, &cache, admin_url).await {
+            Ok(exported) => exported,
+            Err(error) => {
+                if let Some(page) = panel.transfer.take() { browser::close_ghost_slot(&app, page).await; }
+                return Err(error.into());
+            }
+        };
         let signed_in = matches!(&exported, ghost_import::Export::Bundle(_));
         let own_site = crate::scrape::own_site(&source, typed);
         let job = &task;
         let live = || destination() && !job.cancel.is_cancelled();
-        let (result, kept) = ghost_import::import_export(exported, own_site, &data, &project, &live, |staged, options, missing| {
+        let (result, kept) = import_and_tell(exported, own_site, &data, &project, &live, |staged, options, missing| {
             let app = app.clone();
             let session = session.clone();
             async move {
-                let options = moss_build::vault::import::ImportOptions { recursive, ..options };
-                if missing { toast(&app, "This Ghost account could export content only.".into()); }
+                let options = moss_build::vault::import::ImportOptions { recursive: true, ..options };
+                if missing { toast(&app, ghost_import::Refusal::ContentOnly.into()); }
                 let input = staged.map_or(source, |export| export.to_string_lossy().into_owned());
                 if !live() { return Err(ImportError::from("Import cancelled.")); }
                 job.run(input, folder_str, options, &name, || {
                     crate::build_shell::watch::import_ready(Some(&app), &session);
                 }).await
             }
-        }).await;
+        }, |left_out| crate::system::feedback_router::present_toast_feedback(&app, crate::events::MossEvent::ShowToast(left_out), true)).await;
         if let Some(page) = panel.transfer.take() {
             browser::close_ghost_slot(&app, page).await;
         }
@@ -238,7 +281,32 @@ pub async fn start_ghost_import(
         result
     };
     let result = task.track(Box::pin(run)).await;
+    if owes_editor(result.is_ok(), &project, current(&session)) {
+        let _ = crate::onboarding::return_to_editor(app.clone());
+    }
     task.finish(result)
+}
+
+/// An import that ended without content leaves its empty site the editor that
+/// the sign-in hid or kept from opening.
+fn owes_editor(imported: bool, site: &std::path::Path, open: bool) -> bool {
+    !imported && open && crate::scrape::is_empty_site(site, site)
+}
+
+/// [`ghost_import::import_export`], then `announce` when it brought the public
+/// site only: nothing else on screen says that the readers stayed behind.
+pub(super) async fn import_and_tell<T, E, F, Fut>(exported: ghost_import::Export, own_site: Option<String>, data: &std::path::Path, folder: &std::path::Path,
+    live: impl Fn() -> bool, import: F, announce: impl FnOnce(crate::system::utils::ToastPayload)) -> (Result<T, E>, bool)
+where F: FnOnce(Option<std::path::PathBuf>, moss_build::vault::import::ImportOptions, bool) -> Fut,
+      Fut: std::future::Future<Output = Result<T, E>>,
+      E: From<String> {
+    let public_only = matches!(exported, ghost_import::Export::PublicOnly);
+    let (result, kept) = ghost_import::import_export(exported, own_site, data, folder, live, import).await;
+    if public_only && result.is_ok() {
+        let words = crate::infra::app_strings::app_t(crate::infra::app_config::app_language(), "ghost_readers_left_out");
+        announce(crate::system::utils::ToastPayload::advisory(words, moss_build::advisory::Severity::ShippedDegraded).persistent());
+    }
+    (result, kept)
 }
 
 // A restart may resume a transfer, never an installation the publisher undid.
@@ -371,10 +439,7 @@ pub fn pending_import_members(app: tauri::AppHandle, folder: String)
 pub async fn add_import_members(app: tauri::AppHandle, webview: tauri::Webview, folder: String, id: String) -> Result<usize, String> {
     let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
     let path = std::path::Path::new(&folder);
-    if ghost_import::bundle::subscribers::transfer::TRANSFER_ENABLED {
-        crate::system::window_controller::require_app_shell(webview.label(), "Import subscribers")?;
-        let session = crate::infra::folder_state::session_for(path)
-            .filter(|s| s.is_current() && !s.cancel.is_cancelled()).ok_or("This site is no longer open.")?;
+    if let Some(session) = ghost_import::bundle::subscribers::transfer::manual_session(webview.label(), path)? {
         let count = ghost_import::bundle::subscribers::append_csv(&data, path, &id)?;
         ghost_import::bundle::subscribers::transfer::resume(&app, &session);
         if session.is_current() && !session.cancel.is_cancelled() { readers_changed(&app, Ok(Some(count))); }

@@ -2981,91 +2981,41 @@ fn test_template_main_has_id_for_skip_link_target() {
 }
 
 #[test]
-fn test_css_colophon_label_is_hidden_by_opacity_not_display_none() {
-    // Hover-capable devices hide the wording until it's reached for, inside
-    // `@media (any-hover: hover)`. It must hide by going transparent, which
-    // keeps the text in the accessibility tree; `display: none` or
-    // `visibility: hidden` would remove it and take the link's accessible
-    // name with it.
+fn test_css_colophon_shows_the_mark_alone_where_nothing_can_hover() {
+    // A phone has no gesture that reveals the name, so it gets the mark alone:
+    // no name, and no empty line kept under the mark for one. The link's
+    // `aria-label` still names it. `any-hover`, not `hover`, which reports only
+    // the primary pointer and misses the mouse on a touchscreen laptop.
+    const POINTER: &str = "@media (any-hover: hover)";
     let css = site_css_with_partials();
-    let hidden = get_css_rule_in_media(&css, "@media (any-hover: hover)", ".moss-colophon-label")
-        .expect("A (any-hover: hover) rule hiding the colophon label should exist");
+    let base = get_css_rule(&css, ".moss-colophon-label").expect("Colophon label CSS rule should exist");
     assert!(
-        hidden.contains("opacity: 0"),
-        "Label should hide by going transparent, got: {hidden}"
+        base.contains("display: none") && !base.contains("opacity"),
+        "Without a hovering pointer the name is not drawn, got: {base}"
     );
+    let link = get_css_rule(&css, ".moss-colophon a").expect("Colophon link CSS rule should exist");
     assert!(
-        !hidden.contains("display: none") && !hidden.contains("visibility: hidden"),
-        "Label must stay in the accessibility tree, got: {hidden}"
-    );
-    // Keyboard users get the reveal too, not just pointer users — and because
-    // the pointer's rules are gated behind `@media (any-hover: hover)`, focus
-    // has to be written outside that gate or a touch device with a keyboard
-    // attached loses the reveal entirely.
-    assert!(
-        css.contains(".moss-colophon a:focus-visible .moss-colophon-label"),
-        "Colophon label should reveal on keyboard focus, not hover alone"
-    );
-}
-
-#[test]
-fn test_css_colophon_label_visible_by_default_and_hiding_rule_wins_by_order() {
-    // The label's settled state must be the VISIBLE one: a device that can't
-    // hover -- or a UA old enough not to recognise `any-hover` at all -- has
-    // no gesture to reveal a hidden label with, so the direction that fails
-    // safe is showing it, not hiding it. Hiding is the exception, gated
-    // behind hover capability.
-    //
-    // A substring check that the hiding rule merely exists can't see the
-    // cascade: the base rule and the hiding rule target the same selector at
-    // equal specificity, so which one wins is decided entirely by SOURCE
-    // ORDER. Move the `@media (any-hover: hover)` block above the base rule
-    // -- e.g. while relocating partials or during a merge -- and every
-    // string this test's predecessor checked is still present, but the
-    // label is permanently hidden on touch again. So this asserts the order
-    // directly, not just presence.
-    let css = site_css_with_partials();
-
-    let base_index = css
-        .find(".moss-colophon-label {")
-        .expect("Colophon label CSS rule should exist");
-    let hiding_media_index = css
-        .find("@media (any-hover: hover)")
-        .expect("The colophon label's hiding rule should be gated on any-hover, not hover");
-    assert!(
-        hiding_media_index > base_index,
-        "The (any-hover: hover) hiding rule must appear AFTER the unconditional base rule -- \
-         same specificity means source order decides, and the base rule is only a real \
-         fallback if it loses that tie on hover-capable devices and wins it everywhere else"
+        link.contains("padding: 0.75rem") && !link.contains("1.15em"),
+        "Without the name the link is a 44px square round the mark, got: {link}"
     );
 
-    let base_rule =
-        get_css_rule(&css, ".moss-colophon-label").expect("Colophon label CSS rule should exist");
-    assert!(
-        base_rule.contains("opacity: 1") && !base_rule.contains("opacity: 0"),
-        "The unconditional base rule must be the visible/settled state, got: {base_rule}"
-    );
+    // Base and pointer rules tie on specificity, so source order decides.
+    let base_index = css.find(".moss-colophon-label {").expect("Colophon label CSS rule should exist");
+    let pointer_index = css.find(POINTER).expect("The name should be gated on any-hover");
+    assert!(pointer_index > base_index, "The pointer's rules must come after the base rule to win");
 
-    let hidden_rule = get_css_rule_in_media(&css, "@media (any-hover: hover)", ".moss-colophon-label")
-        .expect("A (any-hover: hover) rule hiding the colophon label should exist");
+    let resting = get_css_rule_in_media(&css, POINTER, ".moss-colophon-label")
+        .expect("A pointer that can hover should get the name");
     assert!(
-        hidden_rule.contains("opacity: 0"),
-        "Hover-capable devices should hide the label until reached for, got: {hidden_rule}"
+        resting.contains("display: block") && resting.contains("opacity: 0"),
+        "With a pointer the name waits, transparent, to be reached for, got: {resting}"
     );
-
-    // `hover` (primary pointer only) is the wrong gate: a touchscreen laptop
-    // or an Android tablet with a mouse attached reports `hover: none` even
-    // though a real hover-capable pointer is attached, so a narrower query
-    // would leave that device at the visible default and never offer it the
-    // quiet reveal it is perfectly able to perform -- the same
-    // misclassification this file documents for the hint pill's tooltip
-    // query. And the superseded `(hover: none)` special case must not come
-    // back alongside it: two hand-maintained mirror queries are what this
-    // inversion deleted.
-    assert!(
-        get_css_rule_in_media(&css, "@media (hover: none)", ".moss-colophon-label").is_none(),
-        "The (hover: none) special case should stay deleted, not reappear alongside any-hover"
-    );
+    for state in ["hover", "focus-visible"] {
+        let selector = format!(".moss-colophon a:{state} .moss-colophon-label");
+        let shown = get_css_rule_in_media(&css, POINTER, &selector)
+            .unwrap_or_else(|| panic!("The name should show on :{state}"));
+        assert!(shown.contains("opacity: 1"), "The name should show on :{state}, got: {shown}");
+    }
 }
 
 #[test]
@@ -3078,12 +3028,14 @@ fn test_css_colophon_wording_is_out_of_flow_and_its_space_reserved() {
     // box itself — otherwise the words render on top of whatever follows the
     // strip, or past the foot of a short page.
     let css = site_css_with_partials();
-    let label = get_css_rule(&css, ".moss-colophon-label").expect("Colophon label CSS rule should exist");
+    let label = get_css_rule_in_media(&css, "@media (any-hover: hover)", ".moss-colophon-label")
+        .expect("Colophon label CSS rule should exist");
     assert!(
         label.contains("position: absolute") && label.contains("inset-inline-start: 50%"),
         "Wording should be out of flow and centred on the mark's axis, got: {label}"
     );
-    let link = get_css_rule(&css, ".moss-colophon a").expect("Colophon link CSS rule should exist");
+    let link = get_css_rule_in_media(&css, "@media (any-hover: hover)", ".moss-colophon a")
+        .expect("Colophon link CSS rule should exist");
     assert!(
         link.contains("1.15em"),
         "Colophon link should reserve the wording's line box in its padding, got: {link}"
@@ -3109,9 +3061,11 @@ fn test_css_colophon_gap_is_ink_to_ink_and_the_same_in_every_script() {
     // which is the state this replaced.
     let css = site_css_with_partials();
     let link = get_css_rule(&css, ".moss-colophon a").expect("Colophon link CSS rule should exist");
+    let reserve = get_css_rule_in_media(&css, "@media (any-hover: hover)", ".moss-colophon a")
+        .expect("Colophon link should reserve room for the name");
     assert!(
-        link.contains("--moss-colophon-lead:") && link.contains("var(--moss-colophon-lead)"),
-        "The gap should be stated once as a lead and added to the reserve, got: {link}"
+        link.contains("--moss-colophon-lead:") && reserve.contains("var(--moss-colophon-lead)"),
+        "The gap should be stated once as a lead and added to the reserve, got: {link} {reserve}"
     );
     // The two halves of what makes the Chinese credit different: the wider
     // lead is the colophon's own, and the running hand comes with the shared
@@ -3131,8 +3085,8 @@ fn test_css_colophon_gap_is_ink_to_ink_and_the_same_in_every_script() {
     // The reserve is written logically (`padding-block`), so vertical pages
     // get the same gap from the same rule and need no override of their own.
     assert!(
-        link.contains("padding-block:"),
-        "The reserve must be logical so it transposes on its own, got: {link}"
+        reserve.contains("padding-block:"),
+        "The reserve must be logical so it transposes on its own, got: {reserve}"
     );
     assert!(
         get_css_rule(&css, r#"body[data-typesetting="vertical"] .moss-colophon a"#).is_none(),

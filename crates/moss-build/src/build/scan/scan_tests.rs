@@ -3246,6 +3246,61 @@ fn a_decomposed_map_layer_source_is_left_out() {
     assert_eq!(pages, ["index.md"]);
 }
 
+/// The pages a site publishes when `config` names `Team/Private` and the disk
+/// holds one page in each of `folders`.
+fn pages_beside_a_private_folder(config: &str, folders: &[&str]) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    fs::write(dir.path().join(".moss/config.toml"), format!("schema_version = 6\n\n{config}")).unwrap();
+    fs::write(dir.path().join("index.md"), "# Home\n").unwrap();
+    for (n, folder) in folders.iter().enumerate() {
+        fs::create_dir_all(dir.path().join(folder)).unwrap();
+        fs::write(dir.path().join(folder).join(format!("{n}.md")), "# Page\n").unwrap();
+    }
+    let found = crate::build::scan_folder(dir.path().to_str().unwrap()).unwrap();
+    let mut pages: Vec<String> = found.markdown_files.into_iter().map(|f| f.path).collect();
+    pages.sort();
+    pages
+}
+
+/// On a Mac the inbox is the folder `team/private` too, and that folder may be
+/// built on Linux later. Where the disk keeps both spellings, both stay out.
+#[test]
+fn a_form_inbox_is_left_out_however_its_path_is_capitalised() {
+    let config = "[forms.melden]\ninbox = \"Team/Private\"\n";
+    assert_eq!(pages_beside_a_private_folder(config, &["team/private", "team/open"]), ["index.md", "team/open/1.md"]);
+    assert_eq!(pages_beside_a_private_folder(config, &["Team/Private", "team/private", "TEAM/private"]), ["index.md"]);
+}
+
+#[test]
+fn a_map_layer_source_is_left_out_however_its_path_is_capitalised() {
+    let config = "[map.layers.atlas]\nkind = \"historical\"\nsource = \"Team/Private\"\n";
+    assert_eq!(pages_beside_a_private_folder(config, &["team/private", "team/open"]), ["index.md", "team/open/1.md"]);
+}
+
+/// Capitals and the encoding of an accent may differ at once.
+#[test]
+fn a_form_inbox_is_left_out_however_its_accents_and_capitals_are_written() {
+    let config = "[forms.melden]\ninbox = \"Entr\u{e9}es\"\n";
+    assert_eq!(pages_beside_a_private_folder(config, &["Entre\u{301}es"]), ["index.md"]);
+    assert_eq!(pages_beside_a_private_folder(config, &["entre\u{301}es", "Entrees"]), ["Entrees/1.md", "index.md"]);
+}
+
+/// Only a disk that keeps both capitalisations can hold two inboxes, so on a
+/// default Mac disk this checks the single folder alone.
+#[test]
+fn two_folders_that_match_one_inbox_are_named_in_a_note_and_one_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = || crate::build::scan::classify::inboxes_in_two_cases(dir.path(), &crate::config::unpublished_folders(dir.path()));
+    fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    fs::write(dir.path().join(".moss/config.toml"), "schema_version = 6\n\n[forms.melden]\ninbox = \"Inbox\"\n").unwrap();
+    fs::create_dir_all(dir.path().join("inbox")).unwrap();
+    assert!(notes().is_empty(), "{:?}", notes());
+    if dir.path().join("INBOX").exists() { return; }
+    fs::create_dir_all(dir.path().join("Inbox")).unwrap();
+    assert_eq!(notes(), ["Inbox, inbox match a form's inbox apart from capitals, so none of them is published. Rename any you meant to publish."]);
+}
+
 /// A request form's inbox folder is left out of the site; a folder of the same
 /// name with no form declaring it is published.
 #[test]

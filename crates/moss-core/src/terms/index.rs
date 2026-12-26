@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::kinds::{scope, TermKind};
 
 mod derive;
-pub use derive::{derive_index, Derived, PageTerms};
+pub use derive::{derive_index, sluggable, Derived, PageTerms};
 
 /// One term's build-time identity: where its page lives and what it is called.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -73,6 +73,14 @@ pub struct TermNavEntry {
     pub order: Option<i32>,
     /// The edition's tree, `""` for the default edition.
     pub edition: String,
+}
+
+/// `edition`'s kind entries, as the nav list takes them: root, label and order.
+pub fn nav_terms<'a>(entries: &'a [TermNavEntry], edition: &str) -> Vec<(&'a str, &'a str, Option<i32>)> {
+    entries.iter()
+        .filter(|entry| entry.edition == edition)
+        .map(|entry| (entry.root.as_str(), entry.label.as_str(), entry.order))
+        .collect()
 }
 
 impl TermIndex {

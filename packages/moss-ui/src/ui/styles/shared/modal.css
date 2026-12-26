@@ -191,6 +191,9 @@ body:has(#moss-titlebar) {
   font-weight: 600;
   color: var(--moss-color-text);
 }
+/* A title takes focus only from script, so that no answer looks chosen; it is
+   not a control, so it draws no ring. */
+.moss-modal-title:focus { outline: none; }
 .moss-modal-body {
   font-size: 0.875rem;
   line-height: 1.5;

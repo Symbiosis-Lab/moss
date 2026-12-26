@@ -811,7 +811,7 @@ async fn a_send_of_one_live_post_starts_the_copy_turned_on_for_it() {
     land(root, &sealed).await;
     // What moss's own publish records: the site's id, and the build it shipped under that site.
     crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
-    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, sealed.generation_id()).unwrap();
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, sealed.generation_id(), "https://blog.mosspub.page").unwrap();
     // The rail reads the build's own map, which the build beside that publish wrote.
     let mut built = crate::build::scan::article_map::ArticleMap::default();
     built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "A", "Words."));
@@ -840,7 +840,7 @@ async fn a_send_of_one_post_carries_the_published_page_not_a_later_draft() {
     land(root, &published).await;
     crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
     let draft = seal_posts(root, &[("a", "aaaa0001", "B", "Words.")]);
-    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, draft.generation_id()).unwrap();
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, draft.generation_id(), "https://blog.mosspub.page").unwrap();
     let mut built = crate::build::scan::article_map::ArticleMap::default();
     built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "B", "Words."));
     built.save_linked(&root.join(".moss")).unwrap();

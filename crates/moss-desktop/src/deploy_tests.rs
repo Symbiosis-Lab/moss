@@ -1175,3 +1175,73 @@ async fn opening_a_hosted_site_keeps_the_list_an_older_moss_wrote() {
 
     assert_eq!(std::fs::read_to_string(data.join("site-data.json")).unwrap(), kept);
 }
+
+/// Runs `work` with `server` as the hosting service.
+async fn hosted_by<T>(server: &mockito::Server, work: impl std::future::Future<Output = T>) -> T {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let before = std::env::var("MOSS_SETA_URL").ok();
+    std::env::set_var("MOSS_SETA_URL", server.url());
+    let done = work.await;
+    match before {
+        Some(url) => std::env::set_var("MOSS_SETA_URL", url),
+        None => std::env::remove_var("MOSS_SETA_URL"),
+    }
+    done
+}
+
+/// Registers `her-blog` from the first-publish window against a service that
+/// gives `status` and `body` to the registration.
+async fn first_publish_registration(status: usize, body: &str) -> (tempfile::TempDir, Result<String, PublishError>) {
+    let mut server = mockito::Server::new_async().await;
+    let _register = server.mock("POST", "/api/sites").with_status(status).with_body(body).create_async().await;
+    let _owner = server.mock("GET", "/api/sites/her-blog/generation").with_body(r#"{"generation_id":null,"deployed_at":null}"#).create_async().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let identity = moss_build::identity::Identity::generate().unwrap();
+    let registered = hosted_by(&server, register_on_moss(tmp.path(), "her-blog", &identity)).await;
+    (tmp, registered)
+}
+
+/// The upload after the registration was refused, so no publish is on record.
+#[tokio::test]
+async fn publish_goes_on_at_the_chosen_address_after_a_refused_first_upload() {
+    let (tmp, registered) = first_publish_registration(201, r#"{"id":"her-blog"}"#).await;
+    assert_eq!(registered.ok().as_deref(), Some("her-blog"));
+    let path = tmp.path().to_str().unwrap();
+    let config = crate::domain::config::get_domain_config(path).unwrap();
+    assert_eq!((config.site_id.as_deref(), config.deploy_method.as_deref()), (Some("her-blog"), Some("moss")));
+    assert_eq!(resolve_deploy_targets(path).current, "moss");
+    let state = moss_build::build::site_config::read_deployment_state(path).unwrap();
+    assert_eq!(state.deploy_method(None), None, "a choice of host is no publish");
+}
+
+#[tokio::test]
+async fn an_account_at_its_site_limit_goes_on_with_the_site_it_holds() {
+    let (_tmp, registered) = first_publish_registration(403, r#"{"error":"site_limit_reached","limit":1}"#).await;
+    assert_eq!(registered.ok().as_deref(), Some("her-blog"));
+}
+
+#[tokio::test]
+async fn checking_a_name_in_a_folder_without_a_key_answers_and_makes_none() {
+    let mut server = mockito::Server::new_async().await;
+    let asked = server.mock("GET", "/api/sites/her-blog/available").with_body(r#"{"available":true}"#).create_async().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let state = crate::state::AppState::new();
+    state.set_project(tmp.path().to_path_buf());
+
+    assert_eq!(hosted_by(&server, name_is_usable(&state, Some(tmp.path()), "her-blog")).await, Ok(true));
+    asked.assert_async().await;
+    assert!(!moss_build::identity::Identity::exists(tmp.path()));
+}
+
+#[tokio::test]
+async fn a_held_name_is_usable_in_the_open_folder_whose_account_holds_it() {
+    let mut server = mockito::Server::new_async().await;
+    let _public = server.mock("GET", "/api/sites/her-blog/available").with_body(r#"{"available":false}"#).create_async().await;
+    let _owner = server.mock("GET", "/api/sites/her-blog/generation").with_body(r#"{"generation_id":null,"deployed_at":null}"#).create_async().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let state = crate::state::AppState::new();
+    state.set_project(tmp.path().to_path_buf());
+    state.resolve_identity().unwrap();
+
+    assert_eq!(hosted_by(&server, name_is_usable(&state, Some(tmp.path()), "her-blog")).await, Ok(true));
+}

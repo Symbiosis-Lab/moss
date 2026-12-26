@@ -420,6 +420,11 @@ impl WholeGeneration {
         &self.id
     }
 
+    /// The manifest entry `rel_path` was finished as.
+    pub(crate) fn entry_of(&self, rel_path: &str) -> Option<&str> {
+        self.files.get(rel_path).map(|finished| finished.entry.as_str())
+    }
+
     /// Where the record of generation `id` is kept, beside it.
     pub fn record_path(generations_dir: &Path, id: &str) -> PathBuf {
         generations_dir.join(format!(".{id}.whole.json"))

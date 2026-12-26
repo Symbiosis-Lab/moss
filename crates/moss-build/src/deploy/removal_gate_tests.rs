@@ -102,7 +102,8 @@ fn the_refusal_for_a_moved_page_names_the_redirect_and_both_ways_out() {
         text,
         "Nothing published — 1 page would go offline, and you did not remove it:\n\
          \x20 /old/ now lives at /new/. To keep the old link working, add \"/old/\" = \"/new/\" under [redirects] in .moss/config.toml.\n\
-         Either keep the page working (for a moved page, add the redirect shown), or accept losing it and publish with `moss publish --accept-removals`."
+         Either keep the page working (for a moved page, add the redirect shown), or accept losing it.\n\
+         To accept everything listed, publish with `moss publish --accept-removals`."
     );
 }
 
@@ -310,6 +311,36 @@ fn each_cause_serializes_with_a_kind_tag() {
         serde_json::to_value(RemovalCause::StillInFolder { source: "a.html".into() }).unwrap(),
         serde_json::json!({"kind": "still_in_folder", "source": "a.html"})
     );
+    assert_eq!(
+        serde_json::to_value(RemovalCause::InInbox { source: "inbox/a.md".into() }).unwrap(),
+        serde_json::json!({"kind": "in_inbox", "source": "inbox/a.md"})
+    );
+}
+
+/// `inbox` can name a folder of the author's own pages, so the words claim only
+/// that the page is in an inbox and public, and give both ways out.
+#[test]
+fn a_public_page_in_a_forms_inbox_can_go_offline_or_be_moved_out() {
+    let pending = |path: &str, cause| PendingRemoval { path: path.into(), address: crate::build::served_path::served_address(path), cause };
+    let essay = pending("essays/on-rivers/index.html", RemovalCause::InInbox { source: "essays/on-rivers.md".into() });
+    let inbox_text = "Nothing published — 1 page in a form's inbox is public on your site:\n  \
+         /essays/on-rivers/ is public, and its file is in a form's inbox (essays/on-rivers.md).\n\
+         An inbox is private. Accept this to take it offline, or move its file out of the inbox to keep it public.\n";
+    let accept = "To accept everything listed, publish with `moss publish --accept-removals`.";
+    assert_eq!(render_refusal(std::slice::from_ref(&essay)), format!("{inbox_text}{accept}"));
+
+    let mixed = render_refusal(&[
+        pending("a/index.html", RemovalCause::Generated),
+        pending("b/index.html", RemovalCause::Opened),
+        essay,
+    ]);
+    let rest = mixed.strip_prefix(inbox_text).expect("the inbox comes first");
+    let (opened, lost) = (rest.find("for members only").unwrap(), rest.find("1 page would go offline").unwrap());
+    assert!(opened < lost, "{rest}");
+    assert!(rest.ends_with(accept), "{rest}");
+    for once in ["Nothing published", "--accept-removals"] {
+        assert_eq!(mixed.matches(once).count(), 1, "{once}: {mixed}");
+    }
 }
 
 /// Two threads, one accepting and one sealing, with the invariant checked under

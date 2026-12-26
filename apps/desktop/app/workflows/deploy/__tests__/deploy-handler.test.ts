@@ -510,18 +510,54 @@ describe("DeployHandler", () => {
       });
     });
 
-    test("opens FirstPublishModal on config read error", async () => {
-      // Config read throws
-      (commands.getDeployConfig as any).mockRejectedValue(new Error("Config not found"));
+    test.each([
+      ["answers an error", () => (commands.getDeployConfig as any).mockResolvedValue({ status: "error", error: "config.toml is not readable" })],
+      ["rejects", () => (commands.getDeployConfig as any).mockRejectedValue(new Error("engine gone"))],
+    ])("a settings read that %s holds the publish and never asks for an address", async (_how, fail) => {
+      fail();
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton();
+      const reads = (commands.getDeployConfig as any).mock.calls.length;
 
+      mockButton.click();
+
+      await vi.waitFor(() => expect((commands.getDeployConfig as any).mock.calls.length).toBeGreaterThan(reads));
+      await vi.waitFor(() => expect(mockButton.classList.contains("loading")).toBe(false));
+      expect(FirstPublishModal).not.toHaveBeenCalled();
+      expect(commands.pushSite).not.toHaveBeenCalled();
+      expect(commands.deploySite).not.toHaveBeenCalled();
+    });
+
+    test("after a refused first upload, Publish goes on at the chosen address without asking", async () => {
+      (commands.getDeployConfig as any).mockResolvedValue({ status: "ok", data: { site_id: "her-blog", deploy_method: "moss" } });
+      (commands.getDeploymentStatus as any).mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: false, url: null, deployed_at: null, dns_target: null, metadata: null },
+      });
+      (commands.pushSite as any).mockResolvedValue({ status: "error", error: "The upload was refused." });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton();
+
+      for (const presses of [1, 2]) {
+        mockButton.click();
+        await vi.waitFor(() => expect(commands.pushSite).toHaveBeenCalledTimes(presses));
+        await vi.waitFor(() => expect(mockButton.classList.contains("loading")).toBe(false));
+      }
+
+      expect(FirstPublishModal).not.toHaveBeenCalled();
+      expect(commands.deploySite).not.toHaveBeenCalled();
+    });
+
+    test("a folder signed in only for subscribers is still asked where to publish", async () => {
+      (commands.getDeployConfig as any).mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: null } });
+      (commands.deploySite as any).mockResolvedValue({ status: "ok", data: { result: { status: "no_plugin", message: "none" }, receipt: null } });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       await enableDeployButton();
 
       mockButton.click();
 
-      await vi.waitFor(() => {
-        expect(FirstPublishModal).toHaveBeenCalledWith("/test/folder", { publishViaHost: expect.any(Function) });
-      });
+      await vi.waitFor(() => expect(FirstPublishModal).toHaveBeenCalled());
+      expect(commands.pushSite).not.toHaveBeenCalled();
     });
   });
 
@@ -5179,6 +5215,32 @@ describe("DeployHandler", () => {
       });
 
       expect(abortShipSpy).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      [{ sent: 50, failed: 2950 }, "50 of 3,000 sent"],
+      [{ sent: 0, failed: 3000 }, "Not sent"],
+    ])("the receipt of a held letter says how many readers have it: %o", (result, message) => {
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      (deployHandler as any).shipInProgress = true;
+      const noted = vi.spyOn(publishReceipt, "noteEmail");
+      fireTauriEvent("email-send-result", result);
+      expect(noted).toHaveBeenCalledWith({ kind: "failed", message });
+    });
+
+    test("a letter followed from an earlier publish moves the lamp only", () => {
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      const handler = deployHandler as any;
+      handler.shipInProgress = true;
+      const lamp = vi.spyOn(handler, "settleChannelLamp");
+      const terminal = vi.spyOn(handler, "afterEmailTerminal");
+      const heard = vi.fn();
+      const off = eventBus.on(Events.EMAIL_SEND_RESULT, heard);
+      fireTauriEvent("email-send-result", { sent: 2000, failed: 0, followed: true });
+      off();
+      expect(lamp).toHaveBeenCalledWith("email", "sent");
+      expect(terminal).not.toHaveBeenCalled();
+      expect(heard).not.toHaveBeenCalled();
     });
 
     test("switching folders during a Matters send leaves the ordinary editor open", async () => {

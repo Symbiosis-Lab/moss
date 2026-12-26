@@ -1,7 +1,8 @@
-// File-backed storage for the email channel. Four pieces live under
+// File-backed storage for the email channel. Five pieces live under
 // `.moss/data/email/`:
 //   - outbox.jsonl     (operations queue — Add / Remove / SetScope / Import)
 //   - subscribers.csv  (local cache of server state)
+//   - subscribers-left.txt  (who had left, once that cache no longer says so)
 //   - sent.jsonl       (in-flight → confirmed send records, latest wins)
 //   - no rejected.jsonl — rejected ops surface via Tauri event + log::warn!
 //
@@ -14,7 +15,8 @@
 // every hardlinked copy of the outbox/subscribers at once.
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
 use anyhow::Result;
 use chrono::Utc;
 use crate::email::types::*;
@@ -107,8 +109,45 @@ pub fn subscribers_write(path: &Path, subs: &[Subscriber]) -> Result<bool> {
             return Ok(false);
         }
     }
+    note_left(path, subs)?;
     atomic_write(path, &text)?;
     Ok(true)
+}
+
+/// The note kept beside the subscriber list at `list`.
+fn left_path(list: &Path) -> PathBuf { list.with_file_name("subscribers-left.txt") }
+
+/// Lowercase addresses that had left when the service last named them. A site
+/// that is made again starts with no readers, so its own list cannot say who
+/// left. This only keeps an address out of an import.
+/// Refuses a link: what is read here is written back into the site folder.
+pub(crate) fn left_read(list: &Path) -> Result<BTreeSet<String>> {
+    let note = left_path(list);
+    if note.is_symlink() { anyhow::bail!("Linked subscriber files."); }
+    match std::fs::read_to_string(note) {
+        Ok(text) => Ok(text.lines().map(str::to_owned).collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Runs before the list at `path` is replaced by `next`, so an interruption
+/// between the two writes cannot forget anybody.
+fn note_left(path: &Path, next: &[Subscriber]) -> Result<()> {
+    let address = |s: &Subscriber| s.email.trim().to_lowercase();
+    // Anyone can type an address into the form, so a pending one does not count as back.
+    let confirmed = |s: &Subscriber| s.status == SubscriberStatus::Confirmed;
+    let gone = |s: &Subscriber| matches!(s.status, SubscriberStatus::Unsubscribed | SubscriberStatus::Bounced | SubscriberStatus::Complained);
+    // A refresh also repairs a damaged list: take the rows that can still be read.
+    let before: Vec<Subscriber> = csv::Reader::from_path(path)
+        .map(|mut rows| rows.deserialize().flatten().collect()).unwrap_or_default();
+    let reading: HashSet<_> = before.iter().filter(|s| confirmed(s)).map(address).collect();
+    let noted = left_read(path)?;
+    let mut left = noted.clone();
+    left.extend(before.iter().filter(|s| gone(s)).map(address).filter(|email| !reading.contains(email)));
+    for s in next.iter().filter(|s| confirmed(s) || gone(s)) { left.remove(&address(s)); }
+    if left == noted { return Ok(()); }
+    atomic_write(&left_path(path), &left.iter().map(|email| format!("{email}\n")).collect::<String>())
 }
 
 /// Read `subscribers.csv`'s own mtime, as an RFC 3339 string.
@@ -184,6 +223,43 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
     use crate::email::types::*;
+
+    #[test]
+    fn who_left_is_kept_when_a_list_is_replaced_even_a_damaged_one() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("subscribers.csv");
+        let row = |email: &str, scope: &str, status| Subscriber {
+            email: email.into(), scope: scope.into(), status, subscribed_at: "2026-05-21".into(), legacy_pre_scope: false,
+        };
+        subscribers_write(&path, &[row("Left@x.com", "", SubscriberStatus::Unsubscribed), row("half@x.com", "en", SubscriberStatus::Unsubscribed),
+            row("half@x.com", "de", SubscriberStatus::Confirmed), row("reads@x.com", "", SubscriberStatus::Confirmed),
+            row("typed@x.com", "", SubscriberStatus::Unsubscribed), row("typed@x.com", "en", SubscriberStatus::Pending)]).unwrap();
+        assert!(!left_path(&path).exists(), "the list itself still says who left");
+        let damaged = std::fs::read_to_string(&path).unwrap() + "one,field\n";
+        std::fs::write(&path, damaged).unwrap();
+        assert!(subscribers_read(&path).is_err());
+        subscribers_write(&path, &[]).unwrap();
+        assert_eq!(left_read(&path).unwrap().into_iter().collect::<Vec<_>>(), ["left@x.com", "typed@x.com"]);
+        subscribers_write(&path, &[row("left@x.com", "", SubscriberStatus::Pending)]).unwrap();
+        assert_eq!(left_read(&path).unwrap().len(), 2);
+        subscribers_write(&path, &[row("left@x.com", "", SubscriberStatus::Confirmed)]).unwrap();
+        assert_eq!(left_read(&path).unwrap().into_iter().collect::<Vec<_>>(), ["typed@x.com"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_note_of_who_left_is_refused_and_not_copied_into_the_site() {
+        let (dir, elsewhere) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let (path, private) = (dir.path().join("subscribers.csv"), elsewhere.path().join("private.txt"));
+        std::fs::write(&private, "a private line\n").unwrap();
+        subscribers_write(&path, &[Subscriber {
+            email: "left@x.com".into(), scope: String::new(), status: SubscriberStatus::Unsubscribed, subscribed_at: String::new(), legacy_pre_scope: false,
+        }]).unwrap();
+        std::os::unix::fs::symlink(&private, left_path(&path)).unwrap();
+        assert!(subscribers_write(&path, &[]).is_err());
+        assert!(left_path(&path).is_symlink());
+        assert_eq!(std::fs::read_to_string(&private).unwrap(), "a private line\n");
+    }
 
     #[test]
     fn outbox_append_read_remove() {

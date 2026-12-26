@@ -67,3 +67,9 @@ export function sendLeft(channels: readonly string[], skipped: ReadonlySet<strin
     return sent;
   };
 }
+
+/** Signing in with a session already there asks the network whose it is. False when the sign-in could not run. */
+export async function askWhoIsSignedIn(channel: string): Promise<boolean> {
+  const res = await commands.connectAccount(channel, {}).catch(() => null);
+  return res?.status === "ok";
+}

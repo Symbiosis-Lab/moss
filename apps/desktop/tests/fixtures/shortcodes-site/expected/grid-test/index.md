@@ -2,6 +2,8 @@
 title: Grid Use Cases
 ---
 
+[Shortcodes Demo](../index.md) · [Buttons Shortcode](../buttons/index.md) · [Gallery Shortcode](../gallery/index.md) · Grid Use Cases · [Hand-Picked Grid Cards](../grid-cards/index.md) · [Hand-Picked Summary Cards](../grid-summary/index.md) · [Hero Shortcode](../hero/index.md) · [Named-Class Fenced Divs](../fenced-divs/index.md) · [Nested Shortcodes](../nested/index.md) · [Table of Contents Shortcode](../toc-demo/index.md)
+
 # Grid Use Cases
 
 The grid patterns this fixture covers. Cover cards are demonstrated in the [Cards](../cards/index.md) subfolder using children_style: grid.

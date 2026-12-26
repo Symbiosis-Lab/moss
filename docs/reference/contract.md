@@ -3171,7 +3171,7 @@ The moss mark in the line `.moss-colophon`, 1.25rem wide. It rests in the line's
 
 **Parent:** `.moss-colophon`
 
-Localized attribution wording inside `.moss-colophon`. Transparent at rest and faded in on hover/focus, positioned out of flow beneath the mark so the reveal shifts nothing — it stays in the DOM because it is the link's accessible name. Carries `.moss-wordmark` for the face.
+Localized attribution wording inside `.moss-colophon`. With a pointer that can hover it is transparent at rest and faded in on hover/focus, positioned out of flow beneath the mark so the reveal shifts nothing. Without one (a phone) it is not drawn: the link's `aria-label` carries the name. Carries `.moss-wordmark` for the face.
 
 **HTML:**
 

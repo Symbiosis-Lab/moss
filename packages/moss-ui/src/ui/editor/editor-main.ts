@@ -3486,9 +3486,8 @@ function onEditorInput(event: Event): void {
  *
  * `atTop` is resolved first, symmetric with the bridge, so a page too short to
  * scroll — both flags true — parks the editor at its top, where the file-title
- * heading stays visible; aligning line 1 would scroll past it. `atBottom` parks
- * the editor at its end, because the preview's last screenful is often
- * unannotated (a tall footer, an embed) and a line would leave it short.
+ * heading stays visible. A scroll beyond all authored blocks has neither
+ * an edge nor a source line, so it takes the lead without moving the editor.
  */
 function onPreviewScroll({ line, atTop, atBottom, answering, hand }: { line?: number; atTop?: boolean; atBottom?: boolean; answering?: string; hand?: boolean }): void {
   if (!cmEditor) return;
@@ -3504,7 +3503,7 @@ function onPreviewScroll({ line, atTop, atBottom, answering, hand }: { line?: nu
   const view = cmEditor.getView();
   if (atTop) scrollEditorToTop(view);
   else if (atBottom) scrollEditorToBottom(view);
-  else if (line != null) scrollEditorToLine(view, line);
+  else if (line != null && line > 0) scrollEditorToLine(view, line);
 }
 
 /**

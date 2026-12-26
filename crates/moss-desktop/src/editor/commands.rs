@@ -181,6 +181,10 @@ pub async fn open_editor(
 ) -> Result<(), String> {
     use tauri::Manager;
 
+    if yields_to_import(source_path.as_deref(), is_root, takeover.as_ref(), crate::vault::ghost_browser::holds_slot()) {
+        return Err("An import holds the panel.".into());
+    }
+
     // Single-slot, the editor direction: opening the
     // editor destroys the ephemeral browser-panel. The browser-closed
     // contract fires (Programmatic — a plugin awaiting BrowserHandle.closed
@@ -314,6 +318,18 @@ fn editor_surface_url(base_with_trailing_slash: String, params: &[String]) -> St
         url.push_str(&params.join("&"));
     }
     url
+}
+
+/// An empty site's own editor, which the shell opens unasked, waits for a
+/// running import. The shell cannot decide this: the import can take the slot
+/// after the shell asked and before this command arrives.
+fn yields_to_import(
+    source_path: Option<&str>,
+    is_root: bool,
+    takeover: Option<&super::resolve::takeover::Takeover>,
+    importing: bool,
+) -> bool {
+    importing && is_root && source_path.is_none() && takeover.is_none()
 }
 
 /// Build the email-composer webview URL: the `editor.html` surface branched on
@@ -619,6 +635,17 @@ mod tests {
         let json = serde_json::json!({});
         let map = json_to_yaml_map(&json).expect("convert");
         assert!(map.is_empty());
+    }
+
+    #[test]
+    fn the_editor_an_empty_site_opens_by_itself_never_closes_a_ghost_sign_in() {
+        assert!(yields_to_import(None, true, None, true));
+        assert!(!yields_to_import(None, true, None, false), "no import, nothing to wait for");
+        assert!(!yields_to_import(Some("/site/index.md"), false, None, true), "a file the author opens is theirs");
+        // The slot is asked before anything closes the sign-in.
+        let source = include_str!("commands.rs");
+        let body = &source[source.find("pub async fn open_editor(").unwrap()..];
+        assert!(body.find("yields_to_import(").unwrap() < body.find("close_browser_panel(").unwrap());
     }
 
     // ── list_directory tests ────────────────────────────────────────────────

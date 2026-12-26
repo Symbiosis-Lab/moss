@@ -22,13 +22,15 @@ vi.mock("../../bindings", () => ({
     })),
     emailPreviewRender: vi.fn(async () => ({ status: "ok" as const, data: "<html></html>" })),
     emailSendProgress: vi.fn(),
+    emailAwaitedReaders: vi.fn(async () => ({ status: "ok" as const, data: [] as string[] })),
+    emailSendDays: vi.fn(async (): Promise<number | null> => null),
     getPublishVerdict: vi.fn(),
     closeActionPanel: vi.fn(),
   },
 }));
 vi.mock("../../workflows/email/composer-context", () => ({ gatherComposerContext: vi.fn() }));
-vi.mock("@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager", () => ({ showToast: vi.fn(), showAck: vi.fn() }));
-vi.mock("../email-send-follow", () => ({ followSend: vi.fn() }));
+vi.mock("@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager", () => ({ showToast: vi.fn(), showAck: vi.fn(), showOrUpdateToast: vi.fn(), updateToast: vi.fn(), removeToastById: vi.fn() }));
+vi.mock("../email-send-follow", async (original) => ({ ...(await original<object>()), followSend: vi.fn() }));
 const mockEmit = vi.fn();
 // The composer holds no `listen()` subscription of its own any more —
 // `mountEmailComposer` (editor-main.ts)
@@ -250,7 +252,7 @@ describe("email composer surface", () => {
     expect(emailDraftSaveMock.mock.calls[0][2]).toBe("Edited before teardown");
   });
 
-  test("the draft's left-out list survives a save; the send carries only the part in the chosen audience", async () => {
+  test("the draft's left-out list survives a save, and the send carries all of it", async () => {
     sendOk();
     const subscribers = [
       { email: "a@x.com", scope: "en", status: "confirmed" as const, subscribedAt: "" },
@@ -261,15 +263,49 @@ describe("email composer surface", () => {
     const { handle } = mount(ctx());
     editInput("subject", "Edited");
     handle.destroy();
-    // The dormant zh address is kept in the draft...
     expect(emailDraftSaveMock.mock.calls[0][5]).toEqual(["a@x.com", "z@x.com"]);
 
     document.body.innerHTML = "";
     mount(ctx());
     clickSendThroughRecap();
     await drain();
-    // ...but a send to English carries only the English one.
-    expect(emailSendDraftMock.mock.calls[0][0].left_out).toEqual(["a@x.com"]);
+    expect(emailSendDraftMock.mock.calls[0][0].left_out).toEqual(["a@x.com", "z@x.com"]);
+  });
+
+  describe("a reader left out while the service holds them", () => {
+    const subscribers = [
+      { email: "a@x.com", scope: "en", status: "confirmed" as const, subscribedAt: "" },
+      { email: "held@x.com", scope: "en", status: "held" as const, subscribedAt: "" },
+    ];
+    const ctx = () => baseCtx({ audienceCount: 1, subscribers, leftOut: ["held@x.com"] });
+
+    test("stays left out when the draft is edited, saved and sent, and in the estimate", async () => {
+      sendOk();
+      const { handle } = mount(ctx());
+      editInput("subject", "Edited");
+      handle.destroy();
+      expect(emailDraftSaveMock.mock.calls[0][5]).toEqual(["held@x.com"]);
+
+      document.body.innerHTML = "";
+      mount(ctx());
+      clickSendThroughRecap();
+      await drain();
+      expect(vi.mocked(commands.emailSendDays).mock.calls.at(-1)![2]).toEqual(["held@x.com"]);
+      expect(emailSendDraftMock.mock.calls[0][0].left_out).toEqual(["held@x.com"]);
+    });
+
+    test("gives no warning when the earlier send had left them out", async () => {
+      emailSendDraftMock.mockResolvedValueOnce({
+        status: "ok",
+        data: { recipient_count: 1, send_id: "s", deduped: true, left_out: ["held@x.com"] },
+      });
+      mount(ctx());
+      clickSendThroughRecap();
+      await drain();
+      const banner = document.querySelector('[data-role="composer-banner"]')!.textContent;
+      expect(banner).toContain("already sent earlier");
+      expect(banner).not.toContain("left-out list was not applied");
+    });
   });
 
   test("destroy without edits does not save", () => {
@@ -354,21 +390,56 @@ describe("email composer surface", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  // The banner must be inserted before .moss-composer__body (not below it)
-  // and must carry role="alert" for screen-reader announcement.
-  test("error banner is inserted before .moss-composer__body", async () => {
+  test("readers still uploading are named in plain words, and the composer stays open", async () => {
+    emailSendDraftMock.mockResolvedValueOnce({ status: "error", error: "readers_uploading" });
+    const { onClose } = mount();
+    clickSendThroughRecap();
+    await drain();
+    expect(document.querySelector('[data-role="composer-banner"]')?.textContent)
+      .toBe("Some readers are still being added. Nothing was sent. Try again in a few minutes.");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("the wait for readers shows from the press on, and a site that is not online yet is named where Send was pressed", async () => {
+    vi.mocked(commands.emailAwaitedReaders).mockResolvedValueOnce({ status: "ok", data: ["ann@example.test"] });
+    let refuse!: (r: { status: "error"; error: string }) => void;
+    emailSendDraftMock.mockReturnValueOnce(new Promise((r) => { refuse = r; }));
+    mount();
+    clickSendThroughRecap();
+    await drain();
+    const sheet = document.querySelector(".moss-composer__recap-btns")!.parentElement!;
+    const wait = sheet.querySelector('[data-role="recap-wait"]')!;
+    const send = sheet.querySelector<HTMLButtonElement>('[data-action="recap-send"]')!;
+    expect(wait.textContent).toBe("Adding your readers before sending…");
+    expect(send.disabled).toBe(true);
+    refuse({ status: "error", error: "readers_not_online" });
+    await drain();
+    expect(wait.textContent).toBe("");
+    expect(send.disabled).toBe(false);
+    expect(sheet.querySelector('[data-role="composer-banner"]')?.textContent).toBe("Your site is not online yet. Nothing was sent.");
+  });
+
+  test("readers that could not be checked are named in plain words", async () => {
+    emailSendDraftMock.mockResolvedValueOnce({ status: "error", error: "readers_unchecked" });
+    mount();
+    clickSendThroughRecap();
+    await drain();
+    expect(document.querySelector('[data-role="composer-banner"]')?.textContent)
+      .toBe("Your readers could not be checked. Nothing was sent. Try again.");
+  });
+
+  // The confirm sheet covers the letter, so a refusal behind it is not seen.
+  // It must carry role="alert" for screen-reader announcement.
+  test("error banner is in the confirm sheet, above its buttons, and goes with the sheet", async () => {
     emailSendDraftMock.mockResolvedValueOnce({ status: "error", error: "Network failure" });
     mount();
     clickSendThroughRecap();
     await drain();
 
     const banner = document.querySelector('[data-role="composer-banner"]')!;
-    const body = document.querySelector(".moss-composer__body")!;
-    expect(banner).not.toBeNull();
-    expect(body).not.toBeNull();
-    // banner must appear before body in DOM order
-    const position = banner.compareDocumentPosition(body);
-    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(banner.nextElementSibling?.className).toBe("moss-composer__recap-btns");
+    document.querySelector<HTMLButtonElement>('[data-action="recap-back"]')!.click();
+    expect(document.querySelector('[data-role="composer-banner"]')).toBeNull();
   });
 
   test("error banner has role='alert'", async () => {
@@ -488,6 +559,20 @@ describe("email composer surface", () => {
     expect(vi.mocked(followSend).mock.calls[0][0]).toMatchObject({ sendId: "s", total: 1 });
   });
 
+  test("a letter held at once is followed as held, never announced as sent", async () => {
+    emailSendDraftMock.mockResolvedValueOnce({
+      status: "ok",
+      data: { recipient_count: 0, send_id: "s", deduped: false, audience_size: 2000, state: "failed", held_reason: "60 of 600 addresses bounced" },
+    });
+    mount();
+    clickSendThroughRecap();
+    await drain();
+
+    expect(vi.mocked(followSend).mock.calls[0][0]).toMatchObject({ sendId: "s", sent: 0, total: 2000, held: true });
+    expect(showAckMock).not.toHaveBeenCalled();
+    expect(mockEmit.mock.calls.filter(([name]) => name === EMAIL_SEND_RESULT_EVENT)).toEqual([[EMAIL_SEND_RESULT_EVENT, { sent: 0, failed: 2000 }]]);
+  });
+
   test("a send the server is still finishing is followed in the background, and the composer closes", async () => {
     emailSendDraftMock.mockResolvedValueOnce({
       status: "ok",
@@ -507,8 +592,9 @@ describe("email composer surface", () => {
 
     followed.onSent(2000);
     expect(showAckMock).toHaveBeenCalledWith(expect.stringContaining("2,000"), { persistent: true });
+    expect(mockEmit).toHaveBeenLastCalledWith(EMAIL_SEND_RESULT_EVENT, { sent: 2000, failed: 0, followed: true });
     followed.onStopped(100);
-    expect(mockEmit).toHaveBeenLastCalledWith(EMAIL_SEND_RESULT_EVENT, { sent: 100, failed: 1900 });
+    expect(mockEmit).toHaveBeenLastCalledWith(EMAIL_SEND_RESULT_EVENT, { sent: 100, failed: 1900, followed: true });
   });
 
   test("success calls showAck with persistent:true (durable result)", async () => {
@@ -2528,5 +2614,29 @@ describe("mountEmailComposer — verdict-subscription window (gap 1)", () => {
     mockEmit.mockClear();
     shutFromShell();
     expect(mockEmit).toHaveBeenCalledWith("email-room-closed", {});
+  });
+});
+
+describe("how long a long letter takes", () => {
+  const openRecap = async (days: number | null | Error) => {
+    vi.mocked(commands.emailSendDays).mockImplementationOnce(async () => {
+      if (days instanceof Error) throw days;
+      return days;
+    });
+    const { container } = mount();
+    container.querySelector<HTMLButtonElement>('[data-action="send-now"]')!.click();
+    const send = container.querySelector<HTMLButtonElement>('[data-action="recap-send"]')!;
+    expect(send.disabled, "the answer holds nothing up").toBe(false);
+    await vi.waitFor(() => expect(commands.emailSendDays).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    return container.querySelector(".moss-composer__recap")!.textContent!;
+  };
+
+  test("the confirm step says the days the server gives, from two up", async () => {
+    expect(await openRecap(5)).toContain("Sends over about 5 days.");
+  });
+
+  test.each([[1], [null], [new Error("offline")]])("says nothing for %s", async (days) => {
+    expect(await openRecap(days)).not.toContain("Sends over");
   });
 });

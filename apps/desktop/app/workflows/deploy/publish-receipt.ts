@@ -23,7 +23,7 @@ import { info } from '@symbiosis-lab/moss-ui/ui/log';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { showToast, showAck } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { BaseModal } from '@symbiosis-lab/moss-ui/ui/shared/ui/base-modal';
-import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { t, formatNumber } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { createCopyButton } from '@symbiosis-lab/moss-ui/ui/shared/ui/copy-button';
 import { pageUrl } from '@symbiosis-lab/moss-ui/ui/shared/page-url';
 import {
@@ -190,6 +190,7 @@ export function uploadedDetail(u: PublishReceiptUploaded): string {
  * a jump cut but the text still swaps at the same 100ms mark either way.
  */
 function fadeSwapText(el: HTMLElement, text: string): void {
+  if (el.textContent === text && !el.classList.contains('fading')) return;
   el.classList.add('fading');
   setTimeout(() => {
     el.textContent = text;
@@ -825,7 +826,8 @@ export function applyPublishVerdictToReceipt(verdict: {
   generation: string;
 }): void {
   if (verdict.state === 'unreachable') return;
-  if (verdict.origin === 'publish') {
+  // A later check of the same publish answers for its receipt too.
+  if (verdict.origin === 'publish' || lastVerdict?.generation === verdict.generation) {
     // An empty page list (the probe never confirmed the generation) keeps the last one's pages.
     const pages = verdict.pages.length > 0 || lastVerdict?.generation !== verdict.generation ? verdict.pages : lastVerdict.pages;
     lastVerdict = { generation: verdict.generation, state: verdict.state, pages };
@@ -844,6 +846,10 @@ export function applyPublishVerdictToReceipt(verdict: {
     inlineLink: { label: host, url: verdict.url },
   });
 }
+
+/** What to say of a letter held after its first readers; null when it reached nobody or everybody. */
+export const partlySent = ({ sent, failed }: { sent: number; failed: number }): string | null =>
+  sent > 0 && failed > 0 ? t('copies.sent_of', { sent: formatNumber(sent), total: formatNumber(sent + failed) }) : null;
 
 export function noteEmail(outcome: NewsletterOutcome): void {
   const r = lastRun?.receipt ?? null;

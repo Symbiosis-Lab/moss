@@ -99,7 +99,7 @@ const desktop: DesktopHost = {
   },
   hostingEnvironment: (folder) => commands.getHostingEnvironment(folder),
   startWriting: (folder) => commands.onboardingStartWriting(folder),
-  importSite: (source, path) => startImport({ source, typed: true, target: { kind: 'folder', path } }),
+  importSite: (source, path, startsSite) => startImport({ source, typed: true, target: { kind: 'folder', path }, startsSite }),
   openPluginsView: (folder) => commands.openPluginsView(folder),
   comments: {
     hide: (...args) => commands.hideComment(...args),

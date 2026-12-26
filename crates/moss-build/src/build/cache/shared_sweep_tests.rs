@@ -246,10 +246,7 @@ fn convert_over_a_wrong_size(s: &Shared, original: &Path) -> (PathBuf, Transform
         ].into_iter().collect(),
     };
     cache.put(&record, RecordMode::Request).unwrap();
-    let (staging, temp) = (s.b.project_root().join("staging"), s.b.project_root().join("temp"));
-    fs::create_dir_all(&staging).unwrap();
-    fs::create_dir_all(&temp).unwrap();
-    convert_single_image(original, &source, "photo.webp", &temp, &staging, cache.objects(), &cache, &config, None, None, &Default::default());
+    convert_single_image(original, &source, "photo.webp", cache.objects(), &cache, &config, None, None, &Default::default());
     let path = cache.record_path(&source);
     let after = serde_json::from_slice(&fs::read(&path).expect("the record is kept")).unwrap();
     (path, after)

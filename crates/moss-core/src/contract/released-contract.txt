@@ -531,6 +531,7 @@ config-key fields.*.until
 config-key forms.*.held
 config-key forms.*.inbox
 config-key forms.*.key
+config-key forms.*.publish_fields
 config-key forms.*.rejected
 config-key forms.*.title
 config-key map.layers.*.annotations

@@ -1214,59 +1214,21 @@ fn render_one(
         .unwrap_or_default();
     let listing = format!("{}{}", listing, place_children_html);
 
-    // Suppress the More link when the embed is on the folder's own home page
-    // (self-referential listing): a "More →" link to the page the reader is
-    // on is meaningless. The host page is the folder's home when its address
-    // is the folder's, which holds for a self-named embed like `![[Opera/]]`
-    // from `Opera/Opera.md` and for a folder whose home renames it with `url:`.
-    // A page not among the documents is judged by its source directory.
-    let is_self_listing = match all_docs.iter().find(|d| d.source_path.as_deref() == Some(from)) {
-        Some(host) => host.url_path == folder_home,
-        None => {
-            let note_dir = std::path::Path::new(from).parent().and_then(|p| p.to_str()).unwrap_or("");
-            is_index_source(from, all_docs) && moss_core::slug::slugify_path_segments(note_dir) == folder_id_slug
-        }
-    };
-
-    // An explicit target — `children_more:` frontmatter or the embed's own
-    // `more:<target>` param, unified into `parsed.more` — always wins, and
-    // fires even on a self-listing: its whole point is to send the reader
-    // somewhere OTHER than the page they're on, which is exactly the case
-    // the default More link suppresses. Its link text is the target page's
-    // own title ("Archive →") rather than the localised "More →" below,
-    // since the target is a named page, not "the rest of this folder".
-    // An unresolvable target is a broken reference: `children_more`'s
-    // bracket form is also caught by the frontmatter-wikilink pass (same
-    // path `cover`/`sidebar`/`children_source` go through), but the embed's
-    // `more:` has no such pass, so the warning below is this field's only
-    // one — omitted either way rather than falling back to the folder's own URL.
-    //
-    // Absent that, fall back to the folder's own page — suppressed on a
-    // self-listing (meaningless: a "More →" back to the page you're already
-    // on) and on a pseudo-folder (`target_doc.is_some()`; a claimed term has
-    // no page at `/<key>/` for More to land on — a dead link would 404).
     let path_resolver = crate::build::assets::paths::PathResolver::new()
         .with_dir_overrides(dir_overrides.clone());
-    let more_link: Option<String> = if !truncated
-        || parsed.more.as_deref() == Some("none")
-    {
-        // `more:none` (or `children_more: none`) draws no link at all, for a
-        // page that writes its own under the listing.
-        None
-    } else if let Some(more_ref) = parsed.more.as_deref() {
-        match moss_core::page::listing::more_target(more_ref, from, all_docs) {
-            Some(doc) => Some(moss_core::page::listing::more_link_html(doc, |url| path_resolver.resolve_url(url))),
-            None => {
-                crate::build::cli_output::log_warn_problem!(
-                    "[{from_md_path}] the More link target \"{more_ref}\" does not resolve to a page. Omitting the More link."
-                );
-                None
-            }
-        }
-    } else if !is_self_listing && target_doc.is_some() {
-        Some(moss_core::page::listing::more_paragraph(&folder_id_slug, crate::i18n::t(site_lang, "more_link"), |url| path_resolver.resolve_url(url)))
+    let more = if truncated {
+        shown::more_link(parsed, from, &folder_id_slug, target_doc.is_some(), all_docs, site_lang)
     } else {
-        None
+        Ok(None)
+    };
+    let more_link: Option<String> = match more {
+        Ok(more) => more.map(|(address, label)| moss_core::page::listing::more_paragraph(&address, &label, |url| path_resolver.resolve_url(url))),
+        Err(more_ref) => {
+            crate::build::cli_output::log_warn_problem!(
+                "[{from_md_path}] the More link target \"{more_ref}\" does not resolve to a page. Omitting the More link."
+            );
+            None
+        }
     };
 
     let listing = match more_link {

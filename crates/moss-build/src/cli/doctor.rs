@@ -321,20 +321,23 @@ readers see. Or turn math off for the whole site:
 /// (`is_page_source`), so the report covers exactly the files that get
 /// published.
 pub(crate) fn markdown_files(folder: &Path) -> Vec<PathBuf> {
-    use crate::build::scan::classify::{is_page_path, left_out_of_site};
-    let mut files: Vec<PathBuf> = walkdir::WalkDir::new(folder)
-        .into_iter()
-        .filter_entry(|e| left_out_of_site(e).is_none())
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.into_path())
-        .filter(|p| is_page_path(p))
-        .collect();
-
+    let mut files: Vec<_> = markdown_paths(folder).filter_map(Result::ok).collect();
     // WalkDir order is filesystem order; sort so two runs over the same vault
     // produce diffable output.
     files.sort();
     files
+}
+
+/// Filing cannot skip a failed subtree: it could contain a conflicting form.
+pub(crate) fn markdown_paths(folder: &Path) -> impl Iterator<Item = Result<PathBuf, walkdir::Error>> {
+    use crate::build::scan::classify::{is_page_path, left_out_of_site};
+    walkdir::WalkDir::new(folder).into_iter()
+        .filter_entry(|e| left_out_of_site(e).is_none())
+        .filter_map(|entry| match entry {
+            Ok(e) if e.file_type().is_file() && is_page_path(e.path()) => Some(Ok(e.into_path())),
+            Ok(_) => None,
+            Err(e) => Some(Err(e)),
+        })
 }
 
 fn print_usage() {

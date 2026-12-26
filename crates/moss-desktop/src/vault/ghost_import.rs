@@ -2,7 +2,9 @@
 //! bundle, ends the session, and clears the browser before anything is imported.
 pub mod bundle;
 mod http;
+mod refusal;
 pub use http::resolve_admin;
+pub(crate) use refusal::Refusal;
 use bundle::Bundle;
 use http::{Admin, SESSION_COOKIE};
 use moss_build::vault::import::{ImportOptions, RecognisedSource, SourceKind};
@@ -93,7 +95,7 @@ fn captured_cookie(cookies: Vec<crate::system::window::ExtractedCookie>, host: &
         && c.domain.trim_start_matches('.').eq_ignore_ascii_case(host) && !c.value.is_empty());
     let first = matches.next().map(|c| c.value);
     if matches.next().is_some() {
-        return Err("Ghost returned more than one admin session. Sign in again.".into());
+        return Err(Refusal::SignInAgain.into());
     }
     Ok(first)
 }
@@ -128,7 +130,7 @@ pub async fn export(panel: &impl LoginPanel, source: &str, cache: &Path, admin_u
                 Signal::Continue => {}
             }
             if tokio::time::Instant::now() >= deadline {
-                return Err("Ghost sign-in timed out.".into());
+                return Err(Refusal::SignInTimedOut.into());
             }
             match panel.cookies(&host).await {
                 Ok(cookies) => {

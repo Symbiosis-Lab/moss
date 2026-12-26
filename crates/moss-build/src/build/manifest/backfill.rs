@@ -155,12 +155,25 @@ pub fn removed_for_seal(mp: &MossPaths, sealed: &SiteHashes) -> Vec<change_set::
         return Vec::new();
     };
     let mut removed = change_set::removed_addresses(&baseline, sealed, |src| mp.project_root().join(src).symlink_metadata().is_ok());
-    // Strangers' pages come and go: one that was emptied, grew too large or lost
-    // its address to another is gone as if deleted, so no visitor can stop a publish.
-    // A page its owner moved to a plain folder is protected like any other.
-    let folders = crate::build::scan::members::plain_folders(mp.project_root());
-    for page in removed.iter_mut().filter(|page| page.source.as_deref().is_some_and(|source| folders.is_guest(source))) {
-        if page.reason == change_set::RemovalReason::Unexplained { page.reason = change_set::RemovalReason::AuthorRemoved; }
+    let mut unexplained = removed.iter_mut().filter(|page| page.reason == change_set::RemovalReason::Unexplained).peekable();
+    // Both lookups below read the config, and most seals remove nothing.
+    if unexplained.peek().is_some() {
+        let folders = crate::build::scan::members::plain_folders(mp.project_root());
+        let unpublished = crate::config::unpublished_folders(mp.project_root());
+        let in_an_inbox = |source: &str| unpublished.iter().any(|(folder, why)| {
+            *why == moss_core::source_edit::policy::LeftOut::FormInbox && std::path::Path::new(source).starts_with(folder)
+        });
+        for page in unexplained {
+            let Some(source) = page.source.as_deref() else { continue };
+            // Strangers' pages come and go: one that was emptied, grew too large or lost
+            // its address to another is gone as if deleted, so no visitor can stop a publish.
+            // A page its owner moved to a plain folder is protected like any other.
+            if folders.is_guest(source) {
+                page.reason = change_set::RemovalReason::AuthorRemoved;
+            } else if in_an_inbox(source) {
+                page.reason = change_set::RemovalReason::InInbox;
+            }
+        }
     }
     removed
 }

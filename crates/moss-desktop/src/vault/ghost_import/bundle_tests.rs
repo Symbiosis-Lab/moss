@@ -323,7 +323,7 @@ fn the_start_sweep_deletes_a_record_its_import_never_wrote_readers_beside() {
 }
 
 #[cfg(unix)]
-fn staged(data: &Path, site: &Path, json: &[u8]) {
+pub(super) fn staged(data: &Path, site: &Path, json: &[u8]) {
     staged_source(data, site, "https://example.com/", json);
 }
 

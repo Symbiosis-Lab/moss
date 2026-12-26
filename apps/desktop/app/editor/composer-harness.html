@@ -227,6 +227,12 @@ When we sit with ourselves long enough, something shifts.
       async emailSiteLangs(_projectPath) {
         return { status: 'ok', data: MOCK_EMAIL_AUDIENCES };
       },
+      async emailAwaitedReaders(_folder) {
+        return { status: 'ok', data: [] };
+      },
+      async emailSendDays(_projectPath, _audience, _leftOut) {
+        return null;
+      },
       async emailListSubscribers(_projectPath) {
         return { status: 'ok', data: MOCK_SUBSCRIBERS };
       },

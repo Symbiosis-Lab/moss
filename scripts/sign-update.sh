@@ -4,11 +4,12 @@
 #
 #   VERSION=X.Y.Z UPDATER_KEY_ID=... TAURI_SIGNING_PRIVATE_KEY_BASE64=... scripts/sign-update.sh <file>...
 #
-# Writes <file>.sig beside each file. The key is the key file exactly as
-# `tauri signer generate` writes it, which is already base64. A key encoded
-# once more is decoded here, since a stored secret cannot be read back and
-# fixed. The password is empty. Without a key, a dry run (DRY_RUN=true) leaves
-# the files unsigned and a release fails.
+# Writes <file>.sig beside each file. With TAURI_SIGNING_OLD_KEY_BASE64 it also
+# writes <file>.old-key.sig, by the one key apps up to 0.15.32 trust. A key is
+# the key file exactly as `tauri signer generate` writes it, which is already
+# base64. A key encoded once more is decoded here, since a stored secret cannot
+# be read back and fixed. The password is empty. Without a key, a dry run
+# (DRY_RUN=true) leaves the files unsigned and a release fails.
 #
 # Installed apps take an update only when its signature is by the key they
 # already trust, UPDATER_KEY_ID, so a signature by any other key fails here.
@@ -29,6 +30,12 @@ if [ -z "${TAURI_SIGNING_PRIVATE_KEY_BASE64:-}" ]; then
   exit 1
 fi
 : "${UPDATER_KEY_ID:?UPDATER_KEY_ID is required}"
+
+if [ -n "${TAURI_SIGNING_OLD_KEY_BASE64:-}" ]; then
+  env -u TAURI_SIGNING_OLD_KEY_BASE64 TAURI_SIGNING_PRIVATE_KEY_BASE64="$TAURI_SIGNING_OLD_KEY_BASE64" \
+    UPDATER_KEY_ID=78A8A7FB6895BF72 bash "$0" "$@"
+  for FILE in "$@"; do mv "$FILE.sig" "$FILE.old-key.sig"; done
+fi
 
 is_key_file() {
   local text

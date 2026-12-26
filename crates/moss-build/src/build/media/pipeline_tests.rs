@@ -1530,7 +1530,7 @@ fn decoded_webp_dims(path: &std::path::Path) -> (u32, u32) {
     (img.width(), img.height())
 }
 
-/// The background image worker (`convert_single_image`) writing the RESIZED
+/// The background image worker writing the RESIZED
 /// base into `staging`, using the SAME moss_dir-derived object store +
 /// transform cache that `copy_deferred_assets` reads. This is the sole
 /// writer of the resized base for a converted webp source.
@@ -1547,16 +1547,12 @@ fn run_converter_base(
         paths.cache_transforms(),
         ObjectStore::new(paths.cache_objects()),
     );
-    let temp = paths.cache_tmp();
-    std::fs::create_dir_all(&temp).unwrap();
     let source_oid = ObjectStore::hash_file(source_webp).unwrap();
     let cfg = crate::build::media::image::ImageCompressionConfig::default();
     let outcome = crate::build::media::image::convert_single_image(
         source_webp,
         &source_oid,
         relative_webp,
-        &temp,
-        staging,
         &objects,
         &transforms,
         &cfg,
@@ -1569,6 +1565,10 @@ fn run_converter_base(
         "converter must succeed: {:?}",
         outcome.error
     );
+    objects.link_to(&outcome.webp_oid.unwrap(), &staging.join(relative_webp)).unwrap();
+    for rung in outcome.rungs {
+        objects.link_to(&rung.oid.unwrap(), &staging.join(moss_core::asset_paths::to_webp_rung(relative_webp, rung.width))).unwrap();
+    }
 }
 
 fn planned_images(source: &Path, moss_dir: &Path) -> Vec<crate::build::media::image::ImageConversionItem> {

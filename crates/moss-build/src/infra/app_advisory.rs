@@ -100,6 +100,12 @@ advisory_strings! {
     site_needs_newer_moss => { en: "This site needs moss {needed} or later; this is moss {running}, so some pages may look wrong here. Update moss to see the site as designed and to publish it.", zh_hans: "这个网站需要青苔 {needed} 或更新版本；当前是 {running}，因此这里的部分页面可能显示不正确。请更新青苔，以按设计查看并发布网站。", zh_hant: "這個網站需要青苔 {needed} 或更新版本；目前是 {running}，因此這裡的部分頁面可能顯示不正確。請更新青苔，以按設計檢視並發佈網站。", de: "Diese Website braucht moss {needed} oder neuer; dies ist moss {running}, daher sehen manche Seiten hier womöglich falsch aus. Aktualisiere moss, um die Website wie gestaltet zu sehen und sie zu veröffentlichen." },
     plugin_needs_newer_moss => { en: "The plugin ‘{plugin}’ in this site needs moss {needed} or later; this is moss {running}. Update moss to use it and to publish the site.", zh_hans: "这个网站的插件“{plugin}”需要青苔 {needed} 或更新版本；当前是 {running}。请更新青苔，以使用它并发布网站。", zh_hant: "這個網站的插件「{plugin}」需要青苔 {needed} 或更新版本；目前是 {running}。請更新青苔，以使用它並發佈網站。", de: "Das Plugin „{plugin}“ dieser Website braucht moss {needed} oder neuer; dies ist moss {running}. Aktualisiere moss, um es zu nutzen und die Website zu veröffentlichen." },
     plugin_floor_unreadable => { en: "The plugin ‘{plugin}’ in this site names a moss version moss can't read: {floor}. Update or remove the plugin to publish the site.", zh_hans: "这个网站的插件“{plugin}”写的青苔版本号无法识别：{floor}。请更新或移除这个插件，才能发布网站。", zh_hant: "這個網站的插件「{plugin}」寫的青苔版本號無法識別：{floor}。請更新或移除這個插件，才能發佈網站。", de: "Das Plugin „{plugin}“ dieser Website nennt eine moss-Version, die moss nicht lesen kann: {floor}. Aktualisiere oder entferne das Plugin, um die Website zu veröffentlichen." },
+    inbox_pages_public => {
+        en: "Pages in a form's inbox are public on your site: {list}. An inbox is private. Publish to take them offline, or move them out of the inbox to keep them public.",
+        zh_hans: "你的网站上公开着表单收件箱里的页面：{list}。收件箱是私密的。发布即可让它们下线；想继续公开，请把它们移出收件箱。",
+        zh_hant: "你的網站上公開著表單收件匣裡的頁面：{list}。收件匣是私密的。發佈即可讓它們下線；想繼續公開，請把它們移出收件匣。",
+        de: "Seiten im Eingang eines Formulars sind auf deiner Website öffentlich: {list}. Ein Eingang ist privat. Veröffentliche, um sie offline zu nehmen, oder verschiebe sie aus dem Eingang, damit sie öffentlich bleiben."
+    },
     // Addresses the last publish served that this build does not, with no
     // deleted source to explain them. No " — " here: `groupNotices` splits on it.
     addresses_going_offline => {

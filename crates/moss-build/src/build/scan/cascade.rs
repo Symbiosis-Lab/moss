@@ -95,7 +95,10 @@ fn report_cascade_values(
     fields: &[moss_core::fields::FieldDecl],
 ) {
     let page = doc.source_path.as_deref().unwrap_or(doc.url_path.as_str());
-    for key in cascade.keys().filter(|k| k.as_str() != "members" && !CASCADE_KEYS.contains(&k.as_str()) && cascadable_field(fields, k.as_str()).is_none()) {
+    // SourcePolicy resolves both access keys before the field cascade.
+    for key in cascade.keys().map(String::as_str).filter(|key| {
+        !matches!(*key, "members" | "access") && !CASCADE_KEYS.contains(key) && cascadable_field(fields, key).is_none()
+    }) {
         log::warn!(
             "[{page}] cascade key \"{key}\" is not a key cascade carries ({}) or a declared field; it has no effect",
             CASCADE_KEYS.join(", ")
@@ -572,27 +575,23 @@ mod tests {
         // The first call installs the capturing logger, so it must run before the warning.
         crate::build::cache::tests::logged_count(log::Level::Warn, "");
         let mut parent = make_doc("Docs", "docs/index.html");
-        let mut cascade = HashMap::new();
-        cascade.insert(
-            "unknown_field".to_string(),
-            serde_yaml::to_value("some value").unwrap(),
-        );
-        cascade.insert(
-            "nav".to_string(),
-            serde_yaml::to_value(true).unwrap(),
-        );
-        parent.cascade = Some(cascade);
+        parent.cascade = Some(HashMap::from([
+            ("unknown_field".into(), serde_yaml::Value::String("some value".into())),
+            ("access".into(), serde_yaml::Value::String("invitees".into())),
+            ("nav".into(), serde_yaml::Value::Bool(true)),
+        ]));
 
         let child = make_doc("Page", "docs/page/index.html");
 
         let mut docs = vec![parent, child];
         apply_cascade(&mut docs, &[]);
 
-        // Known key should still work
         assert_eq!(docs[1].nav, Some(true));
-        // The unknown key is not applied to any field...
         assert_eq!(docs[1].description, None);
-        // ...and is reported, not dropped without a word.
+        assert_eq!(
+            crate::build::cache::tests::logged_count(log::Level::Warn, r#"[docs/index.html] cascade key "access""#),
+            0
+        );
         assert_eq!(
             crate::build::cache::tests::logged_count(log::Level::Warn, "cascade key \"unknown_field\""),
             1

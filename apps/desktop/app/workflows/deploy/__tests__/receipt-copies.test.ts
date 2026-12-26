@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { adoptCopy, buildCopiesRow, copiesHeadline, copyFromSent, fixCopy, withoutSkipped, type CopyFixContext, type ReceiptCopies } from '../receipt-copies';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
-import { adoptCopyAt, sendCopies, setPostChannel } from '../../../platform/copies';
+import { eventBus, Events } from '@symbiosis-lab/moss-ui/ui/context/event-bus';
+import { adoptCopyAt, askWhoIsSignedIn, sendCopies, setPostChannel } from '../../../platform/copies';
 
-vi.mock('../../../platform/copies', () => ({ sendCopies: vi.fn(), adoptCopyAt: vi.fn(), setPostChannel: vi.fn() }));
+vi.mock('../../../platform/copies', () => ({ askWhoIsSignedIn: vi.fn(), sendCopies: vi.fn(), adoptCopyAt: vi.fn(), setPostChannel: vi.fn() }));
 
 const copies = (): ReceiptCopies => ({ kind: 'new', post: 'notes/a.md', copies: [{ channel: 'mastodon', name: 'Mastodon', state: 'failed', cause: 'network' }] });
 
@@ -49,6 +50,33 @@ describe('a copy row fix', () => {
     const ctx = context();
     fixCopy('mastodon', 'check', ctx);
     expect(sendCopies).toHaveBeenCalledWith('/site', 'https://example.org', true, { only_source: 'notes/a.md', only_channel: 'mastodon', retry: [] }, expect.any(Function));
+  });
+
+  test("Check on a copy held for an account with no name asks the network who is signed in, then sends", async () => {
+    const calls: string[] = [];
+    vi.mocked(askWhoIsSignedIn).mockImplementation(async () => (calls.push('connect'), true));
+    vi.mocked(sendCopies).mockImplementation(async () => (calls.push('send'), []));
+    const ctx = context();
+    const held = copyFromSent('mastodon', 'Mastodon', [{ channel: 'mastodon', source_path: 'notes/a.md', outcome: 'held', why: 'unnamed_account', reason: '' }], 'notes/a.md');
+    ctx.copies = ctx.current = { kind: 'new', post: 'notes/a.md', copies: [held] };
+    const row = buildCopiesRow(ctx.copies, { openUrl: () => {} }, true);
+    expect(row.querySelector('[data-action="check"]')).not.toBeNull();
+    fixCopy('mastodon', 'check', ctx);
+    expect(ctx.current.copies[0].state, 'the row answers the press before the network does').toBe('sending');
+    await vi.waitFor(() => expect(calls).toEqual(['connect', 'send']));
+    await vi.waitFor(() => expect(ctx.current.copies[0], 'nothing was sent, so it is held as before').toEqual(held));
+  });
+
+  test("Check whose sign-in could not run sends nothing and opens the channel's settings", async () => {
+    vi.mocked(askWhoIsSignedIn).mockResolvedValue(false);
+    const emit = vi.spyOn(eventBus, 'emit');
+    const ctx = context();
+    const held = copyFromSent('mastodon', 'Mastodon', [{ channel: 'mastodon', source_path: 'notes/a.md', outcome: 'held', why: 'unnamed_account', reason: '' }], 'notes/a.md');
+    ctx.copies = ctx.current = { kind: 'new', post: 'notes/a.md', copies: [held] };
+    fixCopy('mastodon', 'check', ctx);
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(Events.OPEN_SETTINGS_MODAL, { section: 'mastodon' }));
+    expect(ctx.current.copies[0]).toEqual(held);
+    expect(sendCopies).not.toHaveBeenCalled();
   });
 
   test('Skip writes the post, as the channel button does, and the row reads skipped', async () => {

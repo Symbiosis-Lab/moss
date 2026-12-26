@@ -11,7 +11,7 @@
         "crates/moss-build/src/build/folder_embed.rs": 900,
         "crates/moss-build/src/build/markdown/pipeline.rs": 1300,
         "crates/moss-build/src/build/media/ffmpeg.rs": 900,
-        "crates/moss-build/src/build/media/image.rs": 1700,
+        "crates/moss-build/src/build/media/image.rs": 1600,
         "crates/moss-build/src/build/media/pipeline.rs": 1200,
         "crates/moss-build/src/build/media/video.rs": 1400,
         "crates/moss-build/src/build/pipeline.rs": 1400,
@@ -147,7 +147,6 @@
         "crates/moss-build/src/build/features.rs::generate_native_slots": 300,
         "crates/moss-build/src/build/markdown/pipeline.rs::process_markdown_file": 650,
         "crates/moss-build/src/build/markdown/typed_renderers.rs::render_hero_html_typed": 350,
-        "crates/moss-build/src/build/media/image.rs::convert_single_image": 250,
         "crates/moss-build/src/build/media/image.rs::run_image_conversion": 350,
         "crates/moss-build/src/build/media/image.rs::dispatch_image_conversions_at": 250,
         "crates/moss-build/src/build/media/video.rs::convert_single_video": 250,
@@ -161,7 +160,7 @@
         "crates/moss-build/src/build/scan/scan.rs::scan_folder_with_dedup_emit_with_error": 350,
         "crates/moss-build/src/engine.rs::engine_loop": 250,
         "crates/moss-build/src/engine/host_fns.rs::dispatch_command_core": 300,
-        "crates/moss-build/src/ops/serve/router.rs::start_server": 400,
+        "crates/moss-build/src/ops/serve/router.rs::start_server": 350,
         "crates/moss-build/src/ops/watch/sweep/tick.rs::run": 400,
         "crates/moss-build/src/vault/import/scrape/run.rs::scrape_into": 350,
         "crates/moss-core/src/ast/hooks.rs::render_shortcode": 350,
@@ -235,7 +234,7 @@
       "letter": "d",
       "disposition": "permanent-tripwire",
       "armed": true,
-      "value": 104
+      "value": 103
     },
     "host_fn_parity": {
       "letter": "m",
@@ -279,7 +278,7 @@
         "crates/moss-build/src/syndication/shape.rs:306": 1,
         "crates/moss-build/src/cli/agents/skill_package.rs:223": 1,
         "crates/moss-build/src/cli/doctor.rs:93": 1,
-        "crates/moss-build/src/build/render/page_chrome.rs:371": 1
+        "crates/moss-build/src/build/render/page_chrome.rs:381": 1
       }
     },
     "raw_z_index": {
@@ -309,10 +308,10 @@
         "crates/moss-core/src/page.rs:267": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:307": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:310": 1,
-        "crates/moss-core/src/ast/shortcode_extract.rs:2114": 1,
         "crates/moss-core/src/page/excerpt.rs:369": 1,
         "crates/moss-core/src/frontmatter/members.rs:263": 1,
-        "crates/moss-core/src/frontmatter/members.rs:264": 1
+        "crates/moss-core/src/frontmatter/members.rs:264": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:2112": 1
       }
     },
     "app_host_surface": {

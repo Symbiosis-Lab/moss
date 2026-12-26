@@ -130,6 +130,37 @@ describe("scrollToSourceLine (what the editor asks the preview to do)", () => {
   const request = (over: Partial<ScrollRequest> = {}): ScrollRequest =>
     ({ atTop: false, atBottom: false, onlyIfOffscreen: false, ...over });
 
+  it("the file ends above generated content, whatever lines a footer from another file carries", () => {
+    document.body.insertAdjacentHTML("beforeend", '<footer data-source-file="footer.md"><p id="foot" data-source-line="99">Footer</p></footer>');
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 5000 });
+    for (const [id, y] of [["h3", 20], ["p7", 160], ["foot", 4900]] as const) {
+      vi.spyOn(document.getElementById(id)!, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(0, y - window.scrollY, 400, 40));
+    }
+    scrollToSourceLine(window, 8, request({ atBottom: true, onlyIfOffscreen: true }));
+    expect(scrollToCalls[0].top).toBe(0);
+  });
+
+  it.each([
+    ["shows it above the middle", 326 / 672, 4200],
+    ["leaves it at the top edge", 0.1, 3880],
+  ])("a page end that %s", (_, fraction, top) => {
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 5000 });
+    const bottom = 4200 + 800 * fraction;
+    vi.spyOn(document.getElementById("p7")!, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, bottom - 40 - window.scrollY, 400, 40));
+    scrollToSourceLine(window, 8, request({ atBottom: true }));
+    expect(scrollToCalls[0].top).toBeCloseTo(top);
+  });
+
+  it("scrolling below the last authored block does not pull the editor to EOF", () => {
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 1800 });
+    for (const el of document.querySelectorAll("h1,p")) {
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -900, 400, 40));
+    }
+    expect(readScrollPosition(window)).toEqual({ line: 0, atTop: false, atBottom: false });
+  });
+
   it("atTop goes to the top whatever the line, without scrollIntoView", () => {
     expect(scrollToSourceLine(window, 5, request({ atTop: true }))).toEqual({ line: 0, scrolled: true });
     expect(scrollToCalls).toEqual([{ top: 0, behavior: "smooth" }]);

@@ -196,6 +196,28 @@ fn refuse_removed_addresses(
     }
 }
 
+/// Why this site may not be replaced by a prebuilt folder: the live files only
+/// a build of its sources can send. Only the host knows them when this copy has
+/// no publish record.
+pub(crate) async fn hosted_files_refusal(client: &crate::seta::client::MossSetaClient, site_id: &str) -> Result<Option<String>, crate::seta::client::SetaError> {
+    use crate::seta::client::{SetaError, SITE_NOT_FOUND};
+    #[derive(serde::Deserialize)]
+    struct Manifest {
+        files: HashMap<String, String>,
+    }
+    let path = format!("/api/sites/{}/manifest", urlencoding::encode(site_id));
+    let live = match client.get_json::<Manifest>(&path).await {
+        // Transfer::open registers a site unknown to this host.
+        Err(SetaError::Api { status: 404, message }) if message == SITE_NOT_FOUND => return Ok(None),
+        result => result?,
+    };
+    let mut protected: Vec<_> = live.files.into_keys().filter(|p| crate::build::emit::members::withheld(p)).collect();
+    protected.sort();
+    Ok((!protected.is_empty()).then(|| {
+        format!("Nothing published. A prebuilt folder would remove these files: {}. Publish from the site's sources instead.", protected.join(", "))
+    }))
+}
+
 async fn push_prebuilt_inner(
     project_folder: &Path,
     prebuilt_dir: &Path,
@@ -242,24 +264,15 @@ async fn push_prebuilt_inner(
 
     let folder_str = project_folder.to_string_lossy().to_string();
 
-    // Registering used to happen here, and could not: a first prebuilt publish
-    // reached this block with `last_deployment_url` still empty — it is not
-    // written until the upload commits — so it registered a site the caller had
-    // registered seconds earlier, and seta's "pubkey must be fresh" check runs
-    // before its idempotent owner-match, which answers a legitimate re-register
-    // with a 400. C4g gave registration one owner,
-    // `crate::deploy::register_moss_host_site`, which every caller of this
-    // function reaches through `resolve_publish_inputs`. One of the block's
-    // three refusals was the artifact and went with it; the other two — an
-    // unverified pubkey, a name already taken — moved to that owner, so every
-    // route has them now instead of this one.
-
     sink.stage(
         progress::DeployStage::Syncing,
         0,
         0,
         &crate::infra::app_advisory::t("comparing_with_server"),
     );
+    if let Some(refusal) = hosted_files_refusal(&client, site_id).await.map_err(super::profile::profiled_refusal)? {
+        return Err(refusal.into());
+    }
     let transfer = super::transfer::Transfer {
         client: &client,
         site_id,

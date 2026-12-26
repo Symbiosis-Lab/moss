@@ -6,15 +6,15 @@
     "generator": "packages/moss-ui/scripts/build-demo.mjs"
   },
   "app_window_source": {
-    "commit": "a6de74db0b3d473e39f08cb7b49f9aa6f280e9b3",
+    "commit": "625e8e6e5325bf3952ebfee581a8533e227989b5",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "app_composer_source": {
-    "commit": "a6de74db0b3d473e39f08cb7b49f9aa6f280e9b3",
+    "commit": "625e8e6e5325bf3952ebfee581a8533e227989b5",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "engine_source": {
-    "commit": "e728dc6fa3166bbdf214263ec74caf69f910f9c8",
+    "commit": "377d747a12080b0ef386c6ec29eab3e7177ab1a4",
     "generator": "packages/obsidian-moss/scripts/build-wasm.mjs"
   }
 }

@@ -178,6 +178,7 @@ describe("handleImportUrl", () => {
     expect(importSite).toHaveBeenCalledWith(
       "https://example.com/post",
       "/site",
+      true,
     );
   });
 

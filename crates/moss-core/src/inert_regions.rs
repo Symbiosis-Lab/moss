@@ -52,6 +52,7 @@
 //! moss-build's `build::scan::scan`. They should move here as they are next
 //! touched.
 
+use pulldown_cmark::{Event, Tag};
 use std::ops::Range;
 
 /// Sorted, non-overlapping byte ranges of `markdown` that are inert.
@@ -67,17 +68,45 @@ pub struct InertRegions {
 }
 
 /// `markdown` without its HTML comments, except those `keep` answers true for.
-/// Code that shows a comment is left as written.
-pub fn without_comments(markdown: &str, keep: impl Fn(&str) -> bool) -> String {
-    let mut out = String::with_capacity(markdown.len());
-    let mut at = 0;
-    for range in InertRegions::scan(markdown).comments {
-        if !markdown.get(range.clone()).is_some_and(&keep) {
-            out.push_str(markdown.get(at..range.start).unwrap_or_default());
-            at = range.end;
+///
+/// A comment also stays where it is escaped or in the page parser's code (given
+/// the site's `math` setting) and [`InertRegions`] does not read it as a comment.
+/// A doubt drops it, since a wrong guess would publish a private comment.
+pub fn without_comments(markdown: &str, math: bool, keep: impl Fn(&str) -> bool) -> String {
+    let bytes = markdown.as_bytes();
+    if find_bytes(bytes, 0, bytes.len(), b"<!--").is_none() {
+        return markdown.to_string();
+    }
+    let (mut code, mut no_escapes) = (Vec::new(), Vec::new());
+    for (event, range) in crate::ast::pulldown(markdown, crate::ast::parser_options(math)).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => code.push(range),
+            Event::Html(_) | Event::InlineMath(_) | Event::DisplayMath(_) => no_escapes.push(range),
+            _ => {}
         }
     }
-    out.push_str(markdown.get(at..).unwrap_or_default());
+    let comments = InertRegions::scan(markdown).comments;
+    let within = |ranges: &[Range<usize>], at| ranges.iter().any(|range| range.contains(&at));
+    let mut out = String::with_capacity(markdown.len());
+    let (mut copied, mut at) = (0, 0);
+    while let Some(start) = find_bytes(bytes, at, bytes.len(), b"<!--") {
+        let before = bytes.get(at..start).unwrap_or_default();
+        let backslashes = before.iter().rev().take_while(|b| **b == b'\\').count();
+        // A backslash escapes nothing in raw HTML or a formula.
+        let escaped = backslashes % 2 == 1 && !within(&no_escapes, start);
+        let scanned = comments.iter().any(|range| range.start == start);
+        if (escaped || within(&code, start)) && !scanned {
+            at = start + "<!--".len();
+            continue;
+        }
+        // From two bytes in, so `<!-->` closes itself.
+        at = find_bytes(bytes, start + 2, bytes.len(), b"-->").map_or(bytes.len(), |i| i + 3);
+        if !markdown.get(start..at).is_some_and(&keep) {
+            out.push_str(markdown.get(copied..start).unwrap_or_default());
+            copied = at;
+        }
+    }
+    out.push_str(markdown.get(copied..).unwrap_or_default());
     out
 }
 

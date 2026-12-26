@@ -365,6 +365,9 @@ fn is_safe_base_url(address: &str) -> bool {
     url::Url::parse(address).is_ok_and(|url| is_safe_transport(&url))
 }
 
+/// The service declined one subscriber batch and stored nothing from it.
+pub const BATCH_CONFLICT: &str = "batch_conflict";
+
 /// These routes carry private reader data. Neither a redirect nor an error
 /// response may relay it to another endpoint or to a support log.
 fn private_subscribers(url: &url::Url) -> bool {
@@ -659,7 +662,11 @@ impl SetaError {
     pub(super) async fn from_failed_response(response: reqwest::Response) -> SetaError {
         let status = response.status().as_u16();
         if private_subscribers(response.url()) {
-            return SetaError::Api { status, message: "Subscriber sync failed.".into() };
+            // The body can name readers, so only this fixed code leaves it.
+            let refused = status == 409 && response.json::<serde_json::Value>().await
+                .is_ok_and(|body| body["error"] == BATCH_CONFLICT);
+            let message = if refused { BATCH_CONFLICT } else { "Subscriber sync failed." };
+            return SetaError::Api { status, message: message.into() };
         }
         // Logged below, and the log is what "Send logs" uploads: an auth session
         // id in the path is a bearer for its status route, so it is not written.
@@ -938,6 +945,22 @@ impl MossSetaClient {
         }
         let private = private_subscribers(resp.url());
         resp.json().await.map_err(|e| SetaError::Parse(if private { "Invalid subscriber response.".into() } else { e.to_string() }))
+    }
+
+    /// A signed call whose refusals the caller reads itself: the status and the
+    /// JSON body. An answer that is not JSON is the usual error.
+    pub(crate) async fn exchange(&self, method: Method, path: &str, body: Option<&serde_json::Value>) -> Result<(u16, serde_json::Value), SetaError> {
+        let request = match body {
+            Some(body) => self.signed_json(method, path, body)?,
+            None => self.signed(method, path, Bytes::new())?,
+        };
+        let resp = self.send(request).await?;
+        let status = resp.status().as_u16();
+        let is_json = resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json"));
+        if !is_json {
+            return Err(SetaError::from_failed_response(resp).await);
+        }
+        Ok((status, resp.json().await.map_err(|e| SetaError::Parse(e.to_string()))?))
     }
 
     /// Signed GET → deserialize JSON response.

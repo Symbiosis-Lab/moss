@@ -88,13 +88,7 @@ pub(super) fn save_if_unchanged(path: &Path, original: Option<&str>, content: &s
 
 /// An asset or stylesheet that arrived during the download belongs to the author.
 pub(super) fn create_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    create_complete(path, |file| file.write_all(bytes))
-}
-
-fn create_complete(path: &Path, fill: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
-    fill(temp.as_file_mut())?;
-    temp.persist_noclobber(path).map(|_| ()).map_err(|e| e.error)
+    crate::infra::atomic_write::create_complete(path, |file| file.write_all(bytes))
 }
 
 fn has_key(content: &str, key: &str) -> bool {

@@ -354,3 +354,10 @@ test('a redirect beside a lost page keeps "Publish anyway", since the lost page 
   await expect(page.locator('[data-action="publish-anyway"]')).toHaveText('Publish anyway');
   expect(await page.evaluate(() => (window as unknown as RedirectHarness).publishPreflightHarness.continued())).toBe(0);
 });
+
+test('the title takes focus when the dialog opens and draws no ring', async ({ page }) => {
+  await mount(page);
+  const title = page.locator('.moss-modal-title');
+  await expect(title).toBeFocused();
+  expect(await title.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+});

@@ -23,6 +23,27 @@ pub struct SiteSettingsContribution {
     /// Values moss keeps on this computer for the site and hands to a service.
     #[serde(default)]
     pub secrets: Vec<SiteSecret>,
+
+    /// Settings a service applies as they are saved, with no publish.
+    #[serde(default)]
+    pub live: Option<LiveSettings>,
+}
+
+/// The part of the plugin's table a moss service applies at once. moss sends
+/// `{"settings": {<keys>}, "base": <hash last synced here, or null>}` as a `PUT`
+/// on `path`; `live_settings` has the exchange. The folder stays the source.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct LiveSettings {
+    pub service: String,
+    pub path: String,
+    /// Top-level keys of the plugin's table. A key need not be published, or drawn.
+    pub keys: Vec<String>,
+    /// Where a site the service does not know is introduced, with its address and name.
+    #[serde(default)]
+    pub connect: Option<String>,
+    /// Told the sha256 of the plugin's published `public_data` file after each publish.
+    #[serde(default)]
+    pub published: Option<String>,
 }
 
 /// One button: a call to a service moss knows the address of, signed with the
@@ -99,6 +120,18 @@ impl SiteSettingsContribution {
             }
             if let Some(pattern) = &secret.pattern {
                 regex::Regex::new(pattern).map_err(|e| format!("site_settings secret `{id}`: `pattern` is not a regular expression: {e}"))?;
+            }
+        }
+        if let Some(live) = &self.live {
+            let key_ok = |k: &String| !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+            if live.keys.is_empty() || !live.keys.iter().all(key_ok) {
+                return Err("site_settings live: `keys` names at least one top-level key of the plugin's table".to_string());
+            }
+            if let Some(key) = live.keys.iter().find(|k| crate::config::plugin_view::is_secret_key(k)) {
+                return Err(format!("site_settings live: `{key}` looks like a secret; declare it under `secrets`"));
+            }
+            if ![Some(&live.path), live.connect.as_ref(), live.published.as_ref()].into_iter().flatten().all(|p| service_path_ok(p)) {
+                return Err("site_settings live: a path starts with one / and may hold only `{site}` as a placeholder".to_string());
             }
         }
         use moss_core::untrusted_text::{bounded, MAX_NAME};

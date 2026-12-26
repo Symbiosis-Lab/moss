@@ -2,7 +2,7 @@ use super::*;
 use std::path::Path;
 
 fn segment(html: &str) -> String {
-    segment_html(words().expect("the segmenter pack loads"), html).expect("rewrite should succeed")
+    segment_html(words().expect("the segmenter pack loads"), html).expect("rewrite should succeed").unwrap_or_else(|| html.to_string())
 }
 
 /// The segmenter pack splits Han text exactly where ICU's compiled-in data
@@ -20,6 +20,17 @@ fn the_pack_breaks_han_text_where_the_compiled_in_data_did() {
     for (run, expected) in cases {
         assert_eq!(words.segment_str(run).collect::<Vec<_>>(), expected, "{run}");
     }
+}
+
+/// The byte check turns away every Latin page without decoding it, and lets
+/// through both ends of every Han range.
+#[test]
+fn latin_text_is_turned_away_by_its_bytes_and_no_han_is() {
+    assert!(!may_hold_han("Plain “quoted” words — café, naïve… €5 ™ → ✓".repeat(500).as_bytes()));
+    for c in ['\u{3400}', '\u{4DBF}', '\u{4E00}', '\u{9FFF}', '\u{F900}', '\u{FAFF}', '\u{20000}', '\u{2A6DF}', '\u{2A700}', '\u{2EBEF}', '\u{2F800}', '\u{2FA1F}'] {
+        assert!(is_han(c) && holds_han(&format!("{}{c}", "a".repeat(5000))), "{c:?}");
+    }
+    assert!(!holds_han("かな 한국어 🙂"));
 }
 
 /// Latin text must survive byte-for-byte: the segmentation pass is a no-op

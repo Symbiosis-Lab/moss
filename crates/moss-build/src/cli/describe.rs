@@ -108,7 +108,7 @@ fn plugin_hooks() -> Vec<PluginHookInfo> {
         },
         PluginHookInfo {
             name: "copy_account",
-            description: "Say which account a channel is signed in to, as `copy.account` (and `copy.name`, shown to the person), or `copy.signed_out: true` (or a refusal with cause `auth`) when its session or credential was read and holds none or the service refused it; optional. Asked once per run before a channel's copies are worked on; a copy sent from another account is left alone until that account is signed in again, and a signed-out channel's copies wait for a sign-in. A read that failed or is not available on this host is a failed call, never `signed_out`.",
+            description: "Say which account a channel is signed in to, as `copy.account` (and `copy.name`, shown to the person), or `copy.signed_out: true` (or a refusal with cause `auth`) when its session or credential was read and holds none or the service refused it, or `copy.no_session: true` when a stored access token still sends its copies and nobody is signed in; optional. An empty `copy` is a live session that does not say whose it is, shown as signed in. Asked once per run before a channel's copies are worked on; a copy sent from another account is left alone until that account is signed in again, and a signed-out channel's copies wait for a sign-in. A read that failed or is not available on this host is a failed call, never `signed_out`.",
             arity: "multiple",
             context: "AccountQuery",
             capability: "contributes.channel.syndication",
@@ -461,6 +461,16 @@ fn config_tables() -> Vec<ConfigTableInfo> {
         entry: "fields = [\"author\", \"editor\"]",
         description: "One term kind: a namespace of generated pages (`/<key>/<name>/`) fed by frontmatter name-list fields. `[terms.tags]` and `[terms.authors]` adjust the two built-in kinds; `[terms] tags = false` turns one off.",
         rules: moss_core::terms::config::KIND_KEY_RULES.to_vec(),
+    },
+    ConfigTableInfo {
+        name: "forms.<name>",
+        entry: "publish_fields = [\"organisation\", \"description\"]\ninbox = \"Inbox\"\ntitle = \"organisation\"",
+        description: "One request form, by its ID. Only the listed answers can enter new Markdown pages. The complete response stays in the private archive.",
+        rules: vec![
+            "Use stable field IDs. Never reuse an ID for a different question.",
+            "An absent, empty or invalid list creates no page. Missing or changed field types keep the response in the archive. Email, telephone and Other text boxes stay private.",
+            "The inbox stays unpublished. Review each page before moving it out. Changing the selection leaves existing pages untouched.",
+        ],
     },
     ConfigTableInfo {
         name: "services.forms",

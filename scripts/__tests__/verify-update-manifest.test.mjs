@@ -108,7 +108,8 @@ function runRelease(dir, { tagKey = trusted, headKey = trusted, tag = 'v0.15.32'
   chmodSync(join(dir, 'bin/gh'), 0o755);
   const base = { ...env, PATH: `${join(dir, 'bin')}:${env.PATH}`, RUNNER_TEMP: dir, GITHUB_REPOSITORY: 'example/moss' };
 
-  if (published) copyFileSync(join(dir, 'latest.json'), join(dir, 'release/latest-v2.json'));
+  copyFileSync(join(dir, 'latest.json'), join(dir, 'latest-v2.json'));
+  if (published) for (const f of ['latest.json', 'latest-v2.json']) copyFileSync(join(dir, 'latest.json'), join(dir, 'release', f));
 
   const output = join(dir, 'github-output');
   writeFileSync(output, '');
@@ -119,10 +120,10 @@ function runRelease(dir, { tagKey = trusted, headKey = trusted, tag = 'v0.15.32'
   if (keys.status !== 0) return { ...keys, out: {} };
   const out = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map((l) => l.split(/=(.*)/s).slice(0, 2)));
 
-  const guard = step('Check the update files against the key installed apps trust');
+  const guard = step('Check the update files against the keys installed apps trust');
   assert.ok(guard.start < step('Create the draft release').start, 'the guard runs before the draft release is created');
   const r = spawnSync('bash', ['-c', guard.body], {
-    cwd: dir, encoding: 'utf8', env: { ...base, TRUSTED_PUBKEY: out.trusted_pubkey, LAST_RELEASE: out.last_release, PRERELEASE: prerelease },
+    cwd: dir, encoding: 'utf8', env: { ...base, TRUSTED_PUBKEY: out.trusted_pubkey, LAST_RELEASE: out.last_release, PRERELEASE: prerelease, VERSION: '0.15.34' },
   });
   return { ...r, out };
 }
@@ -156,25 +157,31 @@ test('a release after a tag without desktop config fails instead of guessing the
   assert.match(r.stdout + r.stderr, /cannot tell which updater key/);
 });
 
-test('every platform signs its updates with the secret of the key the app trusts', () => {
+test('every platform signs with the key the app trusts, and 0.15.37 with the old one too', () => {
   const workflow = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
-  const secrets = [...workflow.matchAll(/TAURI_SIGNING_PRIVATE_KEY_BASE64: \$\{\{ secrets\.(\w+) \}\}/g)].map((m) => m[1]);
-  assert.deepEqual(secrets, Array(3).fill('TAURI_SIGNING_NEXT_KEY_BASE64'));
+  const secrets = (name) => [...workflow.matchAll(new RegExp(`${name}: \\$\\{\\{ (.+) \\}\\}`, 'g'))].map((m) => m[1]);
+  assert.deepEqual(secrets('TAURI_SIGNING_PRIVATE_KEY_BASE64'), Array(3).fill('secrets.TAURI_SIGNING_NEXT_KEY_BASE64'));
+  assert.deepEqual(secrets('TAURI_SIGNING_OLD_KEY_BASE64'), Array(3).fill("needs.prepare.outputs.version == '0.15.37' && secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 || ''"));
+  const uploaded = (ext) => workflow.split('\n').filter((l) => l.trim().endsWith(ext)).length;
+  assert.equal(uploaded('.old-key.sig'), 4);
 });
 
 // Runs the manifest step over stand-in signatures and returns the release folder.
-function writeManifests({ prerelease = 'false' } = {}) {
+function writeManifests({ prerelease = 'false', version = '0.15.37' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'update-manifest-'));
-  mkdirSync(join(dir, 'release'));
-  for (const f of ['moss.app.tar.gz', 'moss-aarch64.app.tar.gz', 'moss-x86_64.app.tar.gz', 'setup.exe', 'moss.deb', 'moss.AppImage'])
-    writeFileSync(join(dir, `${f}.sig`), `signature of ${f}`);
+  for (const d of ['release', 'scripts']) mkdirSync(join(dir, d));
+  for (const f of ['moss.app.tar.gz', 'moss-aarch64.app.tar.gz', 'moss-x86_64.app.tar.gz', 'setup.exe', 'moss.deb', 'moss.AppImage']) {
+    writeFileSync(join(dir, `${f}.sig`), `new signature of ${f}`);
+    if (version === '0.15.37') writeFileSync(join(dir, `${f}.old-key.sig`), `old signature of ${f}`);
+  }
+  writeFileSync(join(dir, 'scripts/frozen-update-manifest.sh'), 'echo "frozen $1" > "$2"\n');
   const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: dir, env });
   git('init', '-q');
   git('commit', '-qm', 'release', '--allow-empty');
-  const r = spawnSync('bash', ['-c', step('Write the update manifest').body], {
+  const r = spawnSync('bash', ['-c', step('Write the update manifests').body], {
     cwd: dir, encoding: 'utf8',
     env: {
-      ...env, RUNNER_TEMP: dir, GITHUB_SHA: 'HEAD', GITHUB_REPOSITORY: 'Symbiosis-Lab/moss', VERSION: '0.15.36', TAG: 'v0.15.36',
+      ...env, RUNNER_TEMP: dir, GITHUB_SHA: 'HEAD', GITHUB_REPOSITORY: 'Symbiosis-Lab/moss', VERSION: version, TAG: `v${version}`,
       PRERELEASE: prerelease, DRY_RUN: 'false', APP_DIR: dir, SETUP_EXE: join(dir, 'setup.exe'), DEB: join(dir, 'moss.deb'), APPIMAGE: join(dir, 'moss.AppImage'),
     },
   });
@@ -182,15 +189,27 @@ function writeManifests({ prerelease = 'false' } = {}) {
   return join(dir, 'release');
 }
 
-test('a release carries the manifest for apps up to 0.15.35 and the one this app asks for', () => {
+test('0.15.37 publishes one manifest per key, and starts with 0.15.36 for apps on 0.15.35', () => {
   const files = writeManifests();
-  const old = readFileSync(join(files, 'latest.json'), 'utf8');
-  assert.equal(JSON.parse(old).version, '0.15.36');
-  const address = 'https://github.com/Symbiosis-Lab/moss/releases/latest/download/';
+  const read = (f) => readFileSync(join(files, f), 'utf8');
+  const signatures = (f) => Object.values(JSON.parse(read(f)).platforms).map((p) => p.signature.split(' ')[0]);
+  assert.deepEqual(signatures('latest-v2.json'), Array(6).fill('new'));
+  assert.deepEqual(signatures('latest-0.15.37.json'), Array(6).fill('old'));
+  assert.equal(read('latest.json'), 'frozen 0.15.36\n');
+  assert.match(step('Check the update files against the keys installed apps trust').body, /"\$DIR\/latest-0\.15\.37\.json" release "\$\(cat scripts\/updater-keys\/up-to-0\.15\.32\.pub/);
+});
+
+test('the app and the installer ask for the manifest signed with the new key', () => {
   const { endpoints } = JSON.parse(readFileSync(join(root, 'crates/moss-desktop/tauri.conf.json'), 'utf8')).plugins.updater;
   const installer = readFileSync(join(root, 'crates/moss-cli/src/desktop.rs'), 'utf8').match(/const MANIFEST_URL: &str =\s*"([^"]+)"/)[1];
-  assert.deepEqual([...endpoints, installer], Array(2).fill(`${address}latest-v2.json`));
-  assert.equal(readFileSync(join(files, 'latest-v2.json'), 'utf8'), old);
+  assert.deepEqual([...endpoints, installer], Array(2).fill('https://github.com/Symbiosis-Lab/moss/releases/latest/download/latest-v2.json'));
+});
+
+test('a later release carries the frozen manifest of 0.15.37 for older apps', () => {
+  const files = writeManifests({ version: '0.15.38' });
+  assert.equal(readFileSync(join(files, 'latest.json'), 'utf8'), 'frozen 0.15.37\n');
+  assert.equal(JSON.parse(readFileSync(join(files, 'latest-v2.json'), 'utf8')).version, '0.15.38');
+  assert.deepEqual(readdirSync(files).sort(), ['latest-v2.json', 'latest.json']);
 });
 
 test('a candidate carries no manifest', () => {

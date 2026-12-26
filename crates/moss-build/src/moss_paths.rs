@@ -29,7 +29,9 @@
 //! │
 //! ├── data/                 Runtime + imported data
 //! │   ├── events.jsonl      Raw analytics event log (pulled from host)
-//! │   ├── subscribers.csv   Newsletter subscriber list
+//! │   ├── email/            Newsletter lists
+//! │   │   ├── subscribers.csv       Subscribers, as the service last listed them
+//! │   │   └── subscribers-left.txt  Addresses that left, kept out of later imports
 //! │   └── social/           Imported social data
 //! │       ├── matters.json
 //! │       └── douban.json
@@ -541,6 +543,12 @@ impl MossPaths {
     /// image lane and the asset copy run at once and each saves its memo whole.
     pub fn cache_image_output_hash_memo(&self) -> PathBuf {
         self.cache_dir().join("image-output-hash-memo.json")
+    }
+
+    /// `build_dir()/cache/video-output-hash-memo.json` — the same memo for
+    /// video outputs, its own file for the same reason.
+    pub fn cache_video_output_hash_memo(&self) -> PathBuf {
+        self.cache_dir().join("video-output-hash-memo.json")
     }
 
     /// `build_dir()/index/` — holding area for the search bundle.

@@ -441,7 +441,9 @@ fn melden_site(config: &str) -> TempDir {
 }
 
 fn melden_entry(seq: u64, organisation: &str, quelle: &str, was: &str) -> Value {
-    json!({"seq": seq, "form": "melden", "page": "/", "receivedAt": 1700000000, "fields": ["organisation", "quelle", "was", "email"],
+    json!({"seq": seq, "form": "melden", "page": "/", "receivedAt": 1700000000, "fields": [
+        {"name":"organisation","type":"text"}, {"name":"quelle","type":"text"},
+        {"name":"was","type":"textarea"}, {"name":"email","type":"email"}],
         "answers": {"organisation": organisation, "quelle": quelle, "was": was, "email": "kontakt@example.org"}})
 }
 
@@ -458,7 +460,7 @@ fn md_files(dir: &Path) -> Vec<String> {
     names
 }
 
-const TITLED: &str = "[forms.melden]\ntitle = \"organisation\"\n";
+const TITLED: &str = "[forms.melden]\npublish_fields = [\"organisation\", \"quelle\", \"was\"]\ntitle = \"organisation\"\n";
 
 #[tokio::test]
 async fn a_pulled_entry_arrives_as_a_page_in_the_inbox_without_its_email() {
@@ -495,7 +497,7 @@ async fn a_second_pull_does_not_write_the_entry_again_and_a_file_is_never_overwr
 
 #[tokio::test]
 async fn a_second_entry_with_the_same_key_gets_no_page() {
-    let dir = melden_site("[forms.melden]\nkey = [\"organisation\", \"quelle\"]\n");
+    let dir = melden_site("[forms.melden]\npublish_fields = [\"organisation\"]\nkey = [\"organisation\", \"quelle\"]\n");
     let entries = vec![
         melden_entry(1, "Haus A", "https://www.example.org/a/", "x"),
         melden_entry(2, " HAUS a ", "http://example.org/a", "again"),
@@ -509,18 +511,18 @@ async fn a_second_entry_with_the_same_key_gets_no_page() {
 }
 
 #[tokio::test]
-async fn a_key_written_as_its_question_names_the_page_and_refuses_the_same_entry() {
-    let dir = melden_site("[forms.melden]\nkey = [\"Organisation\", \"Quelle *\"]\n");
+async fn a_label_can_deduplicate_but_cannot_name_a_page() {
+    let dir = melden_site("[forms.melden]\npublish_fields = [\"organisation\"]\nkey = [\"Organisation\", \"Quelle *\"]\n");
     pull_melden(&dir, vec![melden_entry(1, "Haus A", "example.org/a", "x"), melden_entry(2, "Haus A", "example.org/a", "again")]).await;
-    assert_eq!(md_files(&dir.path().join("Inbox")), ["2023-11-14-haus-a-example.org-a.md"]);
+    assert_eq!(md_files(&dir.path().join("Inbox")), ["2023-11-14-entry-1.md"]);
 }
 
 /// A question with a letter outside ASCII has no ASCII name that matches its stored one.
 #[tokio::test]
 async fn a_key_written_as_a_question_outside_ascii_refuses_the_same_entry() {
-    let dir = melden_site("[forms.melden]\nkey = [\"Straße *\"]\n");
-    fs::write(dir.path().join("index.md"), ":::form {#melden}\n- Straße *\n- Was\n:::\n").unwrap();
-    let entry = |seq: u64, was: &str| json!({"seq": seq, "form": "melden", "page": "/", "receivedAt": 1700000000, "fields": ["straße", "was"], "answers": {"straße": "Hauptstraße 1", "was": was}});
+    let dir = melden_site("[forms.melden]\npublish_fields = [\"was\"]\nkey = [\"Straße *\"]\n");
+    fs::write(dir.path().join("index.md"), ":::form {#melden next=/danke/}\n- Straße *\n- Was\n:::\n").unwrap();
+    let entry = |seq: u64, was: &str| json!({"seq": seq, "form": "melden", "page": "/", "receivedAt": 1700000000, "fields": [{"name":"straße","type":"text"}, {"name":"was","type":"text"}], "answers": {"straße": "Hauptstraße 1", "was": was}});
     pull_melden(&dir, vec![entry(1, "x"), entry(2, "again")]).await;
     assert_eq!(md_files(&dir.path().join("Inbox")).len(), 1);
 }
@@ -534,12 +536,14 @@ async fn the_first_pull_declares_the_inbox_and_makes_its_folders() {
     assert!(config.contains("title = \"organisation\""), "{config}");
     assert!(dir.path().join("Inbox/On hold").is_dir() && dir.path().join("Inbox/Rejected").is_dir());
 
-    // A folder already named like the inbox is not taken over.
-    let other = melden_site("");
-    fs::create_dir_all(other.path().join("Inbox")).unwrap();
-    pull_melden(&other, vec![melden_entry(1, "Haus A", "a", "x")]).await;
-    assert!(fs::read_to_string(other.path().join(".moss/config.toml")).unwrap().contains("inbox = \"Inbox-2\""));
-    assert_eq!(md_files(&other.path().join("Inbox-2")).len(), 1);
+    // A folder already named like the inbox, in any capitals, is not taken over.
+    for taken in ["Inbox", "inbox"] {
+        let other = melden_site(TITLED);
+        fs::create_dir_all(other.path().join(taken)).unwrap();
+        pull_melden(&other, vec![melden_entry(1, "Haus A", "a", "x")]).await;
+        assert!(fs::read_to_string(other.path().join(".moss/config.toml")).unwrap().contains("inbox = \"Inbox-2\""), "{taken}");
+        assert_eq!(md_files(&other.path().join("Inbox-2")).len(), 1);
+    }
 
     // No entry, no declaration.
     let quiet = melden_site("");
@@ -577,7 +581,7 @@ async fn an_entry_of_a_form_the_site_does_not_declare_gets_no_page() {
 
 #[tokio::test]
 async fn an_entry_whose_filing_failed_is_filed_on_the_next_pull_with_nothing_new() {
-    let dir = melden_site("[forms.melden]\ninbox = \"Eingang\"\n");
+    let dir = melden_site("[forms.melden]\npublish_fields = [\"was\"]\ninbox = \"Eingang\"\n");
     // A file where the inbox folder should be makes the first filing fail.
     fs::write(dir.path().join("Eingang"), "").unwrap();
     let entries = vec![melden_entry(3, "Haus A", "a", "x")];
@@ -608,14 +612,14 @@ async fn a_page_a_person_deleted_is_not_filed_again() {
 
 #[tokio::test]
 async fn a_key_of_an_email_field_never_names_the_file() {
-    let dir = melden_site("[forms.melden]\nkey = [\"email\"]\n");
+    let dir = melden_site("[forms.melden]\npublish_fields = [\"organisation\"]\nkey = [\"email\"]\n");
     pull_melden(&dir, vec![melden_entry(5, "Haus A", "a", "x")]).await;
     assert_eq!(md_files(&dir.path().join("Inbox")), ["2023-11-14-entry-5.md"]);
 }
 
 #[test]
 fn a_filed_mark_still_in_the_cloud_stops_filing_rather_than_starting_over() {
-    let dir = melden_site("[forms.melden]\nkey = [\"title\"]\n");
+    let dir = melden_site("[forms.melden]\npublish_fields = [\"organisation\"]\nkey = [\"title\"]\n");
     let log = dir.path().join(FORM_ENTRIES.file);
     std::fs::create_dir_all(log.parent().unwrap()).unwrap();
     std::fs::write(&log, "").unwrap();
@@ -623,4 +627,212 @@ fn a_filed_mark_still_in_the_cloud_stops_filing_rather_than_starting_over() {
     std::fs::write(&mark, "5").unwrap();
     let _cloud = crate::build::icloud::pretend::evicted(&mark);
     assert!(super::inbox::file_entries(dir.path()).is_err());
+}
+
+#[test]
+fn no_selection_or_an_invalid_selection_consumes_the_entry_without_a_page() {
+    for config in ["", "[]", "true", r#"["organisation", 1]"#, r#"["organisation","unknown"]"#,
+        r#"["Organisation"]"#, r#"["email"]"#, r#"["organisation","organisation"]"#] {
+        let setting = if config.is_empty() { String::new() } else { format!("publish_fields = {config}") };
+        let dir = melden_site(&format!("[forms.melden]\ninbox = \"Inbox\"\n{setting}\n"));
+        let root = dir.path();
+        let entry = melden_entry(7, "private-7", "private-source", "private-body");
+        hold(root, &FORM_ENTRIES, &[entry.clone()]);
+        inbox::file_entries(root).unwrap();
+        assert_eq!(lines(root, FORM_ENTRIES.file), [entry]);
+        assert_eq!(fs::read_to_string(root.join(".moss/data/forms/filed")).unwrap(), "7");
+        fs::write(root.join(".moss/config.toml"), TITLED).unwrap();
+        inbox::file_entries(root).unwrap();
+        assert!(md_files(&root.join("Inbox")).is_empty(), "{config}");
+    }
+}
+
+#[test]
+fn only_a_unique_typed_id_can_disclose_an_answer() {
+    for fields in [
+        json!(["organisation"]), json!([{"name":"organisation","label":"Old"}]),
+        json!([{"name":"organisation","type":"undefined"}]),
+        json!([{"name":"organisation","type":"email"}]), json!([{"name":"organisation","type":"tel"}]),
+        json!([{"name":"organisation","type":"text","other_of":"topics"}]),
+        json!([{"name":"organisation","type":"text"},{"name":"organisation","type":"text"}]),
+        json!([{"name":"old_id","type":"text"}]),
+    ] {
+        let dir = melden_site("[forms.melden]\npublish_fields = [\"organisation\"]\n");
+        let mut entry = melden_entry(1, "private-1", "", "");
+        entry["fields"] = fields.clone();
+        hold(dir.path(), &FORM_ENTRIES, &[entry]);
+        inbox::file_entries(dir.path()).unwrap();
+        assert!(md_files(&dir.path().join("Inbox")).is_empty(), "{fields}");
+    }
+}
+
+#[test]
+fn a_conflicting_form_or_an_other_box_collision_cannot_authorize_disclosure() {
+    for form in [
+        ":::form {#melden next=/ok/}\n- Organisation {type=email}\n:::\n",
+        ":::form {#melden next=/ok/}\n- Topics\n  - [ ] A\n  - [ ] Other\n    - Details\n- Topics other {name=topics_other}\n:::\n",
+    ] {
+        let dir = melden_site(TITLED);
+        let mut entry = melden_entry(1, "private-1", "", "");
+        if form.contains("topics_other") {
+            fs::write(dir.path().join(".moss/config.toml"), "[forms.melden]\npublish_fields = [\"topics_other\"]").unwrap();
+            entry["fields"] = json!([{"name":"topics_other","type":"text"}]);
+            entry["answers"] = json!({"topics_other":"private-1"});
+            fs::write(dir.path().join("index.md"), form).unwrap();
+        } else {
+            fs::write(dir.path().join("second.md"), form).unwrap();
+        }
+        hold(dir.path(), &FORM_ENTRIES, &[entry]);
+        inbox::file_entries(dir.path()).unwrap();
+        assert!(md_files(&dir.path().join("Inbox")).is_empty());
+    }
+}
+
+#[test]
+fn a_failed_read_or_corrupt_cursor_does_not_lose_or_replay_an_entry() {
+    let dir = melden_site("[forms.melden");
+    let root = dir.path();
+    hold(root, &FORM_ENTRIES, &[melden_entry(8, "Example", "a", "b")]);
+    let mark = root.join(".moss/data/forms/filed");
+    assert!(inbox::file_entries(root).is_err());
+    fs::write(root.join(".moss/config.toml"), TITLED).unwrap();
+    {
+        let _cloud = crate::build::icloud::pretend::evicted(&root.join("index.md"));
+        assert!(inbox::file_entries(root).is_err());
+    }
+    assert!(!mark.exists());
+    inbox::file_entries(root).unwrap();
+    let file = root.join("Inbox/2023-11-14-example.md");
+    fs::rename(file, root.join("moved.md")).unwrap();
+    fs::write(&mark, "bad").unwrap();
+    assert!(inbox::file_entries(root).is_err());
+    assert!(md_files(&root.join("Inbox")).is_empty());
+}
+
+#[test]
+fn private_aliases_never_supply_a_missing_public_answer() {
+    let dir = melden_site("[forms.melden]\npublish_fields = [\"straße\"]\ntitle = \"straße\"\n");
+    fs::write(dir.path().join("index.md"), ":::form {#melden next=/ok/}\n- Straße\n- Old {name=stra_e}\n:::\n").unwrap();
+    let entry = json!({"seq":1,"form":"melden","receivedAt":1700000000,
+        "fields":[{"name":"straße","type":"text"},{"name":"stra_e","type":"text"}],
+        "answers":{"stra_e":"privatealias3412"}});
+    hold(dir.path(), &FORM_ENTRIES, &[entry]);
+    inbox::file_entries(dir.path()).unwrap();
+    assert_eq!(md_files(&dir.path().join("Inbox")), ["2023-11-14-entry-1.md"]);
+    let page = fs::read_to_string(dir.path().join("Inbox/2023-11-14-entry-1.md")).unwrap();
+    assert!(!page.contains("privatealias3412"));
+}
+
+#[test]
+fn a_filing_path_cannot_leave_the_declared_inbox() {
+    for written in ["Inbox/../Out", "../Inbox", ".", "", "In\\\\box"] {
+        let dir = melden_site(&format!("{TITLED}inbox = \"{written}\"\n"));
+        hold(dir.path(), &FORM_ENTRIES, &[melden_entry(9, "Example", "a", "b")]);
+        assert!(inbox::file_entries(dir.path()).unwrap_err().contains("Invalid form folder"), "{written}");
+        assert!(!dir.path().join("Out").exists() && !dir.path().join("Inbox").exists(), "{written}");
+        assert!(!dir.path().join(".moss/data/forms/filed").exists(), "{written}");
+    }
+}
+
+#[test]
+fn an_inbox_may_be_written_as_the_scan_reads_it() {
+    for (written, folder) in [("Inbox/", "Inbox"), ("./Inbox", "Inbox"), ("Boi\u{302}te", "Bo\u{ee}te")] {
+        let dir = melden_site(&format!("{TITLED}inbox = \"{written}\"\nheld = \"Later/\"\n"));
+        hold(dir.path(), &FORM_ENTRIES, &[melden_entry(9, "Example", "a", "b")]);
+        inbox::file_entries(dir.path()).unwrap();
+        assert_eq!(md_files(&dir.path().join(folder)).len(), 1, "{written}");
+        assert!(dir.path().join(folder).join("Later").is_dir(), "{written}");
+    }
+}
+
+#[test]
+fn repeated_ids_and_page_control_aliases_are_not_disclosable() {
+    for (name, fields) in [("public_name", "- One {name=public_name}\n- Two {name=public_name}"),
+        ("source_url", "- URL {name=source_url}"), ("also", "- Other {name=also}"), ("weight", "- Rank {name=weight}")] {
+        let dir = melden_site(&format!("[forms.melden]\npublish_fields = [\"{name}\"]\n"));
+        fs::write(dir.path().join("index.md"), format!(":::form {{#melden next=/ok/}}\n{fields}\n:::\n")).unwrap();
+        let entry = json!({"seq":1,"form":"melden","fields":[{"name":name,"type":"text"}],"answers":{(name):"private478"}});
+        hold(dir.path(), &FORM_ENTRIES, &[entry]);
+        inbox::file_entries(dir.path()).unwrap();
+        assert!(md_files(&dir.path().join("Inbox")).is_empty(), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn first_archive_page_survives_a_restart_or_a_failed_next_fetch() {
+    let path = "/api/sites/s1/form-entries";
+    for restart in [true, false] {
+        let dir = melden_site(TITLED);
+        let root = dir.path();
+        let first = melden_entry(7, "First", "a", "b");
+        if restart {
+            // Simulate exit immediately after appending, before filing starts.
+            append_lines(&root.join(FORM_ENTRIES.file), &[first.clone()]).unwrap();
+        } else {
+            let mut server = Server::new_async().await;
+            page(&mut server, path, 0, json!({"records":[first], "cursor":7, "more":true})).await;
+            let failed = server.mock("GET", path).match_query(Matcher::UrlEncoded("since".into(), "7".into()))
+                .with_status(403).with_body("Forbidden").create_async().await;
+            let seta = client(&server);
+            let sources = Sources { seta: &seta, commerce: None, site_id: "s1", newest: None };
+            assert!(pull_requests(&sources, root).await.is_err());
+            failed.assert_async().await;
+        }
+        let mark = root.join(".moss/data/forms/filed");
+        assert!(!mark.exists());
+        assert_eq!(lines(root, FORM_ENTRIES.file), [first]);
+        assert!(md_files(&root.join("Inbox")).is_empty());
+
+        let mut server = Server::new_async().await;
+        page(&mut server, path, 7, json!({"records":[], "cursor":7, "more":false})).await;
+        let seta = client(&server);
+        let sources = Sources { seta: &seta, commerce: None, site_id: "s1", newest: None };
+        assert_eq!(pull_requests(&sources, root).await.unwrap(), 0);
+        assert_eq!(fs::read_to_string(&mark).unwrap(), "7");
+        assert_eq!(md_files(&root.join("Inbox")), ["2023-11-14-first.md"]);
+    }
+}
+
+/// One pull of request forms that brings `records`, asked for from `since`.
+async fn pull_entries(root: &Path, since: u64, records: Vec<Value>) {
+    let mut server = Server::new_async().await;
+    let cursor = records.iter().filter_map(|r| key_of(r, "seq")).max().unwrap_or(since);
+    page(&mut server, "/api/sites/s1/form-entries", since, json!({"records": records, "cursor": cursor, "more": false})).await;
+    let seta = client(&server);
+    pull_requests(&Sources { seta: &seta, commerce: None, site_id: "s1", newest: None }, root).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_line_cut_short_by_a_crash_does_not_stop_later_entries() {
+    let dir = melden_site(TITLED);
+    let root = dir.path();
+    let log = root.join(FORM_ENTRIES.file);
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(&log, r#"{"seq":7,"form":"melden","answers":{"was":"cut"#).unwrap();
+    pull_entries(root, 0, vec![melden_entry(7, "First", "a", "b"), melden_entry(8, "Second", "c", "d")]).await;
+    assert_eq!(md_files(&root.join("Inbox")), ["2023-11-14-first.md", "2023-11-14-second.md"]);
+}
+
+#[tokio::test]
+async fn an_archive_from_before_the_filed_mark_keeps_filing() {
+    let dir = melden_site(TITLED);
+    let root = dir.path();
+    let mut untyped = melden_entry(7, "Old", "a", "b");
+    untyped["fields"] = json!([{"name": "organisation", "label": "Organisation"}]);
+    append_lines(&root.join(FORM_ENTRIES.file), &[untyped]).unwrap();
+    pull_entries(root, 7, vec![melden_entry(8, "New", "c", "d")]).await;
+    assert_eq!(md_files(&root.join("Inbox")), ["2023-11-14-new.md"]);
+    assert_eq!(fs::read_to_string(root.join(".moss/data/forms/filed")).unwrap(), "8");
+}
+
+#[tokio::test]
+async fn a_page_written_before_its_mark_is_not_written_twice() {
+    let dir = melden_site(TITLED);
+    let root = dir.path();
+    let mark = root.join(".moss/data/forms/filed");
+    pull_entries(root, 0, vec![melden_entry(7, "First", "a", "b")]).await;
+    fs::write(&mark, "0").unwrap();
+    pull_entries(root, 7, vec![]).await;
+    assert_eq!(md_files(&root.join("Inbox")), ["2023-11-14-first.md"]);
+    assert_eq!(fs::read_to_string(&mark).unwrap(), "7");
 }

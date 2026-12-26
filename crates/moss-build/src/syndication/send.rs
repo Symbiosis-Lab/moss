@@ -15,7 +15,6 @@ pub use lines::{render, render_for_app};
 use lines::{job_summary, outcome_summary};
 use page::Pages;
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
-use super::sign_ins::SignIns;
 use super::copy_run::{CopyHeld, Facts};
 use super::signals::{PressCheck, Standing};
 use crate::build::scan::article_bodies::BodiedArticle;
@@ -69,21 +68,17 @@ impl Step {
 const OTHER_ACCOUNT: &str = "posted from another account. Sign in to that account.";
 
 /// The account each channel is signed in to, asked once per run and only of
-/// a channel with a copy to work on. Each answer also updates this computer's
-/// sign-in record, so a lapse found while sending shows in settings.
-struct Accounts<'a> {
+/// a channel with a copy to work on.
+#[derive(Default)]
+struct Accounts {
     seen: HashMap<String, Account>,
-    sign_ins: Option<&'a SignIns>,
 }
 
-impl Accounts<'_> {
+impl Accounts {
     /// `record` tied to its channel's account, or why it waits; see [`bind`].
     async fn check(&mut self, manager: &PluginManager, record: &mut CopyRecord) -> Result<(), Outcome> {
         if !self.seen.contains_key(&record.channel) {
             let account = manager.copy_account(&record.channel).await;
-            if let Some(Err(e)) = self.sign_ins.map(|s| s.record(&record.channel, &account)) {
-                log::warn!(target: "syndication", "{}'s sign-in not recorded: {e}", record.channel);
-            }
             self.seen.insert(record.channel.clone(), account);
         }
         let account = &self.seen[&record.channel];
@@ -92,12 +87,14 @@ impl Accounts<'_> {
 }
 
 /// Tie `record` to the account its channel is signed in to, or say why it
-/// waits: sent from another account, nothing may update, look up or resend
+/// waits: sent from another account, or signed in to one that has no name
+/// yet, nothing may update, look up or resend
 /// it, since the copy is not this account's. A copy never sent, or
 /// refused outright, has nothing on the network and goes with the new one.
 fn bind(record: &mut CopyRecord, account: &Account) -> Result<(), Outcome> {
     match (account, &record.account) {
-        (Account::NoExport | Account::Unnamed, _) => Ok(()),
+        (Account::Unnamed, Some(_)) if !record.definite_first() => Err(Outcome::Held { why: HeldWhy::UnnamedAccount, reason: format!("which {} account is signed in is not known", record.channel) }),
+        (Account::NoExport | Account::NoSession | Account::Unnamed, _) => Ok(()),
         (Account::Unknown(why), _) => Err(Outcome::Held { why: HeldWhy::Failed, reason: format!("which {} account is signed in is unknown ({why})", record.channel) }),
         (Account::SignedOut, _) => Err(Outcome::Held { why: HeldWhy::SignedOut, reason: format!("signed out of {}", record.channel) }),
         (Account::Known { id: now, .. }, Some(sent_from)) if sent_from != now && !record.definite_first() => Err(Outcome::Held { why: HeldWhy::OtherAccount, reason: OTHER_ACCOUNT.into() }),
@@ -186,6 +183,9 @@ pub enum HeldWhy {
     /// The copy was sent from an account other than the one the channel is
     /// signed in to now.
     OtherAccount,
+    /// The copy was sent from a known account, and the channel's session does
+    /// not say whose it is.
+    UnnamedAccount,
     /// The channel has no usable session; it waits for someone to sign in.
     SignedOut,
     /// The author stopped the send before this copy's editor held anything.
@@ -222,9 +222,6 @@ pub struct SendOptions<'a> {
     /// that does not answer yet. A host that has its own proof the site is
     /// live says false.
     pub check_pages: bool,
-    /// This computer's sign-in records, updated from each channel's answer;
-    /// `None` leaves them alone.
-    pub sign_ins: Option<&'a SignIns>,
     /// Reads a draft's load, for a network that tells there how the draft stands.
     pub look: Option<super::hint::Look<'a>>,
 }
@@ -265,9 +262,9 @@ impl SendOptions<'_> {
 
 #[cfg(any(test, feature = "test-fixtures"))]
 impl<'a> SendOptions<'a> {
-    /// Every copy due, none retried, no page check and no sign-in record.
+    /// Every copy due, none retried and no page check.
     pub(crate) fn test(site_url: &'a str, emit: &'a (dyn Fn(&Sent) + Sync)) -> Self {
-        Self { site_url, retry: &[], emit, only_source: None, only_channel: None, cap: PER_RUN, check_pages: false, sign_ins: None, look: None }
+        Self { site_url, retry: &[], emit, only_source: None, only_channel: None, cap: PER_RUN, check_pages: false, look: None }
     }
 }
 
@@ -280,8 +277,7 @@ pub async fn after_publish(
     only_source: Option<&str>,
     emit: &(dyn Fn(&Sent) + Sync),
 ) -> Vec<Sent> {
-    let sign_ins = SignIns::app_default();
-    let opts = SendOptions { site_url, retry, emit, only_source, only_channel: None, cap: PER_RUN, check_pages: true, sign_ins: sign_ins.as_ref(), look: None };
+    let opts = SendOptions { site_url, retry, emit, only_source, only_channel: None, cap: PER_RUN, check_pages: true, look: None };
     let folder_str = folder.to_string_lossy();
     // Only the host's plugin manager is wanted, so a standalone session will do.
     after_live(folder, &opts, || host_ports(&crate::system::folder_session::FolderSession::new(folder.to_path_buf())).plugins.get_or_create(&folder_str)).await
@@ -428,7 +424,7 @@ impl Run<'_> {
         };
         let queue: Vec<(usize, CopyRecord)> = queue.into_iter().filter_map(|(place, r)| Some((place, records.get(&r.uid, &r.channel)?))).collect();
         let mut sent_here = 0usize;
-        let mut accounts = Accounts { seen: HashMap::new(), sign_ins: opts.sign_ins };
+        let mut accounts = Accounts::default();
         // Whether the channel exports `update_copy`, learned from its first
         // answer and forgotten after this run.
         let mut can_update = true;

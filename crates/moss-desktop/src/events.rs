@@ -27,6 +27,7 @@
 //! | FullscreenWillChange | wired | `MOSS_EVENT_CHANNEL` |
 //! | ShowToast / ShowToastUpdate | never broadcast | queued for ONE surface by `system::feedback_router`, which that surface takes (`take_pending_toasts`) |
 //! | LocalSubscribersChanged | wired | `MOSS_EVENT_CHANNEL` |
+//! | LiveSettingsSettled | wired | `MOSS_EVENT_CHANNEL` |
 //! | EmailChannelInstalled | wired | `MOSS_EVENT_CHANNEL` |
 //! | PanelTaskUpdate | wired | `MOSS_EVENT_CHANNEL` |
 //! | OpenPluginsView | wired | `MOSS_EVENT_CHANNEL` (emit_to "main") |
@@ -192,6 +193,7 @@ impl crate::build::ports::announcer::SealAnnouncer for AppAnnouncer {
 
     async fn adopt_sealed(&self, sealed: crate::build::manifest::SealedManifest) {
         *self.folder_state().current_sealed_manifest.lock().await = Some(sealed);
+        crate::plugins::live_sync::kick(&self.app, self.session.folder.clone());
     }
 
     async fn publish_change_set(

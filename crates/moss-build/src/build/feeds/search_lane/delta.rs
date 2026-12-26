@@ -136,7 +136,6 @@ pub(super) fn index_delta(mp: &MossPaths, generation: &Path, want: PageSet, base
     };
 
     let _phase = crate::build::phase::PhaseTrace::start("search_delta");
-    let t_read = std::time::Instant::now();
     let read = search::read_pages(generation);
     if resolve_current(mp) != generation {
         log::info!(target: "search", "search delta not generated: a promote moved current during the read");
@@ -159,7 +158,7 @@ pub(super) fn index_delta(mp: &MossPaths, generation: &Path, want: PageSet, base
     let produced = if changed.is_empty() {
         search::SearchIndex::default()
     } else {
-        match search::index_pages(search::PageRead { pages: changed, unreadable: 0, left_out: 0 }, t_read, search::Scope::Delta) {
+        match search::index_pages(search::PageRead { pages: changed, unreadable: 0, left_out: 0 }, search::Scope::Delta) {
             Ok(produced) if produced.skipped == 0 && produced.pages == changed_count => produced,
             _ => return DeltaOutcome::Whole,
         }

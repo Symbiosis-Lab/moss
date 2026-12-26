@@ -6,7 +6,7 @@
 //! ## Pipeline Overview
 //!
 //! ```text
-//! Source (.jpg, .png) → Cache (.webp) → Output (staging_dir + canonical_dir)
+//! Source (.jpg, .png) → Cache (.webp) → Output (staging_dir)
 //! ```
 //!
 //! Each image is processed through `convert_single_image()`:
@@ -1000,9 +1000,12 @@ pub(crate) fn validate_webp_output(bytes: &[u8], expected_dims: (u32, u32)) -> R
 /// Mirrors `build::video::convert_single_video`:
 ///
 /// 1. Cache hit with a non-empty OID matching current params → validate blob
-///    size, link, return.
+///    size, return.
 /// 2. Cache miss → decode, apply EXIF orientation, resize, encode, store in
-///    CAS, link to staging + canonical, write record.
+///    CAS, write record.
+///
+/// Stages nothing: identical pictures share one outcome, so each caller links
+/// the blobs it names at its own paths.
 ///
 /// WebP is always written, regardless of whether the encoded output is larger
 /// than the source. See the module-level doc for the picture-source 404
@@ -1018,8 +1021,6 @@ pub(crate) fn convert_single_image(
     source_file: &Path,
     source_oid: &str,
     relative_webp: &str,
-    temp_dir: &Path,
-    staging_dir: &Path,
     objects: &crate::build::cache::ObjectStore,
     transforms: &crate::build::cache::TransformCache,
     config: &ImageCompressionConfig,
@@ -1059,7 +1060,6 @@ pub(crate) fn convert_single_image(
     // ---- Step 1: cache lookup ----
     // An old sentinel entry (oid="", params=Null) misses: its oid names no
     // blob. The new record overwrites it on `transforms.put`.
-    let output_webp = staging_dir.join(relative_webp);
     if let Some(cached) = super::rungs::kept_base(transforms, source_oid, &params, source_file, config.max_edge) {
         let cached_oid = cached.oid;
         // Self-healing size guard (mirrors video.rs): compare cache record's
@@ -1078,25 +1078,6 @@ pub(crate) fn convert_single_image(
             // of these lines.
             log::trace!("Image cache hit for {} ({})", filename, cached_oid);
 
-            // Track per-link success. The previous "warn-and-return-Ok"
-            // pattern silently swallowed link failures — the outer loop
-            // saw outcome.webp_oid.is_some() and emitted AssetReady, but
-            // the file was never actually at the served path. This caused
-            // the catastrophic <picture> 404 verified at user log
-            // L2006/L2446/L2450 on 2026-05-19.
-            //
-            // Now: if the canonical link fails, propagate via outcome.error
-            // so the outer loop transitions the registry to Failed (via
-            // set_failed at image.rs:1195-1201 error arm) instead of
-            // claiming Ready. Staging link failure is non-fatal here —
-            // staging is the intermediate location; canonical is the
-            // served path that the preview server reads from.
-            //
-            // Pattern: Bazel's FindMissingBlobs invariant
-            // (bazel.build/remote/caching).
-            if let Err(e) = objects.link_to(&cached_oid, &output_webp) {
-                log::info!("Failed to link cached WebP to staging: {}", e);
-            }
             settle_placeholder(transforms, meta_stat_key, source_oid, source_file, original_size, None);
             // Rungs ride the warm path too: registered rungs must land in
             // THIS build's staging even when the base is a cache hit — on
@@ -1107,7 +1088,7 @@ pub(crate) fn convert_single_image(
             // cache miss, so the all-warm rebuild stays decode-free.
             let rungs = if rungs_gated {
                 encode_rungs(
-                    source_file, source_oid, relative_webp, staging_dir,
+                    source_file, source_oid, relative_webp,
                     objects, transforms, config, rung_plan, None,
                     actual_size,
                 )
@@ -1236,29 +1217,9 @@ pub(crate) fn convert_single_image(
     }
 
     // ---- Step 6: store in CAS ----
-    let stem = Path::new(&filename)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("image");
-    let temp_path = temp_dir.join(format!("{}-{}.webp", stem, uuid::Uuid::new_v4()));
-    if let Some(parent) = temp_path.parent() {
-        let _ = crate::build::io_utils::create_output_dir_all(parent);
-    }
-    if let Err(e) = fs::write(&temp_path, &webp_bytes) {  // allow:raw_write the temp this fn just minted, before the encode result is placed
-        return ImageConversionOutcome {
-            webp_oid: None,
-            webp_size: 0,
-            original_size: 0,
-            error: Some(format!("Failed to write temp WebP: {}", e)),
-            rungs: Vec::new(),
-        };
-    }
-
-    let oid = match objects.store_file(&temp_path) {
+    let oid = match objects.store_bytes(&webp_bytes) {
         Ok(o) => o,
         Err(e) => {
-            // allow:unlink the encode temp this call wrote under cache/tmp
-            let _ = fs::remove_file(&temp_path);
             return ImageConversionOutcome {
                 webp_oid: None,
                 webp_size: 0,
@@ -1269,55 +1230,6 @@ pub(crate) fn convert_single_image(
         }
     };
 
-    // ---- Step 8: link to staging + canonical ----
-    //
-    // Both link failures are fatal: if either landing site does not receive
-    // the file, downstream code (manifest registration, deploy validation)
-    // observes register-without-write and the deploy aborts with `"Manifest
-    // claims '<path>' exists but it's missing on disk"`.
-    //
-    // Why fatal for BOTH legs:
-    //
-    // * Staging is consulted by `emit_image_outputs_via_channel` to compute
-    //   the manifest hash. If staging is missing the path it never reaches
-    //   the manifest in the first place (good — pre-flight existence check
-    //   skips emit), but the variant is also unavailable for any other
-    //   consumer (preview HTTP server, ship phase).
-    //
-    // * The sealed generation (the eventual `.moss/build.nosync/current` symlink) is what the deploy
-    //   reads via `canonicalize(site_dir / key)`. The blocking-phase
-    //   `ship_phase` runs at `build/pipeline.rs:1020`, BEFORE the deferred
-    //   image worker runs, so it cannot recover a missed canonical link.
-    //   `copy_deferred_assets` does not re-mirror generated variants either.
-    //   If the canonical link fails after the staging link succeeded, the
-    //   variant lives in staging only, the manifest registers it (because
-    //   staging exists), and deploy ENOENTs. Treating canonical-link failure
-    //   as success would re-introduce the exact register-without-write class
-    //   of bugs the staging-link guard closes.
-    //
-    // CAS is the source of bytes for both links, so a successful staging
-    // link almost always implies a successful canonical link (same blob,
-    // same disk). A canonical-link failure here is almost always a real
-    // I/O error worth surfacing.
-    // The temp is these bytes, so a blob another machine cached that has not
-    // downloaded here is not waited for. Removed once the link is done.
-    let linked = objects.link_to_inode(&oid, &output_webp, Some(&temp_path)).map(drop);
-    // allow:unlink the encode temp this call wrote under cache/tmp
-    let _ = fs::remove_file(&temp_path);
-    if let Err(e) = linked {
-        log::error!(
-            "Failed to link WebP to staging ({}): {}",
-            output_webp.display(),
-            e
-        );
-        return ImageConversionOutcome {
-            webp_oid: None,
-            webp_size: 0,
-            original_size,
-            error: Some(format!("link_to staging failed: {}", e)),
-            rungs: Vec::new(),
-        };
-    }
     // ---- Step 9: merge-preserve transform record ----
     let merged = transforms.merge(source_oid, original_size, crate::build::cache::RecordMode::Request, |record| {
         record.transforms.insert(
@@ -1343,7 +1255,6 @@ pub(crate) fn convert_single_image(
             source_file,
             source_oid,
             relative_webp,
-            staging_dir,
             objects,
             transforms,
             config,
@@ -1938,7 +1849,7 @@ fn promised_rungs(
 /// bytes that are still on their way.
 enum ItemStep {
     /// `delivered` names every `.webp` URL now in staging paired with the CAS
-    /// oid backing those exact bytes (`ensure_staged`'s own argument, so it is
+    /// oid backing those exact bytes (the one the worker linked there, so it is
     /// always `Some` on this path — ship-by-OID's fingerprint fallback covers
     /// every OTHER registration route, e.g. the carry-forward skip path in
     /// `dispatch_image_conversions`, which never populates `delivered` at
@@ -1990,27 +1901,6 @@ impl ItemStep {
     /// empty `advisories` means there is nothing for the user to hear either.
     fn nothing_shipped(advisories: Vec<Advisory>) -> Self {
         Self::Handled { delivered: Vec::new(), failed: Vec::new(), advisories, encoded: false }
-    }
-}
-
-use crate::build::cache;
-
-/// Put a CAS blob at this item's staging path and say whether the bytes are
-/// there. Idempotent: a singleflight-shared outcome linked only the FIRST
-/// caller's paths, so a duplicate-content image at a different path has to link
-/// its own or its `<source srcset>` 404s. Returning the verdict stops a URL from
-/// being announced Ready for bytes that never landed — the base variant used to
-/// warn and deliver anyway.
-fn ensure_staged(objects: &cache::ObjectStore, oid: &str, out: &Path, url: &str) -> bool {
-    if out.exists() {
-        return true;
-    }
-    match objects.link_to(oid, out) {
-        Ok(()) => true,
-        Err(e) => {
-            log::info!("Failed to link webp to staging {}: {}", url, e);
-            false
-        }
     }
 }
 
@@ -2132,10 +2022,6 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
     // Mutex: workers resolve deferred hashes concurrently. Contention is low —
     // most items stat-match (microseconds under lock); only cold misses hash.
     let bg_hash_index = Mutex::new(crate::build::cache::HashIndex::load(&hash_index_path));
-
-    // This batch's own scratch, removed when the batch returns.
-    let scratch = crate::build::io_utils::ScratchDir::new(&moss_paths.cache_tmp(), "image");
-    let temp_dir = scratch.path().to_path_buf();
 
     // dir_overrides for page-tree mapping. Mirrors `run_video_conversion`
     // (video.rs:374): scan/render populate `item.source_path` with the
@@ -2300,8 +2186,6 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
                 &source_file,
                 &source_oid,
                 &relative_webp,
-                &temp_dir,
-                &ctx.staging_dir,
                 &objects,
                 &transforms,
                 &ctx.config,
@@ -2341,14 +2225,10 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
                         index + 1, total, filename, outcome.original_size, outcome.webp_size
                     );
                 }
-                // A variant counts only when it was produced AND landed at the
-                // served path: the cache-hit branch returns Some even when
-                // link_to(canonical) failed. Unreachable in practice — every
-                // `webp_oid: None` return from `convert_single_image` carries an
-                // error the unpack turned into `Err` — but answered with a
-                // retraction anyway, because silence here is the exact shape of
-                // the "warn-and-return-Ok" pattern that caused the broken-hero
-                // bug (a live `<picture>` 404 on a real site, 2026-05-19).
+                // Unreachable in practice: every `webp_oid: None` from
+                // `convert_single_image` carries an error the unpack turned into
+                // `Err`. Answered with a retraction anyway, because staying silent
+                // here would leave the page's `<picture>` naming a file that 404s.
                 let Some(ref base_oid) = outcome.webp_oid.clone().filter(|_| outcome.error.is_none())
                 else {
                     return ItemStep::base_failed(
@@ -2364,12 +2244,14 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
                 let mut item_advisories: Vec<Advisory> = Vec::new();
                 {
                     let out = ctx.staging_dir.join(&relative_webp);
-                    if !ensure_staged(&objects, base_oid, &out, &relative_webp) {
+                    // Linked over whatever is there: an item that waited for
+                    // another's encode can hold an earlier build's webp.
+                    if let Err(e) = objects.link_to(base_oid, &out) {
                         return ItemStep::base_failed(
                             &rel_source_str,
                             &relative_webp,
                             registered_rungs(),
-                            "link_to staging failed".to_string(),
+                            format!("link_to staging failed: {e}"),
                         );
                     }
                     delivered.push((relative_webp.clone(), Some(base_oid.clone())));
@@ -2391,11 +2273,12 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
                         let rung_err = match (&r.oid, &r.error) {
                             (Some(oid), None) => {
                                 let out = ctx.staging_dir.join(&rung_rel);
-                                if ensure_staged(&objects, oid, &out, &rung_rel) {
-                                    delivered.push((rung_rel.clone(), Some(oid.clone())));
-                                    None
-                                } else {
-                                    Some("link_to staging failed".to_string())
+                                match objects.link_to(oid, &out) {
+                                    Ok(()) => {
+                                        delivered.push((rung_rel.clone(), Some(oid.clone())));
+                                        None
+                                    }
+                                    Err(e) => Some(format!("link_to staging failed: {e}")),
                                 }
                             }
                             _ => Some(
@@ -2545,7 +2428,7 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
             "Image conversion cancelled ({} converted before cancel)",
             converted_count
         );
-        emit_image_outputs_via_channel(project_root, &ctx.tx, &produced_webp_paths, &ctx.staging_dir, &objects, suppressed, services.assets.as_deref());
+        emit_image_outputs_via_channel(project_root, &ctx.tx, &produced_webp_paths, &ctx.staging_dir, &objects, suppressed, services.assets.as_deref(), &moss_paths.cache_image_output_hash_memo());
         return true;
     }
 
@@ -2576,7 +2459,7 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
     // Register .webp output paths in the manifest coordinator. Without
     // registration, generated WebP files get deleted on the next rebuild
     // because they have no entry in `image_outputs`.
-    emit_image_outputs_via_channel(project_root, &ctx.tx, &produced_webp_paths, &ctx.staging_dir, &objects, suppressed, services.assets.as_deref());
+    emit_image_outputs_via_channel(project_root, &ctx.tx, &produced_webp_paths, &ctx.staging_dir, &objects, suppressed, services.assets.as_deref(), &moss_paths.cache_image_output_hash_memo());
 
     // Dual-emit: legacy BackgroundProgress + a media child Job
     // under the Build parent. Gated on REAL work.
@@ -2619,8 +2502,9 @@ fn emit_image_outputs_via_channel(
     objects: &crate::build::cache::ObjectStore,
     suppressed: &std::collections::HashSet<String>,
     registry: Option<&crate::types::assets::AssetRegistry>,
+    hash_memo: &Path,
 ) -> Vec<String> {
-    super::output_emit::OutputEmit { kind: &IMAGE_OUTPUTS, root, tx, staging_dir, objects, suppressed, registry }.run(paths)
+    super::output_emit::OutputEmit { kind: &IMAGE_OUTPUTS, root, tx, staging_dir, objects, suppressed, registry }.run(paths, hash_memo)
 }
 
 static IMAGE_OUTPUTS: super::output_emit::OutputKind = super::output_emit::OutputKind {
@@ -2995,7 +2879,7 @@ pub(crate) fn dispatch_image_conversions_at(
         // variant on a synced vault.
         if !skip_paths.is_empty() {
             super::output_emit::OutputEmit { kind: &IMAGE_OUTPUTS, root: Path::new(&ctx.source_path), tx: &tx, staging_dir: &ctx.staging_dir,
-                objects: &heal_objects, suppressed: &heal_suppressed, registry: None }.run_remembering(&skip_paths, &heal_paths.cache_image_output_hash_memo());
+                objects: &heal_objects, suppressed: &heal_suppressed, registry: None }.run(&skip_paths, &heal_paths.cache_image_output_hash_memo());
         }
 
         let joined = joined_marks.len();
@@ -3154,7 +3038,7 @@ fn register_joined_images(svc: &BuildServices, ctx: &BackgroundContext, joined: 
     let staged: Vec<(String, Option<String>)> =
         joined.keys.iter().filter(|key| crate::build::io_utils::output_present(&ctx.staging_dir.join(key))).map(|key| (key.clone(), None)).collect();
     super::output_emit::OutputEmit { kind: &IMAGE_OUTPUTS, root: Path::new(&ctx.source_path), tx, staging_dir: &ctx.staging_dir,
-        objects, suppressed: &Default::default(), registry: None }.run(&staged);
+        objects, suppressed: &Default::default(), registry: None }.run(&staged, &MossPaths::from_moss_dir(ctx.moss_dir.clone()).cache_image_output_hash_memo());
     if let Some(registry) = svc.assets.as_deref() {
         for (key, _) in staged {
             if registry.set_ready(key.clone()) {

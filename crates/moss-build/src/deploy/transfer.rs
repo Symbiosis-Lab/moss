@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use crate::build::emit::commerce::COMMERCE_PATH;
 use crate::deploy::{profile, progress, upload, PublishError};
 use crate::seta::client::{MossSetaClient, SetaError, SITE_NOT_FOUND};
-use crate::seta::deploys::{DeployAnswer, DeployState, Limits, Need};
+use crate::seta::deploys::{file_part_framing, DeployAnswer, DeployState, Limits, Need, MULTIPART_CLOSE};
 use crate::seta::upload_policy::Throughput;
 use crate::types::content::{parse_entry, MODE_FILE, MODE_SYMLINK};
 
@@ -318,21 +318,24 @@ fn record_upload(started: std::time::Instant, files: u64, throughput: &Throughpu
 }
 
 /// `needed` as requests: files up to `request_bytes` packed in order into
-/// sends of at most that many bytes, larger files chunked, links each alone.
+/// sends whose multipart body (content plus each part's framing) is at most
+/// that many bytes, larger files chunked, links each alone. A lone file just
+/// under the limit overshoots by its framing, which the server's slack covers.
 fn pieces(needed: &[Need], request_bytes: u64) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut batch: Vec<Need> = Vec::new();
-    let mut bytes = 0;
+    let mut bytes = MULTIPART_CLOSE;
     for need in needed {
         match parse_entry(&need.entry).0 {
             MODE_SYMLINK => out.push(Piece::Link(need.clone())),
             _ if need.size > request_bytes => out.push(Piece::Chunked(need.clone())),
             _ => {
-                if !batch.is_empty() && bytes + need.size > request_bytes {
+                let cost = need.size + file_part_framing(&need.entry);
+                if !batch.is_empty() && bytes + cost > request_bytes {
                     out.push(Piece::Send(std::mem::take(&mut batch)));
-                    bytes = 0;
+                    bytes = MULTIPART_CLOSE;
                 }
-                bytes += need.size;
+                bytes += cost;
                 batch.push(need.clone());
             }
         }
@@ -389,17 +392,34 @@ mod tests {
         Need { entry: format!("100644:{:016x}", size), path: path.into(), size }
     }
 
-    #[test]
-    fn needed_files_pack_into_sends_up_to_request_bytes_and_a_larger_one_goes_chunked() {
-        let needed = [need("a", 3), need("b", 3), need("c", 5), need("d", 11), need("e", 10)];
-        let shape: Vec<String> = pieces(&needed, 10)
+    fn shape(needed: &[Need], request_bytes: u64) -> Vec<String> {
+        pieces(needed, request_bytes)
             .iter()
             .map(|p| match p {
                 Piece::Send(n) => n.iter().map(|n| n.path.as_str()).collect::<Vec<_>>().join("+"),
                 Piece::Chunked(n) => format!("chunked {}", n.path),
                 Piece::Link(n) => format!("link {}", n.path),
             })
-            .collect();
-        assert_eq!(shape, ["a+b", "chunked d", "c", "e"]);
+            .collect()
+    }
+
+    #[test]
+    fn needed_files_pack_into_sends_up_to_request_bytes_and_a_larger_one_goes_chunked() {
+        let room = |n: u64| MULTIPART_CLOSE + n * (file_part_framing(&need("x", 0).entry) + 1);
+        let needed = [need("a", 1), need("b", 1), need("c", 1), need("d", room(9)), need("e", 1)];
+        assert_eq!(shape(&needed, room(2)), ["a+b", "chunked d", "c+e"]);
+    }
+
+    #[test]
+    fn a_send_counts_each_parts_framing_so_its_body_stays_within_the_limit() {
+        let limit = 4 << 20;
+        let needed: Vec<Need> = (0..2000).map(|i| need(&format!("f{i}"), 2000 + i)).collect();
+        for piece in pieces(&needed, limit) {
+            let Piece::Send(batch) = piece else { panic!("small files are sent") };
+            let parts: Vec<(&str, &str, Vec<u8>)> = batch.iter().map(|n| (n.entry.as_str(), "application/octet-stream", vec![0; n.size as usize])).collect();
+            let borrowed: Vec<(&str, &str, &[u8])> = parts.iter().map(|(a, b, c)| (*a, *b, c.as_slice())).collect();
+            let (_, body) = crate::seta::deploys::multipart(&borrowed);
+            assert!(body.len() as u64 <= limit, "send of {} files is {} bytes", batch.len(), body.len());
+        }
     }
 }

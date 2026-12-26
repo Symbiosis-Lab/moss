@@ -637,15 +637,31 @@ fn a_mistyped_form_key_is_told_so_the_inbox_is_not_left_published_by_accident() 
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("forms.melden.inbx") && notes[0].contains("did you mean \"inbox\"?"), "{notes:?}");
     assert!(crate::config::site_settings::config_keys().any(|k| k == "forms.*.inbox"));
-    assert!(ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"H\"\nrejected = \"R\"\ntitle = \"t\"\n").unwrap().notes().is_empty());
+    assert!(ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"H\"\nrejected = \"R\"\ntitle = \"t\"\npublish_fields = [\"a\"]\n").unwrap().notes().is_empty());
 }
 
 #[test]
 fn a_held_or_rejected_folder_that_leaves_the_inbox_is_told_and_not_used() {
-    let config = ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"../Notes\"\nrejected = \"/tmp/out\"\n").unwrap();
+    let config = ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"../Notes\"\nrejected = \"/tmp/out\"\npublish_fields = [\"a\"]\n").unwrap();
     let notes = config.notes();
     assert_eq!(notes.len(), 2, "{notes:?}");
     assert!(notes.iter().any(|n| n.contains("held = \"../Notes\"")), "{notes:?}");
     let decl = &config.forms()[0];
     assert_eq!((decl.held.as_deref(), decl.rejected.as_deref()), (None, None));
+}
+
+#[test]
+fn a_form_whose_inbox_stopped_filling_says_so() {
+    let told = |config: &str| ConfigFile::parse(config).unwrap().notes().iter().any(|note| note.contains("no publish_fields"));
+    assert!(told("[forms.melden]\ninbox = \"Inbox\"\n"));
+    assert!(!told("[forms.melden]\ninbox = \"Inbox\"\npublish_fields = [\"name\"]\n"));
+    assert!(!told("[forms.melden]\nkey = [\"name\"]\n"));
+}
+
+#[test]
+fn a_mixed_publish_fields_list_selects_nothing_and_reports_the_setting() {
+    let config = ConfigFile::parse("[forms.melden]\npublish_fields = [\"public_name\", 2]\n").unwrap();
+    assert!(crate::config::site_settings::config_keys().any(|key| key == "forms.*.publish_fields"));
+    assert!(config.forms()[0].publish_fields.is_empty());
+    assert!(config.notes().iter().any(|note| note.contains("publish_fields")));
 }

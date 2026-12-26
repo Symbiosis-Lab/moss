@@ -51,7 +51,7 @@ export interface PreviewContextPayload {
   imageIndex: number | null;
   /** Current selection text (trimmed), or null when collapsed/empty. */
   selection: string | null;
-  paragraph?: { block: string; offset: number };
+  paragraph?: { block: string; offset: number; text: string };
 }
 
 /**
@@ -155,21 +155,25 @@ export function buildContextPayload(
   };
 }
 
-// DOM ranges and CodeMirror both count UTF-16 units. Keep the occurrence,
-// since the same words may appear twice within one paragraph.
-function selectedParagraph(el: Element | null, selection: Selection | null, text: string | null) {
+// The clicked paragraph's words, which find it when its line is out of date,
+// and the selection within it (`text` empty without one). DOM ranges and
+// CodeMirror both count UTF-16 units. Keep the occurrence, since the same words
+// may appear twice within one paragraph.
+function clickedParagraph(el: Element | null, selection: Selection | null, text: string | null) {
   const p = el?.closest(ANNOTATED);
-  if (!text || !p?.matches("p[data-source-line]") || selection?.rangeCount !== 1) return;
-  const range = selection.getRangeAt(0);
-  if (!p.contains(range.commonAncestorContainer)) return;
+  if (!p?.matches("p[data-source-line]")) return;
   const block = p.textContent ?? "";
+  const unselected = { block, offset: 0, text: "" };
+  if (!text || selection?.rangeCount !== 1) return unselected;
+  const range = selection.getRangeAt(0);
+  if (!p.contains(range.commonAncestorContainer)) return unselected;
   const prefix = range.cloneRange();
   prefix.selectNodeContents(p);
   prefix.setEnd(range.startContainer, range.startOffset);
   const raw = range.toString();
-  if (raw.trim() !== text) return;
+  if (raw.trim() !== text) return unselected;
   const offset = prefix.toString().length + raw.indexOf(text);
-  if (block.startsWith(text, offset)) return { block, offset };
+  return block.startsWith(text, offset) ? { block, offset, text } : unselected;
 }
 
 /**
@@ -189,7 +193,7 @@ export function installContextMenu(win: Window): void {
       pageHref: win.location.href,
       selection: selection?.toString(),
     });
-    payload.paragraph = selectedParagraph(el, selection, payload.selection);
+    payload.paragraph = clickedParagraph(el, selection, payload.selection);
     win.parent.postMessage(payload, "*");
   });
 }

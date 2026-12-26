@@ -379,6 +379,29 @@ pub fn save_plugin_settings(
     edit_plugin_settings(project_path, plugin, |table| Ok(with_followers(site, changes, table)))
 }
 
+/// Put a service's copy of the plugin's `live` keys back into its table, after
+/// the person chose it. The manifest declares the keys; one it also draws must
+/// have the shape it draws, and any other must be a plain value.
+pub(crate) fn adopt_live_settings(
+    project_path: &str,
+    plugin: &str,
+    site: &crate::plugins::contributions::site_settings::SiteSettingsContribution,
+    keys: &[String],
+    theirs: &serde_json::Value,
+) -> Result<(), String> {
+    let mut changes: Vec<SettingChange> = Vec::new();
+    for key in keys {
+        let (path, value) = (vec![key.clone()], theirs.get(key).cloned());
+        if site.check_change(&path, None).is_ok() {
+            site.check_change(&path, value.as_ref())?;
+        } else if value.as_ref().is_some_and(|v| v.is_object() || v.is_array() || v.is_null()) {
+            return Err(format!("`{key}` is not a plain value"));
+        }
+        changes.push((path, value));
+    }
+    edit_plugin_settings(project_path, plugin, |_| Ok(changes))
+}
+
 /// `changes`, and what a removed entry takes with it: its name and its place in the order.
 fn with_followers(
     site: &crate::plugins::contributions::site_settings::SiteSettingsContribution,

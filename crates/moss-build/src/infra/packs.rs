@@ -144,7 +144,7 @@ pub fn get(pack: Pack) -> Result<&'static [u8], PackError> {
         return Ok(bytes);
     }
     let embedded = !cfg!(target_os = "macos") || option_env!("MOSS_MAC_PACK_DIR").is_none();
-    let bytes = load(pack, &candidates(pack), embedded)?;
+    let bytes = load(pack, &candidates(pack, std::env::current_exe().ok()), embedded)?;
     Ok(cell.get_or_init(|| bytes))
 }
 
@@ -165,12 +165,15 @@ fn pack_dir() -> Option<PathBuf> {
 }
 
 /// The files that may hold the pack, in the order they are tried.
-fn candidates(pack: Pack) -> Vec<PathBuf> {
+/// `exe` is the path moss was started by.
+fn candidates(pack: Pack, exe: Option<PathBuf>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = pack_dir() {
         dirs.push(dir);
     }
-    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+    // macOS reports a linked moss by the link's path; the packs sit beside the binary.
+    let exe = exe.map(|exe| exe.canonicalize().unwrap_or(exe));
+    if let Some(exe_dir) = exe.and_then(|exe| exe.parent().map(Path::to_path_buf)) {
         // The CLI's `share/moss/packs`; a macOS app's `Contents/Resources`; beside the executable on Windows.
         dirs.push(exe_dir.join("../share/moss/packs"));
         dirs.push(exe_dir.join("../Resources/packs"));
@@ -238,6 +241,26 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_moss_finds_the_packs_beside_the_binary() {
+        for (binary, packs) in [("Contents/MacOS/moss", "Contents/Resources/packs"), ("bin/moss", "share/moss/packs")] {
+            let install = tempfile::tempdir().unwrap();
+            let (exe, pack) = (install.path().join(binary), install.path().join(packs).join(Pack::PlaceMap.file_name()));
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(pack.parent().unwrap()).unwrap();
+            std::fs::write(&exe, b"").unwrap();
+            std::fs::write(&pack, Pack::PlaceMap.embedded()).unwrap();
+            let elsewhere = tempfile::tempdir().unwrap();
+            let link = elsewhere.path().join("moss");
+            std::os::unix::fs::symlink(&exe, &link).unwrap();
+
+            let real = Some(pack.canonicalize().unwrap());
+            let files = candidates(Pack::PlaceMap, Some(link));
+            assert!(files.iter().any(|file| file.canonicalize().ok() == real), "{binary}: {files:?}");
+        }
+    }
+
     /// `get` keeps its result per process, so this runs in a child with `MOSS_PACK_DIR` set.
     #[test]
     fn a_damaged_pack_is_read_again_once_replaced() {
@@ -289,7 +312,7 @@ mod tests {
 
     #[test]
     fn every_candidate_is_named_for_the_pack_and_a_debug_build_ends_in_the_source_tree() {
-        let files = candidates(Pack::PlaceMap);
+        let files = candidates(Pack::PlaceMap, std::env::current_exe().ok());
         assert!(files.iter().all(|f| f.ends_with(Pack::PlaceMap.file_name()) || f.ends_with(Pack::PlaceMap.source())));
         assert!(files.last().unwrap().ends_with(Pack::PlaceMap.source()));
     }

@@ -1601,8 +1601,8 @@ pub fn generate_blocking_content_for_build(
     // Every runtime script's bytes + content hash, from the one registration
     // table that also decides which get written. See `build::emit::scripts`.
     let scripts = crate::build::emit::scripts::ScriptAssets::resolve();
-    // One listing per folder for the filename-cover rung, shared by its pages.
-    let filename_covers = crate::build::page::cover::FilenameCovers::default();
+    // What a page's cover is looked up in, shared by every page.
+    let cover_lookups = crate::build::page::cover::CoverLookups::new(&project_structure.image_files, &dir_overrides);
     let js_version = scripts.hash("theme").to_string();
     let fullscreen_hash = scripts.hash("fullscreen").to_string();
 
@@ -1644,7 +1644,7 @@ pub fn generate_blocking_content_for_build(
     }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));
-    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &filename_covers, site_config.share_cover.draws_cards().then(|| std::sync::Arc::clone(&card_theme)));
+    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &cover_lookups, site_config.share_cover.draws_cards().then(|| std::sync::Arc::clone(&card_theme)));
     let user_css_version = user_css_content.as_ref().zip(theme_css.as_ref()).map(|(content, themed)| {
         // Non-fatal: a theme problem never fails a build.
         for warning in crate::build::theme_lint::lint_theme_css(content, site_config.color_scheme) {
@@ -1772,7 +1772,7 @@ pub fn generate_blocking_content_for_build(
     pending.record_output_collisions(super::build_shared::verbatim_collisions(&documents, project_structure, &dir_overrides));
     pending.record_output_collisions(project_structure.path_collisions.clone());
     let owned_by_documents = super::build_shared::withhold_shadowed_bodies(&mut documents, project_structure, &dir_overrides);
-    crate::build::markdown::copy::settle(&mut documents, site_config.markdown_copies, &owned_by_documents, &crate::build::markdown::copy::Listings { project: project_structure, dir_overrides: &dir_overrides, place_maps: site_config.place_maps.as_ref(), now });
+    crate::build::markdown::copy::settle(&mut documents, site_config.markdown_copies, &owned_by_documents, &crate::build::markdown::copy::Listings { project: project_structure, dir_overrides: &dir_overrides, place_maps: site_config.place_maps.as_ref(), now, site_lang });
     // The resolved set now contains both authored and synthetic folders.
     // Stamp every explorer root once so its facade includes the shared places
     // asset URL that its own map markup renders below.
@@ -1960,7 +1960,7 @@ pub fn generate_blocking_content_for_build(
             .iter()
             .filter(|doc| {
                 !(doc.url_path == "index.html"
-                    || (doc.kind == PageKind::Folder && doc.source_path.is_none())
+                    || crate::build::render::lang_roots::is_generated_folder(doc)
                     || doc.slot_only
                     || owned_by_documents.contains(&doc.url_path))
             })
@@ -2008,7 +2008,7 @@ pub fn generate_blocking_content_for_build(
         if exits_after_build && !external_urls_this_build.is_empty() {
             let url_refs: Vec<&str> = external_urls_this_build.iter().map(String::as_str).collect();
             let _trace = PhaseTrace::start("link_meta_build_fetch");
-            crate::build::page::link_meta::fetch_all_link_meta_parallel(&url_refs, &moss_dir, |cold| {
+            crate::build::page::link_meta::fetch_for_ending_build(&url_refs, &moss_dir, |cold| {
                 // A slow site can hold this up to the full budget; say why.
                 if reporter.is_terminal() {
                     eprintln!("Fetching {cold} link previews…");
@@ -2451,7 +2451,7 @@ pub fn generate_blocking_content_for_build(
     // The feeds, llms.txt and sitemap.xml are written after the preview paints.
     let mut site_files = crate::build::feeds::site_files::SiteFiles::new(Path::new(source_path), site_url.as_str(), site_lang, &dir_overrides);
     site_files.theme_font_slices(theme_css.as_mut().map(|themed| std::mem::take(&mut themed.slices)).unwrap_or_default());
-    site_files.markdown_copies(&documents, site_config.publish_source.clone().map(|fields| std::sync::Arc::new(crate::build::emit::source_copy::PublishedSource::read(project_structure, &documents, source_policy, fields))));
+    site_files.markdown_copies(&documents, crate::build::markdown::copy::SiteBar::of(&layout_config, project_structure, site_lang), site_config.publish_source.clone().map(|fields| std::sync::Arc::new(crate::build::emit::source_copy::PublishedSource::read(project_structure, &documents, source_policy, fields, site_config.math))));
     // Only with a real https URL.
     if has_rss {
         let url = site_url.as_str();
@@ -2646,8 +2646,8 @@ pub fn generate_blocking_content_for_build(
     // PREVIOUS build's pages as if they were this build's. Hence the warning:
     // it is the only signal that the two have diverged.
     let site_pictures = crate::build::page::placements::SiteInputs {
-        project: project_structure, path_resolver: &PathResolver::new().with_dir_overrides(dir_overrides.clone()), source_root: Path::new(source_path),
-        dir_overrides: &dir_overrides, share_cover: site_config.share_cover, filename_covers: &filename_covers, assets: asset_snapshot,
+        path_resolver: &PathResolver::new().with_dir_overrides(dir_overrides.clone()), source_root: Path::new(source_path),
+        share_cover: site_config.share_cover, lookups: &cover_lookups, assets: asset_snapshot,
     };
     let pictures = crate::build::page::placements::pictures_by_page(&documents, &site_pictures);
     if let Err(e) = crate::build::emit::inventory::write_inventory(

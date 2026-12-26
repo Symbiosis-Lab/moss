@@ -120,7 +120,8 @@ impl Asker<'_> {
                     superseded = true;
                     break;
                 }
-                if self.copying.stopped() {
+                // Once the copy is shut, no answer to a hint is recorded.
+                if self.copying.stopped() || self.copying.facts().shut {
                     break;
                 }
                 let standing = { let _one = self.gate.lock().await; self.ask(&hint).await };

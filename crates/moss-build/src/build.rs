@@ -914,13 +914,14 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // CRITICAL (C3 / regression cce38aa0fc): in GUI mode the preview SERVER
     // reads the app-MANAGED cell, so the build must run against that SAME Arc —
     // otherwise showing staging at build completion writes a disconnected Arc
-    // the server never sees. Share the managed Arc (GUI) or a fresh one (CLI).
-    // The CLI case is NOT "no live server" — `moss build --serve` runs one here,
-    // so the fresh Arc is handed to `start_preview_server` below.
+    // the server never sees. Share the managed Arc (GUI), else the one this
+    // folder's server already reads (a CLI rebuild), else a fresh one, which the
+    // CLI's first build hands to the server it starts below.
     let shared_dir = config
         .host
         .site_dir
         .clone()
+        .or_else(|| crate::build::lifecycle::served_cell(&lifecycle_paths))
         .unwrap_or_else(|| crate::moss_paths::Served::of(&lifecycle_paths, initial_serve_dir.clone()).into_cell());
     let standalone_state = SiteDirectoryState { current_dir: shared_dir };
     // Points the cell here only if it names nothing or another folder: every
