@@ -48,6 +48,7 @@ All notable changes to moss will be documented here.
 - A draft moss saved whole in LinkedIn, Substack, X or Matters no longer shows Open draft and Skip in the publish panel. They stay when a picture or the title did not arrive.
 - Opening a page while a channel is signed in to another account no longer takes the link to a copy posted from the first account off the page. The copy is still up; only the account that posted it can say it is gone.
 - After a publish to channels only, the summary's heading follows a post that goes out while it is open. Before, it kept saying that the channel needed you.
+- An article can go to a network's editor again after moss quit with that editor open. Before, a press on the channel did nothing. The channel's tooltip now says that the network may already have the article.
 
 ### New
 

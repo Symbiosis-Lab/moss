@@ -318,6 +318,11 @@ impl CopyRecord {
         self.state == State::Unconfirmed && self.handoff.is_some() && !spec.waits_in_editor(self.form)
     }
 
+    /// Its send ended unanswered in the network's editor: it waits there for the author, and only a press sends it again.
+    pub(super) fn rests_in_editor(&self, spec: &super::channel::ChannelSpec) -> bool {
+        matches!(self.state, State::Sending | State::Unconfirmed) && spec.waits_in_editor(self.form)
+    }
+
     /// Leave the copy on the network, so the next send posts a new one.
     pub(super) fn start_over(&mut self) {
         let first = self.before.take().unwrap_or_else(|| Box::new(self.clone()));

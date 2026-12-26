@@ -247,6 +247,14 @@ fn adoption_site() -> tempfile::TempDir {
     dir
 }
 
+/// Set one key of the test channel's `syndication` block.
+fn edit_syndication(dir: &tempfile::TempDir, key: &str, to: serde_json::Value) {
+    let manifest = dir.path().join(".moss/plugins/bluesky/manifest.json");
+    let mut value: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    value["contributes"]["channel"]["syndication"][key] = to;
+    std::fs::write(manifest, value.to_string()).unwrap();
+}
+
 fn copies(dir: &tempfile::TempDir) -> Records {
     Records::in_vault(&MossPaths::new(dir.path()))
 }
@@ -441,14 +449,6 @@ fn post_again_on_a_refused_copy_makes_it_due_once_and_leaves_nothing_to_take_bac
     }
 }
 
-#[test]
-fn post_again_leaves_a_copy_that_may_be_out_or_is_being_sent_to_its_own_rule() {
-    let dir = adoption_site();
-    seed_copy(&dir, State::Sending);
-    post_again(dir.path(), SOURCE, "bluesky", true).unwrap();
-    assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().state, State::Sending);
-}
-
 /// An unread outcome is not asked about: turning the channel back on publishes
 /// again from the one record the post has there, which the plugin's draft follows.
 #[test]
@@ -462,17 +462,44 @@ fn post_again_after_an_unread_outcome_publishes_from_the_same_record() {
     assert_eq!(again.take_back(), unread);
 }
 
+/// Quitting with the network's editor open leaves the copy at "sending" with
+/// nobody sending it: turning the channel on again must not be a dead press.
 #[test]
-fn post_again_leaves_a_copy_being_sent_alone() {
+fn post_again_after_a_send_the_quit_interrupted_publishes_from_the_same_record() {
+    let dir = adoption_site();
+    edit_syndication(&dir, "editor", serde_json::json!(["short", "long"]));
+    set_post(dir.path(), SOURCE, "bluesky", true).unwrap();
+    let interrupted = seed_copy(&dir, State::Sending);
+    let chip = |chips: Vec<ChannelChoice>| chips.into_iter().find(|c| c.channel == "bluesky").unwrap();
+    let before = chip(read_post(dir.path(), SOURCE).unwrap());
+    // Chosen, unread, and not known to open an editor: the press goes straight to `post_again`.
+    assert!(before.on && matches!(before.rest, Rest::Needs { failed: false, .. }) && !before.opens_editor, "{before:?}");
+    let after = chip(post_again(dir.path(), SOURCE, "bluesky", true).unwrap());
+    assert!(after.on);
+    assert_eq!(after.rest, Rest::Goes { second: true });
+    let again = copies(&dir).get(UID, "bluesky").unwrap();
+    assert_eq!((again.state, again.again), (State::Due, 1));
+    assert_eq!(again.take_back(), interrupted);
+}
+
+#[test]
+fn post_again_leaves_a_cut_off_copy_that_may_be_out_to_its_look_up() {
     let dir = adoption_site();
     let sending = seed_copy(&dir, State::Sending);
     for again in [true, false] {
         post_again(dir.path(), SOURCE, "bluesky", again).unwrap();
-        assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().state, sending.state);
+        assert_eq!(copies(&dir).get(UID, "bluesky").unwrap(), sending);
     }
+}
+
+#[test]
+fn post_again_is_refused_while_copies_are_being_sent() {
+    let dir = adoption_site();
+    let sending = seed_copy(&dir, State::Sending);
     let records = copies(&dir);
     let _turn = records.turn().unwrap();
     assert!(post_again(dir.path(), SOURCE, "bluesky", true).is_err());
+    assert_eq!(records.get(UID, "bluesky").unwrap(), sending);
 }
 
 #[test]

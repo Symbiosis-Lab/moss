@@ -819,6 +819,19 @@ describe("PublicationManager", () => {
         expect(document.querySelector('.moss-modal')).toBeNull();
       });
 
+      test("a chosen channel whose copy is unread shows off, and its tooltip says it may be out already", async () => {
+        const tooltip = () => button().getAttribute('data-tooltip');
+        state.on = true;
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await vi.waitFor(() => expect(tooltip()).toContain('Click to remove'));
+        state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
+        manager.refreshChannels();
+        await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+        expect(tooltip()).toContain('May already have it');
+        expect(tooltip()).toContain('Click to include');
+      });
+
       describe("LinkedIn with a recorded article", () => {
         const linkedin = () => document.querySelector<HTMLButtonElement>('.moss-syndication-button[data-platform="linkedin"]')!;
         const shown = async (named: boolean, kind: 'known' | 'blocked' | 'new' = 'known') => {

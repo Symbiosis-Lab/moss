@@ -249,7 +249,7 @@ impl SendOptions<'_> {
     fn op_for(&self, record: &CopyRecord, spec: &ChannelSpec, can_update: bool) -> Option<Op> {
         // A send that ended unanswered on an editor copy rests until Try again,
         // which makes a new draft; a lookup could only clear it wrongly.
-        let rests = matches!(record.state, State::Sending | State::Unconfirmed) && spec.waits_in_editor(record.form);
+        let rests = record.rests_in_editor(spec);
         match (self.presses(record), record.stays()) {
             (true, Some(_)) => Some(Op::Publish),
             (true, None) => Some(Op::Update),
@@ -360,7 +360,7 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
     let mut queues: BTreeMap<String, Vec<(usize, CopyRecord)>> = BTreeMap::new();
     for (place, record) in due.into_iter().enumerate() {
         let work = channels.get(&record.channel).is_some_and(|c| {
-            opts.op_for(&record, &c.spec, true).is_some() || record.state == State::Sending && c.spec.waits_in_editor(record.form) || matches!(record.edit(true), Edit::Stays(_)) && record.update_due
+            opts.op_for(&record, &c.spec, true).is_some() || record.state == State::Sending && record.rests_in_editor(&c.spec) || matches!(record.edit(true), Edit::Stays(_)) && record.update_due
         });
         if work && asked_for(&record, post_now(&record, &by_uid), opts) {
             queues.entry(record.channel.clone()).or_default().push((place, record));

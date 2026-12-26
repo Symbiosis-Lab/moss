@@ -372,9 +372,12 @@ pub fn post_again(folder: &Path, source: &str, channel: &str, again: bool) -> Re
     let records = Records::in_vault(&MossPaths::new(folder));
     let turn = records.turn().ok_or("its copies are being sent")?;
     let mut record = records.get(uid, channel).ok_or("no copy of this post is recorded there")?;
+    // A send holds the turn to its end, so under it "sending" was cut short. In an editor that left a draft, and the
+    // next one is new; anywhere else the post may be out, so the next send looks it up before it posts.
+    let left_draft = super::landing::channels(folder).get(channel).is_some_and(|c| record.rests_in_editor(&c.spec));
     if !again {
         records.save(&record.take_back())?;
-    } else if matches!(record.state, State::Posted | State::Scheduled | State::Unconfirmed) {
+    } else if matches!(record.state, State::Posted | State::Scheduled | State::Unconfirmed) || left_draft {
         write_post(folder, source, channel, true)?;
         record.start_over();
         record.touch();
