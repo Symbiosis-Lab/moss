@@ -290,6 +290,41 @@ fn the_members_notice_speaks_the_site_language() {
     assert_public(&site);
 }
 
+/// A reader already on the list signs in through the same box a stranger
+/// subscribes in, so it says both, and the script asks the site's host first.
+#[test]
+fn the_box_on_a_subscribers_page_says_it_signs_in_too() {
+    for (lang, line, button) in [
+        ("en", "Subscribers only. Enter your email to sign in or subscribe.", "Continue"),
+        ("de", "Nur für Abonnenten. Geben Sie Ihre E-Mail ein, um sich anzumelden oder zu abonnieren.", "Weiter"),
+        ("zh-hans", "仅供订阅者阅读。输入邮箱即可登录或订阅。", "继续"),
+        ("zh-hant", "僅供訂閱者閱讀。輸入電子郵件即可登入或訂閱。", "繼續"),
+    ] {
+        let config = CONFIG.replace("lang = 'en'", &format!("lang = '{lang}'"));
+        let site = site::Site::new(&[
+            (".moss/config.toml", &config),
+            ("index.md", "---\ntitle: Start\n---\n:::subscribe\n:::\n"),
+            ("letter.md", &format!("---\ntitle: Letter\nmembers: subscribers\n---\nPreview.\n<!--members-only-->\n{SECRET}\n")),
+            ("own.md", ":::subscribe {members=\"subscribers\" button=\"Join us\"}\n:::\n"),
+            ("asks.md", ":::subscribe {members=\"subscribers\"}\n- Your town\n:::\n"),
+        ]);
+        let asks = site.html("asks/index.html");
+        assert!(asks.contains("moss-subscribe moss-form"), "{lang}: {asks}");
+        assert!(asks.contains(r#"data-door="members""#), "{lang}");
+        assert!(asks.contains(&format!(r#"<span class="moss-btn__label">{button}</span>"#)), "{lang}: {asks}");
+        let gated = site.html("letter/index.html");
+        assert!(gated.contains(&format!(">{line}</p>")), "{lang}: {gated}");
+        assert!(gated.contains(r#"data-door="members""#), "{lang}");
+        assert!(gated.contains(r#"data-button-override="true""#), "{lang}");
+        assert!(gated.contains(&format!(r#"<span class="moss-btn__label">{button}</span>"#)), "{lang}: {gated}");
+        let own = site.html("own/index.html");
+        assert!(own.contains(r#"<span class="moss-btn__label">Join us</span>"#), "{lang}: {own}");
+        let ordinary = site.html("index.html");
+        assert!(!ordinary.contains("data-door") && !ordinary.contains("data-button-override"), "{lang}");
+        assert!(!ordinary.contains(&format!(r#"<span class="moss-btn__label">{button}</span>"#)), "{lang}");
+    }
+}
+
 /// Subscribing cannot open a paid page, so its notice offers no subscribe form.
 #[test]
 fn a_paid_page_says_who_it_is_for_and_offers_no_subscribe_form() {
