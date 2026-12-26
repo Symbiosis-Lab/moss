@@ -18,7 +18,7 @@ import { claim, inPreview, lockSlotWidth, setState } from './hosted-form.js';
 import { HOST_COPY } from './host-copy.js';
 import { solveCaptcha } from './captcha.js';
 import { answersOf, showAddress } from './questions.js';
-import { reloadOnSignIn, subscribedHere } from './reader.js';
+import { subscribedHere, waitForLink } from './reader.js';
 import { checkForm, clearField, goTo, markField, watchForm } from '../forms/fields.js';
 
 const POST_MS = 30000;
@@ -216,7 +216,7 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       showStatus(form, 'check-email', copy, words?.replace('{n}', String(data.match)));
       if (asks) showAddress(form, email);
       setState(form, 'success', btn);
-      if (atHost) reloadOnSignIn();
+      if (atHost && data.match) waitForLink();
     } catch {
       showStatus(form, 'error', copy);
       setState(form, 'error', btn);

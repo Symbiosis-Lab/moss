@@ -1,6 +1,9 @@
 /** The box on a subscribers' page asks the site's own host first, which mails the link to sign in or subscribe. */
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
 import { hydrateSubscribeForm } from '../subscribe.js';
+import { waitForLink } from '../reader.js';
+
+vi.mock('../reader.js', () => ({ waitForLink: vi.fn(), subscribedHere: vi.fn() }));
 
 const ELSEWHERE = 'https://api.example.com/sites/my-site/subscribe';
 const START = '/_moss/account/start';
@@ -33,14 +36,12 @@ const sentTo = (spy: MockInstance<typeof fetch>) => spy.mock.calls.map(([url]) =
 
 describe("a subscribers' page box", () => {
   let fetchSpy: MockInstance<typeof fetch>;
-  const channels = vi.fn();
   beforeEach(() => {
+    vi.mocked(waitForLink).mockClear();
     fetchSpy = vi.spyOn(globalThis, 'fetch');
-    vi.stubGlobal('BroadcastChannel', class { constructor(name: string) { channels(name); } });
   });
   afterEach(() => {
     fetchSpy.mockRestore();
-    vi.unstubAllGlobals();
     document.body.innerHTML = '';
   });
 
@@ -53,7 +54,7 @@ describe("a subscribers' page box", () => {
     expect(body).toMatchObject({ email: 'reader@example.com', scope: 'en', lang: 'en' });
     expect(body).not.toHaveProperty('door');
     expect(shown(form)).toBe('Check your email. If asked, tap 42.');
-    expect(channels).toHaveBeenCalledWith('moss-signed-in');
+    expect(waitForLink).toHaveBeenCalledOnce();
   });
 
   test('while new sign-ups are paused it promises a link only to a reader on the list, and still waits', async () => {
@@ -62,6 +63,12 @@ describe("a subscribers' page box", () => {
     await press(form);
     expect(shown(form)).toBe('New sign-ups are paused right now. If you’re on the list, a link is on its way. If asked, tap 42.');
     expect(sentTo(fetchSpy)).toEqual([START]);
+  });
+
+  test('with no number to wait on, nothing asks further', async () => {
+    fetchSpy.mockResolvedValueOnce(json(202, { sent: true }));
+    await press(mount());
+    expect(waitForLink).not.toHaveBeenCalled();
   });
 
   test.each([
