@@ -827,6 +827,17 @@ describe("headline of a run without the website", () => {
     expect(document.querySelector(".receipt-address")).toBeNull();
   });
 
+  it("follows a copy that goes out after the sheet opened", async () => {
+    const run = (state: "uncertain" | "posted") => channelOnlyReceipt("https://example.mosspub.com", { newsletter: null, copies: { kind: "new", copies: [{ channel: "mastodon", name: "Mastodon", state }] } });
+    const sheet = new PublishReceiptModal(run("uncertain"), { openUrl: vi.fn() });
+    sheet.open();
+    const title = document.querySelector(".moss-modal-title")!;
+    expect(title.textContent).toBe("0 of 1 sent · Mastodon needs you");
+    sheet.applyRun(run("posted"));
+    await vi.waitFor(() => expect(title.textContent).toBe(receiptCopies.copiesHeadline(run("posted").copies!)));
+    expect(title.textContent).not.toContain("needs you");
+  });
+
   it("a site push keeps Published to <host> and View site", () => {
     new PublishReceiptModal(makeReceipt({ host: "example.mosspub.com", live: "unverifiable", copies }), { openUrl: vi.fn() }).open();
     expect(document.querySelector(".moss-modal-title")?.textContent).toBe("Published to example.mosspub.com");

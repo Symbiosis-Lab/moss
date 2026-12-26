@@ -127,8 +127,8 @@ export interface PublishReceipt {
 }
 
 /** The headline: a run that pushed no site says what happened to the channels, never that the site was published. */
-function receiptTitle(r: PublishReceipt, live: ReceiptLiveState = r.live): string {
-  if (r.uploaded) return receiptLiveTitle(live, r.host);
+function receiptTitle(r: PublishReceipt): string {
+  if (r.uploaded) return receiptLiveTitle(r.live, r.host);
   return r.copies ? copiesHeadline(r.copies) : t('status.done');
 }
 
@@ -586,8 +586,12 @@ export class PublishReceiptModal extends BaseModal {
     this.receipt = { ...this.receipt, live: state };
     if (pages.length > 0) this.pageCause = pageVerdictCause(pages, this.receipt.removed_public_addresses);
     this.paintWebsiteRow();
-    const titleEl = this.container.querySelector<HTMLElement>('.moss-modal-title');
-    if (titleEl) fadeSwapText(titleEl, receiptTitle(this.receipt, state));
+    this.paintTitle();
+  }
+
+  private paintTitle(): void {
+    const title = this.container.querySelector<HTMLElement>('.moss-modal-title');
+    if (title) fadeSwapText(title, receiptTitle(this.receipt));
   }
 
   /**
@@ -604,6 +608,7 @@ export class PublishReceiptModal extends BaseModal {
     const list = this.container.querySelector('ul.receipt');
     if (list) patchInPlace(list, buildReceiptRows(r, this.deps, open));
     this.paintWebsiteRow();
+    this.paintTitle();
     if ((asked && !emailAsks(r)) || before !== placeInPanel(r)) {
       const footer = this.container.querySelector('.moss-modal-actions');
       const hadFocus = footer?.contains(document.activeElement) ?? false;
