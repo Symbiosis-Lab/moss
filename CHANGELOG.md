@@ -8,7 +8,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
-- A reader you bring over from Ghost can sign in on a post for subscribers with their email address, without subscribing again, on a site hosted by moss. The box there now says that it signs in or subscribes. A reader who unsubscribed, or whose address bounced or is blocked, is not signed in.
+- Readers you bring over from Ghost can sign in on a post for subscribers with their email address, without subscribing again, on sites hosted by moss. This doesn't apply to readers who unsubscribed.
 - moss 0.15.32 and older can update itself again, to this version, from three days after 0.15.36 came out.
 - An event that links to its page on another site is one link again in a list, with its title, date and place as before. Since 0.15.35 the list also showed the other site's name, the year and a ★.
 - The import card of an empty site brings in the whole site. For a Ghost site it opens the sign-in and brings the posts and readers too, as File > Import from URL does.
