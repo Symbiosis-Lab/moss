@@ -332,6 +332,91 @@ fn an_evicted_scanned_page_is_dropped_from_the_scans_stat_table() {
     assert!(dropped.contains("index.html"), "{dropped:?}");
 }
 
+/// The scan checks entries in parallel and notes them one at a time: on a site
+/// that mixes stored, staged, lost and unscanned entries, each entry's links
+/// and stat must still be its own.
+#[test]
+fn every_entry_of_a_large_mixed_site_keeps_its_own_links_and_stat() {
+    let vault = tempfile::tempdir().unwrap();
+    let mp = crate::moss_paths::MossPaths::new(vault.path());
+    let stage = mp.staging_dir();
+    std::fs::create_dir_all(&stage).unwrap();
+    let store = crate::build::cache::ObjectStore::for_site(&mp);
+    let page = |n: usize| format!("<a href=\"/to-{n}/\">x</a>");
+    let mut pending = PendingManifest::new(SiteHashes::default());
+    for n in 0..400 {
+        let html = page(n);
+        let (key, oid) = match n % 4 {
+            0 => (format!("stored-{n}.html"), Some(store.store_bytes(html.as_bytes()).unwrap())),
+            1 => (format!("staged-{n}.html"), None),
+            2 => (format!("lost-{n}.html"), None),
+            _ => (format!("asset-{n}.bin"), None),
+        };
+        if matches!(n % 4, 1 | 3) {
+            std::fs::write(stage.join(&key), &html).unwrap();
+        }
+        pending.apply_message(key, "cafefacecafeface", HashBucket::Files, oid);
+    }
+    let sealed = pending.seal();
+
+    let scan = shipped_references(&stage, &sealed, &store, None);
+
+    assert!(scan.unreadable.is_empty(), "a file that is gone is not blindness: {:?}", scan.unreadable);
+    for n in 0..400 {
+        let link = vec![format!("/to-{n}/")];
+        let stat = |key: &str| scan.ship_stats.get(key).map(|(path, md)| (path == &stage.join(key), md.as_ref().ok().map(|md| md.len())));
+        let len = Some(page(n).len() as u64);
+        match n % 4 {
+            0 => {
+                let key = format!("stored-{n}.html");
+                assert_eq!((scan.page_links.get(&key), stat(&key)), (Some(&link), None), "{key}: read from its blob, which the store vouches for");
+            }
+            1 => {
+                let key = format!("staged-{n}.html");
+                assert_eq!((scan.page_links.get(&key), stat(&key)), (Some(&link), Some((true, len))), "{key}");
+            }
+            2 => {
+                let key = format!("lost-{n}.html");
+                assert_eq!((scan.page_links.get(&key), stat(&key)), (None, Some((true, None))), "{key}: its absence is on record");
+            }
+            _ => {
+                let key = format!("asset-{n}.bin");
+                assert_eq!((scan.page_links.get(&key), stat(&key)), (None, Some((true, len))), "{key}");
+            }
+        }
+    }
+}
+
+/// The lookups run side by side: on two threads, two entries are in hand at
+/// once. Each waits for the other, so one-at-a-time lookups time out.
+#[test]
+fn the_scans_lookups_run_side_by_side() {
+    use rayon::iter::ParallelIterator;
+    let vault = tempfile::tempdir().unwrap();
+    let mp = crate::moss_paths::MossPaths::new(vault.path());
+    let stage = mp.staging_dir();
+    std::fs::create_dir_all(&stage).unwrap();
+    let store = crate::build::cache::ObjectStore::for_site(&mp);
+    let mut pending = PendingManifest::new(SiteHashes::default());
+    for key in ["a.html", "b.html"] {
+        std::fs::write(stage.join(key), "x").unwrap();
+        pending.apply_message(key.to_string(), "cafefacecafeface", HashBucket::Files, None);
+    }
+    let sealed = pending.seal();
+
+    let (in_hand, both) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+    let met = |_| {
+        let mut n = in_hand.lock().unwrap();
+        *n += 1;
+        both.notify_all();
+        !both.wait_timeout_while(n, std::time::Duration::from_secs(20), |n| *n < 2).unwrap().1.timed_out()
+    };
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+    let all_met = pool.install(|| super::checked_entries(&stage, &sealed, &store).map(met).collect::<Vec<bool>>());
+
+    assert_eq!(all_met, [true, true]);
+}
+
 /// An entry the scan does not read still gets a stat in the table, and a
 /// missing table entry is statted afresh, never called present.
 #[test]

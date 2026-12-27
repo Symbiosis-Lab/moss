@@ -109,6 +109,50 @@ pub(crate) fn repair_staged_html(
     (verdict, rewritten, std::mem::take(&mut scan.page_links))
 }
 
+/// What the reference scan found for one shipped entry before noting it.
+enum Checked<'a> {
+    /// A link to a folder, read whole through the link.
+    Tree,
+    Held(&'a [u8]),
+    /// Neither read here nor presence-checked: the object store vouches for it.
+    Vouched,
+    File { path: std::path::PathBuf, is_stage: bool, md: std::io::Result<std::fs::Metadata> },
+}
+
+/// Every entry of `sealed` in manifest order, as `(key, stage path, whether
+/// its links are read, what was found)`. A parallel iterator by type: the
+/// lookups are one disk check per file of the site.
+fn checked_entries<'a>(
+    stage_dir: &'a Path,
+    sealed: &'a SealedManifest,
+    object_store: &'a crate::build::cache::ObjectStore,
+) -> impl rayon::iter::IndexedParallelIterator<Item = (&'a String, std::path::PathBuf, bool, Checked<'a>)> + 'a {
+    use crate::build::ship::{resolve_ship_source, ShipRead};
+    use rayon::prelude::*;
+    let entries: Vec<_> = sealed.all_files().iter().collect();
+    entries.into_par_iter().map(move |(key, entry)| {
+        let stage_path = stage_dir.join(key);
+        let scanned = crate::build::media::orphan_prune::is_scanned(&stage_path);
+        let (mode, _) = crate::types::content::parse_entry(entry);
+        if mode == crate::types::content::MODE_SYMLINK && stage_path.is_dir() {
+            return (key, stage_path, scanned, Checked::Tree);
+        }
+        let found = match resolve_ship_source(key, &stage_path, sealed, Some(object_store)) {
+            ShipRead::Held(bytes) => Checked::Held(bytes),
+            ShipRead::Blob(path) | ShipRead::Path(path) => {
+                let is_stage = path == stage_path;
+                if scanned || is_stage {
+                    let md = std::fs::symlink_metadata(&path);
+                    Checked::File { path, is_stage, md }
+                } else {
+                    Checked::Vouched
+                }
+            }
+        };
+        (key, stage_path, scanned, found)
+    })
+}
+
 /// The references in what this generation ships: each scannable entry read
 /// where `ship_phase` will read it (`ship::resolve_ship_source`), not from the
 /// stage. The tail runs detached, so an overlapping build may already have
@@ -125,38 +169,32 @@ pub(crate) fn shipped_references(
     object_store: &crate::build::cache::ObjectStore,
     memo_dir: Option<&Path>,
 ) -> crate::build::media::orphan_prune::ReferenceScan {
-    use crate::build::media::orphan_prune::{is_scanned, Rescan};
-    use crate::build::ship::{resolve_ship_source, ShipRead};
+    use crate::build::media::orphan_prune::Rescan;
+    use rayon::prelude::*;
     let previews = sealed.site_hashes_view().preview_pages().into_iter().map(str::to_owned).collect();
     let mut rescan = Rescan::shipped(stage_dir, memo_dir, previews);
-    for (key, entry) in sealed.all_files() {
-        let stage_path = stage_dir.join(key);
-        let scanned = is_scanned(&stage_path);
-        let (mode, _) = crate::types::content::parse_entry(entry);
-        if mode == crate::types::content::MODE_SYMLINK && stage_path.is_dir() {
-            let md = std::fs::symlink_metadata(&stage_path);
-            rescan.record_ship_stat(key, stage_path.clone(), md);
-            rescan.read_tree(&stage_path);
-            continue;
-        }
-        match resolve_ship_source(key, &stage_path, sealed, Some(object_store)) {
-            ShipRead::Held(bytes) => {
+    // Only finding each entry's bytes and their stat runs in parallel; what is
+    // noted from them is noted below, one entry at a time.
+    let checked: Vec<_> = checked_entries(stage_dir, sealed, object_store).collect();
+    for (key, stage_path, scanned, found) in checked {
+        match found {
+            Checked::Tree => {
+                let md = std::fs::symlink_metadata(&stage_path);
+                rescan.record_ship_stat(key, stage_path.clone(), md);
+                rescan.read_tree(&stage_path);
+            }
+            Checked::Held(bytes) => {
                 if scanned {
                     rescan.read_bytes(Some(key), bytes);
                 }
             }
-            ShipRead::Blob(path) | ShipRead::Path(path) => {
-                // A blob is vouched for by the object store; only the stage
-                // path is presence-checked from this table.
-                let is_stage = path == stage_path;
-                if !scanned && !is_stage {
-                    continue;
-                }
-                let md = std::fs::symlink_metadata(&path);
-                let read = scanned.then(|| rescan.read_file_stat(&path, Some(key), md.as_ref().ok()));
-                match read {
-                    Some(Err(e)) if !crate::build::icloud::is_definitely_absent(&path, &e) => rescan.blind(path.clone()),
-                    _ => {}
+            Checked::Vouched => {}
+            Checked::File { path, is_stage, md } => {
+                if scanned {
+                    match rescan.read_file_stat(&path, Some(key), md.as_ref().ok()) {
+                        Err(e) if !crate::build::icloud::is_definitely_absent(&path, &e) => rescan.blind(path.clone()),
+                        _ => {}
+                    }
                 }
                 if is_stage {
                     rescan.record_ship_stat(key, path, md);
