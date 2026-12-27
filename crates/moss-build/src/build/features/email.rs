@@ -324,12 +324,13 @@ fn override_attrs(placeholder: Option<&str>, button: Option<&str>) -> String {
 }
 
 /// The line above a members page's subscribe form saying who the page is for,
-/// which also names the form's email input. `id` is unique on the page. A paid
+/// which also names the form's email input. The door it marks signs a reader in
+/// or subscribes a newcomer. `id` is unique on the page. A paid
 /// page keeps the line and drops the form: nothing lets a paid reader in.
 pub fn with_members_lead(form_html: &str, lang: Language, members: moss_core::frontmatter::members::Members, id: &str) -> String {
     use moss_core::frontmatter::members::Members;
     let (lead, form) = match members {
-        Members::Subscribers => ("members_subscribers", label_subscribe_input(form_html, id)),
+        Members::Subscribers => ("members_subscribers", label_subscribe_input(form_html, id).replacen(r#" data-moss-hosted="true""#, r#" data-moss-hosted="true" data-door="members""#, 1)),
         Members::Paid => ("members_paid", String::new()),
         Members::Public => return form_html.to_string(),
     };
@@ -439,10 +440,13 @@ pub fn render_subscribe_block(
     if args.is_sign_in() {
         return render_sign_in_form(lang, args.placeholder());
     }
+    // The button on a subscribers' page also signs in, so it does not say "Subscribe".
+    let gated = args.members() == Some(moss_core::frontmatter::members::Members::Subscribers);
+    let button = args.button.as_deref().filter(|b| !b.is_empty()).or_else(|| gated.then(|| crate::i18n::t(lang, "members_continue")));
     if args.fields.is_empty() {
-        return render_hosted_subscribe_form(site_id, lang, scope, args.placeholder(), args.button.as_deref(), seta_base);
+        return render_hosted_subscribe_form(site_id, lang, scope, args.placeholder(), button, seta_base);
     }
-    render_subscribe_with_questions(args, id, site_id, lang, scope, seta_base)
+    render_subscribe_with_questions(args, id, site_id, lang, scope, seta_base, button)
 }
 
 /// The subscribe form that asks questions: a labelled email field, the
@@ -456,12 +460,13 @@ fn render_subscribe_with_questions(
     lang: Language,
     scope: &str,
     seta_base: &str,
+    button: Option<&str>,
 ) -> String {
     let c = moss_subscribe_copy(lang);
     let site = site_id.map(str::trim).filter(|s| !s.is_empty());
     let (action, pending_attr) =
         super::hosted_action(site.map(|id| format!("{}/sites/{}/subscribe", seta_base, html_escape(id))));
-    let override_attr = override_attrs(args.placeholder(), args.button.as_deref());
+    let override_attr = override_attrs(args.placeholder(), button);
     let placeholder = args.placeholder().filter(|p| !p.is_empty()).map(|p| format!(r#" placeholder="{}""#, html_escape(p))).unwrap_or_default();
     // The list's first email item is the subscribe field, in its place and with
     // its words; with none, a field labelled in the site's language comes first.
@@ -495,7 +500,7 @@ fn render_subscribe_with_questions(
 </form>
 </div>"#,
         scope = html_escape(scope),
-        tail = subscribe_tail(&c, args.button.as_deref(), &format!("\n  <p class=\"moss-form__status\" id=\"{id}-status\" aria-live=\"polite\"></p>")),
+        tail = subscribe_tail(&c, button, &format!("\n  <p class=\"moss-form__status\" id=\"{id}-status\" aria-live=\"polite\"></p>")),
     )
 }
 

@@ -24,28 +24,56 @@ export function subscribedHere(): void {
   document.documentElement.dataset.mossSubscribed = 'here';
 }
 
-// Carries only that a sign-in happened on this origin: no address, no token.
-const SIGNED_IN = 'moss-signed-in';
+const PENDING = '/_moss/account/pending';
+const LINK_MS = 15 * 60_000;
+let until = 0;
+let timer: number | undefined;
+let claiming = false;
+let away = false;
+let listening = false;
 
-/** Run by a page served with its members-only body, so a tab of this site waiting for the mailed link shows it too. */
-export function announceSignIn(): void {
-  if (typeof BroadcastChannel !== 'function') return;
-  const channel = new BroadcastChannel(SIGNED_IN);
-  channel.postMessage(1);
-  channel.close();
+/** The next ask, sooner while the page is seen. None once the link is spent or out of time. */
+function next(): void {
+  clearTimeout(timer);
+  if (!away && Date.now() < until) timer = window.setTimeout(claim, document.visibilityState === 'visible' ? 3000 : 15000);
 }
 
-/**
- * Reloads this tab when the mailed link signs in another tab of this browser.
- * No polling: a link opened in a mail app's browser or on another device is
- * seen by no tab here.
- */
-export function reloadOnSignIn(): void {
-  if (waiting || typeof BroadcastChannel !== 'function') return;
-  waiting = new BroadcastChannel(SIGNED_IN);
-  waiting.onmessage = () => location.reload();
+/** The host signs this browser in only after the link was pressed here or its number tapped elsewhere. */
+async function claim(): Promise<void> {
+  if (claiming || away || Date.now() >= until) return;
+  clearTimeout(timer);
+  claiming = true;
+  try {
+    const res = await fetch(PENDING, { signal: AbortSignal.timeout(10_000) });
+    if (res.status === 410) until = 0;
+    else if (res.status === 200 && (await res.json()).signed_in) {
+      until = 0;
+      location.reload();
+    }
+  } catch {
+    // The next turn asks again.
+  }
+  claiming = false;
+  next();
 }
-let waiting: BroadcastChannel | null = null;
+
+/** Reloads this tab once the mailed link signs it in. One loop a page, however many times it is asked. */
+export function waitForLink(): void {
+  until = Date.now() + LINK_MS;
+  if (!listening) {
+    listening = true;
+    document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? void claim() : next()));
+    window.addEventListener('pagehide', () => {
+      away = true;
+      clearTimeout(timer);
+    });
+    window.addEventListener('pageshow', () => {
+      away = false;
+      void claim();
+    });
+  }
+  next();
+}
 
 let asking: Promise<void> | null = null;
 

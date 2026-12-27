@@ -208,7 +208,7 @@ for (const scheme of ['light', 'dark'] as const) {
         const lead = await field.getAttribute('aria-labelledby');
         expect(lead).toBeTruthy();
         const leadId = lead!.split(' ')[0];
-        await expect(page.locator(`[id="${leadId}"]`)).toHaveText('Subscribers only.');
+        await expect(page.locator(`[id="${leadId}"]`)).toHaveText('Subscribers only. Enter your email to sign in or subscribe.');
         const [leadBox, formBox] = await Promise.all([page.locator(`[id="${leadId}"]`).boundingBox(), form(page).boundingBox()]);
         expect(leadBox!.y).toBeLessThan(formBox!.y);
         await shot(page, 'members');

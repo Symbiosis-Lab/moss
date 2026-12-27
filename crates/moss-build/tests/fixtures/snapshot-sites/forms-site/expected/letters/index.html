@@ -29,7 +29,7 @@
     
     <script>var t=null;try{t=localStorage.getItem("moss-theme")}catch(e){}document.documentElement.setAttribute("data-theme",t||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"));</script>
     <link rel="stylesheet" href="/_moss/style.a17a392ee9ecb0d1.css">
-    <link rel="stylesheet" href="/_moss/css/email.7d1a572c146df2f1.css"><script class="moss-subscribe-script">"use strict";(()=>{var a="__Host-moss_subscribed=1",c="/_moss/account/session",d=()=>document.cookie.split("; ").includes(a);function n(e){let o=document.documentElement;o.hasAttribute("data-moss-subscribed")!==e&&(o.toggleAttribute("data-moss-subscribed",e),document.dispatchEvent(new CustomEvent("moss:subscribed",{detail:{subscribed:e}})))}var t=null;function s(){return d()?(n(!0),t??=fetch(c,{headers:{Accept:"application/json"}}).then(e=>{e.status===401&&n(!1)},()=>{}).finally(()=>{t=null}),t):(document.documentElement.dataset.mossSubscribed!=="here"&&n(!1),Promise.resolve())}function i(){typeof document>"u"||(s(),document.addEventListener("visibilitychange",()=>{document.visibilityState==="visible"&&s()}))}i();})();
+    <link rel="stylesheet" href="/_moss/css/email.7d1a572c146df2f1.css"><script class="moss-subscribe-script">"use strict";(()=>{var a="__Host-moss_subscribed=1",d="/_moss/account/session",c=()=>document.cookie.split("; ").includes(a);function t(e){let n=document.documentElement;n.hasAttribute("data-moss-subscribed")!==e&&(n.toggleAttribute("data-moss-subscribed",e),document.dispatchEvent(new CustomEvent("moss:subscribed",{detail:{subscribed:e}})))}var u=15*6e4;var i=null;function o(){return c()?(t(!0),i??=fetch(d,{headers:{Accept:"application/json"}}).then(e=>{e.status===401&&t(!1)},()=>{}).finally(()=>{i=null}),i):(document.documentElement.dataset.mossSubscribed!=="here"&&t(!1),Promise.resolve())}function s(){typeof document>"u"||(o(),document.addEventListener("visibilitychange",()=>{document.visibilityState==="visible"&&o()}))}s();})();
 </script>
 </head>
 <body data-path="/letters/"><a class="moss-skip-link" data-pagefind-ignore href="#main-content">Skip to content</a>
@@ -47,14 +47,14 @@
             <h1 class="moss-folder-title">Letters</h1>
 <!--members-only-->
 <div class="moss-members">
-<p id="moss-members-lead-b9358071-0">Subscribers only.</p>
+<p id="moss-members-lead-b9358071-0">Subscribers only. Enter your email to sign in or subscribe.</p>
 <div class="moss-subscribe" data-state="idle">
-  <form class="moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-moss-pending="true" method="post" action="#">
+  <form class="moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-door="members" data-moss-pending="true" data-button-override="true" method="post" action="#">
     <input type="hidden" name="scope" value="">
   <input type="email" id="moss-members-lead-b9358071-0-field" aria-labelledby="moss-members-lead-b9358071-0 moss-members-lead-b9358071-0-field" name="email" autocomplete="email" class="moss-input" placeholder="your@email.com" aria-label="Email address" required data-field="email">
   <span class="moss-btn-slot">
     <button type="submit" class="moss-btn">
-      <span class="moss-btn__label">Subscribe</span>
+      <span class="moss-btn__label">Continue</span>
       <span class="moss-btn__spinner" aria-hidden="true"></span>
       <span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     </button>
@@ -83,11 +83,11 @@
         </a>
     </div>
 
-    <script src="/_moss/js/theme.541e91d9c84114db.js"></script>
+    <script src="/_moss/js/theme.ebd80269d59fdb15.js"></script>
     <script src="/_moss/js/preview.c3fab5c528f7468c.js"></script>
     <script src="/_moss/js/heading-anchor.8c8a2493de0f12e8.js"></script>
     <script src="/_moss/js/math-copy.a0631cefced34dd8.js"></script>
-    <script src="/_moss/js/forms.2422fc14f9ca93a4.js"></script>
+    <script src="/_moss/js/forms.17b7d0e8943ccc8f.js"></script>
     
 </body>
 </html>

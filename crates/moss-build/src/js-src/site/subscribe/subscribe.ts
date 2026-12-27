@@ -15,9 +15,10 @@
 
 import { COPY, langBucket, type Lang, type SubscribeCopy } from './i18n.js';
 import { claim, inPreview, lockSlotWidth, setState } from './hosted-form.js';
+import { HOST_COPY } from './host-copy.js';
 import { solveCaptcha } from './captcha.js';
 import { answersOf, showAddress } from './questions.js';
-import { reloadOnSignIn, subscribedHere } from './reader.js';
+import { subscribedHere, waitForLink } from './reader.js';
 import { checkForm, clearField, goTo, markField, watchForm } from '../forms/fields.js';
 
 const POST_MS = 30000;
@@ -46,6 +47,11 @@ type SubscribeResponse = {
   code?: string;
   need_captcha?: boolean;
   captcha_url?: string;
+  /** From the site's host: the link is on its way, and the number its page may ask for. */
+  sent?: boolean;
+  match?: number;
+  /** New sign-ups are paused: only a reader already on the list is mailed. */
+  held?: boolean;
 };
 
 /**
@@ -67,8 +73,9 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
 
   // Rust fills the copy in server-side; overwrite it so it follows the page's
   // lang where that differs (a zh-hans article on a mixed-language site),
-  // except a field the author wrote: `:::subscribe {button="..."
-  // placeholder="..."}` marks each one it sets, independently.
+  // except a field Rust marked as set: by the author (`:::subscribe
+  // {button="..." placeholder="..."}`, each marked on its own), or the button
+  // by moss, on a sign-in box and a subscribers' page.
   // A form that asks questions labels its email field, so it needs no placeholder.
   const asks = form.closest('.moss-form') !== null;
   if (form.dataset.placeholderOverride !== 'true' && !asks) input.placeholder = copy.placeholder;
@@ -149,6 +156,9 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
     // A list page's sign-in box posts to the site's own host: the mailed link signs in, and 202 answers
     // alike for an address on the list and one that is not.
     const signIn = form.dataset.door === 'list';
+    // A subscribers' page asks that host too, to sign in or subscribe; a host without
+    // that door answers something else, and the form's own door takes the post.
+    let atHost = signIn || form.dataset.door === 'members';
     // `return` is the page the mailed link leads back to; `confirm` says this script takes a token there.
     const jsonBody = signIn ? { email, lang, return: location.pathname + location.search + location.hash, door: 'list' } : {
       email,
@@ -160,8 +170,13 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
     };
 
     const post = async (): Promise<[Response, SubscribeResponse]> => {
-      const res = await postJson(form.action, jsonBody);
-      return [res, await res.json().catch(() => ({}))];
+      const res = await postJson(atHost ? '/_moss/account/start' : form.action, jsonBody);
+      const data: SubscribeResponse = await res.json().catch(() => ({}));
+      if (atHost && !signIn && !(data.sent || data.need_captcha || res.status === 429)) {
+        atHost = false;
+        return post();
+      }
+      return [res, data];
     };
 
     try {
@@ -191,15 +206,17 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       }
       // A 2xx that does not say the address is subscribed (an empty or
       // unreadable body, a proxy's page) is not a subscription.
-      if (!res.ok || (!signIn && (data.subscribed !== true || data.confirmationSent !== true))) {
+      if (!res.ok || (!atHost && (data.subscribed !== true || data.confirmationSent !== true))) {
         showStatus(form, 'error', copy, res.status === 429 ? copy.tryLater : undefined);
         setState(form, 'error', btn);
         return;
       }
-      showStatus(form, 'check-email', copy);
+      // The link opened in another browser asks for the number this screen shows.
+      const words = data.held && !signIn ? HOST_COPY[lang].signUpsPaused : data.match ? HOST_COPY[lang].sent : undefined;
+      showStatus(form, 'check-email', copy, words?.replace('{n}', String(data.match)));
       if (asks) showAddress(form, email);
       setState(form, 'success', btn);
-      if (signIn) reloadOnSignIn();
+      if (atHost && data.match) waitForLink();
     } catch {
       showStatus(form, 'error', copy);
       setState(form, 'error', btn);
