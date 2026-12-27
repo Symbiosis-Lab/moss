@@ -32,7 +32,7 @@ describe('the browser host record', () => {
   });
 
   it('has the engine, the bus, links, file picks and the reference to a picked file, and nothing desktop-only', () => {
-    expect(Object.keys(fill()).sort()).toEqual(['assetRefForPath', 'bus', 'engine', 'onEventsResumed', 'openExternal', 'pickFiles', 'sourceAssetBase']);
+    expect(Object.keys(fill()).sort()).toEqual(['assetRefForPath', 'bus', 'engine', 'openExternal', 'pickFiles', 'sourceAssetBase']);
   });
 
   it("finds the folder's sources behind the session, on its own origin", () => {
@@ -76,8 +76,8 @@ describe('the browser host record', () => {
     fetchMock.mockResolvedValueOnce(stream(false)).mockRejectedValueOnce(new TypeError('refused')).mockResolvedValue(stream(true));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const resumed = vi.fn(() => fetchMock.mock.calls.length);
-    const { engine, onEventsResumed } = fill();
-    const offResumed = onEventsResumed!(resumed);
+    const { engine } = fill();
+    const offResumed = await engine.on('events-missed', resumed);
     const off = await engine.on('moss-event', () => {});
     try {
       await vi.waitFor(() => expect(resumed).toHaveBeenCalled(), { timeout: 3_000 });
@@ -94,8 +94,8 @@ describe('the browser host record', () => {
       .mockResolvedValueOnce({ ok: true, body: new ReadableStream({ start: (c) => c.close() }) })
       .mockImplementation(async () => new Response(stream('data: {"name":"moss-event","payload":1}\n\n')));
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { engine, onEventsResumed } = fill();
-    const offResumed = onEventsResumed!(() => { throw new Error('refresh failed'); });
+    const { engine } = fill();
+    const offResumed = await engine.on('events-missed', () => { throw new Error('refresh failed'); });
     const seen = vi.fn();
     const off = await engine.on('moss-event', seen);
     try {

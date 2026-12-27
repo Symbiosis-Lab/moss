@@ -2320,7 +2320,7 @@ test('a build after a site script rewrites the address in place still refreshes 
   await preview.evaluate(() => history.replaceState(null, '', '?z=4'));
   writeFileSync(join(serve.site, 'index.md'), readFileSync(join(serve.site, 'index.md'), 'utf8') + '\nA line after the pan.\n');
   // Under load macOS reports the save late or never; the sweep that catches a missed one walks every 20 s.
-  await expect.poll(() => preview.evaluate(() => fetch(location.pathname).then((r) => r.text())), { timeout: 45_000, message: 'a build that holds the saved line' }).toContain('A line after the pan');
+  await expect.poll(() => preview.evaluate(() => fetch(location.pathname).then((r) => r.text())).catch(() => ''), { timeout: 45_000, message: 'a build that holds the saved line' }).toContain('A line after the pan');
   await expect(preview.locator('body')).toContainText('A line after the pan', { timeout: 15_000 });
 });
 

@@ -68,7 +68,7 @@ use crate::types::events::{MossEvent, BUILD_PROGRESS_CHANNEL, MOSS_EVENT_CHANNEL
 ///
 /// A build emits a few hundred `AssetReady`s in a burst, so a small buffer
 /// would drop frames on a browser that blocked for a moment on layout. A
-/// lagged subscriber's stream ends — see [`event_stream`].
+/// lagged subscriber is told so — see [`event_stream`].
 const CAPACITY: usize = 512;
 
 fn bus() -> &'static broadcast::Sender<String> {
@@ -255,8 +255,8 @@ pub fn publish(event: &MossEvent) {
 /// The SSE stream handed to one browser.
 ///
 /// A subscriber that falls behind by more than [`CAPACITY`] frames has lost
-/// some, so its stream ends: the browser connects again and, as after any
-/// drop, refreshes what it shows.
+/// some. It is sent `events-missed` in their place, which its page answers as
+/// it does a dropped stream, and then the frames still held.
 fn event_stream(
     sub: Subscription<broadcast::Receiver<String>>,
     browser: Option<super::ui::auth::BrowserSession>,
@@ -274,8 +274,8 @@ fn event_stream(
                     return Some((Ok(Event::default().data(json)), (sub, browser)));
                 },
                 Err(broadcast::error::RecvError::Lagged(n)) => {
-                    log::warn!(target: "preview", "carrier: SSE subscriber lagged, {n} events skipped; ending its stream");
-                    return None;
+                    log::warn!(target: "preview", "carrier: SSE subscriber lagged, {n} events skipped");
+                    return Some((Ok(Event::default().data(r#"{"name":"events-missed"}"#)), (sub, browser)));
                 }
                 Err(broadcast::error::RecvError::Closed) => return None,
             }
@@ -674,12 +674,13 @@ mod event_stream_tests {
 
     #[tokio::test]
     #[allow(clippy::await_holding_lock)] // The count of open streams is process-global.
-    async fn a_stream_that_fell_behind_ends_rather_than_skipping_events() {
+    async fn a_stream_that_fell_behind_says_so_and_keeps_the_events_still_held() {
         let _streams = viewer_signal_lock();
         let (tx, rx) = broadcast::channel::<String>(1);
         let mut stream = Box::pin(event_stream(Subscription::open(rx), None));
         tx.send("lost".into()).unwrap();
         tx.send("kept".into()).unwrap();
-        assert!(stream.next().await.is_none());
+        assert!(format!("{:?}", stream.next().await).contains("events-missed"));
+        assert!(format!("{:?}", stream.next().await).contains("kept"));
     }
 }

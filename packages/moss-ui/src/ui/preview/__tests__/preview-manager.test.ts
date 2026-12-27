@@ -2114,15 +2114,28 @@ describe('PreviewManager', () => {
       expect(vi.mocked(info)).toHaveBeenLastCalledWith(expect.stringContaining('outcome=morph-applied'));
     });
 
+    test('a stylesheet change whose reload an address rewrite overtakes is tried again as a reload, not a morph', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      const morph = vi.spyOn(nav, 'morph').mockResolvedValue({ applied: true });
+      const reload = vi.spyOn(nav, 'reload').mockImplementationOnce(async () => {
+        mockNavState.requestRevision++;
+        return true;
+      }).mockResolvedValue(true);
+
+      await previewManager.refresh('file-changed', undefined, 'style.css');
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+      expect(morph).not.toHaveBeenCalled();
+    });
+
     test('events that may have been missed refresh the page on screen', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
-      let missed = () => {};
-      host.onEventsResumed = (handler) => { missed = handler; return () => {}; };
       const morph = vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue({ applied: true });
       await (previewManager as any).setupFileChangeListener();
 
-      missed();
+      engineOn.mock.calls.find(([name]) => name === 'events-missed')![1](undefined);
       await vi.waitFor(() => expect(morph).toHaveBeenCalledOnce());
     });
 

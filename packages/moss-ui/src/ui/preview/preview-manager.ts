@@ -1844,7 +1844,7 @@ export class PreviewManager {
       if (revision !== this.refreshRevision) return;
       if (morph.applied) outcome = 'morph-applied';
       else why = morph;
-      if (!isCurrent()) return this.navigationMoved(source, ctx);
+      if (!isCurrent()) return this.navigationMoved(source, ctx, linkedChanged);
     } else if (!reloadOnly) {
       why = { reason: 'morph-disabled' };
     }
@@ -1856,7 +1856,7 @@ export class PreviewManager {
         ? 'skipped(navigation pending)'
         : why && RELOAD_REASONS[why.reason].fault ? 'morph-failed→reload' : 'reload';
     }
-    if (!isCurrent()) return this.navigationMoved(source, ctx);
+    if (!isCurrent()) return this.navigationMoved(source, ctx, linkedChanged);
     if (outcome === 'skipped(navigation pending)') this.holdUnapplied(ctx.path);
 
     // Fallback: cache-busting navigation (for non-HTML content without bridge)
@@ -1882,11 +1882,11 @@ export class PreviewManager {
   /** A navigation began while the refresh was in flight, so it painted nothing.
    *  One that already settled will not come back for the held change, so it is tried again once:
    *  a page that rewrites its address on every morph would otherwise refresh without end. */
-  private navigationMoved(source: RefreshTrigger, ctx: RefreshDecisionContext): void {
-    this.holdUnapplied(ctx.path);
+  private navigationMoved(source: 'file-changed' | 'other', ctx: RefreshDecisionContext, linkedChanged?: string): void {
     this.logRefreshDecision(source, ctx, 'skipped(navigation moved)');
     this.hairline.paintLeft(UNPAINTED_MS);
-    if (!ctx.retry && !this.navigationManager.isNavigationPending()) this.onNavigationSettled(true);
+    if (ctx.retry || this.navigationManager.isNavigationPending()) this.holdUnapplied(ctx.path);
+    else void this.refresh(source, { ...ctx, retry: true }, linkedChanged);
   }
 
   /** Holds both the page the change was judged against and the page on screen,
@@ -1900,11 +1900,11 @@ export class PreviewManager {
     return page ? extractPathFromUrl(page.url) : null;
   }
 
-  private onNavigationSettled(retry = false): void {
+  private onNavigationSettled(): void {
     const shown = this.shownPath();
     const due = shown !== null && this.unapplied.has(shown);
     this.unapplied.clear();
-    if (due) void this.refresh('file-changed', { ...implicitRefreshContext(this.navigationManager.getCurrentUrl()), retry });
+    if (due) void this.refresh('file-changed');
   }
 
   /** The build changed nothing the page on screen shows, so no paint will say "Updated". */
@@ -1948,7 +1948,7 @@ export class PreviewManager {
    */
   private async setupFileChangeListener(): Promise<void> {
     try {
-      host.onEventsResumed?.(() => this.handleFileChangeEvent(null));
+      await host.engine.on('events-missed', () => this.handleFileChangeEvent(null));
       await onMossEvent("FileChanged", (msg) => this.handleFileChangeEvent(msg.payload));
     } catch (err) {
       error(`❌ [Preview] Failed to setup file change listener: ${err}`);
