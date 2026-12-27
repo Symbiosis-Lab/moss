@@ -9,6 +9,7 @@
 //! this code touches a hash, a bucket or a mark set beyond what it delegates to
 //! `register`, only the `ship_sources` map those two structs carry.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -100,6 +101,51 @@ impl ShipSource {
     }
 }
 
+/// The [`ShipSource`] on record for each output path, and the bytes the
+/// [`ShipSource::Held`] ones keep alive. The two are private to this type, so
+/// every way a source comes or goes keeps the total right, and asking for it
+/// visits no source: it is asked once per held file.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct ShipSources {
+    by_path: HashMap<String, ShipSource>,
+    held: usize,
+}
+
+impl ShipSources {
+    pub(super) fn insert(&mut self, rel_path: String, source: ShipSource) {
+        self.held += source.held_len();
+        if let Some(replaced) = self.by_path.insert(rel_path, source) {
+            self.held -= replaced.held_len();
+        }
+    }
+
+    pub(super) fn remove(&mut self, rel_path: &str) {
+        if let Some(removed) = self.by_path.remove(rel_path) {
+            self.held -= removed.held_len();
+        }
+    }
+
+    pub(super) fn retain(&mut self, mut keep: impl FnMut(&str, &ShipSource) -> bool) {
+        let held = &mut self.held;
+        self.by_path.retain(|rel_path, source| {
+            let kept = keep(rel_path, source);
+            if !kept {
+                *held -= source.held_len();
+            }
+            kept
+        });
+    }
+
+    fn get(&self, rel_path: &str) -> Option<&ShipSource> {
+        self.by_path.get(rel_path)
+    }
+
+    /// Bytes kept alive by every `Held` source on record.
+    pub(super) fn held(&self) -> usize {
+        self.held
+    }
+}
+
 impl PendingManifest {
     /// `Err(InvalidInput)` for a page, `Ok` for any other output, which can be
     /// held (a held stylesheet is mounted on its way out, like a staged one). Its own function so `BuildContext::emit_held` can refuse
@@ -147,7 +193,7 @@ impl PendingManifest {
     ) -> std::io::Result<()> {
         Self::ensure_holdable(rel_path)?;
         self.register(rel_path, &bytes, bucket);
-        let held: usize = self.ship_sources.values().map(ShipSource::held_len).sum();
+        let held = self.ship_sources.held();
         if held + bytes.len() > HELD_BYTES_BUDGET {
             log::info!(
                 "[manifest] {} ({} bytes) is not held: {} of {} bytes already are. It ships from the stage, \
@@ -251,11 +297,39 @@ impl SealedManifest {
             .files
             .iter()
             .filter(|(k, v)| {
-                !self.ship_sources.contains_key(k.as_str())
+                self.ship_sources.get(k).is_none()
                     && crate::types::content::parse_entry(v).0 == crate::types::content::MODE_FILE
             })
             .map(|(k, _)| k.clone())
             .collect();
         self.stamp_ship_fingerprints(stage_dir, keys.iter().map(|s| s.as_str()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held(len: usize) -> ShipSource {
+        ShipSource::Held(HeldBytes(Arc::new(vec![b'a'; len])))
+    }
+
+    /// The budget check reads the kept total, so a change that misses it
+    /// demotes held files too early or never.
+    #[test]
+    fn the_held_total_follows_every_way_a_source_comes_and_goes() {
+        let mut sources = ShipSources::default();
+        let mut holds = |change: &str, apply: &dyn Fn(&mut ShipSources), expected: usize| {
+            apply(&mut sources);
+            let summed: usize = sources.by_path.values().map(ShipSource::held_len).sum();
+            assert_eq!((sources.held(), summed), (expected, expected), "{change}");
+        };
+        holds("two held", &|s| { s.insert("a.md".into(), held(10)); s.insert("b.md".into(), held(5)) }, 15);
+        holds("one that holds nothing", &|s| s.insert("img.webp".into(), ShipSource::Cas("oid".into())), 15);
+        holds("replaced by a shorter one", &|s| s.insert("a.md".into(), held(3)), 8);
+        holds("replaced by a blob", &|s| s.insert("a.md".into(), ShipSource::Cas("oid".into())), 5);
+        holds("removed", &|s| { s.remove("b.md"); s.remove("never-there") }, 0);
+        holds("two held again", &|s| { s.insert("c.md".into(), held(7)); s.insert("d.md".into(), held(4)) }, 11);
+        holds("one retained", &|s| s.retain(|path, _| path != "c.md"), 4);
     }
 }
