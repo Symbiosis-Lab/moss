@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.33.0] - 2026-12-25
+## [0.33.0] - 2026-12-27
 
 ### Added
 
@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** an embedded film, sound, PDF, frame or 3D model is `ast::Block::Embed` (alone in its paragraph) or `ast::Inline::Embed` (beside other content), each holding an `ast::Embedded` with its `href`, `label` and `html`; it was a `Block::Other` or `Inline::Other` holding only the HTML, so a match over `Block` or `Inline` needs the new arm and one that read the HTML out of `Other` must read `Embedded::html`. `EmitKind::Html` and `EmitKind::HtmlFigure` carry an `Embedded`. A page's HTML does not change.
 - **BREAKING:** A picture's fit and position travel as one typed value, `media::ImageDisplay`, instead of a CSS string: `Block::Figure` has `display` in place of `img_style`, `RenderHooks::render_image` takes it in place of `img_style: Option<&str>`, `ImageRenderOptions` has `display` in place of `style` and `fit`, and `ImageWords::image_display` replaces `ImageWords::img_style`. `MediaAttrs::display` gives it; the rendered HTML is unchanged.
+- The `members_subscribers` text of `i18n::strings::t` also says that an email address signs a reader in or subscribes them, in all four languages; `members_continue` is new.
 
 ## [0.32.0] - 2026-12-25
 
