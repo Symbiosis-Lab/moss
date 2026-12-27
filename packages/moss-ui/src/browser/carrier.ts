@@ -66,6 +66,7 @@ type Handler = (payload: unknown) => void;
  * frames; with no handler left the stream is closed.
  */
 const handlers = new Map<string, Set<Handler>>();
+const resumed = new Set<() => void>();
 let connection: AbortController | null = null;
 
 /** Subscribes to the engine's event `name`; resolves once subscribed. */
@@ -91,9 +92,16 @@ export function on<T>(name: string, handler: (payload: T) => void): Promise<() =
   });
 }
 
-function dispatch(name: string, payload: unknown): void {
+/** Calls `handler` each time the stream opens again after a drop: what the engine sent in between is lost. */
+export function onResumed(handler: () => void): () => void {
+  resumed.add(handler);
+  return () => { resumed.delete(handler); };
+}
+
+/** Calls each handler; one that throws stops neither the others nor the stream. */
+function callEach(name: string, called: Iterable<Handler> = [], payload?: unknown): void {
   // Copied first: a handler may unsubscribe itself.
-  for (const h of [...(handlers.get(name) ?? [])]) {
+  for (const h of [...called]) {
     try {
       h(payload);
     } catch (e) {
@@ -109,6 +117,7 @@ function dispatch(name: string, payload: unknown): void {
  */
 async function hold(controller: AbortController): Promise<void> {
   let backoffMs = 250;
+  let opened = false;
   while (!controller.signal.aborted) {
     try {
       const res = await fetch('/__moss/events', {
@@ -118,6 +127,8 @@ async function hold(controller: AbortController): Promise<void> {
       });
       if (!res.ok || !res.body) throw new Error(`moss event stream refused (${res.status})`);
       backoffMs = 250;
+      if (opened) callEach('resumed', resumed);
+      opened = true;
       await readFrames(res.body.getReader());
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -152,7 +163,7 @@ async function readFrames(reader: ReadableStreamDefaultReader<Uint8Array>): Prom
       if (!data) continue;
       try {
         const frame = JSON.parse(data) as { name?: string; payload?: unknown };
-        if (typeof frame.name === 'string') dispatch(frame.name, frame.payload);
+        if (typeof frame.name === 'string') callEach(frame.name, handlers.get(frame.name), frame.payload);
       } catch (e) {
         console.error('[carrier] unparseable event frame', e);
       }

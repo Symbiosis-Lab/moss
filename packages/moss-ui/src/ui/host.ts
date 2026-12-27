@@ -280,6 +280,8 @@ export interface UiHost {
   };
   /** Where the UI's log lines go; the console where absent. */
   log?: (level: LogLevel, message: string) => Promise<void>;
+  /** Calls back when engine events may have been missed; absent where none can be. */
+  onEventsResumed?: (handler: () => void) => () => void;
   /** How the preview answered an edit; the host times edit to paint. */
   reportPaint?: (paint: Paint) => Promise<void>;
   /** The host's own documents, where its editor owns the text; moss's session otherwise. */

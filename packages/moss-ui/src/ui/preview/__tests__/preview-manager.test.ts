@@ -2114,6 +2114,18 @@ describe('PreviewManager', () => {
       expect(vi.mocked(info)).toHaveBeenLastCalledWith(expect.stringContaining('outcome=morph-applied'));
     });
 
+    test('events that may have been missed refresh the page on screen', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      let missed = () => {};
+      host.onEventsResumed = (handler) => { missed = handler; return () => {}; };
+      const morph = vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue({ applied: true });
+      await (previewManager as any).setupFileChangeListener();
+
+      missed();
+      await vi.waitFor(() => expect(morph).toHaveBeenCalledOnce());
+    });
+
     test('a page that rewrites its address on every morph is tried twice, not without end', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };

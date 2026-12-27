@@ -1948,9 +1948,8 @@ export class PreviewManager {
    */
   private async setupFileChangeListener(): Promise<void> {
     try {
-      await onMossEvent("FileChanged", (msg) => {
-        this.handleFileChangeEvent(msg.payload);
-      });
+      host.onEventsResumed?.(() => this.handleFileChangeEvent(null));
+      await onMossEvent("FileChanged", (msg) => this.handleFileChangeEvent(msg.payload));
     } catch (err) {
       error(`❌ [Preview] Failed to setup file change listener: ${err}`);
     }
