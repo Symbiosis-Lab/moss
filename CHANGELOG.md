@@ -50,6 +50,7 @@ All notable changes to moss will be documented here.
 - After a publish to channels only, the summary's heading follows a post that goes out while it is open. Before, it kept saying that the channel needed you.
 - An article can go to a network's editor again after moss quit with that editor open. Before, a press on the channel did nothing. The channel's tooltip now says that the network may already have the article.
 - The app shows each mistake in a site's `config.toml`, such as a misspelt setting or a value of the wrong type, and what to write instead. Before, only `moss build` said so.
+- The preview no longer shows an edit you took back. When moss was stopped while it was updating a page and you then undid the edit, opening the site again showed the undone text until your next change. Publishing at that point did not put it online.
 
 ### New
 

@@ -137,12 +137,17 @@ impl LastSeal {
     }
 
     /// The manifest is written before promotion. An unchanged build can hand
-    /// it over only if it is current and every output it names is present.
+    /// it over only if it is current, every output it names is present, and no
+    /// later render left pages on the stage, which the preview serves.
     fn hands_over(&self, folder: &Path) -> bool {
         let Some(manifest) = self.manifest.as_ref().filter(|m| m.build_inputs.as_ref().is_some_and(|r| r.evidence.is_some())) else { return false };
         let Some(id) = self.generation.as_deref() else { return false };
         let paths = crate::moss_paths::MossPaths::new(folder);
         if paths.current_generation_id().as_deref().ok() != Some(id) {
+            return false;
+        }
+        let last_render = crate::build::facade::FacadeCache::load(&paths.cache_dep_graph());
+        if !last_render.unsealed_pages_since(manifest.render_id.as_deref()).is_empty() {
             return false;
         }
         let Some(dir) = paths.sealed_generation_dir(id) else { return false };
