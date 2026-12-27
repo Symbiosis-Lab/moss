@@ -127,6 +127,9 @@ body .probe-wrap .probe-pending.probe-pending {
 // Comments on, so the build emits the comments feature sheet in
 // `@layer plugins`; the user's `.comment-author` rule is in `@layer themes` and
 // must win. Served by playwright/comments-cascade.config.ts.
+//
+// One installed plugin, with a block and a listing style, covers the other case:
+// its sheet is in no layer.
 export const COMMENTS_CASCADE_GATE: ScratchSiteSpec = {
   name: "comments-cascade-gate",
   files: {
@@ -149,6 +152,40 @@ date: 2026-01-01
 
 Hello world.
 `,
+    "panel.md": `---
+title: Panel
+---
+
+:::panel
+# Panel
+:::
+`,
+    "board/index.md": `---
+title: Board
+children_style: board
+---
+`,
+    "board/entry.md": `---
+title: Entry
+---
+
+An entry.
+`,
+    ".moss/plugins/demo/manifest.json": JSON.stringify({
+      name: "demo",
+      version: "1.0.0",
+      entry: "main.js",
+      contributes: {
+        blocks: { panel: { element: "demo-panel", stylesheet: "view.css" } },
+        listing_styles: { board: { label: "Board", description: "Cards" } },
+      },
+    }),
+    ".moss/plugins/demo/main.js": `var DemoPlugin = (() => ({ async listing() { return {
+  html: '<div class="demo-board"><h1>Board</h1></div>',
+  head: [{ stylesheet: "demo/board.css" }],
+  files: [{ path: "demo/board.css", text: ".demo-board h1 { font-size: 60px; letter-spacing: 1px; }" }],
+}; } }))();`,
+    ".moss/plugins/demo/view.css": "demo-panel h1 { font-size: 60px; letter-spacing: 1px; }",
     ".moss/config.toml": `schema_version = 5
 
 [site]
@@ -165,6 +202,15 @@ deploy_method = "moss"
 `,
     ".moss/theme/style.css": `.comment-author {
   color: rgb(0, 128, 0);
+}
+
+h1 {
+  font-size: 85px;
+}
+
+demo-panel h1,
+.demo-board h1 {
+  letter-spacing: 3px !important;
 }
 `,
   },

@@ -83,14 +83,14 @@ function toWebServerConfig(server: ScratchHttpServer | ViteHarnessServer | MossP
     };
   }
   if (isMossPreviewServer(server)) {
-    // `--no-plugins` matches buildScratchSite's own build flags (see
-    // scratch-site.ts), so a parity gate compares the preview server against
-    // a static build made the same way, not one with plugins the preview
-    // build lacks. `MOSS_PREVIEW_PORT_BASE` is the one env var the preview
-    // server reads for its port (`ops/serve/port.rs::env_port_base`) — never
-    // the default 8080, which may be a developer's own running app.
-    // `run_headless_build` blocks forever under `--serve` (ctrl-C to stop),
-    // exactly the shape Playwright's webServer wants.
+    // `--no-plugins` matches how buildScratchSite builds a site that brings no
+    // plugin (see scratch-site.ts), so a parity gate compares like with like;
+    // it cannot use a site that brings one. `MOSS_PREVIEW_PORT_BASE` is the one
+    // env var the preview server reads for its port
+    // (`ops/serve/port.rs::env_port_base`) — never the default 8080, which may
+    // be a developer's own running app. `run_headless_build` blocks forever
+    // under `--serve` (ctrl-C to stop), exactly the shape Playwright's
+    // webServer wants.
     return {
       command: `"${MOSS_BIN}" build "${server.srcDir}" --serve --no-plugins${server.watch ? '' : ' --no-watch'}`,
       cwd: repoRoot,

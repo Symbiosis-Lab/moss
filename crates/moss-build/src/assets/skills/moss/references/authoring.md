@@ -12,7 +12,7 @@ Site-specific notes live in the project's `.moss/AGENTS.md` (if present).
 
 Edit `.moss/theme/style.css`: override any `--moss-*` token in `:root {}` (light)
 and `:root[data-theme="dark"] {}` (dark), then write ordinary CSS selectors for
-the rest. No `!important`, no `@layer`.
+the rest. No `@layer`, and no `!important` except to restyle a plugin's part of a page.
 
 moss's default rules ship **compiled into the binary** — there is no readable
 default stylesheet on disk anywhere in a site folder. Everything in the build output
@@ -222,9 +222,7 @@ every shipped rule mentioning that selector, across all of moss's stylesheets,
 with its `@layer` and its comments. Read it before overriding it — half of a
 default you did not know about is worse than none of it.
 
-Everything you write lands in the `themes` layer, which is last, so your rules
-already win. If you find yourself reaching for `!important`, the selector is
-wrong, not the specificity.
+Everything you write lands in the `themes` layer, which is last, so your rules already beat moss's. If you find yourself reaching for `!important` against one of moss's rules, the selector is wrong, not the specificity.
 
 ## Dark mode
 
@@ -291,7 +289,9 @@ moss declares the order once, `@layer reset, tokens, base, layout, shortcodes,
 plugins, themes;`, and imports your stylesheet into the last layer:
 `<style>@import url("/_moss/theme/style.<hash>.css") layer(themes);</style>`.
 `themes` is last, so your rules beat every built-in rule wherever they appear in
-the document. You never need `!important`.
+the document. You never need `!important` against moss's own rules.
+
+An installed plugin's stylesheet is the exception: it is in no layer, so whatever it sets beats your plain rules. A theme's `h1` or `button` rule reaches inside a plugin's block only for properties the plugin leaves unset. To restyle one on purpose, first set the custom properties the plugin documents. For anything they do not cover, name the block's element and add `!important`: `catalog-card h3 { font-size: 1.5rem !important; }`. The same works for a plugin's listing style, by the class it draws. Such a rule also beats the plugin's own states. Size, weight and spacing are safe to set this way; if you set a color, background, border or text decoration, restate it for each state the plugin styles (hover, selected, disabled), or they will all look the same.
 
 A `@layer` block written inside your own `style.css` becomes a layer nested inside `themes`: it still beats moss, but every plain rule in your stylesheet beats it, whatever the specificity. It only adds a second order to keep in your head. Write plain CSS.
 
