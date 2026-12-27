@@ -2096,6 +2096,39 @@ describe('PreviewManager', () => {
       );
     });
 
+    test('an address a site script rewrites in the middle of a morph leaves no saved change unshown', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const nav = (previewManager as any).navigationManager;
+      const morph = vi.spyOn(nav, 'morph').mockImplementationOnce(async () => {
+        // The page's own report arrives and settles while the morph is out.
+        mockNavState.currentUrl = 'http://localhost:3000/blog/post.html?seen=1';
+        mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+        mockNavState.requestRevision++;
+        mockNavState.navSettledListener?.('landed');
+        return { applied: false, reason: 'morph-error', detail: 'a newer request began' };
+      }).mockResolvedValue({ applied: true });
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
+      await vi.waitFor(() => expect(morph).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(info)).toHaveBeenLastCalledWith(expect.stringContaining('outcome=morph-applied'));
+    });
+
+    test('a page that rewrites its address on every morph is tried twice, not without end', async () => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const morph = vi.spyOn((previewManager as any).navigationManager, 'morph').mockImplementation(async () => {
+        await new Promise((r) => setTimeout(r, 1));
+        mockNavState.requestRevision++;
+        mockNavState.navSettledListener?.('landed');
+        return { applied: false, reason: 'morph-error', detail: 'a newer request began' };
+      });
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(morph).toHaveBeenCalledTimes(2);
+    });
+
     test('a navigation that settles with nothing held refreshes nothing', () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };

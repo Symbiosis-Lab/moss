@@ -1879,11 +1879,14 @@ export class PreviewManager {
     this.onRefreshApplied(paintOf(outcome));
   }
 
-  /** A navigation began while the refresh was in flight, so it painted nothing. */
+  /** A navigation began while the refresh was in flight, so it painted nothing.
+   *  One that already settled will not come back for the held change, so it is tried again once:
+   *  a page that rewrites its address on every morph would otherwise refresh without end. */
   private navigationMoved(source: RefreshTrigger, ctx: RefreshDecisionContext): void {
     this.holdUnapplied(ctx.path);
     this.logRefreshDecision(source, ctx, 'skipped(navigation moved)');
     this.hairline.paintLeft(UNPAINTED_MS);
+    if (!ctx.retry && !this.navigationManager.isNavigationPending()) this.onNavigationSettled(true);
   }
 
   /** Holds both the page the change was judged against and the page on screen,
@@ -1897,11 +1900,11 @@ export class PreviewManager {
     return page ? extractPathFromUrl(page.url) : null;
   }
 
-  private onNavigationSettled(): void {
+  private onNavigationSettled(retry = false): void {
     const shown = this.shownPath();
     const due = shown !== null && this.unapplied.has(shown);
     this.unapplied.clear();
-    if (due) void this.refresh('file-changed');
+    if (due) void this.refresh('file-changed', { ...implicitRefreshContext(this.navigationManager.getCurrentUrl()), retry });
   }
 
   /** The build changed nothing the page on screen shows, so no paint will say "Updated". */
@@ -2082,8 +2085,7 @@ export class PreviewManager {
    */
   private redirectToHomepage(ctx: RefreshDecisionContext): void {
     try {
-      const iframeSrc = this.iframe?.src;
-      const baseUrl = iframeSrc || this.currentPreviewUrl;
+      const baseUrl = this.iframe?.src || this.currentPreviewUrl;
 
       if (baseUrl) {
         const homepageUrl = `${new URL(baseUrl).origin}/index.html`;
