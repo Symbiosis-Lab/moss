@@ -322,6 +322,10 @@ export function styleOrigin(el: Element | null, sheet?: CSSStyleSheet | null): S
  * The selection is read synchronously in `selectionchange` and only the post
  * is debounced: WKWebView collapses a cross-origin iframe's selection when
  * focus shifts (on mouse-up), so a read inside the timer would see nothing.
+ *
+ * WebKit selects the words under a right-click, before or after `contextmenu`.
+ * Those belong to the menu, whose message carries them; posted here they would
+ * move the caret after the menu's own command placed it.
  */
 
 /** Longer selections are a copy, not a place to find in the source. */
@@ -329,12 +333,18 @@ const MAX_TEXT = 500;
 
 export function installSelectionSync(win: Window, delayMs = 50): void {
   let pending: ReturnType<typeof setTimeout> | null = null;
+  let menuOwns = false;
   const cancel = () => {
     if (pending) clearTimeout(pending);
     pending = null;
   };
+  const release = () => { menuOwns = false; };
 
+  win.document.addEventListener("contextmenu", () => { menuOwns = true; cancel(); });
+  win.document.addEventListener("mousedown", release, { capture: true });
+  win.document.addEventListener("keydown", release, { capture: true });
   win.document.addEventListener("selectionchange", () => {
+    if (menuOwns) return;
     const sel = win.getSelection();
     const text = sel && !sel.isCollapsed && sel.rangeCount ? sel.toString().trim() : "";
     if (!text || text.length > MAX_TEXT) return cancel();
