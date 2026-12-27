@@ -7,7 +7,7 @@
 import { test, expect, type Frame, type Page, type TestInfo } from '../../support/browser-test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gatePort } from '../../../playwright/gate-ports';
@@ -16,8 +16,8 @@ import { MOSS_BIN } from './scratch-site';
 export interface EditServe {
   readonly site: string;
   readonly home: string;
-  /** Everything the server has printed so far. */
-  readonly output: string;
+  /** Everything the server has printed so far, and the page's refresh and event stream lines. A red keeps it as `server-output.txt`. */
+  output: string;
   /** The site's build output, outside the folder: `MossPaths::build_dir` for a folder under the temporary directory. */
   readonly buildDir: string;
 }
@@ -64,7 +64,12 @@ export function useEditServe(gate: string, writeSite: (site: string, testInfo: T
     server.stderr?.on('data', (b) => (state.output += b));
   });
 
-  test.afterEach(async () => {
+  test.afterEach(async ({}, testInfo) => {
+    if (testInfo.status !== testInfo.expectedStatus) {
+      const path = testInfo.outputPath('server-output.txt');
+      writeFileSync(path, state.output);
+      await testInfo.attach('server-output', { path, contentType: 'text/plain' });
+    }
     if (server && server.exitCode === null) {
       server.kill('SIGTERM');
       await new Promise((r) => server!.once('exit', r));
@@ -84,6 +89,8 @@ export async function frameOf(from: Page | Frame, id: string): Promise<Frame> {
 /** Sign in, and wait for the page showing `ready` in the preview. */
 export async function openShell(page: Page, serve: EditServe, ready: string, viewport?: { width: number; height: number }): Promise<{ shell: Frame; preview: Frame }> {
   if (viewport) await page.setViewportSize(viewport);
+  // Beside the server's own lines, so a red shows which side lost a change.
+  page.on('console', (m) => { if (/^\[(preview-refresh|carrier)\]/.test(m.text())) serve.output += `page: ${m.text()}\n`; });
   await expect.poll(() => serve.output.match(/Edit at (\S+)/)?.[1], { timeout: 60_000, message: `the sign-in link; server said:\n${serve.output}` }).toBeTruthy();
   await page.goto(serve.output.match(/Edit at (\S+)/)![1]);
   await page.waitForURL((u) => u.pathname === '/', { timeout: 15_000 });
