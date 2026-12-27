@@ -223,6 +223,65 @@ async fn a_skipped_network_is_not_opened_again_in_the_same_run() {
     assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "page substack", "page xcom"]);
 }
 
+/// A LinkedIn article whose earlier draft lacks its pictures and cover: Publish opens a new draft, and
+/// however that ends the send answers for it. A copy already not confirmed is left alone and its mark asks for attention.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn publish_update_never_leaves_silently() {
+    let last = |sent: &[Sent]| sent.iter().rfind(|s| s.channel == "linkedin").map(|s| s.outcome.clone());
+    let lacking = |root: &Path| {
+        change(root, "linkedin", |r| {
+            draft(r);
+            r.state = State::Scheduled;
+            r.handoff.as_mut().unwrap().missing = vec!["a.png".into(), "b.png".into(), "cover".into()];
+        });
+        drop_scheduled(root, "linkedin");
+    };
+
+    // The page is filled, then closed, and the draft's load names no draft.
+    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+    let root = dir.path();
+    let manager = filled_folder(root, &desk);
+    lacking(root);
+    let publish_linkedin = || {
+        let (root, manager) = (root.to_path_buf(), manager.clone());
+        tokio::spawn(async move {
+            let emit = |_: &Sent| {};
+            let look = super::fixtures::looks(Vec::new());
+            let opts = SendOptions { only_source: Some(SOURCE), only_channel: Some("linkedin"), look: Some(&look), ..SendOptions::test("https://example.org", &emit) };
+            after_live(&root, &opts, || Ok(manager)).await
+        })
+    };
+    let send = publish_linkedin();
+    until(&desk, &["page linkedin".into(), "fill linkedin".into()]).await;
+    manager.cancel_copy("linkedin");
+    let sent = ended(send).await;
+    assert_eq!(pages(&desk), drafts(&["linkedin"]), "one new draft");
+    assert!(matches!(last(&sent), Some(Outcome::Unconfirmed { editor: true, .. })), "{sent:?}");
+
+    // Publish leaves the copy it could not confirm; what the person sees is its mark.
+    let sent = ended(publish_linkedin()).await;
+    assert_eq!(pages(&desk), drafts(&["linkedin"]), "nothing more opens: {sent:?}");
+    let spec = &crate::syndication::landing::channels(root)["linkedin"].spec;
+    let rest = record(root, "linkedin").rest(spec, false);
+    assert!(matches!(rest, crate::syndication::record::Rest::Needs { failed: false, .. }), "{sent:?}");
+
+    // Skipped while its hook runs and before any page opens.
+    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+    let root = dir.path();
+    folder(root, &desk, &["linkedin"]);
+    std::fs::write(root.join(".moss/plugins/linkedin/main.bundle.js"), "window.LINKEDINPlugin = ({ copy_account: async function () { return { success: true }; }, \
+        publish_copy: async function () { await new Promise(() => {}); } });").unwrap();
+    let manager = manager_at(root, &desk);
+    lacking(root);
+    let send = publish(root, &manager, &[], true);
+    let runs = async { while desk.hooks.executing_hook("linkedin").as_deref() != Some("publish_copy") { tokio::time::sleep(std::time::Duration::from_millis(10)).await; } };
+    tokio::time::timeout(std::time::Duration::from_secs(10), runs).await.expect("the hook runs");
+    manager.skip_copy("linkedin");
+    let sent = ended(send).await;
+    assert!(pages(&desk).is_empty(), "no page opened");
+    assert!(matches!(last(&sent), Some(Outcome::Held { .. })), "{sent:?}");
+}
+
 /// A send whose answer was lost rests: Publish and an edit leave it, Try again makes one new draft.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lost_confirmation_waits_for_try_again_which_makes_one_new_draft() {
