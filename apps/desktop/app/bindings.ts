@@ -4401,9 +4401,11 @@ export type ChangeSet = {
  */
 classified: boolean; added: number; edited: number; deleted: number; restyled: number; 
 /**
- * Changed output files with no source mapping: OG cards, webp variants,
- * video renditions, feeds, the sitemap. Counted, never enumerated, never
- * part of the ring — they are consequences of page changes, not peers.
+ * Changed output files with no source mapping: published settings such as
+ * `_moss/members.json`, replaced pictures, OG cards, webp variants, feeds,
+ * and the files only moss's service is sent. Counted, never enumerated,
+ * never part of the ring: beside a page change they are its consequences,
+ * but alone they are still something to publish.
  * 
  * Only *changed* ones. Counting every unmapped output would report
  * "1,847 assets" on a publish that changes nothing.
@@ -5249,11 +5251,11 @@ export type DnsTarget = {
  */
 records: DnsRecord[] }
 /**
- * The flat per-project view of deployment state that every caller reads and
- * writes — NOT the persisted shape. `get_domain_config` composes it from
+ * The flat per-project view of deployment state that every caller reads — NOT
+ * the persisted shape. `get_domain_config` composes it from
  * [`DeploymentState`] (project-scoped fields + the ACTIVE target's
- * [`DeploymentRecord`]), and `save_domain_config` splits it back out, so a
- * publish to one target can never overwrite what moss knows about another.
+ * [`DeploymentRecord`]). Writers change single fields through
+ * `vault::deployment_state`, never this view.
  * 
  * `deploy_method` is DERIVED on read, never stored: see
  * [`DeploymentState::deploy_method`]. `domain` and the

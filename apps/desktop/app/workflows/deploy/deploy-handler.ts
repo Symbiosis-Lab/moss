@@ -126,9 +126,8 @@ const SHIP_SEAL_WATCHDOG_MS = 90_000;
 /**
  * Narrow the wire type to what the ring and the tooltip actually read.
  *
- * `assets` and `pages` are deliberately dropped: assets are consequences of
- * page changes rather than peers and never enter the ring, and
- * `pages` is the progress panel's second disclosure level, not the button's.
+ * `pages` is deliberately dropped: it is the progress panel's second
+ * disclosure level, not the button's.
  * `flat_remove` IS carried — omitting it let a degraded-mode publish that
  * removes pages report only its uploads. `removedAddresses` counts public removals no verb does.
  */
@@ -142,7 +141,7 @@ function toCompositionCounts(cs: ChangeSet): CompositionCounts {
     restyled: cs.restyled,
     flatUpload: cs.flat_upload,
     flatRemove: cs.flat_remove,
-    removedAssets: cs.removed_assets, removedAddresses: uncountedRemovals(cs),
+    assets: cs.assets, removedAssets: cs.removed_assets, removedAddresses: uncountedRemovals(cs),
   };
 }
 

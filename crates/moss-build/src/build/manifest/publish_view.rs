@@ -52,6 +52,12 @@ pub(crate) fn service_path(generations: &Path, generation: &str) -> PathBuf {
 /// so they stay out of the output, which a person or a hook may publish as it is.
 pub type ServiceFiles = std::collections::BTreeMap<String, serde_json::Value>;
 
+/// Path → manifest entry of each of `files`, as a publish declares them.
+pub(crate) fn service_entries(files: &ServiceFiles) -> HashMap<String, String> {
+    let entry = |json: &serde_json::Value| crate::types::content::file_entry(&crate::build::assets::paths::compute_binary_hash(json.to_string().as_bytes()));
+    files.iter().map(|(path, json)| (path.clone(), entry(json))).collect()
+}
+
 /// What `generation` sends moss's service; empty when it sends nothing, or
 /// was sealed before these were kept.
 pub fn service_files(generations: &Path, generation: &str) -> ServiceFiles {

@@ -30,6 +30,9 @@ const VERB_KEYS: ReadonlyArray<VerbKey> = ["added", "edited", "deleted", "restyl
 /** Separator is punctuation, not language — deliberately not a translated key. */
 const SEPARATOR = " · ";
 
+const filesToUpload = (count: number): string =>
+  count === 1 ? t("changeset.upload_one") : t("changeset.upload_many", { count: String(count) });
+
 /**
  * `hasPriorGeneration` distinguishes "never published from this machine"
  * from "published before, but nothing local to classify against" (degraded mode covers both first
@@ -89,9 +92,7 @@ export function formatChangeSetTooltip(
     // Never fabricate a verb here. `flatUpload` is the server's own
     // need-count, not a guess about what changed and how.
     if (hasPriorGeneration) {
-      const upload = c.flatUpload === 1
-        ? t("changeset.upload_one")
-        : t("changeset.upload_many", { count: String(c.flatUpload) });
+      const upload = filesToUpload(c.flatUpload);
       // Removals must be named. Reporting only the uploads under-reports what
       // publishing will do, and "fewer changes than there really are" is the
       // direction the author cannot correct from this surface.
@@ -114,13 +115,13 @@ export function formatChangeSetTooltip(
 
   if (remove) return [...terms, remove].join(SEPARATOR);
 
+  if (isNothingToPublish(c)) return t("changeset.nothing");
+
+  // No page changed, but files did: a setting the site publishes, a replaced
+  // picture, a dropped image variant.
   if (terms.length === 0) {
-    // No page changed, but files still leave the site: a dropped image
-    // variant, an orphaned OG card. "Nothing to publish" would be false, and
-    // false in the direction that makes the author skip a publish they need.
-    return c.removedAssets > 0
-      ? t("changeset.remove_suffix", { count: String(c.removedAssets) })
-      : t("changeset.nothing");
+    if (c.assets > 0) terms.push(filesToUpload(c.assets));
+    if (c.removedAssets > 0) terms.push(t("changeset.remove_suffix", { count: String(c.removedAssets) }));
   }
 
   return terms.join(SEPARATOR);
@@ -142,7 +143,8 @@ export function uncountedRemovals(cs: {
 }
 
 /**
- * Would publishing right now do anything at all?
+ * Would publishing right now do anything at all? Files no page maps to count:
+ * the site's join setting, its forms and a replaced picture change nothing else.
  *
  * The exact condition under which `formatChangeSetTooltip` says "Nothing to
  * publish", pulled out so the website chip's lamp and the tooltip can never
@@ -154,7 +156,7 @@ export function uncountedRemovals(cs: {
  */
 export function isNothingToPublish(c: CompositionCounts): boolean {
   if (!c.classified) return false;
-  return VERB_KEYS.every((key) => c[key] === 0) && c.removedAssets === 0 && c.removedAddresses === 0;
+  return VERB_KEYS.every((key) => c[key] === 0) && c.assets === 0 && c.removedAssets === 0 && c.removedAddresses === 0;
 }
 
 /**
@@ -169,6 +171,7 @@ export const EMPTY_COUNTS: CompositionCounts = {
   restyled: 0,
   flatUpload: 0,
   flatRemove: 0,
+  assets: 0,
   removedAssets: 0,
   removedAddresses: 0,
 };
@@ -213,7 +216,7 @@ export function formatUploadingTooltip(
     ? live.uploading
     : c.flatUpload > 0
       ? c.flatUpload
-      : c.added + c.edited + c.restyled;
+      : c.added + c.edited + c.restyled + c.assets;
   const removing = live
     ? live.removing
     : c.flatRemove > 0

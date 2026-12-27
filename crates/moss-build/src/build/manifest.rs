@@ -513,6 +513,7 @@ impl PendingManifest {
     }
 
     pub(crate) fn record_service_files(&mut self, files: publish_view::ServiceFiles) {
+        self.inner.service_entries = Some(publish_view::service_entries(&files));
         self.service = Some(std::sync::Arc::new(files));
     }
 

@@ -7237,7 +7237,59 @@ fn a_published_page_holds_its_uid_and_the_next_build_has_nothing_to_publish() {
     let paths = crate::moss_paths::MossPaths::new(&dir);
     let record = crate::build::manifest::published_record::load_for(&paths, Some("moss:site-1")).unwrap();
     let left = crate::build::manifest::change_set::classify(Some(&record), second.site_hashes_view());
-    assert!(left.pages.is_empty(), "{:?}", left.pages);
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// Everything a publish sends that can change while every page stays the same
+/// is something to publish, and the same folder built again is not.
+#[test]
+fn a_change_no_page_shows_is_still_something_to_publish() {
+    // The host's address is in the built files, and other tests move it.
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let left_after = |name: &str, change: &dyn Fn(&Path)| {
+        let (dir, _cleanup) = create_test_dir();
+        let folder = dir.to_str().unwrap();
+        let picture = |shade: u8| image::RgbImage::from_pixel(8, 8, image::Rgb([shade, 0, 0])).save(dir.join("photo.png")).unwrap();
+        fs::write(dir.join("index.md"), "---\ntitle: Home\n---\nHi\n").unwrap();
+        fs::write(dir.join("about.md"), "---\ntitle: About\n---\nHi\n").unwrap();
+        picture(10);
+        crate::vault::deployment_state::record_site_id(folder, "site-1").unwrap();
+        let config = dir.join(".moss/config.toml");
+        let base = fs::read_to_string(&config).unwrap();
+        fs::write(&config, format!("{base}\n[members]\njoin = \"open\"\n")).unwrap();
+        let (_, _, _, first) = build_test_promoted_or_withheld(folder).unwrap();
+        publish(&dir, &first);
+        let left = || {
+            let (_, _, _, sealed) = build_test_promoted_or_withheld(folder).unwrap();
+            let record = crate::build::manifest::published_record::load_for(&crate::moss_paths::MossPaths::new(&dir), Some("moss:site-1")).unwrap();
+            crate::build::manifest::change_set::classify(Some(&record), sealed.site_hashes_view())
+        };
+        let resting = left();
+        assert!(resting.is_empty(), "{name}: nothing changed yet: {resting:?}");
+        change(&dir);
+        left()
+    };
+    let members = |dir: &Path, table: &str| {
+        let config = dir.join(".moss/config.toml");
+        let text = fs::read_to_string(&config).unwrap();
+        fs::write(&config, text.replace("join = \"open\"", table)).unwrap();
+    };
+
+    let join = left_after("join", &|dir| members(dir, "join = \"invite\""));
+    assert_eq!((join.assets, join.pages.len()), (1, 0), "{join:?}");
+    let reply_to = left_after("reply_to", &|dir| members(dir, "join = \"open\"\nreply_to = \"me@example.com\""));
+    assert_eq!((reply_to.assets, reply_to.pages.len()), (1, 0), "{reply_to:?}");
+    let picture = left_after("picture", &|dir| image::RgbImage::from_pixel(8, 8, image::Rgb([200, 0, 0])).save(dir.join("photo.png")).unwrap());
+    assert!(picture.assets > 0, "{picture:?}");
+    let forward = left_after("forward", &|dir| {
+        fs::write(dir.join(".moss/redirects.json"), r#"{"old/": "about/"}"#).unwrap();
+    });
+    assert!(forward.assets > 0, "{forward:?}");
+    let theme = left_after("theme", &|dir| {
+        fs::create_dir_all(dir.join(".moss/theme")).unwrap();
+        fs::write(dir.join(".moss/theme/style.css"), "body { color: teal; }\n").unwrap();
+    });
+    assert!(!theme.is_empty(), "{theme:?}");
 }
 
 /// The build after a publish renders the generation that was published. If it

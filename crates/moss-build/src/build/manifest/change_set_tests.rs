@@ -976,3 +976,46 @@ fn a_page_is_gone_as_a_held_copy_only_when_the_build_held_it() {
         [("about-2/index.html".to_string(), RemovalReason::HeldCopy), ("chapter-2/index.html".to_string(), RemovalReason::Unexplained)]
     );
 }
+
+/// The settings a site publishes for its host and its scripts, each changed alone.
+#[test]
+fn a_changed_published_setting_is_something_to_publish() {
+    for path in ["_moss/members.json", "_moss/commerce.json", "_moss/comments.json", "_moss/extensions/booking.json"] {
+        let before = snapshot(&sealed(&[], &[(path, b"{}")]));
+        let same = classify(Some(&before), sealed(&[], &[(path, b"{}")]).site_hashes_view());
+        assert!(same.is_empty(), "{path}: {same:?}");
+        let changed = classify(Some(&before), sealed(&[], &[(path, b"{\"a\":1}")]).site_hashes_view());
+        assert_eq!((changed.assets, changed.is_empty()), (1, false), "{path}");
+    }
+}
+
+/// The publish keeps the served encode, so the same video encoded again is
+/// nothing to publish, however often the folder is built.
+#[test]
+fn a_re_encode_under_the_published_key_is_nothing_to_publish() {
+    let published = published_rendition("v.mp4", "100644:old", "k1");
+    let current = |key: &str| SiteHashes {
+        files: rendition_files(&[("v.mp4", "100644:new")]),
+        derivations: rendition_files(&[("v.mp4", key)]),
+        ..Default::default()
+    };
+    assert!(classify(Some(&published), &current("k1")).is_empty());
+    assert_eq!(classify(Some(&published), &current("k2")).assets, 1);
+}
+
+/// A file only moss's service is sent counts when it is new, changed or gone.
+/// A record that never kept them is no evidence of a change.
+#[test]
+fn a_file_only_the_service_is_sent_counts_when_it_differs() {
+    let sent = |entries: &[(&str, &str)]| Some(rendition_files(entries));
+    let count = |before: Option<HashMap<String, String>>, now: Option<HashMap<String, String>>| {
+        let record = PublishedSnapshot { service_entries: before, ..Default::default() };
+        classify(Some(&record), &SiteHashes { service_entries: now, ..Default::default() }).assets
+    };
+    let sender = ".moss-email/sender.json";
+    assert_eq!(count(sent(&[]), sent(&[(sender, "a")])), 1);
+    assert_eq!(count(sent(&[(sender, "a")]), sent(&[(sender, "b")])), 1);
+    assert_eq!(count(sent(&[(sender, "a")]), sent(&[])), 1);
+    assert_eq!(count(sent(&[(sender, "a")]), sent(&[(sender, "a")])), 0);
+    assert_eq!(count(None, sent(&[(sender, "a")])), 0);
+}

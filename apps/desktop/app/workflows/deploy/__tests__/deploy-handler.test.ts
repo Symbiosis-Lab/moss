@@ -6419,6 +6419,13 @@ describe("DeployHandler", () => {
       expect(last()).toEqual([false, new Set(["posts/test.md"])]);
     });
 
+    test("a site switched to invite-only waits, though no page changed", () => {
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website"], isOnArticle: false });
+      rest(set({ assets: 1 }));
+      expect(last()).toEqual([false, new Set()]);
+      expect(mockButton.getAttribute("data-tooltip")).toBe("1 file to upload");
+    });
+
     test("assets leaving the site wait too", () => {
       rest(set({ removed_assets: 1 }));
       expect(last()[0]).toBe(false);
