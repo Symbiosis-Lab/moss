@@ -304,47 +304,52 @@ async function main() {
     failing = true; say('build', words.failed);
   };
   let publishedPages;
+  const buildOnce = async () => {
+    // First load has its own screen. Rebuilds reserve the last stretch for the new page to load.
+    const progress = shown ? hairline : null;
+    progress?.start();
+    writeSource();
+    const t = performance.now();
+    let r = await runOnce();
+    while (r.code === 4) {
+      const missing = missingPacks(r.log);
+      if (!missing.length) break;
+      const again = missing.filter((f) => fetched.has(f));
+      if (again.length) throw new Error('Still missing after fetching: ' + again.join(', '));
+      // the output is valid without the feature: show it now, then replace it
+      if (/Built \d+ pages?/.test(r.log)) { await publish(outputDir()); await showFrame(); }
+      await Promise.all(missing.map(fetchPack));
+      r = await runOnce();
+    }
+    const wall = Math.round(performance.now() - t);
+    const built = pageCount(r, publishedPages);
+    if (built !== undefined) {
+      const files = await publish(outputDir());
+      publishedPages = built;
+      if (failing) { failing = false; say('build', null); }
+      if (!queued) {
+        progress?.setBuildProgress(1);
+        await showFrame();
+        if (!queued) progress?.complete();
+      }
+      metrics.builds.push({ wall, engineMs: r.ms, pages: built, files: files.length, packs: [...fetched] });
+    } else {
+      const err = (r.trap || r.log || 'no output').trim().split('\n').slice(-6).join(' | ');
+      metrics.builds.push({ wall, error: err, log: (r.trap || r.log || "").slice(-3000) });
+      buildFailed(err);
+    }
+  };
   build = async () => {
     if (running) { queued = true; return; }
     running = metrics.building = true;
-    try { do {
-      queued = false;
-      // First load has its own screen. Rebuilds reserve the last stretch for the new page to load.
-      const progress = shown ? hairline : null;
-      progress?.start();
-      writeSource();
-      const t = performance.now();
-      let r = await runOnce();
-      while (r.code === 4) {
-        const missing = missingPacks(r.log);
-        if (!missing.length) break;
-        const again = missing.filter((f) => fetched.has(f));
-        if (again.length) throw new Error('Still missing after fetching: ' + again.join(', '));
-        // the output is valid without the feature: show it now, then replace it
-        if (/Built \d+ pages?/.test(r.log)) { await publish(outputDir()); await showFrame(); }
-        await Promise.all(missing.map(fetchPack));
-        r = await runOnce();
-      }
-      const wall = Math.round(performance.now() - t);
-      const built = pageCount(r, publishedPages);
-      if (built !== undefined) {
-        const files = await publish(outputDir());
-        publishedPages = built;
-        if (failing) { failing = false; say('build', null); }
-        if (!queued) {
-          progress?.setBuildProgress(1);
-          await showFrame();
-          if (!queued) progress?.complete();
-        }
-        metrics.builds.push({ wall, engineMs: r.ms, pages: built, files: files.length, packs: [...fetched] });
-      } else {
-        const err = (r.trap || r.log || 'no output').trim().split('\n').slice(-6).join(' | ');
-        metrics.builds.push({ wall, error: err, log: (r.trap || r.log || "").slice(-3000) });
-        buildFailed(err);
-      }
-    } while (queued); } catch (e) { buildFailed(String(e)); metrics.builds.push({ error: String(e) }); } finally { running = metrics.building = false; }
+    try {
+      do {
+        queued = false;
+        // An edit made during a build that fails still gets its own build.
+        try { await buildOnce(); } catch (e) { buildFailed(String(e)); metrics.builds.push({ error: String(e) }); }
+      } while (queued);
+    } finally { running = metrics.building = false; }
   };
-  window.__playground.treeOf = () => ({ site: walk('/site'), home: walk('/home'), tmp: walk('/tmp') });
 
   metrics.ready = true;
   build();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
 import { pageCount } from './build-result.js';
 
 const unchanged = { code: 0, log: '[WARN] fingerprint\nUnchanged since the last build.\nOutput: /site' };

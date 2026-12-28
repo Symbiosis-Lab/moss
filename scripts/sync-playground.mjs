@@ -6,7 +6,6 @@
 //   node scripts/sync-playground.mjs --check   no network: red unless the stamp matches the pin; prints the engine's age
 //
 // The folder is gitignored: its 40-odd MB live in the dist repo's release, not in moss's history.
-// predeploy-landing.mjs runs --check, so a deploy never ships a missing or stale playground.
 // `source` in the pin is what the engine was built from: a moss commit plus a patch, which is an asset of the same release.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';

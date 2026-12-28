@@ -12,9 +12,9 @@
 //   2. dropExtension() below — the DOM-event safety net, kept in case a
 //      platform/config ever lets the DOM events through. Reads the
 //      `application/x-moss-entries` dataTransfer key (set by
-//      FileTree.startMultiRowDrag). OS file drops (`Files` type) are NOT
-//      handled here — they go through the Tauri path too
-//      (handleEditorFileDrop); this handler returns false for them.
+//      FileTree.startMultiRowDrag). The app takes OS file drops (`Files`
+//      type) through the Tauri path too (handleEditorFileDrop); in a browser
+//      this handler swallows them.
 //
 // The horizontal block-boundary indicator for internal drags is provided by
 // blockDropCursor() (cm-os-drop-caret.ts), registered in cm-editor.ts instead

@@ -15,11 +15,10 @@ For a disposable folder that opens with the editor closed, embed `?sample=folder
 
 ## Build and check
 
-Install the repository workspace dependencies first. In this folder, run the following with Node, Bash and Brotli available. The isolated npm manifest keeps the WASI runtime out of normal UI builds.
+Install the repository workspace dependencies first. The unit tests run with the rest of moss-ui's (`pnpm test` in `packages/moss-ui`). In this folder, run the following with Node, Bash and Brotli available. The isolated npm manifest keeps the WASI runtime out of normal UI builds.
 
 ```sh
 npm ci
-npm test
 MOSS_WASM=/absolute/path/to/moss-cli.wasm npm run build
 node server.mjs 8080
 ```

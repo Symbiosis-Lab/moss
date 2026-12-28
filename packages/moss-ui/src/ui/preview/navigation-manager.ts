@@ -1507,9 +1507,8 @@ export class NavigationManager {
     return this.requestedUrl ?? this.activePage?.url ?? (this.history.getCurrentUrl() || null);
   }
 
-  /** A renamed page keeps its place in Back and Forward, including earlier visits. */
   renamePage(from: string, to: string): void {
-    this.history._stack = this.history._stack.map(url => url === from ? to : url);
+    this.history._rename(from, to);
   }
 
   /**

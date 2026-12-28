@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
 import { samplePages } from './sample.js';
 
 test('one-page and folder samples use the same relative page map', () => {

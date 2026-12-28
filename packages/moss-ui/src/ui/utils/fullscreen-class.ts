@@ -52,7 +52,7 @@ export async function installFullscreenBodyClass(): Promise<void> {
   // all — the 76px reserve is pure dead inset that misaligns the breadcrumb
   // spine off the 16px chrome spine. Same state as fullscreen, permanently.
   const win = host.window;
-  if (!win || host.windowControls === 'none') {
+  if (!win) {
     sync(true);
     return;
   }

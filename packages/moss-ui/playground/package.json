@@ -10,7 +10,6 @@
     "esbuild": "0.28.2"
   },
   "scripts": {
-    "build": "bash build.sh",
-    "test": "node --test src/*.test.mjs"
+    "build": "bash build.sh"
   }
 }

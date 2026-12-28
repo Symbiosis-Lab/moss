@@ -1,5 +1,5 @@
 // usage: node --test src/zip.test.mjs   The system's unzip reads what the playground downloads.
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

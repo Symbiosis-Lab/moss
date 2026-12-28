@@ -40,6 +40,8 @@ export interface NavigationHistory {
   _setInitialUrl(url: string): void;
   /** Internal: called when new navigation occurs (not back/forward) */
   _onNewNavigation(url: string): void;
+  /** Internal: a renamed page keeps its place in Back and Forward, including earlier visits */
+  _rename(from: string, to: string): void;
 }
 
 /**
@@ -88,6 +90,10 @@ export function createNavigationHistory(): NavigationHistory {
       this._stack = this._stack.slice(0, this._index + 1);
       this._stack.push(url);
       this._index++;
+    },
+
+    _rename(from: string, to: string): void {
+      this._stack = this._stack.map(url => url === from ? to : url);
     },
   };
 }
