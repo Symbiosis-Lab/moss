@@ -20,7 +20,7 @@ search = true
 "/old-post/" = "/writings/new-post/"
 ```
 
-moss reads the file on every build. A misspelt key in `[site]` gets a note naming the key it probably meant, and one in `[fields]`, `[map]`, `[members]` or `[services.booking]` is reported as a problem, and in `[members]` and `[services.booking]` it is an error; in the other tables it is ignored without a word.
+moss reads the file on every build. A misspelt key or a value of the wrong type in `[site]` is reported as a problem that says what to write instead. A misspelt key in `[fields]`, `[map]`, `[members]` or `[services.booking]` is reported as a problem too, and in `[members]` and `[services.booking]` it is an error; in the other tables it is ignored without a word.
 
 ## The top of the file
 
