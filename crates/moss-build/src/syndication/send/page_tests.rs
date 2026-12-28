@@ -103,7 +103,7 @@ impl Site {
         let emit = |_: &Sent| {};
         let channels = [channel.to_string()];
         let opts = SendOptions { only_source: Some("a.md"), only_channel: Some(channel), retry: if retry { &channels } else { &[] }, ..SendOptions::test(SITE, &emit) };
-        let outcome = send_due(self.root(), &manager, &self.folder, &opts).await.pop().map(|s| s.outcome);
+        let outcome = send_due(self.root(), &manager, &self.folder, &opts).await.unwrap().pop().map(|s| s.outcome);
         let job = match &outcome {
             Some(Outcome::HandedOff { text, .. }) => text.clone(),
             Some(Outcome::Posted { url } | Outcome::Updated { url }) => echoed_job(url),
@@ -176,7 +176,7 @@ async fn a_deleted_copy_resent_after_an_unpublished_rebuild_carries_the_live_art
     let send = async |retry| {
         let channels = ["long".to_string()];
         let opts = SendOptions { only_source: Some("a.md"), retry: if retry { &channels } else { &[] }, ..SendOptions::test(SITE, &emit) };
-        let sent = after_live(folder, &opts, || cache.get_or_create(root.as_str())).await;
+        let sent = after_live(folder, &opts, || cache.get_or_create(root.as_str())).await.unwrap();
         let [Sent { outcome: Outcome::Posted { url }, .. }] = sent.as_slice() else {
             panic!("expected one posted copy, got {sent:?}");
         };

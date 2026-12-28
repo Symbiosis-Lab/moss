@@ -634,7 +634,7 @@ async fn send_all(root: &std::path::Path) -> Vec<crate::syndication::send::Sent>
     let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
     let emit = |_: &Sent| {};
     let opts = SendOptions::test("https://example.org", &emit);
-    after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await
+    after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await.unwrap()
 }
 
 /// Send the due copies; the addresses they were posted at.
@@ -699,7 +699,7 @@ async fn sent_with_the_first_panel_closed(publish: &str) -> (Option<crate::syndi
         async move {
             let emit = |s: &Sent| if s.channel == "first" && s.outcome == Outcome::Sending { started.notify_one() };
             let opts = SendOptions::test("https://example.org", &emit);
-            after_live(&root, &opts, || cache.get_or_create(&root.to_string_lossy())).await
+            after_live(&root, &opts, || cache.get_or_create(&root.to_string_lossy())).await.unwrap()
         }
     });
     let wait = std::time::Duration::from_secs(10);
@@ -795,7 +795,7 @@ async fn send_alone_published_elsewhere(root: &std::path::Path, post_live: bool)
     let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
     let emit = |_: &Sent| {};
     let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
-    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await.unwrap();
     (crate::syndication::record::Records::in_vault(&mp).exists("aaaa0001", "notes"), sent)
 }
 
@@ -823,7 +823,7 @@ async fn a_send_of_one_live_post_starts_the_copy_turned_on_for_it() {
     let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
     let emit = |_: &Sent| {};
     let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
-    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await.unwrap();
 
     assert!(records.exists("aaaa0001", "notes"), "the send plans the copy the rail turned on");
     assert!(matches!(sent.as_slice(), [Sent { outcome: Outcome::Posted { .. }, .. }]), "{sent:?}");
@@ -849,7 +849,7 @@ async fn a_send_of_one_post_carries_the_published_page_not_a_later_draft() {
     let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
     let emit = |_: &Sent| {};
     let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
-    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await.unwrap();
 
     let urls: Vec<&str> = sent.iter().filter_map(|s| match &s.outcome { Outcome::Posted { url } => Some(url.as_str()), _ => None }).collect();
     assert!(matches!(urls.as_slice(), [url] if url.starts_with("https://example.social/A%20")), "{sent:?}");

@@ -313,14 +313,16 @@ impl CopyRecord {
         }
     }
 
-    /// Handed over as text or to a composer, outside an editor, and waiting for the author.
-    pub(super) fn rests_handed_over(&self, spec: &super::channel::ChannelSpec) -> bool {
-        self.state == State::Unconfirmed && self.handoff.is_some() && !spec.waits_in_editor(self.form)
-    }
-
-    /// Its send ended unanswered in the network's editor: it waits there for the author, and only a press sends it again.
-    pub(super) fn rests_in_editor(&self, spec: &super::channel::ChannelSpec) -> bool {
-        matches!(self.state, State::Sending | State::Unconfirmed) && spec.waits_in_editor(self.form)
+    /// Whether the copy may be out unread, and who can tell. An interrupted send that is safe
+    /// to repeat is not in doubt.
+    pub(super) fn unsure(&self, spec: &super::channel::ChannelSpec) -> Option<Unsure> {
+        match self.state {
+            State::Sending | State::Unconfirmed if spec.waits_in_editor(self.form) => Some(Unsure::InEditor),
+            State::Unconfirmed if self.handoff.is_some() => Some(Unsure::HandedOver),
+            State::Unconfirmed => Some(Unsure::MossLooks),
+            State::Sending if !spec.idempotent => Some(Unsure::MossLooks),
+            _ => None,
+        }
     }
 
     /// Leave the copy on the network, so the next send posts a new one.
@@ -649,23 +651,12 @@ impl Records {
         self.path(uid, channel).is_ok_and(|p| p.exists())
     }
 
-    /// This run's turn to send the site's copies, or `None` while another
+    /// This run's turn to send the site's copies, refused while another
     /// run in the folder holds it: two runs working from the same due records
     /// would both post. The turn is an OS lock, so it ends with the process
     /// that took it, however that process ends.
-    pub fn turn(&self) -> Option<SendTurn> {
-        let path = self.dir.with_extension("lock");
-        match lock(&path) {
-            Ok(turn) => Some(turn),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                log::info!(target: "syndication", "another run is sending this site's copies; the rest stay due for the next run");
-                None
-            }
-            Err(std::fs::TryLockError::Error(e)) => {
-                log::warn!(target: "syndication", "copies not sent: {} could not be locked ({e})", path.display());
-                None
-            }
-        }
+    pub fn turn(&self) -> Result<SendTurn, std::fs::TryLockError> {
+        lock(&self.dir.with_extension("lock"))
     }
 
     /// This run's turn on one channel's copies, waited for while another send
@@ -701,12 +692,25 @@ impl Records {
     }
 }
 
+/// Who can tell whether a copy that may be out is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unsure {
+    /// The next send asks the network before it posts.
+    MossLooks,
+    /// It waits in the network's editor for the author, and only a press sends it again.
+    InEditor,
+    /// Handed over as text or to a composer, and waiting for the author.
+    HandedOver,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "at", rename_all = "kebab-case")]
 pub enum Rest {
     /// The next publish sends it. `second`: as a second post, which can still be
     /// taken back.
     Goes { second: bool },
+    /// It may be out, and the next publish looks before it sends.
+    Looks,
     /// On the network, with nothing to send. `since`: when moss last heard of it.
     /// `scheduled`: the network publishes it later.
     Out { url: Option<String>, since: Option<String>, scheduled: bool },
@@ -726,8 +730,11 @@ impl CopyRecord {
         let goes = Rest::Goes { second: self.second() };
         match self.state {
             State::Due => goes,
-            State::Sending if channel.idempotent => goes,
-            State::Sending | State::Unconfirmed => needs(false),
+            State::Sending | State::Unconfirmed => match self.unsure(channel) {
+                None => goes,
+                Some(Unsure::MossLooks) => Rest::Looks,
+                Some(Unsure::InEditor | Unsure::HandedOver) => needs(false),
+            },
             State::Refused | State::Unavailable if edited && self.definite_first() => goes,
             State::Refused | State::Unavailable => needs(true),
             State::Posted => {
@@ -839,7 +846,7 @@ mod tests {
         let turn = records.turn().expect("the turn is free");
         let inherited = turn.0.try_clone().unwrap();
         drop(turn);
-        assert!(records.turn().is_some(), "the run that let go of the turn still holds it through the copy");
+        assert!(records.turn().is_ok(), "the run that let go of the turn still holds it through the copy");
         drop(inherited);
     }
 

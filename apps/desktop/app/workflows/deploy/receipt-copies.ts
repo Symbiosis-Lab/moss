@@ -16,7 +16,6 @@ export type CopyState =
   | 'in-editor'
   | 'draft-saved'
   | 'scheduled'
-  | 'busy'
   | 'sending'
   | 'posted'
   | 'updated'
@@ -31,7 +30,7 @@ export type CopyState =
   | 'skipped';
 
 /** What a place the send said nothing about reads as. */
-export type NoAnswer = Extract<CopyState, 'waiting' | 'skipped' | 'needs-site' | 'posted'>;
+export type NoAnswer = Extract<CopyState, 'waiting' | 'skipped' | 'needs-site' | 'held'>;
 
 /** Why a network refused, which decides the one fix offered. */
 export type CopyCause = 'auth' | 'content' | 'network';
@@ -47,6 +46,8 @@ export interface ReceiptCopy {
   message?: string;
   /** Why a held copy is held. */
   why?: HeldWhy;
+  /** A held copy whose send was the author's word to post again, which Try again repeats. */
+  pressed?: boolean;
   /** A hand-off's text, for Copy text. */
   text?: string;
   /** The remote outcome still stands when a local write fails. */
@@ -86,7 +87,7 @@ export type CopyAction = 'retry' | 'reconnect' | 'edit-post' | 'skip' | 'check' 
 /** The copy is in the author's hands, which is no trouble: it is neither counted unsent nor a reason to bring the sheet back. */
 const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft-saved']);
 const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'not-confirmed', 'held']);
-const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email', 'busy']);
+const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email']);
 
 /** Whether the copies' rows start open: something went wrong, or a copy waits in the author's hands. */
 export function copiesRowsOpen(c: ReceiptCopies | null | undefined): boolean {
@@ -291,7 +292,6 @@ const STATUS = {
   'in-editor': 'copies.state.in_editor',
   'draft-saved': 'copies.state.draft_saved',
   scheduled: 'copies.state.scheduled',
-  busy: 'copies.state.busy',
   sending: 'copies.state.sending',
   posted: 'copies.state.posted',
   updated: 'copies.state.updated',
@@ -388,7 +388,6 @@ export function buildCopiesRows(c: ReceiptCopies, deps: CopiesActions, open?: bo
 /** The engine's answer for one copy (bindings' `Sent`), narrowed to what a row reads. */
 export interface CopySent {
   channel: string;
-  source_path: string;
   outcome: Sent['outcome'];
   url?: string;
   text?: string;
@@ -403,8 +402,8 @@ export interface CopySent {
   /** A held copy's kind; `reason` is its detail, which the log keeps. */
   why?: HeldWhy;
   write_back?: string | null;
-  /** An unconfirmed copy sent through an editor, not an API. */
-  editor?: boolean;
+  /** An unconfirmed copy moss cannot look up: only the author can tell. */
+  author_looks?: boolean;
 }
 
 /**
@@ -426,21 +425,25 @@ export function withoutSkipped<T extends CopiesAnswer>(sent: T, skipped: Readonl
 }
 
 /**
- * One place's row from what its send did for this post. The last answer
- * wins; `null` is a send that failed as a whole, which may have posted, and
- * `busy` one that found another send in the folder and left every copy due.
- * `noRecord` is what a channel with no answer reads as: `waiting` while the
- * send still runs, `needs-site` when the website was left out of the publish
- * and its copy is still due (nothing sends until the site is published),
- * `posted` when the copy already stands, otherwise `skipped`.
+ * One place's row from what its send did. A send names one post, so its answers
+ * are told apart by channel, never by path: the engine may spell the path its own
+ * way, or give the one from before a rename. The last answer wins; `null` is a
+ * send that broke, which may have posted, and `unsent` one that could not run.
+ * `noRecord` is what a channel with no answer reads as:
+ * `waiting` while the send still runs, `needs-site` when its copy waits for the
+ * site to be published, `held` when it was due and nothing says why it did not
+ * go, otherwise `skipped`. `pressed`: the send was asked to post it again.
  */
-export function copyFromSent(channel: string, name: string, sent: readonly CopySent[] | 'busy' | null, sourcePath: string, noRecord: NoAnswer = 'skipped'): ReceiptCopy {
+export function copyFromSent(channel: string, name: string, sent: readonly CopySent[] | { unsent: HeldWhy } | null, noRecord: NoAnswer = 'skipped', pressed = false): ReceiptCopy {
   if (sent === null) return { channel, name, state: 'uncertain' };
-  if (sent === 'busy') return { channel, name, state: 'busy' };
-  const mine = sent.filter((s) => s.channel === channel && s.source_path === sourcePath);
-  const s = mine[mine.length - 1];
-  if (!s) return { channel, name, state: noRecord };
+  if ('unsent' in sent) {
+    if (sent.unsent === 'not_published') return { channel, name, state: 'needs-site' };
+    return { channel, name, state: 'held', why: sent.unsent, message: heldWords(sent.unsent, name), pressed };
+  }
+  const s = sent.filter((x) => x.channel === channel).at(-1);
+  if (!s) return noRecord === 'held' ? { channel, name, state: 'held', message: t('copies.held.stopped'), pressed } : { channel, name, state: noRecord };
   const copy = copyState(s, name);
+  if (copy.state === 'held') copy.pressed = pressed;
   if (s.write_back) copy.unrecorded = true;
   return { channel, name, ...copy };
 }
@@ -469,7 +472,7 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
     case 'refused':
       return { state: 'failed', cause: s.cause === 'auth' || s.cause === 'content' ? s.cause : 'network', message: refusalWords(s.cause, s.reason ?? '', name) };
     case 'unconfirmed':
-      return { state: s.editor ? 'not-confirmed' : 'uncertain' };
+      return { state: s.author_looks ? 'not-confirmed' : 'uncertain' };
     case 'held':
       return { state: 'held', why: s.why, message: heldWords(s.why, name) };
     case 'deleted':
@@ -506,6 +509,10 @@ const HELD_WORDS = {
   signed_out: 'copies.held.signed_out',
   not_named: 'copies.held.not_named',
   failed: 'copies.held.failed',
+  busy: 'copies.held.busy',
+  settings: 'copies.held.settings',
+  newer_moss: 'copies.held.newer_moss',
+  not_loaded: 'copies.held.not_loaded',
 } as const satisfies Record<HeldWhy, string>;
 
 function heldWords(why: HeldWhy | undefined, name: string): string {
@@ -552,8 +559,11 @@ export function fixCopy(channel: string, action: CopyAction, ctx: CopyFixContext
       resend(channel, [], ctx, copy?.why === 'unnamed_account' ? () => askWhoIsSignedIn(channel) : undefined);
       return;
     // Naming the channel presses it: a refused copy is sent again and a draft moss
-    // cannot find is filled anew, so only rows known not to stand offer these.
+    // cannot find is filled anew. A held row repeats the request that did not
+    // run, which without a press looks for the copy before it posts.
     case 'retry':
+      resend(channel, copy?.state === 'held' && !copy.pressed ? [] : [channel], ctx);
+      return;
     case 'post-anyway':
       resend(channel, [channel], ctx);
       return;
@@ -627,7 +637,7 @@ function resend(channel: string, retry: string[], ctx: CopyFixContext, signIn?: 
   const paint = (sent: CopiesAnswer) => {
     const unanswered = Array.isArray(sent) && !sent.some((s) => s.channel === channel);
     if (unanswered) putBack();
-    else put((x) => copyFromSent(channel, x.name, sent, post));
+    else put((x) => copyFromSent(channel, x.name, sent, undefined, retry.includes(channel)));
   };
   put((x) => ({ channel, name: x.name, state: 'sending' }));
   const request = { only_source: post, only_channel: channel, retry };
@@ -647,15 +657,15 @@ function resend(channel: string, retry: string[], ctx: CopyFixContext, signIn?: 
   void send();
 }
 
+/** What went wrong with the send itself, not the author's choice or a limit; a hold with no reason is one too. */
+const HELD_FAILED: ReadonlySet<HeldWhy | undefined> = new Set([undefined, 'failed', 'not_recorded', 'settings', 'newer_moss', 'not_loaded', 'busy']);
+
 /**
- * A channel's ring segment from the states its copies' rows show: failed when
- * one was refused or may or may not exist, green when one is out, skipped
- * otherwise (held, a draft waiting for the author, kept, deleted, or nothing due).
+ * A channel's ring segment from its row: failed when the copy was refused,
+ * could not be sent, or may or may not exist; green when it is out; skipped
+ * otherwise (a draft waiting for the author, kept, deleted, or nothing due).
  */
-export function channelOutcome(sent: Sent[], stands = false): "sent" | "failed" | "skipped" {
-  // `stands`: no answer because the copy is already up, which counts as sent.
-  const states = sent.length === 0 && stands ? ["posted"] : sent.map((s) => copyState(s, s.channel).state);
-  if (states.some((x) => x === "failed" || x === "uncertain" || x === "not-confirmed")) return "failed";
-  if (states.some((x) => x === "posted" || x === "updated")) return "sent";
-  return "skipped";
+export function channelOutcome({ state, why }: ReceiptCopy): "sent" | "failed" | "skipped" {
+  if (state === 'failed' || state === 'uncertain' || state === 'not-confirmed' || (state === 'held' && HELD_FAILED.has(why))) return "failed";
+  return state === 'posted' || state === 'updated' ? "sent" : "skipped";
 }

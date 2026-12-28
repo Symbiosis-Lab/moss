@@ -156,7 +156,7 @@ impl LinkedinSend {
         let send = tokio::spawn(async move {
             let emit = |_: &Sent| {};
             let opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
-            send_due(&at, &sending, &articles, &opts).await
+            send_due(&at, &sending, &articles, &opts).await.unwrap()
         });
         let filled = async { while !desk.log.lock().unwrap().iter().any(|l| l == "fill social") { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
         tokio::time::timeout(std::time::Duration::from_secs(10), filled).await.expect("the draft is filled");

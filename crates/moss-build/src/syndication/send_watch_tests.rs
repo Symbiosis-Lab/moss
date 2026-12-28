@@ -125,7 +125,7 @@ async fn a_hook_that_wakes_after_the_page_is_shut_is_refused_its_unmarked_post()
 async fn a_page_shut_after_a_press_and_always_a_draft_is_unconfirmed() {
     let site = finding(DRAFT_STANDS);
     let sent = closed(&site, "close", true).await;
-    assert!(matches!(ended(&sent), Outcome::Unconfirmed { editor: true, .. }), "{sent:?}");
+    assert!(matches!(ended(&sent), Outcome::Unconfirmed { author_looks: true, .. }), "{sent:?}");
     assert_eq!(site.record().state, State::Unconfirmed);
 }
 
@@ -150,7 +150,7 @@ async fn a_hook_answering_the_close_with_a_hand_off_leaves_it_to_the_final_ask_a
     let site = finding(DRAFT_STANDS);
     answering_the_close(&site);
     let sent = closed(&site, "close", true).await;
-    assert!(matches!(ended(&sent), Outcome::Unconfirmed { editor: true, .. }), "{sent:?}");
+    assert!(matches!(ended(&sent), Outcome::Unconfirmed { author_looks: true, .. }), "{sent:?}");
     assert_eq!(site.record().state, State::Unconfirmed);
 }
 
@@ -180,7 +180,7 @@ async fn a_hook_answering_at_once_after_the_shut_cannot_hand_off_a_pressed_draft
     shut.store(true, Ordering::SeqCst);
     run.manager.page_closed("social");
     let sent = run.ends().await;
-    assert!(matches!(ended(&sent), Outcome::Unconfirmed { editor: true, .. }), "{sent:?}");
+    assert!(matches!(ended(&sent), Outcome::Unconfirmed { author_looks: true, .. }), "{sent:?}");
     assert_eq!(site.record().state, State::Unconfirmed);
 }
 
@@ -191,7 +191,7 @@ async fn a_draft_with_no_id_cannot_be_asked_and_is_unconfirmed() {
     let js = std::fs::read_to_string(&bundle).unwrap().replace("ada.social.example/edit/77", "ada.social.example/home");
     std::fs::write(&bundle, js).unwrap(); // allow:raw_write test fixture site
     let sent = closed(&site, "close", false).await;
-    assert!(matches!(ended(&sent), Outcome::Unconfirmed { editor: true, .. }), "{sent:?}");
+    assert!(matches!(ended(&sent), Outcome::Unconfirmed { author_looks: true, .. }), "{sent:?}");
     assert_eq!(site.record().state, State::Unconfirmed);
 }
 
@@ -215,7 +215,7 @@ pub(super) fn as_linkedin(site: &Site, fills_at: &str) {
 async fn no_answer_in_time_is_unconfirmed() {
     let site = finding(UNANSWERED);
     let sent = closed(&site, "close", false).await;
-    assert!(matches!(ended(&sent), Outcome::Unconfirmed { editor: true, .. }), "{sent:?}");
+    assert!(matches!(ended(&sent), Outcome::Unconfirmed { author_looks: true, .. }), "{sent:?}");
 }
 
 /// The close, answered by the hook at once, comes while a hint's ask is still under way:
@@ -279,7 +279,7 @@ async fn a_draft_left_unpressed_is_due_and_the_next_publish_opens_a_new_one() {
     let send = tokio::spawn(async move {
         let emit = |_: &Sent| {};
         let opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
-        send_due(&root, &sending, &articles, &opts).await
+        send_due(&root, &sending, &articles, &opts).await.unwrap()
     });
     let again = async { while fills() < 2 { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
     tokio::time::timeout(std::time::Duration::from_secs(10), again).await.expect("a new draft is filled");

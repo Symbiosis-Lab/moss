@@ -35,7 +35,7 @@ async fn a_slow_channel_holds_back_only_itself() {
     posting_after(root, "late", 0);
     let heard = std::sync::Mutex::new(Vec::new());
     let emit = |s: &Sent| if matches!(s.outcome, Outcome::Posted { .. }) { heard.lock().unwrap().push(s.channel.clone()) };
-    let sent = send_due(root, &manager(root), &articles, &SendOptions::test("https://example.org", &emit)).await;
+    let sent = send_due(root, &manager(root), &articles, &SendOptions::test("https://example.org", &emit)).await.unwrap();
     assert_eq!(*heard.lock().unwrap(), ["late", "early"], "the quick channel posts while the slow one waits");
     assert_eq!(posted(&sent), [("early", "https://early.example.net/1"), ("late", "https://late.example.net/1")]);
 }
@@ -53,7 +53,8 @@ async fn two_sends_sharing_a_channel_post_it_once() {
     let manager = manager(root);
     let emit = |_: &Sent| {};
     let opts = SendOptions::test("https://example.org", &emit);
-    let (a, b) = tokio::join!(send_in_turn(root, &manager, &articles, &opts), send_in_turn(root, &manager, &articles, &opts));
+    let config = crate::build::site_config::read_project_config(&root.to_string_lossy()).unwrap();
+    let (a, b) = tokio::join!(send_in_turn(root, &manager, &articles, &config, &opts), send_in_turn(root, &manager, &articles, &config, &opts));
     let both: Vec<Sent> = a.into_iter().chain(b).collect();
     assert_eq!(posted(&both), [("one", "https://one.example.net/1")], "{:?}", both.iter().map(|s| &s.outcome).collect::<Vec<_>>());
     let record = Records::in_vault(&crate::moss_paths::MossPaths::new(root)).get(UID, "one").unwrap();
@@ -72,7 +73,7 @@ fn showing_a_page(root: &Path, name: &str, first: &str, ms: u32, then: &str) {
 /// `send_due` at `desk`, failing rather than hanging when a copy never gets the panel.
 async fn within_ten_seconds(root: &Path, desk: &std::sync::Arc<PanelDesk>, articles: &ArticleMap, emit: &(dyn Fn(&Sent) + Sync)) -> Vec<Sent> {
     let (manager, opts) = (manager_at(root, desk), SendOptions::test("https://example.org", emit));
-    tokio::time::timeout(std::time::Duration::from_secs(10), send_due(root, &manager, articles, &opts)).await.expect("each copy's turn passes to the next when its hook ends")
+    tokio::time::timeout(std::time::Duration::from_secs(10), send_due(root, &manager, articles, &opts)).await.expect("each copy's turn passes to the next when its hook ends").unwrap()
 }
 
 pub(super) const CLOSES: &str = "await globalThis.__TAURI__.core.invoke('close_action_panel', {});";
@@ -132,7 +133,7 @@ async fn a_sends_lines_are_fixed_words_and_counts() {
         {{ text: 'planted-7f3 draft words', open_url: 'https://social.example.net/planted-7f3/123456789', missing: {} }} }} }}; }} }}", serde_json::json!(missing)));
     super::super::test_channel(root, "refuses", "{ publish_copy: async function () { return { success: false, message: 'planted-7f3 title' }; } }");
     let emit = |_: &Sent| {};
-    send_due(root, &manager(root), &articles, &SendOptions::test("https://example.org", &emit)).await;
+    send_due(root, &manager(root), &articles, &SendOptions::test("https://example.org", &emit)).await.unwrap();
 
     assert_eq!(logged_lines(log::Level::Info, "other outcome outcome=handed_off missing=37").len(), 1);
     assert!(!logged_lines(log::Level::Info, "other outcome outcome=refused cause=").is_empty());

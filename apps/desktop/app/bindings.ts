@@ -5895,7 +5895,23 @@ export type HeldWhy =
 /**
  * The page no longer names the channel, or the author skipped it; it waits for the page to name it again.
  */
-"not_named"
+"not_named" | 
+/**
+ * Another send holds the folder.
+ */
+"busy" | 
+/**
+ * The site's settings could not be read.
+ */
+"settings" | 
+/**
+ * The site asks for a newer moss than this one.
+ */
+"newer_moss" | 
+/**
+ * The channels, or this one's plugin, did not load.
+ */
+"not_loaded"
 /**
  * Per-hook outcome. Each variant carries enough information for the UI
  * to render/log/ignore without re-fetching.
@@ -8418,6 +8434,10 @@ export type Rest =
  */
 { at: "goes"; second: boolean } | 
 /**
+ * It may be out, and the next publish looks before it sends.
+ */
+{ at: "looks" } | 
+/**
  * On the network, with nothing to send. `since`: when moss last heard of it.
  * `scheduled`: the network publishes it later.
  */
@@ -8654,9 +8674,9 @@ export type SecretError =
 "gone" | "unreadable"
 export type SendAnswer = { answer: "sent"; copies: Sent[] } | 
 /**
- * Another send holds the folder; nothing was sent and every copy stays due.
+ * The send could not run; nothing was sent and every copy stays as it was.
  */
-{ answer: "busy" }
+{ answer: "unsent"; why: HeldWhy }
 export type SendArticleArgs = { project_path: string; article_id: string; title: string; description: string | null; body_markdown: string; 
 /**
  * Scope = top-level folder ("en", "zh") or "" for single-lang sites.
@@ -8803,9 +8823,10 @@ export type Sent = (
 { outcome: "refused"; cause: Cause; reason: string } | 
 /**
  * Whether a copy exists is unknown; not retried until the author says so.
- * `editor`: the copy waits in its network's editor, where moss cannot look it up.
+ * `author_looks`: moss cannot look it up, because it waits in its network's
+ * editor or its channel has no lookup.
  */
-{ outcome: "unconfirmed"; reason: string; editor: boolean } | 
+{ outcome: "unconfirmed"; reason: string; author_looks: boolean } | 
 /**
  * Left due and sent by a later run. `why` is what a person is told;
  * `reason` is the detail, for the log and the command line.

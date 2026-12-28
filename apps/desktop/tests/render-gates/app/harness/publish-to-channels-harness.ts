@@ -876,7 +876,7 @@ Object.assign(SCENES, {
   // The row as the app builds it from a run's answer, so the words are the shipped ones.
   'r5-other-account'() {
     recoveryRows([
-      copyFromSent('bluesky', 'Bluesky', [{ source_path: 'notes/a.md', channel: 'bluesky', outcome: 'held', why: 'other_account', reason: 'posted from another account. Sign in to that account.' }], 'notes/a.md'),
+      copyFromSent('bluesky', 'Bluesky', [{ channel: 'bluesky', outcome: 'held', why: 'other_account', reason: 'posted from another account. Sign in to that account.' }]),
       { channel: 'mastodon', name: 'Mastodon', state: 'posted', url: MASTO },
     ]);
   },

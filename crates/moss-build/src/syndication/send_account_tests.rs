@@ -51,7 +51,7 @@ async fn run(root: &Path, articles: &ArticleMap) -> Vec<Outcome> {
     let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
     let emit = |_: &Sent| {};
     let opts = SendOptions::test("https://example.org", &emit);
-    send_due(root, &manager, articles, &opts).await.into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect()
+    send_due(root, &manager, articles, &opts).await.unwrap().into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect()
 }
 
 fn other_account() -> Outcome {
@@ -133,7 +133,7 @@ async fn a_press_on_another_accounts_copy_waits() {
     let emit = |_: &Sent| {};
     let retry = ["acct".to_string()];
     let opts = SendOptions { retry: &retry, only_source: Some(SOURCE), ..SendOptions::test("https://example.org", &emit) };
-    let outcomes: Vec<_> = send_due(root, &manager, &articles, &opts).await.into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect();
+    let outcomes: Vec<_> = send_due(root, &manager, &articles, &opts).await.unwrap().into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect();
     assert_eq!(outcomes, [other_account()]);
     assert_eq!(CopyRecord { held_for_account: false, ..records.get(UID, "acct").unwrap() }, before);
 }
@@ -246,7 +246,7 @@ async fn expect_failed_save(root: &Path, records: &Records, articles: &ArticleMa
             std::fs::write(copies, "").unwrap();
         }
     };
-    let sent = send_due(root, &manager, articles, &SendOptions::test("https://example.org", &emit)).await;
+    let sent = send_due(root, &manager, articles, &SendOptions::test("https://example.org", &emit)).await.unwrap();
     assert!(matches!(&sent[..], [_, Sent { source_path, outcome: Outcome::Held { why: HeldWhy::NotRecorded, .. }, .. }] if source_path == SOURCE), "{sent:?}");
 }
 

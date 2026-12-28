@@ -204,7 +204,7 @@ async fn a_publish_during_a_slow_check_still_sends_and_a_changed_copy_is_kept() 
     tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
     {
         let turn = records.turn();
-        assert!(turn.is_some(), "a send is not turned away while a check waits on the network");
+        assert!(turn.is_ok(), "a send is not turned away while a check waits on the network");
         let mut r = records.get(UID, "social").unwrap();
         r.remote = Some(RemoteRef { id: "2".into(), url: "https://social.example.net/2".into() });
         records.save(&r).unwrap();

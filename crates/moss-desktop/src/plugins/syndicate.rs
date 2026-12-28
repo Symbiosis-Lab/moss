@@ -4,7 +4,7 @@
 
 use crate::log_report::perf;
 use moss_build::syndication::choose::{self, ChannelChoice};
-use moss_build::syndication::send::{self, Sent};
+use moss_build::syndication::send::{self, HeldWhy, Sent, Unsent};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -48,8 +48,8 @@ pub struct SendRequest {
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum SendAnswer {
     Sent { copies: Vec<Sent> },
-    /// Another send holds the folder; nothing was sent and every copy stays due.
-    Busy,
+    /// The send could not run; nothing was sent and every copy stays as it was.
+    Unsent { why: HeldWhy },
 }
 
 /// How long a publish waits for the send before it, which was stopped, to end.
@@ -80,10 +80,10 @@ async fn send_in_turn(
     stopping: bool,
     look: Option<moss_build::syndication::hint::Look<'_>>,
     manager: impl FnOnce() -> Result<Arc<super::PluginManager>, String>,
-) -> Result<SendAnswer, String> {
-    crate::build::site_config::ensure_config_current(folder_path)?;
+) -> Result<Vec<Sent>, Unsent> {
+    crate::build::site_config::ensure_config_current(folder_path).map_err(|reason| Unsent { why: HeldWhy::NewerMoss, reason })?;
     let turn = folder_turn(folder_path);
-    let Some(_turn) = turn_for(&turn, stopping).await else { return Ok(SendAnswer::Busy) };
+    let Some(_turn) = turn_for(&turn, stopping).await else { return Err(std::fs::TryLockError::WouldBlock.into()) };
     let site_url = copy_site_url(folder_path, reported_url);
     let opts = send::SendOptions {
         site_url: &site_url,
@@ -95,7 +95,7 @@ async fn send_in_turn(
         check_pages,
         look,
     };
-    Ok(SendAnswer::Sent { copies: send::after_live(Path::new(folder_path), &opts, manager).await })
+    send::after_live(Path::new(folder_path), &opts, manager).await
 }
 
 /// [`send_in_turn`], recording its start, each copy and how it ended.
@@ -109,7 +109,7 @@ async fn send_due(
     stopping: bool,
     look: Option<moss_build::syndication::hint::Look<'_>>,
     manager: impl FnOnce() -> Result<Arc<super::PluginManager>, String>,
-) -> Result<SendAnswer, String> {
+) -> Result<Vec<Sent>, Unsent> {
     let started = std::time::Instant::now();
     record(perf::format_send_start(request.only_channel.as_deref(), check_pages));
     let emit = |s: &Sent| {
@@ -118,9 +118,9 @@ async fn send_due(
     };
     let answer = send_in_turn(folder_path, reported_url, check_pages, request, &emit, stopping, look, manager).await;
     let (outcome, copies) = match &answer {
+        Err(Unsent { why: HeldWhy::Busy, .. }) => ("busy", 0),
         Err(_) => ("refused", 0),
-        Ok(SendAnswer::Busy) => ("busy", 0),
-        Ok(SendAnswer::Sent { copies }) => ("sent", copies.len()),
+        Ok(copies) => ("sent", copies.len()),
     };
     record(perf::format_send_end(outcome, copies, started.elapsed()));
     answer
@@ -215,12 +215,18 @@ pub async fn send_copies(
     let answer = Box::pin(send_due(&folder_path, &site_url, check_pages, &request, &emit, &crate::log_report::stream::record, stopping, Some(&look), || super::tauri_app_host::managers(&app).get_or_create(&folder_path))).await;
     // A row reads a plain kind; the detail behind it is kept here. Only the
     // copies that did not go: a hand-off's line carries the post's whole text.
-    if let Ok(SendAnswer::Sent { copies }) = &answer {
-        if let Some(line) = stuck_log(copies) {
-            log::info!(target: "syndication", "{line}");
+    Ok(match answer {
+        Ok(copies) => {
+            if let Some(line) = stuck_log(&copies) {
+                log::info!(target: "syndication", "{line}");
+            }
+            SendAnswer::Sent { copies }
         }
-    }
-    answer
+        Err(unsent) => {
+            log::warn!(target: "syndication", "copies not sent: {}", unsent.reason);
+            SendAnswer::Unsent { why: unsent.why }
+        }
+    })
 }
 
 /// The log's lines for the copies that did not go: what the desktop says, never a command to run.
@@ -321,7 +327,7 @@ mod tests {
         fs::write(dir.path().join(".moss/config.toml"), format!("schema_version = {future}\n")).unwrap();
 
         let err = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &essay(), &|_| {}, &|_| {}, false, None, || panic!("no channel may load")).await.unwrap_err();
-        assert!(err.contains("schema_version") && err.contains("newer"), "got: {err}");
+        assert!(err.why == HeldWhy::NewerMoss && err.reason.contains("schema_version"), "got: {err:?}");
     }
 
     /// A site with one long article due on a channel that takes long posts.
@@ -372,8 +378,8 @@ mod tests {
         let _held = running.lock().await;
 
         let lines = Recorded::default();
-        let answer = send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|l| lines.add(l), false, None, || panic!("no channel may load")).await.unwrap();
-        assert_eq!(answer, SendAnswer::Busy);
+        let answer = send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|l| lines.add(l), false, None, || panic!("no channel may load")).await.unwrap_err();
+        assert_eq!(answer.why, HeldWhy::Busy);
         assert_eq!(lines.untimed(), ["syndication.send start channel=all check_pages=false", "syndication.send end outcome=busy copies=0"]);
     }
 
@@ -414,15 +420,8 @@ mod tests {
         due_long_copy(dir.path());
         let request = SendRequest { only_source: "posts/other.md".into(), ..Default::default() };
 
-        let answer = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &request, &|_| {}, &|_| {}, false, None, || panic!("no channel may load")).await.unwrap();
-        assert_eq!(answer, SendAnswer::Sent { copies: vec![] });
-    }
-
-    fn copies(answer: SendAnswer) -> Vec<Sent> {
-        match answer {
-            SendAnswer::Sent { copies } => copies,
-            SendAnswer::Busy => panic!("busy"),
-        }
+        let answer = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &request, &|_| {}, &|_| {}, false, None, || panic!("no channel may load")).await.unwrap_err();
+        assert_eq!(answer.why, HeldWhy::NotPublished);
     }
 
     /// A long article due on a channel that takes long posts reaches that
@@ -438,7 +437,7 @@ mod tests {
         let told = Mutex::new(Vec::new());
         let emit = |s: &Sent| told.lock().unwrap().push(s.outcome.clone());
         let lines = Recorded::default();
-        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &emit, &|l| lines.add(l), false, None, || cache.get_or_create(folder)).await.unwrap());
+        let sent = send_due(folder, "https://example.org", false, &essay(), &emit, &|l| lines.add(l), false, None, || cache.get_or_create(folder)).await.unwrap();
 
         assert_eq!(sent.len(), 1, "{sent:?}");
         let posted = Outcome::Posted { url: "long https://example.org/posts/essay/".into() };
@@ -466,7 +465,7 @@ mod tests {
         due_posts(root, &["essay", "older"]);
 
         let cache = moss_build::plugins::manager::ManagerCache::headless(moss_build::build::ports::reporter::discard_owned());
-        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|_| {}, false, None, || cache.get_or_create(folder)).await.unwrap());
+        let sent = send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|_| {}, false, None, || cache.get_or_create(folder)).await.unwrap();
 
         assert_eq!(sent.iter().map(|s| s.source_path.as_str()).collect::<Vec<_>>(), ["posts/essay.md"]);
     }

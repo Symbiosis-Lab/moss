@@ -54,7 +54,7 @@ pub(super) async fn run(root: &Path, articles: &ArticleMap, retry: bool, only_so
     let emit = |_: &Sent| {};
     let channels = ["social".to_string()];
     let opts = SendOptions { retry: if retry { &channels } else { &[] }, only_source, ..SendOptions::test("https://example.org", &emit) };
-    send_due(root, &manager, articles, &opts).await.into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect()
+    send_due(root, &manager, articles, &opts).await.unwrap().into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect()
 }
 
 pub(super) fn refusal(cause: &str) -> String {

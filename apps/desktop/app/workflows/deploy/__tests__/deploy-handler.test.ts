@@ -8,7 +8,8 @@ import { channelOnlyReceipt, startRun } from "../publish-receipt";
 import * as panelBar from "../../../action-panel-titlebar";
 import { describe, test, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { DeployHandler, buildOnionPressCommands, COPY_CHECK_MS } from "../deploy-handler";
-import { channelOutcome, copiesHeadline } from "../receipt-copies";
+import { channelOutcome, copiesHeadline, copyFromSent } from "../receipt-copies";
+import type { HeldWhy } from "../../../platform/copies";
 import * as publishReceipt from "../publish-receipt";
 import { UIUtils } from "../../../app";
 import { eventBus, Events, type DeployProgressEvent } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
@@ -30,7 +31,7 @@ const onlyPost = (only_source: string) => ({ only_source, only_channel: null, re
 /** What `send_copies` answers when one Matters copy went out. */
 const POSTED = [{ source_path: "posts/hello.md", channel: "matters", outcome: "posted", url: "https://matters.town/a/1" }];
 /** A copy held by channel policy, with nothing posted. */
-const HELD = [{ source_path: "posts/hello.md", channel: "matters", outcome: "held" }];
+const HELD = [{ source_path: "posts/hello.md", channel: "matters", outcome: "held", why: "over_limit" }];
 
 // Mock the bindings module
 vi.mock("@symbiosis-lab/moss-ui/ui/engine", async () => ({ engine: (await import("../../../bindings")).commands }));
@@ -2528,7 +2529,7 @@ describe("DeployHandler", () => {
       });
     });
 
-    test("a channels-only publish names no copy as unsent when its copy stands, and waits on the site when it is due", async () => {
+    test.each([[true, "needs-site"], [false, "held"], [null, "held"]])("a channels-only publish that got no answer says a due copy waits on the site only where the page was edited, else that it was not sent, and never that it was posted: %s", async (edited, state) => {
       (commands.getDeploymentStatus as any).mockResolvedValue({
         status: "ok",
         data: { has_deployment: true, url: "https://x.dev", deployed_at: null, dns_target: null, metadata: null },
@@ -2541,6 +2542,7 @@ describe("DeployHandler", () => {
         isOnArticle: true,
         articleSourcePath: "posts/hello.md",
         copiesDue: ["bluesky"],
+        edited,
       });
       await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
 
@@ -2551,14 +2553,14 @@ describe("DeployHandler", () => {
           kind: "new",
           post: "posts/hello.md",
           copies: [
-            expect.objectContaining({ channel: "matters", state: "posted" }),
-            expect.objectContaining({ channel: "bluesky", state: "needs-site" }),
+            expect.objectContaining({ channel: "matters", state: "skipped" }),
+            expect.objectContaining({ channel: "bluesky", state }),
           ],
         });
       });
     });
 
-    test("while a channels-only publish sends, a copy that stands reads posted and a due one waits", async () => {
+    test("while a channels-only publish sends, a copy with nothing due reads skipped and a due one waits", async () => {
       (commands.getDeploymentStatus as any).mockResolvedValue({
         status: "ok",
         data: { has_deployment: true, url: "https://x.dev", deployed_at: null, dns_target: null, metadata: null },
@@ -2578,7 +2580,7 @@ describe("DeployHandler", () => {
 
       (commands.sendCopies as any).mock.calls[0][4].onmessage({ source_path: "posts/hello.md", channel: "linkedin", outcome: "open" });
 
-      expect(noteCopies.mock.lastCall![0].copies.map((c) => [c.channel, c.state])).toEqual([["matters", "posted"], ["bluesky", "waiting"], ["linkedin", "in-editor"]]);
+      expect(noteCopies.mock.lastCall![0].copies.map((c) => [c.channel, c.state])).toEqual([["matters", "skipped"], ["bluesky", "waiting"], ["linkedin", "in-editor"]]);
     });
 
     test("a channels-only publish whose one chosen channel is up to date finishes and shows its receipt", async () => {
@@ -2604,10 +2606,10 @@ describe("DeployHandler", () => {
         expect(noteCopies).toHaveBeenLastCalledWith({
           kind: "new",
           post: "posts/hello.md",
-          copies: [expect.objectContaining({ channel: "bluesky", state: "posted" })],
+          copies: [expect.objectContaining({ channel: "bluesky", state: "skipped" })],
         });
       });
-      await vi.waitFor(() => { expect(settle).toHaveBeenCalledWith("bluesky", "sent"); });
+      await vi.waitFor(() => { expect(settle).toHaveBeenCalledWith("bluesky", "skipped"); });
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
     });
 
@@ -4722,7 +4724,7 @@ describe("DeployHandler", () => {
       (commands.sendCopies as any).mockReturnValue(new Promise((r) => { end = (copies) => r({ status: "ok", data: { answer: "sent", copies } }); }));
       (commands.pushSite as any).mockResolvedValue({ status: "ok", data: { status: "deployed", url: "https://user.mosspub.com" } });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
-      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website", ...networks], isOnArticle: true, articleSourcePath: "posts/test.md" });
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website", ...networks], isOnArticle: true, articleSourcePath: "posts/test.md", copiesDue: networks });
       await vi.advanceTimersByTimeAsync(0);
       mockButton.click();
       await vi.advanceTimersByTimeAsync(500);
@@ -4954,7 +4956,7 @@ describe("DeployHandler", () => {
 
       test.each(["shut", "busy"] as const)("stops at a page shut before it was shown, and at a send that could not run: %s", async (how) => {
         const asked = await stopAtLinkedin();
-        if (how === "busy") (commands.sendCopies as any).mockResolvedValue({ status: "ok", data: { answer: "busy" } });
+        if (how === "busy") (commands.sendCopies as any).mockResolvedValue({ status: "ok", data: { answer: "unsent", why: "busy" } });
         await press();
         if (how === "shut") await asked[0].end(stopped);
         expect(asked.map((x) => x.channel)).toEqual(how === "shut" ? ["substack"] : []);
@@ -5643,7 +5645,7 @@ describe("DeployHandler", () => {
       armMattersMoss();
       (commands as any).sendCopies.mockResolvedValue({
         status: "ok",
-        data: sent(POSTED),
+        data: sent([{ ...POSTED[0], source_path: "posts/test.md" }]),
       });
 
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
@@ -5678,7 +5680,7 @@ describe("DeployHandler", () => {
       (commands as any).sendCopies.mockResolvedValue({
         status: "ok",
         data: sent([
-          { source_path: "posts/test.md", channel: "matters", outcome: "held" },
+          { source_path: "posts/test.md", channel: "matters", outcome: "held", why: "over_limit" },
           { source_path: "posts/note.md", channel: "bluesky", outcome: "posted", url: "https://bsky.app/profile/a/post/1" },
         ]),
       });
@@ -5739,7 +5741,7 @@ describe("DeployHandler", () => {
       armMattersMoss();
       (commands as any).sendCopies.mockResolvedValue({
         status: "ok",
-        data: sent([...HELD, { source_path: "posts/note.md", channel: "bluesky", outcome: "posted", url: "https://bsky.app/profile/a/post/1" }]),
+        data: sent([...HELD, { source_path: "posts/test.md", channel: "bluesky", outcome: "posted", url: "https://bsky.app/profile/a/post/1" }]),
       });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       const advanceSpy = vi.spyOn((deployHandler as any).shipRing, "settleAt");
@@ -5813,10 +5815,10 @@ describe("DeployHandler", () => {
       region.remove();
     });
 
-    test("a send that finds the folder busy paints its rows busy and its segment skipped", async () => {
+    test("a send that could not run says why on its rows and fails its segment", async () => {
       armMattersMoss();
       const noteCopies = vi.spyOn(publishReceipt, "noteCopies");
-      (commands as any).sendCopies.mockResolvedValue({ status: "ok", data: { answer: "busy" } });
+      (commands as any).sendCopies.mockResolvedValue({ status: "ok", data: { answer: "unsent", why: "settings" } });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website", "bluesky"], isOnArticle: true, articleSourcePath: "posts/test.md" });
       await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
@@ -5824,8 +5826,8 @@ describe("DeployHandler", () => {
       mockButton.click();
 
       await vi.waitFor(() => { expect(noteCopies).toHaveBeenCalled(); });
-      expect(noteCopies).toHaveBeenLastCalledWith({ kind: "new", post: "posts/test.md", copies: [expect.objectContaining({ channel: "bluesky", state: "busy" })] });
-      expect(mockButton.querySelector(".moss-ship-ring__segment--skipped")).not.toBeNull();
+      expect(noteCopies).toHaveBeenLastCalledWith({ kind: "new", post: "posts/test.md", copies: [expect.objectContaining({ channel: "bluesky", state: "held", why: "settings", message: t("copies.held.settings") })] });
+      expect(mockButton.querySelector(".moss-ship-ring__segment--failed")).not.toBeNull();
     });
 
     describe("a send by name", () => {
@@ -8080,37 +8082,37 @@ describe("buildOnionPressCommands — subscribePublishVerdict filters by folder 
 // ---------------------------------------------------------------------------
 
 describe("channelOutcome", () => {
-  const sent = (outcome: string) => ({ source_path: "p.md", channel: "matters", outcome }) as any;
+  const outcome = (copy: object) => channelOutcome(copyFromSent("matters", "Matters", [{ source_path: "p.md", channel: "matters", ...copy } as any]));
 
-  test("a refusal or an unconfirmed copy outranks one that went out", () => {
-    expect(channelOutcome([sent("posted"), sent("refused")])).toBe("failed");
-    expect(channelOutcome([sent("updated"), sent("unconfirmed")])).toBe("failed");
-  });
-
-  test("posted or updated is sent", () => {
-    expect(channelOutcome([sent("posted")])).toBe("sent");
-    expect(channelOutcome([sent("held"), sent("updated")])).toBe("sent");
-  });
-
-  test("a draft waiting for the author is not sent", () => {
-    expect(channelOutcome([sent("handed_off")])).toBe("skipped");
+  test.each([
+    ["posted", "sent"],
+    ["updated", "sent"],
+    // Already out there, so its segment is not skipped.
+    ["unchanged", "sent"],
+    ["refused", "failed"],
+    ["unconfirmed", "failed"],
+    ["handed_off", "skipped"],
+    ["deleted", "skipped"],
+    ["already_posted", "skipped"],
+  ])("%s is %s", (said, segment) => {
+    expect(outcome({ outcome: said })).toBe(segment);
   });
 
   test("a handed-off copy with text waits on the person, as its row does", () => {
-    expect(channelOutcome([{ ...sent("handed_off"), text: "Hello" }])).not.toBe("sent");
+    expect(outcome({ outcome: "handed_off", text: "Hello" })).toBe("skipped");
   });
 
-  test("a deleted copy is not sent", () => {
-    expect(channelOutcome([sent("deleted")])).toBe("skipped");
+  test.each(["failed", "not_recorded", "settings", "newer_moss", "not_loaded", "busy"])("a copy held because its send went wrong is failed: %s", (why) => {
+    expect(outcome({ outcome: "held", why })).toBe("failed");
+    expect(channelOutcome(copyFromSent("matters", "Matters", { unsent: why as HeldWhy }))).toBe("failed");
   });
 
-  // An unchanged copy is already out there, so its segment is not skipped.
-  test("an unchanged copy is not skipped", () => {
-    expect(channelOutcome([sent("unchanged")])).toBe("sent");
+  test.each(["over_limit", "stopped", "not_named", "not_published", "signed_out"])("a copy held by a limit or the author's choice is skipped: %s", (why) => {
+    expect(outcome({ outcome: "held", why })).toBe("skipped");
   });
 
-  test("nothing due or held is skipped", () => {
-    expect(channelOutcome([])).toBe("skipped");
-    expect(channelOutcome([sent("held"), sent("already_posted")])).toBe("skipped");
+  test("nothing due is skipped; a due copy nobody answered for is failed", () => {
+    expect(channelOutcome(copyFromSent("matters", "Matters", []))).toBe("skipped");
+    expect(channelOutcome(copyFromSent("matters", "Matters", [], "held"))).toBe("failed");
   });
 });
