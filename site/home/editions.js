@@ -29,7 +29,7 @@
     if (!row) continue;
     if (lang === current) row.setAttribute('aria-current', 'page');
     row.lang = lang;
-    row.textContent = lang === 'de' && group.matches('.language-picker') ? 'Deutsch · Doku' : title;
+    row.textContent = title;
     row.removeAttribute('aria-label');
     panel.append(row);
   }
@@ -89,7 +89,7 @@
   const read = document.createElement('a');
   read.href = dest.href;
   read.hreflang = preferred;
-  read.textContent = (home && preferred === 'de' ? 'Zur deutschen Doku' : offers[preferred][0]) + ' →';
+  read.textContent = offers[preferred][0] + ' →';
   const close = document.createElement('button');
   close.type = 'button';
   close.textContent = '×';

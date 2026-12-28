@@ -77,6 +77,9 @@
   let pages = [];
   try { pages = JSON.parse(params.get('pages') || '[]'); } catch (e) { pages = []; }
   const STRINGS = {
+    de: { title_checking: 'Ist deine Website online?', title_live: 'Deine Website ist online', detail_checking: 'Wird geprüft …', detail_live: 'Die neue Startseite ist online',
+      uploaded: 'Hochgeladen', added: 'Hinzugefügt', removed: 'Entfernt', live: 'Online', sum: '{n} Dateien hochgeladen', sum_removed: '{n} Dateien hochgeladen, {m} entfernt', sum_zero: 'Keine Änderungen',
+      notfound: 'Alter Link nicht mehr erreichbar', more: 'und {n} weitere', done: 'Fertig', view: 'Website ansehen', view_page: 'Seite ansehen', copy: 'Kopieren', copied: 'Kopiert' },
     en: { title_checking: 'Checking your site is live…', title_live: 'Your site is live', detail_checking: 'Checking…', detail_live: 'Home page served the new version',
       uploaded: 'Uploaded', added: 'Added', removed: 'Removed', live: 'Live', sum: '{n} files uploaded', sum_removed: '{n} files uploaded, {m} removed', sum_zero: 'Nothing new — nothing else changed',
       notfound: 'old link now shows not found', more: 'and {n} more', done: 'Done', view: 'View site', view_page: 'View page', copy: 'Copy', copied: 'Copied' },

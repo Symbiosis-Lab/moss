@@ -1,15 +1,18 @@
 // The composition (the box width is --ed-w, in the stylesheet).
 const GEOM = { cellW: 660, cellH: 620, pad: 80 };
 // The real homepages' opening text, edited as the vault's index.md.
+const landingDE = window.__LANDING_LOCALE === 'de';
+const germanVerse = `Ich muss ein eigenes System schaffen, sonst versklavt mich das eines anderen.  
+Ich will nicht grübeln und vergleichen. Meine Aufgabe ist es, zu schaffen.`;
 const BLAKE_FRONTMATTER = `---
 uid: 8f508658
-description: "I must Create a System, or be enslav'd by another Man's. I will not Reason & Compare: my business is to Create."
+description: "${landingDE ? germanVerse.replace(/ +\n/, ' ') : `I must Create a System, or be enslav'd by another Man's. I will not Reason & Compare: my business is to Create.`}"
 children: false
 ---
 
 `;
 const SEED = '';
-const TYPED = window.__LANG === 'zh'
+const TYPED = landingDE ? germanVerse : window.__LANG === 'zh'
   ? '生在曹洞臨濟有，穿過臨濟曹洞有。\n洞曹臨濟兩俱非，羸羸然若喪家之狗。\n還識得此人麼？\n羅漢道底。'
   : `I must Create a System, or be enslav'd by another Man's.${'  '}
 I will not Reason & Compare: my business is to Create.`;
@@ -369,9 +372,19 @@ let sim = MossWatercolor.createSim(simOptions());
     // the preview itself stays a real page: it scrolls under the wheel, and
     // hands the wheel up to this page only when it has no further to go
     const fe = doc.defaultView && doc.defaultView.frameElement;
-    if (window.__LANG === 'zh' && (fe?.id === 'ed' || fe?.id === 'sh')) {
+    if ((window.__LANG === 'zh' || landingDE) && (fe?.id === 'ed' || fe?.id === 'sh' || (landingDE && fe?.id === 'vd'))) {
       const hant = window.__LANDING_LOCALE === 'zh-hant';
-      const strings = hant ? {
+      const strings = landingDE ? {
+        'Date':'Datum', 'Jun 1, 1790':'1. Juni 1790', 'Write, or type / for blocks':'Schreiben oder / für Blöcke eingeben',
+        'Numbered List':'Nummerierte Liste', 'Callout':'Hinweis', 'Divider':'Trennlinie', 'Gallery':'Galerie', 'Heading':'Überschrift',
+        'New page':'Neue Seite', 'Toggle full width':'Volle Breite umschalten', 'Edit page':'Seite bearbeiten',
+        'Go back':'Zurück', 'Go forward':'Vorwärts', 'Toggle desktop/mobile preview':'Zwischen Desktop und Mobilansicht wechseln',
+        'Settings':'Einstellungen', 'Add channel':'Kanal hinzufügen', 'Publish site':'Website veröffentlichen',
+        'Open editor':'Editor öffnen', 'Import from URL':'Von URL importieren',
+        'Publish':'Veröffentlichen', 'Cancel':'Abbrechen', 'Confirm':'Bestätigen', 'Later':'Später',
+        'This Page':'Diese Seite', 'Child Pages':'Unterseiten', 'Live preview':'Live-Vorschau', 'Source':'Quelltext',
+        'Writing mode':'Schreibmodus', 'Untitled':'Ohne Titel', 'New Page':'Neue Seite', 'New Folder':'Neuer Ordner',
+      } : hant ? {
         'New page':'新增頁面', 'Toggle full width':'切換全寬', 'Edit page':'編輯頁面',
         'Go back':'返回', 'Go forward':'前進', 'Toggle desktop/mobile preview':'切換桌面／行動版預覽',
         'Settings':'設定', 'Website':'網站', 'Add channel':'新增管道', 'Publish site':'發布網站',
@@ -398,14 +411,6 @@ let sim = MossWatercolor.createSim(simOptions());
         nodes.forEach((node) => { const value = strings[node.nodeValue.trim()]; if (value) node.nodeValue = node.nodeValue.replace(node.nodeValue.trim(), value); });
       };
       translateTree(doc.body);
-      for (const el of doc.querySelectorAll('[data-tooltip]')) {
-        const value = strings[el.getAttribute('data-tooltip')];
-        if (value) el.setAttribute('data-tooltip', value);
-      }
-      for (const el of doc.querySelectorAll('[aria-label]')) {
-        const value = strings[el.getAttribute('aria-label')];
-        if (value) el.setAttribute('aria-label', value);
-      }
       const translateAttrs = (el) => {
         if (!el || el.nodeType !== 1) return;
         for (const attr of ['data-tooltip', 'aria-label', 'placeholder', 'title']) {
@@ -413,9 +418,10 @@ let sim = MossWatercolor.createSim(simOptions());
           if (value) el.setAttribute(attr, value);
         }
       };
+      doc.querySelectorAll('[data-tooltip], [aria-label], [placeholder], [title]').forEach(translateAttrs);
       new MutationObserver((records) => records.forEach((record) => { translateAttrs(record.target); if (record.type === 'childList') record.addedNodes.forEach(translateTree); })).observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-tooltip', 'aria-label', 'placeholder'] });
 
-      doc.documentElement.lang = hant ? 'zh-Hant' : 'zh-Hans';
+      doc.documentElement.lang = landingDE ? 'de' : hant ? 'zh-Hant' : 'zh-Hans';
     }
     if (fe && fe.id === 'ed') {
       const style = doc.createElement('style');
@@ -763,7 +769,7 @@ function buildCircle(t, node) {
   const el = document.createElement('div');
   el.className = 'orbit-circle'; el.dataset.id = t.id;
   const planned = t.availability === 'planned';
-  const accessibleLabel = `${t.label}${planned ? ' — planned' : ''}`;
+  const accessibleLabel = `${t.label}${planned ? (landingDE ? ' — geplant' : ' — planned') : ''}`;
   el.setAttribute('role', 'img'); el.setAttribute('aria-label', accessibleLabel);
   el.title = accessibleLabel;
   const fb = document.createElement('span'); fb.className = 'orbit-fallback'; fb.textContent = t.label.toLowerCase();
@@ -2602,7 +2608,7 @@ async function liveLoop() {
 // Scene 3 keeps genuine app chrome above the artifacts and website paper
 // around a fixed article. Only the three artifacts change position.
 const NB_SRC = 'home/scene3/notebook/breed/mandelbrot-live.html';
-const S3_ARTICLE = '/home/scene3/article/';
+const S3_ARTICLE = landingDE ? '/home/scene3/de/' : '/home/scene3/article/';
 const S3_VIDEO = '/home/scene3/movie/pool/clips/general-railroad-ties.mp4';
 const CARDS = {
   sk: { docked: false, el: $('sib-sk'), label: 'the algorithmic artwork — drag anywhere' },
