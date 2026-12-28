@@ -1352,21 +1352,15 @@ fn build_inner(
         cfg.as_ref().unwrap_or(&crate::config::ConfigFile::empty()),
         &site_lang,
     );
-    let (mut field_decls, field_problems) = cfg.as_ref().map(|c| c.field_decls()).unwrap_or_default();
+    let (mut field_decls, mut table_problems) = cfg.as_ref().map(|c| c.field_decls()).unwrap_or_default();
     field_decls.extend(moss_core::fields::moss_decls());
-    for problem in cfg.as_ref().map(|c| c.warnings()).unwrap_or_default().iter().chain(&field_problems) {
-        crate::build::cli_output::log_warn_problem!("{problem}");
-    }
+    let services_config = cfg.as_ref().and_then(|c| {
+        crate::build::site_config::parse_services(c).map_err(|problem| table_problems.push(problem)).ok()
+    });
+    crate::build::progress::report_config_faults(progress_sender, cfg.as_ref(), &table_problems);
     for note in cfg.as_ref().map(|c| c.notes()).unwrap_or_default() {
         crate::build::cli_output::log_note!("{note}");
     }
-    let services_config = cfg.as_ref().and_then(|c| match crate::build::site_config::parse_services(c) {
-        Ok(services) => Some(services),
-        Err(problem) => {
-            crate::build::cli_output::log_warn_problem!("{problem}");
-            None
-        }
-    });
     let seta = crate::build::site_config::SetaSite::read(folder_path);
     // A site with no `[services]` still gets the moss host's default.
     let forms = services_config.as_ref().unwrap_or(&Default::default()).forms_endpoint(seta.hosted());

@@ -283,7 +283,7 @@ fn is_embed_origin(origin: &str) -> bool {
 /// `.moss/config.toml` once does not read it again.
 pub(crate) fn parse_services(config: &crate::config::ConfigFile) -> Result<ServicesConfig, String> {
     match config.section(&["services"]) {
-        Some(v) => v.clone().try_into().map_err(|e| format!("Failed to parse [services]: {}", e)),
+        Some(v) => v.clone().try_into().map_err(|e| format!("[services] in .moss/config.toml could not be read, so none of it is used: {}", e.to_string().trim().replace('\n', " "))),
         None => Ok(ServicesConfig::default()),
     }
 }

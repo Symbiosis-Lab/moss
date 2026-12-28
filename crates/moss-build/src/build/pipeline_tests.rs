@@ -738,6 +738,28 @@ async fn a_build_with_no_pictures_left_sweeps_the_last_ones_advisory() {
 }
 
 #[test]
+fn a_wrong_type_under_services_reaches_the_app_as_a_notice() {
+    struct Notices(std::sync::Mutex<Vec<String>>);
+    impl crate::build::ports::reporter::BuildReporter for Notices {
+        fn report(&self, event: &PipelineEvent) {
+            if let PipelineEvent::BackgroundProgress { advisories, .. } = event {
+                self.0.lock().unwrap().extend(advisories.iter().map(|a| a.what.clone()));
+            }
+        }
+    }
+    let (test_dir, _cleanup) = create_test_dir();
+    fs::write(test_dir.join("index.md"), "# Home\n").unwrap();
+    fs::create_dir(test_dir.join(".moss")).unwrap();
+    fs::write(test_dir.join(".moss/config.toml"), "[services]\ncomments = 3\n").unwrap();
+    let notices = Notices(Default::default());
+
+    build_test(test_dir.to_str().unwrap(), None, Some(&notices), None, None, &ResolvedSlots::empty()).unwrap();
+
+    let notices = notices.0.into_inner().unwrap();
+    assert!(notices.iter().any(|n| n.starts_with("[services] in .moss/config.toml ")), "{notices:?}");
+}
+
+#[test]
 fn test_build_empty_folder_returns_true() {
     let (test_dir, _cleanup) = create_test_dir();
     let folder_path = test_dir.to_str().unwrap();

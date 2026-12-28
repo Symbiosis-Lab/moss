@@ -1317,6 +1317,34 @@ pub fn report_moss_requirement(
     reporter.report(&event);
 }
 
+/// Say each fault in config.toml, one build problem and one notice apiece. The
+/// panel tells notices of one task apart by their text, so no fault hides
+/// another. A config that could not be read clears nothing.
+pub(crate) fn report_config_faults(
+    reporter: Option<&dyn super::ports::reporter::BuildReporter>,
+    cfg: Option<&crate::config::ConfigFile>,
+    table_problems: &[String],
+) {
+    const TASK: &str = "config-faults";
+    let Some(cfg) = cfg else {
+        return;
+    };
+    let mut advisories = Vec::new();
+    for fault in cfg.warnings().iter().chain(table_problems) {
+        crate::build::cli_output::log_warn_problem!("{fault}");
+        advisories.push(Advisory {
+            scope: Scope::Config,
+            severity: Severity::NeedsAction,
+            item: None,
+            what: fault.to_string(),
+            action: Action::None,
+        });
+    }
+    if let Some(reporter) = reporter {
+        reporter.report(&advisory_event(TASK, advisories).unwrap_or_else(|| clear_tick(TASK)));
+    }
+}
+
 /// Build a `BackgroundProgress` advisory event for a config.toml a newer
 /// moss already stamped. `NeedsAction`, not `Blocking`: the build itself
 /// still renders (with the raw, unmigrated table, so unrecognized settings
@@ -1725,6 +1753,26 @@ mod route_tests {
             }
             other => panic!("expected BackgroundProgress, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn each_config_fault_is_its_own_notice_and_a_fixed_config_clears_them() {
+        let notices = |config: &str| {
+            let rec = RecordingReporter(std::sync::Mutex::new(Vec::new()));
+            let cfg = crate::config::ConfigFile::parse(config).unwrap();
+            report_config_faults(Some(&rec), Some(&cfg), &[]);
+            let events = rec.0.into_inner().unwrap();
+            let [PipelineEvent::BackgroundProgress { completed: true, advisories, .. }] = &events[..] else {
+                panic!("expected one completed tick, got {events:?}");
+            };
+            advisories.iter().map(|a| a.what.clone()).collect::<Vec<_>>()
+        };
+        let faults = notices("[site]\npublish_sourse = true\nai_answers = \"yes\"\n");
+        assert_eq!(faults.len(), 2, "{faults:?}");
+        for (key, change) in [("publish_sourse", "publish_source"), ("ai_answers", "true or false")] {
+            assert!(faults.iter().any(|f| f.contains(key) && f.contains("config.toml") && f.contains(change)), "{faults:?}");
+        }
+        assert!(notices("[site]\npublish_source = true\n").is_empty());
     }
 
     #[test]
