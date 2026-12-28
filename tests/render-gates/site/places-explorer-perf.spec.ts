@@ -53,7 +53,10 @@ async function zoomInClickMs(page: Page): Promise<number> {
   const button = page.locator('.moss-places-control[data-control="zoom-in"]');
   const start = Date.now();
   await button.click({ timeout: 15000 });
-  return Date.now() - start;
+  const ms = Date.now() - start;
+  // On a pass too: a slow drift under the bound shows only against passing times.
+  console.log(`zoom-in click ${ms} ms, ${test.info().project.name}: ${test.info().title}`);
+  return ms;
 }
 
 /** Deliberately generous: see this file's own module doc for why this is chosen to fail clearly on the old inline-SVG behaviour (whose own dropped frames were measured in the hundreds of ms to multiple seconds) while passing with margin on the raster one (measured holding under 25ms once warmed up, occasionally into the low hundreds while regional tiles are still finishing their own throttled decode). */
