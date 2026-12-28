@@ -19,7 +19,6 @@ const NOT_OVERLAYS: Record<string, string> = {
   'apps/desktop/app/shared/panel-drop-page.ts': 'runs in a page moss does not own, which has no layer',
   'apps/desktop/scripts/docs-app/analytics.ts': 'the settings modal, which fills the page',
   'apps/desktop/scripts/docs-app/live-window.ts': 'the box toasts draw into',
-  'apps/desktop/scripts/docs-app/settings.ts': 'a second window, drawn in the page',
   'packages/moss-ui/src/browser/upload.ts': 'a hidden file input',
   'packages/moss-ui/src/ui/editor/edge-restore.ts': 'a strip fixed along the window edge',
   'packages/moss-ui/src/ui/editor/tree/dnd.ts': 'the row under the pointer during a drag',
