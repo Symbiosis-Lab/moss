@@ -336,6 +336,12 @@ body[data-typesetting="vertical"] .moss-colophon-label {
   translate: calc(-1 * var(--moss-colophon-rise)) -50%;
 }
 
+/* A vertical line centres its letters, so on the footer's line the mark needs
+   no nudge; site.css's is physical and would push it along the column. */
+body[data-typesetting="vertical"] footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon a {
+  translate: none;
+}
+
 /* ── Exceptions: keep images, code blocks, captions and tables horizontal ──
    No engine renders a table's rows/cells sensibly under vertical-rl, so a
    table stays horizontal-tb like code and captions. `.moss-table-scroll` is

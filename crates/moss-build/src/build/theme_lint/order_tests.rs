@@ -103,14 +103,22 @@ fn placing_a_block_by_number_is_fine_when_the_selector_names_what_it_is() {
 /// an entry that no longer hits. The page title hides above an opening band; on
 /// a page with margin notes a heading clears a right wrap picture before it,
 /// which no selector on the heading alone can say; the footer pairs its line
-/// with its buttons.
+/// with its buttons, and sets moss's mark on the line of words it closes on.
 const CORE_EXCEPTIONS: &[&str] = &[
     ":is(article.container, :where(article.container > section.moss-section)) > .moss-article-title:has(+ [data-width=\"screen\"][data-header=\"over\"])",
     ":is(article.container:has(.moss-sidenote), :where(article.container:has(.moss-sidenote) > section.moss-section)) > .moss-align-right ~ :is(h2, h3, hr)",
+    "body[data-typesetting=\"vertical\"] footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon a",
     "footer.container > p:has(+ .moss-buttons)",
     "footer.container:has(> p + .moss-buttons)",
     "footer.container:has(> p + .moss-buttons) > :not(p:has(+ .moss-buttons), p + .moss-buttons, .moss-subscribe, :has(+ .moss-subscribe))",
     "footer.container:has(> p + .moss-buttons)::before",
+    "footer.container:has(> p + .moss-colophon > a:first-child)",
+    "footer.container:has(> p + .moss-colophon > a:first-child) > *",
+    "footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon",
+    "footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon .moss-colophon-label",
+    "footer.container:has(> p + .moss-colophon > a:first-child) > .moss-colophon a",
+    "footer.container:has(> p + .moss-colophon > a:first-child) > p:has(+ .moss-colophon)",
+    "footer.container:has(> p + .moss-colophon > a:first-child)::before",
 ];
 
 #[test]

@@ -65,6 +65,7 @@ All notable changes to moss will be documented here.
 - On a phone the foot of a page shows moss's mark alone, without the name under it or the empty line that held it. On a computer the name still appears when you point at the mark or reach it with the keyboard.
 - Settings › Analytics now lists every event your site counts, not only the ten most clicked. To count clicks on a button or link of a site published to mosspub.com, put `data-track="donate"` on it; the browser's console now says when a name can't be counted. `moss guide authoring` has the rules and examples.
 - Pages send less once you publish again: no more clicks on links and downloads your site didn't mark for counting, and nothing about how far and how long a page was read. moss never kept these.
+- When a footer's words end in a paragraph, such as a row of links or a copyright line, moss's mark sits on that line instead of on a row of its own below it. A long paragraph wraps beside the mark and never runs under it. In such a footer a form or buttons above the paragraph take a row of their own. Other footers are unchanged.
 
 ## [0.15.35] - 2026-12-22
 

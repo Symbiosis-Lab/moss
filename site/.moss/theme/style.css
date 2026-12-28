@@ -78,17 +78,20 @@ html:lang(zh-Hans) .site-name, html:lang(zh-Hant) .site-name { font-family: "Mos
 footer.container::before { margin-bottom: .25rem; }
 footer.container > * { font-size: .8em; }
 footer.container > p { font-size: var(--moss-reading-size); }
-/* The docs footer puts reader help at the start and the studio at the end.
-   The mark stays separate, and the subscribe prompt stays on other pages. */
+/* The links are the footer's last line, so moss sets its mark on it; the docs footer puts reader help at the start
+   and the studio at the end, either side of the mark. The subscribe prompt, above them, stays on other pages. */
 body[data-path*="/docs/"] footer.container {
   max-inline-size: var(--moss-nav-width);
-  flex-direction: column; align-items: center; text-align: center;
-  & > p { order: 1; margin: 0; font-size: var(--docs-label-size); }
+  & > p { display: contents; font-size: var(--docs-label-size); }
+  & .docs-footer-utility { grid-column: 1; }
+  & .docs-footer-studio { grid-column: 3; }
   & > .moss-subscribe { display: none; }
+  /* Both groups are short, so from 48rem the mark stands in the middle of the footer; on a phone the studio needs more than half the row, so the mark takes the middle of what is left. */
+  grid-template-columns: auto 1fr auto;
+  @media (width >= 48rem) { grid-template-columns: 1fr auto 1fr; }
 }
 footer.container .docs-footer-links,
 footer.container :is(.docs-footer-utility, .docs-footer-studio) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; }
-body[data-path*="/docs/"] footer.container > .docs-footer-links { align-self: stretch; justify-content: space-between; text-align: start; }
 footer.container .docs-footer-studio { margin-inline-start: auto; justify-content: flex-end; align-items: center; }
 /* -2.4px centres the icon on the text beside it in Chromium and WebKit (scripts/check-docs-footer-icon.mjs measures it).
    The ::after makes the target 24px without making the line taller. */

@@ -150,6 +150,7 @@ GATES_BUILD=(
   places-explorer-region
   footer-end-space
   colophon-credit
+  footer-mark-row
   request-form
   refused-submit
   facts-margin

@@ -4903,8 +4903,8 @@ Body text.
 }
 
 // ── The footer's end space: a hidden colophon keeps it, a visible one closes the footer ──
-// Two sites that differ only in the theme rule `.moss-colophon { display: none }`
-// (moss has no setting that hides its mark, so sites do it in theme CSS).
+// Two sites that differ only in the theme rule `.moss-colophon { display: none }`,
+// and one whose colophon carries a credit.
 // Served by playwright/footer-end-space.config.ts.
 const footerEndSpaceFiles = {
   "index.md": `---
@@ -4933,6 +4933,60 @@ export const FOOTER_END_SPACE_HIDDEN: ScratchSiteSpec = {
 export const FOOTER_END_SPACE_DEFAULT: ScratchSiteSpec = {
   name: "footer-end-space-default-gate",
   files: { ...footerEndSpaceFiles, ".moss/theme/style.css": null },
+};
+
+// A credit keeps the colophon on a row of its own, where it closes the footer.
+export const FOOTER_END_SPACE_CREDIT: ScratchSiteSpec = {
+  name: "footer-end-space-credit-gate",
+  files: {
+    ...footerEndSpaceFiles,
+    ".moss/config.toml": `${CONFIG_TOML}credit = "Designed by [Example Studio](https://example.org)"\n`,
+    ".moss/theme/style.css": null,
+  },
+};
+
+// ── The mark on the footer's line: moss's mark sits on the row of the footer's words ──
+// Four footers: links on one side, links at both ends (a theme sets the
+// paragraph's two halves in the row's outer columns, as the guide shows), a
+// last line long enough to reach the middle, and a vertical page. Served by
+// playwright/footer-mark-row.config.ts.
+const footerMarkRowPage = `---
+title: Footer mark row
+uid: "fmr00101"
+---
+
+# Footer mark row
+
+Body text.
+`;
+
+const footerMarkRowSite = (name: string, footer: string, theme: string | null = null): ScratchSiteSpec => ({
+  name: `footer-mark-row-${name}-gate`,
+  files: {
+    "index.md": footerMarkRowPage,
+    ".moss/config.toml": CONFIG_TOML,
+    ".moss/theme/style.css": theme,
+    "footer.md": footer,
+  },
+});
+
+export const FOOTER_MARK_ROW_ONE_SIDE = footerMarkRowSite("one-side", "[Help](/help) · [Privacy](/privacy)\n");
+export const FOOTER_MARK_ROW_BOTH_SIDES = footerMarkRowSite(
+  "both-sides",
+  '<p><span><a href="/help">Help</a> <a href="/privacy">Privacy</a></span> <span><a href="/studio">Studio</a> 2026</span></p>\n',
+  `footer.container > p { display: contents; }
+footer.container > p > span:first-child { grid-column: 1; }
+footer.container > p > span:last-child { grid-column: 3; justify-self: end; }
+`,
+);
+export const FOOTER_MARK_ROW_LONG = footerMarkRowSite("long", "Written and edited by the people of a small press, set in their own type, printed on their own paper, and published from their own folder.\n");
+const footerMarkRowVertical = footerMarkRowSite("vertical", "本刊由編輯部製作\n");
+export const FOOTER_MARK_ROW_VERTICAL: ScratchSiteSpec = {
+  ...footerMarkRowVertical,
+  files: {
+    ...footerMarkRowVertical.files,
+    "index.md": footerMarkRowPage.replace("---\n\n", "typesetting: vertical\n---\n\n"),
+  },
 };
 
 // ── The colophon's credit line: it wraps, never overflows, and the mark sits on the text's baseline ──

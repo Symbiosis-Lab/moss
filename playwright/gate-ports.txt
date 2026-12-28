@@ -75,6 +75,11 @@ colophon-credit:short
 colophon-credit:band
 footer-end-space:hidden
 footer-end-space:default
+footer-end-space:credit
+footer-mark-row:one-side
+footer-mark-row:both-sides
+footer-mark-row:long
+footer-mark-row:vertical
 facts-margin:widened
 facts-margin:default
 contents-ruler:home

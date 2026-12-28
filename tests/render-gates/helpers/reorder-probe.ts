@@ -36,13 +36,19 @@ const RECORDED = [
   'margin-top', 'margin-bottom', 'border-top-width', 'border-top-style', 'border-bottom-width', 'border-bottom-style',
 ].filter((p) => !SEAM_PROPERTIES.includes(p));
 
-/** One property of one element that differs after a move. */
+/**
+ * One property of one element that differs after a move. In a footer, moss's
+ * mark stays last and joins the line of the block before it, so a move that
+ * changes that block marks its differences: `colophon` inside the mark,
+ * `left` on the block that was before it, `joined` on the one that now is.
+ */
 export interface Difference {
   moved: string;
   block: string;
   property: string;
   before: string;
   after: string;
+  join?: 'colophon' | 'left' | 'joined';
 }
 
 /** Fonts loaded and transitions off, so a recording is the settled page. */
@@ -90,7 +96,8 @@ export async function reorderDiffs(page: Page, container = 'article.container'):
       };
 
       const original = [...root.children];
-      const body = original.filter((el) => !chrome(el));
+      const colophon = root.querySelector(':scope > .moss-colophon');
+      const body = original.filter((el) => !chrome(el) && el !== colophon);
       const sections: Element[][] = [];
       if (container.startsWith('footer')) {
         sections.push(...body.map((el) => [el]));
@@ -104,21 +111,30 @@ export async function reorderDiffs(page: Page, container = 'article.container'):
       }
       const restore = () => root.append(...original);
       const before = record();
-      const out: { moved: string; block: string; property: string; before: string; after: string }[] = [];
+      const out: Difference[] = [];
       const anchor = original.filter(chrome).at(-1) ?? null;
+      const beforeMark = colophon?.previousElementSibling ?? null;
       for (const section of sections.length > 1 ? sections : []) {
         const title = (section[0].textContent ?? '').trim().slice(0, 40);
         for (const where of ['first', 'last'] as const) {
           if (where === 'first') (anchor ? anchor.after(...section) : root.prepend(...section));
-          else root.append(...section);
+          else (colophon ? colophon.before(...section) : root.append(...section));
           await frames();
+          const nowBeforeMark = colophon?.previousElementSibling ?? null;
+          const join = (el: Element): Difference['join'] => {
+            if (nowBeforeMark === beforeMark) return undefined;
+            if (colophon!.contains(el)) return 'colophon';
+            if (el === beforeMark) return 'left';
+            if (el === nowBeforeMark) return 'joined';
+            return undefined;
+          };
           for (const [el, values] of record()) {
             const was = before.get(el);
             if (!was) continue;
             for (const [property, value] of Object.entries(values)) {
               const side = /^padding-(top|bottom)$/.exec(property)?.[1];
               const borderless = side && was[`~border-${side}`] === '0px' && values[`~border-${side}`] === '0px';
-              if (!property.startsWith('~') && !borderless && was[property] !== value) out.push({ moved: `${title} ${where}`, block: name(el), property, before: was[property], after: value });
+              if (!property.startsWith('~') && !borderless && was[property] !== value) out.push({ moved: `${title} ${where}`, block: name(el), property, before: was[property], after: value, join: join(el) });
             }
           }
           restore();
