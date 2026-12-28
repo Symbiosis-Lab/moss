@@ -2551,7 +2551,7 @@ async function writeLoop(afterWash) {
   while (gen === g) {
     editorPlayback(true);
     ed.setDoc(SEED);
-    if (!mobileLayout()) {
+    if (!mobileLayout() && (document.activeElement === document.body || document.activeElement === edFrame)) {
       demoInUse = false;   // the page's focus, so the keys are the page's again
       // WebKit scrolls the parent document to reveal a focused control inside an
       // offscreen iframe; the frame itself is focused first without scrolling, so

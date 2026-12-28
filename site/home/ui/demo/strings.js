@@ -2,6 +2,25 @@
 // (the sample Markdown a scene types) lives in scenes/*.json, not here.
 
 const STRINGS = {
+  de: {
+    country: 'Klicke auf ein Land.',
+    fileMenu: 'Klicke mit der rechten Maustaste auf den Dateinamen.',
+    typeHere: 'Schreib etwas im Editor.',
+    takeOver: 'Klicke in die Demo, um sie selbst auszuprobieren.',
+    play: 'Abspielen',
+    stop: 'Stopp',
+    frame: 'Interaktive Demo des moss-Editors',
+    error: 'Der interaktive Editor konnte nicht geladen werden.',
+    window: 'Interaktives moss-Fenster mit Editor und Vorschau',
+    previewFrame: 'Seitenvorschau',
+    previewElsewhere: 'Dieser Link führt aus dem Beispielordner heraus. Auf deiner Website öffnet er sich wie gewohnt.',
+    onlyInApp: 'Nur in der moss-App',
+    refusedPublish: 'Zum Veröffentlichen brauchst du die moss-App.',
+    refusedSend: 'Zum Senden brauchst du die moss-App.',
+    refusedSignIn: 'Zum Anmelden brauchst du die moss-App.',
+    refusedDialog: 'Zum Auswählen von Dateien brauchst du die moss-App.',
+    refusedOpenExternal: 'Zum Öffnen von Links brauchst du die moss-App.',
+  },
   en: {
     country: 'Try clicking a country.',
     fileMenu: 'Try right-clicking the file name.',

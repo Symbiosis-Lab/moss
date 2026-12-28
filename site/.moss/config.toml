@@ -21,13 +21,13 @@ floating_nav = true
 [fields.builds_on]
 type  = "pages"
 place = "facts"
-label = { en = "Builds on", zh-hans = "先读", zh-hant = "先讀" }
+label = { en = "Builds on", de = "Grundlagen", zh-hans = "先读", zh-hant = "先讀" }
 in    = ["docs"]
 
 [fields.goes_on_to]
 type  = "pages"
 place = "end"
-label = { en = "Use this for", zh-hans = "试试这样用", zh-hant = "試試這樣用" }
+label = { en = "Use this for", de = "Weiterlesen", zh-hans = "试试这样用", zh-hant = "試試這樣用" }
 in    = ["docs"]
 
 [redirects]

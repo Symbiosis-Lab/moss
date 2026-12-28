@@ -1,3 +1,4 @@
+import('/home/editions.js');
 // Safari reads an SVG favicon's base styles only, never the @media (prefers-color-scheme) rule in
 // favicon.svg, so it would keep the light icon on a dark system. Swapping each link's href works in
 // every engine; favicon-dark.svg's header says how its PNG counterparts are made.
@@ -141,6 +142,7 @@ if (sceneLinks.length > 0) {
   const line = document.querySelector('body[data-path$="/docs/"] article > .moss-code-line');
   if (!line || navigator.clipboard?.writeText || line.querySelector('.moss-copy')) return;
   const [copy, copied, manual] = {
+    de: ['Kopieren', 'Kopiert', 'Markiert. Mit ⌘C oder Strg+C kopieren.'],
     'zh-hans': ['复制', '已复制', '已选中，请按 ⌘C 或 Ctrl+C'],
     'zh-hant': ['複製', '已複製', '已選取，請按 ⌘C 或 Ctrl+C'],
   }[document.documentElement.lang.toLowerCase()] ?? ['Copy', 'Copied', 'Selected. Press ⌘C or Ctrl+C to copy.'];

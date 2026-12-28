@@ -5,6 +5,10 @@ import { demoHint, pageTheme, pointerMarkup, resolveChain } from './demo-frame.j
 import { waitForWindow, runScene } from './window-player.js?v=steps3';
 
 const labels = {
+  de: {
+    phone: 'Die Demo läuft auf einem Computer.', wider: 'Verbreitere das Fenster, um die Demo abzuspielen.',
+    share: 'Link teilen', copied: 'Link kopiert',
+  },
   en: {
     phone: 'The demo runs on a computer.', wider: 'Widen the window to play the demo.',
     share: 'Share link', copied: 'Link copied',

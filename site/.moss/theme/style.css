@@ -1,3 +1,4 @@
+@import url("/home/editions.css");
 :root {
   --moss-color-bg: #faf8f5;
   --moss-color-surface: #f4f0ea;
@@ -34,7 +35,7 @@
 }
 
 
-:root:lang(en) {
+:root:is(:lang(en), :lang(de)) {
   --moss-reading-size-base: 1.25rem;
   --moss-read-leading: 1.6;
   --moss-read-title: calc(var(--moss-reading-size) * 2.4);
@@ -43,18 +44,18 @@
   --moss-content-width: calc(31 * var(--moss-reading-size));
 }
 /* The serif has regular and bold and nothing between, so moss's 480 would print a button's name as plain text. */
-:root:lang(en) main article { font-family: var(--docs-serif); --moss-font-weight-strong: 700; }
+:root:is(:lang(en), :lang(de)) main article { font-family: var(--docs-serif); --moss-font-weight-strong: 700; }
 
 :root:lang(zh) { --docs-measure: 37.5rem; }
 @media (min-width: 900px) {
   :root:has(body[data-path*="/docs/"]:not([data-path$="/docs/"])) {
     --docs-frame: 1184px;
     --docs-measure: 40rem;
-    &:lang(en) { --moss-reading-size-base: 1.1875rem; }
+    &:is(:lang(en), :lang(de)) { --moss-reading-size-base: 1.1875rem; }
   }
 }
 /* Mono runs large beside the serif's small x-height. */
-:root:lang(en) article :not(pre) > code { font-size: .8em; }
+:root:is(:lang(en), :lang(de)) article :not(pre) > code { font-size: .8em; }
 
 @font-face {
   font-family: "Moss Long Cang";
@@ -294,6 +295,7 @@ body[data-path$="/docs/"] {
       line-height: 1.45;
     }
     & h3 { margin: 0; font-size: 1.375rem; line-height: 1.25; }
+    & h3 .moss-heading-anchor { display: none; }
     & h3::first-letter {
       float: left;
       margin-inline-end: 100%;
@@ -371,9 +373,10 @@ body[data-path$="/docs/"] {
     & > code { font: inherit; color: var(--moss-color-text); }
     & > .moss-copy {
       min-block-size: 36px; padding-inline: .75rem; border-radius: 3px;
-      color: var(--moss-color-accent); background: var(--moss-color-surface);
-      font-size: .8125rem; box-shadow: inset 0 0 0 1px var(--moss-border-light);
-      &:is(:hover, :focus-visible, [data-copied]) { background: var(--moss-color-accent); color: var(--moss-color-bg); }
+      font-size: .8125rem; color: var(--moss-color-muted); background: transparent;
+      &:is(:hover, :focus-visible, [data-copied]) { color: var(--moss-color-text); }
+      &:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+      &:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
     }
   }
   & article { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
